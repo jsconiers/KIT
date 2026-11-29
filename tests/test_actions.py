@@ -88,10 +88,11 @@ def main():
         notes = tmp / "notes.md"
         notes.write_text(NOTES)
         env = {k: v for k, v in os.environ.items() if not k.startswith("KIT_")}
-        env.update(KIT_DIR=str(kit), KIT_TODAY="2026-11-29")
+        env.update(KIT_DIR=str(kit), KIT_TODAY="2026-11-29", PYTHONUTF8="1")
 
         def run(*args):
-            return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True, env=env)
+            return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True, env=env,
+                                  encoding="utf-8")
 
         pending = kit / "briefs/pending-actions.md"
         r = run("list")
@@ -251,7 +252,8 @@ def main():
               [(l, kd.proposal_status(l)) for l, w in cases if kd.proposal_status(l) != w])
         check("kit-ppmx's parser agrees", all(pa.parse(l)[0]["status"] == w for l, w in cases if l.startswith("- [action]")),
               [(l, pa.parse(l)[0]["status"]) for l, w in cases if l.startswith("- [action]") and pa.parse(l)[0]["status"] != w])
-        sh, ps1 = (REPO / "platform/mac/install.sh").read_text(), (REPO / "platform/windows/install.ps1").read_text()
+        sh = (REPO / "platform/mac/install.sh").read_text(encoding="utf-8")
+        ps1 = (REPO / "platform/windows/install.ps1").read_text(encoding="utf-8")
         check("both installers put kit-actions on the PATH", " kit-actions" in sh.split("for tool in", 1)[1].split("; do", 1)[0]
               and '"kit-actions"' in ps1)
     finally:

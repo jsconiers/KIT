@@ -93,8 +93,9 @@ def build(tmp):
 
 def run(kit, *args):
     env = {k: v for k, v in os.environ.items() if not k.startswith("KIT_")}
-    env.update(KIT_DIR=str(kit), KIT_TODAY="2026-11-29")
-    return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True, env=env)
+    env.update(KIT_DIR=str(kit), KIT_TODAY="2026-11-29", PYTHONUTF8="1")
+    return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True, env=env,
+                          encoding="utf-8")
 
 
 def main():
@@ -182,7 +183,7 @@ def main():
         r = run(kit, "orders-upgrade", "--write")
         rep = lib / "artifacts/orders-upgrade/reviews/links-2026-11-29.md"
         check("write: saved in the project's reviews folder, with the Mermaid", r.returncode == 0 and rep.exists()
-              and "```mermaid" in rep.read_text(), r.stdout + r.stderr)
+              and "```mermaid" in rep.read_text(encoding="utf-8"), r.stdout + r.stderr)
         r = run(kit, "orders-upgrade", "--write")
         check("write: an existing report is kept without --force", r.returncode != 0 and "--force" in r.stderr, r.stderr)
         r = run(kit, "orders-upgrade", "--write", "--force")
@@ -199,7 +200,8 @@ def main():
         check("no library root says how to set it", r.returncode != 0 and "Library root" in r.stderr, r.stderr)
         r = run(kit, "--root", str(lib))
         check("--root works without library.md", r.returncode == 0 and "orders-upgrade:" in r.stdout, r.stderr)
-        sh, ps1 = (REPO / "platform/mac/install.sh").read_text(), (REPO / "platform/windows/install.ps1").read_text()
+        sh = (REPO / "platform/mac/install.sh").read_text(encoding="utf-8")
+        ps1 = (REPO / "platform/windows/install.ps1").read_text(encoding="utf-8")
         check("both installers put kit-links on the PATH", " kit-links" in sh.split("for tool in", 1)[1].split("; do", 1)[0]
               and '"kit-links"' in ps1)
     finally:

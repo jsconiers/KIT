@@ -215,7 +215,7 @@ def build(root, only=None):
             m = re.match(r"ADR-(\d+)", f.name)
             if not m:
                 continue
-            t = kd.read(f)
+            t = f.read_text(encoding="utf-8", errors="replace")
             num = norm_id("ADR", m.group(1))
             head = re.search(r"^#\s+ADR-\d+\s*[:.-]?\s*(.+?)\s*$", t, re.M)
             fl = adr_fields(t)
@@ -613,6 +613,11 @@ def as_json(g):
 
 
 def main(argv):
+    for stream in (sys.stdout, sys.stderr):   # the sparkline, quotes, and dashes on a Windows console too
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(prog="kit-links", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("words", nargs="*", help="PROJECT, or show WHAT, or gaps [PROJECT]")

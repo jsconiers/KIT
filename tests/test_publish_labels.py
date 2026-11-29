@@ -56,8 +56,9 @@ def new_kit(tmp, name, classification="internal", lesson_tag=None, policy=True):
 def publish(kit, outbox, *extra):
     env = {k: v for k, v in os.environ.items() if not k.startswith("KIT_")}
     env["KIT_DIR"] = str(kit)
+    env["PYTHONUTF8"] = "1"                # as the Windows shims run Kit's commands
     return subprocess.run([sys.executable, str(PUBLISH), "--kit-dir", str(kit), "--outbox", str(outbox), *extra],
-                          capture_output=True, text=True, env=env)
+                          capture_output=True, text=True, env=env, encoding="utf-8")
 
 
 def lesson(outbox):

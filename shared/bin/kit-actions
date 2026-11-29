@@ -71,6 +71,14 @@ FILLER = re.compile(r"^(?:see (?:below|above)|none|n/?a|tbd|to be confirmed|noth
 
 
 # ---------------------------------------------------------------- state
+def read_utf8(path):
+    """A file kit-actions wrote (UTF-8), or notes: as UTF-8 on every platform, Windows included."""
+    try:
+        return pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def load_state():
     try:
         s = json.loads(STATE.read_text(encoding="utf-8"))
@@ -147,7 +155,7 @@ class Pending:
 
     def __init__(self):
         self.state = load_state()
-        text = kd.read(PENDING)
+        text = read_utf8(PENDING)
         self.lines = text.splitlines() if text else HEADER.rstrip("\n").splitlines() + [""]
         self.entries, self.dirty, unnumbered = {}, False, []
         for i, ln in enumerate(self.lines):
@@ -275,7 +283,7 @@ def best_quote(lines, skip, action):
 
 
 def candidates(path, given_project=None):
-    text = kd.read(path)
+    text = read_utf8(path)
     lines = text.splitlines()
     base = base_date(path, text)
     project = project_of(path, text, given_project)
@@ -542,7 +550,7 @@ def cmd_drop(ids):
 
 def cmd_log():
     rows = []
-    for ln in kd.read(LOG).splitlines():
+    for ln in read_utf8(LOG).splitlines():
         try:
             rows.append(json.loads(ln))
         except ValueError:
@@ -573,6 +581,11 @@ def cmd_brief():
 
 
 def main(argv):
+    for stream in (sys.stdout, sys.stderr):   # the sparkline, quotes, and dashes on a Windows console too
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(prog="kit-actions", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="list",

@@ -40,7 +40,7 @@ env = dict(os.environ, KIT_DIR=str(kit), KIT_TODAY="2026-12-10", PYTHONUTF8="1")
 
 def run(*args, **kw):
     r = subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True, env=dict(env, **kw),
-                       timeout=120, stdin=subprocess.DEVNULL)
+                       timeout=120, stdin=subprocess.DEVNULL, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
 
 
@@ -233,7 +233,7 @@ env2 = dict(env, KIT_DIR=str(kit2))
 
 def run2(*args):
     r = subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True, env=env2, timeout=120,
-                       stdin=subprocess.DEVNULL)
+                       stdin=subprocess.DEVNULL, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
 
 

@@ -1140,6 +1140,11 @@ def cmd_brief(argv):
 
 
 def main(argv):
+    for stream in (sys.stdout, sys.stderr):   # the sparkline, quotes, and dashes on a Windows console too
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     cmds = {"book": cmd_book, "books": cmd_books, "launch": cmd_launch, "bible": cmd_bible, "royalties": cmd_royalties,
             "dashboard": cmd_dashboard, "brief": cmd_brief}
     try:
