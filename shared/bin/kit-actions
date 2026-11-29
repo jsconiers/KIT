@@ -1,0 +1,613 @@
+#!/usr/bin/env python3
+"""kit-actions: meeting notes into proposed actions, each with an owner, a due date, and the words it came from.
+Nothing reaches the queue until you approve it.
+
+  kit-actions propose FILE... [--project SLUG]
+                               read minutes or notes and add each new action to briefs/pending-actions.md as
+                               proposed: the meeting scribe's "- [action]" lines (with the quote line under
+                               each, when the scribe wrote one), and in plain notes "Action:", "AI:", "TODO:",
+                               "Follow-up:", and "- [ ]" lines. Already proposed, or already in the queue: skipped.
+  kit-actions [list] [--all]   the proposals waiting on you (--all: approved and dropped too)
+  kit-actions show A3          one proposal: owner, due date, project, the file and line, and the quote
+  kit-actions approve A3 [A4...] [--owner ROLE] [--due DATE] [--dry-run]
+                               approve: yours becomes a [work] to-do in QUEUE.md, someone else's a [work] item
+                               in Waiting on others, each with where it came from; the line is marked
+                               confirmed, and the approval is logged with the quote. --dry-run says what it
+                               would add and changes nothing.
+  kit-actions drop A3 [A4...]  mark it dropped (kept, so it isn't proposed again), and log it
+  kit-actions log              approvals and drops, newest first
+  kit-actions brief            one line for a brief: how many wait, and since when (nothing when none)
+
+Proposals are "- [action]" lines in briefs/pending-actions.md, the form the morning brief, the wrap, meeting
+prep, and kit-ppmx already read; each carries an id (A1, A2, ...). Lines copied in by hand get an id the first
+time kit-actions reads the file. The quotes, files, and lines live in .install/actions/ (owner-only), never in
+briefs/, so a quote never reaches a brief or a text. Owners are recorded by role: a name in plain notes becomes
+"to be confirmed" (the quote shows who), and --owner sets the role when you approve. Approving and dropping are
+yours alone: scheduled runs can't run them, and Kit runs them only in a session after you say which. Local files
+only; it never sends anything. Meeting actions are work items: they stay out of texts.
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_queue as kq  # noqa: E402
+import kit_commitments as kc  # noqa: E402
+
+PENDING = kd.BRIEFS / "pending-actions.md"
+STATE_DIR = kd.KIT / ".install" / "actions"
+STATE = STATE_DIR / "pending.json"
+LOG = STATE_DIR / "log.jsonl"
+HEADER = """# Pending meeting actions
+
+Proposals from meeting minutes and notes, one per line. Nothing here is in the queue until you approve it with
+Kit in a session: `kit-actions approve A3` (yours become [work] to-dos; others' go to Waiting on others), or
+`kit-actions drop A3`. `kit-actions show A3` gives the words each one came from.
+
+"""
+LINE = re.compile(r"^\s*[-*]\s*\[action\]\s*(?P<body>.+?)\s*$", re.I)
+QUOTE = re.compile(r"^\s*>\s*(?P<q>.+?)\s*$")
+LABELLED = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?(?:action(?:\s+item)?|ai|todo|to-do|follow[- ]?up)(?:\*\*)?\s*"
+                      r"(?:\*\*)?\s*[:–—-]\s*(?:\*\*)?\s*(?P<text>\S.+?)\s*$", re.I)
+CHECKBOX = re.compile(r"^\s*[-*]\s*\[ \]\s+(?P<text>\S.+?)\s*$")
+KNOWN = ("owner", "due", "project", "source", "id", "status")
+ROLES = re.compile(r"\b(owner|architect\w*|pm|project manager|program(?:me)? manager|ba|business analyst|"
+                   r"developer|dev|engineer\w*|dba|security|infosec|ops|operations|sre|network|vendor|sponsor|"
+                   r"tester|qa|test lead|product owner|po|scrum master|delivery lead|team|cab|arb|service owner|"
+                   r"support|finance|procurement|legal|risk|compliance|lead|manager|director|chair|"
+                   r"secretary|analyst)\b", re.I)
+MINE = {"owner", "me", "i", "you", "myself", "mine"}
+ROLE_WORDS = set("""owner pm project program programme manager ba business analyst developer dev dba security infosec
+ops operations sre network vendor sponsor tester qa test lead product po scrum master delivery team cab arb service
+support finance procurement legal risk compliance director chair secretary the a an of and for data platform
+infrastructure cloud application solution solutions enterprise change release""".split())
+FILLER = re.compile(r"^(?:see (?:below|above)|none|n/?a|tbd|to be confirmed|nothing)\b", re.I)
+
+
+# ---------------------------------------------------------------- state
+def load_state():
+    try:
+        s = json.loads(STATE.read_text(encoding="utf-8"))
+        if isinstance(s, dict) and isinstance(s.get("items"), dict):
+            s.setdefault("next", 1)
+            return s
+    except (OSError, ValueError):
+        pass
+    return {"next": 1, "items": {}}
+
+
+def save_state(s):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(STATE_DIR, 0o700)
+    tmp = STATE.with_name(STATE.name + ".tmp")
+    tmp.write_text(json.dumps(s, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    if os.name != "nt":
+        os.chmod(tmp, 0o600)
+    os.replace(tmp, STATE)
+
+
+def log(entry):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    if os.name != "nt":
+        os.chmod(LOG, 0o600)
+
+
+def parse_line(line):
+    m = LINE.match(line)
+    if not m:
+        return None
+    parts = [p.strip() for p in m.group("body").split("|")]
+    fields, flags = {}, []
+    for p in parts[1:]:
+        k, sep, v = p.partition(":")
+        if sep and re.fullmatch(r"[a-z][a-z ]{0,20}", k.strip().lower()):
+            fields[k.strip().lower()] = v.strip()
+        elif p:
+            flags.append(p)
+    status = kd.proposal_status(line) or "proposed"    # an owner "to be confirmed" doesn't confirm it
+    when = ""
+    for f in flags + [fields.get("status", ""), parts[-1]]:
+        if status != "proposed" and re.search(rf"\b{status}\b", f, re.I):
+            d = kd.parse_date(f)
+            when = kd.fmt(d) if d else when
+    if status != "proposed" and len(parts) > 1:      # "source: [PM] confirmed": the mark written onto a field
+        key = parts[-1].partition(":")[0].strip().lower()
+        if key in fields:
+            fields[key] = re.sub(rf"\s*\b{status}\b(?:\s+(?:on\s+)?[\w(),/.-]+){{0,2}}\s*$", "", fields[key],
+                                 flags=re.I).strip()
+    return {"action": parts[0], "owner": fields.get("owner", ""), "due": fields.get("due", ""),
+            "project": fields.get("project", ""), "source": fields.get("source", ""),
+            "id": fields.get("id", "").upper(), "status": status, "when": when,
+            "extra": {k: v for k, v in fields.items() if k not in KNOWN}}
+
+
+def render(e):
+    clean = lambda s: str(s or "").replace("|", "/").strip()  # noqa: E731
+    bits = [clean(e["action"]), f"owner: {clean(e['owner']) or 'to be confirmed'}",
+            f"due: {clean(e['due']) or 'no date'}", f"project: {clean(e['project']) or 'general'}",
+            f"source: {clean(e['source']) or '[Notes]'}"]
+    bits += [f"{k}: {clean(v)}" for k, v in e.get("extra", {}).items()]
+    bits.append(f"id: {e['id']}")
+    if e["status"] != "proposed":
+        bits.append(f"{e['status']} {e['when']}".strip())   # no date made up for an old mark without one
+    return "- [action] " + " | ".join(bits)
+
+
+class Pending:
+    """briefs/pending-actions.md, line by line: action lines parsed, every other line kept as it is."""
+
+    def __init__(self):
+        self.state = load_state()
+        text = kd.read(PENDING)
+        self.lines = text.splitlines() if text else HEADER.rstrip("\n").splitlines() + [""]
+        self.entries, self.dirty, unnumbered = {}, False, []
+        for i, ln in enumerate(self.lines):
+            e = parse_line(ln)
+            if not e or not e["action"]:
+                continue
+            e["line_no"] = i
+            if not re.fullmatch(r"A\d+", e["id"]) or e["id"] in self.entries:
+                unnumbered.append(e)      # numbered below, after every id already used
+                continue
+            self.entries[e["id"]] = e
+            self.state["next"] = max(self.state["next"], int(e["id"][1:]) + 1)
+        for e in unnumbered:              # lines copied in by hand, or a repeated id
+            e["id"] = self.new_id()
+            self.entries[e["id"]] = e
+            self.dirty = True
+
+    def new_id(self):
+        n = self.state["next"]
+        while f"A{n}" in self.entries or f"A{n}" in self.state["items"]:
+            n += 1
+        self.state["next"] = n + 1
+        return f"A{n}"
+
+    def add(self, e):
+        e["id"] = self.new_id()
+        if self.lines and self.lines[-1].strip() and not LINE.match(self.lines[-1]):
+            self.lines.append("")
+        e["line_no"] = len(self.lines)
+        self.lines.append(render(e))
+        self.entries[e["id"]] = e
+        self.dirty = True
+        return e["id"]
+
+    def update(self, e):
+        self.lines[e["line_no"]] = render(e)
+        self.dirty = True
+
+    def save(self):
+        if not self.dirty or (not self.entries and not PENDING.exists()):
+            return
+        for e in self.entries.values():
+            self.lines[e["line_no"]] = render(e)
+        PENDING.parent.mkdir(parents=True, exist_ok=True)
+        tmp = PENDING.with_name(PENDING.name + ".tmp")
+        tmp.write_text("\n".join(self.lines).rstrip("\n") + "\n", encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, PENDING)
+        save_state(self.state)
+        self.dirty = False
+
+    def get(self, ident):
+        i = ident.strip().upper()
+        i = i if i.startswith("A") else f"A{i}"
+        if i not in self.entries:
+            raise SystemExit(f"kit-actions: no proposal {ident} (kit-actions list --all shows them)")
+        return self.entries[i]
+
+
+# ---------------------------------------------------------------- reading notes
+def base_date(path, text):
+    m = re.match(r"(\d{4}-\d{2}-\d{2})", path.name)
+    d = kd.parse_date(m.group(1)) if m else None
+    if not d:
+        m = re.search(r"^\s*(?:\*\*)?date(?:\*\*)?\s*[:|]\s*(?:\*\*)?\s*(.+)$", text, re.I | re.M)
+        d = kd.parse_date(m.group(1)) if m else None
+    return d or kd.today()
+
+
+def project_of(path, text, given):
+    if given:
+        return kd.slug(given, 64)
+    parts = path.resolve().parts
+    if "artifacts" in parts:
+        i = parts.index("artifacts")
+        if i + 1 < len(parts) - 1:
+            return parts[i + 1]
+    m = re.search(r"^\s*(?:\*\*)?Project(?:\*\*)?\s*[:|]\s*(?:\*\*)?\s*([^|\n<]+)", text, re.I | re.M)
+    return kd.slug(m.group(1), 64) if m and m.group(1).strip() else "general"
+
+
+def owner_role(raw):
+    """A role for an owner as written: yours ("owner"), a role with any personal name taken out ("Dana (PM)" is
+    "PM"), or "to be confirmed" when there's no role, only a name."""
+    o = re.sub(r"^@", "", (raw or "").strip()).strip(" .*()")
+    if not o:
+        return ""
+    low = o.lower()
+    first = kd.owner().split()[0].lower() if kd.owner() and kd.owner() != "Owner" else ""
+    if low in MINE or (first and low.split()[0] == first):
+        return "owner"
+    kept = [w for w in re.findall(r"[A-Za-z][\w'/-]*", o)
+            if w.lower() in ROLE_WORDS or re.match(r"(architect|engineer|analyst|manager|lead)", w, re.I)]
+    role = " ".join(kept).strip()
+    role = re.sub(r"^(?:the|a|an|of|and|for)\s+", "", role, flags=re.I)
+    return role if role and ROLES.search(role) else "to be confirmed"
+
+
+def due_of(text, base):
+    m = re.search(r"\b(?:due|by)\s*:?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Z][a-z]{2}-\d{4})", text or "")
+    d = kd.parse_date(m.group(1)) if m else None
+    if not d:
+        m = re.search(r"\b(?:due|by|before|on)\b\s*:?\s*(.{1,30})", text or "", re.I)
+        d = kc.parse_due(m.group(1), base) if m else None
+    return kd.fmt(d) if d else ""
+
+
+def best_quote(lines, skip, action):
+    """The line elsewhere in the file (outside its Actions block) that holds most of the action's words, or None:
+    at least two of them, and at least 60%."""
+    best, score = None, (0.0, 0.0)
+    aw = kd.words(action)
+    for i, ln in enumerate(lines):
+        if i in skip or not ln.strip() or LINE.match(ln) or ln.lstrip().startswith("#"):
+            continue
+        lw = kd.words(ln)
+        shared = aw & lw
+        if len(shared) < 2:
+            continue
+        s = (len(shared) / len(aw), len(shared) / len(aw | lw))
+        if s > score:
+            best, score = (i, re.sub(r"^[-*]\s*(?:\[[ xX]\]\s*)?", "", ln.strip())), s
+    return best if score[0] >= 0.6 else None
+
+
+def candidates(path, given_project=None):
+    text = kd.read(path)
+    lines = text.splitlines()
+    base = base_date(path, text)
+    project = project_of(path, text, given_project)
+    found = []
+    in_actions = set()
+    on = False
+    for i, ln in enumerate(lines):
+        if ln.startswith("#"):
+            on = bool(re.match(r"#+\s*actions?\b", ln, re.I))
+        if on:
+            in_actions.add(i)
+    for i, ln in enumerate(lines):
+        e = parse_line(ln)
+        if e and e["action"]:
+            if e["status"] != "proposed" or \
+                    re.search(r"\bstatus\s*:\s*(?:done|complete|completed|finished)\b", ln, re.I):
+                continue
+            quote, qline = None, None
+            if i + 1 < len(lines) and QUOTE.match(lines[i + 1]):
+                quote, qline = QUOTE.match(lines[i + 1]).group("q"), i + 2
+            else:
+                hit = best_quote(lines, in_actions | {i}, e["action"])
+                if hit:
+                    quote, qline = hit[1], hit[0] + 1
+            found.append({"action": e["action"], "owner": owner_role(e["owner"]) or "to be confirmed",
+                          "due": kd.fmt(kd.parse_date(e["due"])) if kd.parse_date(e["due"]) else
+                          (due_of("due " + e["due"], base) if e["due"] and "no date" not in e["due"].lower() else ""),
+                          "project": kd.slug(e["project"], 64) if e["project"] else project,
+                          "source": e["source"] or "[Minutes]", "line": i + 1,
+                          "quote": quote or "", "quote_line": qline,
+                          "quote_kind": "the scribe's quote" if quote and qline == i + 2 else "notes" if quote else ""})
+            continue
+        m = LABELLED.match(ln) or CHECKBOX.match(ln)
+        if not m:
+            continue
+        raw = m.group("text").strip().strip("*").strip()
+        if FILLER.match(raw):
+            continue
+        owner = ""
+        om = re.search(r"\b(?:owner|assigned to|assignee)\s*[:=]\s*([^|;,)]+)", raw, re.I) or \
+            re.search(r"(?<![\w@])@([\w.-]+)", raw) or re.search(r"\(([^()]{2,40})\)\s*$", raw)
+        if om:
+            owner = owner_role(om.group(1))
+        what = re.sub(r"\s*\((?:owner|assigned to)[^)]*\)|\s*\b(?:owner|assigned to|assignee)\s*[:=]\s*[^|;,)]+", "",
+                      raw, flags=re.I)
+        what = re.sub(r"\s*[-–—,;]?\s*\b(?:due|by)\b\s*:?\s*[^,;]{1,30}$", "", what, flags=re.I).strip(" -,;.")
+        what = re.sub(r"(?<![\w@])@[\w.-]+\s*(?:to\s+)?", "", what).strip(" -,;.")
+        if len(kd.words(what)) < 2:
+            continue
+        found.append({"action": what[:1].upper() + what[1:], "owner": owner or "to be confirmed",
+                      "due": due_of(raw, base), "project": project, "source": "[Notes]", "line": i + 1,
+                      "quote": re.sub(r"^[-*]\s*(?:\[[ xX]\]\s*)?", "", ln.strip()), "quote_line": i + 1,
+                      "quote_kind": "notes"})
+    return found
+
+
+def key_of(path, action):
+    return hashlib.sha1(f"{path.name}|{' '.join(sorted(kd.words(action)))}".encode()).hexdigest()[:12]
+
+
+def in_queue(action):
+    try:
+        lines = kq.load()
+    except OSError:
+        return None
+    owner = kq.owner_section(lines, kq.configured_owner(kd.read(kd.CONFIG)))
+    for sec in [s for s in (owner, "Waiting on others") if s]:
+        hit = kq.find_duplicate(lines, sec, action)
+        if hit:
+            return f"{sec}: {hit[0]['title']}"
+    return None
+
+
+# ---------------------------------------------------------------- commands
+def cmd_propose(paths, project):
+    pend = Pending()
+    keys = {v.get("key"): k for k, v in pend.state["items"].items() if v.get("key")}
+    added = skipped = 0
+    for p in paths:
+        path = pathlib.Path(os.path.expanduser(p))
+        if not path.is_file():
+            print(f"kit-actions: not found: {path}", file=sys.stderr)
+            continue
+        for c in candidates(path, project):
+            key = key_of(path, c["action"])
+            if key in keys:
+                skipped += 1
+                print(f"  skipped  {c['action']!r}: already proposed as {keys[key]}")
+                continue
+            same = [e for e in pend.entries.values() if e["project"] == c["project"]
+                    and kq_alike(e["action"], c["action"]) >= 0.8]
+            if same:
+                skipped += 1
+                print(f"  skipped  {c['action']!r}: already proposed as {same[0]['id']}")
+                continue
+            q = in_queue(c["action"])
+            if q:
+                skipped += 1
+                print(f"  skipped  {c['action']!r}: already in the queue ({q})")
+                continue
+            ident = pend.add({"action": c["action"], "owner": c["owner"], "due": c["due"], "project": c["project"],
+                              "source": c["source"], "status": "proposed", "when": "", "extra": {}})
+            pend.state["items"][ident] = {"key": key, "file": str(path), "line": c["line"], "quote": c["quote"],
+                                          "quote_line": c["quote_line"], "quote_kind": c["quote_kind"],
+                                          "found": kd.fmt(kd.today())}
+            keys[key] = ident
+            added += 1
+            print(f"  proposed {ident}  {c['action']}  (owner: {c['owner']}; due: {c['due'] or 'no date'}; "
+                  f"project: {c['project']})")
+    pend.save()
+    print(f"kit-actions: {added} proposed, {skipped} skipped. Nothing is in the queue until you approve it "
+          "(kit-actions list).")
+    return 0
+
+
+def kq_alike(a, b):
+    wa, wb = kd.words(a), kd.words(b)
+    return len(wa & wb) / len(wa | wb) if wa and wb else 0.0
+
+
+def where(pend, e):
+    s = pend.state["items"].get(e["id"], {})
+    return (pathlib.Path(s["file"]).name + (f":{s['line']}" if s.get("line") else "")) if s.get("file") else "copied in"
+
+
+def cmd_list(show_all):
+    pend = Pending()
+    pend.save()
+    rows = [e for e in pend.entries.values() if show_all or e["status"] == "proposed"]
+    for e in sorted(rows, key=lambda e: int(e["id"][1:])):
+        st = "" if e["status"] == "proposed" else f"  [{e['status']} {e['when']}]".rstrip()
+        print(f"{e['id']:>4}  {e['action']}{st}")
+        print(f"      owner: {e['owner'] or 'to be confirmed'}; due: {e['due'] or 'no date'}; project: "
+              f"{e['project'] or 'general'}; from {where(pend, e)}")
+        q = pend.state["items"].get(e["id"], {}).get("quote")
+        if q:
+            print(f"      “{kd.clip(q, 110)}”")
+    n = sum(1 for e in pend.entries.values() if e["status"] == "proposed")
+    print(f"kit-actions: {n} waiting on you" + (f", {len(rows) - n} decided" if show_all else "") +
+          (". Approve with kit-actions approve A<n>, or drop with kit-actions drop A<n>." if n else "."))
+    return 0
+
+
+def cmd_show(ident):
+    pend = Pending()
+    pend.save()
+    e = pend.get(ident)
+    s = pend.state["items"].get(e["id"], {})
+    print(f"{e['id']}: {e['action']}")
+    print(f"  status:  {e['status']}" + (f" {e['when']}" if e["when"] else ""))
+    print(f"  owner:   {e['owner'] or 'to be confirmed'}")
+    print(f"  due:     {e['due'] or 'no date'}")
+    print(f"  project: {e['project'] or 'general'}")
+    print(f"  source:  {e['source'] or '[Notes]'}" + (f", {s['file']} line {s['line']}" if s.get("file") else
+                                                     " (copied into pending-actions.md by hand)"))
+    if s.get("quote"):
+        print(f"  quote:   “{s['quote']}” ({s.get('quote_kind') or 'notes'}, line {s.get('quote_line')})")
+    elif s.get("file"):
+        print(f"  quote:   none: nothing else in the file says it (it's from the Actions block, line {s.get('line')})")
+    else:
+        print("  quote:   none recorded (copied in by hand)")
+    return 0
+
+
+def queue_entry(e, owner, due, s):
+    today = kd.fmt(kd.today())
+    src = pathlib.Path(s["file"]).name if s.get("file") else "pending-actions.md"
+    sub = f"  - From {src}" + (f" (line {s['line']})" if s.get("line") else "") + \
+          f", approved {today} (kit-actions {e['id']})"
+    title = e["action"].replace("**", "").strip()
+    if owner == "owner":
+        return "owner", f"- [ ] **{title}** [work]" + (f": due {due}" if due else "") + f" (added {today})", sub
+    return "Waiting on others", (f"- [ ] **{title}** [work]: waiting on {owner} since {today}" +
+                                 (f"; due {due}" if due else "") + f" (added {today})"), sub
+
+
+def cmd_approve(ids, owner_arg, due_arg, dry):
+    pend = Pending()
+    try:
+        lines = kq.load()
+    except OSError:
+        sys.exit(f"kit-actions: can't read {kq.QUEUE}")
+    owner_sec = kq.owner_section(lines, kq.configured_owner(kd.read(kd.CONFIG)))
+    done = []
+    for ident in ids:
+        e = pend.get(ident)
+        if e["status"] != "proposed":
+            print(f"  {e['id']}: already {e['status']}" + (f" on {e['when']}" if e["when"] else "") + "; nothing to do")
+            continue
+        owner = owner_role(owner_arg) if owner_arg else (owner_role(e["owner"]) or "to be confirmed")
+        if owner == "to be confirmed":
+            print(f"  {e['id']}: its owner is to be confirmed; approve it with --owner ROLE (\"owner\" for yours)")
+            continue
+        due = ""
+        if due_arg:
+            d = kd.parse_date(due_arg) or kc.parse_due(due_arg, kd.today())
+            if not d:
+                sys.exit(f"kit-actions: can't read the due date {due_arg!r} (try 12-Dec-2026, 2026-12-12, or fri)")
+            due = kd.fmt(d)
+        elif e["due"] and e["due"].lower() != "no date":
+            d = kd.parse_date(e["due"])
+            due = kd.fmt(d) if d else ""
+        s = pend.state["items"].get(e["id"], {})
+        section, entry, sub = queue_entry(e, owner, due, s)
+        section = owner_sec if section == "owner" else section
+        if not section or section not in kq.heads(lines):
+            sys.exit(f"kit-actions: QUEUE.md has no {'owner' if section == owner_sec else section!r} section")
+        dup = kq.find_duplicate(lines, section, e["action"])
+        if dup:
+            print(f"  {e['id']}: already in the queue ({section}: {dup[0]['title']}); marked confirmed, nothing added")
+            entry = None
+        else:
+            print(f"  {e['id']}: {'would add' if dry else 'added'} to {section}: {entry.strip()}")
+        if dry:
+            continue
+        if entry:
+            r = kq.section_range(lines, section)
+            at = r[1]
+            while at > r[0] + 1 and not lines[at - 1].strip():
+                at -= 1
+            lines[at:at] = ([""] if at == r[0] + 1 else []) + [entry, sub]   # a blank line under the heading
+        e["status"], e["when"] = "confirmed", kd.fmt(kd.today())
+        if owner != e["owner"]:
+            e["owner"] = owner
+        if due:
+            e["due"] = due
+        pend.update(e)
+        done.append(e)
+        log({"when": kd.now().isoformat(timespec="seconds"), "id": e["id"], "decision": "approved",
+             "action": e["action"], "owner": owner, "due": due, "project": e["project"],
+             "added": entry or "", "section": section if entry else "", "file": s.get("file", ""),
+             "line": s.get("line"), "quote": s.get("quote", ""), "by": "the owner, in a session"})
+    if dry:
+        print("kit-actions: dry run; nothing changed")
+        return 0
+    if done:
+        kq.write(lines)
+        pend.save()
+    print(f"kit-actions: {len(done)} approved")
+    return 0
+
+
+def cmd_drop(ids):
+    pend = Pending()
+    n = 0
+    for ident in ids:
+        e = pend.get(ident)
+        if e["status"] != "proposed":
+            print(f"  {e['id']}: already {e['status']}" + (f" on {e['when']}" if e["when"] else ""))
+            continue
+        e["status"], e["when"] = "dropped", kd.fmt(kd.today())
+        pend.update(e)
+        s = pend.state["items"].get(e["id"], {})
+        log({"when": kd.now().isoformat(timespec="seconds"), "id": e["id"], "decision": "dropped",
+             "action": e["action"], "owner": e["owner"], "due": e["due"], "project": e["project"],
+             "file": s.get("file", ""), "line": s.get("line"), "quote": s.get("quote", ""),
+             "by": "the owner, in a session"})
+        print(f"  {e['id']}: dropped ({e['action']})")
+        n += 1
+    pend.save()
+    print(f"kit-actions: {n} dropped")
+    return 0
+
+
+def cmd_log():
+    rows = []
+    for ln in kd.read(LOG).splitlines():
+        try:
+            rows.append(json.loads(ln))
+        except ValueError:
+            continue
+    if not rows:
+        print("kit-actions: nothing approved or dropped yet")
+        return 0
+    for r in reversed(rows):
+        print(f"{r.get('when', '')[:16].replace('T', ' ')}  {r.get('decision', ''):<8} {r.get('id', '')}  "
+              f"{r.get('action', '')}  (owner: {r.get('owner') or 'to be confirmed'}; due: {r.get('due') or 'no date'})")
+        if r.get("added"):
+            print(f"      added: {r['added']}")
+        if r.get("quote"):
+            print(f"      “{kd.clip(r['quote'], 110)}”")
+    return 0
+
+
+def cmd_brief():
+    pend = Pending()
+    waiting = [e for e in pend.entries.values() if e["status"] == "proposed"]
+    if not waiting:
+        return 0
+    found = [kd.parse_date(pend.state["items"].get(e["id"], {}).get("found", "")) for e in waiting]
+    found = [d for d in found if d]
+    since = f", the oldest proposed {kd.fmt(min(found))}" if found else ""
+    print(f"Meeting actions to approve: {len(waiting)}{since}. In a session: kit-actions list.")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="kit-actions", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", nargs="?", default="list",
+                    choices=("propose", "list", "show", "approve", "drop", "log", "brief"))
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--project")
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--owner")
+    ap.add_argument("--due")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    if a.cmd == "propose":
+        if not a.args:
+            sys.exit("Usage: kit-actions propose FILE... [--project SLUG]")
+        return cmd_propose(a.args, a.project)
+    if a.cmd == "list":
+        return cmd_list(a.all)
+    if a.cmd == "show":
+        if len(a.args) != 1:
+            sys.exit("Usage: kit-actions show A3")
+        return cmd_show(a.args[0])
+    if a.cmd == "approve":
+        if not a.args:
+            sys.exit("Usage: kit-actions approve A3 [A4...] [--owner ROLE] [--due DATE] [--dry-run]")
+        if (a.owner or a.due) and len(a.args) > 1:
+            sys.exit("kit-actions: --owner and --due apply to one proposal at a time")
+        return cmd_approve(a.args, a.owner, a.due, a.dry_run)
+    if a.cmd == "drop":
+        if not a.args:
+            sys.exit("Usage: kit-actions drop A3 [A4...]")
+        return cmd_drop(a.args)
+    if a.cmd == "log":
+        return cmd_log()
+    return cmd_brief()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

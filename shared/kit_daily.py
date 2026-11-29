@@ -110,6 +110,43 @@ def words(s):
     return {w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if len(w) > 2 and w not in STOP}
 
 
+STATUS_AT_END = re.compile(r"\b(confirmed|dropped)\b(?:\s+(?:on\s+)?[\w(),/.-]+){0,2}\s*$", re.I)
+
+
+def proposal_status(line):
+    """proposed, confirmed, or dropped for a proposal line in briefs/pending-*.md, or None when the line isn't one.
+    A table row goes by its cells (one that is exactly the status). A "- [action]" line goes by what follows the
+    action except its fields ("confirmed 29-Nov-2026", "dropped"), by its status: field, and by a status written at
+    the end of the line ("source: [PM] dropped"), so an owner or a due date "to be confirmed", or an action about
+    "dropped packets", doesn't decide it (1.8.6)."""
+    s = (line or "").strip()
+    if s.startswith("|"):
+        if re.fullmatch(r"[|\s:-]+", s):
+            return None
+        cells = [c.strip().lower() for c in s.strip("|").split("|")]
+        return next((st for st in ("dropped", "confirmed", "proposed") if st in cells), None)
+    m = re.match(r"[-*]\s*\[action\]\s*(.+)$", s, re.I)
+    if not m:
+        return None
+    parts = [p.strip() for p in m.group(1).split("|")][1:]
+    end = STATUS_AT_END.search(re.sub(r"\bto be confirmed\b", "", parts[-1], flags=re.I)) if parts else None
+    judged = [end.group(1)] if end else []          # "source: [PM] dropped": marked at the end of the line
+    for part in parts:
+        key, sep, value = part.partition(":")
+        key = key.strip().lower()
+        if sep and re.fullmatch(r"[a-z][a-z ]{0,20}", key):
+            if key == "status":
+                judged.append(value)
+            elif key in ("confirmed", "dropped"):
+                judged.append(key)
+        else:
+            judged.append(part)
+    text = re.sub(r"\bto be confirmed\b", "", " ".join(judged), flags=re.I)
+    if re.search(r"\bdropped\b", text, re.I):
+        return "dropped"
+    return "confirmed" if re.search(r"\bconfirmed\b", text, re.I) else "proposed"
+
+
 def norm_subject(s):
     s = (s or "").strip()
     while True:

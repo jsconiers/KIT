@@ -62,8 +62,10 @@ meeting.
 6. **Actions block.** End the minutes with an "Actions" section in this exact form, one line per
    action, so Kit can propose each one for the queue:
    `- [action] <action> | owner: <role, or "owner" for {{OWNER}}> | due: <DD-Mmm-YYYY or no date> | project: <slug> | source: <[PM], [Architect], or [Transcript]>`
+   Under each one, the words it came from, as a quote line:
+   `  > "<the sentence from the notes or transcript, exactly as written, at most 30 words>" (<[PM], [Architect], or [Transcript]>, <section or timestamp>)`
    Keep owners by role as the sources record them. Never mark an action confirmed; {{OWNER}} does
-   that through Kit.
+   that through Kit. Leave the quote line out when no source has the words.
 7. **Draft a follow-up** with the summary and actions, using the draft command in `meetings.md`. It
    opens as a draft for {{OWNER}} to review; never send it.
 
@@ -75,10 +77,11 @@ dated line for each inbox file you processed to the inbox's `LOG.md`. Never move
 files.
 
 After you report, Kit has the librarian catalog the minutes and the curator record the decisions.
-Kit copies the actions block into `~/Claude/Agents/kit/briefs/pending-actions.md` as proposals.
-{{OWNER}} confirms them in a session: actions he owns become `[work]` queue items (`todo work
-...`), actions owned by others go to Waiting on others, and the rest are dropped. Nothing goes in
-the queue unconfirmed.
+Kit runs `kit-actions propose <minutes>`, which adds the actions to
+`~/Claude/Agents/kit/briefs/pending-actions.md` as proposals, keeping each quote. {{OWNER}} approves
+them in a session (`kit-actions approve A3`): actions he owns become `[work]` queue items, actions
+owned by others go to Waiting on others, and the rest are dropped (`kit-actions drop A3`). Nothing
+goes in the queue unapproved.
 
 ## Rules
 

@@ -833,8 +833,9 @@ security add-generic-password -s kit-backup -a "$USER" -w     # asks for the pas
 ```
 
 then set `BACKUP_ENCRYPT="on"` and `BACKUP_KEY_KEYCHAIN="kit-backup"` in the config. On Windows, put
-the passphrase in an environment variable and set `BACKUP_KEY_ENV` to that variable's name. Keep the
-passphrase somewhere else as well: without it an encrypted backup can't be restored. `kit-backup
+the passphrase in an environment variable and set `BACKUP_KEY_ENV` to that variable's name; encryption
+uses `openssl`, which Git for Windows includes (`C:\Program Files\Git\usr\bin`; put it on the PATH, or
+install OpenSSL). Keep the passphrase somewhere else as well: without it an encrypted backup can't be restored. `kit-backup
 --encrypt` or `--no-encrypt` overrides the setting for one run. An unencrypted backup is refused
 outside your home folder or in a synced or shared folder unless you pass `--allow-plain`, because
 backups hold your personal notes.
@@ -886,6 +887,7 @@ run `platform\windows\uninstall.ps1` and `unregister-tasks.ps1`. To reinstall la
 | `kit-library` says it needs folder permission | Build KitLibrary.app (`platform/mac/library/build.sh`) and allow it under Files and Folders |
 | "waiting for another run (MODE) to finish" in the log | The lock is working; a run that died leaves a lock that's cleared automatically |
 | "waiting: the lock guard (logs/.run.lock.guard) is held", or a skip because "its lock couldn't be checked" | Each run holds the guard only for the moment it takes to look at the lock, and the system drops it when a process ends, so a process is stuck holding it: find it (`lsof ~/Claude/Agents/kit/.install/logs/.run.lock.guard` on the Mac; Resource Monitor's handle search on Windows) and end it |
+| "its lock guard can't work (this zsh ... can't load zsh/system)" in a skip notice or a degraded brief | The Mac runner takes its lock under `zsystem flock` and doesn't run without it. The health check's Run lock guard line says the same. Check that `/bin/zsh` is Apple's (`/bin/zsh --version`) and that `~/.zshenv` doesn't change `module_path`; `/bin/zsh -c 'zmodload zsh/system && zsystem supports flock'` should print nothing and succeed |
 | "Kit · Skipped: the X run didn't start because another run (Y) was still going" | Kit never runs two at once. Y ran past `RUN_LOCK_WAIT`; the next scheduled X runs as usual (the morning brief came from Kit's files). If it keeps happening, move one job's time or raise `RUN_LOCK_WAIT` |
 | "its permission list couldn't be built (kit_permissions.py)" | The run didn't start: `.install/shared/kit_permissions.py` is missing or failed (its error is in that day's log). Rerun the installer, or `kit-update` |
 | Calendar and mail marked stale, AppleEvent error -1712 | Outlook didn't answer; restart Outlook. `kit-outlook` retries before each run. |
@@ -902,6 +904,9 @@ run `platform\windows\uninstall.ps1` and `unregister-tasks.ps1`. To reinstall la
 | A brief marked "Degraded brief" | No model run that morning: the log says why (budget stop, failure, time limit) |
 | `kit-backup` refuses a plain backup | The folder is outside home or synced/shared: encrypt, or pass `--allow-plain` deliberately |
 | `kit-backup verify` fails on an encrypted backup | Wrong passphrase source, or the file changed; nothing is restored |
+| `kit-backup restore` says "the archive names files outside the restore, so nothing was restored", or "unsafe entry in archive" | The archive isn't one Kit made, or it was changed: a path in it would land outside the folder you're restoring to. Nothing was written. Restore from another backup |
+| `kit-publish` stops: "Classification in memory/context/sharing.md is '...': it must be internal or confidential" | Write one of the two exactly (`- **Classification:** internal.`); nothing was written |
+| `kit-publish`: "blocked ... its classification '...' isn't internal or confidential" | The record's own `classification:` tag isn't one Kit knows, so it isn't shared and an earlier copy was withdrawn. Change the tag to internal or confidential |
 | `kit-awaiting` finds no sent messages | Your mail tool needs sent-items commands |
 | `kit-holds` skips a block | It clashed with a busy event or fell outside working hours; holds are never moved |
 | `kit-plugin check` fails | Fix the listed manifest, denylist, credential, or lesson issue, or record the review in REVIEW.md |

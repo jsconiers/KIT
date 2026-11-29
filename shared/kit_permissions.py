@@ -71,6 +71,7 @@ RECORD_COMMANDS = [
     ("kit-library flush", "the library's catalog"),
     ("kit-settings", "Kit's settings"), ("kit-config", "Kit's settings"), ("kit-pause", "Kit's schedule"),
     ("kit-models", "Kit's model choices"),
+    ("kit-actions approve", "the queue, from meeting actions"), ("kit-actions drop", "the meeting action proposals"),
 ]
 TIERS = {"never": "never, in any unattended run", "protected": "protected unless the run declares it",
          "blocked": "BLOCK_TOOLS"}

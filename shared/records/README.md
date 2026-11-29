@@ -91,7 +91,11 @@ Check the change calendar before proposing a cutover date.
 ```
 
 A lesson without a tag, or tagged `share: private`, stays private. The same leading lines can
-also set `project: <name>` and `classification: confidential`.
+also set `project: <name>` and `classification: confidential`. The classification must be
+`internal` or `confidential` exactly (any case): a record with another label (restricted, secret,
+a misspelling) isn't published, and an earlier copy of it is withdrawn, so a label Kit doesn't know
+never ends up shared as internal. An unknown **Classification** in sharing.md stops kit-publish
+before it writes anything.
 
 Decision notes in `memory/decisions/` are shared when the `decision` type is turned on, unless the
 note says `share: private`. kit-publish reads these labels when they're there: a `# Title`

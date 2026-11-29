@@ -124,10 +124,20 @@ jobs:
           bash tests/test_stakeholders.sh
           python3 tests/test_recognition.py
           python3 tests/test_gifts.py
-      - name: Author's desk tests (launch checklist, series bible check, royalty reports)
+      - name: Author's desk tests (launch checklist, series bible check, royalty reports, the launch dashboard)
         run: python3 tests/test_author.py
+      - name: Cross-reference graph, meeting actions, sharing labels, and lock guard tests
+        run: |
+          python3 tests/test_links.py
+          python3 tests/test_actions.py
+          python3 tests/test_publish_labels.py
+          python3 tests/test_lock_guard.py
       - name: Permission lists and kit-permissions tests
         run: python3 tests/test_permissions.py
+      - name: Backup tests (encryption, restore, and archives built to escape the restore)
+        run: |
+          python3 tests/test_backup_restore.py
+          bash tests/test_backup_encrypt.sh
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -174,6 +184,11 @@ jobs:
         run: python tests/test_review_loop.py
       - name: Cost ledger tests on Windows (jobs that finish at once)
         run: python tests/test_cost_ledger.py
+      - name: Backup tests on Windows (encryption, restore, and archives built to escape the restore)
+        run: |
+          if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) { $env:PATH = "C:\Program Files\Git\mingw64\bin;C:\Program Files\Git\usr\bin;" + $env:PATH }
+          openssl version
+          python tests/test_backup_restore.py
       - name: kit-update tests on Windows (install.ps1 stand-in)
         run: python tests/test_kit_update.py
       - name: kit-update zip tests on Windows (install.ps1 stand-in)
@@ -199,6 +214,11 @@ jobs:
         run: python tests/test_recognition.py
       - name: Author's desk tests on Windows
         run: python tests/test_author.py
+      - name: Cross-reference graph, meeting actions, and sharing labels tests on Windows
+        run: |
+          python tests/test_links.py
+          python tests/test_actions.py
+          python tests/test_publish_labels.py
       - name: Permission lists and kit-permissions tests on Windows
         run: python tests/test_permissions.py
       - name: Review rehearsal tests on Windows

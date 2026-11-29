@@ -29,7 +29,9 @@ Kit id and turn on at least one record type below. Record formats are in
   load view (`kit-team load`, the team dashboard) flags a Kit as overloaded.
 - **Include projects:** all. Or a comma-separated list of project names.
 - **Exclude projects:** none. Projects never to share, even when included above.
-- **Classification:** internal. The default for every record: internal or confidential.
+- **Classification:** internal. The default for every record: internal or confidential, written
+  exactly. Anything else stops kit-publish before it writes, so nothing is shared under a label it
+  doesn't know.
 - **Confidential projects:** none. Projects whose records are always marked confidential.
 - **Default project:** general. The project for items that don't name one.
 

@@ -53,9 +53,11 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-mcp-env` | Python 3.8; each token stored in the Keychain (macOS) or Credential Manager (Windows) under the name of the variable the server reads, or set in the environment; the MCP server's own command | Same code; tested against the real Credential Manager in GitHub's Windows checks | A server started through it doesn't start (Claude Code shows it failed, and the note names the entry to store); start that server with its token in the environment instead |
 | `kit-evals` | Python 3.8; Claude Code for --live | Same code | Agent changes and model moves go unchecked |
 | `kit-commitments` | Python 3.8 | Same code | Commitments aren't proposed; add them with `todo` yourself |
+| `kit-actions` | Python 3.8 | Same code | Copy the minutes' actions into `briefs/pending-actions.md` and add the ones you approve with `todo work` yourself |
 | `kit-quality` | Python 3.8 | Same code | Recurring findings are spotted by hand |
 | `kit-refarch` | Python 3.8; a reference-architecture index in the library | Same code | Match by hand with kit-precedent |
 | `kit-sysprofile` | Python 3.8; the library root | Same code | Assemble profiles by hand |
+| `kit-links` | Python 3.8; the library root; pdftotext only to read a PDF | Same code | Follow the ADR and requirement IDs through the documents by hand |
 | `kit-trace` | Python 3.8; the project's IA (Markdown or .docx), plus its GDS, test plan, and change request when they exist; `--xlsx` uses `shared/kit_xlsx.py` (standard library) | Same code | Trace requirements by hand in the template |
 | `kit-signoff` | Python 3.8; the library root (or a project path) | Same code | Keep approvals in a table by hand and compare files yourself |
 | `kit-tradeinsights` | Python 3.8; the trade journal run's `journal/` files | Same code | Read the journals and the monthly scorecard by hand |

@@ -300,11 +300,15 @@ finish() {
 # the system if the process dies, so the guard can't go stale itself. Under it a run looks at the lock again before
 # it clears it, so two runs clearing the same stale lock can't remove the one the other has just taken, and a run
 # fills in its lock before anyone else can look. A run removes a lock only while it carries its own token.
+# No guard, no run (1.8.6): if this zsh can't load zsh/system (zsystem flock), the run doesn't start. The morning
+# brief is written by kit-degraded with the reason, any other run sends a notice, and the health check says how to
+# fix it. Before 1.8.6 such a zsh ran without the guard, so two runs clearing a stale lock could race again.
 LOCKDIR="$LOGDIR/.run.lock"
 LOCKGUARD="$LOGDIR/.run.lock.guard"
 LOCKTOKEN="$$.$(date +%s).$RANDOM"
 waited=0; OWN_LOCK=""; LOCK_REASON=""; HMODE=""; got=1
-zmodload zsh/system 2>/dev/null && LOCK_GUARD_OK=1 || LOCK_GUARD_OK=""
+zmodload zsh/system 2>/dev/null && zsystem supports flock 2>/dev/null && LOCK_GUARD_OK=1 || LOCK_GUARD_OK=""
+[ -n "${KIT_TEST_NO_ZSYSTEM:-}" ] && LOCK_GUARD_OK=""   # tests: act as a zsh that can't load zsh/system
 lock_stale() {
   local pid started now
   now=$(date +%s)
@@ -318,8 +322,8 @@ lock_stale() {
   kill -0 "$pid" 2>/dev/null || return 0           # the run that held it is gone
   [ $(( now - started )) -gt "${RUN_LOCK_STALE:-10800}" ]
 }
-guarded() {   # run "$@" holding the guard; status 3 if the guard couldn't be had in 30 seconds
-  [ -n "$LOCK_GUARD_OK" ] || { "$@"; return }       # a zsh without zsh/system: unguarded, as before 1.8.5
+guarded() {   # run "$@" holding the guard; status 3 if the guard couldn't be had in 30 seconds, 4 with no guard
+  [ -n "$LOCK_GUARD_OK" ] || return 4               # never unguarded (1.8.6)
   local gfd rc
   : >> "$LOCKGUARD" 2>/dev/null
   zsystem flock -t 30 -f gfd "$LOCKGUARD" 2>/dev/null || return 3
@@ -340,7 +344,7 @@ lock_release() {   # under the guard: remove the lock only while it's this run's
   [ "$(cat "$LOCKDIR/token" 2>/dev/null)" = "$LOCKTOKEN" ] && rm -rf "$LOCKDIR"
   return 0
 }
-while true; do
+while [ -n "$LOCK_GUARD_OK" ]; do
   guarded lock_take; got=$?
   if [ "$got" -eq 0 ]; then OWN_LOCK=1; break; fi
   HMODE=$(cat "$LOCKDIR/mode" 2>/dev/null)
@@ -356,6 +360,12 @@ while true; do
   fi
   sleep 15; waited=$((waited + 15))
 done
+SKIP_WHY="and Kit never runs two at once"
+if [ -z "$LOCK_GUARD_OK" ]; then
+  got=4; HMODE=$(cat "$LOCKDIR/mode" 2>/dev/null)   # only looked at: without the guard the lock isn't touched
+  LOCK_REASON="its lock guard can't work (this zsh, ${ZSH_VERSION:-unknown}, can't load zsh/system for zsystem flock)"
+  SKIP_WHY="and Kit doesn't run without its lock guard, so two runs can't overlap; the health check (doctor.py) says how to fix it"
+fi
 if [ -n "$OWN_LOCK" ]; then
   trap 'guarded lock_release' EXIT
 elif [ "$MODE" = "morning" ] && [ "$HMODE" != "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] \
@@ -369,7 +379,7 @@ elif [ "$MODE" = "morning" ] && [ "$HMODE" != "morning" ] && [ "${DEGRADED_MODE:
   finish
 else
   echo "== $(date) $MODE run skipped: $LOCK_REASON (Kit never runs two at once)" >> "$LOG"
-  echo "Kit · Skipped: the $MODE run didn't start because $LOCK_REASON, and Kit never runs two at once. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/skipped-$MODE.txt"
+  echo "Kit · Skipped: the $MODE run didn't start because $LOCK_REASON, $SKIP_WHY. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/skipped-$MODE.txt"
   deliver "$LOGDIR/skipped-$MODE.txt" nobrief >> "$LOG" 2>&1
   echo "== sent skip notice" >> "$LOG"
   run_alerts

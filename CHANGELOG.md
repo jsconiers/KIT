@@ -5,6 +5,61 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [1.8.6] - 2026-11-29
+
+### Fixed
+- `kit-backup restore` could write outside the restore. It checked an archive's own entries but then copied every
+  path its `MANIFEST.json` named, so a crafted archive (an `..` path, an absolute one, or on Windows a backslash or
+  drive) could put a file anywhere the user can write. Every manifest path and every archive entry is now checked
+  before anything is copied: plain relative parts only, resolving inside both the unpacked archive and the
+  restore's destination; on Windows no backslash, drive, reserved character, or name ending in a dot or space; and
+  only what a Kit backup holds (`MANIFEST.json`, `repo.bundle`, and files under `files/`; no links or devices).
+  One bad path refuses the whole restore, naming it, and `verify` reports it (tests/test_backup_restore.py).
+- `kit-publish` shared a label it didn't know as internal: anything not starting with "conf" (condifential,
+  restricted, secret, highly confidential, private) became internal. A record's classification tag must now be
+  `internal` or `confidential` (any case): a record with another isn't published, and an earlier copy of it is
+  withdrawn, even without `--prune` (the folder and SQL transports). An unknown **Classification** in sharing.md
+  stops the run before anything is written, `--dry-run` included (tests/test_publish_labels.py).
+- Encrypted backups failed on Windows: the passphrase went to `openssl` on a spare file descriptor, which Python
+  can't pass there. It now goes on `openssl`'s standard input (`-pass stdin`), the same key as before, so older
+  encrypted backups still restore. GitHub's Windows checks now run the backup tests, encryption and restore
+  included, with Git for Windows' `openssl`.
+- The Mac runner ran without its lock guard when zsh couldn't load `zsh/system` (`zsystem flock`), so two runs
+  clearing a stale lock could race again. Now no guard, no run: the morning brief is written by `kit-degraded`
+  saying why, any other run sends a notice and leaves no done marker, and the health check has a Run lock guard
+  line that fails with how to fix it (tests/test_runsh.sh, tests/test_lock_guard.py).
+- A meeting action whose owner or due date was "to be confirmed" (the scribe's words for anything unclear) counted
+  as confirmed in the morning brief's count, the wrap, meeting prep, and `kit-ppmx actions`, so it was never
+  proposed. They now read the status from the marks after the action, not from its fields, and the degraded brief
+  counts the scribe's "- [action]" lines as well as table rows (`kit_daily.proposal_status`).
+
+### Added
+- `kit-links`: one graph of each project's decisions, documents, minutes, evidence, and [work] tasks, linked by
+  what the files say: ADR, requirement, test, POC, change, and tech-debt IDs; file names; an ADR's Project,
+  Related ADRs, and status (superseded by); and the minutes `kit-decisions` drafted it from. `kit-links PROJECT`
+  shows it, `--mermaid` draws it, `--json` gives it to scripts, `show ID|FILE|WORDS` gives one item and everything
+  linked to it, and `gaps` lists what's missing: an ADR with no project folder, an accepted ADR that no review,
+  sign-off, test result, or trace names, an ADR named but not in the decisions folder, a superseded ADR still cited,
+  requirements in the documents but in no evidence (a trace matrix doesn't count), a project with no evidence, and
+  an action of yours in the minutes that isn't in the queue. Read-only; `--write` saves it in the project's
+  reviews/. Only [work] queue items are read (tests/test_links.py).
+- `kit-actions`: meeting notes into proposed actions, each with an owner by role, a due date, and the words it came
+  from, and nothing in the queue until you approve it. `propose FILE...` reads the scribe's Actions block (and the
+  quote line the scribe now writes under each action) and plain notes ("Action:", "AI:", "TODO:", "Follow-up:",
+  "- [ ]"), with @role and "owner:" for the owner, the due date read from the meeting's date, and anything already
+  proposed or in the queue skipped. `list` and `show A3` give the quote, the file, and the line; `approve A3` makes
+  yours a [work] to-do and someone else's a [work] item in Waiting on others, each with where it came from, marks
+  the line confirmed, and logs who approved it, when, and the quote (`--owner`, `--due`, `--dry-run`); `drop A3`.
+  The quotes stay in `.install/actions/` (owner-only), out of briefs/ and texts, and names become roles
+  ("Dana (DBA)" is DBA; a name alone is to be confirmed). Scheduled runs can't approve or drop
+  (tests/test_actions.py).
+- `kit-author dashboard`: the book launch dashboard: each book's milestones (the checklist done, what's overdue,
+  what's next), royalties month by month for each book and all of them, and a forecast range for the next months:
+  with four or more of the last six months, their straight-line trend give or take its widest miss; with two or
+  three, their lowest to highest; with fewer, it says so. A month no report covers is left out, and the month that
+  isn't over is never counted. `--html` writes the page with the charts (author/royalties/, owner-only),
+  `--deliver` puts it in Kit Output; personal, and never in a text (tests/test_author.py).
+
 ## [1.8.5] - 2026-11-29
 
 ### Fixed

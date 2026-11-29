@@ -206,6 +206,72 @@ check(rc == 0 and "Proof copy ordered" in o, "an unreadable checklist file: the 
 rc, o, e = run("royalties", "import", str(tmp / "junk.csv"))
 check(rc == 1 and "no royalty rows" in e, "a file that isn't a report is refused", e)
 
+# ---------------------------------------------------------------- the launch dashboard (1.8.6)
+kit2 = tmp / "kit2"
+(kit2 / "author/royalties").mkdir(parents=True)
+(kit2 / ".install/shared/morning").mkdir(parents=True)
+(kit2 / "author/books.json").write_text(json.dumps({"books": [
+    {"title": "Ruth & the Harvest", "series": "", "status": "launched", "launch": "2026-05-01", "done": {}},
+    {"title": "The Lamp and the Road", "series": "Lamp", "status": "production", "launch": "2027-01-19",
+     "done": {"Final manuscript locked: every edit in": "2026-10-20", "Cover final: front, spine, and back, with the back-cover copy": "2026-11-04"}},
+]}))
+rows = []
+def row(month, title, royalty, currency="USD", units=3):
+    rows.append({"platform": "kdp", "month": month, "title": title, "format": "ebook", "market": "US", "currency": currency,
+                 "units": units, "royalty": royalty})
+row("2026-04", "Old Book", 7.0)                                   # covered; May has no report at all
+for i, m in enumerate(["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]):
+    row(m, "Ruth & the Harvest", 10.0 * (i + 1))                  # a straight line: 10, 20, ... 60
+row("2026-09", "The Lamp and the Road", 5.0); row("2026-10", "The Lamp and the Road", 15.0)
+row("2026-11", "The Lamp and the Road", 10.0)
+row("2026-11", "Single Month", 4.0)
+row("2026-11", "Ruth & the Harvest", 3.5, currency="EUR")
+row("2026-12", "Ruth & the Harvest", 999.0)                       # the month isn't over: never counted
+(kit2 / "author/royalties/ledger.json").write_text(json.dumps({"rows": rows, "imports": []}))
+env2 = dict(env, KIT_DIR=str(kit2))
+
+
+def run2(*args):
+    r = subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True, env=env2, timeout=120,
+                       stdin=subprocess.DEVNULL)
+    return r.returncode, r.stdout, r.stderr
+
+
+rc, o, e = run2("dashboard")
+check(rc == 0 and o.startswith("Book launch dashboard, Thu 10-Dec-2026 (personal)"), "dashboard: runs, marked personal", o + e)
+check("The Lamp and the Road (production): launches Tue 19-Jan-2027 (in 40 days); checklist 2 of" in o
+      and "overdue:" in o and "next:" in o, "dashboard: a coming launch's milestones (done, overdue, next)", o)
+check("Ruth & the Harvest (launched): launched Fri 01-May-2026" in o, "dashboard: a launched book", o)
+check("Royalties, Apr-2026 to Nov-2026" in o or "Royalties, Jan-2026 to Nov-2026" in o or "to Nov-2026 (USD" in o,
+      "dashboard: royalties up to the last month that's over", o)
+check("999" not in o, "dashboard: the month that isn't over isn't counted", o)
+check("No report imported for May-2026: left out, not counted as nothing" in o, "dashboard: a month no report covers", o)
+check("Other currencies (not converted): 3.50 EUR" in o, "dashboard: other currencies listed, not converted", o)
+check("Ruth & the Harvest: Dec $70.00 to $70.00, Jan $80.00 to $80.00, Feb $90.00 to $90.00 (the trend of the last 6 "
+      "months (+$10.00 a month), give or take its widest miss ($0.00))" in o, "dashboard: four or more months: the trend", o)
+check("The Lamp and the Road: Dec $5.00 to $15.00, Jan $5.00 to $15.00, Feb $5.00 to $15.00 (the lowest to the highest "
+      "of the 3 months so far" in o, "dashboard: two or three months: their range", o)
+check("Single Month: not enough history (1 month of royalties)" in o, "dashboard: one month: not enough history", o)
+allb = [ln for ln in o.splitlines() if ln.strip().startswith("All books:")]
+check(allb and "the trend of the last 6 months" in allb[0], "dashboard: all books together", allb)
+rc, o, e = run2("dashboard", "--ahead", "1", "--months", "3")
+check(rc == 0 and "Forecast, Dec-2026 (a range" in o and "Royalties, Sep-2026 to Nov-2026" in o,
+      "dashboard: --months and --ahead", o + e)
+rc, o, e = run2("dashboard", "--months", "2")
+check(rc == 1 and "--months is 3 to 60" in e, "dashboard: --months out of range", e)
+rc, o, e = run2("dashboard", "--html")
+page = kit2 / "author/royalties/launch-dashboard.html"
+txt = page.read_text() if page.exists() else ""
+check(rc == 0 and "<svg" in txt and "Forecast range" in txt and "Milestones" in txt and "Ruth &amp; the Harvest" in txt
+      and "999" not in txt, "dashboard --html: the page, with the chart and the forecast band", o + e)
+check((oct(page.stat().st_mode & 0o777) == "0o600") if os.name == "posix" and page.exists() else True,
+      "dashboard --html: owner-only, beside the ledger (kept out of history)")
+(kit2 / "author/royalties/ledger.json").unlink()
+rc, o, e = run2("dashboard")
+check(rc == 0 and "Royalties: none imported yet" in o and "Milestones" in o, "dashboard: no royalties yet", o + e)
+rc, o, e = run2("brief", "weekly")
+check("dashboard" not in o.lower() and "forecast" not in o.lower(), "the brief stays as it was (the dashboard is never in a text)", o)
+
 shutil.rmtree(tmp)
 print(f"\n{'FAILED' if fails else 'passed'}: kit-author, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

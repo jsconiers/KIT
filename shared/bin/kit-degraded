@@ -154,7 +154,10 @@ def first_lines(path, n, skip_ok=True):
 
 
 def count_rows(path, word):
-    return sum(1 for ln in kd.read(path).splitlines() if ln.startswith("|") and re.search(rf"\|\s*{word}\s*\|", ln))
+    """Table rows with a cell that is `word`, and "- [action]" lines with that status (kit_daily.proposal_status)."""
+    return sum(1 for ln in kd.read(path).splitlines()
+               if (ln.startswith("|") and re.search(rf"\|\s*{word}\s*\|", ln))
+               or (ln.lstrip().lower().startswith(("- [action]", "* [action]")) and kd.proposal_status(ln) == word))
 
 
 def pending():

@@ -156,15 +156,9 @@ def queue_facts(t, n):
 
 def open_proposal(line):
     """True for a proposal still waiting on the owner: a table row with a "proposed" cell, or a scribe's
-    "- [action]" line not marked confirmed or dropped after its action (an action about "dropped packets"
-    is still open)."""
-    s = line.strip()
-    if s.startswith("|") and not re.fullmatch(r"[|\s:-]+", s):
-        return "proposed" in [c.strip().lower() for c in s.strip("|").split("|")]
-    if s.lower().startswith("- [action]"):
-        tail = s.split("|", 1)[1] if "|" in s else ""
-        return not re.search(r"\b(confirmed|dropped)\b", tail, re.I)
-    return False
+    "- [action]" line not marked confirmed or dropped (kit_daily.proposal_status: an action about "dropped
+    packets", or an owner "to be confirmed", is still open)."""
+    return kd.proposal_status(line) == "proposed"
 
 
 def pending_counts():

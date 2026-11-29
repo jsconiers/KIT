@@ -1,0 +1,680 @@
+#!/usr/bin/env python3
+"""kit-links: one graph of a project's decisions, documents, tasks, and evidence, and the links missing from it.
+
+  kit-links                          every project: what it holds and how many gaps, a line each
+  kit-links PROJECT                  the project's graph: its decisions, documents, evidence, and tasks, what
+                                     links them, and what's missing
+  kit-links PROJECT --mermaid        the same graph as a Mermaid flowchart
+  kit-links PROJECT --json           nodes, links, and gaps as JSON (no project: every project)
+  kit-links show ID|FILE|WORDS       one item and everything linked to it, in every project: ADR-0007, REQ-012,
+                                     a file name (gds-v2.docx) or path in a project, or words from a task
+  kit-links gaps [PROJECT]           only what's missing
+  kit-links PROJECT --write [--force]
+                                     save PROJECT/reviews/links-<YYYY-MM-DD>.md (the text and the Mermaid);
+                                     an existing one is kept unless --force
+  kit-links ... --root DIR           use a library root other than the one in library.md
+
+What it reads (it never changes any of them):
+  projects     each folder under <library root>/artifacts/
+  documents    the files in a project folder (.md, .txt, .docx, and .pdf when pdftotext is installed are read;
+               spreadsheets, decks, and diagrams are listed by name). Minutes are the files under meetings/.
+  evidence     files under traceability/, reviews/, evidence/, standards/, sign-offs/, approvals/, or
+               test-results/, or named like a sign-off, approval, test result, findings, scorecard, or trace
+  decisions    ADR-<nnnn>-*.md in the decisions folder (memory/context/decisions.md, default decisions/ under
+               the library root): title, status, project, related documents and ADRs, and the minutes
+               kit-decisions drafted it from
+  tasks        QUEUE.md items tagged [work] that name a project, an ADR, or another ID; and each minutes
+               file's Actions block (the meeting scribe's "- [action]" lines)
+
+Links come from what the files say: a project holds its files; a file that names ADR-0007, REQ-012, TC-4,
+POC-2, CR-3, or TD-5 links to it; a file that names another by file name links to it; an ADR's Project,
+Related documents, Related ADRs, and Status (superseded by ADR-nnnn) fields; and the source kit-decisions
+recorded. Gaps: an ADR with no project folder; an accepted ADR no evidence names; an ADR named but not in the
+decisions folder; a superseded ADR still cited; requirements (REQ, FR, NFR, BR) in the documents but in no
+evidence; a project with documents and no evidence; and an action of yours in the minutes that isn't in the
+queue (or proposed, or dropped). Personal items never appear: only [work] tasks are read, and
+memory/personal/ isn't. Local files only; it never calls an outside service. The report is work content: it
+stays out of texts.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+
+READ = {".md", ".txt", ".docx", ".pdf"}
+LISTED = {".xlsx", ".xlsm", ".csv", ".pptx", ".drawio", ".vsdx", ".json", ".png", ".svg", ".zip"}
+SKIP_NAMES = {"LOG.md", "INDEX.md"}
+EVIDENCE_DIRS = {"traceability", "reviews", "evidence", "standards", "sign-offs", "signoffs", "approvals",
+                 "test-results"}
+EVIDENCE_NAME = re.compile(r"sign-?off|approval|test-?results?|uat-?results?|findings|scorecard|conformance|"
+                           r"red-team|^trace-", re.I)
+ID_RX = re.compile(r"(?<![A-Za-z0-9-])(ADR|REQ|FR|NFR|BR|TC|TEST|UAT|SIT|POC|CR|TD)-(\d{1,5})(?![A-Za-z0-9])")
+REQUIREMENTS = {"REQ", "FR", "NFR", "BR"}
+FILE_TOKEN = re.compile(r"[A-Za-z0-9][\w.-]*\.(?:md|txt|docx|pdf|xlsx|xlsm|csv|pptx|drawio|vsdx)\b", re.I)
+STEM_TOKEN = re.compile(r"[A-Za-z0-9][\w-]{7,}")
+ACTION_RX = re.compile(r"^\s*[-*]\s*\[action\]\s*(?P<body>.+?)\s*$", re.I)
+QUEUE_RX = re.compile(r"^\s*- \[(?P<x>[ xX])\]\s+(?P<rest>.*)$")
+MAX_READ = 20 * 1024 * 1024
+OWN_REPORT = re.compile(r"^links-\d{4}-\d{2}-\d{2}\.md$")
+SHOWN = {}                                    # normalised ID -> as first written (REQ-2 -> REQ-002)
+SHAPES = {"project": ('(["', '"])'), "decision": ('{{"', '"}}'), "document": ('["', '"]'),
+          "minutes": ('[("', '")]'), "evidence": ('[/"', '"/]'), "task": ('>"', '"]')}
+
+
+def norm_id(prefix, num):
+    return f"ADR-{int(num):04d}" if prefix == "ADR" else f"{prefix}-{int(num)}"
+
+
+def ids_in(text):
+    out = []
+    for m in ID_RX.finditer(text or ""):
+        i = norm_id(m.group(1), m.group(2))
+        SHOWN.setdefault(i, i if i.startswith("ADR-") else m.group(0))
+        if i not in out:
+            out.append(i)
+    return out
+
+
+def shown(i):
+    return SHOWN.get(i, i)
+
+
+def likeness(a, b):
+    wa, wb = kd.words(a), kd.words(b)
+    return len(wa & wb) / len(wa | wb) if wa and wb else 0.0
+
+
+def text_of(path):
+    """A file's text for linking, or None when it can't be read here (listed by name only)."""
+    if path.suffix.lower() not in READ:
+        return None
+    try:
+        if path.stat().st_size > MAX_READ:
+            return None
+        if path.suffix.lower() in (".docx", ".pdf"):
+            import kit_doctext as kdt
+            return "\n".join(b.text for b in kdt.blocks(path))
+        return path.read_text(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 - a damaged document is listed, not fatal
+        return None
+
+
+def kind_of(rel):
+    parts = rel.split("/")
+    if parts[0] == "meetings":
+        return "minutes"
+    if any(p.lower() in EVIDENCE_DIRS for p in parts[:-1]) or EVIDENCE_NAME.search(parts[-1]):
+        return "evidence"
+    return "document"
+
+
+def cells(line):
+    s = line.strip()
+    return [c.strip() for c in s.strip("|").split("|")] if s.startswith("|") else []
+
+
+def adr_fields(text):
+    out = {}
+    for ln in text.splitlines():
+        cs = cells(ln)
+        if len(cs) >= 2 and cs[0] and not re.fullmatch(r":?-{2,}:?", cs[0]) and cs[0].lower() != "field":
+            out.setdefault(cs[0].lower(), cs[1])
+    return out
+
+
+def setting_dir(root):
+    val = kd.setting(kd.read(kd.CONTEXT / "decisions.md"), "Folder")
+    m = re.match(r"`([^`]+)`", val)
+    p = pathlib.Path(os.path.expanduser(m.group(1) if m else "decisions/"))
+    return p if p.is_absolute() else (root / p if root else None)
+
+
+class Graph:
+    def __init__(self, root):
+        self.root = root
+        self.nodes, self.links, self.gaps = {}, [], []
+        self.projects, self._seen = [], set()
+
+    def node(self, nid, kind, label, **kw):
+        if nid not in self.nodes:
+            self.nodes[nid] = {"id": nid, "kind": kind, "label": label, **kw}
+        return self.nodes[nid]
+
+    def link(self, a, b, kind):
+        if a != b and (a, b, kind) not in self._seen:
+            self._seen.add((a, b, kind))
+            self.links.append({"from": a, "to": b, "kind": kind})
+
+    def gap(self, project, kind, text, nodes=()):
+        self.gaps.append({"project": project, "kind": kind, "text": text, "nodes": list(nodes)})
+
+    def around(self, nid):
+        outs = [(x["kind"], x["to"]) for x in self.links if x["from"] == nid]
+        ins = [(x["kind"], x["from"]) for x in self.links if x["to"] == nid]
+        return outs, ins
+
+
+# ---------------------------------------------------------------- building the graph
+def build(root, only=None):
+    g = Graph(root)
+    arts = root / "artifacts"
+    folders = sorted(p for p in arts.iterdir() if p.is_dir() and not p.name.startswith(".")) if arts.is_dir() else []
+    g.projects = [p.name for p in folders]
+    texts = {}                                    # node id -> text, for mentions
+    by_name, by_stem = {}, {}                     # lowercase file name or stem -> [node ids]
+    for proj in folders:
+        pid = f"project:{proj.name}"
+        g.node(pid, "project", proj.name, path=str(proj))
+        for f in sorted(proj.rglob("*")):
+            if not f.is_file() or f.name.startswith((".", "~$")) or f.name in SKIP_NAMES:
+                continue
+            rel = f.relative_to(proj).as_posix()
+            if OWN_REPORT.match(f.name):
+                continue                           # this tool's own reports don't feed the graph
+            if f.suffix.lower() not in READ | LISTED:
+                continue
+            nid = f"file:{proj.name}/{rel}"
+            kind = kind_of(rel)
+            t = text_of(f)
+            g.node(nid, kind, rel, project=proj.name, path=str(f), read=t is not None)
+            g.link(pid, nid, "holds")
+            if t:
+                texts[nid] = t
+            by_name.setdefault(f.name.lower(), []).append((proj.name, nid))
+            if len(f.stem) >= 8 and re.search(r"[-_\d]", f.stem):
+                by_stem.setdefault(f.stem.lower(), []).append((proj.name, nid))
+            if kind == "minutes" and t:
+                for n, line in enumerate(t.splitlines(), 1):
+                    m = ACTION_RX.match(line)
+                    if not m:
+                        continue
+                    parts = [p.strip() for p in m.group("body").split("|")]
+                    fields = {}
+                    for p in parts[1:]:
+                        k, sep, v = p.partition(":")
+                        if sep:
+                            fields[k.strip().lower()] = v.strip()
+                    if not parts[0]:
+                        continue
+                    aid = f"action:{proj.name}/{rel}#{n}"
+                    g.node(aid, "task", parts[0], project=proj.name, source="minutes", owner=fields.get("owner", ""),
+                           due=fields.get("due", ""), status=fields.get("status", "") or "open", path=str(f), line=n)
+                    g.link(aid, nid, "from")
+                    texts[aid] = parts[0]
+
+    # decisions
+    ddir = setting_dir(root)
+    adrs = {}
+    if ddir and ddir.is_dir():
+        for f in sorted(ddir.glob("ADR-*.md")):
+            m = re.match(r"ADR-(\d+)", f.name)
+            if not m:
+                continue
+            t = kd.read(f)
+            num = norm_id("ADR", m.group(1))
+            head = re.search(r"^#\s+ADR-\d+\s*[:.-]?\s*(.+?)\s*$", t, re.M)
+            fl = adr_fields(t)
+            status = re.sub(r"\s+", " ", fl.get("status", "")).strip()
+            adrs[num] = {"file": f, "text": t, "fields": fl}
+            n = g.node(num, "decision", head.group(1) if head else f.stem, path=str(f), status=status,
+                       decided=fl.get("date decided", ""))
+            hit = match_project(fl.get("project", ""), g.projects)
+            if hit:
+                n["project"] = hit
+                g.link(num, f"project:{hit}", "about")
+            texts[num] = t
+    # tasks from the queue ([work] only)
+    section = ""
+    for line in kd.read(kd.KIT / "QUEUE.md").splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        m = QUEUE_RX.match(line)
+        if not m or "[work]" not in line:
+            continue
+        rest = m.group("rest")
+        title = re.search(r"\*\*(.+?)\*\*", rest)
+        title = (title.group(1) if title else rest).replace("[work]", "").strip()
+        status = "done" if m.group("x").lower() == "x" or section == "Done" else \
+            "waiting" if section.lower().startswith("waiting") else "open"
+        due = re.search(r"due (\d{1,2}-[A-Z][a-z]{2}-\d{4})", rest)
+        tid = f"task:{kd.slug(title, 60)}"
+        g.node(tid, "task", title, source="queue", status=status, due=due.group(1) if due else "",
+               section=section)
+        texts[tid] = rest
+
+    # links from what the texts say
+    names = {p: (p.replace("-", " ").lower() if p.count("-") >= 1 else None) for p in g.projects}
+    for nid, t in texts.items():
+        node = g.nodes[nid]
+        low = t.lower()
+        for i in ids_in(t):
+            if i == nid:
+                continue
+            if i.startswith("ADR-"):
+                if i not in g.nodes:
+                    g.node(i, "decision", "(not in the decisions folder)", missing=True)
+                g.link(nid, i, "names")
+            else:
+                g.node(f"id:{i}", "id", shown(i))
+                g.link(nid, f"id:{i}", "names")
+        for table, toks in ((by_name, FILE_TOKEN.findall(t)), (by_stem, STEM_TOKEN.findall(t))):
+            for tok in set(x.lower() for x in toks):
+                for other in pick(table.get(tok, []), node.get("project"), nid):
+                    g.link(nid, other, "names")
+        if node["kind"] == "task" and not node.get("project"):
+            for p, spaced in names.items():
+                if len(p) >= 4 and (re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", low)
+                                    or (spaced and len(spaced.split()) >= 2 and re.search(rf"\b{re.escape(spaced)}\b", low))):
+                    g.link(nid, f"project:{p}", "about")
+    # ADR fields
+    for num, a in adrs.items():
+        fl = a["fields"]
+        st = g.nodes[num]["status"].lower()
+        if "superseded" in st:
+            for i in ids_in(g.nodes[num]["status"]):
+                if i != num:
+                    g.link(i, num, "supersedes")
+        for i in ids_in(fl.get("related adrs", "")):
+            if i != num and i in g.nodes:
+                kind = "supersedes" if re.search(rf"supersedes\s+{i}", fl.get("related adrs", ""), re.I) else "relates"
+                g.link(num, i, kind)
+        src = re.search(r"kit-decisions: source=(\S+?)#row(\d+)", a["text"])
+        if src:
+            target = src.group(1)
+            for nid, n in g.nodes.items():
+                if n["kind"] == "minutes" and (n["path"].endswith(target) or n["label"] == target
+                                               or pathlib.Path(n["path"]).name == pathlib.Path(target).name):
+                    g.link(num, nid, "decided in")
+    # a [work] queue item that is a meeting's action tracks it
+    actions = [n for n in g.nodes.values() if n["kind"] == "task" and n.get("source") == "minutes"]
+    g.queue_titles = []
+    for n in [n for n in g.nodes.values() if n["kind"] == "task" and n.get("source") == "queue"]:
+        g.queue_titles.append(n["label"])
+        for act in actions:
+            if likeness(n["label"], act["label"]) >= 0.5:
+                g.link(n["id"], act["id"], "tracks")
+    for nid in list(g.nodes):
+        n = g.nodes[nid]
+        if n["kind"] == "task" and n.get("source") == "queue":
+            outs = [x["to"] for x in g.links if x["from"] == nid]
+            if not outs:                           # a [work] task that names nothing in the library: left out
+                del g.nodes[nid]
+                continue
+            ps = [o[8:] for o in outs if o.startswith("project:")]
+            ps += [g.nodes[o]["project"] for o in outs if o in g.nodes and g.nodes[o].get("project")]
+            if ps:
+                n["project"] = ps[0]
+    specific = {(x["from"], x["to"]) for x in g.links if x["kind"] not in ("names", "holds")}
+    g.links = [x for x in g.links if x["kind"] != "names" or ((x["from"], x["to"]) not in specific
+                                                                and (x["to"], x["from"]) not in specific)]
+    find_gaps(g, adrs)
+    if only:
+        keep_project(g, only)
+    return g
+
+
+def pick(found, project, me):
+    """The files a name points at: those in the same project; else the only one there is (a name in several
+    other projects is ambiguous, so it links nowhere)."""
+    found = [(p, n) for p, n in found if n != me]
+    same = [n for p, n in found if project and p == project]
+    if same:
+        return same
+    return [found[0][1]] if len(found) == 1 else []
+
+
+def match_project(value, projects):
+    v = (value or "").strip()
+    if not v or v.startswith("<"):
+        return None
+    s = kd.slug(v, 96)
+    for p in projects:
+        if p == s or p.lower() == v.lower():
+            return p
+    for p in projects:
+        if re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", v.lower()):
+            return p
+    return None
+
+
+def project_of(g, nid):
+    return g.nodes[nid].get("project")
+
+
+def find_gaps(g, adrs):
+    links = g.links
+    named = {}
+    for x in links:
+        if x["kind"] == "names":
+            named.setdefault(x["to"], []).append(x["from"])
+    queue = getattr(g, "queue_titles", [])
+    pending = kd.read(kd.BRIEFS / "pending-actions.md").splitlines()
+    for num, n in sorted(g.nodes.items()):
+        if n["kind"] != "decision":
+            continue
+        if n.get("missing"):
+            who = sorted({g.nodes[w]["label"] for w in named.get(num, []) if w in g.nodes})
+            projs = sorted({project_of(g, w) for w in named.get(num, []) if project_of(g, w)})
+            g.gap(projs[0] if projs else None, "missing-decision",
+                  f"{num} is named in {', '.join(who[:4])}{' and more' if len(who) > 4 else ''}, but it isn't in the "
+                  "decisions folder", [num])
+            continue
+        if not n.get("project"):
+            proj = adrs[num]["fields"].get("project", "") if num in adrs else ""
+            g.gap(None, "decision-no-project",
+                  f"{num} ({n['label']}) " + (f"names project {proj!r}, which has no folder under artifacts/"
+                                              if proj and not proj.startswith("<") else "names no project"), [num])
+        status = n.get("status", "").lower()
+        if status.startswith("accepted"):
+            ev = [w for w in named.get(num, []) if g.nodes.get(w, {}).get("kind") == "evidence"]
+            ev += [x["to"] for x in links if x["from"] == num and g.nodes.get(x["to"], {}).get("kind") == "evidence"]
+            if not ev:
+                g.gap(n.get("project"), "decision-no-evidence",
+                      f"{num} ({n['label']}) is accepted, but no review, sign-off, test result, or trace names it",
+                      [num])
+        if "superseded" in status:
+            for w in named.get(num, []):
+                wn = g.nodes.get(w, {})
+                if wn.get("kind") in ("document", "evidence") and wn.get("project"):
+                    st = n.get("status", "")
+                    g.gap(wn["project"], "superseded-cited",
+                          f"{wn['label']} cites {num}, which is {st[:1].lower() + st[1:]}; check it isn't still "
+                          "relied on", [w, num])
+    for p in g.projects:
+        docs = [n for n in g.nodes.values() if n.get("project") == p and n["kind"] in ("document", "minutes")]
+        ev = [n for n in g.nodes.values() if n.get("project") == p and n["kind"] == "evidence"]
+        if docs and not ev:
+            g.gap(p, "project-no-evidence", f"{p} has {len(docs)} document(s) and no evidence (no review, "
+                  "sign-off, test result, or trace)", [f"project:{p}"])
+        in_docs, in_ev = set(), set()
+        for x in links:
+            if x["kind"] != "names" or not x["to"].startswith("id:"):
+                continue
+            src = g.nodes.get(x["from"], {})
+            if src.get("project") != p:
+                continue
+            ident = x["to"][3:]
+            if ident.split("-")[0] not in REQUIREMENTS:
+                continue
+            if src["kind"] == "evidence" and pathlib.Path(src.get("path", "")).name.startswith("trace-"):
+                continue                       # a trace matrix lists every requirement, tested or not
+            (in_ev if src["kind"] == "evidence" else in_docs).add(ident)
+        lost = sorted(in_docs - in_ev, key=id_key)
+        if lost and ev:
+            g.gap(p, "requirement-no-evidence",
+                  f"{span(lost)} appear in {p}'s documents but in none of its evidence", [f"id:{i}" for i in lost])
+        elif lost:
+            pass                                   # the project-no-evidence gap already says so
+        for n in g.nodes.values():
+            if n["kind"] != "task" or n.get("source") != "minutes" or n.get("project") != p:
+                continue
+            if n.get("owner", "").strip().lower() not in ("owner", "me", "you", kd.owner().lower()):
+                continue
+            if re.search(r"\b(done|complete|completed|finished)\b", n.get("status", ""), re.I):
+                continue
+            if any(likeness(n["label"], q) >= 0.5 for q in queue):
+                continue
+            if any(likeness(n["label"], ln.split("|", 1)[0]) >= 0.6 for ln in pending
+                   if ln.strip().lower().startswith("- [action]")):
+                continue
+            g.gap(p, "action-untracked",
+                  f"{g.nodes[n['id']]['label']!r} (yours, from {pathlib.Path(n['path']).name}) isn't in the queue or "
+                  "proposed (kit-actions propose)", [n["id"]])
+
+
+def id_key(i):
+    pre, _, num = i.partition("-")
+    return (pre, int(num) if num.isdigit() else 0)
+
+
+def span(ids):
+    """REQ-1, REQ-2, REQ-3, REQ-7 -> REQ-1 to REQ-3, REQ-7."""
+    out, run = [], []
+    for i in sorted(ids, key=id_key):
+        pre, num = id_key(i)
+        if run and run[-1][0] == pre and run[-1][1] + 1 == num:
+            run.append((pre, num))
+            continue
+        if run:
+            out.append(run)
+        run = [(pre, num)]
+    if run:
+        out.append(run)
+    words = [shown(f"{r[0][0]}-{r[0][1]}") if len(r) == 1 else
+             f"{shown(f'{r[0][0]}-{r[0][1]}')} to {shown(f'{r[-1][0]}-{r[-1][1]}')}" for r in out]
+    return ", ".join(words[:8]) + (f" and {len(words) - 8} more" if len(words) > 8 else "")
+
+
+def keep_project(g, p):
+    """Only the project, what it holds, and what's linked to that."""
+    keep = {f"project:{p}"} | {nid for nid, n in g.nodes.items() if n.get("project") == p}
+    for x in list(g.links):
+        if x["from"] in keep and not x["to"].startswith("project:"):
+            keep.add(x["to"])
+        if x["to"] in keep and not x["from"].startswith("project:"):
+            keep.add(x["from"])
+    g.nodes = {k: v for k, v in g.nodes.items() if k in keep}
+    g.links = [x for x in g.links if x["from"] in keep and x["to"] in keep]
+    g.gaps = [x for x in g.gaps if x["project"] == p or any(n in keep for n in x["nodes"])]
+    g.projects = [p]
+
+
+# ---------------------------------------------------------------- output
+def label(g, nid):
+    n = g.nodes.get(nid)
+    if not n:
+        return nid
+    if n["kind"] == "decision":
+        bits = [b[:1].lower() + b[1:] for b in (n.get("status", ""), n.get("decided", "")) if b and not b.startswith("<")]
+        return f"{nid} {n['label']}" + (f" ({', '.join(bits)})" if bits else "")
+    if n["kind"] == "task":
+        due = n.get("due", "")
+        extra = ["in the queue" if n.get("source") == "queue" else "action",
+                 n.get("owner") and f"owner: {n['owner']}", due and due.lower() != "no date" and f"due {due}",
+                 n.get("status") if n.get("status") not in ("", "open") else ""]
+        return f"{n['label']} ({'; '.join(x for x in extra if x)})"
+    if n["kind"] == "id":
+        return n["label"]
+    return n["label"]
+
+
+def summary(g):
+    lines = [f"kit-links: {len(g.projects)} project(s) under {g.root / 'artifacts'}"]
+    for p in g.projects:
+        ns = [n for n in g.nodes.values() if n.get("project") == p]
+        c = {k: sum(1 for n in ns if n["kind"] == k) for k in ("document", "minutes", "evidence", "decision", "task")}
+        gaps = sum(1 for x in g.gaps if x["project"] == p)
+        lines.append(f"  {p}: {c['document']} document(s), {c['minutes']} minutes, {c['evidence']} evidence, "
+                     f"{c['decision']} decision(s), {c['task']} task(s); {gaps} gap(s)")
+    loose = [x for x in g.gaps if not x["project"]]
+    if loose:
+        lines.append(f"  not tied to a project: {len(loose)} gap(s)")
+    lines.append("Run kit-links PROJECT for one project's graph, or kit-links gaps for what's missing.")
+    return "\n".join(lines)
+
+
+def project_text(g, p):
+    ns = {k: sorted((n for n in g.nodes.values() if n["kind"] == k and (n.get("project") == p or k == "decision")),
+                    key=lambda n: n["id"]) for k in ("decision", "document", "minutes", "evidence", "task")}
+    out = [f"# Links: {p}", "",
+           f"{len(ns['document'])} document(s), {len(ns['minutes'])} minutes, {len(ns['evidence'])} evidence, "
+           f"{len(ns['decision'])} decision(s), {len(ns['task'])} task(s); {len(g.links)} link(s). "
+           f"Generated by kit-links on {kd.fmt(kd.today())} from the files' own text; check before relying on it.", ""]
+    titles = {"decision": "Decisions", "document": "Documents", "minutes": "Minutes", "evidence": "Evidence",
+              "task": "Tasks"}
+    for kind in ("decision", "document", "minutes", "evidence", "task"):
+        if not ns[kind]:
+            continue
+        out += [f"## {titles[kind]}", ""]
+        for n in ns[kind]:
+            outs, ins = g.around(n["id"])
+            out.append(f"- **{label(g, n['id'])}**" + ("" if n.get("read", True) else " (listed by name; not read)"))
+            groups = {}
+            for k, other in outs:
+                if other.startswith("project:"):
+                    continue
+                groups.setdefault({"names": "names", "from": "from", "about": "about", "decided in": "decided in",
+                                   "supersedes": "supersedes", "relates": "relates to"}.get(k, k), []).append(other)
+            for k, other in ins:
+                if other.startswith("project:"):
+                    continue
+                groups.setdefault({"names": "named by", "from": "actions", "supersedes": "superseded by",
+                                   "relates": "related from", "decided in": "decisions"}.get(k, k), []).append(other)
+            for k, items in groups.items():
+                idents = [i[3:] for i in items if i.startswith("id:")]
+                rest = [label(g, i) for i in items if not i.startswith("id:")]
+                text = ", ".join(rest[:6]) + (f" and {len(rest) - 6} more" if len(rest) > 6 else "")
+                if idents:
+                    text = (text + "; " if text else "") + span(idents)
+                out.append(f"  - {k}: {text}")
+        out.append("")
+    out += gaps_text(g, p)
+    return "\n".join(out).rstrip() + "\n"
+
+
+def gaps_text(g, p=None):
+    gaps = [x for x in g.gaps if p is None or x["project"] == p or (x["project"] is None and p and
+                                                                       any(n in g.nodes for n in x["nodes"]))]
+    if not gaps:
+        return ["## Gaps", "", "None found."]
+    out = [f"## Gaps ({len(gaps)})", ""]
+    for x in gaps:
+        out.append(f"- {x['text']}" + (f" [{x['project']}]" if p is None and x["project"] else ""))
+    return out
+
+
+def mermaid(g, p):
+    keep = [n for n in g.nodes.values() if n["kind"] != "id"]
+    ids = {n["id"]: f"n{i}" for i, n in enumerate(sorted(keep, key=lambda n: (n["kind"], n["id"])))}
+    out = ["flowchart LR"]
+    for n in sorted(keep, key=lambda n: (n["kind"], n["id"])):
+        a, b = SHAPES.get(n["kind"], ('["', '"]'))
+        text = label(g, n["id"]) if n["kind"] != "project" else n["label"]
+        text = kd.clip(text, 60).replace('"', "#quot;")
+        out.append(f"  {ids[n['id']]}{a}{text}{b}")
+        out.append(f"  class {ids[n['id']]} {n['kind']}")
+    for x in g.links:
+        if x["from"] in ids and x["to"] in ids:
+            out.append(f"  {ids[x['from']]} -->|{x['kind']}| {ids[x['to']]}")
+    out += ["  classDef project fill:#e8eef7,stroke:#3b5b8c", "  classDef decision fill:#fff4d6,stroke:#9a6b00",
+            "  classDef evidence fill:#e6f4ea,stroke:#2e7d32", "  classDef minutes fill:#f3e8fd,stroke:#6a1b9a",
+            "  classDef task fill:#fde8e8,stroke:#a83232", "  classDef document fill:#ffffff,stroke:#666666"]
+    return "\n".join(out) + "\n"
+
+
+def show(g, query):
+    q = query.strip()
+    m = ID_RX.fullmatch(q.upper()) if ID_RX.fullmatch(q.upper()) else None
+    hits = []
+    if m:
+        i = norm_id(m.group(1), m.group(2))
+        hits = [i] if i in g.nodes else [f"id:{i}"] if f"id:{i}" in g.nodes else []
+    if not hits:
+        low = q.lower()
+        hits = [nid for nid, n in g.nodes.items() if n["kind"] in ("document", "minutes", "evidence")
+                and (n["label"].lower() == low or n["label"].lower().endswith("/" + low)
+                     or f"{n.get('project')}/{n['label']}".lower() == low)]
+    if not hits:
+        scored = sorted(((likeness(q, n["label"]), nid) for nid, n in g.nodes.items() if n["kind"] == "task"),
+                        reverse=True)
+        hits = [nid for s, nid in scored if s >= 0.4][:3]
+    if not hits:
+        return None
+    out = []
+    for nid in hits:
+        n = g.nodes[nid]
+        where = f" [{n['project']}]" if n.get("project") else ""
+        out.append(f"{label(g, nid)}{where} ({'requirement or test ID' if n['kind'] == 'id' else n['kind']})")
+        outs, ins = g.around(nid)
+        for k, other in outs:
+            out.append(f"  {k} -> {label(g, other)}" + where_of(g, other, n))
+        for k, other in ins:
+            out.append(f"  <- {k} {label(g, other)}" + where_of(g, other, n))
+        if not outs and not ins:
+            out.append("  (nothing links to it, and it names nothing)")
+        out.append("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def where_of(g, other, n):
+    o = g.nodes.get(other, {})
+    return f" [{o['project']}]" if o.get("project") and o.get("project") != n.get("project") else ""
+
+
+def as_json(g):
+    return json.dumps({"root": str(g.root), "projects": g.projects, "nodes": list(g.nodes.values()),
+                       "links": g.links, "gaps": g.gaps}, indent=1, default=str)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="kit-links", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("words", nargs="*", help="PROJECT, or show WHAT, or gaps [PROJECT]")
+    ap.add_argument("--mermaid", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--root")
+    a = ap.parse_args(argv)
+    root = pathlib.Path(os.path.expanduser(a.root)) if a.root else kd.library_root()
+    if not root or not root.is_dir():
+        sys.exit("kit-links: no library root; set Library root in memory/context/library.md, or pass --root")
+    w = a.words
+    if w and w[0] == "show":
+        if len(w) < 2:
+            sys.exit("Usage: kit-links show ID|FILE|WORDS")
+        g = build(root)
+        text = show(g, " ".join(w[1:]))
+        if text is None:
+            print(f"kit-links: nothing called {' '.join(w[1:])!r} in the graph (try an ADR or requirement ID, a file "
+                  "name, or words from a [work] task)")
+            return 1
+        print(text, end="")
+        return 0
+    gaps_only = bool(w) and w[0] == "gaps"
+    if gaps_only:
+        w = w[1:]
+    project = w[0] if w else None
+    if len(w) > 1:
+        sys.exit("kit-links: one project at a time")
+    if project:
+        p = pathlib.Path(os.path.expanduser(project))
+        if p.is_dir() and p.parent.resolve() == (root / "artifacts").resolve():
+            project = p.name
+        if not (root / "artifacts" / project).is_dir():
+            sys.exit(f"kit-links: no project folder {root / 'artifacts' / project}")
+    if a.write and not project:
+        sys.exit("kit-links: --write needs a project")
+    g = build(root, project)
+    if a.json:
+        print(as_json(g))
+        return 0
+    if gaps_only:
+        print("\n".join(gaps_text(g, project)))
+        return 0
+    if not project:
+        print(summary(g))
+        return 0
+    if a.mermaid and not a.write:
+        print(mermaid(g, project), end="")
+        return 0
+    text = project_text(g, project)
+    if a.write:
+        out = root / "artifacts" / project / "reviews" / f"links-{kd.today().isoformat()}.md"
+        if out.exists() and not a.force:
+            sys.exit(f"kit-links: {out} exists; add --force to replace it")
+        kd.write(out, text + "\n## Graph\n\n```mermaid\n" + mermaid(g, project) + "```\n")
+        print(f"kit-links: wrote {out}")
+        return 0
+    print(text, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

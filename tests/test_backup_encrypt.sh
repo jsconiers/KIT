@@ -48,7 +48,8 @@ diff -q "$KIT_DIR/QUEUE.md" "$S/restored/QUEUE.md" >/dev/null && [ -f "$S/restor
 BK list | grep -q ".tar.gz.enc" && ok "list shows encrypted backups" || bad "list"
 
 # ---- secrecy: passphrase never on a command line or in output ---------------------------------------
-grep -q "fd:" "$S/openssl-args.txt" && ok "openssl gets the passphrase on a file descriptor" || bad "no fd pass"
+grep -q -- "-pass stdin" "$S/openssl-args.txt" && ! grep -q "fd:" "$S/openssl-args.txt" \
+  && ok "openssl gets the passphrase on its standard input (1.8.6; Windows can't pass a descriptor)" || bad "no stdin pass"
 grep -qF "$PHRASE" "$S/openssl-args.txt" && bad "passphrase appeared in openssl's arguments" \
   || ok "passphrase never in openssl's arguments"
 echo "$out" | grep -qF "$PHRASE" && bad "passphrase printed" || ok "passphrase never printed"

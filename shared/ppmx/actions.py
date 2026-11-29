@@ -60,7 +60,15 @@ def parse(text):
             key, sep, value = p.partition(":")
             if sep:
                 fields[key.strip().lower()] = value.strip()
-        tail = " | ".join(parts[1:]).lower()                # after the action: its words never set the status
+        # The status: what follows the action except its fields ("confirmed 29-Nov-2026"), and a status: field,
+        # so the action's words, or an owner or due date "to be confirmed", never set it (1.8.6).
+        judged = [p for p in parts[1:] if not re.fullmatch(r"[a-z][a-z ]{0,20}", p.partition(":")[0].strip().lower())
+                  or not p.partition(":")[1]] + [fields.get("status", "")]
+        judged += [k for k in ("confirmed", "dropped") if k in fields]
+        end = re.search(r"\b(confirmed|dropped)\b(?:\s+(?:on\s+)?[\w(),/.-]+){0,2}\s*$",
+                        re.sub(r"\bto be confirmed\b", "", parts[-1], flags=re.I), re.I) if len(parts) > 1 else None
+        judged += [end.group(1)] if end else []                 # "source: [PM] dropped": marked at the end
+        tail = re.sub(r"\bto be confirmed\b", "", " | ".join(judged).lower())
         status = ("dropped" if re.search(r"\bdropped\b", tail) else
                   "confirmed" if re.search(r"\bconfirmed\b", tail) else "proposed")
         done = bool(re.search(r"\b(done|complete|completed|finished)\b", fields.get("status", "").lower()))

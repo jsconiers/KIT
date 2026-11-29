@@ -1,5 +1,6 @@
 #!/bin/bash
-# Tests run.sh's per-run time limits, the one-run-at-a-time lock (skipped and reported, never run alongside),
+# Tests run.sh's per-run time limits, the one-run-at-a-time lock (skipped and reported, never run alongside, and
+# never without its guard),
 # the permission lists (kit_permissions.py: its own list, the deny list, and no run without them), the model hook
 # (models.env), and the weekly demand refresh (DEMAND_REFRESH).
 # Everything runs in a throwaway folder with a fake Kit and a fake claude; nothing real is touched.
@@ -185,6 +186,22 @@ for _ in $(seq 40); do [ -f "$S/guarded-done" ] && break; sleep 0.5; done
   && ok "lock: with the guard, a run looks again and leaves the lock a live run has just taken" || bad "guard re-check"
 kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""
 rm -rf "$L" "$G.held" "$S/guarded-done"
+# No guard, no run (1.8.6): a zsh that can't load zsh/system used to run without the guard.
+rm -f "$KIT/.install/logs/skipped-worklist.txt"
+fresh; start=$(date +%s); KIT_TEST_NO_ZSYSTEM=1 run worklist; took=$(( $(date +%s) - start ))
+[ ! -f "$ARGS" ] && grep -q "worklist run skipped: its lock guard can't work" "$LOG" \
+  && grep -q "doesn't run without its lock guard" "$KIT/.install/logs/skipped-worklist.txt" 2>/dev/null \
+  && grep -q "sent skip notice" "$LOG" && [ ! -f "$KIT/.install/logs/$(date +%Y-%m-%d).worklist.done" ] \
+  && ok "no lock guard: the run doesn't start; it's logged and noticed, with no done marker" || bad "unguarded run"
+[ ! -d "$L" ] && [ "$took" -lt 10 ] && ! grep -q "waiting" "$LOG" \
+  && ok "no lock guard: the lock isn't taken or waited on ($took s)" || bad "no-guard lock ($took s)"
+mkdir -p "$L"; echo 999999 > "$L/pid"; echo dead > "$L/token"; echo weekly > "$L/mode"
+fresh; KIT_TEST_NO_ZSYSTEM=1 run worklist
+[ "$(cat "$L/token" 2>/dev/null)" = "dead" ] && [ ! -f "$ARGS" ] \
+  && ok "no lock guard: even a dead run's lock is left alone (clearing it needs the guard)" || bad "no-guard stale clear"
+rm -rf "$L"
+fresh; run worklist
+[ -f "$ARGS" ] && ok "with the guard back, the run goes ahead" || bad "guarded run after"
 printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 rm -f "$KIT/.install/brief.d/40-marker" "$S/hook-ran"
 
@@ -235,6 +252,10 @@ fresh; rm -f "$BRIEF"; run morning
 [ ! -f "$BRIEF" ] && grep -q "morning run skipped: another run (morning)" "$LOG" \
   && ok "degraded: not when the other run is a morning brief itself (it's writing the brief)" || bad "morning holds morning"
 kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""; rm -rf "$KIT/.install/logs/.run.lock"
+fresh; rm -f "$BRIEF"; KIT_TEST_NO_ZSYSTEM=1 run morning
+[ ! -f "$S/claude-args.txt" ] && grep -q "its lock guard can't work" "$BRIEF" 2>/dev/null \
+  && grep -q "degraded brief written" "$LOG" && [ ! -d "$KIT/.install/logs/.run.lock" ] \
+  && ok "no lock guard: the morning brief still comes, from kit-degraded, saying why" || bad "morning without the guard"
 mv "$KIT/.install/shared/kit_permissions.py" "$S/kit_permissions.saved"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; run morning

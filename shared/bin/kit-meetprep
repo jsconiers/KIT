@@ -123,7 +123,9 @@ def pending(title, fname):
     tw = kd.words(title)
     out = []
     for ln in kd.read(kd.BRIEFS / fname).splitlines():
-        if ln.strip().startswith(("|", "- ")) and "dropped" not in ln.lower() and "confirmed" not in ln.lower() \
+        st = kd.proposal_status(ln)
+        if ln.strip().startswith(("|", "- ")) and st not in ("dropped", "confirmed") \
+                and (st or ("dropped" not in ln.lower() and "confirmed" not in ln.lower())) \
                 and len(kd.words(ln) & tw) >= 1 and not re.fullmatch(r"[|\s:-]+", ln):
             out.append(kd.clip(ln.strip("-| "), 140))
     return out[:5]

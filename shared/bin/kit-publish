@@ -16,6 +16,11 @@ memory/decisions/, and, when they exist at the library root named in library.md,
 decision records (ADRs), the knowledge base's decisions, the demand register, status reports, and
 handoff briefs. It never reads memory/personal/, and it blocks any record holding credential-shaped text.
 
+Classification is internal or confidential, written exactly (any case). Another value in sharing.md
+(restricted, secret, a misspelling) stops the run before anything is written; a record whose own
+classification tag is another value isn't published, and an earlier copy of it is withdrawn (1.8.6;
+before, anything not starting with "conf" was shared as internal).
+
 Records are validated against shared/records/schema/ and written one per file through
 shared/kit_transport.py (a SQL server when Transport is sql: UNTESTED): to <outbox>/<kit id>/<type>/<local id>.json, or, when Transport is folder
 and Shared root is set in sharing.md, to <shared root>/kits/<kit id>/records/<type>/<local id>.json
@@ -192,8 +197,7 @@ def settings(kit):
         "publish": listing(raw.get("publish", "none")),
         "include": listing(raw.get("include projects", "all"), none=("all", "")),
         "exclude": [slug(p) for p in listing(raw.get("exclude projects", "none"))],
-        "classification": "confidential" if raw.get("classification", "").lower().startswith("conf")
-        else "internal",
+        "classification": raw.get("classification", "") or "internal",   # checked by class_of in main()
         "confidential": [slug(p) for p in listing(raw.get("confidential projects", "none"))],
         "default_project": slug(raw.get("default project", "")) or "general",
     }
@@ -544,10 +548,33 @@ def collect(kit, cfg, types, notes):
         yield from from_expertise(kit, cfg)
 
 
+CLASSES = ("internal", "confidential")       # the envelope schema's values, and the only ones Kit accepts
+
+
+def class_of(value):
+    """internal or confidential when value is exactly one of them (any case; quotes and a final period aside),
+    else None. Before 1.8.6 anything that didn't start with "conf" became internal, so a misspelled or another
+    label (condifential, restricted, secret, highly confidential) could leave this Kit as internal."""
+    v = str(value or "").strip().strip("`\"'").rstrip(".").strip().lower()
+    return v if v in CLASSES else None
+
+
 def classify(cfg, project, tags):
-    levels = [cfg["classification"], tags.get("classification", "internal"),
+    """confidential when sharing.md's default, the record's own label, or Confidential projects says so, else
+    internal; None when the record's own label isn't one Kit knows (the record isn't published)."""
+    own = tags.get("classification")
+    if own is not None and class_of(own) is None:
+        return None
+    levels = [class_of(cfg["classification"]) or "confidential", class_of(own) if own is not None else "internal",
               "confidential" if project in cfg["confidential"] else "internal"]
-    return "confidential" if any(str(v).startswith("conf") for v in levels) else "internal"
+    return "confidential" if "confidential" in levels else "internal"
+
+
+def label_refusal(rec, tags, source):
+    own = tags.get("classification")
+    shown = f"classification {own!r}" if own else "classification tag is blank and"
+    return (f"  blocked  {rec['id']}: its {shown} isn't internal or confidential (in {source}); "
+            "write one of the two exactly")
 
 
 def wanted(cfg, project):
@@ -583,6 +610,9 @@ def main(argv):
 
     kit = pathlib.Path(a.kit_dir).expanduser()
     cfg = settings(kit)
+    if class_of(cfg["classification"]) is None:
+        sys.exit(f"kit-publish: Classification in memory/context/sharing.md is {cfg['classification']!r}: it must be "
+                 "internal or confidential, so nothing was written")
     types = list(kr.TYPES) if a.types == "all" else listing(a.types) if a.types else cfg["publish"]
     bad = [t for t in types if t not in kr.TYPES]
     if bad:
@@ -610,7 +640,7 @@ def main(argv):
         notes.append("no record types turned on (Publish in sharing.md, or --types)")
 
     counts = {"new": 0, "changed": 0, "unchanged": 0, "blocked": 0, "invalid": 0, "skipped": 0}
-    produced, stamp = set(), kr.now_iso()
+    produced, withdrawn, stamp = set(), set(), kr.now_iso()
     for typ, local, proj, source, body, tags in collect(kit, cfg, types, notes):
         project = proj or cfg["default_project"]
         if not wanted(cfg, project):
@@ -621,6 +651,19 @@ def main(argv):
                "owner_role": role, "project": project, "created": stamp, "updated": stamp,
                "classification": classify(cfg, project, tags), "source": source, "body": body}
         path = home / typ / f"{local}.json"     # the same place transport.publish writes
+        if rec["classification"] is None:     # an unknown label: not published, and an earlier copy is withdrawn
+            counts["blocked"] += 1
+            print(label_refusal(rec, tags, source))
+            if path.exists():
+                withdrawn.add(path)
+                print(f"  {'would withdraw' if a.dry_run else 'withdrawn':<8} {path.relative_to(outbox)} (an "
+                      "earlier copy, so it isn't left shared under the old label)")
+                if not a.dry_run:
+                    try:
+                        transport.remove(path)
+                    except (OSError, kt.TransportError) as ex:
+                        print(f"  blocked  {rec['id']}: couldn't withdraw the earlier copy: {ex}")
+            continue
         hits = kr.secret_hits("\n".join(strings(rec)))
         if hits:
             counts["blocked"] += 1
@@ -650,7 +693,7 @@ def main(argv):
                 counts["blocked"] += 1
                 print(f"  blocked  {rec['id']}: {ex}")
 
-    stale = sorted(p for p in transport.own_record_files() if p not in produced)
+    stale = sorted(p for p in transport.own_record_files() if p not in produced and p not in withdrawn)
     for p in stale:
         verb = "would prune" if a.dry_run and a.prune else "pruned" if a.prune else "stale"
         print(f"  {verb:<8} {p.relative_to(outbox)}")
@@ -674,7 +717,7 @@ def publish_sql(a, kit, cfg, types, kid, role, transport):
     schemas = kr.load_schemas()
     notes = [] if cfg["found"] else ["no sharing.md: using defaults (publish nothing)"]
     counts = {"new": 0, "changed": 0, "unchanged": 0, "blocked": 0, "invalid": 0, "skipped": 0}
-    produced, stamp = set(), kr.now_iso()
+    produced, withdrawn, stamp = set(), set(), kr.now_iso()
     try:
         existing = {}
         for rec, info in transport.scan(schemas, kit_id=kid)[0]:
@@ -689,6 +732,15 @@ def publish_sql(a, kit, cfg, types, kid, role, transport):
             rec = {"schema": typ, "schema_version": kr.current_version(schemas, typ, VERSION), "id": f"{kid}:{typ}:{local}", "kit_id": kid,
                    "owner_role": role, "project": project, "created": stamp, "updated": stamp,
                    "classification": classify(cfg, project, tags), "source": source, "body": body}
+            if rec["classification"] is None:
+                counts["blocked"] += 1
+                print(label_refusal(rec, tags, source))
+                if ref in existing:
+                    withdrawn.add(ref)
+                    print(f"  {'would withdraw' if a.dry_run else 'withdrawn':<8} {ref} (an earlier copy)")
+                    if not a.dry_run:
+                        transport.remove_ref(ref)
+                continue
             hits = kr.secret_hits("\n".join(strings(rec)))
             if hits:
                 counts["blocked"] += 1
@@ -715,7 +767,8 @@ def publish_sql(a, kit, cfg, types, kid, role, transport):
                 except kt.TransportError as ex:
                     counts["blocked"] += 1
                     print(f"  blocked  {rec['id']}: {ex}")
-        stale = sorted(r for r in transport.own_refs() if r not in produced and "/message/" not in r)
+        stale = sorted(r for r in transport.own_refs() if r not in produced and r not in withdrawn
+                       and "/message/" not in r)
         for r in stale:
             print(f"  {'pruned' if a.prune and not a.dry_run else 'stale':<8} {r}")
             if a.prune and not a.dry_run:

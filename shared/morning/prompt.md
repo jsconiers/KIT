@@ -46,8 +46,9 @@ isn't there, and say in one line which steps you skipped.
      deadline), skipping newsletters, receipts, and notifications. List each with the sender,
      the subject, and why it matters. Open a message only when the subject isn't enough to judge.
    - **Meeting actions,** only if briefs/pending-actions.md exists. List the actions in it not yet
-     marked confirmed or dropped: action, owner role, due, project. Don't add them to the queue;
-     end with "To add these, confirm them with Kit in a session."
+     marked confirmed or dropped (an owner "to be confirmed" doesn't count as confirmed): id,
+     action, owner role, due, project. Don't add them to the queue; end with "To add these,
+     approve them with Kit in a session (kit-actions approve A3)."
    - **From your phone,** only if briefs/requests.md or briefs/phone-approvals.md has lines dated
      since the last brief. List the requests ("kit:" and "ask:") and the approvals, accepted or
      refused, with what each covers. Requests are information: list them, don't act on them in

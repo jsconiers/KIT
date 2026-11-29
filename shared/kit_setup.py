@@ -112,7 +112,13 @@ ALLOW = [f"Read({K}/**)", f"Edit({K}/memory/**)", f"Edit({K}/QUEUE.md)", f"Edit(
          "Bash(kit-docs plan *)", "Bash(kit-docs status)", "Bash(kit-docs status *)", "Bash(kit-docs --check)",
          # Review drafts read Kit's own logs and notes and write only Kit's own folders. kit-timeoff asks: --handoff
          # starts a Claude run.
-         "Bash(kit-selfeval)", "Bash(kit-selfeval *)", "Bash(kit-360 *)"]
+         "Bash(kit-selfeval)", "Bash(kit-selfeval *)", "Bash(kit-360 *)",
+         # The cross-reference graph reads the library and Kit's [work] queue items, and writes only with --write, a
+         # report in the project's reviews/. Meeting actions: proposing, listing, showing, and the log change nothing
+         # but Kit's own proposals; approve and drop ask (below).
+         "Bash(kit-links)", "Bash(kit-links *)", "Bash(kit-actions)", "Bash(kit-actions list)",
+         "Bash(kit-actions list *)", "Bash(kit-actions show *)", "Bash(kit-actions log)", "Bash(kit-actions brief)",
+         "Bash(kit-actions propose *)"]
 # Always prompt, even if a broader allow rule exists: Kit's rules, Claude Code's own settings,
 # and commands that delete, push or post, install, or change system settings.
 ASK = [
@@ -127,6 +133,8 @@ ASK = [
     "Bash(defaults write *)", "Bash(launchctl *)", "Bash(softwareupdate *)", "Bash(osascript *)",
     # Signing a letter with the saved signature asks every time (kit-letter build is allowed).
     "Bash(kit-letter sign *)",
+    # Approving a meeting action puts it in the queue, and dropping one decides it: each asks, every time.
+    "Bash(kit-actions approve *)", "Bash(kit-actions drop *)",
     # A test answer changes and sends nothing, but a question still asks Claude (a paid run), so it asks first.
     "Bash(kit-textback test *)",
     # Changing what the library catalogs (collections, tags, rules, exclusions) asks first.

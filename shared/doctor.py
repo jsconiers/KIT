@@ -141,6 +141,22 @@ def check_jobs():
               f"not loaded; run: launchctl bootstrap gui/$(id -u) {plist}")
 
 
+def check_lock_guard(zsh="/bin/zsh"):
+    """macOS: the runner takes its one-run-at-a-time lock under zsystem flock, from zsh/system. Since 1.8.6 a run
+    whose zsh can't load it doesn't start (the morning brief is written without a model), so say so here. The
+    check starts zsh the way launchd does (it reads /etc/zshenv and ~/.zshenv, as run.sh does)."""
+    if sys.platform != "darwin" and not os.environ.get("KIT_TEST_LOCK_GUARD"):
+        return
+    if not os.path.exists(zsh):
+        add("FAIL", "Run lock guard", f"{zsh} is missing, so the scheduled runs can't start")
+        return
+    code, out = run([zsh, "-c", "zmodload zsh/system && zsystem supports flock"], timeout=15)
+    check(code == 0, "Run lock guard", "zsh/system loads (zsystem flock)",
+          f"{zsh} can't load zsh/system (zsystem flock), so scheduled runs don't start and the morning brief is "
+          "written without a model. Check that it's Apple's zsh (zsh --version) and that ~/.zshenv doesn't change "
+          "module_path" + (f" ({out.strip().splitlines()[-1][:120]})" if out.strip() else ""))
+
+
 def check_tasks():
     """Windows: Kit's scheduled tasks (Task Scheduler folder \\Kit\\, from register-tasks.ps1); a disabled one warns."""
     import csv
@@ -1132,7 +1148,7 @@ def main(argv):
         r = readiness()
         print(json.dumps(r, indent=1) if "--json" in argv else render_readiness(r))
         return 0
-    for fn in (check_import, check_settings, check_index, check_setup_paths, check_jobs, check_runs, check_tokens, check_expiry, check_offsite, check_textback, check_library, check_feedback, check_mail_index,
+    for fn in (check_import, check_settings, check_index, check_setup_paths, check_jobs, check_lock_guard, check_runs, check_tokens, check_expiry, check_offsite, check_textback, check_library, check_feedback, check_mail_index,
                check_secrets, check_permissions, check_agents, check_connector_hooks, check_git, check_calendar, check_mail,
                check_guard, check_grammar, check_delivery, check_paused, check_outlook, check_holds,
                check_cost, check_version, check_models, check_direct_models, check_sharing_policy,

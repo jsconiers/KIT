@@ -65,6 +65,8 @@ CIPHER = "aes-256-ctr"
 ITERATIONS = 600_000
 CLOUD_PATTERNS = ("CloudStorage", "OneDrive", "Dropbox", "Google Drive", "GoogleDrive", "iCloud",
                   "Mobile Documents", "Box Sync", "/Volumes/")
+TOP = ("MANIFEST.json", "repo.bundle", "files")      # all a Kit archive holds
+WINDOWS = os.name == "nt"
 
 
 class CryptoError(Exception):
@@ -94,22 +96,18 @@ def passphrase():
 
 
 def _openssl(args, src, dst, secret, iterations=ITERATIONS):
-    """Run openssl enc with the passphrase on a pipe (fd), never on the command line."""
+    """Run openssl enc with the passphrase on its standard input (-pass stdin), never on its command line or in its
+    environment; the data goes through -in and -out files. (Before 1.8.6 the passphrase went on a pipe's file
+    descriptor, which Windows can't hand to another program, so encrypted backups failed there. The key is the
+    same either way: openssl reads the passphrase up to the line break.)"""
     if not shutil.which("openssl"):
         raise CryptoError("openssl isn't on the PATH")
-    r_fd, w_fd = os.pipe()
-    try:
-        os.write(w_fd, secret + b"\n")
-    finally:
-        os.close(w_fd)
-    try:
-        cmd = ["openssl", "enc", *args, "-" + CIPHER, "-pbkdf2", "-iter", str(iterations), "-md", "sha256",
-               "-pass", f"fd:{r_fd}", "-in", str(src), "-out", str(dst)]
-        r = subprocess.run(cmd, pass_fds=(r_fd,), capture_output=True, text=True)
-    finally:
-        os.close(r_fd)
+    cmd = ["openssl", "enc", *args, "-" + CIPHER, "-pbkdf2", "-iter", str(iterations), "-md", "sha256",
+           "-pass", "stdin", "-in", str(src), "-out", str(dst)]
+    r = subprocess.run(cmd, input=secret + b"\n", capture_output=True)
     if r.returncode != 0:
-        raise CryptoError("openssl failed: " + (r.stderr.strip().splitlines() or ["no detail"])[-1])
+        err = r.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise CryptoError("openssl failed: " + (err or ["no detail"])[-1])
 
 
 def _mac_key(secret, salt, iterations=ITERATIONS):
@@ -251,12 +249,67 @@ def archives():
                   key=lambda p: p.name.replace(".enc", ""), reverse=True) if d.is_dir() else []
 
 
+def unsafe_path(rel):
+    """Why rel can't name a file inside a backup or a restore, or "" when it's a plain relative path: parts
+    separated by "/", none empty, "." or "..", and not absolute. On Windows also no backslash, colon (a drive, or
+    a stream), or other character Windows reads as part of a path; on a Mac or Linux a backslash or a colon is an
+    ordinary character in a file's name."""
+    if not isinstance(rel, str) or not rel:
+        return "an empty path"
+    if "\x00" in rel:
+        return "a NUL character"
+    if rel.startswith("/"):
+        return "an absolute path"
+    if any(part in ("", ".", "..") for part in rel.split("/")):
+        return "an empty, \".\", or \"..\" part"
+    if WINDOWS:
+        bad = sorted({c for c in rel if c in '\\:*?"<>|' or ord(c) < 32})
+        if bad:
+            return "a character Windows reads as part of a path: " + " ".join(repr(c) for c in bad)
+        if any(part.rstrip(". ") != part for part in rel.split("/")):
+            return "a part ending in a dot or a space, which Windows drops"
+    return ""
+
+
+def inside(base, rel):
+    """base/rel, fully resolved, when it stays inside base; None when it doesn't (or rel isn't a plain path)."""
+    if unsafe_path(rel):
+        return None
+    root = os.path.realpath(base)
+    full = os.path.realpath(os.path.join(root, *rel.split("/")))
+    try:
+        return full if os.path.commonpath([root, full]) == root and full != root else None
+    except ValueError:                                   # another drive, on Windows
+        return None
+
+
 def safe_members(tar):
+    """The archive's entries, each checked first: a plain relative path (unsafe_path), only what kit-backup writes
+    (MANIFEST.json and repo.bundle as files, everything else under files/), and only files and folders. A leading
+    "./" is taken off first, and the archive's own top folder (".") left out, so a backup unpacked and packed
+    again with `tar -czf x.tar.gz .` still reads."""
+    members = []
     for m in tar.getmembers():
         name = m.name
-        if name.startswith("/") or ".." in pathlib.PurePosixPath(name).parts or not (m.isfile() or m.isdir()):
-            raise RuntimeError(f"unsafe entry in archive: {name}")
-    return tar.getmembers()
+        while name.startswith("./"):
+            name = name[2:]
+        if name in ("", ".") and m.isdir():
+            continue
+        m.name = name
+        members.append(m)
+    for m in members:
+        name = m.name
+        why = unsafe_path(name)
+        top = name.split("/", 1)[0]
+        if not why and top not in TOP:
+            why = "not part of a Kit backup"
+        elif not why and top != "files" and ("/" in name or not m.isfile()):
+            why = "not part of a Kit backup"
+        elif not why and not (m.isfile() or m.isdir()):
+            why = "not a file or a folder"
+        if why:
+            raise RuntimeError(f"unsafe entry in archive: {name!r} ({why})")
+    return members
 
 
 def extract(archive, dest):
@@ -362,10 +415,20 @@ def check(archive):
         mpath = pathlib.Path(tmp, "MANIFEST.json")
         if not mpath.exists():
             return ["no MANIFEST.json"]
-        manifest = json.loads(mpath.read_text(encoding="utf-8-sig"))
+        try:
+            manifest = json.loads(mpath.read_text(encoding="utf-8-sig"))
+        except ValueError:
+            return ["MANIFEST.json isn't readable"]
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+            return ["MANIFEST.json isn't a Kit backup's manifest"]
+        root = pathlib.Path(tmp, "files")
         for rel, digest in manifest["files"].items():
-            p = pathlib.Path(tmp, "files", rel)
-            if not p.exists():
+            p = inside(root, rel)
+            if p is None:                                # 1.8.6: every path stays inside the archive's files/
+                problems.append(f"unsafe path in the manifest: {rel!r} ({unsafe_path(rel) or 'outside the archive'})")
+                continue
+            p = pathlib.Path(p)
+            if not p.is_file():
                 problems.append(f"missing: {rel}")
             elif sha256(p) != digest:
                 problems.append(f"checksum differs: {rel}")
@@ -421,11 +484,20 @@ def restore(arg, to):
         dest.mkdir(parents=True, exist_ok=True)
         if os.name != "nt":
             os.chmod(dest, 0o700)
-        src = pathlib.Path(tmp, "files")
-        for rel in manifest["files"]:
-            target = dest / rel
+        root = pathlib.Path(tmp, "files")
+        plan, unsafe = [], []
+        for rel in manifest["files"]:               # every source and target, checked before anything is copied
+            src, target = inside(root, rel), inside(dest, rel)
+            if src is None or target is None:
+                unsafe.append(rel)
+            else:
+                plan.append((pathlib.Path(src), pathlib.Path(target)))
+        if unsafe:
+            sys.exit("kit-backup: the archive names files outside the restore, so nothing was restored: "
+                     + ", ".join(repr(r) for r in unsafe[:5]))
+        for src, target in plan:
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src / rel, target)
+            shutil.copy2(src, target)
         g = manifest.get("git")
         if g:
             git("init", "-q", str(dest))

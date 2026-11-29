@@ -216,10 +216,12 @@ computer.
   decisions, actions, and disagreements between the sources flagged.
 - **Reach it:** the meeting (project and date), or "process the meeting inbox".
 - **Routine:** after it reports, have the librarian catalog the minutes and the curator record the
-  decisions. Copy the minutes' Actions block into `briefs/pending-actions.md` as proposals. In a
-  session, {{OWNER}} confirms each: his become `[work]` items (`todo work ...`), others' go to
-  Waiting on others, the rest are marked dropped. Mark each line confirmed or dropped in the file.
-  Nothing goes in the queue unconfirmed.
+  decisions. Run `kit-actions propose <minutes>` to add the Actions block to
+  `briefs/pending-actions.md` as proposals (it keeps each one's quote, file, and line). In a
+  session, show them (`kit-actions list`, `kit-actions show A3`), say what each approval will add,
+  and on {{OWNER}}'s yes run `kit-actions approve A3`: his become `[work]` items, others' go to
+  Waiting on others (`--owner ROLE` when the owner is to be confirmed). `kit-actions drop A3` for
+  the rest. Nothing goes in the queue unapproved, and never from a scheduled run.
 - **Setup:** `memory/context/meetings.md`.
 
 ## standards-checker
