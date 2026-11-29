@@ -18,6 +18,10 @@ versions follow [semantic versioning](https://semver.org).
   Each lock carries its run's token, and a run removes a lock only while it carries its own, so one cleared by age
   and taken by another run is left alone when the first ends (run.sh and run.ps1; tests/test_runsh.sh,
   tests/test_runps1.sh).
+- On Windows, two jobs finishing at once could lose a line of Kit's cost ledger (`kit-review-loop` runs three
+  reviewers side by side): an append there is a move to the end of the file and then a write, so two could land on
+  the same spot. `kit-cost` now takes appends one at a time there, with a lock on a file beside the ledger
+  (tests/test_cost_ledger.py, in the Windows checks too).
 
 ## [1.8.4] - 2026-11-29
 

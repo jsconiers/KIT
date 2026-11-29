@@ -412,10 +412,56 @@ def cmd_record(args):
 def append(rec):
     LEDGER.parent.mkdir(parents=True, exist_ok=True)
     new = not LEDGER.exists()
-    with open(LEDGER, "a") as f:
-        f.write(json.dumps(rec) + "\n")
+    line = json.dumps(rec) + "\n"
+    with _one_at_a_time():
+        with open(LEDGER, "a") as f:
+            f.write(line)
     if new and os.name != "nt":
         os.chmod(LEDGER, 0o600)
+
+
+class _one_at_a_time:
+    """Several jobs can finish at once (kit-review-loop runs three reviewers side by side). On the Mac and Linux an
+    append is one write at the end of the file; on Windows it's a move to the end, then a write, so two at once can
+    land on the same spot and a line is lost. There, a lock on a file beside the ledger takes them one at a time
+    (up to 10 seconds; after that the line is written anyway)."""
+
+    def __enter__(self):
+        self.f = None
+        if os.name != "nt":
+            return self
+        import errno
+        import msvcrt
+        import time
+        lock = str(LEDGER) + ".lock"
+        try:
+            open(lock, "a").close()
+            self.f = open(lock, "r+")
+        except OSError:
+            return self
+        for _ in range(200):
+            try:
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+                return self
+            except OSError as e:
+                if e.errno not in (errno.EACCES, errno.EDEADLK):   # not "another job has it": don't wait on it
+                    break
+                time.sleep(0.05)
+        self.f.close()
+        self.f = None
+        return self
+
+    def __exit__(self, *exc):
+        if self.f is not None:
+            import msvcrt
+            try:
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+            self.f.close()
+        return False
 
 
 def cmd_record_usage(args):

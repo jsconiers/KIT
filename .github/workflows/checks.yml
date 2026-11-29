@@ -172,6 +172,8 @@ jobs:
         run: python tests/test_mcp_launch.py
       - name: kit-review-loop tests on Windows
         run: python tests/test_review_loop.py
+      - name: Cost ledger tests on Windows (jobs that finish at once)
+        run: python tests/test_cost_ledger.py
       - name: kit-update tests on Windows (install.ps1 stand-in)
         run: python tests/test_kit_update.py
       - name: kit-update zip tests on Windows (install.ps1 stand-in)
