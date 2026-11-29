@@ -12,6 +12,7 @@ for HTTP, the session and protocol headers seen, are appended to it as JSON line
 import http.server
 import json
 import os
+import socketserver
 import sys
 
 LOG = os.environ.get("FAKE_MCP_LOG")
@@ -108,9 +109,15 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
 
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):   # as HTTPServer's, without its DNS lookup of the address (socket.getfqdn): it only names
+        socketserver.TCPServer.server_bind(self)   # the server, and on some Macs (GitHub's among them) takes seconds
+        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "--http":
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        srv = Server(("127.0.0.1", 0), H)
         with open(sys.argv[2], "w") as f:
             f.write(str(srv.server_address[1]))
         srv.serve_forever()

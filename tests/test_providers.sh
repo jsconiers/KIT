@@ -25,7 +25,7 @@ cat > "$S/script.json" <<'EOF'
 EOF
 FAKE_EXPECT_CREDENTIAL="test-credential" python3 "$HERE/tests/fake_llm_server.py" "$S/script.json" "$S/port" "$S/log.jsonl" &
 SRV=$!
-for _ in $(seq 50); do [ -s "$S/port" ] && break; sleep 0.1; done
+for _ in $(seq 150); do [ -s "$S/port" ] && break; sleep 0.1; done
 export PORT=$(cat "$S/port")
 mkdir -p "$S/bin"
 cat > "$S/bin/security" <<'EOF'

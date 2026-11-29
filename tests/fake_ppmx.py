@@ -20,6 +20,7 @@ her no resources, ideas, or challenges, as a live tenant did). Anything else get
 import argparse
 import copy
 import json
+import socketserver
 import threading
 import urllib.parse
 import uuid
@@ -335,10 +336,16 @@ def make_handler(fake):
     return Handler
 
 
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):   # as HTTPServer's, without its DNS lookup of the address (socket.getfqdn): it only names
+        socketserver.TCPServer.server_bind(self)   # the server, and on some Macs (GitHub's among them) takes seconds
+        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
+
+
 def start(port=0, host="127.0.0.1"):
     """Start a fake in a background thread: (server, fake state, base URL)."""
     fake = Fake()
-    server = ThreadingHTTPServer((host, port), make_handler(fake))
+    server = _Server((host, port), make_handler(fake))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, fake, f"http://{host}:{server.server_address[1]}{PREFIX}"
 

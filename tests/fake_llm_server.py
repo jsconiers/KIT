@@ -14,6 +14,7 @@ header was present and whether it matched FAKE_EXPECT_CREDENTIAL, and the body).
 import http.server
 import json
 import os
+import socketserver
 import sys
 import threading
 
@@ -58,7 +59,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):   # as HTTPServer's, without its DNS lookup of the address (socket.getfqdn): it only names
+        socketserver.TCPServer.server_bind(self)   # the server, and on some Macs (GitHub's among them) takes seconds
+        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
+
+
+srv = Server(("127.0.0.1", 0), H)
 with open(portfile, "w") as f:
     f.write(str(srv.server_address[1]))
 srv.serve_forever()

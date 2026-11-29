@@ -53,7 +53,7 @@ def scenario(anthropic, openai=None, args=(), stdin="", enabled_phase=2, paused=
     (d / "script.json").write_text(json.dumps({"anthropic": anthropic, "openai": openai or []}))
     srv = subprocess.Popen([sys.executable, str(HERE / "tests/fake_llm_server.py"), str(d / "script.json"),
                             str(d / "port"), str(d / "log.jsonl")], env={**os.environ, "FAKE_EXPECT_CREDENTIAL": "test-credential"})
-    for _ in range(50):
+    for _ in range(150):
         if (d / "port").exists() and (d / "port").read_text(): break
         time.sleep(0.1)
     port = (d / "port").read_text()

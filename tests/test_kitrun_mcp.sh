@@ -110,7 +110,7 @@ def scenario(agent_name, anthropic, args=(), runcfg=None):
     (d / "script.json").write_text(json.dumps({"anthropic": anthropic, "openai": []}))
     srv = subprocess.Popen([sys.executable, str(HERE / "tests/fake_llm_server.py"), str(d / "script.json"),
                             str(d / "port"), str(d / "log.jsonl")], env={**os.environ, "FAKE_EXPECT_CREDENTIAL": "test-credential"})
-    for _ in range(50):
+    for _ in range(150):
         if (d / "port").exists() and (d / "port").read_text(): break
         time.sleep(0.1)
     port = (d / "port").read_text()
@@ -197,7 +197,7 @@ for sse in ("0", "1"):
     pf = S / f"http-port-{sse}"
     hs = subprocess.Popen([sys.executable, str(HERE / "tests/fake_mcp_server.py"), "--http", str(pf)],
                           env={**os.environ, "FAKE_MCP_LOG": str(MCP_LOG), "FAKE_MCP_SSE": sse})
-    for _ in range(50):
+    for _ in range(150):
         if pf.exists() and pf.read_text(): break
         time.sleep(0.1)
     url = f"http://127.0.0.1:{pf.read_text()}/mcp"

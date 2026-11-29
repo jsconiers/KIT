@@ -214,6 +214,17 @@ except ks.Invalid as ex:
 
 # ---------------------------------------------------------------------------------------------------------------
 # Phase 2: the server.
+import socket  # noqa: E402
+_getfqdn = socket.getfqdn
+looked_up = []
+socket.getfqdn = lambda *a: looked_up.append(a) or "localhost"
+try:
+    s0 = ui.Server(("127.0.0.1", 0), ui.Handler)
+    s0.server_close()
+finally:
+    socket.getfqdn = _getfqdn
+ok(not looked_up and s0.server_port > 0, "the server starts without a DNS lookup of its address (seconds on some Macs)",
+   str(looked_up))
 srv, st = ui.make_server(KIT, idle=120)
 st.platform = "darwin"
 srv.rebuild = False

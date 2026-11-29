@@ -28,20 +28,26 @@ LEDGER="$KIT/.install/logs/cost.jsonl"
 # A local stand-in for the API, so the connection check before each run never reaches the internet: every
 # run probes it (ANTHROPIC_BASE_URL), with no proxy, unless a test sets its own address or proxy.
 cat > "$S/srv.py" <<'PY'
-import http.server, sys
+import http.server, socketserver, sys
 log = open(sys.argv[2], "a")
 class H(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self):
         log.write(self.path + "\n"); log.flush()
         self.send_response(204); self.end_headers()
     def log_message(self, *a): pass
-s = http.server.HTTPServer(("127.0.0.1", 0), H)
+class S(http.server.HTTPServer):
+    def server_bind(self):   # no DNS lookup of the address (socket.getfqdn): seconds on some Macs
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
+s = S(("127.0.0.1", 0), H)
 open(sys.argv[1], "w").write(str(s.server_port))
 s.serve_forever()
 PY
 python3 "$S/srv.py" "$S/port" "$S/hits" & SRV=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$S/port" ] && break; sleep 0.5; done
-PORT=$(cat "$S/port")
+for _ in $(seq 30); do [ -s "$S/port" ] && break; sleep 0.5; done
+PORT=$(cat "$S/port" 2>/dev/null)
+# Without the stand-in every run would wait out its connection check (CONNECTION_WAIT), so stop here.
+[ -n "$PORT" ] || { echo "FAIL the local stand-in server didn't start"; echo "run.ps1 tests: 0 passed, 1 failed"; exit 1; }
 export ANTHROPIC_BASE_URL="http://127.0.0.1:$PORT"
 unset HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy
 run() { USERPROFILE="$S/home" KIT_DIR="$KIT" PATH="$S/bin:$PATH" pwsh -NoProfile -File "$HERE/platform/windows/morning/run.ps1" "$1" >/dev/null 2>&1; }

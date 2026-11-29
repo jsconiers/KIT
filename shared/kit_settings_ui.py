@@ -49,6 +49,7 @@ import os
 import pathlib
 import re
 import secrets
+import socketserver
 import subprocess
 import sys
 import time
@@ -690,6 +691,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 class Server(http.server.HTTPServer):
     allow_reuse_address = False
+
+    def server_bind(self):   # as HTTPServer's, without its DNS lookup of the address (socket.getfqdn), which
+        socketserver.TCPServer.server_bind(self)   # only names the server and takes seconds on some Macs
+        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
 
     def handle_error(self, request, client_address):   # keep tracebacks (and any header) out of the terminal
         print("kit-settings ui: a request failed", file=sys.stderr)

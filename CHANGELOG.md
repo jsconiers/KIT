@@ -59,6 +59,10 @@ versions follow [semantic versioning](https://semver.org).
   path is inside the allowed folders and doesn't look like a credential, the checks `read_file` makes
   (tests/test_kitrun.sh).
 - The public repository ignores transfer files (`.xfer-*`) and editor leftovers (`*.orig`, `*.rej`, `*~`).
+- `kit-settings ui` and the local stand-ins the tests start no longer look their own address up in DNS when they
+  start (`http.server` does, only to name itself), which takes several seconds on some Macs, GitHub's among them.
+  The tests wait up to 15 seconds for a stand-in, and run.ps1's tests stop at once without one rather than wait out
+  each run's connection check (tests/test_settings.py).
 
 ## [1.8.3] - 2026-11-22
 
