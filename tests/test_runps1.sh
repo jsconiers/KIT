@@ -57,6 +57,7 @@ fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/br
 cat > "$S/bin/claude" <<EOF
 #!/bin/bash
 printf "%s\\n" "\$@" > "$S/claude-args.txt"
+[ -n "\${FAKE_EXEC:-}" ] && sh -c "\$FAKE_EXEC"
 sleep \${FAKE_SLEEP:-0} || exit 1   # a killed run stops here, as a real claude process would
 [ -n "\${FAKE_FAIL:-}" ] && exit 3
 if [ -n "\${FAKE_FLAKY:-}" ]; then
@@ -160,6 +161,40 @@ mkdir -p "$KIT/.install/logs/.run.lock"; echo 999999 > "$KIT/.install/logs/.run.
 fresh; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
 [ "$took" -lt 12 ] && ! grep -q "waiting for another run" "$LOG" && ok "lock: a dead run's lock is cleared at once" || bad "stale lock ($took s)"
 [ ! -d "$KIT/.install/logs/.run.lock" ] && ok "lock: released when the run ends" || bad "lock not released"
+
+# The guard (1.8.5): taking, clearing, and releasing the lock happen with .run.lock.guard held open alone.
+L="$KIT/.install/logs/.run.lock"; G="$KIT/.install/logs/.run.lock.guard"
+rm -rf "$L"
+fresh; FAKE_EXEC="cat '$L/token' > '$S/token-seen'; echo someone-else > '$L/token'" run worklist
+[ -s "$S/token-seen" ] && [ "$(cat "$L/token" 2>/dev/null)" = "someone-else" ] && [ -f "$G" ] \
+  && ok "lock: a run's lock carries its token, and a lock taken over mid-run is left when it ends" || bad "foreign lock released"
+rm -rf "$L" "$S/token-seen"
+# Two runs clearing the same stale lock: the test holds the guard (flock, as .NET does for FileShare.None) while the
+# lock is stale, then swaps in a live run's lock before letting go.
+printf 'DELIVERY="local"\nRUN_LOCK_WAIT="0"\n' > "$M/config"
+mkdir -p "$L"; echo 999999 > "$L/pid"; echo dead > "$L/token"; echo weekly > "$L/mode"
+rm -f "$G.held"
+python3 -c '
+import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)
+fcntl.flock(fd, fcntl.LOCK_EX)
+open(sys.argv[1] + ".held", "w").close()
+time.sleep(8)' "$G" & GH=$!
+for _ in $(seq 50); do [ -f "$G.held" ] && break; sleep 0.1; done
+fresh; rm -f "$S/guarded-done"
+( run worklist; touch "$S/guarded-done" ) &
+sleep 5
+[ "$(cat "$L/token" 2>/dev/null)" = "dead" ] && [ ! -f "$ARGS" ] \
+  && ok "lock: a stale lock isn't cleared while another process holds the guard" || bad "stale lock cleared without the guard"
+sleep 60 & HOLDER=$!
+rm -rf "$L"; mkdir "$L"; echo $HOLDER > "$L/pid"; echo live > "$L/token"; echo weekly > "$L/mode"; date +%s > "$L/started"
+wait $GH
+for _ in $(seq 60); do [ -f "$S/guarded-done" ] && break; sleep 0.5; done
+[ "$(cat "$L/token" 2>/dev/null)" = "live" ] && [ ! -f "$ARGS" ] && grep -q "worklist run skipped: another run (weekly)" "$LOG" \
+  && ok "lock: with the guard, a run looks again and leaves the lock a live run has just taken" || bad "guard re-check"
+kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""
+rm -rf "$L" "$G.held" "$S/guarded-done"
+printf 'DELIVERY="local"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 
 # ---- degraded mode ---------------------------------------------------------------------------
 rm -rf "$KIT/.install/logs/.run.lock"

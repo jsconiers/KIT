@@ -885,6 +885,7 @@ run `platform\windows\uninstall.ps1` and `unregister-tasks.ps1`. To reinstall la
 | "KitMessages needs Full Disk Access" | Allow KitMessages.app in System Settings > Privacy & Security > Full Disk Access (again after a rebuild) |
 | `kit-library` says it needs folder permission | Build KitLibrary.app (`platform/mac/library/build.sh`) and allow it under Files and Folders |
 | "waiting for another run (MODE) to finish" in the log | The lock is working; a run that died leaves a lock that's cleared automatically |
+| "waiting: the lock guard (logs/.run.lock.guard) is held", or a skip because "its lock couldn't be checked" | Each run holds the guard only for the moment it takes to look at the lock, and the system drops it when a process ends, so a process is stuck holding it: find it (`lsof ~/Claude/Agents/kit/.install/logs/.run.lock.guard` on the Mac; Resource Monitor's handle search on Windows) and end it |
 | "Kit · Skipped: the X run didn't start because another run (Y) was still going" | Kit never runs two at once. Y ran past `RUN_LOCK_WAIT`; the next scheduled X runs as usual (the morning brief came from Kit's files). If it keeps happening, move one job's time or raise `RUN_LOCK_WAIT` |
 | "its permission list couldn't be built (kit_permissions.py)" | The run didn't start: `.install/shared/kit_permissions.py` is missing or failed (its error is in that day's log). Rerun the installer, or `kit-update` |
 | Calendar and mail marked stale, AppleEvent error -1712 | Outlook didn't answer; restart Outlook. `kit-outlook` retries before each run. |

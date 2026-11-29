@@ -529,7 +529,15 @@ function Complete-Run {
 # run alongside the other: the morning brief is written by kit-degraded with no model call, and any other run sends
 # a notice and leaves no done marker, so it can be run again. A lock whose run has died, or older than
 # RUN_LOCK_STALE seconds (default 10800, longer than any run, so its process id was reused), is cleared.
+# Taking the lock, clearing a stale one, and releasing one happen only under a guard: .run.lock.guard held open by
+# this process alone (FileShare.None) for the moment it takes to look at the lock and change it, and closed by the
+# system if the process dies, so the guard can't go stale itself. Under it a run looks at the lock again before it
+# clears it, so two runs clearing the same stale lock can't remove the one the other has just taken; New-Item's
+# check-then-create can't let two runs both take it; and a run fills in its lock before anyone else can look. A run
+# removes a lock only while it carries its own token.
 $LockDir = Join-Path $LogDir ".run.lock"
+$LockGuard = Join-Path $LogDir ".run.lock.guard"
+$LockToken = "$PID.$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()).$(Get-Random)"
 $LockWait = [int](Cfg "RUN_LOCK_WAIT" "1800")
 $LockStale = [int](Cfg "RUN_LOCK_STALE" "10800")
 $OwnLock = $false
@@ -553,31 +561,59 @@ function Test-LockStale {
     if (-not (Get-Process -Id $hp -ErrorAction SilentlyContinue)) { return $true }   # the run that held it is gone
     return (($now - $started) -gt $LockStale)
 }
-while ($true) {
-    try {
-        New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop | Out-Null
-        $OwnLock = $true
-        break
-    } catch {}
-    if (Test-LockStale) {
-        Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue
-        continue
+function Invoke-LockGuarded([scriptblock]$Body) {
+    # 0 when $Body returns true, 1 when it returns false, 3 when the guard couldn't be had in 30 seconds.
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    $guard = $null
+    while ($null -eq $guard) {
+        try {
+            $guard = [System.IO.File]::Open($LockGuard, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite,
+                [System.IO.FileShare]::None)
+        } catch {
+            if ([DateTime]::UtcNow -ge $deadline) { return 3 }
+            Start-Sleep -Milliseconds 200
+        }
     }
+    try { if (& $Body) { return 0 } else { return 1 } } finally { $guard.Dispose() }
+}
+function Enter-RunLock {   # under the guard: take the lock if it's free or stale, filled in before the guard is let go
+    if (Test-Path -LiteralPath $LockDir) {
+        if (-not (Test-LockStale)) { return $false }
+        Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $LockDir) { return $false }
+    }
+    try { $null = New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop } catch { return $false }
+    Set-Content -LiteralPath (Join-Path $LockDir "token") -Value $LockToken -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $LockDir "pid") -Value $PID -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $LockDir "mode") -Value $Mode -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $LockDir "started") -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Encoding ASCII
+    return $true
+}
+function Exit-RunLock {   # under the guard: remove the lock only while it's this run's
+    if ((Get-LockFile "token") -eq $LockToken) { Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue }
+    return $true
+}
+$got = 1
+while ($true) {
+    $got = Invoke-LockGuarded { Enter-RunLock }
+    if ($got -eq 0) { $OwnLock = $true; break }
     $HolderMode = Get-LockFile "mode"
     if ($HolderMode -eq "") { $HolderMode = "unknown" }
     if ($waited -ge $LockWait) {
         $wtxt = if ($waited -ge 120) { "$([math]::Floor($waited / 60)) minutes" } else { "$waited seconds" }
-        $LockReason = "another run ($HolderMode) was still going after $wtxt"
+        if ($got -eq 3) { $LockReason = "its lock couldn't be checked for $wtxt (logs/.run.lock.guard was held)" }
+        else { $LockReason = "another run ($HolderMode) was still going after $wtxt" }
         break
     }
-    if ($waited -eq 0) { Write-Log "== $(Get-Date) ${Mode}: waiting for another run ($HolderMode) to finish" }
+    if ($waited -eq 0) {
+        if ($got -eq 3) { Write-Log "== $(Get-Date) ${Mode}: waiting: the lock guard (logs/.run.lock.guard) is held" }
+        else { Write-Log "== $(Get-Date) ${Mode}: waiting for another run ($HolderMode) to finish" }
+    }
     Start-Sleep -Seconds 15
     $waited += 15
 }
 if ($OwnLock) {
-    Set-Content -LiteralPath (Join-Path $LockDir "pid") -Value $PID -Encoding ASCII
-    Set-Content -LiteralPath (Join-Path $LockDir "mode") -Value $Mode -Encoding ASCII
-    Set-Content -LiteralPath (Join-Path $LockDir "started") -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Encoding ASCII
+    # Enter-RunLock filled in the lock (token, process id, mode, start) under the guard.
 } elseif ($Mode -eq "morning" -and $HolderMode -ne "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
     # The other run's lock is left alone. The brief still comes, from Kit's files.
     Write-Log "== $(Get-Date) start $Mode $Test"
@@ -940,7 +976,7 @@ if ($allowed.Count -eq 0 -or $denied.Count -eq 0) {
         $null = Send-Brief $failFile $false
         Write-Log "== sent failure notice"
         Invoke-RunAlerts
-        Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue   # this run's lock
+        $null = Invoke-LockGuarded { Exit-RunLock }   # this run's lock
         $OwnLock = $false
         exit 0
     }
@@ -1118,8 +1154,8 @@ Write-Log "== $(Get-Date) end $Mode rc=$rc"
 
 Complete-Run
 } finally {
-    # Release the lock only if this run took it.
-    if ($OwnLock) { Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue }
+    # Release the lock only if this run took it, and only while it's still this run's.
+    if ($OwnLock) { $null = Invoke-LockGuarded { Exit-RunLock } }
 }
 
 exit 0

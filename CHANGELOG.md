@@ -5,6 +5,20 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [1.8.5] - 2026-11-29
+
+### Fixed
+- Two runs clearing the same stale lock could remove each other's: each checked that the lock was stale, then
+  removed whatever lock was there by the time it got to it, which could be the one the other had just taken. Taking
+  the lock, clearing a stale one, and releasing one now happen only under a guard, `.run.lock.guard` in the logs
+  folder, held for the moment it takes to look at the lock and change it (zsh's `zsystem flock` on the Mac; on
+  Windows the file held open by one process alone) and dropped by the system when the process ends, so the guard
+  can't go stale itself. Under it a run looks at the lock again before it clears it, and fills in its own before
+  anyone else can look; on Windows two runs can no longer both take a free lock (`New-Item` checks, then creates).
+  Each lock carries its run's token, and a run removes a lock only while it carries its own, so one cleared by age
+  and taken by another run is left alone when the first ends (run.sh and run.ps1; tests/test_runsh.sh,
+  tests/test_runps1.sh).
+
 ## [1.8.4] - 2026-11-29
 
 ### Added

@@ -191,7 +191,9 @@ launchd/Task Scheduler -> run.sh <mode>
   usage-limit guard (kit_limits): a recorded limit before its reset -> skip; morning -> kit-degraded
   lock (one run at a time, taken before anything below writes the brief's shared files): wait up to
      RUN_LOCK_WAIT, then skip and report, never run alongside (morning -> kit-degraded; others a notice and
-     no done marker); a dead run's lock, or one older than RUN_LOCK_STALE, is cleared
+     no done marker); a dead run's lock, or one older than RUN_LOCK_STALE, is cleared. Taking, clearing,
+     and releasing it happen under an OS-held guard (.run.lock.guard), so a lock is looked at again before
+     it's cleared, and a run removes only a lock that carries its own token
   kit-outlook check --recover (morning, weekly) -> version and calendar probe; hung -> notify or restart (opt-in)
   kit-calcache save when Outlook answers; stale calendar copy in the prompt when it doesn't
   doctor --brief, kit-audit (morning, weekly)

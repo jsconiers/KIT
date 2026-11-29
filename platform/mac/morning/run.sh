@@ -295,8 +295,16 @@ finish() {
 # the other: the morning brief is written by kit-degraded with no model call, and any other run sends a notice and
 # leaves no done marker, so it can be run again. A lock whose run has died, or older than RUN_LOCK_STALE seconds
 # (default 10800, longer than any run, so its pid was reused), is cleared.
+# Taking the lock, clearing a stale one, and releasing one happen only under a guard: an OS lock on
+# .run.lock.guard (zsystem flock), held for the moment it takes to look at the lock and change it, and dropped by
+# the system if the process dies, so the guard can't go stale itself. Under it a run looks at the lock again before
+# it clears it, so two runs clearing the same stale lock can't remove the one the other has just taken, and a run
+# fills in its lock before anyone else can look. A run removes a lock only while it carries its own token.
 LOCKDIR="$LOGDIR/.run.lock"
-waited=0; OWN_LOCK=""; LOCK_REASON=""; HMODE=""
+LOCKGUARD="$LOGDIR/.run.lock.guard"
+LOCKTOKEN="$$.$(date +%s).$RANDOM"
+waited=0; OWN_LOCK=""; LOCK_REASON=""; HMODE=""; got=1
+zmodload zsh/system 2>/dev/null && LOCK_GUARD_OK=1 || LOCK_GUARD_OK=""
 lock_stale() {
   local pid started now
   now=$(date +%s)
@@ -310,21 +318,46 @@ lock_stale() {
   kill -0 "$pid" 2>/dev/null || return 0           # the run that held it is gone
   [ $(( now - started )) -gt "${RUN_LOCK_STALE:-10800}" ]
 }
+guarded() {   # run "$@" holding the guard; status 3 if the guard couldn't be had in 30 seconds
+  [ -n "$LOCK_GUARD_OK" ] || { "$@"; return }       # a zsh without zsh/system: unguarded, as before 1.8.5
+  local gfd rc
+  : >> "$LOCKGUARD" 2>/dev/null
+  zsystem flock -t 30 -f gfd "$LOCKGUARD" 2>/dev/null || return 3
+  "$@"; rc=$?
+  zsystem flock -u $gfd 2>/dev/null
+  return $rc
+}
+lock_take() {   # under the guard: take the lock if it's free or stale, filled in before the guard is let go
+  if [ -e "$LOCKDIR" ]; then
+    lock_stale || return 1
+    rm -rf "$LOCKDIR" || return 1
+  fi
+  mkdir "$LOCKDIR" 2>/dev/null || return 1
+  print -r -- "$LOCKTOKEN" > "$LOCKDIR/token"; echo $$ > "$LOCKDIR/pid"; print -r -- "$MODE" > "$LOCKDIR/mode"
+  date +%s > "$LOCKDIR/started"
+}
+lock_release() {   # under the guard: remove the lock only while it's this run's
+  [ "$(cat "$LOCKDIR/token" 2>/dev/null)" = "$LOCKTOKEN" ] && rm -rf "$LOCKDIR"
+  return 0
+}
 while true; do
-  if mkdir "$LOCKDIR" 2>/dev/null; then OWN_LOCK=1; break; fi
-  if lock_stale; then rm -rf "$LOCKDIR"; continue; fi
+  guarded lock_take; got=$?
+  if [ "$got" -eq 0 ]; then OWN_LOCK=1; break; fi
   HMODE=$(cat "$LOCKDIR/mode" 2>/dev/null)
   if [ "$waited" -ge "${RUN_LOCK_WAIT:-1800}" ]; then
     [ "$waited" -ge 120 ] && wtxt="$((waited / 60)) minutes" || wtxt="${waited} seconds"
-    LOCK_REASON="another run (${HMODE:-unknown}) was still going after $wtxt"
+    if [ "$got" -eq 3 ]; then LOCK_REASON="its lock couldn't be checked for $wtxt (logs/.run.lock.guard was held)"
+    else LOCK_REASON="another run (${HMODE:-unknown}) was still going after $wtxt"; fi
     break
   fi
-  [ "$waited" -eq 0 ] && echo "== $(date) $MODE: waiting for another run (${HMODE:-unknown}) to finish" >> "$LOG"
+  if [ "$waited" -eq 0 ]; then
+    if [ "$got" -eq 3 ]; then echo "== $(date) $MODE: waiting: the lock guard (logs/.run.lock.guard) is held" >> "$LOG"
+    else echo "== $(date) $MODE: waiting for another run (${HMODE:-unknown}) to finish" >> "$LOG"; fi
+  fi
   sleep 15; waited=$((waited + 15))
 done
 if [ -n "$OWN_LOCK" ]; then
-  echo $$ > "$LOCKDIR/pid"; print -r -- "$MODE" > "$LOCKDIR/mode"; date +%s > "$LOCKDIR/started"
-  trap 'rm -rf "$LOCKDIR"' EXIT
+  trap 'guarded lock_release' EXIT
 elif [ "$MODE" = "morning" ] && [ "$HMODE" != "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] \
      && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
   # The other run's lock is left alone. The brief still comes, from Kit's files.

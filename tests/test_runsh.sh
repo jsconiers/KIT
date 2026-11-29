@@ -25,6 +25,7 @@ fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/br
 cat > "$S/home/.local/bin/claude" <<EOF
 #!/bin/bash
 printf "%s\\n" "\$@" > "$S/claude-args.txt"
+[ -n "\${FAKE_EXEC:-}" ] && sh -c "\$FAKE_EXEC"
 sleep \${FAKE_SLEEP:-0}
 [ -n "\${FAKE_FAIL:-}" ] && exit 3
 if [ -n "\${FAKE_FLAKY:-}" ]; then
@@ -146,8 +147,45 @@ fresh; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
 grep -q "start morning" "$LOG" && [ -f "$S/hook-ran" ] && ok "lock: run proceeds after clearing, pre-steps and all" || bad "run after stale lock"
 fresh; (FAKE_SLEEP=4 HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" worklist >/dev/null 2>&1 &); sleep 2
 [ "$(cat "$KIT/.install/logs/.run.lock/mode" 2>/dev/null)" = "worklist" ] && [ -s "$KIT/.install/logs/.run.lock/started" ] \
-  && [ -s "$KIT/.install/logs/.run.lock/pid" ] && ok "lock: a running run records its pid, mode, and start" || bad "lock contents"
+  && [ -s "$KIT/.install/logs/.run.lock/pid" ] && [ -s "$KIT/.install/logs/.run.lock/token" ] \
+  && ok "lock: a running run records its pid, mode, start, and token" || bad "lock contents"
 for _ in 1 2 3 4 5 6 7 8; do [ -d "$KIT/.install/logs/.run.lock" ] || break; sleep 1; done
+
+# The guard (1.8.5): taking, clearing, and releasing the lock happen under an OS lock on .run.lock.guard.
+L="$KIT/.install/logs/.run.lock"; G="$KIT/.install/logs/.run.lock.guard"
+rm -rf "$L"
+fresh; FAKE_EXEC="echo someone-else > '$L/token'" run worklist
+[ -f "$ARGS" ] && [ "$(cat "$L/token" 2>/dev/null)" = "someone-else" ] \
+  && ok "lock: a run leaves a lock that's no longer its own when it ends (taken over mid-run)" || bad "foreign lock released"
+[ -f "$G" ] && ok "lock: the guard file is in the logs folder" || bad "no guard file"
+rm -rf "$L"
+# Two runs clearing the same stale lock: the test holds the guard while the lock is stale, then swaps in a live
+# run's lock before letting go. The run can't clear the stale lock without the guard, and once it has the guard it
+# looks again and leaves the live one alone. (Before 1.8.5 it removed whatever lock was there by then.)
+printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="0"\n' > "$M/config"
+mkdir -p "$L"; echo 999999 > "$L/pid"; echo dead > "$L/token"; echo weekly > "$L/mode"
+rm -f "$G.held"
+python3 -c '
+import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)
+fcntl.lockf(fd, fcntl.LOCK_EX)
+open(sys.argv[1] + ".held", "w").close()
+time.sleep(6)' "$G" & GH=$!
+for _ in $(seq 50); do [ -f "$G.held" ] && break; sleep 0.1; done
+fresh; rm -f "$S/guarded-done"
+( HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" worklist >/dev/null 2>&1; touch "$S/guarded-done" ) &
+sleep 3
+[ "$(cat "$L/token" 2>/dev/null)" = "dead" ] && [ ! -f "$ARGS" ] \
+  && ok "lock: a stale lock isn't cleared while another process holds the guard" || bad "stale lock cleared without the guard"
+sleep 60 & HOLDER=$!
+rm -rf "$L"; mkdir "$L"; echo $HOLDER > "$L/pid"; echo live > "$L/token"; echo weekly > "$L/mode"; date +%s > "$L/started"
+wait $GH
+for _ in $(seq 40); do [ -f "$S/guarded-done" ] && break; sleep 0.5; done
+[ "$(cat "$L/token" 2>/dev/null)" = "live" ] && [ ! -f "$ARGS" ] && grep -q "worklist run skipped: another run (weekly)" "$LOG" \
+  && ok "lock: with the guard, a run looks again and leaves the lock a live run has just taken" || bad "guard re-check"
+kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""
+rm -rf "$L" "$G.held" "$S/guarded-done"
+printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 rm -f "$KIT/.install/brief.d/40-marker" "$S/hook-ran"
 
 # ---- degraded mode ---------------------------------------------------------------------------
