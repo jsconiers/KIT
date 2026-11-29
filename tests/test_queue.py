@@ -258,8 +258,9 @@ def main():
     ok("Sprint review" in wk and "kit-queue hygiene --json" in wk, "weekly prompt has the sprint review and hygiene")
     mp = (SHARED / "morning/prompt.md").read_text()
     ok("Queue hygiene" in mp and "apply verdicts H1 keep" in mp, "morning prompt has the hygiene section")
-    rs = (REPO / "platform/mac/morning/run.sh").read_text()
-    ok("kit-queue hygiene:*" in rs, "run.sh allows kit-queue hygiene")
+    rs = (REPO / "shared/kit_permissions.py").read_text()
+    ok("kit-queue hygiene:*" in rs and "kit_permissions.py" in (REPO / "platform/mac/morning/run.sh").read_text(),
+       "run.sh allows kit-queue hygiene (its own list, from kit_permissions.py)")
 
     # --- a roadmap split into groups numbers across all groups, in order
     sys.path.insert(0, str(SHARED))

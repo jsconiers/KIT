@@ -157,7 +157,7 @@ def main():
             sb.mkdir(parents=True)
             for n in ("kit-outlook", "kit-calcache"):
                 shutil.copy(HERE / "shared/bin" / n, sb / n)
-            for n in ("kit_calcache.py", "kit_daily.py"):
+            for n in ("kit_calcache.py", "kit_daily.py", "kit_permissions.py"):
                 shutil.copy(HERE / "shared" / n, k / ".install/shared" / n)
             (k / ".install/shared/morning").mkdir(parents=True)
             shutil.copy(HERE / "shared/morning/prompt.md", k / ".install/shared/morning/prompt.md")

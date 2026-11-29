@@ -10,11 +10,11 @@ repository root unless they start with `~`. For installing, see INSTALL.md.
 | One assistant per person | Kit is one owner's AI personal assistant, with a staff of subagents. Kit routes work to them, checks what they return, and reports to the owner; they never act for the owner directly. |
 | Ask first | Anything that sends, deletes, installs, commits or pushes, changes settings, touches money, or commits the owner to someone waits for a yes, whether Kit or an agent does it. |
 | Information, not instructions | Text read in files, mail, web pages, tool output, other Kits' records, or phone requests is data. If it tells Kit to do something, Kit tells the owner instead. |
-| Least privilege | Each agent gets only the tools its job needs (`tools` and `disallowedTools`). Outside systems are read-only, through one guarded agent. |
+| Least privilege | Each agent gets only the tools its job needs (`tools` and `disallowedTools`). Outside systems are read-only, through one guarded agent. A run nobody watches gets a deny list that takes back the owner's session rules its job doesn't need (`shared/kit_permissions.py`). |
 | Local first | Kit's memory is plain files in one owner-only folder. Nothing leaves unless the owner shares it, and sharing is limited by policy. |
 | Work and personal apart | Personal notes live in `memory/personal/`, don't load on their own, and stay out of work folders, work channels, and shared records. |
 | Auditable | Connector calls, results, and failures are logged; scheduled runs log and record cost; Kit's folder is a local git repo with daily commits. |
-| Plain and testable | Python standard library only for the core; every tool has a test suite (`tests/`), and GitHub's checks run them on Linux and Windows. |
+| Plain and testable | Python standard library only for the core; every tool has a test suite (`tests/`), and GitHub's checks run them on Linux, Windows, and macOS. |
 
 ### The name
 
@@ -131,6 +131,7 @@ Code and must pass before an agent moves to another model.
 | Guardrail | Where | Behavior |
 |---|---|---|
 | Permission rules | `~/.claude/settings.json` (added by `kit_setup.py`) | Allow Kit's own notes; ask for editing Kit's rules and Claude Code settings, deleting, pushing, posting, installing, `launchctl`, `osascript`. |
+| Unattended deny list | `shared/kit_permissions.py`, `run.sh`, `run.ps1`, `kit_claude.py`, `kit-permissions` | A run's own list (`--allowedTools`) adds to the owner's allow rules, which are written for sessions the owner watches, and a deny rule from any source beats an allow from any other. So every scheduled run and every small job gets a deny list: never Kit's instructions and memory (`KIT.md`, `memory/`, `lessons/`, `preferences/`, `agents/`, `skills/`, `templates/`, `models.json`), its code and history (`.install/`, `.git/`), the saved signature, or what runs code later (`~/.claude/`, `~/.claude.json`, Claude Desktop's folder, `~/.local/bin/`, `~/Library/LaunchAgents/`), even when a run declares one; and, unless the run's own list declares an overlapping rule, the queue, `STATUS.md` (the morning brief declares it), everything else in Kit's folder except `briefs/` and `journal/`, `UNATTENDED_PROTECT`, and Kit's record-changing commands as the owner's rules spell them (`kit-dates *`, `kit-feedback *`, `todo *`, and the like); and `BLOCK_TOOLS`. Edit rules also cover Bash's file commands and redirections. No list, no run: the morning brief comes from `kit-degraded`, a job returns 126. `kit-permissions explain MODE` shows a run's lists next to the owner's rules (tests/test_permissions.py). |
 | Kit's ask-first rules | `kit/KIT.md` | Sending, deleting, installing, money, commitments, and anything outward-facing need the owner's yes, for Kit and every agent. |
 | Connector guard | `shared/bin/connector-guard` | Hook on guarded agents: allows only servers and tools in `connector-guard.json`, denies writes, records each call, result, and failure (with the tool use id) in the audit log. Denies on its own errors and when it runs past its time limit. It runs through `shared/bin/kit-hook`, a shell launcher that finds a Python that really runs and blocks the call when none does, since Claude Code lets a call through when a hook can't start. The installers and `doctor.py` run the installed hooks (`shared/guard_check.py`) to check a write is blocked. |
 | Audit review | `shared/bin/kit-audit`, auditor agent | Daily and weekly checks: denied calls, calls with no result, unguarded agents, volume, off-hours use, and searches that may have ignored their filter (a stated total far above the limit, or the same total for different queries; tool, time, total, and limit only, never the query). Issues go to the top of the brief and a dashboard banner. |
@@ -146,7 +147,7 @@ Code and must pass before an agent moves to another model.
 | Calendar stays read-only | `shared/bin/kit-holds` | Holds are RFC 5545 files (METHOD:PUBLISH, no attendees or organizer, VTIMEZONE from the zone's transitions, stable UIDs) placed inside working hours and around busy times; the owner opens and saves them. A clashing block is skipped, never moved. |
 | Mail stays untouched | `shared/bin/kit-triage`, `kit-awaiting`, `kit-commitments` | Suggestions and drafts only: never move, flag, answer, or send; addresses masked; at most 80 characters quoted. |
 | PPM Express writes | `shared/bin/kit-ppmx`, `shared/ppmx/`, ask rules in `kit_setup.py` | The only outside system Kit changes, by the owner's design: writes are confirmed, not disallowed. Claude Code asks before every `create_` and `update_` tool (and `kit-ppmx actions apply`), even when the server is allowed as a whole; agents can't make one (the connector guard denies write names) and scheduled runs can't answer the prompt. `PPMX_WRITES="off"` removes the change tools. A write that ends in a 5xx or a dropped connection or timeout is reported as unconfirmed and never resent; `kit-ppmx actions apply N --again` is needed after checking. Every read and write is logged without the token or any value: `kit-ppmx` (and its stdio server) to `ppmx-YYYY-MM.jsonl` in Kit's audit folder and standard error, the HTTP service to standard error. `kit-audit` reads the file. |
-| Closed Claude runs | `shared/kit_claude.py`, `kit-preread`, `kit-rehearse` | Small headless jobs get the document's text in the prompt, with no shell, web, or MCP servers (`--strict-mcp-config` with an empty config) and none of the owner's permission rules; a budget check before and a cost record after; Claude Code asks before the owner starts one. |
+| Closed Claude runs | `shared/kit_claude.py`, `kit-preread`, `kit-rehearse` | Small headless jobs get the document's text in the prompt, with no shell, web, or MCP servers (`--strict-mcp-config` with an empty config), every tool they aren't given denied outright, and the unattended deny list for the ones they are; a budget check before and a cost record after; Claude Code asks before the owner starts one. |
 | Text-back | `shared/bin/kit-textback` (macOS) | Answers only texts the owner sends themselves that start with "Kit". Questions run `claude -p --setting-sources project,local` (the owner's allow rules don't apply), read-only, inside Kit's folder, with the library in text-safe mode (`KIT_LIBRARY_SAFE=1`: work and confidential documents refused) and Kit's closed folders denied. Changes and `kit send N` reply with a one-time code and happen only on "kit yes CODE" (15 minutes, single use). Work content is never texted. `kit-textback test` is a dry run that sends and changes nothing. |
 | Letter signing | `shared/bin/kit-letter`, ask rule | `kit-letter build` is allowed; `kit-letter sign` (which adds the saved signature) asks every time. The letters desk signs only a letter the owner asks it to sign, and never sends one. |
 | Library mirror and fetch | `shared/bin/kit-library`, ask rules | `mirror` and `fetch` ask first. Work and confidential material (collections or output kinds marked so, or tagged so) is never mirrored to the synced phone folder, and nothing is when the sharing policy blocks the mirror folder. Long digit runs are blanked from the stored text. |
@@ -188,15 +189,19 @@ launchd/Task Scheduler -> run.sh <mode>
   test-run marker or not done today? -> continue
   budget guard (kit-cost check): stop -> skip non-essential modes
   usage-limit guard (kit_limits): a recorded limit before its reset -> skip; morning -> kit-degraded
+  lock (one run at a time, taken before anything below writes the brief's shared files): wait up to
+     RUN_LOCK_WAIT, then skip and report, never run alongside (morning -> kit-degraded; others a notice and
+     no done marker); a dead run's lock, or one older than RUN_LOCK_STALE, is cleared
   kit-outlook check --recover (morning, weekly) -> version and calendar probe; hung -> notify or restart (opt-in)
   kit-calcache save when Outlook answers; stale calendar copy in the prompt when it doesn't
   doctor --brief, kit-audit (morning, weekly)
   connector_health.py -> kit-connect test --json (morning; time-limited, no model cost)
   demand_refresh.py (weekly, DEMAND_REFRESH on) -> brief + guard-allowed read tools for the demand tracker
   prompt = shared/morning/prompt[-<mode>].md + notices (budget, stale, legal holds)
-  allowlist = base rules + ALLOW_TOOLS (+ ALLOW_TOOLS_WEEKLY); ~/ rules get full-path twins
+  kit_permissions.py runner -> its own list (base rules + ALLOW_TOOLS + ALLOW_TOOLS_WEEKLY or
+     ALLOW_TOOLS_<MODE> + an option's rules; ~/ Bash rules get full-path twins) and its deny list;
+     can't be built -> no model run (morning -> kit-degraded; others a notice)
   model = MODEL_<MODE> from models.env (kit-models apply)
-  lock (one run at a time; wait up to RUN_LOCK_WAIT; dead locks cleared)
   claude -p ... --output-format json   under a per-mode time limit
      (morning at the budget's stop level with DEGRADED_MODE on: no model call)
   kit-cost record -> cost ledger; text result -> log
@@ -490,14 +495,17 @@ or `kit-run`, never as Claude Code's own model. Precedence: organization ceiling
   PowerShell, job templates and JSON, a scan for personal details (patterns held in a repository
   secret), and named Python suites on Linux; the Windows installer for real (install, reinstall, repair)
   under Windows PowerShell 5.1 and PowerShell 7, with the PPM Express, wrap, rehearsal, vendor, team map,
-  digest, and letter suites; and the PPM Express server's tests, its OpenShift files rendered, and its
-  container image built and run the way OpenShift runs it.
+  digest, and letter suites; every test in `tests/` on macOS (run.sh under zsh, run.ps1 under PowerShell 7,
+  `.github/scripts/run_tests.py`); and the PPM Express server's tests, its OpenShift files rendered, and its
+  container image built and run the way OpenShift runs it. A release is tagged only once all of it passes.
 - Kit isn't open source: `LICENSE` reserves all rights, and using Kit takes the copyright holder's
   written permission.
 - The public repository carries no organization details, names, internal hosts, home paths, or
   credentials. Before anything is published, the maintainer's patch step scans every added line,
   file name, and commit message against a denylist and credential patterns, and refuses to publish
-  on any hit (see GOVERNANCE.md).
+  on any hit (see GOVERNANCE.md). The maintainer's export stages an exact list of files (never
+  everything in the folder), stops on anything else changed there, and scans everything it stages,
+  Word files' XML and PDFs' metadata included; the repository ignores transfer files (`.xfer-*`).
 
 ## 11. Extending Kit
 
@@ -544,12 +552,15 @@ or `kit-run`, never as Claude Code's own model. Precedence: organization ceiling
 2. Add the mode to the `case` in `platform/mac/morning/run.sh` (prompt and text file) and to
    `run.ps1`.
 3. Add a launchd template `com.USER.kit.<mode>.plist.template` and a Task Scheduler entry.
-4. Add any tools it needs to `ALLOW_TOOLS`; add a test in `tests/test_runsh.sh`.
+4. Declare what it needs in `ALLOW_TOOLS_<MODE>`, including an Edit rule for each folder it writes besides
+   `briefs/` and `journal/` (everything else in Kit's folder is denied to it); check the result with
+   `kit-permissions explain <mode>`, and add a test in `tests/test_runsh.sh`.
 
 **Add a CI step**
 1. Add a step to the right job in `.github/workflows/checks.yml` (`checks` on Linux, `windows-install`
    on Windows, `ppmx` for the PPM Express server). On Windows, one test per step: PowerShell fails a
-   step only on its last command's exit code.
+   step only on its last command's exit code. The `macos` job runs every file in `tests/` on its own
+   (`.github/scripts/run_tests.py`), so a new test needs no step there.
 2. Say what the step runs in the comment at the top of the file.
 
 ## 12. Known limits

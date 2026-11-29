@@ -24,9 +24,11 @@ of the code.
 2. **Branch.** One change per branch.
 3. **Pull request.** Describe the change, how it was tested, and anything that needs a decision.
    Add a line under **Unreleased** in `CHANGELOG.md`.
-4. **Checks.** All test suites pass (`bash tests/test_*.sh`), the static agent evals pass
+4. **Checks.** All test suites pass (`python3 .github/scripts/run_tests.py` runs every one, as
+   GitHub's macOS job does; Linux and Windows run their own lists), the static agent evals pass
    (`kit-evals`), and the leak check finds nothing (the private-detail denylist plus credential
-   patterns). A change that fails any of these doesn't merge.
+   patterns, over every file the change stages, Word files' XML and PDFs' metadata included). A change
+   that fails any of these doesn't merge, and a release isn't tagged until GitHub's checks pass.
 5. **Review.** At least one maintainer who didn't write it; the security reviewer too when marked.
 6. **Merge and release.** Releases bump `VERSION` (semantic versioning: patch for fixes, minor for
    new features, major for anything that changes how adopters work) and move the Unreleased notes

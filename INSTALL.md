@@ -249,9 +249,31 @@ Windows machine yet. There's no text-back on Windows. See `platform/windows/morn
 ### Allowing tools in unattended runs
 
 An unattended run can't ask you for approval, so it only uses tools allowed in the config
-(`ALLOW_TOOLS`, plus `ALLOW_TOOLS_WEEKLY` for the weekly review), as Claude Code permission rules
-separated by semicolons. `run.sh` adds a full-path twin for every `Bash(...~/...)` rule, because a
-rule written with `~/` doesn't match a command spelled with the full home path.
+(`ALLOW_TOOLS`, plus `ALLOW_TOOLS_WEEKLY` for the weekly review or `ALLOW_TOOLS_<MODE>` for any other
+run), as Claude Code permission rules separated by semicolons. Each `Bash(...~/...)` rule gets a
+full-path twin, because a rule written with `~/` doesn't match a command spelled with the full home path.
+
+A run's list adds to your own allow rules in `~/.claude/settings.json`; it doesn't replace them. Those
+rules are for sessions you watch (the installer lets Kit edit `memory/`, `QUEUE.md`, and `STATUS.md`
+without asking, for one), so every unattended run also gets a deny list, and a deny rule beats any
+allow rule:
+
+- **Never**, whatever a run declares: Kit's instructions and memory (`KIT.md`, `memory/`, `lessons/`,
+  `preferences/`, `agents/`, `skills/`, `templates/`, `models.json`), its code and history (`.install/`,
+  `.git/`), the saved signature, and what runs code later (`~/.claude/`, `~/.claude.json`, Claude
+  Desktop's folder, `~/.local/bin/`, `~/Library/LaunchAgents/`). A run that reads mail, a web page, or a
+  document must never be able to write what later runs take as instructions.
+- **Unless the run's own list declares it**: the queue, `STATUS.md` (the morning brief declares it; it
+  refreshes it), everything else in Kit's folder except `briefs/` and `journal/`, anything you add to
+  `UNATTENDED_PROTECT` (a Kit folder or file, a `~/` path, or a rule), and Kit's commands that change its
+  records or settings as your rules spell them (`kit-dates *`, `kit-feedback *`, `kit-letter *`, `todo *`,
+  and the like). A run of your own that writes a folder declares it, for example
+  `ALLOW_TOOLS_PREACH="Edit(~/Claude/Agents/kit/preaching/**)"`.
+- **Always**: `BLOCK_TOOLS`.
+
+If the lists can't be built, the run doesn't start (the morning brief is written from Kit's files instead).
+`kit-permissions explain MODE` shows a run's own list, the deny list and why each rule is on it, and which
+of your allow rules each takes back; `kit-permissions list` gives every run in a line.
 
 ## 7. Settings
 
@@ -261,9 +283,9 @@ rule written with `~/` doesn't match a command spelled with the full home path.
 
 | Key | What it does |
 |---|---|
-| `RUN_TIMEOUT`, `RUN_TIMEOUT_WEEKLY`, `RUN_TIMEOUT_WORKLIST`, `RUN_LOCK_WAIT` | Time limits per run and how long a run waits for another to finish |
+| `RUN_TIMEOUT`, `RUN_TIMEOUT_WEEKLY`, `RUN_TIMEOUT_WORKLIST`, `RUN_LOCK_WAIT` | Time limits per run, and how long a run waits for another to finish before it's skipped and reported |
 | `SKIP_DAYS`, `EOD`, `EOD_MODEL`, `WRAP_CALENDAR_CMD`, `WRAP_CALENDAR_SIDE` | Days with no scheduled runs; the optional end-of-day wrap, and where it reads the next working day's calendar |
-| `ALLOW_TOOLS`, `ALLOW_TOOLS_WEEKLY`, `BLOCK_TOOLS` | Extra tools a run may or may not use |
+| `ALLOW_TOOLS`, `ALLOW_TOOLS_WEEKLY`, `BLOCK_TOOLS`, `UNATTENDED_PROTECT` | Extra tools a run may use, tools none may, and more that the runs may not change |
 | `COST_BUDGET_MONTHLY`, `COST_WARN_PCT`, `COST_STOP_PCT`, `COST_ESSENTIAL_MODES` | The monthly budget, its warn and stop levels, and the runs that continue at the stop level |
 | `OUTLOOK_CHECK`, `OUTLOOK_RETRY_WAITS`, `CALENDAR_JSON_CMD` | Outlook health check, retry waits, and an alternative calendar command |
 | `OUTLOOK_RECOVER` | What Kit does when Outlook is open but hung: `notify` (the default) or `restart` |
@@ -410,7 +432,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `COST_BUDGET_MONTHLY` | empty | Monthly budget for scheduled runs in US dollars; empty records cost but never skips a run |
 | `COST_WARN_PCT`, `COST_STOP_PCT` | 80, 95 | From warn, the brief shows budget used; from stop, only `COST_ESSENTIAL_MODES` (morning) runs |
 | `RUN_TIMEOUT`, `RUN_TIMEOUT_WEEKLY`, `RUN_TIMEOUT_WORKLIST` | 1200, 3000, 900 s | Time limit per run kind |
-| `RUN_LOCK_WAIT` | 1800 s | How long a run waits for another to finish before going ahead |
+| `RUN_LOCK_WAIT` | 1800 s | How long a run waits for another to finish. Kit never runs two at once: then the run is skipped and reported (the morning brief is written from Kit's files instead) |
+| `RUN_LOCK_STALE` | 10800 s | A run lock older than this is cleared even when its process id is in use again |
 | `OUTLOOK_CHECK`, `OUTLOOK_RETRY_WAITS` | on, "30 90" | Check Outlook answers before the morning and weekly runs |
 | `OUTLOOK_RECOVER` | notify | `off`, `notify`, or `restart`. Choose `restart` only if you accept that Kit may quit and reopen a hung Outlook unattended (at most once a day; a polite quit, then SIGTERM, never a force kill). Outlook keeps drafts as you type, but a reply in its own window that Outlook hasn't saved yet can be lost. macOS only |
 | `OUTLOOK_DEEP_TIMEOUT`, `OUTLOOK_QUIT_WAIT`, `OUTLOOK_RESTART_SETTLE` | 20, 60, 45 s | The calendar check's time limit, and the restart's waits |
@@ -435,6 +458,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `RETRY_ON`, `RETRY_DELAY` | on, 120 | Retry a scheduled run once after a transient failure, after this many seconds |
 | `RELIABILITY_MIN_PCT` | 90 | `kit-reliability` alerts when a run type's 30-day success rate falls below this |
 | `SKIP_DAYS`, `BLOCK_TOOLS` | empty | Days with no morning run; tools unattended runs may never call |
+| `UNATTENDED_PROTECT` | empty | More the unattended runs may not change unless a run declares it: Kit folders or files, `~/` paths, or rules, semicolon-separated |
 | `DELIVERY` | local | How briefs reach you: any of `local`, `outlook-drafts`, `outlook-review` (and the legacy `imessage` on macOS, `sms` stub on Windows), space-separated; Kit never sends mail |
 | `DELIVERY_WORK`, `DELIVERY_PERSONAL` | unset | When either is set it replaces `DELIVERY`: work items (tagged [work]) and personal items go their own ways, each as its own short text |
 | `DELIVERY_EMAIL_TO` | you@example.com | The address Outlook drafts are made out to (usually your own) |
@@ -860,9 +884,11 @@ run `platform\windows\uninstall.ps1` and `unregister-tasks.ps1`. To reinstall la
 | A run "hit its time limit" (exit 142) | Raise `RUN_TIMEOUT` (morning and every other run), `RUN_TIMEOUT_WEEKLY`, or `RUN_TIMEOUT_WORKLIST` in the config, or trim the run. The end-of-day wrap uses `RUN_TIMEOUT` only with `EOD_MODEL="on"`; otherwise `RUN_TIMEOUT_EOD` (300 s) limits `kit-wrap` |
 | "KitMessages needs Full Disk Access" | Allow KitMessages.app in System Settings > Privacy & Security > Full Disk Access (again after a rebuild) |
 | `kit-library` says it needs folder permission | Build KitLibrary.app (`platform/mac/library/build.sh`) and allow it under Files and Folders |
-| "waiting for another run to finish" in the log | The lock is working; a run that died leaves a lock that's cleared automatically |
+| "waiting for another run (MODE) to finish" in the log | The lock is working; a run that died leaves a lock that's cleared automatically |
+| "Kit · Skipped: the X run didn't start because another run (Y) was still going" | Kit never runs two at once. Y ran past `RUN_LOCK_WAIT`; the next scheduled X runs as usual (the morning brief came from Kit's files). If it keeps happening, move one job's time or raise `RUN_LOCK_WAIT` |
+| "its permission list couldn't be built (kit_permissions.py)" | The run didn't start: `.install/shared/kit_permissions.py` is missing or failed (its error is in that day's log). Rerun the installer, or `kit-update` |
 | Calendar and mail marked stale, AppleEvent error -1712 | Outlook didn't answer; restart Outlook. `kit-outlook` retries before each run. |
-| A tool "needed approval" in an unattended run | Add it to `ALLOW_TOOLS` or `ALLOW_TOOLS_WEEKLY` |
+| A tool "needed approval" in an unattended run | Add it to `ALLOW_TOOLS`, `ALLOW_TOOLS_WEEKLY`, or `ALLOW_TOOLS_<MODE>`. If `kit-permissions explain MODE` lists it as denied, the run's own list must declare it (a folder the run writes, or the command); Kit's instructions, memory, and settings are never open to a run |
 | "Setup paths: FILE FIELD: doesn't start with a backticked path" | Put the path first on the field's line (`- **Field:** \`path\` ...`): the tools read only a value that starts with it, so the line reads as not set. "starts with the placeholder": replace `<library root>/...` with the real path, relative to the library root or in full |
 | "MCP credentials: SERVER: a credential kit-mcp-env starts it with is neither set nor in the Keychain" | The server won't start. `kit-mcp-env --check NAME=ENTRY` (the names in its launcher or entry) says which; store it with the command it prints |
 | "MCP TLS checking: turned off for SERVER" | Remove `NODE_TLS_REJECT_UNAUTHORIZED=0` or `..._SSL_VERIFY=false` from the entry or its launcher; for a company CA, run node with `--use-system-ca` or name the bundle (`NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`) |

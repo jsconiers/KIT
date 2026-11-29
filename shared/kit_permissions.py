@@ -1,0 +1,482 @@
+"""kit_permissions: what Kit's unattended runs may do, and what they never may. One list for both runners (run.sh and
+run.ps1), for the small jobs kit_claude starts, and for kit-permissions, which explains it.
+
+Why a deny list. A run nobody watches can't answer a question, so it uses only what an allow rule covers. But the
+run's own list (--allowedTools) adds to the owner's rules in ~/.claude/settings.json; it doesn't replace them, and
+those rules were written for sessions the owner watches (Kit's installer allows edits to memory/, QUEUE.md, and
+STATUS.md, so Kit can keep its notes as it works). A deny rule from any source beats an allow rule from any other,
+so every unattended run gets a deny list that takes back what its job doesn't need:
+
+  never      Kit's instructions and memory, which later sessions read as guidance (KIT.md, memory/, lessons/,
+             preferences/, agents/, skills/, templates/, models.json, models/), its code and history (.install/,
+             .git/), the saved signature (letters/signature/), and what runs code later: Claude Code's settings
+             and MCP configuration (~/.claude/, ~/.claude.json, Claude Desktop's folder), the commands on the PATH
+             (~/.local/bin/), and the job schedules (~/Library/LaunchAgents/). No run can be given these: a run
+             that reads mail, the web, or a document must never be able to write what later runs take as
+             instructions.
+  protected  everything else in Kit's folder (the queue, STATUS.md, letters/, the owner's records and lists)
+             except briefs/ and journal/, where every run writes; the paths and rules in UNATTENDED_PROTECT; and
+             Kit's commands that change its records or settings, in the spelling the owner's allow rules use
+             (RECORD_COMMANDS). A run keeps one of these when its own list declares a rule that overlaps it: the
+             morning brief declares STATUS.md, which it refreshes; no run declares QUEUE.md, because the runs
+             propose queue changes in what they write and Kit makes them in a session with the owner.
+  blocked    BLOCK_TOOLS from the config, always.
+
+Edit rules cover every tool that edits a file, and Bash's file commands and redirections as well; they don't cover a
+program that opens files itself, which is why Kit's own commands are listed too. Reading is never limited here.
+
+  python3 kit_permissions.py runner --mode MODE [--platform mac|windows] [--allow-tools S] [--mode-tools S]
+                                    [--block-tools S] [--protect S] [--extra RULE]... [--home DIR] [--kit DIR]
+                                    [--out FILE]
+      What a scheduled run passes to claude: "allow<TAB>rule" lines (the run's own list, each ~/ Bash rule with its
+      full-path twin) and then "deny<TAB>rule" lines, on standard output or, with --out, in FILE (UTF-8). The
+      runner passes the config values it read (S: rules separated by semicolons, BLOCK_TOOLS by spaces), and
+      --extra the rules a run adds when one of its options is on (the demand refresh, the ticket watcher, the
+      regulatory watch). --home and --kit name the home and Kit folders (run.ps1 passes its own). Warnings go to
+      standard error.
+
+Standard library only. kit-permissions explain JOB shows the result for one job, next to the owner's own rules.
+"""
+import json
+import os
+import pathlib
+import re
+import sys
+
+HOME = pathlib.Path.home()
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or str(HOME / "Claude" / "Agents" / "kit")))
+CONFIG_REL = ".install/shared/morning/config"
+
+# Paths ending in / are folders. Kit-relative unless they start with ~/.
+NEVER_IN_KIT = ["KIT.md", "memory/", "lessons/", "preferences/", "agents/", "skills/", "templates/", "models.json",
+                "models/", ".install/", ".git/", "letters/signature/"]
+NEVER_OUTSIDE = ["~/.claude/", "~/.claude.json", "~/.local/bin/", "~/Library/LaunchAgents/",
+                 "~/Library/Application Support/Claude/", "~/AppData/Roaming/Claude/"]
+RUN_WRITABLE = ["briefs", "journal"]
+# Protected even before they exist, so that a run can't start one either.
+PROTECTED_IN_KIT = ["QUEUE.md", "STATUS.md", "dates.json", "expiry.json", "touch.json", "letters/", "feedback/",
+                    "author/", "library/", "audit/", "outbox/"]
+SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
+# Kit's commands that change its records or settings. The owner's allow rules name them this way (Kit's installer
+# allows "kit-dates *", "kit-feedback *", and the like, for sessions), and no unattended run uses them by that name.
+# Each is denied as "Bash(<command> *)", which also matches the command with nothing after it.
+RECORD_COMMANDS = [
+    ("todo", "the queue"), ("kit-queue", "the queue"),
+    ("kit-dates", "the important dates list"), ("kit-expiry", "the renewals list"),
+    ("kit-touch", "the keep-in-touch list"),
+    ("kit-feedback", "the private team feedback log"), ("kit-360", "review drafts from the feedback log"),
+    ("kit-selfeval", "review drafts from Kit's notes"),
+    ("kit-letter", "letters and the saved signature"), ("kit-author", "the author's records"),
+    ("kit-library deliver", "the library's output folder"), ("kit-library index", "the library's catalog"),
+    ("kit-library flush", "the library's catalog"),
+    ("kit-settings", "Kit's settings"), ("kit-config", "Kit's settings"), ("kit-pause", "Kit's schedule"),
+    ("kit-models", "Kit's model choices"),
+]
+TIERS = {"never": "never, in any unattended run", "protected": "protected unless the run declares it",
+         "blocked": "BLOCK_TOOLS"}
+CONFIG_LINE = re.compile(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$')
+GLOB = re.compile(r"[*?\[]")
+
+
+# ---- rules and paths ---------------------------------------------------------------------------------------------
+def _drive_posix(s):
+    """C:/x -> /c/x (how Claude Code writes a Windows path when it matches rules)."""
+    return "/" + s[0].lower() + s[2:] if re.match(r"^[A-Za-z]:/", s) else s
+
+
+def rule_path(p):
+    """A permission-rule path for P: ~/... under the home folder, else //absolute (POSIX form on Windows)."""
+    p = pathlib.Path(os.path.expanduser(str(p)))
+    try:
+        rel = p.relative_to(HOME).as_posix()
+        return "~" if rel == "." else "~/" + rel
+    except ValueError:
+        return "/" + _drive_posix(p.as_posix())
+
+
+def edit_rule(path, is_dir):
+    return f"Edit({path}/**)" if is_dir else f"Edit({path})"
+
+
+def split_rule(rule):
+    """("Edit", "~/x/**") for "Edit(~/x/**)"; ("Agent", None) for a bare tool name."""
+    rule = rule.strip()
+    m = re.match(r"^([A-Za-z_*][\w*-]*)\((.*)\)$", rule, re.S)
+    return (m.group(1), m.group(2)) if m else (rule, None)
+
+
+# Claude Code checks every file write against Edit rules, so a job that names Write or NotebookEdit means Edit.
+EDIT_ALIASES = {"Write": "Edit", "MultiEdit": "Edit", "NotebookEdit": "Edit"}
+
+
+def _tool(rule):
+    t, s = split_rule(rule)
+    return EDIT_ALIASES.get(t, t), s
+
+
+def _abs(spec):
+    """Where a path pattern starts, as a POSIX absolute path: the part before any wildcard. ~/ is the home folder,
+    // the filesystem root; a relative pattern is under Kit's folder (where a run starts)."""
+    s = spec.replace("\\", "/")
+    home = _drive_posix(HOME.as_posix())
+    if s == "~" or s.startswith("~/"):
+        base = home + s[1:]
+    elif s.startswith("//"):
+        base = s[1:]
+    elif re.match(r"^[A-Za-z]:/", s):
+        base = _drive_posix(s)
+    elif s.startswith("/"):
+        base = s                   # a settings-relative /path: near enough for telling whether two rules meet
+    else:
+        base = _drive_posix(KIT.as_posix()) + "/" + (s[2:] if s.startswith("./") else s)
+    parts = []
+    for seg in base.split("/"):
+        if GLOB.search(seg):
+            break
+        parts.append(seg)
+    return "/".join(parts).rstrip("/") or "/"
+
+
+def _inside(a, b):
+    """A is B, or inside it."""
+    return a == b or b == "/" or a.startswith(b.rstrip("/") + "/")
+
+
+def _command(spec):
+    """(literal prefix, open-ended) for a Bash rule's pattern: "kit-x *" and "kit-x:*" are ("kit-x", True)."""
+    s = spec.strip()
+    for tail in (":*", " *"):
+        if s.endswith(tail):
+            return s[:-len(tail)].rstrip(), True
+    if "*" in s:
+        return s.split("*", 1)[0].rstrip(), True
+    return s, False
+
+
+def _word_prefix(text, prefix):
+    return prefix == "" or text == prefix or text.startswith(prefix + " ")
+
+
+def _mcp(name):
+    """(server, tool or None) for an MCP tool name or server rule."""
+    n = name[5:]
+    if n.endswith("__*"):
+        return n[:-3], None
+    if "__" in n:
+        s, t = n.split("__", 1)
+        return s, (None if t == "*" else t)
+    return n, None
+
+
+def overlaps(a, b):
+    """True when one call could match both rules (as far as their literal parts tell)."""
+    ta, sa = _tool(a)
+    tb, sb = _tool(b)
+    if ta == "*" or tb == "*":
+        return True
+    if ta.startswith("mcp__") and tb.startswith("mcp__"):
+        (va, xa), (vb, xb) = _mcp(ta), _mcp(tb)
+        if "*" in va or "*" in vb:
+            return True
+        return va == vb and (xa is None or xb is None or xa == xb)
+    if ta != tb:
+        return False
+    if sa is None or sb is None:
+        return True                     # a bare tool name covers every call of that tool
+    if ta in ("Edit", "Read"):
+        pa, pb = _abs(sa), _abs(sb)
+        return _inside(pa, pb) or _inside(pb, pa)
+    if ta == "Bash":
+        (ca, oa), (cb, ob) = _command(sa), _command(sb)
+        if oa and ob:
+            return _word_prefix(ca, cb) or _word_prefix(cb, ca)
+        if oa:
+            return _word_prefix(cb, ca)
+        if ob:
+            return _word_prefix(ca, cb)
+        return ca == cb
+    return sa == sb
+
+
+def covers(a, b):
+    """True when rule A matches every call rule B matches (as far as their literal parts tell)."""
+    ta, sa = _tool(a)
+    tb, sb = _tool(b)
+    if ta == "*":
+        return True
+    if ta.startswith("mcp__") and tb.startswith("mcp__"):
+        (va, xa), (vb, xb) = _mcp(ta), _mcp(tb)
+        return va == vb and (xa is None or xa == xb)
+    if ta != tb:
+        return False
+    if sa is None:
+        return True
+    if sb is None:
+        return False
+    if ta in ("Edit", "Read"):
+        return _inside(_abs(sb), _abs(sa)) and (bool(GLOB.search(sa)) or _abs(sa) == _abs(sb))
+    if ta == "Bash":
+        (ca, oa), (cb, ob) = _command(sa), _command(sb)
+        return _word_prefix(cb, ca) if oa else (not ob and ca == cb)
+    return sa == sb
+
+
+def split_list(text, sep=";"):
+    """Rules from a config value: semicolon-separated (sep=None: whitespace-separated), without duplicates."""
+    out = []
+    for r in ((text or "").split(sep) if sep else (text or "").split()):
+        r = r.strip()
+        if r and r not in out:
+            out.append(r)
+    return out
+
+
+# ---- the config ----------------------------------------------------------------------------------------------------
+def read_config(kit=None):
+    """KEY -> value from the run config, the way run.ps1 reads it (no shell expansion)."""
+    cfg = {}
+    try:
+        text = ((kit or KIT) / CONFIG_REL).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return cfg
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        m = CONFIG_LINE.match(line)
+        if m:
+            v = m.group(2).strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            cfg[m.group(1)] = v
+    return cfg
+
+
+def mode_tools_key(mode):
+    return "ALLOW_TOOLS_WEEKLY" if mode == "weekly" else "ALLOW_TOOLS_" + mode.upper().replace("-", "_")
+
+
+# ---- a run's own list ----------------------------------------------------------------------------------------------
+def base_rules(mode, platform="mac"):
+    """[(rule, why)]: what every scheduled run gets from its runner, plus STATUS.md for the morning brief."""
+    k = rule_path(KIT)
+    rules = [("Bash(date:*)", "the runner: the date"),
+             (f"Edit({k}/briefs/**)", "the runner: every run writes its brief and texts here"),
+             (f"Edit({k}/journal/**)", "the runner: the trade journal")]
+    if platform == "windows":
+        fwd = KIT.as_posix()
+        qt = f"{fwd}/.install/shared/bin/kit-queue"
+        rules += [(f"Bash(python {qt} hygiene:*)", "the runner: the queue hygiene report (it only reads the queue)"),
+                  (f"Bash(py -3 {qt} hygiene:*)", "the runner: the queue hygiene report (it only reads the queue)"),
+                  # As run.ps1 spelled them before 1.8.4; kept so nothing that worked stops working.
+                  (f"Edit({fwd}/briefs/**)", "the runner: briefs/, as earlier versions spelled it"),
+                  (f"Edit({fwd}/journal/**)", "the runner: journal/, as earlier versions spelled it")]
+    else:
+        rules += [(f"Bash(python3 {k}/.install/shared/bin/kit-queue hygiene:*)",
+                   "the runner: the queue hygiene report (it only reads the queue)")]
+    if mode == "morning":
+        rules.append((f"Edit({k}/STATUS.md)", "the runner: the morning brief refreshes STATUS.md"))
+    return rules
+
+
+def home_twin(rule, platform="mac"):
+    """A ~/ Bash rule doesn't match a command spelled with the full home path, so each gets a twin."""
+    if not rule.startswith("Bash(") or "~/" not in rule:
+        return None
+    return rule.replace("~/", str(HOME).replace("\\", "/").rstrip("/") + "/")
+
+
+def declared(mode, platform="mac", allow_tools="", mode_tools="", extras=()):
+    """[(rule, source)]: a run's own list, in the order the runner passes it, without duplicates."""
+    out, seen = [], set()
+
+    def add(rule, src):
+        if rule and rule not in seen:
+            seen.add(rule)
+            out.append((rule, src))
+    for r, why in base_rules(mode, platform):
+        add(r, why)
+    for r in split_list(allow_tools):
+        add(r, "ALLOW_TOOLS")
+    for r in split_list(mode_tools):
+        add(r, mode_tools_key(mode))
+    for r in extras:
+        add((r or "").strip(), "an option that's on for this run")
+    for r, _src in list(out):
+        add(home_twin(r, platform), "the full-path twin of " + r)
+    return out
+
+
+# ---- the deny list -------------------------------------------------------------------------------------------------
+def _is_dir(p, written):
+    if p.is_dir():
+        return True
+    if p.exists():
+        return False
+    return written.endswith("/") or (p.suffix == "" and not p.name.startswith(".")) or p.name in (".install", ".git")
+
+
+def protections(kit=None, protect="", block_tools=""):
+    """[(rule, tier, why)] before a run's own list is taken into account."""
+    kit = pathlib.Path(kit or KIT)
+    out, seen = [], set()
+
+    def add(rule, tier, why):
+        if rule not in seen:
+            seen.add(rule)
+            out.append((rule, tier, why))
+    for rel in NEVER_IN_KIT:
+        p = kit / rel.rstrip("/")
+        add(edit_rule(rule_path(p), _is_dir(p, rel)), "never", "Kit's instructions, memory, code, or signature")
+    for raw in NEVER_OUTSIDE:
+        p = pathlib.Path(os.path.expanduser(raw.rstrip("/")))
+        add(edit_rule(raw.rstrip("/"), _is_dir(p, raw)), "never",
+            "settings, commands, or schedules that run something later")
+    never_top = {r.rstrip("/") for r in NEVER_IN_KIT if "/" not in r.rstrip("/")}
+    names = {}
+    try:
+        for e in kit.iterdir():
+            names[e.name] = (e, e.name)
+    except OSError:
+        pass
+    for rel in PROTECTED_IN_KIT:
+        names.setdefault(rel.rstrip("/"), (kit / rel.rstrip("/"), rel))
+    for name in sorted(names, key=str.lower):
+        if name in SKIP_NAMES or name in RUN_WRITABLE or name in never_top or any(ord(c) < 32 for c in name):
+            continue                 # (a name with a line break in it can't be written as a rule; nothing makes one)
+        p, written = names[name]
+        add(edit_rule(rule_path(p), _is_dir(p, written)), "protected", "the owner's records in Kit's folder")
+    for item in split_list(protect):
+        if "(" in item:
+            add(item, "protected", "UNATTENDED_PROTECT in the config")
+            continue
+        raw = item.replace("\\", "/")
+        if raw.startswith("~") or raw.startswith("/") or re.match(r"^[A-Za-z]:/", raw):
+            p = pathlib.Path(os.path.expanduser(raw.rstrip("/")))
+        else:
+            p = kit / raw.rstrip("/")
+        add(edit_rule(rule_path(p), _is_dir(p, raw)), "protected", "UNATTENDED_PROTECT in the config")
+    for cmd, what in RECORD_COMMANDS:
+        add(f"Bash({cmd} *)", "protected", f"a Kit command that changes {what}")
+    for r in split_list(block_tools, sep=None):
+        add(r, "blocked", "BLOCK_TOOLS in the config")
+    return out
+
+
+def decide(allowed, kit=None, protect="", block_tools=""):
+    """(deny rules, report) for a run whose own list is ALLOWED.
+
+    The report has one entry per protection: rule, tier, why, status ("denied", or "kept by the run" for a protected
+    rule the run's own list overlaps), and declared_by (those rules of its own). A never rule stays denied even when
+    the run declares it ("overridden": its declaration doesn't count)."""
+    allowed = [a for a in allowed if a]
+    deny, report = [], []
+    for rule, tier, why in protections(kit, protect, block_tools):
+        hits = [a for a in allowed if overlaps(a, rule)]
+        entry = {"rule": rule, "tier": tier, "why": why, "declared_by": hits, "status": "denied"}
+        if tier == "protected" and hits:
+            entry["status"] = "kept by the run"
+        else:
+            if hits and tier == "never":
+                entry["overridden"] = True
+            deny.append(rule)
+        report.append(entry)
+    return deny, report
+
+
+def overridden(report):
+    return [e for e in report if e.get("overridden")]
+
+
+def unattended_deny(allowed, deny=(), kit=None, cfg=None):
+    """The rules kit_claude adds to a small job's deny list. A job that already denies every edit (a bare "Edit"
+    rule) or every command (a bare "Bash") needs no Edit or Bash rule from here."""
+    cfg = read_config(kit) if cfg is None else cfg
+    rules, _ = decide(list(allowed), kit, cfg.get("UNATTENDED_PROTECT", ""), cfg.get("BLOCK_TOOLS", ""))
+    have = set(deny)
+    return [r for r in rules if r not in have and split_rule(r)[0] not in have]
+
+
+# ---- the owner's own rules, for kit-permissions ---------------------------------------------------------------------
+def settings_files(kit=None):
+    """[(label, path)] of the settings files whose rules an unattended run inherits, most important first. A run
+    starts in Kit's folder, so a project .claude/ there would count too."""
+    kit = pathlib.Path(kit or KIT)
+    managed = {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json",
+               "win32": r"C:\Program Files\ClaudeCode\managed-settings.json"}.get(sys.platform,
+                                                                                  "/etc/claude-code/managed-settings.json")
+    return [("managed settings", pathlib.Path(managed)),
+            ("Kit folder's .claude/settings.local.json", kit / ".claude" / "settings.local.json"),
+            ("Kit folder's .claude/settings.json", kit / ".claude" / "settings.json"),
+            ("your Claude Code settings (~/.claude/settings.json)", HOME / ".claude" / "settings.json")]
+
+
+def inherited(kit=None):
+    """{"allow": [(rule, source)], "ask": [...], "deny": [...], "files": [(label, path, state)]}."""
+    out = {"allow": [], "ask": [], "deny": [], "files": []}
+    for label, path in settings_files(kit):
+        if not path.exists():
+            continue
+        try:
+            perms = json.loads(path.read_text(encoding="utf-8-sig")).get("permissions") or {}
+        except (OSError, ValueError) as e:
+            out["files"].append((label, str(path), f"unreadable ({type(e).__name__})"))
+            continue
+        out["files"].append((label, str(path), "read"))
+        for key in ("allow", "ask", "deny"):
+            for r in perms.get(key) or []:
+                if isinstance(r, str):
+                    out[key].append((r, label))
+    return out
+
+
+# ---- the runner's entry point --------------------------------------------------------------------------------------
+def runner(argv):
+    import argparse
+    ap = argparse.ArgumentParser(prog="kit_permissions.py runner")
+    ap.add_argument("--mode", required=True)
+    ap.add_argument("--platform", default="windows" if os.name == "nt" else "mac", choices=["mac", "windows"])
+    ap.add_argument("--allow-tools", default="")
+    ap.add_argument("--mode-tools", default="")
+    ap.add_argument("--block-tools", default="")
+    ap.add_argument("--protect", default="")
+    ap.add_argument("--extra", action="append", default=[])
+    ap.add_argument("--home", default="")
+    ap.add_argument("--kit", default="")
+    ap.add_argument("--out", default="")
+    a = ap.parse_args(argv)
+    if not re.match(r"^[a-z][a-z0-9-]*$", a.mode):
+        print(f"kit_permissions: bad mode {a.mode!r}", file=sys.stderr)
+        return 2
+    global HOME, KIT
+    if a.home:
+        HOME = pathlib.Path(a.home)
+        if not a.kit and not os.environ.get("KIT_DIR"):
+            KIT = HOME / "Claude" / "Agents" / "kit"
+    if a.kit:
+        KIT = pathlib.Path(a.kit)
+    allowed = [r for r, _ in declared(a.mode, a.platform, a.allow_tools, a.mode_tools, a.extra)]
+    deny, report = decide(allowed, KIT, a.protect, a.block_tools)
+    for e in overridden(report):
+        print(f"kit_permissions: {a.mode}: {', '.join(e['declared_by'])} can't be given to an unattended run "
+              f"({e['why']}), so {e['rule']} stays denied", file=sys.stderr)
+    lines = [f"allow\t{r}" for r in allowed] + [f"deny\t{r}" for r in deny]
+    if any("\n" in ln or "\r" in ln for ln in lines):
+        print("kit_permissions: a rule has a line break in it", file=sys.stderr)
+        return 2
+    text = "\n".join(lines) + "\n"
+    if a.out:
+        pathlib.Path(a.out).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def main(argv):
+    if argv[:1] == ["runner"]:
+        return runner(argv[1:])
+    print(__doc__.strip())
+    return 0 if argv[:1] in ([], ["-h"], ["--help"]) else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

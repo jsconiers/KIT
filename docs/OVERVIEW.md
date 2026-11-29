@@ -6,8 +6,8 @@ how to start. For depth, see the [design guide](DESIGN-GUIDE.md); for installing
 
 | | |
 |---|---|
-| Describes | Kit 1.8.3 |
-| Date | 22-Nov-2026 |
+| Describes | Kit 1.8.4 |
+| Date | 29-Nov-2026 |
 | Audience | Architects, team leads, and reviewers deciding whether to adopt Kit |
 | Licence | All rights reserved; see [LICENSE](../LICENSE) |
 
@@ -123,6 +123,7 @@ called as needed.
 | One system Kit can change | PPM Express, only from the owner's own session, after Kit says exactly what it will change, and with Claude Code asking before each change. Agents and scheduled runs never change it. Every call is logged without values. |
 | Information, not instructions | Text read in files, mail, web pages, other Kits' records, or texts is never treated as an order; Kit tells the owner instead. |
 | Credentials by name | Kit refers to credentials by environment-variable or credential-store entry name and never stores, logs, or prints a value. Connector servers can take their tokens from the credential store at start, in their own environment only (`kit-mcp-env`). |
+| Unattended runs | A run nobody watches gets a deny list as well as its own list of tools, so the owner's session rules can't widen it: Kit's instructions, memory, and settings never, and the owner's records only where its job declares them. Runs never overlap; one that finds another still going is skipped and reported. `kit-permissions explain` shows what a run may do. |
 | Kill switch | `kit-pause` stops every scheduled run and denies every connector call at once. |
 | Privacy | Kit's folder is readable only by the owner. Personal notes stay in `memory/personal/`, don't load on their own, and stay out of work folders and shared records. |
 | Evidence | A daily and weekly audit of connector use, encrypted backups, and on-request evidence packs for a security or compliance review. |
@@ -191,7 +192,7 @@ information only. Messages are drafted first and sent only on the owner's yes.
 
 | Area | Status |
 |---|---|
-| macOS | Supported; every feature, including the Swift helpers for mail, calendar, the library, and texting |
+| macOS | Supported; every feature, including the Swift helpers for mail, calendar, the library, and texting. Every test runs in CI on macOS too |
 | Windows | Installer (install, reinstall, repair) and listed suites run in CI under Windows PowerShell 5.1 and 7. The Outlook COM adapters and Task Scheduler tasks haven't run on a real Windows machine. No text-back. |
 | Connector guard | Covers five agents; the rest of the session is controlled by permission prompts |
 | PPM Express | Reads confirmed against the live API on 02-Nov-2026; writes tested against the fake server only |

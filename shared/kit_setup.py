@@ -84,6 +84,8 @@ ALLOW = [f"Read({K}/**)", f"Edit({K}/memory/**)", f"Edit({K}/QUEUE.md)", f"Edit(
          # The author's desk: books, launch checklists, series bibles, and royalty totals, all in Kit's own author/
          # folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.
          "Bash(kit-author)", "Bash(kit-author *)",
+         # What the unattended runs may and may not do: it only reads the config, Kit's folder, and these settings.
+         "Bash(kit-permissions)", "Bash(kit-permissions *)",
          # The review loop's plan only reads (it prints the steps, the agent commands, and the cost), and so do its
          # readiness score and status.
          "Bash(kit-review-loop plan *)", "Bash(kit-review-loop score *)", "Bash(kit-review-loop status)",

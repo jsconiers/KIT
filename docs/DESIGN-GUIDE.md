@@ -7,8 +7,8 @@ repository; [DESIGN.md](../DESIGN.md) is the shorter reference that sits beside 
 
 | | |
 |---|---|
-| Describes | Kit 1.8.3 |
-| Date | 22-Nov-2026 |
+| Describes | Kit 1.8.4 |
+| Date | 29-Nov-2026 |
 | Audience | Maintainers, security reviewers, technical adopters |
 | Licence | All rights reserved; see [LICENSE](../LICENSE) |
 
@@ -30,7 +30,7 @@ The design rests on four ideas:
 3. **Local first.** Kit's memory lives in one owner-only folder, under a private git history that never
    gets a remote. Nothing leaves unless the owner shares it, and sharing is limited by policy.
 4. **Plain and testable.** Python's standard library for the core, a test suite for every tool, and CI
-   on Linux and Windows.
+   on Linux, Windows, and macOS.
 
 ## 2. Architecture
 
@@ -133,7 +133,7 @@ The tools in `shared/bin/` are standard-library Python with a usage docstring, l
 | Closed reviews | `kit-preread`, `kit-rehearse`, `kit-review-loop`, `kit-timeoff --handoff` | One closed Claude run each, asked first; `kit-review-loop run` is four agent runs (reviewer, red team, threat modeler, standards checker), asked first (also from `kit-settings ui`'s Review loop section, with the cost shown), and its `plan`, `merge`, `feedback`, `score` (ready for ARB), and `status` make none |
 | Team | `kit-publish`, `kit-team`, `kit-teammap`, `kit-plugin` | None |
 | Models | `kit-models`, `kit-delegate`, `kit-run`, `kit-evals` | Only `kit-delegate`, `kit-run`, and `kit-evals --live` |
-| Safety and operations | `connector-guard`, `kit-audit`, `kit-pause`, `kit-connect`, `kit-ppmx`, `kit-mcp-env`, `kit-backup`, `kit-audit-export`, `kit-retention`, `kit-alerts`, `kit-reliability`, `kit-cost`, `kit-update`, `kit-version`, `kit-release`, `kit-mcp-watch`, `kit-tickets` | Only `kit-connect test --read` (one guarded read per server); the ticket watcher's search is the morning run's, through the gateway |
+| Safety and operations | `connector-guard`, `kit-audit`, `kit-pause`, `kit-permissions`, `kit-connect`, `kit-ppmx`, `kit-mcp-env`, `kit-backup`, `kit-audit-export`, `kit-retention`, `kit-alerts`, `kit-reliability`, `kit-cost`, `kit-update`, `kit-version`, `kit-release`, `kit-mcp-watch`, `kit-tickets` | Only `kit-connect test --read` (one guarded read per server); the ticket watcher's search is the morning run's, through the gateway |
 
 Most tools read local files and write only into `briefs/` or the library, and only with `--write` where
 the output is a register. That keeps them cheap, predictable, and testable without a model.
@@ -166,10 +166,16 @@ flowchart TD
   P -- no --> D{done today or test run?}
   D --> B["budget guard (kit-cost check)"]
   B -- stop level --> DG[degraded brief, no model call]
-  B -- ok --> PRE["pre-steps: kit-outlook check, doctor --brief, kit-audit, connector health, dates, renewals, brief.d hooks, pulse, digest"]
-  PRE --> NET{API reachable within CONNECTION_WAIT?}
+  B -- ok --> L{"lock free within RUN_LOCK_WAIT?"}
+  L -- "no: morning" --> DG
+  L -- "no: other runs" --> SK[skip, notice, no done marker]
+  L -- yes --> PRE["pre-steps: kit-outlook check, doctor --brief, kit-audit, connector health, dates, renewals, brief.d hooks, pulse, digest"]
+  PRE --> PERM{"kit_permissions.py: own list and deny list built?"}
+  PERM -- "no: morning" --> DG
+  PERM -- "no: other runs" --> SK
+  PERM -- yes --> NET{API reachable within CONNECTION_WAIT?}
   NET -- no --> DG
-  NET -- yes --> CL["lock, then claude -p prompt, allowlist, model, time limit"]
+  NET -- yes --> CL["claude -p prompt, own list, deny list, model, time limit"]
   CL --> CR[kit-cost record]
   CR --> RT{transient failure and no text?}
   RT -- yes --> CL2[one retry after RETRY_DELAY]
@@ -193,8 +199,15 @@ weekdays, the preflight check at 06:45 and 15:45, and on macOS the always-on tex
 Design choices that matter:
 
 - **Allowlists, not prompts.** An unattended run can't answer a permission prompt, so it gets only base
-  rules plus `ALLOW_TOOLS` (and `ALLOW_TOOLS_WEEKLY`). `run.sh` adds a full-path twin for each `~/` rule.
-- **One run at a time.** A lock with a wait (`RUN_LOCK_WAIT`), cleared automatically when its owner died.
+  rules plus `ALLOW_TOOLS` (and `ALLOW_TOOLS_WEEKLY` or `ALLOW_TOOLS_<MODE>`), each `~/` rule with a
+  full-path twin. Those add to the owner's own allow rules, which are written for sessions the owner
+  watches, so each run also gets a deny list (`kit_permissions.py`): never Kit's instructions, memory,
+  code, or settings; and, unless the run declares them, the queue, `STATUS.md` (the morning brief does),
+  the rest of Kit's folder except `briefs/` and `journal/`, and Kit's record-changing commands. No list,
+  no run. `kit-permissions explain MODE` shows both lists next to the owner's rules.
+- **One run at a time.** A lock taken before the pre-steps, with a wait (`RUN_LOCK_WAIT`); a run still
+  waiting after it is skipped and reported, never run alongside (the morning brief is written by
+  `kit-degraded`), and a lock whose run died, or older than `RUN_LOCK_STALE`, is cleared.
 - **Fail toward delivery.** A degraded brief arrives even when the model can't run; a timed-out run's
   partial text is never delivered, and the failure notice names the setting to raise.
 - **Everything time-limited.** Pre-steps, monitors, and the connector check have their own limits and
@@ -236,8 +249,9 @@ lessons and agents as untrusted until reviewed.
 ### 3.3 Closed runs
 
 Small headless jobs go through `shared/kit_claude.py`. A closed run gets the document's text in the
-prompt, with `--strict-mcp-config` and an empty MCP config (no connectors), no shell or web tools, and
-none of the owner's permission rules; a budget check runs before it and a cost record after it.
+prompt, with `--strict-mcp-config` and an empty MCP config (no connectors), and every tool it isn't
+given denied outright; a job that may edit a folder or run a command also gets the unattended deny list,
+so the owner's own allow rules can't widen it. A budget check runs before it and a cost record after it.
 `kit-preread` and `kit-rehearse` use this, so a document under review can't steer the model into touching
 anything.
 
@@ -449,7 +463,7 @@ policy refuses falls back to Claude, never to an unapproved provider.
 |---|---|
 | Prompt injection from content | Content is information; closed runs for document reviews; texted questions confined to Kit's folder; shared records shown as untrusted |
 | Over-broad tool access | Per-agent tool lists; the guard on connector agents; least-privilege review; ask rules for destructive commands |
-| Unattended runs | Explicit allowlists; nothing that needs a prompt can happen; `BLOCK_TOOLS` for tools never to call |
+| Unattended runs | Explicit allowlists; a deny list that takes back the owner's session rules (Kit's memory and instructions never; the owner's records unless declared); nothing that needs a prompt can happen; `BLOCK_TOOLS` for tools never to call |
 | Credential exposure | Names only; redaction in the audit log; credential scan in evidence packs and plugins; tokens never followed through redirects (`kit-ppmx`) |
 | Data leaving the machine | Ask-first sends; sharing policy and classification ceiling; work material kept off personal channels; model data-class limits |
 | Personal and work mixing | Separate personal memory; `protect_folder.py` for work folders; `[work]` tags that steer delivery to work channels |
@@ -469,7 +483,7 @@ policy refuses falls back to Claude, never to an unapproved provider.
 | Quality loop | Reviewer findings become proposed lessons and template changes (`kit-quality`) |
 | Metrics | `kit-metrics`: spend, runs, queue trend, work lists, sprints, health |
 
-The CI workflow has three jobs:
+The CI workflow has four jobs:
 
 - **checks** (Linux): syntax for shell, Python, and PowerShell; job templates and JSON; a scan for
   personal details using patterns held in a repository secret; the owner-name test; and the wrap,
@@ -477,6 +491,8 @@ The CI workflow has three jobs:
 - **windows-install** (Windows PowerShell 5.1 and PowerShell 7): the installer for real (install,
   reinstall, and repair of broken permissions), the command shims, the PPM Express suites, the Windows
   fixes suite, and the wrap, rehearsal, vendor, team map, digest, and letter suites, one test per step.
+- **macos**: every test in `tests/`, the way the Mac runs Kit (run.sh under zsh, run.ps1 under
+  PowerShell 7, macOS's own tools first on the PATH).
 - **ppmx** (Linux): the PPM Express server's tests against a fake PPM Express, the OpenShift files
   rendered, and the container image built and run as OpenShift runs it (random non-root user, read-only
   root filesystem, no capabilities).

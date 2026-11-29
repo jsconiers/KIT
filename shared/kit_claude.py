@@ -8,6 +8,10 @@
 - Tools: only the ones named in `allowed`. Everything else that changes or reaches out is denied, and no
   MCP servers load unless mcp=True (the user's own MCP configuration, as in a session) or mcp is the
   path of an MCP config file (only the servers in it; see mcp_config_for).
+- The owner's own allow rules still apply to a job (Claude Code adds them to `allowed`), so a job that may edit
+  or run commands also gets kit_permissions' deny list: never Kit's instructions, memory, code, or settings, and
+  the owner's records and Kit's record-changing commands unless `allowed` declares them; BLOCK_TOOLS too. If that
+  list can't be built, the job doesn't run (rc 126).
 - Cost: kit-cost record --mode MODE afterward, so the job shows in Kit's spend like any run.
 - rc 142 means it hit the time limit. The text is Claude's final answer ("result" in the JSON output).
 - A long prompt (a whole document) goes on standard input with prompt_stdin=True: Windows caps a command
@@ -27,7 +31,8 @@ import time
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
-COST = pathlib.Path(__file__).resolve().parent / "bin" / "kit-cost"
+HERE = pathlib.Path(__file__).resolve().parent
+COST = HERE / "bin" / "kit-cost"
 PATH = f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 DENY = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent",
         "Read(~/Claude/Agents/kit/care/**)", "Read(~/Claude/Agents/kit/letters/signature/**)",
@@ -72,6 +77,17 @@ def ask_claude(prompt, mode, allowed=(), deny=None, model=None, timeout=600, cwd
     deny = list(DENY if deny is None else deny)
     allowed = list(allowed)
     deny = [d for d in deny if d not in allowed and not any(a.startswith(d + "(") for a in allowed)]
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import kit_permissions
+        deny += kit_permissions.unattended_deny(allowed, deny, kit=KIT)
+    except Exception as e:                                # never run a job without its deny list
+        if log:
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} claude ({mode}): not run: its deny list couldn't be "
+                        f"built ({type(e).__name__}: {e})\n")
+        return 126, ""
     cmd = [claude_command(), "-p"] + ([] if prompt_stdin else [prompt]) + ["--output-format", "json"]
     if model:
         cmd += ["--model", model]

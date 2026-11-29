@@ -143,6 +143,7 @@ python3 "$BIN/kit-retention" release payments >/dev/null && [ -z "$(python3 "$BI
 python3 "$BIN/kit-retention" hold payments --reason "matter 12" >/dev/null
 LB="$S/home/.local/bin"; mkdir -p "$LB" "$KIT_DIR/.install/shared/bin" "$KIT_DIR/.install/shared/morning"
 cp "$BIN/kit-outlook" "$BIN/kit-retention" "$KIT_DIR/.install/shared/bin/"
+cp "$HERE/shared/kit_permissions.py" "$KIT_DIR/.install/shared/"
 cp "$HERE/shared/morning/prompt.md" "$KIT_DIR/.install/shared/morning/"
 cp "$FAKE/pgrep" "$FAKE/osascript" "$LB/"
 printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "%s/claude-args.txt"\n' "$S" > "$LB/claude"; chmod +x "$LB/claude"

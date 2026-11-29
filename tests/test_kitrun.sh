@@ -149,6 +149,28 @@ r, reqs = scenario([done()], openai=openai, args=["--profile", "local", "--data-
 ok(r.returncode == 0 and r.stdout.strip() == "42, locally." and all(q["kind"] == "openai" for q in reqs)
    and "The answer is 42." in reqs[1]["body"]["messages"][-1]["content"], "J: local OpenAI-compatible provider runs the tool loop", r.stderr)
 ok("test-credential" not in r.stdout + r.stderr, "no credential in any output")
+
+# K: links inside the Kit folder that lead out of it, or to a credential file: search doesn't open them, read_file
+# refuses them (1.8.4: search checked only the folder it was given, not each file it opened)
+outside = S / "outside"; outside.mkdir()
+(outside / "secret.txt").write_text("OUTSIDE-SECRET marker\n")
+(outside / "id_rsa").write_text("OUTSIDE-SECRET key\n")
+(kit / "memory/context/notes-link.md").symlink_to(outside / "secret.txt")
+(kit / "memory/context/innocent.md").symlink_to(outside / "id_rsa")
+(kit / "memory/context/keep.md").write_text("OUTSIDE-SECRET is only a phrase here.\n")
+(kit / "memory/linked-dir").symlink_to(outside, target_is_directory=True)
+r, reqs = scenario([tool_use("search", {"pattern": "OUTSIDE-SECRET", "path": "memory"}),
+                    tool_use("read_file", {"path": "memory/context/notes-link.md"}, "t2"),
+                    tool_use("search", {"pattern": "OUTSIDE-SECRET", "path": "memory/linked-dir"}, "t3"), done()])
+k1 = reqs[1]["body"]["messages"][-1]["content"][0]["content"]
+k2 = reqs[2]["body"]["messages"][-1]["content"][0]["content"]
+k3 = reqs[3]["body"]["messages"][-1]["content"][0]["content"]
+ok("keep.md" in k1 and "marker" not in k1 and " key" not in k1 and "notes-link" not in k1 and "innocent" not in k1,
+   "K: search reads the real file and skips links that lead outside or to a key", k1)
+ok("outside the allowed folders" in k2 and "marker" not in k2, "K: read_file refuses a link that leads outside", k2)
+ok("outside the allowed folders" in k3, "K: search refuses a folder link that leads outside", k3)
+for x in ("memory/context/notes-link.md", "memory/context/innocent.md", "memory/linked-dir"):
+    (kit / x).unlink()
 print(f"kit-run tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)
 PY

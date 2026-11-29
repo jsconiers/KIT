@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""kit-permissions: what Kit's unattended runs may do, what they never may, and why.
+
+  kit-permissions explain JOB [--all] [--json]   one run: its own list, what it inherits from your Claude Code
+                                                 settings, the deny list that takes some of that back, and what's left
+  kit-permissions deny JOB                       the deny list alone, one rule per line, as the runner passes it
+  kit-permissions list [--json]                  the runs Kit has, with the size of each list
+
+JOB is a scheduled run: morning, open, weekly, worklist, eod, journal, or a run of your own (its prompt is
+.install/prompts/prompt-JOB.md). The lists come from the run config (ALLOW_TOOLS, ALLOW_TOOLS_<JOB> or
+ALLOW_TOOLS_WEEKLY, BLOCK_TOOLS, UNATTENDED_PROTECT) and Kit's folder, built the way the runner builds them; the
+rules an option adds at run time (the demand refresh, the ticket watcher, the regulatory watch) are named, not
+listed. Whether two rules meet is judged from their literal parts (the path, or the command's words before the
+first *); Claude Code's own matching has the last word. Read only: nothing here changes a setting or a rule.
+See shared/kit_permissions.py for the policy itself.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import sys
+
+BIN = pathlib.Path(__file__).resolve().parent
+for cand in (BIN.parent, pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit"))) / ".install/shared"):
+    if (cand / "kit_permissions.py").exists():
+        sys.path.insert(0, str(cand))
+        break
+import kit_permissions as kp  # noqa: E402
+
+BUILT_IN = ["morning", "open", "weekly", "worklist", "eod", "journal"]
+OPTIONS = {   # config key -> (which run, what it adds at run time)
+    "DEMAND_REFRESH": ("weekly", "the demand tracker's read tools, Agent, and Edit on the demand register's folder"),
+    "REG_WATCH": ("weekly", "Agent, WebSearch, WebFetch, and Edit on the regulatory watch's folder, when it's due"),
+    "TICKET_WATCH": ("morning", "the ticket server's read tools"),
+}
+
+
+def platform():
+    return "windows" if os.name == "nt" else "mac"
+
+
+def custom_jobs():
+    d = kp.KIT / ".install" / "prompts"
+    try:
+        return sorted(p.name[len("prompt-"):-3] for p in d.glob("prompt-*.md")
+                      if re.match(r"^[a-z][a-z0-9-]*$", p.name[len("prompt-"):-3]) and p.name != "prompt-morning.md")
+    except OSError:
+        return []
+
+
+def jobs():
+    return BUILT_IN + [j for j in custom_jobs() if j not in BUILT_IN]
+
+
+def build(job, cfg):
+    own = kp.declared(job, platform(), cfg.get("ALLOW_TOOLS", ""), cfg.get(kp.mode_tools_key(job), ""))
+    allowed = [r for r, _ in own]
+    deny, report = kp.decide(allowed, kp.KIT, cfg.get("UNATTENDED_PROTECT", ""), cfg.get("BLOCK_TOOLS", ""))
+    return own, deny, report
+
+
+def classify_inherited(rules, deny, asks, denied):
+    """[(rule, source, status)]: what happens to each of the owner's allow rules in this run."""
+    out = []
+    for rule, src in rules:
+        if any(kp.covers(d, rule) for d in deny):
+            status = "taken back"
+        elif any(kp.covers(d, rule) for d, _ in denied):
+            status = "denied by your own settings"
+        elif any(kp.covers(a, rule) for a, _ in asks):
+            status = "asks, so refused (a run can't answer)"
+        elif any(kp.overlaps(d, rule) for d in deny):
+            status = "partly taken back"
+        else:
+            status = "still applies"
+        out.append((rule, src, status))
+    return out
+
+
+def summary_of(job, cfg):
+    own, deny, report = build(job, cfg)
+    inh = kp.inherited()
+    allow = classify_inherited(inh["allow"], deny, inh["ask"], inh["deny"])
+    open_own = [r for r, _ in own if kp._tool(r)[0] == "Edit" and kp.split_rule(r)[1]
+                and not any(kp.covers(d, r) for d in deny)]
+    edits = sorted({kp._abs(kp.split_rule(r)[1]) for r in open_own}
+                   | {kp._abs(kp.split_rule(r)[1]) for r, _, s in allow
+                      if s == "still applies" and kp._tool(r)[0] == "Edit" and kp.split_rule(r)[1]})
+    return {"job": job, "own": [{"rule": r, "source": s} for r, s in own], "deny": deny, "report": report,
+            "settings": [{"file": label, "path": path, "state": state} for label, path, state in inh["files"]],
+            "inherited_counts": {k: len(inh[k]) for k in ("allow", "ask", "deny")},
+            "inherited_allow": [{"rule": r, "source": s, "status": st} for r, s, st in allow],
+            "options": [{"key": k, "adds": what, "on": cfg.get(k, "off") == "on"} for k, (run, what) in OPTIONS.items()
+                        if run == job],
+            "edits_left": [pretty_path(p) for p in edits]}
+
+
+def pretty_path(posix):
+    home = kp._drive_posix(kp.HOME.as_posix())
+    return "~" + posix[len(home):] if kp._inside(posix, home) else posix
+
+
+def known(job):
+    return job in jobs()
+
+
+def cmd_explain(job, show_all, as_json):
+    cfg = kp.read_config()
+    s = summary_of(job, cfg)
+    if as_json:
+        print(json.dumps(s, indent=2))
+        return 0
+    w = max([len(e["rule"]) for e in s["own"]] + [30])
+    w = min(w, 56)
+    print(f"Kit permissions: the {job} run (unattended)")
+    if job == "eod" and cfg.get("EOD_MODEL", "off") != "on":
+        print("  With EOD_MODEL off (the default) the end-of-day wrap makes no model call; this is the list it uses")
+        print("  with EOD_MODEL=\"on\".")
+    print()
+    print(f"Its own list ({len(s['own'])} rules), passed as --allowedTools:")
+    for e in s["own"]:
+        print(f"  {e['rule']:<{w}}  {e['source']}")
+    for o in s["options"]:
+        print(f"  At run time, when {o['key']} is on ({'on now' if o['on'] else 'off now'}): {o['adds']}.")
+    print()
+    c = s["inherited_counts"]
+    print("What it inherits:")
+    if not s["settings"]:
+        print("  No Claude Code settings file was found, so it inherits nothing.")
+    for f in s["settings"]:
+        print(f"  {f['file']}: {f['state']}")
+    print(f"  {c['allow']} allow, {c['ask']} ask, and {c['deny']} deny rules in all. A run nobody watches can't answer a")
+    print("  question, so the ask rules work as deny rules here. Allow rules apply unless a deny rule takes them back.")
+    print()
+    by = {}
+    for e in s["report"]:
+        by.setdefault((e["tier"], e["status"]), []).append(e)
+    print(f"The deny list ({len(s['deny'])} rules), passed as --disallowedTools:")
+    for tier in ("never", "protected", "blocked"):
+        rows = by.get((tier, "denied"), [])
+        if not rows:
+            continue
+        print(f"  {kp.TIERS[tier]} ({len(rows)}):")
+        for e in rows if show_all or tier != "protected" or len(rows) <= 40 else rows[:40]:
+            note = f"  (it declares {', '.join(e['declared_by'])}, which doesn't count here)" if e.get("overridden") else ""
+            print(f"    {e['rule']:<{w}}  {e['why']}{note}")
+        if tier == "protected" and len(rows) > 40 and not show_all:
+            print(f"    ...and {len(rows) - 40} more (--all lists them)")
+    kept = by.get(("protected", "kept by the run"), [])
+    if kept:
+        print(f"  kept, because this run's own list declares them ({len(kept)}):")
+        for e in kept:
+            print(f"    {e['rule']:<{w}}  declared by {', '.join(e['declared_by'])}")
+    print()
+    groups = {}
+    for e in s["inherited_allow"]:
+        groups.setdefault(e["status"], []).append(e["rule"])
+    print("Your allow rules, in this run:")
+    for status in ("taken back", "partly taken back", "denied by your own settings",
+                   "asks, so refused (a run can't answer)", "still applies"):
+        rules = groups.get(status, [])
+        if not rules:
+            continue
+        print(f"  {status}: {len(rules)}")
+        if status == "still applies" and not show_all:
+            kinds = {"Edit": [], "Bash": [], "mcp": [], "other": []}
+            for r in rules:
+                t = kp._tool(r)[0]
+                kinds["Edit" if t == "Edit" else "Bash" if t == "Bash" else "mcp" if t.startswith("mcp__") else "other"].append(r)
+            for r in kinds["Edit"]:
+                print(f"    {r}")
+            if kinds["Bash"]:
+                print(f"    {len(kinds['Bash'])} command rules, such as " + ", ".join(kinds["Bash"][:4]))
+            if kinds["mcp"]:
+                servers = sorted({kp._mcp(kp.split_rule(r)[0])[0] for r in kinds["mcp"]})
+                print(f"    {len(kinds['mcp'])} connector rules, from " + ", ".join(servers[:8])
+                      + (f", and {len(servers) - 8} more servers" if len(servers) > 8 else ""))
+            for r in kinds["other"]:
+                print(f"    {r}")
+        else:
+            for r in rules:
+                print(f"    {r}")
+    print()
+    print("What that leaves it free to edit: " + (", ".join(s["edits_left"]) or "nothing"))
+    print("Reading isn't limited by any of this; what a run may read is up to your Read rules and its folder.")
+    return 0
+
+
+def cmd_list(as_json):
+    cfg = kp.read_config()
+    rows = []
+    for job in jobs():
+        own, deny, report = build(job, cfg)
+        rows.append({"job": job, "own": len(own), "deny": len(deny),
+                     "kept": [e["rule"] for e in report if e["status"] == "kept by the run"],
+                     "custom": job not in BUILT_IN})
+    if as_json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    print("Kit's unattended runs: rules in each one's own list, rules denied, and protections it keeps")
+    for r in rows:
+        kept = ("; keeps " + ", ".join(r["kept"])) if r["kept"] else ""
+        print(f"  {r['job']:<12} {r['own']:>3} own, {r['deny']:>3} denied{kept}{'  (your own run)' if r['custom'] else ''}")
+    print("kit-permissions explain JOB shows one in full.")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="kit-permissions", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+    e = sub.add_parser("explain")
+    e.add_argument("job")
+    e.add_argument("--all", action="store_true")
+    e.add_argument("--json", action="store_true")
+    d = sub.add_parser("deny")
+    d.add_argument("job")
+    li = sub.add_parser("list")
+    li.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    if a.cmd in ("explain", "deny") and not known(a.job):
+        print(f"kit-permissions: no run named {a.job!r}. Kit's runs: {', '.join(jobs())}. (run.sh and run.ps1 run "
+              "the morning brief for a name they don't know.)", file=sys.stderr)
+        return 2
+    if a.cmd == "explain":
+        return cmd_explain(a.job, a.all, a.json)
+    if a.cmd == "deny":
+        _own, deny, _report = build(a.job, kp.read_config())
+        print("\n".join(deny))
+        return 0
+    if a.cmd == "list":
+        return cmd_list(a.json)
+    ap.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

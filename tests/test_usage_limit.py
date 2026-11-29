@@ -183,6 +183,7 @@ else:
     for f in ("prompt.md", "prompt-weekly.md", "prompt-worklist.md"):
         shutil.copy(HERE / "shared/morning" / f, sh / "morning" / f)
     shutil.copy(HERE / "shared/kit_limits.py", sh / "kit_limits.py")
+    shutil.copy(HERE / "shared/kit_permissions.py", sh / "kit_permissions.py")
     (sh / "morning/config").write_text('OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\nRETRY_DELAY="1"\nRUN_ALERTS="off"\n')
     # fake deliver.py and kit-degraded record what they were asked to do
     (sh / "deliver.py").write_text("import sys,pathlib\nargs=sys.argv[1:]\nt=pathlib.Path(args[args.index('--text')+1]).read_text()\n"

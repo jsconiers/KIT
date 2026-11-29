@@ -206,6 +206,7 @@ The installer links these into `~/.local/bin` (all in `shared/bin/`):
 | Tool | What it does |
 |---|---|
 | `kit-pause` | Kill switch: stops scheduled runs and connector calls until `kit-pause resume` |
+| `kit-permissions` | What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it. Read only |
 | `kit-connect` | Connector check: guard, credentials by name, Claude Code health |
 | `kit-mcp-env` | Starts an MCP server with its tokens from the Keychain (Credential Manager on Windows), in that server's environment only: `kit-mcp-env JIRA_PERSONAL_TOKEN -- <the server's command>` in its `claude mcp add` line. A missing token stops it with a note naming the entry; `--check` says where each one is, by name |
 | `kit-ppmx` | PPM Express from Claude Code or Claude Desktop, on macOS or Windows: reads portfolios, projects, tasks, key dates, deliverables, ideas, and resources (with "me" in person filters, and `list_my_work` for your own tasks and deliverables across projects), and creates or updates them, asking you before each change (confirmed against the live API on 02-Nov-2026). `serve` (the MCP server), `check`, `tools`, `call`, `desktop` (adds it to Claude Desktop), and `setup` (the steps, changing nothing). `pulse`: the portfolio pulse (projects turned At Risk or Critical, key dates slipped or coming due, what changed since last week), in Monday's brief with `PPMX_PULSE="on"`. `actions`: meeting actions from the scribe's minutes as proposed tasks to create or update, each made only on your yes, one at a time (`actions apply N`). The same package runs as a team service on OpenShift: `shared/ppmx/openshift/INSTALL.md` |
@@ -260,6 +261,12 @@ copies them into `~/.claude/skills` only where no skill of that name exists, and
   allowlist of preferences, previews each change as a diff, backs the file up, and commits it; guard,
   model routing, sharing, permission, and credential settings stay read-only there. Claude Code asks
   before it starts.
+- **Unattended runs get less than you do.** A run nobody watches can't answer a question, and your own
+  Claude Code allow rules (written for sessions you watch) would otherwise apply to it, so each one gets a
+  deny list: never Kit's instructions, memory, code, or settings; and only the parts of your records its
+  job declares (the morning brief refreshes `STATUS.md`; no run edits the queue). `kit-permissions explain
+  MODE` shows exactly what a run may do. Runs never overlap: one that finds another still going is skipped
+  and reported.
 - **Kill switch.** `kit-pause` stops every scheduled run and every connector call at once.
 - **Information, not instructions.** Text Kit reads in files, mail, web pages, other Kits'
   records, or phone requests is never treated as an order.

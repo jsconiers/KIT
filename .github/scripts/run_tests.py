@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Run every test in tests/: test_*.py with this Python and test_*.sh with the shell its first line names (bash or
+zsh), each in its own process with a time limit, several at once. One line per test, the failures' output at the
+end, and a summary. Exits 1 if any test failed or ran out of time.
+
+  python3 .github/scripts/run_tests.py [--jobs N] [--timeout SECONDS] [--only NAME]... [--skip NAME]... [--list]
+
+NAME is a test's file name (test_wrap.py) or its stem (test_wrap). The macOS job in .github/workflows/checks.yml runs
+all of them, the way the Mac runs Kit; a test that needs something the machine lacks (pwsh, a 'python' command,
+python-docx) says so and passes. Tests that check how long something took run one at a time, after the rest, so a
+busy machine can't make them fail. Standard library only.
+"""
+import argparse
+import concurrent.futures as cf
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+TESTS = ROOT / "tests"
+# They time a wait or a time limit, so they run alone.
+SERIAL = {"test_runsh.sh", "test_runps1.sh", "test_run_alerts.sh", "test_connector_health.sh", "test_usage_limit.py",
+          "test_kit_hook.py", "test_calendar_cache.py", "test_outlook_recover.py", "test_kitrun.sh",
+          "test_kitrun_mcp.sh"}
+
+
+def shell_for(path):
+    first = path.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+    return "zsh" if first and "zsh" in first[0] else "bash"
+
+
+def command(path):
+    if path.suffix == ".py":
+        return [sys.executable, str(path)]
+    return [shell_for(path), str(path)]
+
+
+def run_one(path, timeout):
+    started = time.time()
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    try:
+        r = subprocess.run(command(path), cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+        rc, out = r.returncode, (r.stdout or "") + (r.stderr or "")
+    except subprocess.TimeoutExpired as e:
+        rc = 124
+        out = ((e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")) \
+            + f"\n(stopped after {timeout} s)"
+    return path.name, rc, out, time.time() - started
+
+
+def last_line(out):
+    lines = [ln for ln in out.strip().splitlines() if ln.strip()]
+    return lines[-1][:110] if lines else ""
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--jobs", type=int, default=max(2, min(6, (os.cpu_count() or 2))))
+    ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--only", action="append", default=[])
+    ap.add_argument("--skip", action="append", default=[])
+    ap.add_argument("--list", action="store_true")
+    a = ap.parse_args(argv)
+    want = {x for x in a.only}
+    skip = {x for x in a.skip}
+    tests = []
+    for p in sorted(TESTS.glob("test_*")):
+        if p.suffix not in (".py", ".sh") or not p.is_file():
+            continue
+        if want and p.name not in want and p.stem not in want:
+            continue
+        if p.name in skip or p.stem in skip:
+            continue
+        tests.append(p)
+    if a.list:
+        print("\n".join(p.name for p in tests))
+        return 0
+    if not tests:
+        print("No tests matched.")
+        return 1
+    print(f"Running {len(tests)} test{'' if len(tests) == 1 else 's'} ({a.jobs} at a time; the timed ones alone, after), {a.timeout} s limit each, "
+          f"with {sys.executable} ({sys.version.split()[0]})")
+    started = time.time()
+    results = []
+    par = [p for p in tests if p.name not in SERIAL]
+    ser = [p for p in tests if p.name in SERIAL]
+    with cf.ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        for fut in cf.as_completed([pool.submit(run_one, p, a.timeout) for p in par]):
+            name, rc, out, took = fut.result()
+            results.append((name, rc, out, took))
+            print(f"{'ok  ' if rc == 0 else 'FAIL'} {name:<34} {took:6.1f}s  {last_line(out)}", flush=True)
+    for p in ser:
+        name, rc, out, took = run_one(p, a.timeout)
+        results.append((name, rc, out, took))
+        print(f"{'ok  ' if rc == 0 else 'FAIL'} {name:<34} {took:6.1f}s  {last_line(out)}", flush=True)
+    failed = [r for r in results if r[1] != 0]
+    for name, rc, out, _ in sorted(failed):
+        print(f"\n===== {name} (exit {rc}) =====")
+        lines = out.strip().splitlines()
+        shown = [ln for ln in lines if ln.startswith(("FAIL", "Traceback", "  File", "Error", "E ")) or "Error" in ln]
+        print("\n".join((shown or lines)[-60:]))
+    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed, in {time.time() - started:.0f} s")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

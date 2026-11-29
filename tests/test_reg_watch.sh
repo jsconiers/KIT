@@ -80,6 +80,7 @@ r=$(rw --date 2026-11-02 --timeout 600 --min-left 15 | head -1)
 M="$KIT/.install/shared/morning"
 mkdir -p "$M" "$KIT/.install/logs" "$KIT/briefs" "$H/.local/bin"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-weekly.md" "$HERE/shared/morning/reg_watch.py" "$HERE/shared/morning/prompt-reg-watch.md" "$M/"
+cp "$HERE/shared/kit_permissions.py" "$M/../"
 cat > "$H/.local/bin/claude" <<EOF
 #!/bin/bash
 printf "%s\\n" "\$@" > "$S/claude-args.txt"

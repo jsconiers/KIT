@@ -1,6 +1,7 @@
 #!/bin/bash
-# Tests run.sh's per-run time limits, the one-run-at-a-time lock, the model hook (models.env), and
-# the weekly demand refresh (DEMAND_REFRESH).
+# Tests run.sh's per-run time limits, the one-run-at-a-time lock (skipped and reported, never run alongside),
+# the permission lists (kit_permissions.py: its own list, the deny list, and no run without them), the model hook
+# (models.env), and the weekly demand refresh (DEMAND_REFRESH).
 # Everything runs in a throwaway folder with a fake Kit and a fake claude; nothing real is touched.
 #   bash tests/test_runsh.sh
 set -u
@@ -14,6 +15,7 @@ KIT="$S/home/Claude/Agents/kit"
 M="$KIT/.install/shared/morning"
 mkdir -p "$M" "$KIT/.install/logs" "$KIT/briefs" "$S/home/.local/bin"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$M/"
+cp "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 run() { HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" "$1" >/dev/null 2>&1; }
 fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/briefs/"*-text*.txt; }
@@ -67,21 +69,86 @@ grep -q 'RUN_TIMEOUT_\${(U)MODE}' "$HERE/platform/mac/morning/run.sh" && bad "ru
   || ok "run.sh's notice never names a RUN_TIMEOUT_<MODE> setting that doesn't exist"
 grep -q 'RUN_TIMEOUT_WEEKLY:-3000' "$HERE/platform/mac/morning/run.sh" && ok "weekly default limit is 50 minutes" || bad "weekly default"
 
+# ---- permission lists (kit_permissions.py) ----------------------------------------------------
+ARGS="$S/claude-args.txt"
+# The rules after --allowedTools (own) or --disallowedTools (deny), up to the next option.
+own()  { awk '$0=="--allowedTools"{on=1;next} /^--/{on=0} on' "$ARGS"; }
+deny() { awk '$0=="--disallowedTools"{on=1;next} /^--/{on=0} on' "$ARGS"; }
+printf 'OUTLOOK_CHECK="off"\nBLOCK_TOOLS="mcp__broker__place_order mcp__broker__cancel_order"\nUNATTENDED_PROTECT="Bash(kit-preach *);money"\n' > "$M/config"
+fresh; run morning
+deny | grep -qxF "Edit(~/Claude/Agents/kit/memory/**)" && deny | grep -qxF "Edit(~/Claude/Agents/kit/KIT.md)" \
+  && deny | grep -qxF "Edit(~/Claude/Agents/kit/.install/**)" && deny | grep -qxF "Edit(~/.claude/**)" \
+  && ok "deny list: Kit's memory, instructions, code, and Claude Code's settings" || { bad "deny list: never rules"; deny | head -5; }
+deny | grep -qxF "Edit(~/Claude/Agents/kit/QUEUE.md)" && ! deny | grep -qxF "Edit(~/Claude/Agents/kit/STATUS.md)" \
+  && own | grep -qxF "Edit(~/Claude/Agents/kit/STATUS.md)" \
+  && ok "morning: STATUS.md is in its own list, QUEUE.md is denied" || bad "morning STATUS and QUEUE"
+! deny | grep -q "/briefs/\|/journal/" && own | grep -qxF "Edit(~/Claude/Agents/kit/briefs/**)" \
+  && ok "briefs/ and journal/ stay in every run's own list" || bad "briefs or journal denied"
+deny | grep -qxF "mcp__broker__place_order" && deny | grep -qxF "mcp__broker__cancel_order" \
+  && ok "BLOCK_TOOLS reach the deny list" || bad "BLOCK_TOOLS"
+deny | grep -qxF "Bash(kit-preach *)" && deny | grep -qxF "Edit(~/Claude/Agents/kit/money/**)" \
+  && deny | grep -qxF "Bash(kit-feedback *)" && ok "UNATTENDED_PROTECT and Kit's record-changing commands are denied" \
+  || bad "UNATTENDED_PROTECT"
+fresh; run worklist
+deny | grep -qxF "Edit(~/Claude/Agents/kit/STATUS.md)" && deny | grep -qxF "Edit(~/Claude/Agents/kit/QUEUE.md)" \
+  && ok "worklist: STATUS.md and QUEUE.md are both denied (it only proposes)" || bad "worklist STATUS"
+mkdir -p "$KIT/.install/prompts"
+printf 'A run of my own. Write NO TEXT to briefs/notes-text.txt.\n' > "$KIT/.install/prompts/prompt-notes.md"
+printf 'OUTLOOK_CHECK="off"\nALLOW_TOOLS_NOTES="Edit(~/Claude/Agents/kit/money/**);Bash(kit-preach:*)"\nUNATTENDED_PROTECT="Bash(kit-preach *);money"\n' > "$M/config"
+fresh; run notes
+own | grep -qxF "Edit(~/Claude/Agents/kit/money/**)" && ! deny | grep -qF "/money/" && ! deny | grep -qxF "Bash(kit-preach *)" \
+  && ok "a run of its own keeps what its ALLOW_TOOLS_ line declares" || bad "custom run's declared area"
+fresh; run morning
+deny | grep -qxF "Edit(~/Claude/Agents/kit/money/**)" && ok "...and the other runs don't" || bad "money not denied for morning"
+rm -f "$KIT/.install/prompts/prompt-notes.md"
+printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
+mv "$KIT/.install/shared/kit_permissions.py" "$S/kit_permissions.saved"
+fresh; run worklist
+[ ! -f "$ARGS" ] && grep -q "worklist run skipped: its permission list couldn't be built" "$LOG" \
+  && grep -q "never runs without one" "$KIT/.install/logs/failure-worklist.txt" 2>/dev/null \
+  && [ ! -f "$KIT/.install/logs/$(date +%Y-%m-%d).worklist.done" ] \
+  && ok "no permission list: the run doesn't start; it's logged and noticed" || bad "fail closed"
+printf 'import sys\nsys.exit(1)\n' > "$KIT/.install/shared/kit_permissions.py"
+fresh; run worklist
+[ ! -f "$ARGS" ] && grep -q "permission list couldn't be built" "$LOG" && ok "a failing kit_permissions.py: the same" || bad "fail closed on rc"
+mv "$S/kit_permissions.saved" "$KIT/.install/shared/kit_permissions.py"
+
 # ---- lock ------------------------------------------------------------------------------------
 printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
+mkdir -p "$KIT/.install/brief.d"
+printf '#!/bin/sh\ntouch "%s/hook-ran"\necho Hook\n' "$S" > "$KIT/.install/brief.d/40-marker"; chmod +x "$KIT/.install/brief.d/40-marker"
 mkdir -p "$KIT/.install/logs/.run.lock"; sleep 60 & HOLDER=$!; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"
-fresh; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
-grep -q "waiting for another run to finish" "$LOG" && ok "lock: waits while another run holds it" || bad "lock wait line"
-grep -q "still holds the lock after" "$LOG" && [ "$took" -ge 15 ] && ok "lock: goes ahead after RUN_LOCK_WAIT ($took s)" || bad "lock give-up ($took s)"
-[ -d "$KIT/.install/logs/.run.lock" ] && [ "$(cat "$KIT/.install/logs/.run.lock/pid" 2>/dev/null)" = "$HOLDER" ] \
-  && ok "lock: a run that went ahead leaves the other run's lock alone" || bad "lock taken over or removed"
+echo weekly > "$KIT/.install/logs/.run.lock/mode"
+fresh; rm -f "$S/hook-ran"; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
+grep -q "waiting for another run (weekly) to finish" "$LOG" && ok "lock: waits while another run holds it, and names it" || bad "lock wait line"
+[ ! -f "$ARGS" ] && [ "$took" -ge 15 ] && grep -q "morning run skipped: another run (weekly) was still going after" "$LOG" \
+  && ok "lock: after RUN_LOCK_WAIT ($took s) it's skipped, never run alongside" || bad "lock skip ($took s)"
+[ ! -f "$S/hook-ran" ] && ok "lock: taken before the brief's pre-steps (a hook didn't run while the other run held it)" \
+  || bad "pre-steps ran without the lock"
+grep -q "Kit never runs two at once" "$KIT/.install/logs/skipped-morning.txt" 2>/dev/null && grep -q "sent skip notice" "$LOG" \
+  && [ ! -f "$KIT/.install/logs/$(date +%Y-%m-%d).done" ] \
+  && ok "lock: the skip is noticed, and no done marker, so it can run again" || bad "skip notice or done marker"
+[ "$(cat "$KIT/.install/logs/.run.lock/pid" 2>/dev/null)" = "$HOLDER" ] && [ "$(cat "$KIT/.install/logs/.run.lock/mode")" = "weekly" ] \
+  && ok "lock: a skipped run leaves the other run's lock alone" || bad "lock taken over or removed"
+fresh; run worklist
+grep -q "worklist run skipped: another run (weekly)" "$LOG" && [ ! -f "$ARGS" ] && ok "lock: the same for the other runs" \
+  || bad "worklist lock skip"
+date +%s | awk '{print $1 - 20000}' > "$KIT/.install/logs/.run.lock/started"
+fresh; start=$(date +%s); run worklist; took=$(( $(date +%s) - start ))
+[ "$took" -lt 10 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
+  && ok "lock: one older than RUN_LOCK_STALE is cleared at once, even with a live pid (reused)" || bad "stale by age ($took s)"
 kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""
 # stale lock (dead pid) is cleared
-echo 999999 > "$KIT/.install/logs/.run.lock/pid"
+mkdir -p "$KIT/.install/logs/.run.lock"; echo 999999 > "$KIT/.install/logs/.run.lock/pid"
 fresh; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
 [ "$took" -lt 10 ] && ! grep -q "waiting for another run" "$LOG" && ok "lock: a dead run's lock is cleared at once" || bad "stale lock ($took s)"
 [ ! -d "$KIT/.install/logs/.run.lock" ] && ok "lock: released when the run ends" || bad "lock not released"
-grep -q "start morning" "$LOG" && ok "lock: run proceeds after clearing" || bad "run after stale lock"
+grep -q "start morning" "$LOG" && [ -f "$S/hook-ran" ] && ok "lock: run proceeds after clearing, pre-steps and all" || bad "run after stale lock"
+fresh; (FAKE_SLEEP=4 HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" worklist >/dev/null 2>&1 &); sleep 2
+[ "$(cat "$KIT/.install/logs/.run.lock/mode" 2>/dev/null)" = "worklist" ] && [ -s "$KIT/.install/logs/.run.lock/started" ] \
+  && [ -s "$KIT/.install/logs/.run.lock/pid" ] && ok "lock: a running run records its pid, mode, and start" || bad "lock contents"
+for _ in 1 2 3 4 5 6 7 8; do [ -d "$KIT/.install/logs/.run.lock" ] || break; sleep 1; done
+rm -f "$KIT/.install/brief.d/40-marker" "$S/hook-ran"
 
 # ---- degraded mode ---------------------------------------------------------------------------
 rm -rf "$KIT/.install/logs/.run.lock"
@@ -116,6 +183,26 @@ printf 'OUTLOOK_CHECK="off"\nDEGRADED_MODE="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; run morning
 [ -f "$S/claude-args.txt" ] && [ ! -f "$BRIEF" ] && ok "degraded: DEGRADED_MODE=off keeps the old behaviour (claude runs)" || bad "degraded off"
 rm -f "$KIT/.install/shared/bin/kit-cost"
+# The morning brief still comes when another run holds the lock: from kit-degraded, with no model call.
+printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="0"\n' > "$M/config"
+mkdir -p "$KIT/.install/logs/.run.lock"; sleep 30 & HOLDER=$!; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"
+echo weekly > "$KIT/.install/logs/.run.lock/mode"
+fresh; rm -f "$BRIEF"; run morning
+[ ! -f "$S/claude-args.txt" ] && grep -q "another run (weekly) was still going" "$BRIEF" 2>/dev/null \
+  && grep -q "degraded brief written" "$LOG" && [ -s "$KIT/briefs/latest-text.txt" ] \
+  && [ "$(cat "$KIT/.install/logs/.run.lock/pid")" = "$HOLDER" ] \
+  && ok "degraded: a morning run the lock skips still delivers a brief, and leaves the lock alone" || bad "morning lock skip"
+echo morning > "$KIT/.install/logs/.run.lock/mode"
+fresh; rm -f "$BRIEF"; run morning
+[ ! -f "$BRIEF" ] && grep -q "morning run skipped: another run (morning)" "$LOG" \
+  && ok "degraded: not when the other run is a morning brief itself (it's writing the brief)" || bad "morning holds morning"
+kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""; rm -rf "$KIT/.install/logs/.run.lock"
+mv "$KIT/.install/shared/kit_permissions.py" "$S/kit_permissions.saved"
+printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
+fresh; rm -f "$BRIEF"; run morning
+[ ! -f "$S/claude-args.txt" ] && grep -q "permission list couldn't be built" "$BRIEF" 2>/dev/null \
+  && ok "degraded: no permission list, no model run; the morning brief comes from kit-degraded" || bad "morning fail closed"
+mv "$S/kit_permissions.saved" "$KIT/.install/shared/kit_permissions.py"
 
 # ---- auto-retry -------------------------------------------------------------------------------
 calls() { cat "$S/flaky-count" 2>/dev/null || echo 0; }

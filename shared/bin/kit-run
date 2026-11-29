@@ -11,7 +11,9 @@ one (OpenAI, Azure OpenAI, Ollama, LM Studio, vLLM, LiteLLM).
 
 Tools, and the guardrails kit-run enforces itself (Claude Code isn't there to do it):
   read_file, list_dir, search   only under the Kit folder and the library root (library.md);
-                                credential-looking files (.env, keys, credential stores) refused
+                                credential-looking files (.env, keys, credential stores) refused;
+                                search opens a file only if where it really is (through any link)
+                                passes the same checks
   write_file                    only under the agent's write paths (a `kit_run:` block in its
                                 frontmatter; default: the Kit folder's briefs/), and only after
                                 the owner approves (or --yes-ask). Existing files are backed up.
@@ -424,14 +426,30 @@ class Tools:
                         "parameters": t.get("inputSchema") or {"type": "object", "properties": {}}})
         return out
 
+    @staticmethod
+    def _within(p, roots):
+        return any(p == r or r in p.parents for r in roots)
+
     def _path(self, raw, roots):
         p = pathlib.Path(os.path.expanduser(str(raw)))
         p = (p if p.is_absolute() else self.kit / p).resolve()
-        if not any(p == r or r in p.parents for r in roots):
+        if not self._within(p, roots):
             raise Refused(f"{raw} is outside the allowed folders")
         if any(BLOCKED_NAME.search(part) for part in p.parts[-3:]):
             raise Refused(f"{raw} looks like a credential file; kit-run won't open it")
         return p
+
+    def _searchable(self, f):
+        """Whether search may open F, a file it found under the folder it was given: the file a link leads to
+        is checked like a path read_file is given (inside the allowed folders, not credential-looking, not in .git),
+        so a link inside Kit's folder can't hand search a file outside it."""
+        try:
+            real = f.resolve()
+        except (OSError, RuntimeError):
+            return False
+        if not self._within(real, self.roots) or ".git" in f.parts or ".git" in real.parts:
+            return False
+        return not (BLOCKED_NAME.search(f.name) or any(BLOCKED_NAME.search(part) for part in real.parts[-3:]))
 
     def offers(self, name):
         return name in self.mcp_tools or (not name.startswith("mcp__") and name in self.allowed)
@@ -476,7 +494,7 @@ class Tools:
         hits = []
         files = [root] if root.is_file() else sorted(x for x in root.rglob("*") if x.is_file())
         for f in files[:5000]:
-            if BLOCKED_NAME.search(f.name) or ".git" in f.parts:
+            if not self._searchable(f):
                 continue
             try:
                 for i, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):

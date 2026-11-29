@@ -116,7 +116,6 @@ $OwnerName  = Cfg "OWNER_NAME" "the owner"
 $SkipDays   = Cfg "SKIP_DAYS" ""
 $BlockTools = Cfg "BLOCK_TOOLS" ""
 $AllowTools = Cfg "ALLOW_TOOLS" ""
-$AllowToolsWeekly = Cfg "ALLOW_TOOLS_WEEKLY" ""
 # Delivery channels for shared/deliver.py. DELIVERY wins; otherwise map the legacy
 # DELIVERY_CHANNEL (toast -> local, file -> local, email -> outlook-review, sms -> sms).
 $Delivery   = (Cfg "DELIVERY" "").ToLower()
@@ -463,6 +462,142 @@ if ($DegradedReason -eq "" -and $Mode -eq "morning" -and $CostLevel -eq "stop" -
     $DegradedReason = "$CostPct of this month's budget is used (stop at $(Cfg 'COST_STOP_PCT' '95')%)"
 }
 
+# The end of every model run (and of a morning run the lock skipped): the degraded brief if no text was
+# written, delivery or a failure notice, the alerts, and Kit's private history. A function, so the lock's
+# skip can end the same way; what it sets stays inside it.
+function Complete-Run {
+    # Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
+    # stopped it), kit-degraded writes the brief and texts from Kit's files so a brief still arrives.
+    if ($Mode -eq "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
+        $dr = $DegradedReason
+        $hasText = (Test-Path -LiteralPath $Text) -and ((Get-Item -LiteralPath $Text).Length -gt 0)
+        if ($dr -eq "" -and ($TimedOut -or -not $hasText)) {
+            if ($LimitReason -ne "") { $dr = $LimitReason }
+            elseif ($TimedOut) { $dr = "the model run hit its $([int]($Timeout / 60))-minute limit" }
+            elseif ($rc -ne 0) { $dr = "the model run failed (exit $rc)" }
+            else { $dr = "the model run finished without writing the brief" }
+            foreach ($f in @($Text, ($Text -replace '\.txt$', '-work.txt'), ($Text -replace '\.txt$', '-personal.txt'))) {
+                Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue   # never deliver a stopped run's text
+            }
+        }
+        if ($dr -ne "" -and $null -ne $pyc) {
+            & $pyc.Exe @($pyc.Args + @($kitDegraded, "--reason", $dr)) 2>&1 | ForEach-Object { Write-Log "$_" }
+            if ($LASTEXITCODE -eq 0) { $Degraded = $true; Write-Log "== degraded brief written ($dr)" }
+        }
+    }
+
+    # --- Decide what to deliver (mirrors run.sh's QUIET / non-empty / empty branches) ------------
+    $quiet = ""
+    if (Test-Path -LiteralPath $Text) { $quiet = (Get-Content -LiteralPath $Text -Raw -ErrorAction SilentlyContinue) }
+    if ($null -eq $quiet) { $quiet = "" }
+    $quietTrim = $quiet.Trim()
+
+    if ($TimedOut -and -not $Degraded) { $quietTrim = "" }   # a stopped run's partial text is never delivered
+    if ($quietTrim -eq "MARKET CLOSED" -or $quietTrim -eq "NO TEXT") {
+        Write-Log "== ${quietTrim}: no delivery"
+        if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
+    } elseif ($quietTrim -ne "") {
+        if (Send-Brief $Text) {
+            if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
+            Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
+            Write-Log "== delivered"
+        } else {
+            Copy-Item -LiteralPath $Text -Destination (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
+            Write-Log "== delivery failed; kept unsent copy"
+        }
+    } else {
+        $failFile = Join-Path $LogDir "failure-$Mode.txt"
+        if ($TimedOut) {
+            Set-Content -LiteralPath $failFile -Encoding UTF8 -Value "Kit's $Mode run hit its $([int]($Timeout / 60))-minute limit and stopped before writing anything. Raise $TimeoutKey in the config if it keeps happening. Log: $Log"
+        } else {
+            Set-Content -LiteralPath $failFile -Value "Kit's $Mode run didn't finish (rc=$rc). Log: $Log" -Encoding UTF8
+        }
+        $null = Send-Brief $failFile $false
+        Write-Log "== sent failure notice"
+    }
+
+    # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
+    Invoke-RunAlerts
+
+    # --- Save the day's changes to Kit's private local history, then refresh the dashboard --------
+    Save-History
+}
+
+# One scheduled run at a time. The lock is taken before anything that writes the brief's shared files (the health
+# check, the calendar cache, the dates and renewals, the hooks' sections), so two runs never interleave. A run that
+# finds another still going waits up to RUN_LOCK_WAIT seconds (default 1800); then it's skipped and reported, never
+# run alongside the other: the morning brief is written by kit-degraded with no model call, and any other run sends
+# a notice and leaves no done marker, so it can be run again. A lock whose run has died, or older than
+# RUN_LOCK_STALE seconds (default 10800, longer than any run, so its process id was reused), is cleared.
+$LockDir = Join-Path $LogDir ".run.lock"
+$LockWait = [int](Cfg "RUN_LOCK_WAIT" "1800")
+$LockStale = [int](Cfg "RUN_LOCK_STALE" "10800")
+$OwnLock = $false
+$waited = 0
+$LockReason = ""
+$HolderMode = ""
+function Get-LockFile([string]$name) {
+    "$(Get-Content -LiteralPath (Join-Path $LockDir $name) -TotalCount 1 -ErrorAction SilentlyContinue)".Trim()
+}
+function Test-LockStale {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $started = 0L
+    if (-not [long]::TryParse((Get-LockFile "started"), [ref]$started)) {
+        try { $started = ([DateTimeOffset](Get-Item -LiteralPath $LockDir -ErrorAction Stop).LastWriteTimeUtc).ToUnixTimeSeconds() }
+        catch { $started = $now }
+    }
+    $holder = Get-LockFile "pid"
+    if ($holder -eq "") { return (($now - $started) -gt 120) }   # it died between taking the lock and writing its id
+    $hp = 0
+    if (-not [int]::TryParse($holder, [ref]$hp)) { return $true }
+    if (-not (Get-Process -Id $hp -ErrorAction SilentlyContinue)) { return $true }   # the run that held it is gone
+    return (($now - $started) -gt $LockStale)
+}
+while ($true) {
+    try {
+        New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop | Out-Null
+        $OwnLock = $true
+        break
+    } catch {}
+    if (Test-LockStale) {
+        Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue
+        continue
+    }
+    $HolderMode = Get-LockFile "mode"
+    if ($HolderMode -eq "") { $HolderMode = "unknown" }
+    if ($waited -ge $LockWait) {
+        $wtxt = if ($waited -ge 120) { "$([math]::Floor($waited / 60)) minutes" } else { "$waited seconds" }
+        $LockReason = "another run ($HolderMode) was still going after $wtxt"
+        break
+    }
+    if ($waited -eq 0) { Write-Log "== $(Get-Date) ${Mode}: waiting for another run ($HolderMode) to finish" }
+    Start-Sleep -Seconds 15
+    $waited += 15
+}
+if ($OwnLock) {
+    Set-Content -LiteralPath (Join-Path $LockDir "pid") -Value $PID -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $LockDir "mode") -Value $Mode -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $LockDir "started") -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Encoding ASCII
+} elseif ($Mode -eq "morning" -and $HolderMode -ne "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
+    # The other run's lock is left alone. The brief still comes, from Kit's files.
+    Write-Log "== $(Get-Date) start $Mode $Test"
+    Write-Log "== $(Get-Date) ${Mode}: $LockReason; it never runs alongside another"
+    $DegradedReason = $LockReason; $rc = 0; $TimedOut = $false; $Timeout = 0; $TimeoutKey = "RUN_TIMEOUT"
+    Write-Log "== $(Get-Date) ${Mode}: no model run ($DegradedReason); writing a degraded brief"
+    Write-Log "== $(Get-Date) end $Mode rc=$rc"
+    Complete-Run
+    exit 0
+} else {
+    Write-Log "== $(Get-Date) $Mode run skipped: $LockReason (Kit never runs two at once)"
+    $skipFile = Join-Path $LogDir "skipped-$Mode.txt"
+    Set-Content -LiteralPath $skipFile -Encoding UTF8 -Value "Kit · Skipped: the $Mode run didn't start because $LockReason, and Kit never runs two at once. Log: $Log"
+    $null = Send-Brief $skipFile $false
+    Write-Log "== sent skip notice"
+    Invoke-RunAlerts
+    exit 0
+}
+# From here on the lock is this run's; the finally at the end releases it.
+try {
 if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     $py = Resolve-Python
     if ($null -ne $py) {
@@ -763,33 +898,51 @@ if ($Mode -eq "weekly" -and (Cfg "REG_WATCH" "off") -eq "on" -and $null -ne $pyc
     }
     Remove-Item -LiteralPath $regWatchOut -Force -ErrorAction SilentlyContinue
 }
-# claude tool-permission globs use forward slashes; build them from the real kit home.
-$kitFwd      = $KitHome -replace '\\', '/'
-$briefGlob   = "Edit($kitFwd/briefs/**)"
-$journalGlob = "Edit($kitFwd/journal/**)"
-# Tools the unattended run may use: the basics plus ALLOW_TOOLS (and ALLOW_TOOLS_WEEKLY for the
-# weekly review) from config, passed as one --allowedTools list.
-$queueTool = (Join-Path $KitHome ".install\shared\bin\kit-queue") -replace '\\', '/'
-$allowed = @("Bash(date:*)", $briefGlob, $journalGlob,
-             "Bash(python $queueTool hygiene:*)", "Bash(py -3 $queueTool hygiene:*)")
-# Rules are separated by semicolons, since a rule can contain spaces.
-$allowed += @($AllowTools -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" })
-if ($Mode -eq "weekly") {
-    $allowed += @($AllowToolsWeekly -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" })
-    foreach ($r in @($demandRules + $regWatchRules)) { if ($allowed -notcontains $r) { $allowed += $r } }
-} else {
-    # Any other run's extra tools: ALLOW_TOOLS_<MODE> (hyphens become underscores), same format.
-    $modeTools = Cfg ("ALLOW_TOOLS_" + ($Mode.ToUpper() -replace '-', '_')) ""
-    $allowed += @($modeTools -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" })
-    foreach ($r in @($ticketRules)) { if ($allowed -notcontains $r) { $allowed += $r } }
+# Tools the unattended run may use, and what it may not: kit_permissions.py builds both from the config (ALLOW_TOOLS,
+# ALLOW_TOOLS_WEEKLY or ALLOW_TOOLS_<MODE>, BLOCK_TOOLS, UNATTENDED_PROTECT) and the rules an option adds for this run
+# (the same lists run.sh gets). Its own list gets the basics (date, briefs\, journal\, the queue hygiene report, and
+# STATUS.md for the morning brief), and each ~/ Bash rule a twin with the home folder spelled out. The deny list takes
+# back what the owner's Claude Code rules allow but this run doesn't declare: Kit's instructions, memory, code, and
+# settings always; the queue, STATUS.md, the owner's records, and Kit's record-changing commands unless the run
+# declares them; and BLOCK_TOOLS. kit-permissions explain MODE shows both. If they can't be built, the run doesn't
+# start. (--key=value keeps an empty setting from being dropped as an argument; the lists come back in a UTF-8 file.)
+$modeToolsKey = if ($Mode -eq "weekly") { "ALLOW_TOOLS_WEEKLY" } else { "ALLOW_TOOLS_" + ($Mode.ToUpper() -replace '-', '_') }
+$permPy = Join-Path $KitHome ".install\shared\kit_permissions.py"
+$permOut = Join-Path $LogDir ".permissions-$PID.txt"
+$allowed = @(); $denied = @(); $PermFail = ""
+if ($null -ne $pyc -and (Test-Path -LiteralPath $permPy)) {
+    Remove-Item -LiteralPath $permOut -Force -ErrorAction SilentlyContinue
+    $permArgs = @("runner", "--mode=$Mode", "--platform=windows", "--home=$($env:USERPROFILE)", "--kit=$KitHome",
+                  "--allow-tools=$AllowTools", "--mode-tools=$(Cfg $modeToolsKey '')", "--block-tools=$BlockTools",
+                  "--protect=$(Cfg 'UNATTENDED_PROTECT' '')", "--out=$permOut")
+    foreach ($r in @($demandRules + $regWatchRules + $ticketRules)) { if ("$r".Trim() -ne "") { $permArgs += "--extra=$r" } }
+    & $pyc.Exe @($pyc.Args + @($permPy) + $permArgs) 2>&1 | ForEach-Object { Write-Log "$_" }
+    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $permOut)) {
+        foreach ($line in @(Get-Content -LiteralPath $permOut -Encoding UTF8)) {
+            $tab = $line.IndexOf("`t")
+            if ($tab -lt 1) { continue }
+            $kind = $line.Substring(0, $tab)
+            if ($kind -eq "allow") { $allowed += $line.Substring($tab + 1) }
+            elseif ($kind -eq "deny") { $denied += $line.Substring($tab + 1) }
+        }
+    }
+    Remove-Item -LiteralPath $permOut -Force -ErrorAction SilentlyContinue
 }
-# A rule written with ~/ doesn't match a command the run spells with the full home path, so each
-# Bash rule with ~/ also gets a twin with the home folder spelled out (forward slashes).
-$homeFwd = $env:USERPROFILE -replace '\\', '/'
-foreach ($r in @($allowed)) {
-    if ($r.StartsWith("Bash(") -and $r.Contains("~/")) {
-        $twin = $r.Replace("~/", "$homeFwd/")
-        if ($allowed -notcontains $twin) { $allowed += $twin }
+if ($allowed.Count -eq 0 -or $denied.Count -eq 0) {
+    $PermFail = "its permission list couldn't be built (kit_permissions.py)"
+    Write-Log "== $(Get-Date) ${Mode}: $PermFail"
+    if ($Mode -eq "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
+        if ($DegradedReason -eq "") { $DegradedReason = $PermFail }
+    } else {
+        Write-Log "== $(Get-Date) $Mode run skipped: $PermFail"
+        $failFile = Join-Path $LogDir "failure-$Mode.txt"
+        Set-Content -LiteralPath $failFile -Encoding UTF8 -Value "Kit's $Mode run didn't start: $PermFail, and it never runs without one. Log: $Log"
+        $null = Send-Brief $failFile $false
+        Write-Log "== sent failure notice"
+        Invoke-RunAlerts
+        Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue   # this run's lock
+        $OwnLock = $false
+        exit 0
     }
 }
 # A run id tags this run's claude process, so a run that hits its time limit can be found and
@@ -798,11 +951,7 @@ $RunId = "kit-$Mode-" + [guid]::NewGuid().ToString("N")
 $promptText += "`n`n(Run id: $RunId. Ignore this line.)"
 # JSON output carries the text result plus the run's estimated cost; kit-cost writes the text to
 # the log and the cost to the ledger.
-$claudeArgs  = @("-p", $promptText, "--output-format", "json", "--allowedTools") + $allowed
-if ($BlockTools.Trim() -ne "") {
-    $claudeArgs += "--disallowedTools"
-    $claudeArgs += ($BlockTools -split '\s+' | Where-Object { $_ -ne "" })
-}
+$claudeArgs  = @("-p", $promptText, "--output-format", "json", "--allowedTools") + $allowed + @("--disallowedTools") + $denied
 # Model for this run: kit-models apply writes MODEL_<MODE> lines to models.env (for example
 # MODEL_WEEKLY=sonnet). Without it, the run uses Claude Code's default model.
 $ModelsEnv = Read-Config (Join-Path $ShareDir "models.env")
@@ -811,33 +960,6 @@ if ($ModelsEnv.ContainsKey($modelKey) -and $ModelsEnv[$modelKey] -ne "") {
     $claudeArgs += @("--model", $ModelsEnv[$modelKey])
 }
 
-# One scheduled run at a time: if another is still going, wait for it, up to RUN_LOCK_WAIT
-# seconds, then go ahead anyway WITHOUT taking or removing the other run's lock. A lock left by a
-# run that died is cleared.
-$LockDir = Join-Path $LogDir ".run.lock"
-$LockWait = [int](Cfg "RUN_LOCK_WAIT" "1800")
-$OwnLock = $false
-$waited = 0
-while ($true) {
-    try {
-        New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop | Out-Null
-        $OwnLock = $true
-        break
-    } catch {}
-    $holder = (Get-Content -LiteralPath (Join-Path $LockDir "pid") -TotalCount 1 -ErrorAction SilentlyContinue)
-    if ($holder -and -not (Get-Process -Id ([int]$holder) -ErrorAction SilentlyContinue)) {
-        Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue
-        continue
-    }
-    if ($waited -ge $LockWait) {
-        Write-Log "== $(Get-Date) ${Mode}: another run still holds the lock after ${waited}s; going ahead"
-        break
-    }
-    if ($waited -eq 0) { Write-Log "== $(Get-Date) ${Mode}: waiting for another run to finish" }
-    Start-Sleep -Seconds 15
-    $waited += 15
-}
-if ($OwnLock) { Set-Content -LiteralPath (Join-Path $LockDir "pid") -Value $PID -Encoding ASCII }
 
 function Invoke-ClaudeOnce {
     # One claude attempt with the time limit; logs stderr and records the attempt's cost.
@@ -906,7 +1028,6 @@ function Get-TransientReason {
     return ""
 }
 
-try {
 Write-Log "== $(Get-Date) start $Mode $Test"
 
 # Run claude headless with the time limit via a background job (mirrors the Mac `alarm`).
@@ -995,61 +1116,7 @@ if ($null -ne $pyc -and (Test-Path -LiteralPath $kitLimits)) {
 
 Write-Log "== $(Get-Date) end $Mode rc=$rc"
 
-# Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
-# stopped it), kit-degraded writes the brief and texts from Kit's files so a brief still arrives.
-if ($Mode -eq "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
-    $dr = $DegradedReason
-    $hasText = (Test-Path -LiteralPath $Text) -and ((Get-Item -LiteralPath $Text).Length -gt 0)
-    if ($dr -eq "" -and ($TimedOut -or -not $hasText)) {
-        if ($LimitReason -ne "") { $dr = $LimitReason }
-        elseif ($TimedOut) { $dr = "the model run hit its $([int]($Timeout / 60))-minute limit" }
-        elseif ($rc -ne 0) { $dr = "the model run failed (exit $rc)" }
-        else { $dr = "the model run finished without writing the brief" }
-        foreach ($f in @($Text, ($Text -replace '\.txt$', '-work.txt'), ($Text -replace '\.txt$', '-personal.txt'))) {
-            Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue   # never deliver a stopped run's text
-        }
-    }
-    if ($dr -ne "" -and $null -ne $pyc) {
-        & $pyc.Exe @($pyc.Args + @($kitDegraded, "--reason", $dr)) 2>&1 | ForEach-Object { Write-Log "$_" }
-        if ($LASTEXITCODE -eq 0) { $Degraded = $true; Write-Log "== degraded brief written ($dr)" }
-    }
-}
-
-# --- Decide what to deliver (mirrors run.sh's QUIET / non-empty / empty branches) ------------
-$quiet = ""
-if (Test-Path -LiteralPath $Text) { $quiet = (Get-Content -LiteralPath $Text -Raw -ErrorAction SilentlyContinue) }
-if ($null -eq $quiet) { $quiet = "" }
-$quietTrim = $quiet.Trim()
-
-if ($TimedOut -and -not $Degraded) { $quietTrim = "" }   # a stopped run's partial text is never delivered
-if ($quietTrim -eq "MARKET CLOSED" -or $quietTrim -eq "NO TEXT") {
-    Write-Log "== ${quietTrim}: no delivery"
-    if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
-} elseif ($quietTrim -ne "") {
-    if (Send-Brief $Text) {
-        if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
-        Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
-        Write-Log "== delivered"
-    } else {
-        Copy-Item -LiteralPath $Text -Destination (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
-        Write-Log "== delivery failed; kept unsent copy"
-    }
-} else {
-    $failFile = Join-Path $LogDir "failure-$Mode.txt"
-    if ($TimedOut) {
-        Set-Content -LiteralPath $failFile -Encoding UTF8 -Value "Kit's $Mode run hit its $([int]($Timeout / 60))-minute limit and stopped before writing anything. Raise $TimeoutKey in the config if it keeps happening. Log: $Log"
-    } else {
-        Set-Content -LiteralPath $failFile -Value "Kit's $Mode run didn't finish (rc=$rc). Log: $Log" -Encoding UTF8
-    }
-    $null = Send-Brief $failFile $false
-    Write-Log "== sent failure notice"
-}
-
-# Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
-Invoke-RunAlerts
-
-# --- Save the day's changes to Kit's private local history, then refresh the dashboard --------
-Save-History
+Complete-Run
 } finally {
     # Release the lock only if this run took it.
     if ($OwnLock) { Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue }

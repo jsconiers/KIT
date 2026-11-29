@@ -54,7 +54,7 @@ credential error, 4 stopped at the turn limit.
 
 | Tool | Allowed |
 |---|---|
-| `read_file`, `list_dir`, `search` | Under the Kit folder and the library root (from `library.md`). Credential-looking files (`.env`, keys, credential stores, token files) are refused |
+| `read_file`, `list_dir`, `search` | Under the Kit folder and the library root (from `library.md`). Credential-looking files (`.env`, keys, credential stores, token files) are refused. A link is followed only when where it leads passes the same checks: `search` opens each file only if its real path is inside those folders and doesn't look like a credential |
 | `write_file` | Only under the agent's write paths, and only with the owner's approval (see Approvals). An existing file is backed up to `.install/backups/kit-run/` first |
 | `run_kit_tool` | `kit-precedent`, `kit-labcheck`, `kit-version`, `kit-queue hygiene`, `kit-models check` and `resolve`, `kit-cost report` and `check` |
 | `mcp__<server>__<tool>` | MCP connectors named in `kit-run.json`; only each server's `allow_tools`; and, by default, only for agents whose frontmatter hooks guard that tool (the connector guard) |

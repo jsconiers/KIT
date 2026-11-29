@@ -50,6 +50,13 @@
 # Connection check (CONNECTION_CHECK, default on; CONNECTION_WAIT seconds, default 300): when the
 # API can't be reached, wait for the network, then skip the model run instead of retrying for an
 # hour. The morning run still writes its degraded brief, and the run is logged as failed.
+# Permissions: each run gets its own list of allowed tools and a deny list from kit_permissions.py, which
+# takes back what the owner's own Claude Code rules allow but the run's job doesn't need (Kit's memory and
+# instructions never; the queue, STATUS.md, and the owner's records unless the run declares them; see
+# kit-permissions explain). If the list can't be built, the run doesn't start: the morning brief is written by
+# kit-degraded instead, and any other run sends a notice.
+# One run at a time: a run that finds another still going after RUN_LOCK_WAIT seconds is skipped and reported,
+# never run alongside it (the morning brief comes from kit-degraded instead).
 MODE="${1:-morning}"
 KIT="$HOME/Claude/Agents/kit"
 MACDIR="$KIT/.install/platform/mac/morning"   # mac runner assets (test-run marker)
@@ -224,6 +231,116 @@ DEGRADED_REASON="$LIMIT_REASON"
 if [ -z "$DEGRADED_REASON" ] && [ "$MODE" = "morning" ] && [ "$COST_LEVEL" = "stop" ] && [ "${DEGRADED_MODE:-on}" != "off" ] \
    && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
   DEGRADED_REASON="$COST_PCT of this month's budget is used (stop at ${COST_STOP_PCT:-95}%)"
+fi
+# The end of every model run (and of a morning run the lock skipped): the degraded brief if no text was
+# written, delivery or a failure notice, the alerts, Kit's private history, and the dashboard.
+finish() {
+  # Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
+  # stopped it), kit-degraded writes the brief and texts from Kit's files so a brief still arrives.
+  if [ "$MODE" = "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
+    DR="$DEGRADED_REASON"
+    if [ -z "$DR" ] && { [ -n "$TIMED_OUT" ] || [ ! -s "$TEXT" ]; }; then
+      if [ -n "$LIMIT_REASON" ]; then DR="$LIMIT_REASON"
+      elif [ -n "$TIMED_OUT" ]; then DR="the model run hit its $((TIMEOUT / 60))-minute limit"
+      elif [ "$rc" -ne 0 ]; then DR="the model run failed (exit $rc)"
+      else DR="the model run finished without writing the brief"; fi
+      rm -f "$TEXT" "${TEXT%.txt}-work.txt" "${TEXT%.txt}-personal.txt"   # never deliver a stopped run's text
+    fi
+    if [ -n "$DR" ]; then
+      DARGS=(--reason "$DR")
+      case "$OUTLOOK_STATUS" in not-responding|hung|blocked|error) DARGS+=(--no-calendar) ;; esac   # the saved copy fills in
+      python3 "$KIT/.install/shared/bin/kit-degraded" "${DARGS[@]}" >> "$LOG" 2>&1 \
+        && echo "== degraded brief written ($DR)" >> "$LOG"
+    fi
+  fi
+
+  QUIET=$(cat "$TEXT" 2>/dev/null)
+  if [ "$QUIET" = "MARKET CLOSED" ] || [ "$QUIET" = "NO TEXT" ]; then
+    echo "== $QUIET: no delivery" >> "$LOG"
+    [ -z "$TEST" ] && touch "$DONE"
+  elif [ -s "$TEXT" ]; then
+    if deliver "$TEXT" >> "$LOG" 2>&1; then
+      [ -z "$TEST" ] && touch "$DONE"
+      rm -f "briefs/unsent-$MODE.txt"
+      echo "== delivered" >> "$LOG"
+    else
+      cp "$TEXT" "briefs/unsent-$MODE.txt"
+      echo "== delivery failed" >> "$LOG"
+    fi
+  else
+    if [ -n "$TIMED_OUT" ]; then
+      echo "Kit's $MODE run hit its $((TIMEOUT / 60))-minute limit and stopped before writing anything. Raise $TIMEOUT_KEY in the config if it keeps happening. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
+    else
+      echo "Kit's $MODE run didn't finish (rc=$rc). Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
+    fi
+    deliver "$LOGDIR/failure-$MODE.txt" nobrief >> "$LOG" 2>&1
+    echo "== sent failure notice" >> "$LOG"
+  fi
+
+  # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
+  run_alerts
+
+  # Save the day's changes to Kit's private local history (never pushed), then refresh the dashboard.
+  if [ -d "$KIT/.git" ]; then
+    git -C "$KIT" add -A >/dev/null 2>&1
+    git -C "$KIT" commit -qm "auto: $MODE run $TODAY" >/dev/null 2>&1
+  fi
+  [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
+  exit 0
+}
+
+# One scheduled run at a time. The lock is taken before anything that writes the brief's shared files (the Outlook
+# check, the dates and renewals, the hooks' sections), so two runs never interleave. A run that finds another
+# still going waits up to RUN_LOCK_WAIT seconds (default 1800); then it's skipped and reported, never run alongside
+# the other: the morning brief is written by kit-degraded with no model call, and any other run sends a notice and
+# leaves no done marker, so it can be run again. A lock whose run has died, or older than RUN_LOCK_STALE seconds
+# (default 10800, longer than any run, so its pid was reused), is cleared.
+LOCKDIR="$LOGDIR/.run.lock"
+waited=0; OWN_LOCK=""; LOCK_REASON=""; HMODE=""
+lock_stale() {
+  local pid started now
+  now=$(date +%s)
+  pid=$(cat "$LOCKDIR/pid" 2>/dev/null)
+  started=$(cat "$LOCKDIR/started" 2>/dev/null)
+  [ -z "$started" ] && started=$(perl -e 'my @s = stat shift; print $s[9] || 0' "$LOCKDIR" 2>/dev/null)
+  [[ "$started" == <-> ]] || started=$now
+  if [ -z "$pid" ]; then
+    [ $(( now - started )) -gt 120 ]; return      # it died between taking the lock and writing its pid
+  fi
+  kill -0 "$pid" 2>/dev/null || return 0           # the run that held it is gone
+  [ $(( now - started )) -gt "${RUN_LOCK_STALE:-10800}" ]
+}
+while true; do
+  if mkdir "$LOCKDIR" 2>/dev/null; then OWN_LOCK=1; break; fi
+  if lock_stale; then rm -rf "$LOCKDIR"; continue; fi
+  HMODE=$(cat "$LOCKDIR/mode" 2>/dev/null)
+  if [ "$waited" -ge "${RUN_LOCK_WAIT:-1800}" ]; then
+    [ "$waited" -ge 120 ] && wtxt="$((waited / 60)) minutes" || wtxt="${waited} seconds"
+    LOCK_REASON="another run (${HMODE:-unknown}) was still going after $wtxt"
+    break
+  fi
+  [ "$waited" -eq 0 ] && echo "== $(date) $MODE: waiting for another run (${HMODE:-unknown}) to finish" >> "$LOG"
+  sleep 15; waited=$((waited + 15))
+done
+if [ -n "$OWN_LOCK" ]; then
+  echo $$ > "$LOCKDIR/pid"; print -r -- "$MODE" > "$LOCKDIR/mode"; date +%s > "$LOCKDIR/started"
+  trap 'rm -rf "$LOCKDIR"' EXIT
+elif [ "$MODE" = "morning" ] && [ "$HMODE" != "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] \
+     && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
+  # The other run's lock is left alone. The brief still comes, from Kit's files.
+  echo "== $(date) start $MODE ${TEST}" >> "$LOG"
+  echo "== $(date) $MODE: $LOCK_REASON; it never runs alongside another" >> "$LOG"
+  DEGRADED_REASON="$LOCK_REASON"; rc=0; TIMED_OUT=""
+  echo "== $(date) $MODE: no model run ($DEGRADED_REASON); writing a degraded brief" >> "$LOG"
+  echo "== $(date) end $MODE rc=$rc" >> "$LOG"
+  finish
+else
+  echo "== $(date) $MODE run skipped: $LOCK_REASON (Kit never runs two at once)" >> "$LOG"
+  echo "Kit · Skipped: the $MODE run didn't start because $LOCK_REASON, and Kit never runs two at once. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/skipped-$MODE.txt"
+  deliver "$LOGDIR/skipped-$MODE.txt" nobrief >> "$LOG" 2>&1
+  echo "== sent skip notice" >> "$LOG"
+  run_alerts
+  exit 0
 fi
 if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   # Outlook self-recovery: check Outlook answers, calendar included, retrying if it's slow. It never starts
@@ -463,58 +580,51 @@ if [ "$MODE" = "weekly" ] && [ "${REG_WATCH:-off}" = "on" ] && [ -f "$SHAREDIR/r
   [ -s "$REGWATCH_OUT" ] && PROMPT_TEXT+=$'\n\n'"$(cat "$REGWATCH_OUT")"
   rm -f "$REGWATCH_OUT"
 fi
-# Tools the unattended run may use: the basics, plus extras from config (permission rules separated
-# by semicolons, since rules can contain spaces), for example the mail and calendar commands the
-# setup files name. ALLOW_TOOLS_WEEKLY adds more for the weekly review, such as the Agent tool for
-# the auditor, and so does the demand refresh when it's on. One --allowedTools list.
-ALLOWED=("Bash(date:*)" "Edit(~/Claude/Agents/kit/briefs/**)" "Edit(~/Claude/Agents/kit/journal/**)"
-         "Bash(python3 ~/Claude/Agents/kit/.install/shared/bin/kit-queue hygiene:*)"
-         "Bash(python3 $HOME/Claude/Agents/kit/.install/shared/bin/kit-queue hygiene:*)")
-for r in "${(@s:;:)ALLOW_TOOLS:-}"; do r="${r## }"; r="${r%% }"; [ -n "$r" ] && ALLOWED+=("$r"); done
+# Tools the unattended run may use, and what it may not: kit_permissions.py builds both from the config (ALLOW_TOOLS,
+# ALLOW_TOOLS_WEEKLY or ALLOW_TOOLS_<MODE>, BLOCK_TOOLS, UNATTENDED_PROTECT) and the rules an option adds for this run.
+# Its own list gets the basics (date, briefs/, journal/, the queue hygiene report, and STATUS.md for the morning
+# brief), and each ~/ Bash rule a twin with the home folder spelled out. The deny list takes back what the owner's
+# Claude Code rules allow but this run doesn't declare: Kit's instructions, memory, code, and settings always; the
+# queue, STATUS.md, the owner's records, and Kit's record-changing commands unless the run declares them; and
+# BLOCK_TOOLS. kit-permissions explain MODE shows both. If they can't be built, the run doesn't start.
 if [ "$MODE" = "weekly" ]; then
-  for r in "${(@s:;:)ALLOW_TOOLS_WEEKLY:-}"; do r="${r## }"; r="${r%% }"; [ -n "$r" ] && ALLOWED+=("$r"); done
-  for r in "${DEMAND_RULES[@]}" "${REGWATCH_RULES[@]}"; do [ -n "$r" ] && ! (( ${ALLOWED[(Ie)$r]} )) && ALLOWED+=("$r"); done
+  MODE_TOOLS="${ALLOW_TOOLS_WEEKLY:-}"
 else
-  # Any other run's extra tools: ALLOW_TOOLS_<MODE> (hyphens become underscores), same format.
-  MODE_TOOLS_VAR="ALLOW_TOOLS_${(U)MODE//-/_}"
-  for r in "${(@s:;:)${(P)MODE_TOOLS_VAR:-}}"; do r="${r## }"; r="${r%% }"; [ -n "$r" ] && ALLOWED+=("$r"); done
-  for r in "${TICKET_RULES[@]}"; do [ -n "$r" ] && ! (( ${ALLOWED[(Ie)$r]} )) && ALLOWED+=("$r"); done
+  MODE_TOOLS_VAR="ALLOW_TOOLS_${(U)MODE//-/_}"; MODE_TOOLS="${(P)MODE_TOOLS_VAR:-}"
 fi
-# A rule written with ~/ doesn't match a command the run spells with the full home path, so each
-# Bash rule with ~/ also gets a twin with $HOME spelled out.
-for r in "${ALLOWED[@]}"; do
-  if [[ "$r" == Bash\(*"~/"* ]]; then t="${r//\~\//$HOME/}"; (( ${ALLOWED[(Ie)$t]} )) || ALLOWED+=("$t"); fi
-done
-args=(-p "$PROMPT_TEXT" --output-format json --allowedTools "${ALLOWED[@]}")
-[ -n "${BLOCK_TOOLS:-}" ] && args+=(--disallowedTools ${=BLOCK_TOOLS})
+PERM_ARGS=(runner --mode "$MODE" --platform mac --allow-tools "${ALLOW_TOOLS:-}" --mode-tools "$MODE_TOOLS"
+           --block-tools "${BLOCK_TOOLS:-}" --protect "${UNATTENDED_PROTECT:-}")
+for r in "${DEMAND_RULES[@]}" "${REGWATCH_RULES[@]}" "${TICKET_RULES[@]}"; do [ -n "$r" ] && PERM_ARGS+=(--extra "$r"); done
+ALLOWED=(); DENIED=(); PERM_FAIL=""
+if [ -f "$KIT/.install/shared/kit_permissions.py" ]; then
+  PERM_LINES=("${(@f)$(perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/kit_permissions.py" "${PERM_ARGS[@]}" 2>> "$LOG")}")
+  for l in "${PERM_LINES[@]}"; do
+    case "${l%%$'\t'*}" in
+      allow) ALLOWED+=("${l#*$'\t'}") ;;
+      deny)  DENIED+=("${l#*$'\t'}") ;;
+    esac
+  done
+fi
+if [ ${#ALLOWED} -eq 0 ] || [ ${#DENIED} -eq 0 ]; then
+  PERM_FAIL="its permission list couldn't be built (kit_permissions.py)"
+  echo "== $(date) $MODE: $PERM_FAIL" >> "$LOG"
+  if [ "$MODE" = "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
+    DEGRADED_REASON="${DEGRADED_REASON:-$PERM_FAIL}"
+  else
+    echo "== $(date) $MODE run skipped: $PERM_FAIL" >> "$LOG"
+    echo "Kit's $MODE run didn't start: $PERM_FAIL, and it never runs without one. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
+    deliver "$LOGDIR/failure-$MODE.txt" nobrief >> "$LOG" 2>&1
+    echo "== sent failure notice" >> "$LOG"
+    run_alerts
+    exit 0
+  fi
+fi
+args=(-p "$PROMPT_TEXT" --output-format json --allowedTools "${ALLOWED[@]}" --disallowedTools "${DENIED[@]}")
 # Model for this run: kit-models apply writes MODEL_<MODE> lines to models.env (for example
 # MODEL_WEEKLY=sonnet). Without it, the run uses Claude Code's default model.
 [ -f "$SHAREDIR/models.env" ] && source "$SHAREDIR/models.env"
 RUN_MODEL_VAR="MODEL_${(U)MODE}"
 [ -n "${(P)RUN_MODEL_VAR:-}" ] && args+=(--model "${(P)RUN_MODEL_VAR}")
-
-# One scheduled run at a time: if another is still going (say, a long weekly review when the
-# morning brief starts), wait for it, up to RUN_LOCK_WAIT seconds, then go ahead anyway. A lock
-# left by a run that died is cleared.
-LOCKDIR="$LOGDIR/.run.lock"
-waited=0; OWN_LOCK=""
-while true; do
-  if mkdir "$LOCKDIR" 2>/dev/null; then OWN_LOCK=1; break; fi
-  holder=$(cat "$LOCKDIR/pid" 2>/dev/null)
-  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-    rm -rf "$LOCKDIR"; continue
-  fi
-  if [ "$waited" -ge "${RUN_LOCK_WAIT:-1800}" ]; then
-    echo "== $(date) $MODE: another run still holds the lock after ${waited}s; going ahead" >> "$LOG"
-    break
-  fi
-  [ "$waited" -eq 0 ] && echo "== $(date) $MODE: waiting for another run to finish" >> "$LOG"
-  sleep 15; waited=$((waited + 15))
-done
-if [ -n "$OWN_LOCK" ]; then
-  echo $$ > "$LOCKDIR/pid"
-  trap 'rm -rf "$LOCKDIR"' EXIT
-fi
 
 echo "== $(date) start $MODE ${TEST}" >> "$LOG"
 # JSON output carries the text result plus the run's estimated cost and token counts. kit-cost
@@ -604,55 +714,4 @@ if [ -f "$LIMITS" ]; then
 fi
 echo "== $(date) end $MODE rc=$rc" >> "$LOG"
 
-# Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
-# stopped it), kit-degraded writes the brief and texts from Kit's files so a brief still arrives.
-if [ "$MODE" = "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
-  DR="$DEGRADED_REASON"
-  if [ -z "$DR" ] && { [ -n "$TIMED_OUT" ] || [ ! -s "$TEXT" ]; }; then
-    if [ -n "$LIMIT_REASON" ]; then DR="$LIMIT_REASON"
-    elif [ -n "$TIMED_OUT" ]; then DR="the model run hit its $((TIMEOUT / 60))-minute limit"
-    elif [ "$rc" -ne 0 ]; then DR="the model run failed (exit $rc)"
-    else DR="the model run finished without writing the brief"; fi
-    rm -f "$TEXT" "${TEXT%.txt}-work.txt" "${TEXT%.txt}-personal.txt"   # never deliver a stopped run's text
-  fi
-  if [ -n "$DR" ]; then
-    DARGS=(--reason "$DR")
-    case "$OUTLOOK_STATUS" in not-responding|hung|blocked|error) DARGS+=(--no-calendar) ;; esac   # the saved copy fills in
-    python3 "$KIT/.install/shared/bin/kit-degraded" "${DARGS[@]}" >> "$LOG" 2>&1 \
-      && echo "== degraded brief written ($DR)" >> "$LOG"
-  fi
-fi
-
-QUIET=$(cat "$TEXT" 2>/dev/null)
-if [ "$QUIET" = "MARKET CLOSED" ] || [ "$QUIET" = "NO TEXT" ]; then
-  echo "== $QUIET: no delivery" >> "$LOG"
-  [ -z "$TEST" ] && touch "$DONE"
-elif [ -s "$TEXT" ]; then
-  if deliver "$TEXT" >> "$LOG" 2>&1; then
-    [ -z "$TEST" ] && touch "$DONE"
-    rm -f "briefs/unsent-$MODE.txt"
-    echo "== delivered" >> "$LOG"
-  else
-    cp "$TEXT" "briefs/unsent-$MODE.txt"
-    echo "== delivery failed" >> "$LOG"
-  fi
-else
-  if [ -n "$TIMED_OUT" ]; then
-    echo "Kit's $MODE run hit its $((TIMEOUT / 60))-minute limit and stopped before writing anything. Raise $TIMEOUT_KEY in the config if it keeps happening. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
-  else
-    echo "Kit's $MODE run didn't finish (rc=$rc). Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
-  fi
-  deliver "$LOGDIR/failure-$MODE.txt" nobrief >> "$LOG" 2>&1
-  echo "== sent failure notice" >> "$LOG"
-fi
-
-# Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
-run_alerts
-
-# Save the day's changes to Kit's private local history (never pushed), then refresh the dashboard.
-if [ -d "$KIT/.git" ]; then
-  git -C "$KIT" add -A >/dev/null 2>&1
-  git -C "$KIT" commit -qm "auto: $MODE run $TODAY" >/dev/null 2>&1
-fi
-[ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
-exit 0
+finish

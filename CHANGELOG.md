@@ -5,6 +5,61 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [1.8.4] - 2026-11-29
+
+### Added
+- An unattended deny list for every run nobody watches (`shared/kit_permissions.py`). A scheduled run's own list
+  (`--allowedTools`) adds to the owner's allow rules in `~/.claude/settings.json`, which are written for sessions the
+  owner watches (the installer lets Kit edit `memory/`, `QUEUE.md`, and `STATUS.md` without asking), and a deny rule
+  from any source beats an allow from any other. So each run now also gets `--disallowedTools`: never Kit's
+  instructions and memory (`KIT.md`, `memory/`, `lessons/`, `preferences/`, `agents/`, `skills/`, `templates/`,
+  `models.json`, `models/`), its code and history (`.install/`, `.git/`), the saved signature, or what runs code
+  later (`~/.claude/`, `~/.claude.json`, Claude Desktop's folder, `~/.local/bin/`, `~/Library/LaunchAgents/`), even
+  when a run declares one (the log says so); and, unless the run's own list declares an overlapping rule, the queue,
+  `STATUS.md`, everything else in Kit's folder except `briefs/` and `journal/` (read from the folder at each run, plus
+  `dates.json`, `expiry.json`, `touch.json`, `letters/`, `feedback/`, `author/`, `library/`, `audit/`, and `outbox/`
+  before they exist), the new `UNATTENDED_PROTECT` (Kit folders or files, `~/` paths, or rules), and Kit's commands
+  that change its records or settings as the owner's rules spell them (`todo`, `kit-queue`, `kit-dates`,
+  `kit-expiry`, `kit-touch`, `kit-feedback`, `kit-360`, `kit-selfeval`, `kit-letter`, `kit-author`, `kit-library
+  deliver|index|flush`, `kit-settings`, `kit-config`, `kit-pause`, `kit-models`); and `BLOCK_TOOLS`. Edit rules cover
+  every tool that edits a file and Bash's file commands and redirections. STATUS.md and QUEUE.md are in the runs' own
+  lists: the morning brief declares `STATUS.md` (it refreshes it) and no run declares `QUEUE.md` (the runs propose
+  queue changes in what they write; Kit makes them in a session). A run of your own keeps what its
+  `ALLOW_TOOLS_<NAME>` line declares, a narrower folder or one subcommand included. Both runners take both lists from
+  `kit_permissions.py runner`, so the Mac and Windows agree rule for rule; if they can't be built, the run doesn't
+  start (the morning brief is written by `kit-degraded`; any other run sends a notice). The small jobs `kit_claude`
+  starts get the same list for what they're given (a job that denies every edit or command needs none of it), and
+  don't run without it (rc 126) (tests/test_permissions.py, tests/test_runsh.sh, tests/test_runps1.sh).
+- `kit-permissions`: `explain MODE [--all] [--json]` shows a run's own list and where each rule came from, the deny
+  list by tier with the reason for each rule, what the run keeps because it declares it, which of your allow rules it
+  takes back, partly takes back, or leaves (and which your ask or deny rules already refuse), and what's left for it
+  to edit; `list` gives every run in a line, your own runs included; `deny MODE` prints the deny list as the run gets
+  it. Read only. The installer links it and pre-approves it.
+- A macOS job in GitHub's checks: every test in `tests/` on GitHub's macOS runner, the way the Mac runs Kit (run.sh
+  under zsh, run.ps1 under PowerShell 7, macOS's own tools first on the PATH), several at a time with the timed ones
+  alone (`.github/scripts/run_tests.py`, which runs the whole suite anywhere). Releases are tagged only once the
+  checks pass.
+
+### Changed
+- One run at a time, for real: a run that finds another still going after `RUN_LOCK_WAIT` seconds is now skipped and
+  reported, never run alongside it (it used to go ahead anyway). The morning brief is written by `kit-degraded`
+  with the reason, unless the other run is a morning brief itself; any other run logs "<mode> run skipped: another
+  run (<mode>) was still going after N minutes", sends a notice, and leaves no done marker, so it can run again. The
+  lock is taken before the pre-steps (the Outlook check, the calendar cache, the dates and renewals, the hooks'
+  sections), so two runs no longer interleave writing the brief's shared files. The lock records the run's mode and
+  start, and one older than `RUN_LOCK_STALE` seconds (new, default 10800) is cleared even when its process id is in
+  use again (run.sh and run.ps1).
+- The Windows runner writes `briefs/` and `journal/` as `~/` rules, as the Mac does (Claude Code reads a `C:/...`
+  path in a rule as relative to the working folder), and keeps the old spelling alongside.
+- `ALLOW_TOOLS` is labelled as every run's extra tools on the settings page (it always was).
+
+### Fixed
+- `kit-run`'s `search` checked only the folder it was given, so a link inside Kit's folder (or the library) to a file
+  outside both, or to a key under an innocent name, was opened and quoted. It now opens a file only when its real
+  path is inside the allowed folders and doesn't look like a credential, the checks `read_file` makes
+  (tests/test_kitrun.sh).
+- The public repository ignores transfer files (`.xfer-*`) and editor leftovers (`*.orig`, `*.rej`, `*~`).
+
 ## [1.8.3] - 2026-11-22
 
 ### Added

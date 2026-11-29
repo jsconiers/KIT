@@ -254,10 +254,10 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "ok   $1"; }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
 RS="$HERE/platform/mac/morning/run.sh"; RP="$HERE/platform/windows/morning/run.ps1"; CE="$HERE/shared/morning/config.example"
-grep -q 'run_alerts.py" --kit "$KIT" --no-dashboard' "$RS" && grep -q 'RUN_ALERTS_TIMEOUT:-60' "$RS" && grep -q '^run_alerts$' "$RS" \
+grep -q 'run_alerts.py" --kit "$KIT" --no-dashboard' "$RS" && grep -q 'RUN_ALERTS_TIMEOUT:-60' "$RS" && grep -qE '^ *run_alerts$' "$RS" \
   && ok "run.sh calls run_alerts.py at the end of every run, time-limited" || bad "run.sh wiring"
 grep -q 'Open alerts (kit-alerts)' "$RS" && ok "run.sh puts open alerts in the morning and weekly prompt" || bad "run.sh prompt"
-grep -q 'run_alerts.py' "$RP" && grep -q '"RUN_ALERTS" "on"' "$RP" && grep -q '^Invoke-RunAlerts$' "$RP" && grep -q 'Open alerts (kit-alerts)' "$RP" \
+grep -q 'run_alerts.py' "$RP" && grep -q '"RUN_ALERTS" "on"' "$RP" && grep -qE '^ *Invoke-RunAlerts$' "$RP" && grep -q 'Open alerts (kit-alerts)' "$RP" \
   && ok "run.ps1 parity (end of run, prompt line, RUN_ALERTS)" || bad "run.ps1 wiring"
 for k in RUN_ALERTS RUN_ALERTS_TIMEOUT RUN_FAIL_STREAK RUN_WINDOW_MORNING RUN_WINDOW_WEEKLY RUN_WINDOW_SYNC RUN_WINDOW_BACKUP COST_ALERT_PROJECTION COST_SPIKE_FACTOR; do
   grep -q "^$k=" "$CE" || { bad "config.example: $k"; continue; }
@@ -271,7 +271,7 @@ if command -v zsh >/dev/null && command -v perl >/dev/null; then
   cp "$HERE/shared/morning/run_alerts.py" "$HERE/shared/morning/connector_health.py" "$HERE/shared/morning/prompt.md" \
      "$HERE/shared/morning/prompt-worklist.md" "$M2/"
   cp "$HERE/shared/bin/kit-reliability" "$HERE/shared/bin/kit-cost" "$HERE/shared/bin/todo" "$K2/.install/shared/bin/"
-  cp "$HERE/shared/kit_queue.py" "$K2/.install/shared/"
+  cp "$HERE/shared/kit_queue.py" "$HERE/shared/kit_permissions.py" "$K2/.install/shared/"
   printf 'OWNER_NAME="Alex"\nOUTLOOK_CHECK="off"\nCONNECTOR_CHECK="off"\nDEGRADED_MODE="off"\nRETRY_ON="off"\n' > "$M2/config"
   printf '# Queue\n\n## Alex\n\n## Kit\n\n## Waiting on others\n\n## Done\n' > "$K2/QUEUE.md"
   cat > "$S/h2/.local/bin/claude" <<EOF
@@ -300,7 +300,7 @@ if command -v pwsh >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
   K3="$S/h3/Claude/Agents/kit"; M3="$K3/.install/shared/morning"
   mkdir -p "$M3" "$K3/.install/shared/bin" "$K3/.install/logs" "$K3/briefs" "$S/b3"
   cp "$M2/run_alerts.py" "$M2/connector_health.py" "$M2/prompt.md" "$M2/prompt-worklist.md" "$M3/"
-  cp "$K2/.install/shared/bin/kit-reliability" "$K2/.install/shared/bin/kit-cost" "$K2/.install/shared/bin/todo" "$K3/.install/shared/bin/"; cp "$HERE/shared/kit_queue.py" "$K3/.install/shared/"
+  cp "$K2/.install/shared/bin/kit-reliability" "$K2/.install/shared/bin/kit-cost" "$K2/.install/shared/bin/todo" "$K3/.install/shared/bin/"; cp "$HERE/shared/kit_queue.py" "$HERE/shared/kit_permissions.py" "$K3/.install/shared/"
   printf 'OWNER_NAME="Alex"\nCONNECTOR_CHECK="off"\nDEGRADED_MODE="off"\nRETRY_ON="off"\nDELIVERY="local"\n' > "$M3/config"
   printf '# Queue\n\n## Alex\n\n## Kit\n\n## Waiting on others\n\n## Done\n' > "$K3/QUEUE.md"
   cat > "$S/b3/claude" <<EOF

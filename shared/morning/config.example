@@ -63,6 +63,14 @@ BLOCK_TOOLS=""
 ALLOW_TOOLS=""
 # More tools for the weekly review only (semicolon-separated), for example "Agent" for the auditor.
 ALLOW_TOOLS_WEEKLY=""
+# What the unattended runs may not change. A run's own list adds to your Claude Code allow rules (those are
+# written for sessions you watch), so every run also gets a deny list (kit_permissions.py): never Kit's
+# instructions, memory, code, or settings; and, unless the run's own list declares them, the queue, STATUS.md
+# (the morning brief declares it), everything else in Kit's folder but briefs/ and journal/, and Kit's commands
+# that change its records (kit-dates, kit-feedback, kit-letter, and the like). Add more here, semicolon-separated:
+# a folder or file in Kit's folder ("money"), a ~/ path ("~/Documents/Records"), or a rule ("Bash(my-tool *)").
+# kit-permissions explain MODE shows what a run may do and why.
+UNATTENDED_PROTECT=""
 
 # Weekly demand refresh: in the Monday weekly review, the demand tracker re-checks the demands in its
 # register through its connector (read-only, under its connector-guard hooks, one get per demand),
@@ -215,11 +223,14 @@ COST_SPIKE_FACTOR="3"
 DEGRADED_MODE="on"
 
 # Time limits for scheduled runs, in seconds (weekly review 3000, work list 900, others 1200), and
-# how long a run waits for another to finish before going ahead anyway (1800).
+# how long a run waits for another to finish (1800). Kit never runs two at once: a run still waiting
+# after that is skipped and reported (the morning brief is written from Kit's files instead). A lock
+# older than RUN_LOCK_STALE seconds (10800) is cleared even if its process id is in use again.
 RUN_TIMEOUT=""
 RUN_TIMEOUT_WEEKLY=""
 RUN_TIMEOUT_WORKLIST=""
 RUN_LOCK_WAIT=""
+RUN_LOCK_STALE=""
 
 # End-of-day wrap (run.sh eod, Monday to Thursday 17:30 and Friday 15:30 when its launchd job is
 # installed; on Windows run.ps1 eod, the "Kit End of Day" task): "on" or "off". kit-wrap writes it from Kit's files with no model call: what got done today,

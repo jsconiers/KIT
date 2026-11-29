@@ -17,6 +17,7 @@ CONF="$KIT_DIR/.install/shared/morning/config"
 LEDGER="$KIT_DIR/.install/logs/cost.jsonl"
 mkdir -p "$KIT_DIR/.install/shared/morning" "$KIT_DIR/.install/shared/bin" "$KIT_DIR/.install/logs" "$KIT_DIR/briefs"
 cp "$BIN/kit-cost" "$KIT_DIR/.install/shared/bin/"
+cp "$HERE/shared/kit_permissions.py" "$KIT_DIR/.install/shared/"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$KIT_DIR/.install/shared/morning/"
 echo 'OUTLOOK_CHECK="off"' > "$CONF"
 TODAY=$(date +%Y-%m-%d)
