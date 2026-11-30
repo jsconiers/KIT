@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""kit-commands: Kit's command registry: what each command does, where it's installed, and what Claude Code may
+run without asking.
+
+  kit-commands list [--area AREA] [--platform mac|windows] [--json]
+      Every command by area, with what it does (the README's tables). --area day|arch|team|models|ops|internal;
+      --platform only the commands that work there.
+  kit-commands show NAME [--json]
+      One command (a subcommand works too: "kit-commands show kit-library deliver"): what it does, where it works,
+      whether it's on the PATH, the Claude Code rules Kit's installer adds for it in a session (allowed, asks) and
+      why, and whether Kit's unattended runs are denied it.
+  kit-commands check [--root DIR]
+      Exit 1, with each problem, when the registry has a mistake, a command in shared/bin isn't registered (or a
+      registered one is missing), a generated list has drifted from the registry (the README's tables, the
+      installers' command lists, kit_setup.py's rules, kit_permissions.py's RECORD_COMMANDS), kit_setup.py has
+      a rule for a registered command outside its generated block, or DEPENDENCIES.md doesn't mention a
+      command. GitHub's checks run it.
+  kit-commands sync [--root DIR] [--dry-run]
+      Rewrite those generated lists from the registry, in a clone (never Kit's installed copy, which the next
+      install replaces). Names each file it changed; --dry-run changes nothing.
+
+The registry is shared/commands.json; shared/kit_commands.py says what each field means. --root is the folder
+that holds shared/ (default: the one this command is in). Read only, except sync.
+"""
+import argparse
+import json
+import os
+import pathlib
+import sys
+import textwrap
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_commands as kc  # noqa: E402
+
+for _stream in (sys.stdout, sys.stderr):        # the help text isn't all ASCII; a Windows console may not be UTF-8
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
+
+def plain(s):
+    return s.replace("`", "")
+
+
+def width():
+    try:
+        return max(60, min(120, os.get_terminal_size().columns))
+    except OSError:
+        return 100
+
+
+def area_title(reg, area):
+    if area == kc.INTERNAL:
+        return "Called by Kit or the scheduled runs"
+    return next((a["title"] for a in reg["areas"] if a["id"] == area), area)
+
+
+def describe(e):
+    """Command E as JSON, with what's derived from it."""
+    out = {"name": e["name"], "area": e.get("area"), "help": e.get("help", ""),
+           "platforms": kc.platforms(e), "on_path": {p: kc.on_path(e, p) for p in kc.PLATFORMS}}
+    if e.get("usage"):
+        out["usage"] = e["usage"]
+    s = kc.session(e)
+    out["session"] = {"allow": kc.rules(e, "allow"), "ask": kc.rules(e, "ask")}
+    for k in ("allow_why", "ask_why"):
+        if s.get(k):
+            out["session"][k] = s[k]
+    if kc.rules(e, "retired_allow"):
+        out["session"]["retired_allow"] = kc.rules(e, "retired_allow")
+    out["unattended_deny"] = [{"rule": f"Bash({c} *)", "changes": what} for c, what in kc.changes(e)]
+    return out
+
+
+def cmd_list(reg, args):
+    rows = []
+    for e in kc.entries(reg):
+        if args.area and e.get("area") != args.area:
+            continue
+        if args.platform and "name" in e and args.platform not in kc.platforms(e):
+            continue
+        rows.append(e)
+    if args.json:
+        print(json.dumps([describe(e) if "name" in e else {"row": e["row"], "of": e["of"], "area": e.get("area"),
+                                                           "help": e.get("help", "")} for e in rows],
+                         indent=2, ensure_ascii=False))
+        return 0
+    w = width()
+    areas = [a["id"] for a in reg["areas"]] + [kc.INTERNAL]
+    first = True
+    for area in areas:
+        group = [e for e in rows if e.get("area") == area]
+        if not group:
+            continue
+        if not first:
+            print()
+        first = False
+        print(area_title(reg, area))
+        for e in group:
+            name = plain(kc.label(e))
+            tags = []
+            if "name" in e:
+                if kc.platforms(e) != list(kc.PLATFORMS):
+                    tags.append(" and ".join(kc.PLATFORM_NAMES[p] for p in kc.platforms(e)) + " only")
+                if not kc.on_path(e) and e.get("area") != kc.INTERNAL:
+                    tags.append("not on the PATH")
+            text = plain(e.get("help", "")) + (f" [{'; '.join(tags)}]" if tags else "")
+            lead = f"  {name:<22} "
+            if len(lead) > 25:
+                print(f"  {name}")
+                lead = " " * 25
+            print(textwrap.fill(text, width=w, initial_indent=lead, subsequent_indent=" " * 25,
+                                break_long_words=False, break_on_hyphens=False))
+    return 0
+
+
+def cmd_show(reg, args):
+    name = " ".join(args.name)
+    e = kc.find(reg, name)
+    if e is None:
+        first = name.split()[0] if name.split() else ""
+        rows = [r for r in kc.entries(reg) if "row" in r and first and
+                (r.get("of") in (first, f"shared/{first}") or plain(r["row"]).split()[0] == first)]
+        if rows:
+            if args.json:
+                print(json.dumps([{"row": r["row"], "of": r["of"], "area": r.get("area"), "help": r["help"]}
+                                  for r in rows], indent=2, ensure_ascii=False))
+                return 0
+            for i, r in enumerate(rows):
+                print(("\n" if i else "") + f"{plain(r['row'])} ({area_title(reg, r.get('area'))})")
+                print(textwrap.fill(plain(r["help"]), width=width(), initial_indent="  ", subsequent_indent="  ",
+                                    break_long_words=False, break_on_hyphens=False))
+            return 0
+        print(f"kit-commands: {name or 'that'} isn't a registered command; kit-commands list shows them.",
+              file=sys.stderr)
+        return 2
+    d = describe(e)
+    if args.json:
+        print(json.dumps(d, indent=2, ensure_ascii=False))
+        return 0
+    w = width()
+    print(f"{e.get('usage') or e['name']} ({area_title(reg, e.get('area'))})")
+    print(textwrap.fill(plain(d["help"]), width=w, initial_indent="  ", subsequent_indent="  ",
+                        break_long_words=False, break_on_hyphens=False))
+    for r in kc.entries(reg):
+        if "row" in r and r.get("of") == e["name"]:
+            print(textwrap.fill(f"Also {plain(r['row'])}: {plain(r['help'])}", width=w, initial_indent="  ",
+                                subsequent_indent="  ", break_long_words=False, break_on_hyphens=False))
+    where = " and ".join(kc.PLATFORM_NAMES[p] for p in d["platforms"])
+    place = {"mac": "macOS (linked in ~/.local/bin)", "windows": "Windows (a shim in Kit's bin folder)"}
+    path = [place[p] for p in kc.PLATFORMS if d["on_path"][p]]
+    print(f"\nWorks on: {where}.")
+    if path:
+        print(f"On the PATH: {' and '.join(path)}.")
+    elif e.get("area") == kc.INTERNAL:
+        print("On the PATH: no; Kit and the scheduled runs call it by its full path.")
+    else:
+        print("On the PATH: no; run it from a clone.")
+    sub = name.split()[1:] if len(name.split()) > 1 else []
+    print("\nIn a Claude Code session (the rules Kit's installer adds):")
+    if not d["session"]["allow"] and not d["session"]["ask"]:
+        print("  no rule: Claude Code asks before it runs, unless your own settings allow it.")
+    for kind, title in (("allow", "Runs without asking"), ("ask", "Asks every time")):
+        if d["session"][kind]:
+            print(textwrap.fill(f"{title}: " + ", ".join(d["session"][kind]), width=w, initial_indent="  ",
+                                subsequent_indent="    ", break_long_words=False, break_on_hyphens=False))
+            print(textwrap.fill(d["session"].get(kind + "_why", ""), width=w, initial_indent="    ",
+                                subsequent_indent="    ", break_long_words=False, break_on_hyphens=False))
+    if sub:
+        print(f"  For \"{name}\": {verdict(e, ' '.join(sub))}.")
+    print("\nIn Kit's unattended runs:")
+    if d["unattended_deny"]:
+        for x in d["unattended_deny"]:
+            print(f"  denied: {x['rule']} (it changes {x['changes']}), whatever your own allow rules say.")
+    else:
+        print("  not denied by name: a run uses it only when the run's own allow list names it.")
+    return 0
+
+
+def verdict(e, sub):
+    """What Claude Code does with "NAME SUB" in a session under Kit's rules (ask beats allow)."""
+    import fnmatch
+
+    def hit(pats):
+        for p in pats:
+            if p == "" and sub == "":
+                return True
+            if p and (fnmatch.fnmatchcase(sub, p) or (p.endswith(" *") and sub == p[:-2]) or p == "*"):
+                return True
+        return False
+    s = kc.session(e)
+    if hit(s.get("ask") or []):
+        return "asks every time"
+    if hit(s.get("allow") or []):
+        return "runs without asking"
+    return "no rule of Kit's: Claude Code asks unless your own settings allow it"
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="kit-commands", description="Kit's command registry.")
+    sp = ap.add_subparsers(dest="cmd")
+    a = sp.add_parser("list")
+    a.add_argument("--area", choices=None)
+    a.add_argument("--platform", choices=list(kc.PLATFORMS))
+    a.add_argument("--json", action="store_true")
+    a.add_argument("--root")
+    s = sp.add_parser("show")
+    s.add_argument("name", nargs="+")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--root")
+    c = sp.add_parser("check")
+    c.add_argument("--root")
+    y = sp.add_parser("sync")
+    y.add_argument("--root")
+    y.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+    if not args.cmd:
+        ap.print_help()
+        return 2
+    root = pathlib.Path(args.root).resolve() if args.root else kc.ROOT
+    if args.cmd == "check":
+        bad = kc.check(root)
+        for p in bad:
+            print(f"kit-commands: {p}", file=sys.stderr)
+        if not bad:
+            reg = kc.load(root)
+            print(f"kit-commands: the registry and its {len(kc.TARGETS)} generated lists agree "
+                  f"({len(kc.commands(reg))} commands).")
+        return 1 if bad else 0
+    if args.cmd == "sync":
+        if kc.is_installed_copy(root):
+            print("kit-commands: sync changes the repository's files; run it in a clone (Kit's installed copy is "
+                  "replaced by the next install).", file=sys.stderr)
+            return 2
+        changed, bad = kc.sync(root, dry_run=args.dry_run)
+        for p in bad:
+            print(f"kit-commands: {p}", file=sys.stderr)
+        if bad:
+            print("kit-commands: nothing written.", file=sys.stderr)
+            return 1
+        verb = "would change" if args.dry_run else "changed"
+        print(f"kit-commands: {verb} " + (", ".join(changed) if changed else "nothing; every list is up to date") + ".")
+        return 0
+    try:
+        reg = kc.load(root)
+    except kc.RegistryError as e:
+        print(f"kit-commands: {e}", file=sys.stderr)
+        return 1
+    if args.cmd == "list":
+        areas = [x["id"] for x in reg["areas"]] + [kc.INTERNAL]
+        if args.area and args.area not in areas:
+            print(f"kit-commands: --area is one of {', '.join(areas)}.", file=sys.stderr)
+            return 2
+        return cmd_list(reg, args)
+    return cmd_show(reg, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1271,6 +1271,19 @@ def spotlight(cfg, words, limit=10):
     return found[:limit]
 
 
+def outside(text, source, kind):
+    """TEXT from a document, marked untrusted when a program or a model reads this output (kit_untrusted), as it is
+    for a person at a terminal."""
+    try:
+        shared = str(pathlib.Path(__file__).resolve().parent.parent)
+        if shared not in sys.path:
+            sys.path.insert(0, shared)
+        import kit_untrusted
+        return kit_untrusted.for_output(text, source, kind)
+    except ImportError:
+        return text
+
+
 def cmd_search(argv):
     as_json = flag(argv, "--json")
     coll, tag, ext = opt(argv, "--in"), opt(argv, "--tag"), opt(argv, "--type")
@@ -1292,15 +1305,19 @@ def cmd_search(argv):
     if not hits and not extra:
         print("Nothing found." + ("" if words or ref else " Give some words, --ref, --in, --tag, --type, or --year."))
         return 0
+    out = []
     for n, h in enumerate(hits, offset + 1):
         kinds = ", ".join([h["ext"]] + [a["ext"] for a in h["also"]])
         when = dt.date.fromisoformat(h["modified"]).strftime("%d-%b-%Y") if h["modified"] else "?"
-        print(f"{n}. {h['title']}  [{h['label']} · {kinds} · {when}]  #{h['id']}")
-        print(f"   {tilde(h['path'])}")
+        out.append(f"{n}. {h['title']}  [{h['label']} · {kinds} · {when}]  #{h['id']}")
+        out.append(f"   {tilde(h['path'])}")
         if h.get("cites"):
-            print(f"   cites {', '.join(h['cites'])}")
+            out.append(f"   cites {', '.join(h['cites'])}")
         if h.get("snippet"):
-            print(f"   {h['snippet'][:220]}")
+            out.append(f"   {h['snippet'][:220]}")
+    if out:
+        # Titles and snippets are the documents' own words: marked untrusted for a model reading this output.
+        print(outside(chr(10).join(out), "the library's search results", "document"))
     if total > offset + len(hits):
         print(f"({total} in all; --offset {offset + len(hits)} for more)")
     if extra:
@@ -1346,9 +1363,10 @@ def cmd_show(argv):
             text = text[:chars] + f"\n[... {len(text) - chars:,} more characters: --chars 0 for all]"
     c = next((x for x in cfg["collections"] if x["name"] == d["collection"]), {"label": d["collection"]})
     if as_json:
+        extra = {"untrusted": {"kind": "document", "source": f"library #{d['id']} {d['title']}"}} if with_text else {}
         print(json.dumps(dict(d, label=c.get("label"), tags=d["tags"].split(), passages=refs,
-                              also=[{"id": i, "path": p} for i, p in siblings], text=text if with_text else None),
-                         indent=2))
+                              also=[{"id": i, "path": p} for i, p in siblings], text=text if with_text else None,
+                              **extra), indent=2))
         return 0
     print(f"#{d['id']} {d['title']}")
     print(f"Collection: {c.get('label')}" + (f" · {d['area']}" if d["area"] else "")
@@ -1367,7 +1385,8 @@ def cmd_show(argv):
     else:
         print(f"Text: none ({status})")
     if with_text:
-        print("\n" + text)
+        # The document's own words: marked untrusted for a model reading this output (a terminal shows it plain).
+        print("\n" + outside(text, f"library #{d['id']} {d['title']}", "document"))
     return 0
 
 

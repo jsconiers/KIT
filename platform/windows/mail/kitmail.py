@@ -87,17 +87,21 @@ def flag(name):
 # ---- config ------------------------------------------------------------------------------
 
 def load_exclude():
+    """The accounts kitmail never reads. No config file: none. A file that can't be read, isn't JSON, or whose
+    "exclude" isn't a list of names stops kitmail: it reads nothing rather than everything. (Before 1.8.7 a
+    malformed file quietly meant no exclusions, as it did on the Mac.)"""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8-sig") as fh:
             data = json.load(fh)
-        ex = data.get("exclude", [])
-        return [x for x in ex if isinstance(x, str)]
     except FileNotFoundError:
         return []
-    except (ValueError, OSError):
-        # Malformed or unreadable config: behave as if no exclusions, like the Mac tool,
-        # which silently falls back to [] when the file can't be parsed.
-        return []
+    except (ValueError, OSError) as e:
+        fail(f"kitmail: no mail read: {CONFIG_PATH} can't be read ({e}), so the accounts it leaves out can't be "
+             "honored")
+    ex = data.get("exclude", []) if isinstance(data, dict) else None
+    if not isinstance(ex, list) or not all(isinstance(x, str) and x.strip() for x in ex):
+        fail(f"kitmail: no mail read: \"exclude\" in {CONFIG_PATH} must be a list of account names or addresses")
+    return ex
 
 
 # ---- Outlook connection ------------------------------------------------------------------

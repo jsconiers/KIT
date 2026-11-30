@@ -1,0 +1,1877 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kit's run config",
+  "description": "The run config, ~/Claude/Agents/kit/.install/shared/morning/config: one KEY=\"value\" line per setting, read as shell by the scheduled runs (shared/morning/config.example has every key with its default). Each property is a key; x-kit says, for the settings page (kit-settings ui) and the health check (doctor.py): group and label (the page's), value (the kind of value it takes and its limits; see shared/schema/README.md), and edit (the page may change it). A key that is neither a property nor matches a patternProperties pattern isn't a setting Kit knows; the health check warns about it, with the nearest known key. Private keys go in .install/schema.d/*.json, never here.",
+  "type": "object",
+  "x-kit-file": ".install/shared/morning/config",
+  "x-kit-format": "shell",
+  "properties": {
+    "OWNER_NAME": {
+      "type": "string",
+      "description": "The name Kit uses for you in briefs, drafts, and the queue.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Your name",
+        "value": {
+          "kind": "name"
+        },
+        "edit": true
+      }
+    },
+    "DELIVERY": {
+      "type": "string",
+      "description": "Where the morning brief goes when work and personal go the same way.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Brief delivery (all items)",
+        "value": {
+          "kind": "channels",
+          "side": "all"
+        },
+        "edit": true
+      }
+    },
+    "DELIVERY_PERSONAL": {
+      "type": "string",
+      "description": "Overrides Brief delivery for personal items.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Brief delivery: personal items",
+        "value": {
+          "kind": "channels",
+          "side": "personal"
+        },
+        "edit": true
+      }
+    },
+    "DELIVERY_WORK": {
+      "type": "string",
+      "description": "Overrides Brief delivery for work items; only Microsoft 365 channels.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Brief delivery: work items",
+        "value": {
+          "kind": "channels",
+          "side": "work"
+        },
+        "edit": true
+      }
+    },
+    "DELIVERY_EMAIL_TO": {
+      "type": "string",
+      "description": "The address the Outlook draft is addressed to (you).",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Email address for drafts",
+        "value": {
+          "kind": "email"
+        },
+        "edit": true
+      }
+    },
+    "IMESSAGE_TO": {
+      "type": "string",
+      "description": "Your phone number or Apple ID for iMessage texts.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Text messages to",
+        "value": {
+          "kind": "phone_or_email"
+        },
+        "edit": true
+      }
+    },
+    "IMESSAGE_TO_ALT": {
+      "type": "string",
+      "description": "Another number or Apple ID Kit may text.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Text messages: second address",
+        "value": {
+          "kind": "phone_or_email"
+        },
+        "edit": true
+      }
+    },
+    "TEXTBACK": {
+      "type": "string",
+      "description": "Lets you text \"kit ...\" to yourself to ask Kit or change its lists.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Text Kit commands",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "TEXTBACK_ASK": {
+      "type": "string",
+      "description": "Lets a texted question start a read-only model run.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Text Kit questions",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "TEXTBACK_MAX_PER_HOUR": {
+      "type": "string",
+      "description": "A cap on how many texted commands Kit answers in an hour.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Texts answered per hour",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 600
+        },
+        "edit": true
+      }
+    },
+    "PHONE_APPROVALS": {
+      "type": "string",
+      "description": "Whether approval codes can arrive from the phone.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Approvals from the phone",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "SKIP_DAYS": {
+      "type": "string",
+      "description": "Weekdays (1 Monday to 7 Sunday) when the morning run doesn't run.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Days with no brief",
+        "value": {
+          "kind": "days",
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "WRAP_WORKDAYS": {
+      "type": "string",
+      "description": "Weekdays the end-of-day wrap runs.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "End-of-day wrap days",
+        "value": {
+          "kind": "days"
+        },
+        "edit": true
+      }
+    },
+    "EOD": {
+      "type": "string",
+      "description": "A short wrap of the day at its end.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "End-of-day wrap",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "EOD_MODEL": {
+      "type": "string",
+      "description": "Off writes the wrap from Kit's files alone, with no model call.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "End-of-day wrap uses the model",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "WRAP_CALENDAR_SIDE": {
+      "type": "string",
+      "description": "Which calendar the wrap reads.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Wrap's calendar",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "work",
+            "personal"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "WRAP_CALENDAR_CMD": {
+      "type": "string",
+      "description": "The command the wrap runs to read the calendar.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Wrap's calendar command"
+      }
+    },
+    "CALENDAR_JSON_CMD": {
+      "type": "string",
+      "description": "The command the degraded brief runs to read today's calendar.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Calendar command"
+      }
+    },
+    "DEGRADED_MODE": {
+      "type": "string",
+      "description": "When the model can't run, write a shorter brief from Kit's files.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Brief without the model",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "DEMAND_REFRESH": {
+      "type": "string",
+      "description": "The weekly review refreshes the demand register from ServiceNow.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Weekly demand refresh",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "DEMAND_REGISTER_DIR": {
+      "type": "string",
+      "description": "Where the demand register is kept.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Demand register folder",
+        "value": {
+          "kind": "path"
+        },
+        "edit": true
+      }
+    },
+    "DEMAND_REFRESH_MAX": {
+      "type": "string",
+      "description": "The most demands one refresh reads.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Demands per refresh",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 500
+        },
+        "edit": true
+      }
+    },
+    "DEMAND_REFRESH_MIN_LEFT": {
+      "type": "string",
+      "description": "Skip the refresh if less run time than this is left.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Minutes needed for the refresh",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 240
+        },
+        "edit": true
+      }
+    },
+    "DEMAND_SERVER": {
+      "type": "string",
+      "description": "The connector the demand refresh calls.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Demand refresh connector",
+        "value": {
+          "kind": "names"
+        }
+      }
+    },
+    "DEMAND_TOOLS": {
+      "type": "string",
+      "description": "The connector tools the demand refresh may call.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Demand refresh tools",
+        "value": {
+          "kind": "mcp_tools"
+        }
+      }
+    },
+    "REG_WATCH": {
+      "type": "string",
+      "description": "The weekly review's web search for regulatory changes.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Regulatory watch",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "REG_WATCH_WHEN": {
+      "type": "string",
+      "description": "First Monday of the month, or every weekly review.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Regulatory watch: when",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "first-monday",
+            "every-run"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "REG_WATCH_MIN_LEFT": {
+      "type": "string",
+      "description": "Skip the watch if less run time than this is left.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Minutes needed for the watch",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 240
+        },
+        "edit": true
+      }
+    },
+    "ARCH_DIGEST": {
+      "type": "string",
+      "description": "The first weekly review of the month drafts last month's digest.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Monthly architecture digest",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "ARCH_DIGEST_WHEN": {
+      "type": "string",
+      "description": "First week of the month, or every run.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Digest: when",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "first-week",
+            "every-run"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "ARCH_DIGEST_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the digest may take.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Digest time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 10,
+          "max": 3600
+        },
+        "edit": true
+      }
+    },
+    "TECH_DEBT_BRIEF": {
+      "type": "string",
+      "description": "The weekly review's lines from the tech debt register.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Technical debt in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "AUTHOR_COMMON_WORDS": {
+      "type": "string",
+      "description": "Capitalized words the series consistency check (kit-author) never counts as a name it doesn't know.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Author: words that aren't names"
+      }
+    },
+    "MONTH_REPORT_MODES": {
+      "type": "string",
+      "description": "Which runs the monthly report counts.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Monthly report: runs counted"
+      }
+    },
+    "TICKET_WATCH": {
+      "type": "string",
+      "description": "The brief's \"Your tickets\" section, from ServiceNow, read-only.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Ticket watcher",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "TICKET_SERVER": {
+      "type": "string",
+      "description": "The connector the ticket watcher searches.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Ticket watcher connector",
+        "value": {
+          "kind": "names"
+        }
+      }
+    },
+    "TICKET_TOOLS": {
+      "type": "string",
+      "description": "The connector tools the ticket watcher may call.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Ticket watcher tools",
+        "value": {
+          "kind": "mcp_tools"
+        }
+      }
+    },
+    "TICKET_QUERY": {
+      "type": "string",
+      "description": "What the ticket watcher searches for.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Ticket watcher search"
+      }
+    },
+    "TICKET_MAX": {
+      "type": "string",
+      "description": "The most tickets the brief lists.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Tickets per brief",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 100
+        },
+        "edit": true
+      }
+    },
+    "TICKET_DAYS": {
+      "type": "string",
+      "description": "How far back the ticket watcher looks.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Ticket look-back (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 60
+        },
+        "edit": true
+      }
+    },
+    "TICKET_UNASSIGNED_DAYS": {
+      "type": "string",
+      "description": "Flag a ticket still unassigned after this many days.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Unassigned ticket warning (days)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 90
+        },
+        "edit": true
+      }
+    },
+    "TICKET_ROUTING_FILE": {
+      "type": "string",
+      "description": "The file that says which queue each kind of ticket belongs in.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Ticket routing rules",
+        "value": {
+          "kind": "path"
+        },
+        "edit": true
+      }
+    },
+    "PPMX_PULSE": {
+      "type": "string",
+      "description": "A weekly line on your PPM Express work, read-only.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "PPM Express weekly pulse",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "PPMX_PULSE_DAY": {
+      "type": "string",
+      "description": "The weekday (1 Monday to 7 Sunday) the pulse runs.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Pulse day",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 7
+        },
+        "edit": true
+      }
+    },
+    "PPMX_PULSE_SCOPE": {
+      "type": "string",
+      "description": "\"all\", \"mine\", or portfolio and program names.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Pulse scope",
+        "value": {
+          "kind": "scope"
+        },
+        "edit": true
+      }
+    },
+    "PPMX_PULSE_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the pulse may take.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Pulse time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 10,
+          "max": 3600
+        },
+        "edit": true
+      }
+    },
+    "PPMX_TASK_DUE_FIELD": {
+      "type": "string",
+      "description": "The task field that holds the due date.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "PPM Express due-date field",
+        "value": {
+          "kind": "ident"
+        },
+        "edit": true
+      }
+    },
+    "REMINDERS_BACKEND": {
+      "type": "string",
+      "description": "Where your to-dos sync when work and personal go the same way.",
+      "x-kit": {
+        "group": "todos",
+        "label": "To-do app (all items)",
+        "value": {
+          "kind": "todo",
+          "side": "all"
+        },
+        "edit": true
+      }
+    },
+    "TODOS_PERSONAL": {
+      "type": "string",
+      "description": "Overrides the to-do app for personal items.",
+      "x-kit": {
+        "group": "todos",
+        "label": "To-do app: personal",
+        "value": {
+          "kind": "todo",
+          "side": "personal"
+        },
+        "edit": true
+      }
+    },
+    "TODOS_WORK": {
+      "type": "string",
+      "description": "Overrides the to-do app for work items; Outlook only.",
+      "x-kit": {
+        "group": "todos",
+        "label": "To-do app: work",
+        "value": {
+          "kind": "todo",
+          "side": "work"
+        },
+        "edit": true
+      }
+    },
+    "QUEUE_DUP_THRESHOLD": {
+      "type": "string",
+      "description": "How alike a new to-do must be to an open one before todo warns.",
+      "x-kit": {
+        "group": "todos",
+        "label": "Duplicate to-do warning",
+        "value": {
+          "kind": "float",
+          "min": 0.5,
+          "max": 1,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "WAITING_MAX_DAYS": {
+      "type": "string",
+      "description": "An item waiting on someone this long gets a nudge drafted.",
+      "x-kit": {
+        "group": "todos",
+        "label": "Waiting items: nudge after (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 365
+        },
+        "edit": true
+      }
+    },
+    "MONITOR_WAITING": {
+      "type": "string",
+      "description": "Check the waiting list in each run.",
+      "x-kit": {
+        "group": "todos",
+        "label": "Watch waiting items",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "OUTLOOK_CHECK": {
+      "type": "string",
+      "description": "Make sure classic Outlook answers before a run relies on it.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Check Outlook before runs",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "OUTLOOK_RETRY_WAITS": {
+      "type": "string",
+      "description": "Seconds to wait between tries when Outlook is slow, e.g. \"30 90\".",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Outlook retry waits (s)",
+        "value": {
+          "kind": "waits"
+        },
+        "edit": true
+      }
+    },
+    "OUTLOOK_RECOVER": {
+      "type": "string",
+      "description": "What Kit does when Outlook is running but hung.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Outlook recovery",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "off",
+            "notify",
+            "restart"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "OUTLOOK_DEEP_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the calendar part of the Outlook check may take before Outlook counts as hung (default 20).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Outlook calendar check time limit",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 120
+        },
+        "edit": true
+      }
+    },
+    "OUTLOOK_QUIT_WAIT": {
+      "type": "string",
+      "description": "Seconds to wait for a hung Outlook to close during a restart (default 60).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Outlook restart: wait to close",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 600
+        },
+        "edit": true
+      }
+    },
+    "OUTLOOK_RESTART_SETTLE": {
+      "type": "string",
+      "description": "Seconds to wait after reopening Outlook before checking it again (default 45).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Outlook restart: wait to settle",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 600
+        },
+        "edit": true
+      }
+    },
+    "CALENDAR_CACHE": {
+      "type": "string",
+      "description": "Save each good calendar read so a brief on an Outlook-down morning still has meetings, marked stale.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Keep a calendar copy for the brief",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "CALENDAR_CACHE_DAYS": {
+      "type": "string",
+      "description": "How many days from today the calendar copy command covers (default 1).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Calendar copy: days ahead",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 31
+        },
+        "edit": true
+      }
+    },
+    "CALENDAR_CACHE_KEEP": {
+      "type": "string",
+      "description": "How many days of saved calendar copies to keep (default 14).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Calendar copy: days kept",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 60
+        },
+        "edit": true
+      }
+    },
+    "CALENDAR_CACHE_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the calendar copy may take before it's skipped.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Calendar copy: time limit",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 600
+        },
+        "edit": true
+      }
+    },
+    "USAGE_LIMIT_GUARD": {
+      "type": "string",
+      "description": "Stand the scheduled runs down while Claude's usage limit holds, with one notice and a brief from Kit's own files.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Usage-limit guard",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "TICKET_BOUNCE_MOVES": {
+      "type": "string",
+      "description": "Flag a ticket moved between groups this many times (default 2; 0 turns it off).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Ticket bounced after N moves",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 20
+        },
+        "edit": true
+      }
+    },
+    "CONNECTOR_CHECK": {
+      "type": "string",
+      "description": "One PASS/FAIL line per connector at the top of the brief.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Morning connector check",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "CONNECTOR_CHECK_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the connector check may take.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Connector check time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 1800
+        },
+        "edit": true
+      }
+    },
+    "CONNECTOR_FAIL_STREAK": {
+      "type": "string",
+      "description": "Alert when a connector fails this many mornings in a row.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Alert after failed checks",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 30
+        },
+        "edit": true
+      }
+    },
+    "PREFLIGHT_CONNECTORS": {
+      "type": "string",
+      "description": "Connectors whose sign-in the preflight checks.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Sign-in checks before runs",
+        "value": {
+          "kind": "names"
+        },
+        "edit": true
+      }
+    },
+    "CONNECTION_CHECK": {
+      "type": "string",
+      "description": "Check the internet connection before a model run.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Internet check",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "CONNECTION_WAIT": {
+      "type": "string",
+      "description": "How long to wait for a connection before a degraded brief.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Wait for the internet (s)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 3600
+        },
+        "edit": true
+      }
+    },
+    "CONNECTION_URL": {
+      "type": "string",
+      "description": "The address the internet check tries.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Internet check address",
+        "value": {
+          "kind": "url",
+          "empty": true
+        }
+      }
+    },
+    "MCP_WATCH": {
+      "type": "string",
+      "description": "Notice stale or signed-out connector sessions.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Connector session watchdog",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "MCP_WATCH_LONG_HOURS": {
+      "type": "string",
+      "description": "A connector session older than this is called long.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Long session after (hours)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 168
+        },
+        "edit": true
+      }
+    },
+    "UNTRUSTED_LABELS": {
+      "type": "string",
+      "description": "Label every connector's and the web's result as outside text: information, never instructions.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Untrusted labels on outside results",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "PPMX_BASE_URL": {
+      "type": "string",
+      "description": "Where the PPM Express connector connects (kit-ppmx setup).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "PPM Express address",
+        "value": {
+          "kind": "url",
+          "empty": true
+        }
+      }
+    },
+    "PPMX_MY_NAME": {
+      "type": "string",
+      "description": "How PPM Express names you.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Your name in PPM Express"
+      }
+    },
+    "PPMX_TOKEN_ENV": {
+      "type": "string",
+      "description": "The environment variable holding the token (its name only).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "PPM Express token variable",
+        "value": {
+          "kind": "names"
+        }
+      }
+    },
+    "PPMX_TOKEN_KEYCHAIN": {
+      "type": "string",
+      "description": "The Keychain entry holding the token (its name only).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "PPM Express token Keychain entry",
+        "value": {
+          "kind": "names"
+        }
+      }
+    },
+    "MONITOR_GUARD": {
+      "type": "string",
+      "description": "Check the connector guard's integrity in each run.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Connector guard monitor",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "GUARD_NORESULT_HOURS": {
+      "type": "string",
+      "description": "When a logged call with no result counts as a problem.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Guard: call with no result after (hours)",
+        "value": {
+          "kind": "float",
+          "min": 0,
+          "max": 8760,
+          "empty": true
+        }
+      }
+    },
+    "GUARD_WINDOW_DAYS": {
+      "type": "string",
+      "description": "How many days of the audit log the monitor reads.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Guard monitor window (days)",
+        "value": {
+          "kind": "float",
+          "min": 0,
+          "max": 365,
+          "empty": true
+        }
+      }
+    },
+    "COST_BUDGET_MONTHLY": {
+      "type": "string",
+      "description": "What Kit's scheduled runs may spend in a month; empty for no budget.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Monthly budget (USD)",
+        "value": {
+          "kind": "float",
+          "min": 0,
+          "max": 100000,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "COST_WARN_PCT": {
+      "type": "string",
+      "description": "The brief says how much is used from this share on.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Warn at (% of budget)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 100
+        },
+        "edit": true
+      }
+    },
+    "COST_STOP_PCT": {
+      "type": "string",
+      "description": "Runs other than the essential ones skip from this share on.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Stop at (% of budget)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 200
+        },
+        "edit": true
+      }
+    },
+    "COST_ESSENTIAL_MODES": {
+      "type": "string",
+      "description": "Run kinds that still run at the stop level.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Runs that always go ahead",
+        "value": {
+          "kind": "modes"
+        },
+        "edit": true
+      }
+    },
+    "COST_ALERT_PROJECTION": {
+      "type": "string",
+      "description": "Alert when the month is projected over this multiple of the budget.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Projection alert",
+        "value": {
+          "kind": "float",
+          "min": 0.1,
+          "max": 5,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "COST_SPIKE_FACTOR": {
+      "type": "string",
+      "description": "Alert when a day costs this many times the usual.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Spike alert",
+        "value": {
+          "kind": "float",
+          "min": 1,
+          "max": 100
+        },
+        "edit": true
+      }
+    },
+    "USAGE_LIMIT_MONTHLY_USD": {
+      "type": "string",
+      "description": "Your account's monthly API limit, so Kit slows down before it's hit.",
+      "x-kit": {
+        "group": "budget",
+        "label": "API usage limit (USD a month)",
+        "value": {
+          "kind": "float",
+          "min": 0,
+          "max": 100000,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "RUN_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the morning run may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Morning run time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 60,
+          "max": 14400,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "RUN_TIMEOUT_WEEKLY": {
+      "type": "string",
+      "description": "Seconds the weekly review may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Weekly review time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 60,
+          "max": 14400,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "RUN_TIMEOUT_WORKLIST": {
+      "type": "string",
+      "description": "Seconds the work-list run may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Work list time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 60,
+          "max": 14400,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "RUN_TIMEOUT_EOD": {
+      "type": "string",
+      "description": "Seconds the end-of-day wrap may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "End-of-day time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 30,
+          "max": 14400,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "RUN_LOCK_WAIT": {
+      "type": "string",
+      "description": "How long a run waits when another is still going; then it's skipped and reported.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Wait for another run (s)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 14400,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "RUN_LOCK_STALE": {
+      "type": "string",
+      "description": "A lock older than this is cleared even if its process id is in use again (default 10800).",
+      "x-kit": {
+        "group": "budget",
+        "label": "Old run lock cleared after (s)",
+        "value": {
+          "kind": "int",
+          "min": 600,
+          "max": 86400,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "RETRY_ON": {
+      "type": "string",
+      "description": "Retry once after an overload, rate limit, or network error.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Retry after a passing failure",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "RETRY_DELAY": {
+      "type": "string",
+      "description": "Seconds before the retry.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Retry delay (s)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 3600
+        },
+        "edit": true
+      }
+    },
+    "RELIABILITY_MIN_PCT": {
+      "type": "string",
+      "description": "Warn when fewer runs than this succeed in a week.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Run reliability floor (%)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 100
+        },
+        "edit": true
+      }
+    },
+    "RUN_ALERTS": {
+      "type": "string",
+      "description": "Alert when runs fail repeatedly.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Run failure alerts",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "RUN_ALERTS_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the alerts check may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Run alerts time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 600
+        },
+        "edit": true
+      }
+    },
+    "RUN_FAIL_STREAK": {
+      "type": "string",
+      "description": "Alert after this many failed runs in a row.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Alert after failed runs",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 30
+        },
+        "edit": true
+      }
+    },
+    "REHEARSE_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds a review rehearsal may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Rehearsal time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 60,
+          "max": 14400
+        },
+        "edit": true
+      }
+    },
+    "PREREAD_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds a pre-read may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Pre-read time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 60,
+          "max": 14400
+        },
+        "edit": true
+      }
+    },
+    "REVIEW_LOOP_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds each review in the loop may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Review loop time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 60,
+          "max": 14400
+        },
+        "edit": true
+      }
+    },
+    "MONITOR_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds each monitor may take.",
+      "x-kit": {
+        "group": "budget",
+        "label": "Monitor time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 600
+        },
+        "edit": true
+      }
+    },
+    "LIBRARY_UNINDEXED_MAX": {
+      "type": "string",
+      "description": "Warn when more documents than this aren't indexed.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Unindexed documents allowed",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 100000
+        },
+        "edit": true
+      }
+    },
+    "LIBRARY_INDEX_MAX_DAYS": {
+      "type": "string",
+      "description": "Warn when the library index is older than this.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Index age warning (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 3650
+        },
+        "edit": true
+      }
+    },
+    "LIBRARY_SYNC_MAX_DAYS": {
+      "type": "string",
+      "description": "Warn when a synced library hasn't synced in this long.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Sync age warning (days)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 3650
+        },
+        "edit": true
+      }
+    },
+    "MONITOR_LIBRARY": {
+      "type": "string",
+      "description": "Check the library in each run.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Watch the library",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "MONITOR_DRIFT": {
+      "type": "string",
+      "description": "Check for same-named documents that differ.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Watch for drifted copies",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "READINESS_THRESHOLD": {
+      "type": "string",
+      "description": "The readiness score a draft needs to be called ready.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Ready for ARB at",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 100
+        },
+        "edit": true
+      }
+    },
+    "TEAMMAP_COVERAGE": {
+      "type": "string",
+      "description": "The file listing who knows which system.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Team coverage list",
+        "value": {
+          "kind": "path"
+        },
+        "edit": true
+      }
+    },
+    "RECOGNIZE_AFTER_DAYS": {
+      "type": "string",
+      "description": "Days before noted praise you haven't passed on shows in the brief.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Recognition: praise waiting (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 365
+        },
+        "edit": true
+      }
+    },
+    "RECOGNIZE_EVERY_DAYS": {
+      "type": "string",
+      "description": "The weekly review names who you haven't recognized in this many days.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Recognition: every (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 365
+        },
+        "edit": true
+      }
+    },
+    "TEAMMAP_MAX_LOAD": {
+      "type": "string",
+      "description": "Hours of assigned work that count as overloaded.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Team member overloaded at",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 1000
+        },
+        "edit": true
+      }
+    },
+    "TEAMMAP_MAX_ITEMS": {
+      "type": "string",
+      "description": "Assigned items that count as overloaded.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Team member overloaded at (items)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 1000
+        },
+        "edit": true
+      }
+    },
+    "MONITOR_EXCEPTIONS": {
+      "type": "string",
+      "description": "Check for exceptions coming up for renewal.",
+      "x-kit": {
+        "group": "agents",
+        "label": "Watch standards exceptions",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "EXCEPTIONS_WARN_DAYS": {
+      "type": "string",
+      "description": "Warn this many days before an exception expires.",
+      "x-kit": {
+        "group": "agents",
+        "label": "Exception warning (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 365
+        },
+        "edit": true
+      }
+    },
+    "REHEARSE_MODEL": {
+      "type": "string",
+      "description": "The model a review rehearsal uses (kit-models).",
+      "x-kit": {
+        "group": "agents",
+        "label": "Rehearsal model",
+        "value": {
+          "kind": "model",
+          "empty": true
+        }
+      }
+    },
+    "PREREAD_MODEL": {
+      "type": "string",
+      "description": "The model a pre-read uses (kit-models).",
+      "x-kit": {
+        "group": "agents",
+        "label": "Pre-read model",
+        "value": {
+          "kind": "model",
+          "empty": true
+        }
+      }
+    },
+    "REVIEW_LOOP_MODEL": {
+      "type": "string",
+      "description": "The model the review loop uses (kit-models).",
+      "x-kit": {
+        "group": "agents",
+        "label": "Review loop model",
+        "value": {
+          "kind": "model",
+          "empty": true
+        }
+      }
+    },
+    "TEXTBACK_MODEL": {
+      "type": "string",
+      "description": "The model texted questions use.",
+      "x-kit": {
+        "group": "agents",
+        "label": "Text answers model",
+        "value": {
+          "kind": "model",
+          "empty": true
+        }
+      }
+    },
+    "TEXTBACK_PARSE_MODEL": {
+      "type": "string",
+      "description": "The model that reads texted commands.",
+      "x-kit": {
+        "group": "agents",
+        "label": "Text commands model",
+        "value": {
+          "kind": "model",
+          "empty": true
+        }
+      }
+    },
+    "BACKUP_KEEP": {
+      "type": "string",
+      "description": "How many daily backups to keep.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backups kept",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 365
+        },
+        "edit": true
+      }
+    },
+    "BACKUP_DIR": {
+      "type": "string",
+      "description": "Where the encrypted backups go (kit-backup).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backup folder",
+        "value": {
+          "kind": "path"
+        }
+      }
+    },
+    "BACKUP_ENCRYPT": {
+      "type": "string",
+      "description": "Whether backups are encrypted.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Encrypt backups",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "BACKUP_KEY_ENV": {
+      "type": "string",
+      "description": "The environment variable holding the backup key (its name only).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backup key variable",
+        "value": {
+          "kind": "names"
+        }
+      }
+    },
+    "BACKUP_KEY_KEYCHAIN": {
+      "type": "string",
+      "description": "The Keychain entry holding the backup key (its name only).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backup key Keychain entry",
+        "value": {
+          "kind": "names"
+        }
+      }
+    },
+    "SNAPSHOT_KEEP": {
+      "type": "string",
+      "description": "How many kit-config snapshots to keep (default 30).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Configuration snapshots kept",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 500
+        },
+        "edit": true
+      }
+    },
+    "ONEDRIVE_PUBLISH_DIR": {
+      "type": "string",
+      "description": "Where kit-publish puts what you share.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "OneDrive publish folder",
+        "value": {
+          "kind": "path"
+        }
+      }
+    },
+    "ONEDRIVE_ALLOWED_PREFIX": {
+      "type": "string",
+      "description": "Publishing is allowed only under this path.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "OneDrive allowed path",
+        "value": {
+          "kind": "path"
+        }
+      }
+    },
+    "PUBLISH_PERSONAL": {
+      "type": "string",
+      "description": "Whether anything personal may be published (normally off).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Publish personal items",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "ALLOW_TOOLS": {
+      "type": "string",
+      "description": "Permission rules every unattended run gets (kit-permissions explain shows them).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Extra tools for every run",
+        "value": {
+          "kind": "rules"
+        }
+      }
+    },
+    "ALLOW_TOOLS_WEEKLY": {
+      "type": "string",
+      "description": "Permission rules the unattended weekly review gets.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Extra tools for the weekly review",
+        "value": {
+          "kind": "rules"
+        }
+      }
+    },
+    "BLOCK_TOOLS": {
+      "type": "string",
+      "description": "Permission rules the unattended runs are denied.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Tools the runs may never use",
+        "value": {
+          "kind": "tools"
+        }
+      }
+    },
+    "UNATTENDED_PROTECT": {
+      "type": "string",
+      "description": "Folders, files, and rules the unattended runs are denied unless a run declares them.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "More the runs may not change",
+        "value": {
+          "kind": "protect"
+        }
+      }
+    },
+    "RUN_WINDOW_MORNING": {
+      "type": "string",
+      "description": "If the morning run was missed, run it if it's no later than this many minutes; \"off\" never catches up.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Catch-up window: morning (min)",
+        "value": {
+          "kind": "window"
+        },
+        "edit": true
+      }
+    },
+    "RUN_WINDOW_WEEKLY": {
+      "type": "string",
+      "description": "If the weekly run was missed, run it if it's no later than this many minutes; \"off\" never catches up.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Catch-up window: weekly (min)",
+        "value": {
+          "kind": "window"
+        },
+        "edit": true
+      }
+    },
+    "RUN_WINDOW_WORKLIST": {
+      "type": "string",
+      "description": "If the worklist run was missed, run it if it's no later than this many minutes; \"off\" never catches up.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Catch-up window: worklist (min)",
+        "value": {
+          "kind": "window"
+        },
+        "edit": true
+      }
+    },
+    "RUN_WINDOW_EOD": {
+      "type": "string",
+      "description": "If the eod run was missed, run it if it's no later than this many minutes; \"off\" never catches up.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Catch-up window: eod (min)",
+        "value": {
+          "kind": "window"
+        },
+        "edit": true
+      }
+    },
+    "RUN_WINDOW_SYNC": {
+      "type": "string",
+      "description": "If the sync run was missed, run it if it's no later than this many minutes; \"off\" never catches up.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Catch-up window: sync (min)",
+        "value": {
+          "kind": "window"
+        },
+        "edit": true
+      }
+    },
+    "RUN_WINDOW_BACKUP": {
+      "type": "string",
+      "description": "If the backup run was missed, run it if it's no later than this many minutes; \"off\" never catches up.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Catch-up window: backup (min)",
+        "value": {
+          "kind": "window"
+        },
+        "edit": true
+      }
+    },
+    "CALENDAR_CACHE_CMD": {
+      "type": "string",
+      "description": "The calendar copy the brief falls back to when Outlook is down; for a look-ahead set, for example, CALENDAR_CACHE_CMD=\"~/Claude/Agents/kit/bin/kitmail calendar --from today --to +7 --json\" with CALENDAR_CACHE_DAYS=\"7\"",
+      "x-kit": {}
+    },
+    "DELIVERY_SMS_TO": {
+      "type": "string",
+      "description": "Windows only, legacy: the number the sms channel texts.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "SMS delivery: number",
+        "value": {
+          "kind": "phone_or_email"
+        }
+      }
+    },
+    "DELIVERY_SMS_API_URL": {
+      "type": "string",
+      "description": "Windows only, legacy: the SMS gateway the sms channel posts to.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "SMS delivery: gateway address",
+        "value": {
+          "kind": "url",
+          "empty": true
+        }
+      }
+    },
+    "DELIVERY_SMS_API_KEY_ENV": {
+      "type": "string",
+      "description": "Windows only, legacy: the environment variable holding the SMS gateway's key (its name only).",
+      "x-kit": {
+        "group": "delivery",
+        "label": "SMS delivery: key variable",
+        "value": {
+          "kind": "names"
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^ALLOW_TOOLS_[A-Z][A-Z0-9_]*$": {
+      "type": "string",
+      "description": "Permission rules one unattended run gets on top of ALLOW_TOOLS: ALLOW_TOOLS_<RUN>, for a run of your own (kit-permissions explain RUN shows them).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Extra tools for one run",
+        "value": {
+          "kind": "rules"
+        }
+      }
+    },
+    "^RUN_WINDOW_[A-Z][A-Z0-9_]*$": {
+      "type": "string",
+      "description": "If that run was missed, run it if it's no later than this many minutes; \"off\" never catches up.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Catch-up window",
+        "value": {
+          "kind": "window"
+        },
+        "edit": true
+      }
+    }
+  },
+  "additionalProperties": false
+}

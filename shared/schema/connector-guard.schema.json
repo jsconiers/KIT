@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The connector guard's rules",
+  "description": "memory/context/connector-guard.json: which connectors (MCP servers) Kit's agents may call, read-only. connector-guard reads it before every call and denies the call when it can't (it fails closed), so a mistake here stops every connector.",
+  "x-kit-file": "memory/context/connector-guard.json",
+  "type": "object",
+  "required": [
+    "allowed_servers"
+  ],
+  "properties": {
+    "audit_dir": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Where the audit log goes (default ~/Claude/Agents/kit/audit)."
+    },
+    "allowed_servers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+        "x-kit-form": "a name: letters, digits, _ . -"
+      },
+      "uniqueItems": true,
+      "description": "The connectors the guard lets through (by MCP server name)."
+    },
+    "allow_tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^mcp__[\\w.-]+__[\\w.-]+$",
+        "x-kit-form": "mcp__<server>__<tool>"
+      },
+      "uniqueItems": true,
+      "description": "Full tool names allowed even when their names don't read as read-only."
+    },
+    "deny_tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^mcp__[\\w.-]+__[\\w.-]+$",
+        "x-kit-form": "mcp__<server>__<tool>"
+      },
+      "uniqueItems": true,
+      "description": "Full tool names always denied; they win over everything else."
+    },
+    "credential_env": {
+      "type": "object",
+      "description": "The credentials each connector needs, by name only: {\"jira\": [\"JIRA_MCP_TOKEN\"]}. kit-connect, the health check, and kit-expiry tokens look them up by name; values are never read.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "x-kit-form": "an environment variable or Keychain entry name"
+        }
+      }
+    },
+    "probe_tools": {
+      "type": "object",
+      "description": "The read-only tool kit-connect test --read calls for each connector.",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^mcp__[\\w.-]+__[\\w.-]+$",
+        "x-kit-form": "mcp__<server>__<tool>"
+      }
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

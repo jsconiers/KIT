@@ -5,6 +5,7 @@ retention with legal holds in the cache. Two fake Kits share a temporary folder;
 touched. Run: python3 tests/test_trust.py"""
 import datetime as dt
 import json
+import re
 import os
 import pathlib
 import select
@@ -151,6 +152,10 @@ def main():
         r = team(bravo, "inbox")
         check("kit-team inbox shows the untrusted-content banner and the text",
               r.returncode == 0 and "Untrusted content" in r.stdout and "review moved" in r.stdout.lower(), r.stdout)
+        blk = re.search(r'<untrusted-text-([0-9a-f]{12}) kind="message" source="Kit kit-alpha">\n(.*?)\n'
+                        r'</untrusted-text-\1>', r.stdout, re.S)
+        check("the message's subject and text are in an untrusted block, from its Kit (1.8.7)",
+              blk and "review moved" in blk.group(2).lower(), r.stdout)
 
         # spoofed sender: alpha's message under another Kit's name
         good = sent_files[0]

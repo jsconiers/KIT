@@ -85,23 +85,25 @@ def emit(obj):
 # Config.
 # ---------------------------------------------------------------------------
 def load_config():
-    default_calendar = None
-    exclude_names = set()
+    """(default calendar, calendars never read). No config file: neither. A file that can't be read, isn't JSON, or
+    whose "exclude" isn't a list of names stops kitcal: it reads nothing rather than everything. (Before 1.8.7 a
+    malformed file quietly meant no exclusions, as it did on the Mac.)"""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8-sig") as fh:
             data = json.load(fh)
-        if isinstance(data, dict):
-            d = data.get("default")
-            if isinstance(d, str):
-                default_calendar = d
-            exc = data.get("exclude")
-            if isinstance(exc, list):
-                exclude_names = {str(x).lower() for x in exc}
-    except Exception:
-        # Missing or malformed config degrades to "no default, exclude nothing",
-        # exactly like the Swift tool's optional-chaining read.
-        pass
-    return default_calendar, exclude_names
+    except FileNotFoundError:
+        return None, set()
+    except (ValueError, OSError) as e:
+        fail(f"kitcal: no calendar read: {CONFIG_PATH} can't be read ({e}), so the calendars it leaves out can't be "
+             "honored")
+    if not isinstance(data, dict):
+        fail(f"kitcal: no calendar read: {CONFIG_PATH} must hold a JSON object")
+    d = data.get("default")
+    default_calendar = d if isinstance(d, str) else None
+    exc = data.get("exclude", [])
+    if not isinstance(exc, list) or not all(isinstance(x, str) and x.strip() for x in exc):
+        fail(f"kitcal: no calendar read: \"exclude\" in {CONFIG_PATH} must be a list of calendar names")
+    return default_calendar, {x.lower() for x in exc}
 
 
 # ---------------------------------------------------------------------------

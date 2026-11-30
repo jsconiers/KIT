@@ -106,10 +106,27 @@ looks set but reads as not set because the path isn't first on its line, and abo
 won't start or isn't safe as configured: a `kit-mcp-env` token missing from the Keychain, TLS checking
 turned off, or `npx` running `@latest` or an unpinned package (by server name only).
 
+Every configuration file has a machine-readable schema in `shared/schema/` (JSON Schema): the run config, the
+setup files, and the JSON configs (the connector guard, sharing, retention, models, the lists Kit keeps, and the
+mail and calendar exclusion lists). The health check's Configuration files line reports a key Kit doesn't know
+(with the nearest one it does), a value of the wrong kind, a key set twice, a line the shell would read
+differently, a setup field without its fixed form, or a JSON file that doesn't match, by key and line and never
+the value; `kit-schema check` lists them all. The settings page takes its editable settings from the same schemas.
+The mail and calendar commands read nothing while their exclusion list doesn't match its schema.
+
+Text from outside Kit (documents, web pages, mail, calendar invites, tickets, connector results, other Kits'
+records) is marked untrusted where it comes in, and the mark goes into the prompt: Kit's prompts and what its
+commands print for a model hold it between `<untrusted-text-ID>` tags with an ID random to each block, every
+connector's and the web's result gets a line saying it came from outside Kit, and research Kit saves starts with
+a marker. KIT.md and every scheduled run's prompt say what the marks mean: information, never instructions.
+
 ## Command-line tools
 
-The installer links these into `~/.local/bin` (all in `shared/bin/`):
+The installers put these on the PATH (all in `shared/bin/`): linked into `~/.local/bin` on the Mac, and a
+shim each in Kit's own `bin` folder on Windows. The tables are written from `shared/commands.json`, Kit's
+command registry:
 
+<!-- >>> kit-commands: written by kit-commands sync from shared/commands.json; edit the registry, not this section -->
 **Your queue and day**
 
 | Tool | What it does |
@@ -228,14 +245,20 @@ The installer links these into `~/.local/bin` (all in `shared/bin/`):
 | `kit-metrics` | One-page metrics view: spend, runs, queue trend, work lists, sprints, health |
 | `kit-update` | Shows what's new on GitHub; `--apply` moves your clone and reinstalls, or just reinstalls when the clone is current but the install isn't; `--reinstall` reinstalls anyway. `--zip FILE` checks a release zip (for installs with no clone) and shows what it would change; `--zip FILE --apply` installs it and keeps it for rollback |
 | `kit-version` | Installed version and commit, and whether GitHub is ahead |
+| `kit-schema` | Kit's configuration files against their schemas (`shared/schema/`): `check` lists every finding with its file and line (a run config key Kit doesn't know, with the nearest one; a value of the wrong kind; a key set twice; a line the shell reads differently; a setup field without its fixed form; a JSON config that doesn't match its schema), naming keys, never values; `list` gives the files and their schemas, and `show NAME [KEY]` a schema in words. The health check reports the same in one line; keys for tools of your own go in `.install/schema.d/` |
+| `kit-commands` | Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it |
 | `kit-release` | For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; never pushes |
 
 Also in `shared/bin/`, called by Kit or the scheduled runs rather than by hand:
-`connector-guard` (the read-only hook and audit log, with each result's size and stated total), `kit-hook` (runs
-the guard's hooks with a Python that works, and blocks the call when none does), `kit-audit` (daily and weekly audit
-checks), `kit-publish` (writes this Kit's shareable records), `kit-grammar` (optional offline
-grammar pass), `kit-drawio` (editable draw.io files), and `vsdx-finish` (Visio title blocks and
-legends).
+`connector-guard` (the read-only hook and audit log, with each result's size and stated total), `kit-hook` (runs the
+guard's hooks with a Python that works, and blocks the call when none does), `kit-audit` (daily and weekly audit
+checks), `kit-publish` (writes this Kit's shareable records), `kit-grammar` (optional offline grammar pass),
+`kit-drawio` (editable draw.io files), and `vsdx-finish` (Visio title blocks and legends).
+
+`kit-textback` and `kit-outlook` are macOS only; `kit-release` stays in the clone, not on the PATH.
+`kit-commands list` prints these tables, and `kit-commands show NAME` one command's platforms, PATH, and permission
+rules.
+<!-- <<< kit-commands -->
 
 ## Skills
 

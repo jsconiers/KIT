@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The sharing database's connection",
+  "description": "memory/context/sharing-db.json: the database Kits share through when Transport in sharing.md is sql. The credential is named here (credential_env or keychain_entry), never stored.",
+  "x-kit-file": "memory/context/sharing-db.json",
+  "type": "object",
+  "properties": {
+    "dialect": {
+      "enum": [
+        "not set",
+        "postgres",
+        "mssql",
+        "mysql"
+      ]
+    },
+    "host": {
+      "type": "string",
+      "minLength": 1
+    },
+    "database": {
+      "type": "string",
+      "minLength": 1
+    },
+    "user": {
+      "type": "string",
+      "minLength": 1
+    },
+    "port": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "credential_env": {
+      "type": "string"
+    },
+    "keychain_entry": {
+      "type": "string"
+    },
+    "tls": {
+      "enum": [
+        "require",
+        "off"
+      ],
+      "description": "require (the default), or off for a database on this computer only."
+    },
+    "driver": {
+      "type": "string"
+    },
+    "sslmode": {
+      "type": "string"
+    },
+    "ssl_ca": {
+      "type": "string"
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

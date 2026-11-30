@@ -60,19 +60,19 @@ SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 # Kit's commands that change its records or settings. The owner's allow rules name them this way (Kit's installer
 # allows "kit-dates *", "kit-feedback *", and the like, for sessions), and no unattended run uses them by that name.
 # Each is denied as "Bash(<command> *)", which also matches the command with nothing after it.
+# >>> kit-commands: written by kit-commands sync from shared/commands.json; edit the registry, not these lines
 RECORD_COMMANDS = [
-    ("todo", "the queue"), ("kit-queue", "the queue"),
-    ("kit-dates", "the important dates list"), ("kit-expiry", "the renewals list"),
-    ("kit-touch", "the keep-in-touch list"),
-    ("kit-feedback", "the private team feedback log"), ("kit-360", "review drafts from the feedback log"),
-    ("kit-selfeval", "review drafts from Kit's notes"),
-    ("kit-letter", "letters and the saved signature"), ("kit-author", "the author's records"),
-    ("kit-library deliver", "the library's output folder"), ("kit-library index", "the library's catalog"),
-    ("kit-library flush", "the library's catalog"),
-    ("kit-settings", "Kit's settings"), ("kit-config", "Kit's settings"), ("kit-pause", "Kit's schedule"),
-    ("kit-models", "Kit's model choices"),
-    ("kit-actions approve", "the queue, from meeting actions"), ("kit-actions drop", "the meeting action proposals"),
+    ("todo", "the queue"), ("kit-queue", "the queue"), ("kit-actions approve", "the queue, from meeting actions"),
+    ("kit-actions drop", "the meeting action proposals"), ("kit-feedback", "the private team feedback log"),
+    ("kit-author", "the author's records"), ("kit-dates", "the important dates list"),
+    ("kit-touch", "the keep-in-touch list"), ("kit-library deliver", "the library's output folder"),
+    ("kit-library index", "the library's catalog"), ("kit-library flush", "the library's catalog"),
+    ("kit-letter", "letters and the saved signature"), ("kit-settings", "Kit's settings"),
+    ("kit-config", "Kit's settings"), ("kit-selfeval", "review drafts from Kit's notes"),
+    ("kit-360", "review drafts from the feedback log"), ("kit-models", "Kit's model choices"),
+    ("kit-pause", "Kit's schedule"), ("kit-expiry", "the renewals list")
 ]
+# <<< kit-commands
 TIERS = {"never": "never, in any unattended run", "protected": "protected unless the run declares it",
          "blocked": "BLOCK_TOOLS"}
 CONFIG_LINE = re.compile(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$')

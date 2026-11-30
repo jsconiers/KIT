@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Records retention rules",
+  "description": "memory/context/retention.json: kit-retention's rules. Until rules come from the records policy, the rule is keep everything.",
+  "x-kit-file": "memory/context/retention.json",
+  "type": "object",
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "required": [
+        "name",
+        "paths",
+        "older_than_days",
+        "action"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "older_than_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "action": {
+          "enum": [
+            "dispose",
+            "keep"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "policy_source": {
+      "type": "string"
+    },
+    "default": {
+      "enum": [
+        "keep"
+      ],
+      "description": "Everything no rule covers is kept."
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/rule"
+      }
+    },
+    "holding_dir": {
+      "type": "string",
+      "minLength": 1
+    },
+    "example_rule": {
+      "$ref": "#/$defs/rule"
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

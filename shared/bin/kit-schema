@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""kit-schema: Kit's configuration files against their schemas (shared/schema/).
+
+  kit-schema check [--json]       every finding, with its file and line: in the run config, a key Kit doesn't know
+                                  (with the nearest known key), a value of the wrong kind, a key set twice, a line
+                                  that isn't a setting, a value the shell would read differently; in the setup files,
+                                  a field with a fixed form (a date, a number, a choice) that doesn't have it, or a
+                                  field name a letter or so off one Kit ships; in a JSON config, one that isn't JSON
+                                  or doesn't match its schema. Names keys and fields, never values. Exit 1 when there
+                                  are findings. The health check (doctor.py) reports the same, in one line.
+  kit-schema list                 the configuration files and the schema each is checked against
+  kit-schema show NAME [KEY]      a schema in words: config (each run config key's kind, group, and whether the
+                                  settings page may change it), setup (each setup file's fields with a fixed form),
+                                  or a JSON file's schema (connector-guard, models, ...); KEY for one key or field
+
+--kit DIR checks another Kit folder (default ~/Claude/Agents/kit, or KIT_DIR). Private keys for tools of your own
+go in .install/schema.d/*.json (shared/schema/README.md shows the form). Read only.
+"""
+import argparse
+import json
+import os
+import pathlib
+import sys
+import textwrap
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_schema as ksch  # noqa: E402
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
+
+def width():
+    try:
+        return max(60, min(120, os.get_terminal_size().columns))
+    except OSError:
+        return 100
+
+
+def kind_words(v):
+    """{"kind": "int", "min": 1, "max": 600} -> "a whole number from 1 to 600"."""
+    if not isinstance(v, dict) or not v.get("kind"):
+        return "text"
+    k = v["kind"]
+    empty = ", or empty" if v.get("empty") else ""
+    words = {
+        "onoff": "on or off", "yesno": "yes or no", "window": "minutes (1 to 1000), or off",
+        "name": "a name", "ident": "a field name", "email": "an email address",
+        "phone_or_email": "a phone number or an email address", "waits": "seconds separated by spaces",
+        "modes": "run kinds separated by spaces", "names": "names separated by spaces",
+        "scope": "all, mine, or portfolio and program names", "path": "a full path, or one starting with ~/",
+        "model": "a model (opus, sonnet, haiku, fable, inherit, or a claude-... id)" + empty,
+        "url": "an https:// address" + empty, "rules": "permission rules separated by semicolons",
+        "tools": "tool names separated by spaces", "mcp_tools": "connector tool names separated by semicolons",
+        "protect": "folders, files, or rules separated by semicolons", "date": "a date as DD-Mmm-YYYY",
+        "days_text": "a number of days, then anything", "kit_id": "a Kit id (3 to 40 lowercase letters, digits, "
+                                                                  "hyphens)",
+        "quality": "min N, days N",
+    }
+    if k in words:
+        return words[k]
+    if k in ("int", "float"):
+        return f"{'a whole number' if k == 'int' else 'a number'} from {v.get('min')} to {v.get('max')}{empty}"
+    if k == "int_text":
+        return f"a whole number from {v.get('min')} to {v.get('max')}, then anything"
+    if k == "choice":
+        return "one of: " + ", ".join(v.get("values") or [])
+    if k == "choices":
+        return "none, or some of: " + ", ".join(v.get("values") or [])
+    if k == "channels":
+        return "delivery channels separated by spaces" + (" (work items)" if v.get("side") == "work" else "")
+    if k == "todo":
+        return "apple or outlook"
+    if k == "days":
+        return "weekday numbers 1 to 7 separated by spaces" + (", or none" if v.get("empty") else "")
+    return k
+
+
+def json_type(s):
+    if not isinstance(s, dict):
+        return "anything"
+    if "enum" in s:
+        return "one of " + ", ".join(json.dumps(x) for x in s["enum"])
+    t = s.get("type")
+    if isinstance(t, list):
+        return " or ".join(t)
+    if t == "array":
+        return f"a list of {json_type(s.get('items'))}"
+    if t == "object":
+        return "an object"
+    return t or ("one of several forms" if "anyOf" in s else "anything")
+
+
+def cmd_check(args):
+    found = ksch.check(args.kit)
+    if args.json:
+        print(json.dumps({"problems": found, "files": ksch.checked_files(args.kit)}, indent=2, ensure_ascii=False))
+        return 1 if found else 0
+    files = ksch.checked_files(args.kit)
+    if not found:
+        print(f"kit-schema: {len(files)} configuration file(s) match their schemas.")
+        return 0
+    for p in found:
+        print(ksch.describe(p))
+    print(f"\nkit-schema: {len(found)} problem(s) in {len({p['file'] for p in found})} file(s).", file=sys.stderr)
+    return 1
+
+
+def cmd_list(args):
+    kit = ksch.kit_dir(args.kit)
+    rows = [(ksch.CONFIG_REL, "config")]
+    try:
+        defs = ksch.load("setup").get("$defs") or {}
+    except ksch.SchemaError as e:
+        print(f"kit-schema: {e}", file=sys.stderr)
+        return 1
+    rows += [(f"memory/context/{f}", "setup") for f in sorted(defs)]
+    rows += [(rel, name) for name, rel in ksch.json_files()]
+    w = max(len(r) for r, _ in rows) + 2
+    for rel, name in rows:
+        here = "" if (kit / rel).exists() else "  (not here)"
+        print(f"{rel:<{w}} shared/schema/{name}.schema.json{here}")
+    exts, bad = ksch.extensions(kit)
+    for n, _ in exts:
+        print(f"{ksch.EXT_REL}/{n}{'':<{max(1, w - len(ksch.EXT_REL) - len(n) - 1)}}private additions")
+    for f, b in bad:
+        print(f"kit-schema: {f}: {b}", file=sys.stderr)
+    return 0
+
+
+def cmd_show(args):
+    w = width()
+    name = args.name
+    if name not in ksch.names():
+        print(f"kit-schema: no schema named {name}; kit-schema list shows them ({', '.join(ksch.names())}).",
+              file=sys.stderr)
+        return 2
+    if name == "config":
+        schema, _ = ksch.config_schema(args.kit)
+        items = list((schema.get("properties") or {}).items()) + list((schema.get("patternProperties") or {}).items())
+        if args.key:
+            items = [(k, v) for k, v in items if k == args.key] or \
+                    ([(args.key, ksch.key_spec(schema, args.key))] if ksch.key_spec(schema, args.key) else [])
+            if not items:
+                print(f"kit-schema: {args.key} isn't a setting Kit knows.", file=sys.stderr)
+                return 2
+        for k, spec in items:
+            x = ksch.xkit(spec)
+            tags = [kind_words(x.get("value"))]
+            if x.get("edit"):
+                tags.append("the settings page may change it")
+            if x.get("private"):
+                tags.append(f"private: {ksch.EXT_REL}/{x['private']}")
+            head = f"{k}" + (f" ({x['label']})" if x.get("label") else "")
+            print(head)
+            print(textwrap.fill("; ".join(tags) + (". " + spec["description"] if spec.get("description") else "."),
+                                width=w, initial_indent="    ", subsequent_indent="    "))
+        return 0
+    if name == "setup":
+        schema, _ = ksch.setup_schema(args.kit)
+        for fname, spec in sorted((schema.get("$defs") or {}).items()):
+            x = ksch.xkit(spec)
+            rows = []
+            for field, fs in (spec.get("properties") or {}).items():
+                fx = ksch.xkit(fs)
+                if args.key and field != args.key:
+                    continue
+                if args.key or fx.get("value") or fx.get("edit"):
+                    rows.append(f"    {field}: {kind_words(fx.get('value'))}"
+                                + ("; the settings page may change it" if fx.get("edit") or
+                                   (not x.get("readonly") and not fx.get("readonly")) else ""))
+            if rows:
+                print(fname + (" (read-only on the settings page)" if x.get("readonly") else ""))
+                print("\n".join(rows))
+        return 0
+    schema = ksch.load(name)
+    print(f"{schema.get('title', name)}: {schema.get('x-kit-file', '')}")
+    if schema.get("description"):
+        print(textwrap.fill(schema["description"], width=w, initial_indent="  ", subsequent_indent="  "))
+    props = schema.get("properties") or {}
+    for k, s in props.items():
+        if args.key and k != args.key:
+            continue
+        line = f"  {k}: {json_type(s)}" + (" (needed)" if k in schema.get("required", []) else "")
+        print(line)
+        if isinstance(s, dict) and s.get("description"):
+            print(textwrap.fill(s["description"], width=w, initial_indent="      ", subsequent_indent="      "))
+    if schema.get("additionalProperties") is False:
+        print("  Other keys aren't taken (keys starting with _ are comments).")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="kit-schema", description="Kit's configuration files against their schemas.")
+    ap.add_argument("--kit", help="another Kit folder (default ~/Claude/Agents/kit, or KIT_DIR)")
+    sp = ap.add_subparsers(dest="cmd")
+    c = sp.add_parser("check")
+    c.add_argument("--json", action="store_true")
+    sp.add_parser("list")
+    s = sp.add_parser("show")
+    s.add_argument("name")
+    s.add_argument("key", nargs="?")
+    args = ap.parse_args()
+    if not args.cmd:
+        ap.print_help()
+        return 2
+    try:
+        return {"check": cmd_check, "list": cmd_list, "show": cmd_show}[args.cmd](args)
+    except ksch.SchemaError as e:
+        print(f"kit-schema: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

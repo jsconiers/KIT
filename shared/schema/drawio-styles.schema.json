@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "draw.io styles",
+  "description": "memory/context/drawio-styles.json: the team's colors and line styles kit-drawio uses, kind by kind, over its own.",
+  "x-kit-file": "memory/context/drawio-styles.json",
+  "type": "object",
+  "properties": {
+    "font": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "x-kit-form": "#RRGGBB"
+    },
+    "nodes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "fill": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "x-kit-form": "#RRGGBB"
+          },
+          "stroke": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "x-kit-form": "#RRGGBB"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "x-kit-form": "#RRGGBB"
+          },
+          "dash": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "x-kit-form": "#RRGGBB"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dash": {
+            "type": "boolean"
+          },
+          "arrow": {
+            "enum": [
+              "end",
+              "start",
+              "both",
+              "none"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  }
+}

@@ -120,6 +120,9 @@ func runMail() -> Never {
     let configPath = arg("--mail-config") ?? home + "/Claude/Agents/kit/.install/mail/config.json"
     if let data = FileManager.default.contents(atPath: configPath),
        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        if let raw = json["exclude"], !(raw is [String]) {
+            fail("config", "\"exclude\" in \(configPath) isn't a list of names")
+        }
         exclude = ((json["exclude"] as? [String]) ?? []).map { $0.lowercased().trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
     } else if FileManager.default.fileExists(atPath: configPath) {

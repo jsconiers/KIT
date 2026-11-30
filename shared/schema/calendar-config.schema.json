@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The calendar tool's settings",
+  "description": ".install/calendar/config.json: kitcal's default calendar, the second one texts may change, and the calendars Kit must never read. kitcal checks this file first and reads nothing while it doesn't match this schema, so a mistake never lets an excluded calendar through.",
+  "x-kit-file": ".install/calendar/config.json",
+  "type": "object",
+  "properties": {
+    "default": {
+      "type": "string"
+    },
+    "secondary": {
+      "type": "string"
+    },
+    "exclude": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S",
+        "x-kit-form": "a name, not blank"
+      },
+      "description": "Calendar names never read."
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

@@ -34,14 +34,9 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import kit_compliance as kc  # noqa: E402  (kit_dir, setting, MONTHS)
 import kit_records  # noqa: E402  (SECRET_PATTERNS)
+import kit_schema  # noqa: E402  (the schemas: shared/schema/config.schema.json and setup.schema.json)
 
-try:  # the health check's list of path fields, and what "unset on purpose" looks like
-    import doctor as _doctor
-    SETUP_PATH_FIELDS = {(f, n) for f, n, _ in _doctor.SETUP_PATH_FIELDS}
-    SETUP_UNSET = _doctor.SETUP_UNSET
-except Exception:  # pragma: no cover  (doctor.py ships next to this file)
-    SETUP_PATH_FIELDS = set()
-    SETUP_UNSET = re.compile(r"^[_*`]*(?:not set|optional|none)\b", re.I)
+SETUP_UNSET = kit_schema.SETUP_UNSET     # what "unset on purpose" looks like ("not set.", "optional. ...", "none.")
 
 e = html.escape
 AREAS = ["delivery and briefs", "connectors and guard", "library and documents", "compliance",
@@ -182,68 +177,39 @@ def config_entries(kit):
 
 
 # Delivery channels and to-do apps, as kit-settings knows them.
-CHANNELS = ("local", "imessage", "outlook-drafts", "outlook-review", "sms")
-TODO_APPS = ("apple", "outlook")
-OUTSIDE_M365 = {"imessage", "sms", "apple"}
+CHANNELS, TODO_APPS, OUTSIDE_M365 = kit_schema.CHANNELS, kit_schema.TODO_APPS, kit_schema.OUTSIDE_M365
 PLACEHOLDERS = {"you@example.com", "+15555550123"}
-RUN_MODES = ("morning", "open", "weekly", "worklist", "eod", "journal", "backup", "sync", "meetprep", "letters")
+RUN_MODES = kit_schema.RUN_MODES
 
-# The run config keys the editing page may change, and the type each must be. Everything else is read-only.
-EDITABLE_CONFIG = {
-    "OWNER_NAME": ("name",),
-    "DELIVERY": ("channels", "all"), "DELIVERY_PERSONAL": ("channels", "personal"),
-    "DELIVERY_WORK": ("channels", "work"), "DELIVERY_EMAIL_TO": ("email",),
-    "IMESSAGE_TO": ("phone_or_email",), "IMESSAGE_TO_ALT": ("phone_or_email",),
-    "TEXTBACK_MAX_PER_HOUR": ("int", 1, 600),
-    "REMINDERS_BACKEND": ("todo", "all"), "TODOS_PERSONAL": ("todo", "personal"), "TODOS_WORK": ("todo", "work"),
-    "SKIP_DAYS": ("days", True), "WRAP_WORKDAYS": ("days", False),
-    "DEMAND_REFRESH": ("onoff",), "DEMAND_REGISTER_DIR": ("path",),
-    "DEMAND_REFRESH_MAX": ("int", 1, 500), "DEMAND_REFRESH_MIN_LEFT": ("int", 0, 240),
-    "REG_WATCH_WHEN": ("choice", ("first-monday", "every-run")), "REG_WATCH_MIN_LEFT": ("int", 0, 240),
-    "BACKUP_KEEP": ("int", 1, 365), "SNAPSHOT_KEEP": ("int", 1, 500),
-    "OUTLOOK_RETRY_WAITS": ("waits",), "OUTLOOK_CHECK": ("onoff",),
-    "OUTLOOK_RECOVER": ("choice", ("off", "notify", "restart")), "OUTLOOK_DEEP_TIMEOUT": ("int", 5, 120),
-    "OUTLOOK_QUIT_WAIT": ("int", 5, 600), "OUTLOOK_RESTART_SETTLE": ("int", 5, 600),
-    "CALENDAR_CACHE": ("onoff",), "CALENDAR_CACHE_DAYS": ("int", 1, 31), "CALENDAR_CACHE_KEEP": ("int", 1, 60),
-    "CALENDAR_CACHE_TIMEOUT": ("int", 5, 600),
-    "CONNECTOR_CHECK": ("onoff",), "CONNECTOR_CHECK_TIMEOUT": ("int", 5, 1800), "CONNECTOR_FAIL_STREAK": ("int", 1, 30),
-    "COST_BUDGET_MONTHLY": ("float", 0, 100000, True), "COST_WARN_PCT": ("int", 1, 100),
-    "COST_STOP_PCT": ("int", 1, 200), "COST_ESSENTIAL_MODES": ("modes",),
-    "COST_ALERT_PROJECTION": ("float", 0.1, 5, True), "COST_SPIKE_FACTOR": ("float", 1, 100),
-    "DEGRADED_MODE": ("onoff",),
-    "USAGE_LIMIT_MONTHLY_USD": ("float", 0, 100000, True), "USAGE_LIMIT_GUARD": ("onoff",),
-    "RUN_TIMEOUT": ("int", 60, 14400, True), "RUN_TIMEOUT_WEEKLY": ("int", 60, 14400, True),
-    "RUN_TIMEOUT_WORKLIST": ("int", 60, 14400, True), "RUN_TIMEOUT_EOD": ("int", 30, 14400, True),
-    "RUN_LOCK_WAIT": ("int", 0, 14400, True), "RUN_LOCK_STALE": ("int", 600, 86400, True),
-    "EOD": ("onoff",), "EOD_MODEL": ("onoff",), "WRAP_CALENDAR_SIDE": ("choice", ("work", "personal")),
-    "PPMX_PULSE": ("onoff",), "PPMX_PULSE_DAY": ("int", 1, 7), "PPMX_PULSE_SCOPE": ("scope",),
-    "PPMX_PULSE_TIMEOUT": ("int", 10, 3600), "PPMX_TASK_DUE_FIELD": ("ident",),
-    "REHEARSE_TIMEOUT": ("int", 60, 14400), "PREREAD_TIMEOUT": ("int", 60, 14400),
-    "REVIEW_LOOP_TIMEOUT": ("int", 60, 14400), "READINESS_THRESHOLD": ("int", 1, 100),
-    "TICKET_MAX": ("int", 1, 100), "TICKET_DAYS": ("int", 1, 60),
-    "TICKET_UNASSIGNED_DAYS": ("int", 0, 90), "TICKET_BOUNCE_MOVES": ("int", 0, 20), "TICKET_ROUTING_FILE": ("path",),
-    "QUEUE_DUP_THRESHOLD": ("float", 0.5, 1, True),
-    "MCP_WATCH": ("onoff",), "MCP_WATCH_LONG_HOURS": ("int", 1, 168),
-    "ARCH_DIGEST": ("onoff",), "ARCH_DIGEST_WHEN": ("choice", ("first-week", "every-run")),
-    "ARCH_DIGEST_TIMEOUT": ("int", 10, 3600), "TECH_DEBT_BRIEF": ("onoff",),
-    "TEAMMAP_MAX_LOAD": ("int", 1, 1000), "TEAMMAP_MAX_ITEMS": ("int", 1, 1000), "TEAMMAP_COVERAGE": ("path",),
-    "RECOGNIZE_AFTER_DAYS": ("int", 1, 365), "RECOGNIZE_EVERY_DAYS": ("int", 1, 365),
-    "RETRY_ON": ("onoff",), "RETRY_DELAY": ("int", 0, 3600), "RELIABILITY_MIN_PCT": ("int", 0, 100),
-    "RUN_ALERTS": ("onoff",), "RUN_ALERTS_TIMEOUT": ("int", 5, 600), "RUN_FAIL_STREAK": ("int", 1, 30),
-    "MONITOR_DRIFT": ("onoff",), "MONITOR_LIBRARY": ("onoff",), "MONITOR_WAITING": ("onoff",),
-    "MONITOR_EXCEPTIONS": ("onoff",), "MONITOR_TIMEOUT": ("int", 1, 600),
-    "LIBRARY_UNINDEXED_MAX": ("int", 0, 100000), "LIBRARY_INDEX_MAX_DAYS": ("int", 1, 3650),
-    "LIBRARY_SYNC_MAX_DAYS": ("int", 0, 3650), "WAITING_MAX_DAYS": ("int", 1, 365),
-    "EXCEPTIONS_WARN_DAYS": ("int", 1, 365),
-    "PREFLIGHT_CONNECTORS": ("names",), "CONNECTION_CHECK": ("onoff",), "CONNECTION_WAIT": ("int", 0, 3600),
-}
+
+def _schema_tables():
+    """(EDITABLE_CONFIG, META) from shared/schema/config.schema.json. A schema that can't be read leaves both empty:
+    the page then shows every setting read-only, under its raw name, and the health check says why."""
+    try:
+        props = kit_schema.config_schema(with_extensions=False)[0].get("properties") or {}
+    except kit_schema.SchemaError:
+        return {}, {}
+    editable, meta = {}, {}
+    for key, spec in props.items():
+        x = kit_schema.xkit(spec)
+        if x.get("edit") and kit_schema.kind_tuple(x.get("value")):
+            editable[key] = kit_schema.kind_tuple(x.get("value"))
+        if x.get("group") and x.get("label"):
+            m = (x["group"], x["label"], spec.get("description", ""))
+            meta[key] = m + ((x["default"],) if "default" in x else ())
+    return editable, meta
+
+
+# The run config keys the editing page may change, and the type each must be (from the schema's x-kit "value" and
+# "edit"). Everything else is read-only.
+EDITABLE_CONFIG, META = _schema_tables()
 
 # ---------------------------------------------------------------------------------------------------------------
-# How the settings page presents each setting: the page's groups, then one line per run config key with its group,
-# a plain-English label, and a line of help (and a default where config.example doesn't give one). The type, and
-# whether the page may change it at all, stays in EDITABLE_CONFIG above (the allowlist); a key listed here but not
-# there shows read-only. A key in neither shows in Advanced under its raw name, so nothing is ever hidden.
-# To add a setting: one line here, and one in EDITABLE_CONFIG if the page may change it.
+# How the settings page presents each setting: the page's groups here; each run config key's group, plain-English
+# label, and help (and a default where config.example doesn't give one) in the schema's x-kit "group" and "label"
+# and its "description". The value kind, and whether the page may change it at all ("edit"), are there too; a key
+# with a label but no "edit" shows read-only, and a key with neither shows in Advanced under its raw name, so
+# nothing is ever hidden. To add a setting: a property in shared/schema/config.schema.json.
 
 GROUPS = [
     ("delivery", "Delivery", "Where the brief, alerts, and texts reach you."),
@@ -258,148 +224,7 @@ GROUPS = [
 ]
 GROUP_IDS = [g for g, _, _ in GROUPS]
 
-# KEY: (group, label, help[, default]).
-META = {
-    "OWNER_NAME": ("delivery", "Your name", "The name Kit uses for you in briefs, drafts, and the queue."),
-    "DELIVERY": ("delivery", "Brief delivery (all items)", "Where the morning brief goes when work and personal go the same way."),
-    "DELIVERY_PERSONAL": ("delivery", "Brief delivery: personal items", "Overrides Brief delivery for personal items."),
-    "DELIVERY_WORK": ("delivery", "Brief delivery: work items", "Overrides Brief delivery for work items; only Microsoft 365 channels."),
-    "DELIVERY_EMAIL_TO": ("delivery", "Email address for drafts", "The address the Outlook draft is addressed to (you)."),
-    "IMESSAGE_TO": ("delivery", "Text messages to", "Your phone number or Apple ID for iMessage texts."),
-    "IMESSAGE_TO_ALT": ("delivery", "Text messages: second address", "Another number or Apple ID Kit may text."),
-    "TEXTBACK": ("delivery", "Text Kit commands", "Lets you text \"kit ...\" to yourself to ask Kit or change its lists."),
-    "TEXTBACK_ASK": ("delivery", "Text Kit questions", "Lets a texted question start a read-only model run."),
-    "TEXTBACK_MAX_PER_HOUR": ("delivery", "Texts answered per hour", "A cap on how many texted commands Kit answers in an hour."),
-    "PHONE_APPROVALS": ("delivery", "Approvals from the phone", "Whether approval codes can arrive from the phone."),
-    "SKIP_DAYS": ("briefs", "Days with no brief", "Weekdays (1 Monday to 7 Sunday) when the morning run doesn't run."),
-    "WRAP_WORKDAYS": ("briefs", "End-of-day wrap days", "Weekdays the end-of-day wrap runs."),
-    "EOD": ("briefs", "End-of-day wrap", "A short wrap of the day at its end."),
-    "EOD_MODEL": ("briefs", "End-of-day wrap uses the model", "Off writes the wrap from Kit's files alone, with no model call."),
-    "WRAP_CALENDAR_SIDE": ("briefs", "Wrap's calendar", "Which calendar the wrap reads."),
-    "WRAP_CALENDAR_CMD": ("briefs", "Wrap's calendar command", "The command the wrap runs to read the calendar."),
-    "CALENDAR_JSON_CMD": ("briefs", "Calendar command", "The command the degraded brief runs to read today's calendar."),
-    "DEGRADED_MODE": ("briefs", "Brief without the model", "When the model can't run, write a shorter brief from Kit's files."),
-    "DEMAND_REFRESH": ("briefs", "Weekly demand refresh", "The weekly review refreshes the demand register from ServiceNow."),
-    "DEMAND_REGISTER_DIR": ("briefs", "Demand register folder", "Where the demand register is kept."),
-    "DEMAND_REFRESH_MAX": ("briefs", "Demands per refresh", "The most demands one refresh reads."),
-    "DEMAND_REFRESH_MIN_LEFT": ("briefs", "Minutes needed for the refresh", "Skip the refresh if less run time than this is left."),
-    "DEMAND_SERVER": ("briefs", "Demand refresh connector", "The connector the demand refresh calls."),
-    "DEMAND_TOOLS": ("briefs", "Demand refresh tools", "The connector tools the demand refresh may call."),
-    "REG_WATCH": ("briefs", "Regulatory watch", "The weekly review's web search for regulatory changes."),
-    "REG_WATCH_WHEN": ("briefs", "Regulatory watch: when", "First Monday of the month, or every weekly review."),
-    "REG_WATCH_MIN_LEFT": ("briefs", "Minutes needed for the watch", "Skip the watch if less run time than this is left."),
-    "ARCH_DIGEST": ("briefs", "Monthly architecture digest", "The first weekly review of the month drafts last month's digest."),
-    "ARCH_DIGEST_WHEN": ("briefs", "Digest: when", "First week of the month, or every run."),
-    "ARCH_DIGEST_TIMEOUT": ("briefs", "Digest time limit (s)", "Seconds the digest may take."),
-    "TECH_DEBT_BRIEF": ("briefs", "Technical debt in the review", "The weekly review's lines from the tech debt register."),
-    "AUTHOR_COMMON_WORDS": ("documents", "Author: words that aren't names", "Capitalized words the series consistency check (kit-author) never counts as a name it doesn't know."),
-    "MONTH_REPORT_MODES": ("briefs", "Monthly report: runs counted", "Which runs the monthly report counts."),
-    "TICKET_WATCH": ("briefs", "Ticket watcher", "The brief's \"Your tickets\" section, from ServiceNow, read-only."),
-    "TICKET_SERVER": ("briefs", "Ticket watcher connector", "The connector the ticket watcher searches."),
-    "TICKET_TOOLS": ("briefs", "Ticket watcher tools", "The connector tools the ticket watcher may call."),
-    "TICKET_QUERY": ("briefs", "Ticket watcher search", "What the ticket watcher searches for."),
-    "TICKET_MAX": ("briefs", "Tickets per brief", "The most tickets the brief lists."),
-    "TICKET_DAYS": ("briefs", "Ticket look-back (days)", "How far back the ticket watcher looks."),
-    "TICKET_UNASSIGNED_DAYS": ("briefs", "Unassigned ticket warning (days)", "Flag a ticket still unassigned after this many days."),
-    "TICKET_ROUTING_FILE": ("briefs", "Ticket routing rules", "The file that says which queue each kind of ticket belongs in."),
-    "PPMX_PULSE": ("briefs", "PPM Express weekly pulse", "A weekly line on your PPM Express work, read-only."),
-    "PPMX_PULSE_DAY": ("briefs", "Pulse day", "The weekday (1 Monday to 7 Sunday) the pulse runs."),
-    "PPMX_PULSE_SCOPE": ("briefs", "Pulse scope", "\"all\", \"mine\", or portfolio and program names."),
-    "PPMX_PULSE_TIMEOUT": ("briefs", "Pulse time limit (s)", "Seconds the pulse may take."),
-    "PPMX_TASK_DUE_FIELD": ("briefs", "PPM Express due-date field", "The task field that holds the due date."),
-    "REMINDERS_BACKEND": ("todos", "To-do app (all items)", "Where your to-dos sync when work and personal go the same way."),
-    "TODOS_PERSONAL": ("todos", "To-do app: personal", "Overrides the to-do app for personal items."),
-    "TODOS_WORK": ("todos", "To-do app: work", "Overrides the to-do app for work items; Outlook only."),
-    "QUEUE_DUP_THRESHOLD": ("todos", "Duplicate to-do warning", "How alike a new to-do must be to an open one before todo warns."),
-    "WAITING_MAX_DAYS": ("todos", "Waiting items: nudge after (days)", "An item waiting on someone this long gets a nudge drafted."),
-    "MONITOR_WAITING": ("todos", "Watch waiting items", "Check the waiting list in each run."),
-    "OUTLOOK_CHECK": ("connectors", "Check Outlook before runs", "Make sure classic Outlook answers before a run relies on it."),
-    "OUTLOOK_RETRY_WAITS": ("connectors", "Outlook retry waits (s)", "Seconds to wait between tries when Outlook is slow, e.g. \"30 90\"."),
-    "OUTLOOK_RECOVER": ("connectors", "Outlook recovery", "What Kit does when Outlook is running but hung."),
-    "OUTLOOK_DEEP_TIMEOUT": ("connectors", "Outlook calendar check time limit", "Seconds the calendar part of the Outlook check may take before Outlook counts as hung (default 20)."),
-    "OUTLOOK_QUIT_WAIT": ("connectors", "Outlook restart: wait to close", "Seconds to wait for a hung Outlook to close during a restart (default 60)."),
-    "OUTLOOK_RESTART_SETTLE": ("connectors", "Outlook restart: wait to settle", "Seconds to wait after reopening Outlook before checking it again (default 45)."),
-    "CALENDAR_CACHE": ("briefs", "Keep a calendar copy for the brief", "Save each good calendar read so a brief on an Outlook-down morning still has meetings, marked stale."),
-    "CALENDAR_CACHE_DAYS": ("briefs", "Calendar copy: days ahead", "How many days from today the calendar copy command covers (default 1)."),
-    "CALENDAR_CACHE_KEEP": ("briefs", "Calendar copy: days kept", "How many days of saved calendar copies to keep (default 14)."),
-    "CALENDAR_CACHE_TIMEOUT": ("briefs", "Calendar copy: time limit", "Seconds the calendar copy may take before it's skipped."),
-    "USAGE_LIMIT_GUARD": ("budget", "Usage-limit guard", "Stand the scheduled runs down while Claude's usage limit holds, with one notice and a brief from Kit's own files."),
-    "TICKET_BOUNCE_MOVES": ("connectors", "Ticket bounced after N moves", "Flag a ticket moved between groups this many times (default 2; 0 turns it off)."),
-    "CONNECTOR_CHECK": ("connectors", "Morning connector check", "One PASS/FAIL line per connector at the top of the brief."),
-    "CONNECTOR_CHECK_TIMEOUT": ("connectors", "Connector check time limit (s)", "Seconds the connector check may take."),
-    "CONNECTOR_FAIL_STREAK": ("connectors", "Alert after failed checks", "Alert when a connector fails this many mornings in a row."),
-    "PREFLIGHT_CONNECTORS": ("connectors", "Sign-in checks before runs", "Connectors whose sign-in the preflight checks."),
-    "CONNECTION_CHECK": ("connectors", "Internet check", "Check the internet connection before a model run."),
-    "CONNECTION_WAIT": ("connectors", "Wait for the internet (s)", "How long to wait for a connection before a degraded brief."),
-    "CONNECTION_URL": ("connectors", "Internet check address", "The address the internet check tries."),
-    "MCP_WATCH": ("connectors", "Connector session watchdog", "Notice stale or signed-out connector sessions."),
-    "MCP_WATCH_LONG_HOURS": ("connectors", "Long session after (hours)", "A connector session older than this is called long."),
-    "PPMX_BASE_URL": ("connectors", "PPM Express address", "Where the PPM Express connector connects (kit-ppmx setup)."),
-    "PPMX_MY_NAME": ("connectors", "Your name in PPM Express", "How PPM Express names you."),
-    "PPMX_TOKEN_ENV": ("connectors", "PPM Express token variable", "The environment variable holding the token (its name only)."),
-    "PPMX_TOKEN_KEYCHAIN": ("connectors", "PPM Express token Keychain entry", "The Keychain entry holding the token (its name only)."),
-    "MONITOR_GUARD": ("connectors", "Connector guard monitor", "Check the connector guard's integrity in each run."),
-    "GUARD_NORESULT_HOURS": ("connectors", "Guard: call with no result after (hours)", "When a logged call with no result counts as a problem."),
-    "GUARD_WINDOW_DAYS": ("connectors", "Guard monitor window (days)", "How many days of the audit log the monitor reads."),
-    "COST_BUDGET_MONTHLY": ("budget", "Monthly budget (USD)", "What Kit's scheduled runs may spend in a month; empty for no budget."),
-    "COST_WARN_PCT": ("budget", "Warn at (% of budget)", "The brief says how much is used from this share on."),
-    "COST_STOP_PCT": ("budget", "Stop at (% of budget)", "Runs other than the essential ones skip from this share on."),
-    "COST_ESSENTIAL_MODES": ("budget", "Runs that always go ahead", "Run kinds that still run at the stop level."),
-    "COST_ALERT_PROJECTION": ("budget", "Projection alert", "Alert when the month is projected over this multiple of the budget."),
-    "COST_SPIKE_FACTOR": ("budget", "Spike alert", "Alert when a day costs this many times the usual."),
-    "USAGE_LIMIT_MONTHLY_USD": ("budget", "API usage limit (USD a month)", "Your account's monthly API limit, so Kit slows down before it's hit."),
-    "RUN_TIMEOUT": ("budget", "Morning run time limit (s)", "Seconds the morning run may take."),
-    "RUN_TIMEOUT_WEEKLY": ("budget", "Weekly review time limit (s)", "Seconds the weekly review may take."),
-    "RUN_TIMEOUT_WORKLIST": ("budget", "Work list time limit (s)", "Seconds the work-list run may take."),
-    "RUN_TIMEOUT_EOD": ("budget", "End-of-day time limit (s)", "Seconds the end-of-day wrap may take."),
-    "RUN_LOCK_WAIT": ("budget", "Wait for another run (s)", "How long a run waits when another is still going; then it's skipped and reported."),
-    "RUN_LOCK_STALE": ("budget", "Old run lock cleared after (s)", "A lock older than this is cleared even if its process id is in use again (default 10800)."),
-    "RETRY_ON": ("budget", "Retry after a passing failure", "Retry once after an overload, rate limit, or network error."),
-    "RETRY_DELAY": ("budget", "Retry delay (s)", "Seconds before the retry."),
-    "RELIABILITY_MIN_PCT": ("budget", "Run reliability floor (%)", "Warn when fewer runs than this succeed in a week."),
-    "RUN_ALERTS": ("budget", "Run failure alerts", "Alert when runs fail repeatedly."),
-    "RUN_ALERTS_TIMEOUT": ("budget", "Run alerts time limit (s)", "Seconds the alerts check may take."),
-    "RUN_FAIL_STREAK": ("budget", "Alert after failed runs", "Alert after this many failed runs in a row."),
-    "REHEARSE_TIMEOUT": ("budget", "Rehearsal time limit (s)", "Seconds a review rehearsal may take."),
-    "PREREAD_TIMEOUT": ("budget", "Pre-read time limit (s)", "Seconds a pre-read may take."),
-    "REVIEW_LOOP_TIMEOUT": ("budget", "Review loop time limit (s)", "Seconds each review in the loop may take."),
-    "MONITOR_TIMEOUT": ("budget", "Monitor time limit (s)", "Seconds each monitor may take."),
-    "LIBRARY_UNINDEXED_MAX": ("documents", "Unindexed documents allowed", "Warn when more documents than this aren't indexed."),
-    "LIBRARY_INDEX_MAX_DAYS": ("documents", "Index age warning (days)", "Warn when the library index is older than this."),
-    "LIBRARY_SYNC_MAX_DAYS": ("documents", "Sync age warning (days)", "Warn when a synced library hasn't synced in this long."),
-    "MONITOR_LIBRARY": ("documents", "Watch the library", "Check the library in each run."),
-    "MONITOR_DRIFT": ("documents", "Watch for drifted copies", "Check for same-named documents that differ."),
-    "READINESS_THRESHOLD": ("documents", "Ready for ARB at", "The readiness score a draft needs to be called ready."),
-    "TEAMMAP_COVERAGE": ("documents", "Team coverage list", "The file listing who knows which system."),
-    "RECOGNIZE_AFTER_DAYS": ("briefs", "Recognition: praise waiting (days)", "Days before noted praise you haven't passed on shows in the brief."),
-    "RECOGNIZE_EVERY_DAYS": ("briefs", "Recognition: every (days)", "The weekly review names who you haven't recognized in this many days."),
-    "TEAMMAP_MAX_LOAD": ("documents", "Team member overloaded at", "Hours of assigned work that count as overloaded."),
-    "TEAMMAP_MAX_ITEMS": ("documents", "Team member overloaded at (items)", "Assigned items that count as overloaded."),
-    "MONITOR_EXCEPTIONS": ("agents", "Watch standards exceptions", "Check for exceptions coming up for renewal."),
-    "EXCEPTIONS_WARN_DAYS": ("agents", "Exception warning (days)", "Warn this many days before an exception expires."),
-    "REHEARSE_MODEL": ("agents", "Rehearsal model", "The model a review rehearsal uses (kit-models)."),
-    "PREREAD_MODEL": ("agents", "Pre-read model", "The model a pre-read uses (kit-models)."),
-    "REVIEW_LOOP_MODEL": ("agents", "Review loop model", "The model the review loop uses (kit-models)."),
-    "TEXTBACK_MODEL": ("agents", "Text answers model", "The model texted questions use."),
-    "TEXTBACK_PARSE_MODEL": ("agents", "Text commands model", "The model that reads texted commands."),
-    "BACKUP_KEEP": ("privacy", "Backups kept", "How many daily backups to keep."),
-    "BACKUP_DIR": ("privacy", "Backup folder", "Where the encrypted backups go (kit-backup)."),
-    "BACKUP_ENCRYPT": ("privacy", "Encrypt backups", "Whether backups are encrypted."),
-    "BACKUP_KEY_ENV": ("privacy", "Backup key variable", "The environment variable holding the backup key (its name only)."),
-    "BACKUP_KEY_KEYCHAIN": ("privacy", "Backup key Keychain entry", "The Keychain entry holding the backup key (its name only)."),
-    "SNAPSHOT_KEEP": ("privacy", "Configuration snapshots kept", "How many kit-config snapshots to keep (default 30)."),
-    "ONEDRIVE_PUBLISH_DIR": ("privacy", "OneDrive publish folder", "Where kit-publish puts what you share."),
-    "ONEDRIVE_ALLOWED_PREFIX": ("privacy", "OneDrive allowed path", "Publishing is allowed only under this path."),
-    "PUBLISH_PERSONAL": ("privacy", "Publish personal items", "Whether anything personal may be published (normally off)."),
-    "ALLOW_TOOLS": ("advanced", "Extra tools for every run", "Permission rules every unattended run gets (kit-permissions explain shows them)."),
-    "ALLOW_TOOLS_WEEKLY": ("advanced", "Extra tools for the weekly review", "Permission rules the unattended weekly review gets."),
-    "BLOCK_TOOLS": ("advanced", "Tools the runs may never use", "Permission rules the unattended runs are denied."),
-    "UNATTENDED_PROTECT": ("advanced", "More the runs may not change", "Folders, files, and rules the unattended runs are denied unless a run declares them."),
-}
-for _k in ("MORNING", "WEEKLY", "WORKLIST", "EOD", "SYNC", "BACKUP"):
-    META.setdefault(f"RUN_WINDOW_{_k}", ("briefs", f"Catch-up window: {_k.lower()} (min)",
-                                         f"If the {_k.lower()} run was missed, run it if it's no later than this "
-                                         "many minutes; \"off\" never catches up."))
+# META, KEY: (group, label, help[, default]), comes from the schema too (_schema_tables above).
 
 # Setup files and JSON configs, by group.
 SETUP_GROUPS = {
@@ -476,6 +301,7 @@ CONFIG_READONLY = [
     (r"^PHONE_APPROVALS$", "An approval route from the phone. " + BY_HAND),
     (r"^(ONEDRIVE_|PUBLISH_PERSONAL)", "What leaves this computer. " + BY_HAND),
     (r"^(MONITOR_GUARD|GUARD_)", "The connector guard's integrity monitor. " + BY_HAND),
+    (r"^UNTRUSTED_LABELS$", "Whether outside results are labeled untrusted for the model. " + BY_HAND),
     (r"^PPMX_(BASE_URL|TOKEN|MY_NAME)", "The PPM Express connection: kit-ppmx setup."),
     (r"(_URL|_HOST|_ENDPOINT)$", "Where Kit connects. " + BY_HAND),
 ]
@@ -601,46 +427,40 @@ def setup_area(fname):
 
 
 SESSION = "Change it in the file in a Claude Code session, where Kit asks before editing."
-# (file, field or None for every field) -> why it's read-only here.
-SETUP_READONLY = {
-    ("agents.md", None): "Kit's staff: who may brief whom. " + SESSION,
-    ("connectors.md", None): "Which outside systems the gateway may reach; see kit-connect and connector-guard.json. " + SESSION,
-    ("audit.md", "Allowed callers"): "Who may call connectors; see connectors.md. " + SESSION,
-    ("audit.md", "Thresholds"): "kit-audit's thresholds. " + SESSION,
-    ("retention.md", None): "Records retention: see kit-retention. " + SESSION,
-    ("sharing.md", None): "What leaves this computer: see kit-publish and sharing-policy.json. " + SESSION,
-    ("knowledge.md", "Sharing"): "Who may see the knowledge base. " + SESSION,
-    ("training.md", "Sharing"): "What team views may show. " + SESSION,
-    ("onboarding.md", "Sharing"): "What onboarding answers may share. " + SESSION,
-    ("onboarding.md", "Off limits"): "What the onboarding guide must never share. " + SESSION,
-    ("labs.md", "Data rule"): "A data-handling control. " + SESSION,
-    ("labs.md", "Data rule check terms"): "A data-handling control used by kit-labcheck. " + SESSION,
-    ("poc.md", "Data rule"): "A data-handling control. " + SESSION,
-    ("letters.md", "Saved signature"): "Your signature: see kit-letter. " + SESSION,
-}
-SHARING_EDITABLE = {"Kit id", "Owner role", "Overload threshold", "Default project"}
 
-# Field types beyond plain text. Paths: the health check's list plus the folder and template fields.
-PATH_FIELDS = SETUP_PATH_FIELDS | {
-    ("library.md", "Library root"), ("decisions.md", "Template"), ("decisions.md", "Build, buy, or partner"),
-    ("demands.md", "Register"), ("estimating.md", "Estimates"), ("knowledge.md", "Knowledge base"),
-    ("labs.md", "Folder"), ("labs.md", "Template"), ("labs.md", "Request template"), ("training.md", "Folder"),
-    ("training.md", "Template"), ("meetings.md", "Vendor meeting template"), ("audit.md", "Audit folder"),
-    ("audit.md", "Reports"), ("diagrams.md", "Lint rules"), ("sharing.md", "Shared root"), ("sharing.md", "Outbox"),
-}
-FIELD_TYPES = {
-    ("oneonone.md", "Last 1:1"): ("date",),
-    ("oneonone.md", "Look back"): ("days_text",),
-    ("labs.md", "Idle after"): ("days_text",),
-    ("future-tech.md", "Renewal warning"): ("days_text",),
-    ("meetings.md", "Awaiting reply after"): ("days_text",),
-    ("status.md", "Window"): ("days_text",),
-    ("diagrams.md", "draw.io output"): ("yesno",),
-    ("sharing.md", "Kit id"): ("kit_id",),
-    ("sharing.md", "Overload threshold"): ("int_text", 1, 1000),
-    ("writing.md", "Quality loop"): ("quality",),
-    ("costs.md", "Term"): ("int_text", 1, 30),
-}
+
+def _setup_tables():
+    """(SETUP_READONLY, SHARING_EDITABLE, PATH_FIELDS, FIELD_TYPES, EDIT_FIELDS) from shared/schema/setup.schema.json:
+    why a file or field is read-only here, which fields of a read-only file the page may still change, the path
+    fields, and the other fields' value kinds. A schema that can't be read leaves them empty."""
+    try:
+        defs = kit_schema.setup_schema(with_extensions=False)[0].get("$defs") or {}
+    except kit_schema.SchemaError:
+        return {}, set(), set(), {}, set()
+    readonly, sharing, paths, types, edit = {}, set(), set(), {}, set()
+    for fname, spec in defs.items():
+        note = kit_schema.xkit(spec).get("readonly")
+        if note:
+            readonly[(fname, None)] = note
+        for field, fs in (spec.get("properties") or {}).items():
+            x = kit_schema.xkit(fs)
+            if x.get("readonly"):
+                readonly[(fname, field)] = x["readonly"]
+            if x.get("edit"):
+                edit.add((fname, field))
+                if fname == "sharing.md":
+                    sharing.add(field)
+            t = kit_schema.kind_tuple(x.get("value"), setup=True)
+            if t == ("setup_path",):
+                paths.add((fname, field))
+            elif t:
+                types[(fname, field)] = t
+    return readonly, sharing, paths, types, edit
+
+
+# (file, field or None for every field) -> why it's read-only here; the fields of a read-only file the page may
+# still change; the path fields; and the other fields' types beyond plain text. All from the schema.
+SETUP_READONLY, SHARING_EDITABLE, PATH_FIELDS, FIELD_TYPES, EDIT_FIELDS = _setup_tables()
 
 
 def field_type(fname, field):
@@ -689,7 +509,7 @@ def setup_settings(kit):
             else:
                 desc = "Shipped default: " + sentence(src, 180) if sh else ""
             ro = SETUP_READONLY.get((path.name, f["field"])) or SETUP_READONLY.get((path.name, None))
-            if path.name == "sharing.md" and f["field"] in SHARING_EDITABLE:
+            if (path.name, f["field"]) in EDIT_FIELDS:      # "edit" in the schema: the page may change this one
                 ro = None
             secret = looks_secret(f["value"])
             note = ro or ""
@@ -999,28 +819,9 @@ def dashboard_panel(kit=None):
 # ---------------------------------------------------------------------------------------------------------------
 # Validation.
 
-DATE = re.compile(r"^(\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(\d{4})\.?$")
-EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
-PHONE = re.compile(r"^\+?[0-9]{7,15}$")
-
-
-class Invalid(ValueError):
-    pass
-
-
-def _num(v, lo, hi, kind, allow_empty=False):
-    if v == "" and allow_empty:
-        return v
-    try:
-        x = int(v) if kind == "int" else float(v)
-        if kind == "int" and not re.fullmatch(r"\d+", v):
-            raise ValueError
-    except ValueError:
-        raise Invalid(f"must be {'a whole number' if kind == 'int' else 'a number'} from {lo} to {hi}"
-                      + (", or empty" if allow_empty else ""))
-    if not lo <= x <= hi:
-        raise Invalid(f"must be from {lo} to {hi}")
-    return v
+DATE, EMAIL, PHONE = kit_schema.DATE, kit_schema.EMAIL, kit_schema.PHONE
+Invalid = kit_schema.Invalid      # raised for a value that isn't of its setting's kind, here and in kit_schema
+_num = kit_schema.num
 
 
 def validate(s, value, platform=None):
@@ -1037,7 +838,6 @@ def validate(s, value, platform=None):
         raise Invalid("that looks like a credential; Kit never writes one into a file. Store it in the Keychain or "
                       "Credential Manager, or an environment variable, and name it instead")
     t = s["type"]
-    kind = t[0]
     if s["kind"] == "config":
         if re.search(r'["$`\\\']', value):
             raise Invalid("quotes, $, backticks, and backslashes aren't allowed in the run config (the scheduled runs "
@@ -1046,67 +846,10 @@ def validate(s, value, platform=None):
             raise Invalid("at most 300 characters")
     elif len(value) > 1000:
         raise Invalid("at most 1000 characters")
-    if kind == "onoff" and value not in ("on", "off"):
-        raise Invalid('must be "on" or "off"')
-    if kind == "yesno" and value.rstrip(".") not in ("yes", "no"):
-        raise Invalid('must be "yes" or "no"')
-    if kind == "choice" and value not in t[1]:
-        raise Invalid("must be one of: " + ", ".join(t[1]))
-    if kind in ("int", "float"):
-        _num(value, t[1], t[2], kind, len(t) > 3 and t[3])
-    if kind == "window" and value not in ("", "off"):
-        _num(value, 1, 1000, "int")
-    if kind == "name" and not re.fullmatch(r"[^\W\d_][\w .'-]{0,59}", value):
-        raise Invalid("must be a name: letters, spaces, hyphens, and apostrophes, up to 60 characters")
-    if kind == "ident" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,60}", value):
-        raise Invalid("must be a field name: letters, digits, and underscores")
-    if kind == "email" and not EMAIL.match(value):
-        raise Invalid("must be an email address")
-    if kind == "phone_or_email" and value and not (EMAIL.match(value) or PHONE.match(value.replace(" ", ""))):
-        raise Invalid("must be a phone number like +15551234567 or an email address")
-    if kind == "days":
-        parts = value.split()
-        if (not parts and not t[1]) or any(p not in "1234567" or len(p) != 1 for p in parts) or len(set(parts)) != len(parts):
-            raise Invalid("must be weekday numbers 1 (Monday) to 7 (Sunday), separated by spaces"
-                          + ("" if t[1] else ", at least one"))
-    if kind == "waits":
-        if not value.split() or any(not re.fullmatch(r"\d{1,4}", p) or int(p) > 3600 for p in value.split()):
-            raise Invalid("must be seconds (0 to 3600) separated by spaces")
-    if kind == "modes":
-        if not value.split() or any(p not in RUN_MODES for p in value.split()):
-            raise Invalid("must be run kinds separated by spaces, from: " + ", ".join(RUN_MODES))
-    if kind == "names" and value and not all(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", p) for p in value.split()):
-        raise Invalid("must be connector names separated by spaces")
-    if kind == "scope" and not re.fullmatch(r"[\w ,&.()/-]{1,200}", value):
-        raise Invalid('must be "all", "mine", or portfolio and program names separated by commas')
-    if kind == "path" and value and not (value.startswith("~/") or os.path.isabs(value) or re.match(r"^[A-Za-z]:[\\/]", value)):
-        raise Invalid("must be a full path, or one starting with ~/ (or empty)")
-    if kind == "channels":
-        side = t[1]
-        chans = value.split()
-        if not chans:
-            raise Invalid("name at least one channel: " + ", ".join(CHANNELS))
-        for ch in chans:
-            if ch not in CHANNELS:
-                raise Invalid(f"unknown channel {ch!r}; choose from: " + ", ".join(CHANNELS))
-            if ch == "imessage" and platform != "darwin":
-                raise Invalid("imessage works on macOS only")
-            if ch == "sms" and not platform.startswith("win"):
-                raise Invalid("sms works on Windows only")
-        if side in ("work", "all") and set(chans) & OUTSIDE_M365:
-            raise Invalid(f"{', '.join(sorted(set(chans) & OUTSIDE_M365))} runs outside Microsoft 365, so it's not used "
-                          "for work items. Set DELIVERY_PERSONAL instead, or use kit-settings delivery ... --force")
-        value = " ".join(dict.fromkeys(chans))
-    if kind == "todo":
-        if value not in TODO_APPS:
-            raise Invalid("must be apple or outlook")
-        if value == "apple" and platform != "darwin":
-            raise Invalid("Apple Reminders works on macOS only")
-        if t[1] in ("work", "all") and value in OUTSIDE_M365:
-            raise Invalid("Apple Reminders syncs through iCloud, outside Microsoft 365, so it's not used for work to-dos. "
-                          "Set TODOS_PERSONAL instead, or use kit-settings todos ... --force")
+    if s["kind"] == "config" or t[0] in ("onoff", "yesno", "choice"):
+        value = kit_schema.check_kind(t, value, platform)     # the kind's own rules, as the health check reads them
     if s["kind"] == "setup":
-        value = _validate_setup(s, value, kind, t)
+        value = _validate_setup(s, value, t[0], t)
     return value
 
 
@@ -1115,36 +858,7 @@ def _validate_setup(s, value, kind, t):
         raise Invalid('can\'t be empty; write "not set." to clear it')
     if re.match(r"^\s*(#|- |\* |>)", value) or "**" in value:
         raise Invalid("can't start a new heading or list item, or contain **")
-    if SETUP_UNSET.match(value) and kind not in ("date", "yesno"):
-        return value                       # "not set." / "optional. ..." / "none." clear any field
-    if kind == "setup_path":
-        m = re.match(r"`([^`]+)`", value)
-        if not m:
-            raise Invalid("a path must start with a backticked path, for example `~/Documents/Library` "
-                          '(or write "not set." to clear it)')
-        if re.match(r"\s*<[^>]+>", m.group(1)):
-            raise Invalid("write the real path, not a <placeholder>")
-    if kind == "date":
-        m = DATE.match(value)
-        if not m:
-            raise Invalid("must be a date as DD-Mmm-YYYY, for example 02-Oct-2026")
-        try:
-            dt.date(int(m.group(3)), kc.MONTHS.index(m.group(2)) + 1, int(m.group(1)))
-        except ValueError:
-            raise Invalid("that date doesn't exist")
-    if kind == "days_text":
-        m = re.match(r"^(\d+)\b", value)
-        if not m or not 1 <= int(m.group(1)) <= 3650:
-            raise Invalid("must start with a number of days from 1 to 3650, for example \"14 days\"")
-    if kind == "int_text":
-        m = re.match(r"^(\d+)\b", value)
-        if not m or not t[1] <= int(m.group(1)) <= t[2]:
-            raise Invalid(f"must start with a whole number from {t[1]} to {t[2]}")
-    if kind == "kit_id" and not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,39}\.?", value):
-        raise Invalid("must be 3 to 40 lowercase letters, digits, and hyphens")
-    if kind == "quality" and not re.fullmatch(r"min \d{1,3}, days \d{1,4}\.?", value):
-        raise Invalid('must read "min N, days N", for example "min 3, days 90"')
-    return value
+    return kit_schema.check_setup_kind(t, value)
 
 
 # ---------------------------------------------------------------------------------------------------------------

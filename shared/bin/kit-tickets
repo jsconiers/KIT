@@ -385,9 +385,23 @@ def cmd_show(a):
         print(json.dumps({"checked": checked, "tickets": tickets}, indent=2))
         return 0
     print(f"kit-tickets: {len(tickets)} ticket(s) as of {checked}")
-    for t in sorted(tickets.values(), key=lambda t: (not is_open(t), t.get("number"))):
-        print(f"  {t['number']:<14} {t['state'] or '-':<14} {t['priority'] or '-':<12} {t['title']}")
+    rows = [f"  {t['number']:<14} {t['state'] or '-':<14} {t['priority'] or '-':<12} {t['title']}"
+            for t in sorted(tickets.values(), key=lambda t: (not is_open(t), t.get("number")))]
+    if rows:
+        # The titles are the tickets' own words (from the service desk): marked untrusted for a model reading this.
+        print(untrusted_output("\n".join(rows), "the service-management tickets", "ticket"))
     return 0
+
+
+def untrusted_output(text, source, kind):
+    try:
+        shared = str(pathlib.Path(__file__).resolve().parent.parent)
+        if shared not in sys.path:
+            sys.path.insert(0, shared)
+        import kit_untrusted
+        return kit_untrusted.for_output(text, source, kind)
+    except ImportError:
+        return text
 
 
 def main(argv):

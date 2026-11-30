@@ -15,6 +15,9 @@
    holder on purpose and isn't scanned; the rest of LICENSE is. The fourth Gospel's name in a Bible
    reference (a chapter and verse, a numbered letter, or the name alone in quotes, as in the library's
    table of books) isn't a person's name and isn't counted either, as in export_public.py.
+7. Command registry: `kit-commands check`: every command in shared/bin is registered in shared/commands.json,
+   and the lists written from it (the README's command tables, the installers' command lists, kit_setup.py's
+   rules, kit_permissions.py's RECORD_COMMANDS) are current; DEPENDENCIES.md mentions every command.
 
 Exits 1 if anything fails.
 """
@@ -144,6 +147,15 @@ if patterns:
     counts["files scanned for personal details"] = scanned
 else:
     print("Personal-details scan skipped: SCAN_PATTERNS isn't set.")
+
+# 7. Command registry
+reg_check = subprocess.run([sys.executable, str(ROOT / "shared/bin/kit-commands"), "check", "--root", str(ROOT)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+if reg_check.returncode != 0:
+    fails += [ln.strip()[:300] for ln in (reg_check.stderr or reg_check.stdout).splitlines() if ln.strip()] or \
+        [f"kit-commands check failed (exit {reg_check.returncode})"]
+else:
+    counts["command registry (kit-commands check)"] = 1
 
 for what, n in counts.items():
     print(f"checked {n} {what}")

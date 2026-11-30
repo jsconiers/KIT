@@ -25,17 +25,8 @@ cat > KitCal.app/Contents/Info.plist <<'PLIST'
 </plist>
 PLIST
 codesign --force --sign - --identifier local.kit.kitcal KitCal.app
-cat > kitcal <<'WRAP'
-#!/bin/zsh
-# kitcal: runs KitCal.app, so calendar access belongs to "KitCal" whoever calls it.
-APP="$HOME/Claude/Agents/kit/.install/platform/mac/calendar/KitCal.app"
-out=$(/usr/bin/mktemp -t kitcal) err=$(/usr/bin/mktemp -t kitcal) oerr=$(/usr/bin/mktemp -t kitcal)
-trap 'rm -f "$out" "$err" "$oerr"' EXIT
-/usr/bin/open -W -n -g --stdout "$out" --stderr "$err" "$APP" --args "$@" 2>"$oerr"
-if [ ! -s "$out" ] && [ ! -s "$err" ]; then cat "$oerr" >&2; exit 1; fi
-cat "$out"
-if [ -s "$err" ]; then cat "$err" >&2; exit 1; fi
-WRAP
+# The kitcal command is the wrapper beside this script (it checks the exclusion list first, then runs the
+# app); it ships with Kit, so an install updates it without a rebuild.
 chmod +x kitcal
 mkdir -p "$HOME/.local/bin"
 ln -sf "$PWD/kitcal" "$HOME/.local/bin/kitcal"

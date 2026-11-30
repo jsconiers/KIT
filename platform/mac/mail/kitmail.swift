@@ -36,10 +36,20 @@ func opts(_ name: String) -> [String] {
 }
 func flag(_ name: String) -> Bool { args.contains("--" + name) }
 
+// The accounts never read. No config file: none. A file that can't be read, isn't JSON, or whose "exclude" isn't a
+// list of names stops kitmail: it reads nothing rather than everything (the kitmail wrapper checks first, too).
 var exclude: [String] = []
-if let data = FileManager.default.contents(atPath: configPath),
-   let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-    exclude = (json["exclude"] as? [String]) ?? []
+if FileManager.default.fileExists(atPath: configPath) {
+    guard let data = FileManager.default.contents(atPath: configPath),
+          let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        fail("kitmail: no mail read: \(configPath) can't be read as JSON, so the accounts it leaves out can't be honored")
+    }
+    if let raw = json["exclude"] {
+        guard let list = raw as? [String], !list.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) else {
+            fail("kitmail: no mail read: \"exclude\" in \(configPath) must be a list of account names or addresses")
+        }
+        exclude = list
+    }
 }
 
 let jxa = """

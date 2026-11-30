@@ -51,7 +51,16 @@ except Exception as e:  # noqa: BLE001
 minutes = int((dt.datetime.now() - started).total_seconds() // 60)
 debate = state.get("investment_debate_state") or {}
 risk = state.get("risk_debate_state") or {}
+# The report is built from news, filings, and market data on the web: outside text, so its first line marks it
+# untrusted for any agent that reads it later (kit_untrusted.header).
+try:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_untrusted
+    mark = kit_untrusted.header(f"TradingAgents research on {ticker}: news, filings, and market data", "research")
+except Exception:  # noqa: BLE001
+    mark = f'<!-- kit:untrusted kind="research" source="TradingAgents research on {ticker}" -->'
 out.write_text(
+    mark + "\n"
     f"# {ticker}: TradingAgents research for {day}\n\n"
     f"Research only, not an order. Opus 5.5 for deep thinking, Sonnet 5.5 for quick; "
     f"the run took {minutes} minutes.\n\n"

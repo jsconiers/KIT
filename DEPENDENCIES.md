@@ -118,6 +118,15 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-preread` | Python 3.8; Claude Code; kit-library (to read the document) | Same code | Read the document and draft review questions by hand |
 | `kit-review-loop` | Python 3.8; Claude Code and the reviewer, red-team, threat-modeler, and standards-checker agents for `run`; the library root (or a project path) | Same code | Brief each agent by hand and merge their findings in a table yourself; `plan`, `merge`, and `feedback` need no Claude Code |
 | `kit-touch`, `kit-feedback`, `kit-meetload` | Python 3.8; a calendar command (kitcal) for calendar reads, or `--json`/`--ics` files for kit-meetload | Same code | No keep-in-touch, feedback, or meeting-load lines |
+| `kit-author` | Python 3.8; Kit's `author/` folder; the manuscripts as Markdown, Word, or text for the series bible check (`shared/kit_doctext.py`) | Same code; tested on Windows in CI | Keep the launch checklist, the series facts, and the royalty totals by hand |
+| `kit-techdebt` | Python 3.8; the library root (the register is `tech-debt.md` in the radar folder, started from the template); kit-lifecycle's summary and kit-exceptions' register for the ranking (optional) | Same code; tested on Windows in CI | Keep the register by hand from `templates/tech-debt-register-template.md` |
+| `kit-calcache` | Python 3.8; a calendar JSON command (`CALENDAR_CACHE_CMD` or `CALENDAR_JSON_CMD`) to save a copy | Same code | The brief has no calendar when Outlook doesn't answer |
+| `kit-config` | Python 3.8 | Same code | No configuration snapshots; a settings change is undone by hand |
+| `kit-docs-archive` | Python 3.8; the docs folder (`KIT_DOCS_DIR`, or `docs_dir` in kit-docs' manifest) | Same code | Move superseded versions into `archive/` by hand |
+| `kit-permissions` | Python 3.8; the run config | Same code | Read the deny list in `shared/kit_permissions.py` and the run config by hand |
+| `kit-publish` | Python 3.8; `sharing.md` (the outbox, Kit id, and record types) | Same code | No shareable records; the team dashboard has nothing new from this Kit |
+| `kit-schema` | Python 3.8; `shared/schema/` | Same code | Read the configuration files against `shared/morning/config.example` and the setup file templates by hand |
+| `kit-commands` | Python 3.8; `shared/commands.json` | Same code; its check runs on Linux and Windows in GitHub's checks | The README's command tables, the installers' command lists, and the permission lists are kept by hand, with nothing to catch them drifting apart |
 | `preflight.sh`, `preflight.ps1` | Claude Code; `claude mcp` for the connectors in `PREFLIGHT_CONNECTORS`; `deliver.py` | macOS (launchd `preflight` job); Windows ("Kit Login Check" task, not yet run on a real machine) | Sign-in lapses show up only when a run fails |
 
 ### macOS

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Important dates",
+  "description": "dates.json in Kit's folder: kit-dates' list (birthdays, anniversaries, one-off days) and the gift planner. kit-dates writes it; this checks a hand edit kept its shape.",
+  "x-kit-file": "dates.json",
+  "type": "object",
+  "properties": {
+    "lead_days": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365
+    },
+    "ship_days": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 90
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "date"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "side": {
+            "enum": [
+              "work",
+              "personal"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "minLength": 1
+          },
+          "what": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "card",
+              "call",
+              "gift",
+              "note",
+              ""
+            ]
+          },
+          "lead_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 365
+          },
+          "once": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "gifts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      }
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  }
+}

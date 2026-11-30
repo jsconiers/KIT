@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The organization's sharing policy",
+  "description": "memory/context/sharing-policy.json: what may leave this Kit for the team. kit-publish and Kit-to-Kit sends check every record against it; a file that can't be read refuses everything.",
+  "x-kit-file": "memory/context/sharing-policy.json",
+  "type": "object",
+  "properties": {
+    "allowed_transports": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "folder",
+          "sql"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "allowed_roots": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "blocked_root_patterns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "max_classification": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "folder",
+          "sql"
+        ]
+      },
+      "additionalProperties": {
+        "enum": [
+          "internal",
+          "confidential"
+        ]
+      }
+    },
+    "allow_confidential": {
+      "type": "boolean"
+    },
+    "outbox_counts_as_leaving": {
+      "type": "boolean"
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

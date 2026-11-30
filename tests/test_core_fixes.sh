@@ -104,7 +104,7 @@ fi
 has "kit-ppmx setup says credential_env holds a name, not the token" "holds only the name" "$out"
 # ---- the kitmail wrapper tries the quick inbox first and logs it for kit doctor ----
 W="$T/whome"; mkdir -p "$W/Claude/Agents/kit/.install/platform/mac/mail"
-sed -n "/^cat > kitmail <<'WRAP'/,/^WRAP/p" "$HERE/platform/mac/mail/build.sh" | sed '1d;$d' > "$T/kitmail"
+cp "$HERE/platform/mac/mail/kitmail" "$T/kitmail"   # the wrapper ships beside build.sh (1.8.7)
 printf 'import sys\nif "--fail" in sys.argv: sys.exit("no-access: KitMessages needs Full Disk Access")\nprint("[]")\n' \
   > "$W/Claude/Agents/kit/.install/platform/mac/mail/kitmail_fast.py"
 out="$(HOME="$W" zsh "$T/kitmail" inbox --hours 2 2>&1)"

@@ -6,7 +6,9 @@
 #                    (reinstall, landed patches, release zips), the end-of-day wrap and review rehearsal tests, the vendor desk,
 #                    team coverage map, and architecture digest tests, the letter builder test, and the 1.7.0
 #                    sprint's tests (health score, review loop page, monthly report, traceability workbook,
-#                    token expiry, ticket watcher, MCP watchdog, kit-release).
+#                    token expiry, ticket watcher, MCP watchdog, kit-release), and 1.8.7's command registry
+#                    (kit-commands check, in checks.py), configuration schemas, untrusted labels, and the mail and
+#                    calendar exclusion lists.
 #                    See .github/scripts/checks.py.
 #   windows-install: the Windows installer, run for real on GitHub's Windows runners under Windows
 #                    PowerShell 5.1 and PowerShell 7: install, reinstall, and the repair of an install
@@ -16,7 +18,8 @@
 #                    real Credential Manager (tests/test_credentials.py, tests/test_mcp_env.py), kit-update
 #                    with install.ps1 (tests/test_kit_update.py, tests/test_kit_update_zip.py), the PPM Express connector's tests
 #                    on Windows (Credential Manager, the pulse, and meeting actions included), the wrap,
-#                    rehearsal, vendor desk, team map, and digest tests, and the Windows fixes tests
+#                    rehearsal, vendor desk, team map, and digest tests, the command registry, schema,
+#                    untrusted label, and exclusion list tests, and the Windows fixes tests
 #                    (tests/test_windows_fixes.py, with python-docx).
 #   macos:           every test in tests/ on GitHub's macOS runner, the way the Mac runs Kit: run.sh under zsh,
 #                    run.ps1 under PowerShell 7, the shell tests under macOS's own bash, BSD tools first on the PATH
@@ -134,6 +137,12 @@ jobs:
           python3 tests/test_lock_guard.py
       - name: Permission lists and kit-permissions tests
         run: python3 tests/test_permissions.py
+      - name: Command registry, configuration schemas, untrusted labels, and exclusion lists tests
+        run: |
+          python3 tests/test_commands.py
+          python3 tests/test_schema.py
+          python3 tests/test_untrusted.py
+          python3 tests/test_exclusions.py
       - name: Backup tests (encryption, restore, and archives built to escape the restore)
         run: |
           python3 tests/test_backup_restore.py
@@ -221,6 +230,16 @@ jobs:
           python tests/test_publish_labels.py
       - name: Permission lists and kit-permissions tests on Windows
         run: python tests/test_permissions.py
+      - name: Command registry check on Windows (the lists written from shared/commands.json)
+        run: python shared/bin/kit-commands check
+      - name: Command registry tests on Windows
+        run: python tests/test_commands.py
+      - name: Configuration schema tests on Windows
+        run: python tests/test_schema.py
+      - name: Untrusted label tests on Windows
+        run: python tests/test_untrusted.py
+      - name: Exclusion list tests on Windows (kitmail and kitcal refuse a list they can't read)
+        run: python tests/test_exclusions.py
       - name: Review rehearsal tests on Windows
         run: python tests/test_rehearse.py
       # python-docx is pinned; check it for advisories before changing the version.

@@ -1,0 +1,23 @@
+#!/bin/zsh
+# kitcal: runs KitCal.app, so calendar access belongs to "KitCal" whoever calls it.
+APP="$HOME/Claude/Agents/kit/.install/platform/mac/calendar/KitCal.app"
+# The calendars Kit must never read are in .install/calendar/config.json. If that file is there but doesn't read as
+# its schema says (shared/schema/calendar-config.schema.json), read nothing rather than everything.
+case "${1:-help}" in
+  help|--help|-h) ;;
+  *)
+    CONFIG="$HOME/Claude/Agents/kit/.install/calendar/config.json"   # the file the app reads, whatever KIT_DIR says
+    if [ -e "$CONFIG" ]; then
+      GUARD="$HOME/Claude/Agents/kit/.install/shared/kit_schema.py"
+      if [ ! -f "$GUARD" ] || ! /usr/bin/python3 "$GUARD" exclusions calendar --file "$CONFIG"; then
+        print -u2 "kitcal: no calendar read: the list of calendars to leave out can't be checked."
+        exit 1
+      fi
+    fi ;;
+esac
+out=$(/usr/bin/mktemp -t kitcal) err=$(/usr/bin/mktemp -t kitcal) oerr=$(/usr/bin/mktemp -t kitcal)
+trap 'rm -f "$out" "$err" "$oerr"' EXIT
+/usr/bin/open -W -n -g --stdout "$out" --stderr "$err" "$APP" --args "$@" 2>"$oerr"
+if [ ! -s "$out" ] && [ ! -s "$err" ]; then cat "$oerr" >&2; exit 1; fi
+cat "$out"
+if [ -s "$err" ]; then cat "$err" >&2; exit 1; fi

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What expires",
+  "description": "expiry.json in Kit's folder: kit-expiry's list of tokens, logins, domains, certificates, documents, and other renewals. kit-expiry writes it; this checks a hand edit kept its shape.",
+  "x-kit-file": "expiry.json",
+  "type": "object",
+  "properties": {
+    "warn_days": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3650
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "side": {
+            "enum": [
+              "work",
+              "personal"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "expires": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "YYYY-MM-DD, or null for no date yet."
+          },
+          "check": {
+            "enum": [
+              "cert",
+              "domain",
+              "keychain"
+            ]
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1
+          },
+          "every": {
+            "type": "string",
+            "pattern": "(?i)^\\s*\\d+\\s*[ymwd]\\s*$",
+            "x-kit-form": "1y, 6m, 4w, or 90d"
+          },
+          "lifetime": {
+            "type": "string",
+            "pattern": "(?i)^\\s*\\d+\\s*[ymwd]\\s*$",
+            "x-kit-form": "1y, 6m, 4w, or 90d"
+          },
+          "warn_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650
+          },
+          "renew": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  }
+}

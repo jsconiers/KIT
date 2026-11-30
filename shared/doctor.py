@@ -22,6 +22,13 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+try:            # the configuration files' schemas (shared/schema/), beside this file
+    import kit_schema
+    SCHEMA_ERROR = ""
+except Exception as _e:  # noqa: BLE001  (reported by check_config_files rather than stopping the health check)
+    kit_schema, SCHEMA_ERROR = None, f"kit_schema.py can't be loaded ({type(_e).__name__}: {_e})"
+
 HOME = pathlib.Path.home()
 KIT = HOME / "Claude/Agents/kit"
 MEM = KIT / "memory"
@@ -264,19 +271,23 @@ def check_textback():
 # Path-type setup fields and what reads them. Every reader takes a value only when it starts with a
 # backticked path ("- **Field:** `path` ..."): a line that names the path later ("the register at
 # `x.md`") reads as not set, and a backticked placeholder (`<library root>/...`) is read as it stands.
-SETUP_PATH_FIELDS = (
-    ("library.md", "Library root", "every tool that uses the library"),
-    ("compliance.md", "Regulatory watch folder", "the monthly regulatory watch"),
-    ("compliance.md", "Exception register", "kit-exceptions"),
-    ("compliance.md", "Control map", "kit-audit-export --controls"),
-    ("compliance.md", "PBC tracker", "kit-pbc"),
-    ("decisions.md", "Folder", "kit-decisions and kit-audit-export"),
-    ("decisions.md", "Vendor evaluations", "kit-vendors"),
-    ("demands.md", "Register", "kit-stakeholders"),
-    ("future-tech.md", "Folder", "the radar tools"),
-    ("sharing.md", "Shared root", "kit-publish and kit-team"),
-    ("sharing.md", "Outbox", "kit-publish and kit-audit-export"),
-)
+def _schema_path_fields():
+    """[(file, field, who reads it)] for the setup files' path fields the schema names a reader for
+    (setup.schema.json: x-kit value kind "path" and "read_by")."""
+    try:
+        defs = kit_schema.load("setup").get("$defs") or {}
+    except Exception:  # noqa: BLE001  (no schema: check_config_files says so)
+        return ()
+    out = []
+    for fname, spec in defs.items():
+        for field, fs in (spec.get("properties") or {}).items():
+            x = kit_schema.xkit(fs)
+            if (x.get("value") or {}).get("kind") == "path" and x.get("read_by"):
+                out.append((fname, field, x["read_by"]))
+    return tuple(out)
+
+
+SETUP_PATH_FIELDS = _schema_path_fields() if kit_schema else ()
 # A value that starts like this is unset on purpose (the shipped "optional. ... Default: `...`" lines).
 SETUP_UNSET = re.compile(r"^[_*`]*(?:not set|optional|none)\b", re.I)
 
@@ -313,6 +324,22 @@ def check_setup_paths(context=None):
         add("warn", "Setup paths", "; ".join(f"{n} {f}: {p}" for n, f, p in problems))
     else:
         add("ok", "Setup paths", "every path field set in memory/context reads as written")
+
+
+def check_config_files():
+    """The run config, the setup files, and the JSON configs against their schemas (shared/schema/); `kit-schema check`
+    lists every finding. Keys and fields only, never a value."""
+    if kit_schema is None:
+        add("warn", "Configuration files", f"not checked: {SCHEMA_ERROR}")
+        return
+    found = kit_schema.check(KIT)
+    if not found:
+        add("ok", "Configuration files", f"{len(kit_schema.checked_files(KIT))} match their schemas (the run config, "
+            "the setup files, and the JSON configs)")
+        return
+    shown = "; ".join(kit_schema.describe(p) for p in found[:4])
+    more = f"; and {len(found) - 4} more" if len(found) > 4 else ""
+    add("warn", "Configuration files", f"{len(found)} problem(s): {shown}{more} (kit-schema check lists them)")
 
 
 def check_library():
@@ -1148,7 +1175,7 @@ def main(argv):
         r = readiness()
         print(json.dumps(r, indent=1) if "--json" in argv else render_readiness(r))
         return 0
-    for fn in (check_import, check_settings, check_index, check_setup_paths, check_jobs, check_lock_guard, check_runs, check_tokens, check_expiry, check_offsite, check_textback, check_library, check_feedback, check_mail_index,
+    for fn in (check_import, check_settings, check_index, check_setup_paths, check_config_files, check_jobs, check_lock_guard, check_runs, check_tokens, check_expiry, check_offsite, check_textback, check_library, check_feedback, check_mail_index,
                check_secrets, check_permissions, check_agents, check_connector_hooks, check_git, check_calendar, check_mail,
                check_guard, check_grammar, check_delivery, check_paused, check_outlook, check_holds,
                check_cost, check_version, check_models, check_direct_models, check_sharing_policy,

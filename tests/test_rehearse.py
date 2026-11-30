@@ -39,6 +39,7 @@ bin_.mkdir(parents=True)
 for f in ("kit-rehearse", "kit-preread", "kit-library"):
     shutil.copy(SHARED / "bin" / f, bin_ / f)
 shutil.copy(SHARED / "kit_daily.py", kit / ".install/shared/kit_daily.py")
+shutil.copy(SHARED / "kit_untrusted.py", kit / ".install/shared/kit_untrusted.py")
 calls = tmp / "calls"
 calls.mkdir()
 QS = "".join(f"### Q{i}. Question {i}?\n- Why they'll ask: reason {i}.\n- Where the document answers it: section {i}\n"

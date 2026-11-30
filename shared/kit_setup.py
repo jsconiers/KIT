@@ -50,75 +50,7 @@ MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 K = "~/Claude/Agents/kit"
 # Kit keeps its own notes without prompting (the owner chose "save facts itself").
-ALLOW = [f"Read({K}/**)", f"Edit({K}/memory/**)", f"Edit({K}/QUEUE.md)", f"Edit({K}/STATUS.md)",
-         "Bash(kit-letter build *)", "Bash(kit-dates *)", "Bash(kit-expiry *)",
-         "Bash(kit-textback status *)", "Bash(kit-textback log *)",
-         # The library: finding and reading cataloged documents, refreshing the catalog, and
-         # delivering finished work to the output folder (which never overwrites without --replace).
-         "Bash(kit-library search *)", "Bash(kit-library find *)", "Bash(kit-library show *)",
-         "Bash(kit-library recent *)", "Bash(kit-library collections *)", "Bash(kit-library tags *)",
-         "Bash(kit-library rules *)", "Bash(kit-library output *)", "Bash(kit-library status *)",
-         "Bash(kit-library --check *)", "Bash(kit-library deliver *)", "Bash(kit-library index *)",
-         "Bash(kit-library flush *)",
-         # The same reading commands with nothing after them.
-         "Bash(kit-library)", "Bash(kit-library search)", "Bash(kit-library find)", "Bash(kit-library recent)",
-         "Bash(kit-library collections)", "Bash(kit-library tags)", "Bash(kit-library output)",
-         "Bash(kit-library status)", "Bash(kit-library --check)",
-         # Kit's own lists (keep in touch, the private feedback log) and the read-only meeting audit.
-         "Bash(kit-touch *)", "Bash(kit-feedback *)", "Bash(kit-meetload *)",
-         # PPM Express: the connection check, the tool list, and the setup steps, which change nothing; the
-         # portfolio pulse and the proposals for meeting actions, which only read it.
-         "Bash(kit-ppmx check)", "Bash(kit-ppmx check *)", "Bash(kit-ppmx tools)", "Bash(kit-ppmx tools *)",
-         "Bash(kit-ppmx setup)", "Bash(kit-ppmx setup *)", "Bash(kit-ppmx pulse)", "Bash(kit-ppmx pulse *)",
-         "Bash(kit-ppmx actions)", "Bash(kit-ppmx actions *)",
-         # The end-of-day wrap: it reads Kit's files and writes only its own wrap file.
-         "Bash(kit-wrap)", "Bash(kit-wrap *)",
-         # The team coverage map and the monthly architecture digest: they read Kit's registers (and PPM Express,
-         # read only) and write only Kit's own files (the coverage file, briefs/teammap-*, briefs/digest-*).
-         "Bash(kit-teammap)", "Bash(kit-teammap *)", "Bash(kit-digest)", "Bash(kit-digest *)",
-         # The technical debt register: only the reading commands. add, set, accept, and close change the team's
-         # register in the library with --write, so they ask first, like kit-facts set.
-         "Bash(kit-techdebt)", "Bash(kit-techdebt list)", "Bash(kit-techdebt list *)", "Bash(kit-techdebt show *)",
-         "Bash(kit-techdebt due)", "Bash(kit-techdebt due *)", "Bash(kit-techdebt month)", "Bash(kit-techdebt month *)",
-         "Bash(kit-techdebt brief)", "Bash(kit-techdebt brief *)",
-         # The author's desk: books, launch checklists, series bibles, and royalty totals, all in Kit's own author/
-         # folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.
-         "Bash(kit-author)", "Bash(kit-author *)",
-         # What the unattended runs may and may not do: it only reads the config, Kit's folder, and these settings.
-         "Bash(kit-permissions)", "Bash(kit-permissions *)",
-         # The review loop's plan only reads (it prints the steps, the agent commands, and the cost), and so do its
-         # readiness score and status.
-         "Bash(kit-review-loop plan *)", "Bash(kit-review-loop score *)", "Bash(kit-review-loop status)",
-         "Bash(kit-review-loop status *)",
-         # The MCP watchdog's report and the ticket watcher's last check only read Kit's own logs.
-         "Bash(kit-mcp-watch status)", "Bash(kit-mcp-watch status *)", "Bash(kit-tickets show)",
-         "Bash(kit-tickets show *)",
-         # The sign-off ledger's reading commands (add and require change it only with --write) and the trading
-         # insights, which read the journals and write only with --write into journal/.
-         "Bash(kit-signoff list *)", "Bash(kit-signoff status *)", "Bash(kit-signoff check *)",
-         "Bash(kit-tradeinsights)", "Bash(kit-tradeinsights *)",
-         # The vendor evaluation desk's reading commands. The rest change an evaluation in the library or write a
-         # file you name, so they ask.
-         "Bash(kit-vendors)", "Bash(kit-vendors list)", "Bash(kit-vendors list *)", "Bash(kit-vendors due)",
-         "Bash(kit-vendors due *)", "Bash(kit-vendors show *)", "Bash(kit-vendors gaps *)",
-         # The consistency checks and the copy drift watcher read documents and write, only with --write, a report
-         # in the project's reviews/. The fact sheet's reading commands; set and remove change it, so they ask.
-         "Bash(kit-diagtext *)", "Bash(kit-dedupe *)", "Bash(kit-facts show *)", "Bash(kit-facts check *)",
-         "Bash(kit-facts check-all *)", "Bash(kit-drift)", "Bash(kit-drift *)",
-         # The acronym and page-budget checks read documents and write, only with --write, a report in reviews/.
-         "Bash(kit-acronyms *)", "Bash(kit-pages *)",
-         # Setup questions and the docs builder's reading commands. Answering, building, and bumping ask.
-         "Bash(kit-settings questions)", "Bash(kit-settings questions *)", "Bash(kit-docs plan)",
-         "Bash(kit-docs plan *)", "Bash(kit-docs status)", "Bash(kit-docs status *)", "Bash(kit-docs --check)",
-         # Review drafts read Kit's own logs and notes and write only Kit's own folders. kit-timeoff asks: --handoff
-         # starts a Claude run.
-         "Bash(kit-selfeval)", "Bash(kit-selfeval *)", "Bash(kit-360 *)",
-         # The cross-reference graph reads the library and Kit's [work] queue items, and writes only with --write, a
-         # report in the project's reviews/. Meeting actions: proposing, listing, showing, and the log change nothing
-         # but Kit's own proposals; approve and drop ask (below).
-         "Bash(kit-links)", "Bash(kit-links *)", "Bash(kit-actions)", "Bash(kit-actions list)",
-         "Bash(kit-actions list *)", "Bash(kit-actions show *)", "Bash(kit-actions log)", "Bash(kit-actions brief)",
-         "Bash(kit-actions propose *)"]
+ALLOW = [f"Read({K}/**)", f"Edit({K}/memory/**)", f"Edit({K}/QUEUE.md)", f"Edit({K}/STATUS.md)"]
 # Always prompt, even if a broader allow rule exists: Kit's rules, Claude Code's own settings,
 # and commands that delete, push or post, install, or change system settings.
 ASK = [
@@ -131,31 +63,6 @@ ASK = [
     "Bash(pip install *)", "Bash(pip3 install *)", "Bash(python3 -m pip install *)",
     "Bash(npm install -g *)", "Bash(npm i -g *)",
     "Bash(defaults write *)", "Bash(launchctl *)", "Bash(softwareupdate *)", "Bash(osascript *)",
-    # Signing a letter with the saved signature asks every time (kit-letter build is allowed).
-    "Bash(kit-letter sign *)",
-    # Approving a meeting action puts it in the queue, and dropping one decides it: each asks, every time.
-    "Bash(kit-actions approve *)", "Bash(kit-actions drop *)",
-    # A test answer changes and sends nothing, but a question still asks Claude (a paid run), so it asks first.
-    "Bash(kit-textback test *)",
-    # Changing what the library catalogs (collections, tags, rules, exclusions) asks first.
-    "Bash(kit-library add *)", "Bash(kit-library remove *)", "Bash(kit-library about *)",
-    "Bash(kit-library tag *)", "Bash(kit-library untag *)", "Bash(kit-library rule *)",
-    "Bash(kit-library unrule *)", "Bash(kit-library exclude *)", "Bash(kit-library include *)",
-    "Bash(kit-library define *)",
-    # Copying to the phone mirror (iCloud) and staging a file to text both send files off the Mac, so they ask.
-    "Bash(kit-library mirror)", "Bash(kit-library mirror *)", "Bash(kit-library fetch *)",
-    # A pre-read or a rehearsal runs Claude on a document (a paid run), so it asks first.
-    "Bash(kit-preread *)", "Bash(kit-rehearse *)",
-    # The review loop's run starts four paid agent runs on a draft, so it asks first (plan, merge, and feedback
-    # make no model call).
-    "Bash(kit-review-loop run *)",
-    # The settings page opens a local server that can change the run config and the setup files, so it asks first.
-    "Bash(kit-settings ui)", "Bash(kit-settings ui *)",
-    # A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so it
-    # asks first, and so does adding the server to Claude Desktop's config.
-    "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)",
-    # Making a meeting action's proposal changes PPM Express: it asks every time, one proposal at a time.
-    "Bash(kit-ppmx actions apply *)",
     # Every PPM Express change asks, even when the ppmx server is allowed as a whole. A scheduled run
     # can't answer, so it never makes one.
     "mcp__ppmx__create_project", "mcp__ppmx__update_project", "mcp__ppmx__create_task",
@@ -163,13 +70,151 @@ ASK = [
     "mcp__ppmx__create_idea", "mcp__ppmx__update_idea", "mcp__ppmx__set_idea_stage",
     "mcp__ppmx__create_record", "mcp__ppmx__update_record",
 ]
+# >>> kit-commands: written by kit-commands sync from shared/commands.json; edit the registry, not these lines
+# Kit's own commands: what Claude Code runs without asking in a session (ALLOW), and what asks every time (ASK),
+# each command with its reason.
+ALLOW += [
+    # kit-actions: Proposing, listing, showing, and the log change nothing but Kit's own proposals.
+    "Bash(kit-actions)", "Bash(kit-actions list)", "Bash(kit-actions list *)", "Bash(kit-actions show *)",
+    "Bash(kit-actions log)", "Bash(kit-actions brief)", "Bash(kit-actions propose *)",
+    # kit-feedback: Kit's own private feedback log; it is never shared or texted.
+    "Bash(kit-feedback *)",
+    # kit-meetload: The meeting load audit only reads the calendar.
+    "Bash(kit-meetload *)",
+    # kit-tradeinsights: It reads the journals and writes, only with --write, into journal/.
+    "Bash(kit-tradeinsights)", "Bash(kit-tradeinsights *)",
+    # kit-author: Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder
+    # (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.
+    "Bash(kit-author)", "Bash(kit-author *)",
+    # kit-dates: Kit's own important dates list and gift planner: Kit keeps its own notes without prompting.
+    "Bash(kit-dates *)",
+    # kit-touch: Kit's own keep-in-touch list.
+    "Bash(kit-touch *)",
+    # kit-library: Finding and reading cataloged documents, refreshing the catalog, and delivering finished work
+    # to the output folder (which never overwrites without --replace); the reading commands are listed with
+    # nothing after them too.
+    "Bash(kit-library search *)", "Bash(kit-library find *)", "Bash(kit-library show *)",
+    "Bash(kit-library recent *)", "Bash(kit-library collections *)", "Bash(kit-library tags *)",
+    "Bash(kit-library rules *)", "Bash(kit-library output *)", "Bash(kit-library status *)",
+    "Bash(kit-library --check *)", "Bash(kit-library deliver *)", "Bash(kit-library index *)",
+    "Bash(kit-library flush *)", "Bash(kit-library)", "Bash(kit-library search)", "Bash(kit-library find)",
+    "Bash(kit-library recent)", "Bash(kit-library collections)", "Bash(kit-library tags)", "Bash(kit-library output)",
+    "Bash(kit-library status)", "Bash(kit-library --check)",
+    # kit-textback: The status and the log only read Kit's own files.
+    "Bash(kit-textback status *)", "Bash(kit-textback log *)",
+    # kit-letter: Building a letter leaves room for a pen signature and changes nothing else.
+    "Bash(kit-letter build *)",
+    # kit-settings: The setup questions only read; answering one asks.
+    "Bash(kit-settings questions)", "Bash(kit-settings questions *)",
+    # kit-signoff: The ledger's reading commands; add and require change it only with --write.
+    "Bash(kit-signoff list *)", "Bash(kit-signoff status *)", "Bash(kit-signoff check *)",
+    # kit-diagtext: It reads documents and writes, only with --write, a report in the project's reviews/.
+    "Bash(kit-diagtext *)",
+    # kit-dedupe: It reads documents and writes, only with --write, a report in the project's reviews/.
+    "Bash(kit-dedupe *)",
+    # kit-acronyms: It reads documents and writes, only with --write, a report in reviews/.
+    "Bash(kit-acronyms *)",
+    # kit-pages: It reads documents and writes, only with --write, a report in reviews/.
+    "Bash(kit-pages *)",
+    # kit-facts: The fact sheet's reading commands; set and remove change it, so Claude Code asks.
+    "Bash(kit-facts show *)", "Bash(kit-facts check *)", "Bash(kit-facts check-all *)",
+    # kit-drift: The copy drift watcher reads documents and writes, only with --write, a report.
+    "Bash(kit-drift)", "Bash(kit-drift *)",
+    # kit-docs: The docs builder's reading commands; building and bumping ask.
+    "Bash(kit-docs plan)", "Bash(kit-docs plan *)", "Bash(kit-docs status)", "Bash(kit-docs status *)",
+    "Bash(kit-docs --check)",
+    # kit-selfeval: Review drafts read Kit's own logs and notes and write only Kit's own folders.
+    "Bash(kit-selfeval)", "Bash(kit-selfeval *)",
+    # kit-360: Review drafts read Kit's own logs and notes and write only Kit's own folders.
+    "Bash(kit-360 *)",
+    # kit-review-loop: The plan only reads (it prints the steps, the agent commands, and the cost), and so do
+    # the readiness score and status.
+    "Bash(kit-review-loop plan *)", "Bash(kit-review-loop score *)", "Bash(kit-review-loop status)",
+    "Bash(kit-review-loop status *)",
+    # kit-links: The cross-reference graph reads the library and Kit's [work] queue items, and writes, only with
+    # --write, a report in the project's reviews/.
+    "Bash(kit-links)", "Bash(kit-links *)",
+    # kit-vendors: The vendor evaluation desk's reading commands; the rest change an evaluation in the library
+    # or write a file you name, so Claude Code asks.
+    "Bash(kit-vendors)", "Bash(kit-vendors list)", "Bash(kit-vendors list *)", "Bash(kit-vendors due)",
+    "Bash(kit-vendors due *)", "Bash(kit-vendors show *)", "Bash(kit-vendors gaps *)",
+    # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
+    # (briefs/digest-*).
+    "Bash(kit-digest)", "Bash(kit-digest *)",
+    # kit-techdebt: Only the reading commands: add, set, accept, and close change the team's register in the
+    # library with --write, so Claude Code asks first, as for kit-facts set.
+    "Bash(kit-techdebt)", "Bash(kit-techdebt list)", "Bash(kit-techdebt list *)", "Bash(kit-techdebt show *)",
+    "Bash(kit-techdebt due)", "Bash(kit-techdebt due *)", "Bash(kit-techdebt month)", "Bash(kit-techdebt month *)",
+    "Bash(kit-techdebt brief)", "Bash(kit-techdebt brief *)",
+    # kit-teammap: The team coverage map reads Kit's registers (and PPM Express, read only) and writes only
+    # Kit's own files (the coverage file, briefs/teammap-*).
+    "Bash(kit-teammap)", "Bash(kit-teammap *)",
+    # kit-permissions: It only reads the config, Kit's folder, and these settings.
+    "Bash(kit-permissions)", "Bash(kit-permissions *)",
+    # kit-ppmx: The connection check, the tool list, and the setup steps change nothing; the portfolio pulse and
+    # the proposals for meeting actions only read PPM Express.
+    "Bash(kit-ppmx check)", "Bash(kit-ppmx check *)", "Bash(kit-ppmx tools)", "Bash(kit-ppmx tools *)",
+    "Bash(kit-ppmx setup)", "Bash(kit-ppmx setup *)", "Bash(kit-ppmx pulse)", "Bash(kit-ppmx pulse *)",
+    "Bash(kit-ppmx actions)", "Bash(kit-ppmx actions *)",
+    # kit-wrap: The end-of-day wrap reads Kit's files and writes only its own wrap file.
+    "Bash(kit-wrap)", "Bash(kit-wrap *)",
+    # kit-expiry: Kit's own renewals list: Kit keeps its own notes without prompting.
+    "Bash(kit-expiry *)",
+    # kit-tickets: The ticket watcher's last check only reads Kit's own logs.
+    "Bash(kit-tickets show)", "Bash(kit-tickets show *)",
+    # kit-mcp-watch: The watchdog's report only reads Kit's own logs.
+    "Bash(kit-mcp-watch status)", "Bash(kit-mcp-watch status *)",
+    # kit-schema: It only reads the configuration files and the schemas.
+    "Bash(kit-schema)", "Bash(kit-schema *)",
+    # kit-commands: Listing, showing, and checking only read the registry and the files written from it; sync
+    # writes a clone's files, so Claude Code asks.
+    "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
+    "Bash(kit-commands check)", "Bash(kit-commands check *)",
+]
+ASK += [
+    # kit-actions: Approving a meeting action puts it in the queue, and dropping one decides it: each asks,
+    # every time.
+    "Bash(kit-actions approve *)", "Bash(kit-actions drop *)",
+    # kit-library: Changing what the library catalogs (collections, tags, rules, exclusions) asks first; copying
+    # to the phone mirror (iCloud) and staging a file to text both send files off the Mac, so they ask too.
+    "Bash(kit-library add *)", "Bash(kit-library remove *)", "Bash(kit-library about *)", "Bash(kit-library tag *)",
+    "Bash(kit-library untag *)", "Bash(kit-library rule *)", "Bash(kit-library unrule *)",
+    "Bash(kit-library exclude *)", "Bash(kit-library include *)", "Bash(kit-library define *)",
+    "Bash(kit-library mirror)", "Bash(kit-library mirror *)", "Bash(kit-library fetch *)",
+    # kit-textback: A test answer changes and sends nothing, but a question still asks Claude (a paid run), so
+    # it asks first.
+    "Bash(kit-textback test *)",
+    # kit-letter: Signing a letter with the saved signature asks every time (kit-letter build is allowed).
+    "Bash(kit-letter sign *)",
+    # kit-settings: The settings page opens a local server that can change the run config and the setup files,
+    # so it asks first.
+    "Bash(kit-settings ui)", "Bash(kit-settings ui *)",
+    # kit-preread: A pre-read runs Claude on a document (a paid run), so it asks first.
+    "Bash(kit-preread *)",
+    # kit-review-loop: The run starts four paid agent runs on a draft, so it asks first (plan, merge, and
+    # feedback make no model call).
+    "Bash(kit-review-loop run *)",
+    # kit-rehearse: A rehearsal runs Claude on a document (a paid run), so it asks first.
+    "Bash(kit-rehearse *)",
+    # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
+    # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
+    # proposal changes PPM Express, so it asks every time, one proposal at a time.
+    "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(kit-ppmx actions apply *)",
+]
+# Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
+# record shows Kit added them (an owner's own rule of the same text stays).
+RETIRED_ALLOW = ["Bash(kit-library mirror *)", "Bash(kit-library fetch *)"]
+# <<< kit-commands
 
 # Claude Code hooks Kit adds to settings.json: the long-session token watchdog (kit-mcp-watch) on every MCP call's
-# result and failure. They only log and advise; they never block a call (kit-hook exits 1 at worst, which Claude
-# Code treats as a non-blocking error). Removed again by deactivate, by their exact command.
+# result and failure, and the untrusted label on every connector's and the web's result ("the result above came
+# from the jira connector, outside Kit, so it's untrusted"). They only log, label, and advise; they never block a
+# call (kit-hook exits 1 at worst, which Claude Code treats as a non-blocking error). Removed again by deactivate,
+# by their exact command.
 WATCH = '/bin/sh "$HOME/Claude/Agents/kit/.install/shared/bin/kit-hook" kit-mcp-watch {event} || exit 1'
 HOOKS = [("PostToolUse", "mcp__.*", WATCH.format(event="post")),
-         ("PostToolUseFailure", "mcp__.*", WATCH.format(event="fail"))]
+         ("PostToolUseFailure", "mcp__.*", WATCH.format(event="fail")),
+         ("PostToolUse", "WebFetch|WebSearch", WATCH.format(event="web"))]
 
 
 def add_hooks(data, s):
@@ -217,11 +262,6 @@ def remove_hooks(data, s):
             hooks.pop(event, None)
     if not hooks and s.get("created_hooks"):
         data.pop("hooks", None)
-
-
-# Allow rules earlier versions added that now ask instead. Activate takes them out again, but only
-# where the install record shows Kit added them (an owner's own rule of the same text stays).
-RETIRED_ALLOW = ["Bash(kit-library mirror *)", "Bash(kit-library fetch *)"]
 
 
 class Fail(Exception):

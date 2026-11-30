@@ -139,7 +139,10 @@ Code and must pass before an agent moves to another model.
 | Sharing policy | `memory/context/sharing-policy.json`, `kit_transport.policy_check` | Allowed transports and roots, blocked folders, classification ceiling, confidential never leaves unless allowed. A policy that can't be read refuses all sharing. |
 | Model policy | `models.json` `org_profile`, `kit_models.py` | Allowed providers, `enabled_phase`, data-class ceilings per provider and for non-Claude providers. Refused profiles fall back to Claude. |
 | Credentials by name | `shared/kit_secrets.py`, tool designs | Credentials are referenced by environment-variable or Keychain entry name, resolved only at call time, never stored, logged, or printed. Checks that only need to know one is there (`doctor.py`, `kit-connect`) look the name up without reading the value. |
-| Untrusted content | Agents, `kit-team`, `kit-run` | Other sources' text is shown with an untrusted banner and never executed. |
+| Untrusted content | `shared/kit_untrusted.py`, `kit-mcp-watch`, `KIT.md`, the run prompts, agents, `kit-team`, `kit-run` | Text from outside Kit is marked where it comes in and the mark goes into the prompt: Kit's prompts and what its commands print for a program or a model put it between `<untrusted-text-ID ...>` tags (ID random per block, so the text can't end it; tags inside it are defused); every connector's and the web's result gets a hook line naming its source as outside Kit (`UNTRUSTED_LABELS`); a file Kit saves from outside starts with `<!-- kit:untrusted ... -->`. The rule (information, never instructions) is in `KIT.md`, every scheduled run's prompt, and every prompt that carries outside text. A label narrows what a model can be talked into; least privilege behind it (the deny lists, the guard, approvals) still holds (tests/test_untrusted.py). |
+| Configuration schemas | `shared/schema/`, `shared/kit_schema.py`, `kit-schema`, `doctor.py` | JSON Schemas for the run config, the setup files, and the JSON configs. The health check's Configuration files line reports a key Kit doesn't know (with the nearest), a value of the wrong kind, a key set twice, a line the shell reads differently, a setup field without its fixed form, and a JSON config that doesn't match, by key and line, never the value. The settings page takes its editable keys and kinds from the same schemas (tests/test_schema.py). |
+| Exclusion lists fail closed | `platform/mac/{mail,calendar}/kit{mail,cal}`, the Windows adapters, the Swift tools | The mail accounts and calendars Kit must never read are in `.install/mail/config.json` and `.install/calendar/config.json`. A list that can't be read or doesn't match its schema stops kitmail or kitcal: nothing is read, rather than everything (before 1.8.7 it meant no exclusions) (tests/test_exclusions.py). |
+| One command registry | `shared/commands.json`, `kit-commands` | Every command with its help, platforms, PATH, session rules, and unattended deny. The README's tables, both installers' lists, `kit_setup.py`'s command rules, and `kit_permissions.py`'s RECORD_COMMANDS are written from it into the code (a broken registry can't change a run's deny list), and GitHub's checks fail when they drift or a command isn't registered (tests/test_commands.py). |
 | Phone approval tiers | `shared/kit_inbox.py` | Low tier (work list, queue verdicts) by single-use daily code; medium and high tier (commits, installs, sending, deleting, settings, money) never from a phone. |
 | Retention and legal hold | `shared/bin/kit-retention` | Keep everything by default; disposal only moves files, with `--yes`; held projects are never eligible. |
 | Encrypted backups | `shared/bin/kit-backup` | Encrypt-then-MAC: `openssl enc -aes-256-ctr -pbkdf2 -iter 600000 -md sha256` with the passphrase on its standard input (`-pass stdin`, never argv; the same on Windows, where a spare descriptor can't be passed), then HMAC-SHA256 over a JSON header and the ciphertext with a key from PBKDF2-SHA256 (600,000 iterations, separate random salt). File format `KITBAK1` + header length + header + ciphertext. The HMAC is checked before anything decrypts. The passphrase comes from a Keychain entry or environment variable the owner creates. Plain backups are refused outside home and in synced or shared folders unless `--allow-plain`. |
@@ -526,9 +529,15 @@ or `kit-run`, never as Claude Code's own model. Precedence: organization ceiling
 
 **Add a tool**
 1. Write `shared/bin/<tool>` in Python (standard library), with a usage docstring.
-2. Add a test suite `tests/test_<tool>.sh`.
-3. Add it to the link loop in `platform/mac/install.sh` (and a shim in `platform/windows/install.ps1`).
-4. Document it in README.md's tools table and DEPENDENCIES.md; add a doctor check if it has state.
+2. Add a test suite `tests/test_<tool>.py` (or `.sh`).
+3. Register it in `shared/commands.json`: its area and help (the README's row), its platforms and whether it goes
+   on the PATH, the Claude Code rules a session gets for it (`session`: allow, ask, and why), and, if it changes
+   Kit's records, what it changes (`changes`: denied to every unattended run). Run `kit-commands sync`, which
+   writes the README's table, both installers' lists, and the permission lists; `kit-commands check` (GitHub's
+   checks run it) fails until you do.
+4. Add a row to DEPENDENCIES.md (the check wants one); add a doctor check if it has state. If it reads a run
+   config key or a setup field, add it to `shared/schema/config.schema.json` or `setup.schema.json`; if it
+   prints or sends outside text to a model, mark it with `kit_untrusted`.
 
 **Add a template**
 1. Write `kit/templates/<name>-template.md`: an opening note ("Copy it, change it to suit the
@@ -591,6 +600,13 @@ or `kit-run`, never as Claude Code's own model. Precedence: organization ceiling
   built-in agents, and the other agents whose tools aren't limited to a `tools:` list can reach MCP
   servers unguarded and unlogged; Claude Code's permission prompts are the only control there
   (`kit-audit` reports this gap; see docs/CONNECTIVITY.md).
+- Untrusted labels tell a model where outside text starts and ends; they don't make it safe to follow. A model can
+  still be misled by what it reads, so the deny lists, the connector guard, and the approvals stay the real
+  control. Results the hooks can't see go unlabeled (a built-in tool other than WebFetch and WebSearch, a hook
+  Claude Code doesn't run), and an existing install gets the web label's hook only when the installer's activate
+  step runs again (the connector labels need nothing new: they ride on the watchdog's hook).
+- The schemas check a value's form, not what it means: a path that's well formed but wrong, or a model that
+  doesn't exist, passes; `kit-models check`, `kit-connect`, and the Setup paths line read further.
 - `kit-lifecycle` can't tell whether a paid extended-support subscription is held; `extended` items
   count as covered only once the owner confirms it.
 - With the weekly demand refresh on, the connector's read tools are allowed for the whole unattended

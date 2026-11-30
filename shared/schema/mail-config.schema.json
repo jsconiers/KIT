@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The mail tool's settings",
+  "description": ".install/mail/config.json: the mail accounts kitmail must never read. kitmail checks this file before anything else and reads no mail while it doesn't match this schema, so a mistake never lets an excluded account through.",
+  "x-kit-file": ".install/mail/config.json",
+  "type": "object",
+  "properties": {
+    "exclude": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S",
+        "x-kit-form": "a name, not blank"
+      },
+      "description": "Account names or addresses never read."
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

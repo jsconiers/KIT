@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Keep in touch",
+  "description": "touch.json in Kit's folder: kit-touch's people and how often you'd like to be in touch with each. kit-touch writes it; this checks a hand edit kept its shape.",
+  "x-kit-file": "touch.json",
+  "type": "object",
+  "properties": {
+    "lead_days": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "every": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              }
+            ],
+            "description": "Days between contacts."
+          },
+          "last": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "x-kit-form": "YYYY-MM-DD"
+          },
+          "planned": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "x-kit-form": "YYYY-MM-DD"
+          },
+          "snooze": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "x-kit-form": "YYYY-MM-DD"
+          },
+          "how": {
+            "type": "string"
+          },
+          "last_how": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "work": {
+            "type": "boolean"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  }
+}

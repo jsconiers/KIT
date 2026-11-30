@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Model routing",
+  "description": "models.json in Kit's folder: which model each agent and scheduled run uses, through profiles that name a provider and a model. kit-models check reads what it means (profiles that exist, agents it knows); this schema checks its shape.",
+  "x-kit-file": "models.json",
+  "type": "object",
+  "properties": {
+    "default_profile": {
+      "type": "string",
+      "minLength": 1
+    },
+    "enabled_phase": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "org_profile": {
+      "type": "object",
+      "properties": {
+        "non_claude_max_data_class": {
+          "enum": [
+            "public",
+            "internal",
+            "confidential"
+          ]
+        }
+      },
+      "patternProperties": {
+        "^_": {
+          "description": "A comment: keys starting with _ are ignored."
+        },
+        "^\\$schema$": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "providers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "openai-compatible",
+              "azure-openai",
+              "ollama",
+              "lmstudio",
+              "vllm",
+              "litellm",
+              "local"
+            ]
+          },
+          "phase": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "base_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "credential_env": {
+            "type": "string"
+          },
+          "keychain_entry": {
+            "type": "string"
+          },
+          "credential_required": {
+            "type": "boolean"
+          },
+          "max_data_class": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential"
+            ]
+          },
+          "api_version": {
+            "type": "string"
+          },
+          "deployment": {
+            "type": "string"
+          }
+        },
+        "patternProperties": {
+          "^_": {
+            "description": "A comment: keys starting with _ are ignored."
+          },
+          "^\\$schema$": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fallback": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "patternProperties": {
+          "^_": {
+            "description": "A comment: keys starting with _ are ignored."
+          },
+          "^\\$schema$": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "agents": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "runs": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

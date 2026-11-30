@@ -219,11 +219,27 @@ try {
     Write-Shim "kitmail" $mailPy
     Write-Shim "kitcal" $calPy
     # The everyday commands from shared\bin (the Mac links the same ones into ~/.local/bin).
-    # kit-outlook and kit-textback are macOS-only, so they have no shim here.
+    # >>> kit-commands: written by kit-commands sync from shared/commands.json; edit the registry, not these lines
+    # kit-textback and kit-outlook are macOS-only, so they have no shim here.
+    $kitCommands = @("todo", "kit-queue", "kit-meetprep", "kit-triage", "kit-awaiting", "kit-commitments",
+                     "kit-actions", "kit-holds", "kit-oneonone", "kit-wins", "kit-feedback", "kit-meetload",
+                     "kit-tradeinsights", "kit-author", "kit-dates", "kit-touch", "kit-library", "kit-letter",
+                     "kit-settings", "kit-docs-archive", "kit-config", "kit-refarch", "kit-precedent",
+                     "kit-sysprofile", "kit-signoff", "kit-diagtext", "kit-dedupe", "kit-acronyms", "kit-pages",
+                     "kit-facts", "kit-drift", "kit-docs", "kit-selfeval", "kit-360", "kit-timeoff", "kit-trace",
+                     "kit-csf", "kit-sizing", "kit-diagram-diff", "kit-diaglint", "kit-onepager", "kit-preread",
+                     "kit-review-loop", "kit-rehearse", "kit-decisions", "kit-links", "kit-viewpoints",
+                     "kit-coverage", "kit-controls", "kit-exceptions", "kit-pbc", "kit-vendors", "kit-digest",
+                     "kit-questions", "kit-templatecheck", "kit-alerts", "kit-stakeholders", "kit-labcheck",
+                     "kit-lifecycle", "kit-roadmap", "kit-techdebt", "kit-project", "kit-quality", "kit-team",
+                     "kit-teammap", "kit-plugin", "kit-models", "kit-delegate", "kit-run", "kit-evals", "kit-pause",
+                     "kit-permissions", "kit-connect", "kit-mcp-env", "kit-ppmx", "kit-backup", "kit-audit-export",
+                     "kit-retention", "kit-calcache", "kit-degraded", "kit-wrap", "kit-reliability", "kit-cost",
+                     "kit-expiry", "kit-tickets", "kit-mcp-watch", "kit-metrics", "kit-update", "kit-version",
+                     "kit-schema", "kit-commands", "kit-audit")
+    # <<< kit-commands
     $sharedBin = Join-Path $kitHome ".install\shared\bin"
-    foreach ($tool in @("todo", "kit-settings", "kit-update", "kit-version", "kit-pause", "kit-backup",
-                        "kit-retention", "kit-team", "kit-precedent", "kit-cost", "kit-queue",
-                        "kit-models", "kit-labcheck", "kit-refarch", "kit-sysprofile", "kit-onepager", "kit-sizing", "kit-diagram-diff", "kit-diaglint", "kit-wins", "kit-oneonone", "kit-meetprep", "kit-triage", "kit-awaiting", "kit-plugin", "kit-quality", "kit-commitments", "kit-connect", "kit-evals", "kit-lifecycle", "kit-roadmap", "kit-metrics", "kit-project", "kit-delegate", "kit-run", "kit-audit-export", "kit-exceptions", "kit-pbc", "kit-holds", "kit-degraded", "kit-reliability", "kit-alerts", "kit-csf", "kit-controls", "kit-trace", "kit-decisions", "kit-stakeholders", "kit-viewpoints", "kit-coverage", "kit-questions", "kit-templatecheck", "kit-letter", "kit-expiry", "kit-dates", "kit-touch", "kit-feedback", "kit-meetload", "kit-preread", "kit-ppmx", "kit-mcp-env", "kit-rehearse", "kit-wrap", "kit-vendors", "kit-teammap", "kit-digest", "kit-review-loop", "kit-tickets", "kit-mcp-watch", "kit-signoff", "kit-tradeinsights", "kit-diagtext", "kit-dedupe", "kit-facts", "kit-drift", "kit-docs", "kit-selfeval", "kit-360", "kit-timeoff", "kit-acronyms", "kit-pages", "kit-calcache", "kit-config", "kit-docs-archive", "kit-techdebt", "kit-author", "kit-permissions", "kit-library", "kit-audit", "kit-links", "kit-actions")) {
+    foreach ($tool in $kitCommands) {
         $toolPy = Join-Path $sharedBin $tool
         if (Test-Path -LiteralPath $toolPy) {
             Write-Shim $tool $toolPy

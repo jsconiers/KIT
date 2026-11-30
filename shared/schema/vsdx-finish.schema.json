@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Visio finishing settings",
+  "description": "memory/context/vsdx-finish.json: vsdx-finish's title block and legend masters, line styles, and shape markers.",
+  "x-kit-file": "memory/context/vsdx-finish.json",
+  "type": "object",
+  "properties": {
+    "title_block_master": {
+      "type": "string"
+    },
+    "legend_master": {
+      "type": "string"
+    },
+    "classification": {
+      "type": "string"
+    },
+    "reference_pattern": {
+      "type": "string",
+      "format": "regex"
+    },
+    "version_pattern": {
+      "type": "string",
+      "format": "regex"
+    },
+    "reference_placeholder": {
+      "type": "string"
+    },
+    "font": {
+      "type": "string"
+    },
+    "text_color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "x-kit-form": "#RRGGBB"
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "color",
+          "label"
+        ],
+        "properties": {
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "x-kit-form": "#RRGGBB"
+          },
+          "pattern": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "weight": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "markers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "match",
+          "label"
+        ],
+        "properties": {
+          "match": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fill": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "x-kit-form": "#RRGGBB"
+          },
+          "outline": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "x-kit-form": "#RRGGBB"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "letter_width": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "tabloid_width": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "A comment: keys starting with _ are ignored."
+    },
+    "^\\$schema$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

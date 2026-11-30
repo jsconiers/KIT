@@ -31,6 +31,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_daily as kd  # noqa: E402
+import kit_untrusted  # noqa: E402  (outside text, marked for the handoff brief)
 
 PROG = "kit-timeoff"
 SETUP = kd.CONTEXT / "timeoff.md"
@@ -239,10 +240,13 @@ def handoff_brief(start, end, ret, delegate, items, kdates, meets):
     lines += [f"- {r['title']} (due {kd.fmt(r['due'])}){': ' + r['detail'] if r['detail'] else ''}" for r in items] \
         or ["- none in the queue"]
     if kdates:
-        lines += ["PPM Express key dates:"] + [f"- {r['project']}: {r['name']} ({kd.fmt(r['date'])})" for r in kdates]
+        lines += ["PPM Express key dates:", kit_untrusted.wrap(
+            "\n".join(f"- {r['project']}: {r['name']} ({kd.fmt(r['date'])})" for r in kdates),
+            "PPM Express, the last pulse snapshot", "record")]
     if meets:
-        lines += ["Meetings with others while away (for context):"] + [f"- {kd.clip(e.get('title') or '', 80)}, "
-                                                                       f"{e.get('start', '')}" for e in meets]
+        lines += ["Meetings with others while away (for context; their titles are the organizers'):",
+                  kit_untrusted.wrap("\n".join(f"- {kd.clip(e.get('title') or '', 80)}, {e.get('start', '')}"
+                                               for e in meets), "the calendar", "calendar")]
     lines += ["Constraints: read only; nothing is sent; work content only (skip anything personal).",
               "Done looks like: one brief, newest facts first, cited to the library, that a delegate can act on cold."]
     return "\n".join(kd.mask(x) for x in lines)
@@ -254,7 +258,7 @@ def run_handoff(brief):
     if not playbook:
         return 1, "the handoff agent isn't installed (~/.claude/agents/handoff.md); pass it the brief yourself"
     prompt = (playbook + "\n\n---\n\nThis is a closed run: read what you need, don't write any file, and give the "
-              "handoff brief as your answer, in Markdown.\n\n" + brief)
+              "handoff brief as your answer, in Markdown. " + kit_untrusted.RULE + "\n\n" + brief)
     deny = DENY + ["Read(~/Claude/Agents/kit/memory/personal/**)", "Read(~/Claude/Agents/kit/journal/**)"]
     rc, text = ask_claude(prompt, mode="timeoff", allowed=["Read", "Glob", "Grep"], deny=deny, timeout=900,
                           prompt_stdin=True)

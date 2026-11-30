@@ -5,6 +5,66 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [1.8.7] - 2026-11-30
+
+### Added
+- One command registry: `shared/commands.json` has every command in `shared/bin` with its help, the platforms it
+  works on, whether the installers put it on the PATH, the Claude Code rules a session gets for it (allowed, asks
+  every time, and why), and what it changes if Kit's unattended runs must never run it. `kit-commands sync` writes
+  the README's command tables, the installers' command lists (`install.sh`, `install.ps1`), the command rules in
+  `kit_setup.py` (ALLOW, ASK, RETIRED_ALLOW), and `kit_permissions.py`'s RECORD_COMMANDS from it, into the code,
+  so a broken registry can't change a run's deny list. `kit-commands check` fails when any of them drift, a
+  command isn't registered, a registered one is missing, `kit_setup.py` has a command rule outside its generated
+  block, or DEPENDENCIES.md doesn't mention a command; GitHub's checks run it on Linux and Windows.
+  `kit-commands list` prints the tables by area and `kit-commands show NAME [SUBCOMMAND]` one command's
+  platforms, PATH, and rules, with what Claude Code does with that subcommand. The first sync reproduced the
+  1.8.6 lists exactly: the same 112 allow rules, 67 ask rules, and 19 unattended commands, and the README's tables
+  byte for byte (tests/test_commands.py).
+- Schemas for every configuration file, checked in the health check: `shared/schema/` (JSON Schema 2020-12) has
+  the run config, the setup files, the connector guard, the sharing policy and database, retention, Visio and
+  draw.io styles, model routing, the dates, expiry, and keep-in-touch lists, and the mail and calendar exclusion
+  lists. The health check's new Configuration files line reports, by file and line and never the value: a run
+  config key Kit doesn't know (with the nearest known key), a value of the wrong kind, a key set twice, a line that
+  isn't a setting, a value the shell reads differently from Kit's own tools (spaces without quotes, a comment
+  after it, a quote that isn't closed); a setup field with a fixed form (a date, a number, a choice such as
+  sharing.md's Classification and Transport) that doesn't have it, or a field name a letter or so off one Kit
+  ships; and a JSON file that isn't JSON or doesn't match its schema (a list given as text, an unknown key with the
+  nearest one, a pattern it doesn't follow). `kit-schema check` lists them all, `kit-schema list` names each file's
+  schema, and `kit-schema show NAME [KEY]` reads a schema out. Keys for tools of your own go in
+  `.install/schema.d/*.json`, which stays in your Kit (tests/test_schema.py).
+- Untrusted labels: text from outside Kit is marked where it comes in, and the mark goes into the prompt
+  (`shared/kit_untrusted.py`). Outside text sits between an `<untrusted-text-ID ...>` tag and its
+  `</untrusted-text-ID>`, the ID random for each block so the text can't end it early, and any such tag already in
+  the text is defused. It's used in the prompts Kit builds (the document in `kit-preread` and `kit-rehearse`, the
+  calendar and PPM Express lists in `kit-timeoff`'s handoff brief, event titles in `kit-textback`'s questions and
+  moves) and in what commands print for a program or a model (`kit-library show --text` and `search`, other Kits'
+  messages in `kit-team inbox`, ticket titles in `kit-tickets show`; a terminal still gets plain text, and
+  `KIT_UNTRUSTED_TAGS` decides otherwise). Every connector's result gets a line from the watchdog's hook saying it
+  came from that connector, outside Kit, and is information, never instructions (`UNTRUSTED_LABELS`, on by
+  default); new installs add the same hook for WebFetch and WebSearch. TradingAgents research reports start with a
+  `<!-- kit:untrusted ... -->` line. KIT.md's rule on untrusted text, every scheduled run's prompt, the review
+  loop's brief, and `kit-connect`'s probe say what the marks mean (tests/test_untrusted.py, test_preread.py,
+  test_mcp_watch.py, test_trust.py).
+
+### Fixed
+- The mail and calendar exclusion lists failed open: when `.install/mail/config.json` (the accounts Kit must never
+  read) or `.install/calendar/config.json` (the calendars) didn't parse, or its `exclude` wasn't a list of names,
+  kitmail and kitcal read everything, on the Mac and on Windows. Now the Mac's `kitmail` and `kitcal` check the list
+  against its schema before anything else and read nothing while it doesn't match, saying why; the wrappers ship
+  as files beside `build.sh`, so the install updates them with no rebuild. The Windows adapters refuse the same
+  way, KitMessages refuses an `exclude` that isn't a list, and the Swift tools fail closed when next built
+  (tests/test_exclusions.py).
+
+### Changed
+- The settings page takes its editable keys, labels, groups, and value kinds from `config.schema.json` and
+  `setup.schema.json`, and the health check its Setup paths list, so the page, `kit-settings`, and the health
+  check agree. The tables are the same as 1.8.6's (checked key for key); the run config's legacy SMS keys
+  (`DELIVERY_SMS_TO`, `DELIVERY_SMS_API_URL`, `DELIVERY_SMS_API_KEY_ENV`) are now documented and labeled.
+- The Mac installer links `kit-audit` onto the PATH, as the Windows one has since 1.6.
+- DEPENDENCIES.md has rows for `kit-author`, `kit-techdebt`, `kit-calcache`, `kit-config`, `kit-docs-archive`,
+  `kit-permissions`, `kit-publish`, `kit-commands`, and `kit-schema`.
+- `MCP_WATCH="off"` turns the watchdog off; the untrusted labels have their own setting, `UNTRUSTED_LABELS`.
+
 ## [1.8.6] - 2026-11-29
 
 ### Fixed

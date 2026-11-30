@@ -1,0 +1,1104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kit's setup files",
+  "description": "The setup fields in ~/Claude/Agents/kit/memory/context/*.md: one \"- **Field:** value\" line each (with wrapped lines indented under it). $defs has one object per file, its properties the fields Kit ships. A field's value is what the tools read: a backticked path or word at its start, else the text before its first sentence's full stop. x-kit says: value (the kind of value and its limits, or the choices; see shared/schema/README.md), readonly (why the settings page leaves it alone, for a file or one field), edit (the page may change it, in a file that's read-only otherwise), and read_by (who reads a path field, for the health check's message). A value that starts with not set, optional, or none is unset on purpose and always passes. Fields Kit doesn't ship are left alone: Kit keeps notes in these files too.",
+  "x-kit-files": "memory/context/*.md",
+  "x-kit-format": "setup-fields",
+  "$defs": {
+    "agents.md": {
+      "x-kit": {
+        "readonly": "Kit's staff: who may brief whom. Change it in the file in a Claude Code session, where Kit asks before editing."
+      },
+      "type": "object",
+      "properties": {
+        "Does": {
+          "type": "string"
+        },
+        "Reach it": {
+          "type": "string"
+        },
+        "Note": {
+          "type": "string"
+        },
+        "Routine": {
+          "type": "string"
+        },
+        "Talks directly to": {
+          "type": "string"
+        },
+        "Setup": {
+          "type": "string"
+        },
+        "Reviewer": {
+          "type": "string"
+        },
+        "Diagrammer": {
+          "type": "string"
+        },
+        "Dependency mapper": {
+          "type": "string"
+        },
+        "Status reporter": {
+          "type": "string"
+        }
+      }
+    },
+    "audit.md": {
+      "type": "object",
+      "properties": {
+        "Audit folder": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Reports": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Reviewers": {
+          "type": "string"
+        },
+        "Working hours": {
+          "type": "string"
+        },
+        "Allowed callers": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "Who may call connectors; see connectors.md. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        },
+        "Thresholds": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "kit-audit's thresholds. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        }
+      }
+    },
+    "calendar.md": {
+      "type": "object",
+      "properties": {
+        "Calendar tool": {
+          "type": "string"
+        },
+        "Working hours and time zone": {
+          "type": "string"
+        },
+        "Habits": {
+          "type": "string"
+        }
+      }
+    },
+    "changeboard.md": {
+      "type": "object",
+      "properties": {
+        "Template": {
+          "type": "string"
+        },
+        "Risk scoring": {
+          "type": "string"
+        },
+        "Submission checklist": {
+          "type": "string"
+        },
+        "Lead times": {
+          "type": "string"
+        },
+        "Cadence": {
+          "type": "string"
+        },
+        "Past submissions": {
+          "type": "string"
+        }
+      }
+    },
+    "compliance.md": {
+      "type": "object",
+      "properties": {
+        "Control frameworks": {
+          "type": "string"
+        },
+        "Policies": {
+          "type": "string"
+        },
+        "Data classes": {
+          "type": "string"
+        },
+        "Sign-off": {
+          "type": "string"
+        },
+        "Risk rating": {
+          "type": "string"
+        },
+        "Records": {
+          "type": "string"
+        },
+        "Regulatory watch": {
+          "type": "string"
+        },
+        "Regulatory watch folder": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "the monthly regulatory watch"
+          }
+        },
+        "Exception register": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "kit-exceptions"
+          }
+        },
+        "Control map": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "kit-audit-export --controls"
+          }
+        },
+        "PBC tracker": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "kit-pbc"
+          }
+        },
+        "Systems or data classes in scope": {
+          "type": "string"
+        },
+        "Owner (role)": {
+          "type": "string"
+        },
+        "CRI Profile": {
+          "type": "string"
+        },
+        "NIST SP 800-53 Rev 5": {
+          "type": "string"
+        }
+      }
+    },
+    "connectors.md": {
+      "x-kit": {
+        "readonly": "Which outside systems the gateway may reach; see kit-connect and connector-guard.json. Change it in the file in a Claude Code session, where Kit asks before editing."
+      },
+      "type": "object",
+      "properties": {
+        "Systems": {
+          "type": "string"
+        },
+        "Direct callers": {
+          "type": "string"
+        },
+        "Guard": {
+          "type": "string"
+        },
+        "Audit log": {
+          "type": "string"
+        },
+        "Connectivity-map skill": {
+          "type": "string"
+        },
+        "Status": {
+          "type": "string"
+        }
+      }
+    },
+    "costs.md": {
+      "type": "object",
+      "properties": {
+        "Rate cards and price lists": {
+          "type": "string"
+        },
+        "Labor rates": {
+          "type": "string"
+        },
+        "Currency": {
+          "type": "string"
+        },
+        "Contingency": {
+          "type": "string"
+        },
+        "Term": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "int_text",
+              "min": 1,
+              "max": 30
+            }
+          }
+        },
+        "Sizing": {
+          "type": "string"
+        }
+      }
+    },
+    "decisions.md": {
+      "type": "object",
+      "properties": {
+        "Folder": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "kit-decisions and kit-audit-export"
+          }
+        },
+        "Numbering": {
+          "type": "string"
+        },
+        "Template": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Build, buy, or partner": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Sources to scan": {
+          "type": "string"
+        },
+        "Who can accept a decision": {
+          "type": "string"
+        },
+        "Vendor evaluations": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "kit-vendors"
+          }
+        }
+      }
+    },
+    "demands.md": {
+      "type": "object",
+      "properties": {
+        "Systems": {
+          "type": "string"
+        },
+        "Register": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "kit-stakeholders"
+          }
+        },
+        "Scope": {
+          "type": "string"
+        }
+      }
+    },
+    "diagrams.md": {
+      "type": "object",
+      "properties": {
+        "Standard": {
+          "type": "string"
+        },
+        "Colors and lines": {
+          "type": "string"
+        },
+        "Tools": {
+          "type": "string"
+        },
+        "draw.io output": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "yesno"
+            }
+          }
+        },
+        "Recipe": {
+          "type": "string"
+        },
+        "Stencils": {
+          "type": "string"
+        },
+        "Lint rules": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        }
+      }
+    },
+    "estimating.md": {
+      "type": "object",
+      "properties": {
+        "Past project data": {
+          "type": "string"
+        },
+        "Phase model": {
+          "type": "string"
+        },
+        "Roles": {
+          "type": "string"
+        },
+        "Calibration notes": {
+          "type": "string"
+        },
+        "Estimates": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        }
+      }
+    },
+    "expertise.md": {
+      "type": "object",
+      "properties": {}
+    },
+    "future-tech.md": {
+      "type": "object",
+      "properties": {
+        "Folder": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "the radar tools"
+          }
+        },
+        "Audiences": {
+          "type": "string"
+        },
+        "Rings": {
+          "type": "string"
+        },
+        "Quadrants": {
+          "type": "string"
+        },
+        "Voting rule": {
+          "type": "string"
+        },
+        "Review cycle": {
+          "type": "string"
+        },
+        "Lifecycle data": {
+          "type": "string"
+        },
+        "End-of-support dates": {
+          "type": "string"
+        },
+        "Roadmap": {
+          "type": "string"
+        },
+        "Watch list": {
+          "type": "string"
+        },
+        "Strategy brief": {
+          "type": "string"
+        },
+        "Templates": {
+          "type": "string"
+        },
+        "Innovation gate approvers": {
+          "type": "string"
+        },
+        "Renewal warning": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "days_text"
+            }
+          }
+        },
+        "Standards owner": {
+          "type": "string"
+        }
+      }
+    },
+    "intake.md": {
+      "type": "object",
+      "properties": {
+        "Checklist": {
+          "type": "string"
+        },
+        "When an impact assessment is needed": {
+          "type": "string"
+        },
+        "Projects": {
+          "type": "string"
+        },
+        "Questions": {
+          "type": "string"
+        }
+      }
+    },
+    "kit-setup.md": {
+      "type": "object",
+      "properties": {}
+    },
+    "knowledge.md": {
+      "type": "object",
+      "properties": {
+        "Knowledge base": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Sharing": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "Who may see the knowledge base. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        },
+        "Focus": {
+          "type": "string"
+        },
+        "System profiles": {
+          "type": "string"
+        }
+      }
+    },
+    "labs.md": {
+      "type": "object",
+      "properties": {
+        "Folder": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Numbering": {
+          "type": "string"
+        },
+        "Environments": {
+          "type": "string"
+        },
+        "Who approves a lab": {
+          "type": "string"
+        },
+        "Data rule": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "A data-handling control. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        },
+        "Data rule check terms": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "A data-handling control used by kit-labcheck. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        },
+        "Idle after": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "days_text"
+            }
+          }
+        },
+        "Default timebox": {
+          "type": "string"
+        },
+        "Cost": {
+          "type": "string"
+        },
+        "Security baseline": {
+          "type": "string"
+        },
+        "Template": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Request template": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        }
+      }
+    },
+    "letters.md": {
+      "type": "object",
+      "properties": {
+        "Return address": {
+          "type": "string"
+        },
+        "Letter style": {
+          "type": "string"
+        },
+        "Saved signature": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "Your signature: see kit-letter. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        },
+        "Incoming letters": {
+          "type": "string"
+        }
+      }
+    },
+    "library.md": {
+      "type": "object",
+      "properties": {
+        "Library root": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "every tool that uses the library"
+          }
+        },
+        "Published libraries": {
+          "type": "string"
+        },
+        "Working folders": {
+          "type": "string"
+        },
+        "Drift roots": {
+          "type": "string"
+        },
+        "Template placeholders": {
+          "type": "string"
+        },
+        "Templates folder": {
+          "type": "string"
+        }
+      }
+    },
+    "meetings.md": {
+      "type": "object",
+      "properties": {
+        "Inbox": {
+          "type": "string"
+        },
+        "Your notes": {
+          "type": "string"
+        },
+        "Project managers": {
+          "type": "string"
+        },
+        "Mail": {
+          "type": "string"
+        },
+        "Vendor meeting template": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Awaiting reply after": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "days_text"
+            }
+          }
+        }
+      }
+    },
+    "onboarding.md": {
+      "type": "object",
+      "properties": {
+        "Core reading, architects": {
+          "type": "string"
+        },
+        "Core reading, project managers": {
+          "type": "string"
+        },
+        "Kit training path": {
+          "type": "string"
+        },
+        "Team conventions": {
+          "type": "string"
+        },
+        "Off limits": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "What the onboarding guide must never share. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        },
+        "Sharing": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "What onboarding answers may share. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        }
+      }
+    },
+    "oneonone.md": {
+      "type": "object",
+      "properties": {
+        "Manager role": {
+          "type": "string"
+        },
+        "Cadence": {
+          "type": "string"
+        },
+        "Day": {
+          "type": "string"
+        },
+        "Last 1:1": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "date"
+            }
+          }
+        },
+        "Look back": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "days_text"
+            }
+          }
+        }
+      }
+    },
+    "poc.md": {
+      "type": "object",
+      "properties": {
+        "Folder": {
+          "type": "string"
+        },
+        "Numbering": {
+          "type": "string"
+        },
+        "Templates": {
+          "type": "string"
+        },
+        "Scorecard weights and verdict bands": {
+          "type": "string"
+        },
+        "Who approves a charter and decides a verdict": {
+          "type": "string"
+        },
+        "NDA owner": {
+          "type": "string"
+        },
+        "Data rule": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "A data-handling control. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        },
+        "Labs": {
+          "type": "string"
+        },
+        "Security baseline": {
+          "type": "string"
+        }
+      }
+    },
+    "precedent.md": {
+      "type": "object",
+      "properties": {
+        "Sources": {
+          "type": "string"
+        },
+        "Extra sources": {
+          "type": "string"
+        },
+        "Current means": {
+          "type": "string"
+        },
+        "Ranking": {
+          "type": "string"
+        },
+        "Notes": {
+          "type": "string"
+        },
+        "Reference architectures": {
+          "type": "string"
+        }
+      }
+    },
+    "project-types.md": {
+      "type": "object",
+      "properties": {
+        "Folders": {
+          "type": "string"
+        },
+        "Stages": {
+          "type": "string"
+        },
+        "Agents": {
+          "type": "string"
+        },
+        "Templates": {
+          "type": "string"
+        }
+      }
+    },
+    "retention.md": {
+      "x-kit": {
+        "readonly": "Records retention: see kit-retention. Change it in the file in a Claude Code session, where Kit asks before editing."
+      },
+      "type": "object",
+      "properties": {
+        "Policy source": {
+          "type": "string"
+        },
+        "Rules": {
+          "type": "string"
+        },
+        "Holding folder": {
+          "type": "string"
+        },
+        "Legal holds": {
+          "type": "string"
+        },
+        "Git history": {
+          "type": "string"
+        }
+      }
+    },
+    "reviews.md": {
+      "type": "object",
+      "properties": {
+        "Goals": {
+          "type": "string"
+        },
+        "Review period": {
+          "type": "string"
+        },
+        "Rating scale": {
+          "type": "string"
+        },
+        "Word limit": {
+          "type": "string"
+        }
+      }
+    },
+    "sharing.md": {
+      "x-kit": {
+        "readonly": "What leaves this computer: see kit-publish and sharing-policy.json. Change it in the file in a Claude Code session, where Kit asks before editing."
+      },
+      "type": "object",
+      "properties": {
+        "Transport": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "choice",
+              "values": [
+                "folder",
+                "sql"
+              ]
+            }
+          }
+        },
+        "Shared root": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "kit-publish and kit-team"
+          }
+        },
+        "Organization policy": {
+          "type": "string"
+        },
+        "Outbox": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            },
+            "read_by": "kit-publish and kit-audit-export"
+          }
+        },
+        "Kit id": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "kit_id"
+            },
+            "edit": true
+          }
+        },
+        "Owner role": {
+          "type": "string",
+          "x-kit": {
+            "edit": true
+          }
+        },
+        "Publish": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "choices",
+              "values": [
+                "status-snapshot",
+                "decision",
+                "lesson",
+                "artifact-pointer",
+                "demand-rollup",
+                "handoff-pointer",
+                "expertise"
+              ],
+              "none": "none"
+            }
+          }
+        },
+        "Overload threshold": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "int_text",
+              "min": 1,
+              "max": 1000
+            },
+            "edit": true
+          }
+        },
+        "Include projects": {
+          "type": "string"
+        },
+        "Exclude projects": {
+          "type": "string"
+        },
+        "Classification": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "choice",
+              "values": [
+                "internal",
+                "confidential"
+              ]
+            }
+          }
+        },
+        "Confidential projects": {
+          "type": "string"
+        },
+        "Default project": {
+          "type": "string",
+          "x-kit": {
+            "edit": true
+          }
+        }
+      }
+    },
+    "standards.md": {
+      "type": "object",
+      "properties": {
+        "Engineering standards": {
+          "type": "string"
+        },
+        "Reference architectures": {
+          "type": "string"
+        },
+        "Security baselines": {
+          "type": "string"
+        },
+        "Hardening baselines": {
+          "type": "string"
+        },
+        "Availability and DR tiers": {
+          "type": "string"
+        },
+        "Which apply when": {
+          "type": "string"
+        },
+        "Design review templates": {
+          "type": "string"
+        },
+        "Waivers": {
+          "type": "string"
+        }
+      }
+    },
+    "status.md": {
+      "type": "object",
+      "properties": {
+        "Format": {
+          "type": "string"
+        },
+        "Window": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "days_text"
+            }
+          }
+        },
+        "Audiences": {
+          "type": "string"
+        },
+        "Stakeholder map": {
+          "type": "string"
+        },
+        "Sources": {
+          "type": "string"
+        },
+        "Exploration section": {
+          "type": "string"
+        }
+      }
+    },
+    "timeoff.md": {
+      "type": "object",
+      "properties": {
+        "Delegate": {
+          "type": "string"
+        },
+        "Grace days": {
+          "type": "string"
+        },
+        "Urgent contact": {
+          "type": "string"
+        }
+      }
+    },
+    "training.md": {
+      "type": "object",
+      "properties": {
+        "Folder": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Who plans are for": {
+          "type": "string"
+        },
+        "Team roles": {
+          "type": "string"
+        },
+        "Learning platform": {
+          "type": "string"
+        },
+        "Template": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "path"
+            }
+          }
+        },
+        "Other templates": {
+          "type": "string"
+        },
+        "Weekly time": {
+          "type": "string"
+        },
+        "Sharing": {
+          "type": "string",
+          "x-kit": {
+            "readonly": "What team views may show. Change it in the file in a Claude Code session, where Kit asks before editing."
+          }
+        },
+        "Certifications": {
+          "type": "string"
+        }
+      }
+    },
+    "triage.md": {
+      "type": "object",
+      "properties": {
+        "My name or address": {
+          "type": "string"
+        },
+        "Priority senders": {
+          "type": "string"
+        },
+        "Delegated topics": {
+          "type": "string"
+        }
+      }
+    },
+    "writing.md": {
+      "type": "object",
+      "properties": {
+        "Templates": {
+          "type": "string"
+        },
+        "Examples": {
+          "type": "string"
+        },
+        "Skills": {
+          "type": "string"
+        },
+        "Review lessons": {
+          "type": "string"
+        },
+        "Quality loop": {
+          "type": "string",
+          "x-kit": {
+            "value": {
+              "kind": "quality"
+            }
+          }
+        },
+        "Output": {
+          "type": "string"
+        },
+        "Tools": {
+          "type": "string"
+        },
+        "Implementation documents": {
+          "type": "string"
+        },
+        "Traceability matrix": {
+          "type": "string"
+        },
+        "Decks": {
+          "type": "string"
+        },
+        "Research briefs": {
+          "type": "string"
+        },
+        "TOGAF deliverables": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

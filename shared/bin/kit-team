@@ -49,6 +49,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_records as kr  # noqa: E402
 import kit_transport as kt  # noqa: E402
+import kit_untrusted  # noqa: E402  (other Kits' words, marked for a model)
 import kit_teamviews as tv  # noqa: E402
 
 
@@ -206,12 +207,15 @@ def main(argv):
                     state = "acknowledged: " + i["ack"] if i["ack"] else "not acknowledged"
                     if i.get("kind") == "message":
                         b = r["body"]
+                        # The subject and text are another Kit owner's words: marked untrusted for a model
+                        # reading this (kit_untrusted), shown plain at a terminal.
+                        said = f"      Subject: {b['subject']}\n" + "\n".join("      | " + ln for ln in b["text"].splitlines())
                         print(f"  {r['id']}\n      from {i['from']} ({r['owner_role']}), sent {i['sent'][:16]}, "
                               f"{b['kind']}, project {r['project']}, expires {b['expires'][:10]}, {state}\n"
-                              f"      Subject: {b['subject']}\n"
-                              + "\n".join("      | " + ln for ln in b["text"].splitlines()))
+                              + kit_untrusted.for_output(said, f"Kit {i['from']}", "message"))
                     else:
-                        print(f"  {i['name']}\n      from {i['from']}, sent {i['sent'][:16]}, {state}\n    " + line(r))
+                        print(f"  {i['name']}\n      from {i['from']}, sent {i['sent'][:16]}, {state}\n"
+                              + kit_untrusted.for_output("    " + line(r), f"Kit {i['from']}", "record"))
                 for w in warnings:
                     print(f"  skipped  {w[1]}: {w[2]}")
                 print(f"kit-team: {len(live)} inbox item(s), {len(warnings)} skipped, {len(archived)} expired "
