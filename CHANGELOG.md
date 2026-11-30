@@ -23,6 +23,22 @@ versions follow [semantic versioning](https://semver.org).
   `briefs/resent-RUN-DATE-work.txt` and `-personal.txt` with it. Without the personal version (a text kept before
   1.8.10), the resend is refused and nothing is sent; the preview says why. macOS and Windows
   (tests/test_replay.py, tests/test_runps1.sh).
+- `kit-inplace` misread SharePoint documents, the files it's for. It took any custom property with "version" in its
+  name for the document's version, so a SharePoint or Office property (an item number, a save count) named the
+  archive copy; it looked for the Document ID only in the custom properties, where SharePoint doesn't keep it, so it
+  recorded none, and `write` let a scratch copy without the ID go into the document; and it saw only the tables
+  directly in the body, so it missed a Document History table on a cover page. Now the version comes from the
+  document's own version property (never SharePoint's or Office's), a Version line on the cover (Word's cover page,
+  or the first page) or in a header or footer (a deck: its first slide as shown, and its footers), or the highest
+  version in the Document History table, wherever that table is (a cover page, a text box, a layout table), with a
+  titled one ahead of any other table with a Version column. A version line further into the body ("Kafka version
+  3.6") no longer counts. When the document disagrees with itself, `begin` refuses, names each place, and makes no
+  archive copy; `--version` settles it (and takes only a version). The Document ID is read from the library's
+  columns SharePoint keeps in the file, then the custom properties. `write` also refuses a scratch copy of another
+  kind (a deck into a Word document); another document's Office lock file whose name ends the same no longer blocks
+  a document; an archive folder spelled another way (`ARCHIVE`) is used rather than a second one; and `check`
+  through a link isn't a name change. A record begun before 1.8.10 needs `begin` again: `write` refuses it, and
+  `check` warns without failing on what it couldn't read (tests/test_inplace.py).
 - tests/test_inplace.py: the `--version` check looks for the `Archive/` folder the test made, so it passes on a
   case-sensitive disk too.
 

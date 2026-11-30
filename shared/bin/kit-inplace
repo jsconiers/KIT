@@ -2,22 +2,26 @@
 """kit-inplace: change a shared-library document in place, and only in place.
 
   kit-inplace begin FILE [--version V] [--json]
-        before an edit: copy FILE to its folder's archive/ (Archive/ if that's the one there) as
+        before an edit: copy FILE to its folder's archive/ (Archive/ or however the one there is spelled) as
         "<name> v<version><ext>", never over an existing copy, and record what FILE is: its file ID (inode and
-        device), size, SHA-256, its SharePoint Document ID if it has one, its version, and the rows of its
-        Document History table. The version is read from the document (its properties, then a "Version" line on
-        the cover or in a footer, then the Document History table's last row); --version gives it when the
-        document doesn't say, and begin refuses without one.
+        device), size, SHA-256, its SharePoint Document ID if it has one (from the library's columns SharePoint
+        keeps in the file, or its custom properties), its version, and the rows of its Document History table.
+        The version is read from the document: its own version property (never one of SharePoint's or Office's),
+        then a "Version" line on the cover (Word's cover page, or the first page) or in a header or footer (a deck:
+        its first slide and its footers), then the highest version in the Document History table, wherever that
+        table is (a cover page, a text box, a layout table). When those disagree, or none says, begin refuses and
+        --version gives it.
   kit-inplace write FILE --from SCRATCH [--json]
         put SCRATCH's content into FILE: the same file, written over in place (never renamed, moved, or replaced,
         so it keeps its file ID, its name, and its SharePoint Document ID and version history). Refuses unless
         begin was run for FILE, the archive copy is there, FILE is still the same file and unchanged since begin
-        (or since the last write), FILE isn't open in Word, PowerPoint, or Excel (an Office "~$" lock file beside
-        it), and SCRATCH keeps the Document ID. FILE's content before the write is kept in Kit's state folder.
+        (or since the last write), FILE isn't open in Word, PowerPoint, or Excel (its Office "~$" lock file beside
+        it), SCRATCH is the same kind of document, and SCRATCH keeps the Document ID. A record begun before Kit
+        1.8.10 needs begin again. FILE's content before the write is kept in Kit's state folder.
   kit-inplace check FILE [--json]
         after an edit: still the same file ID, the same Document ID, the archive copy there, and (warnings) the
-        version bumped inside the document and a Document History row added. Exit 0 all good, 3 good with
-        warnings, 1 a failure, 2 a usage problem (no record, no such file).
+        version bumped inside the document, the document agreeing on its version, and a Document History row
+        added. Exit 0 all good, 3 good with warnings, 1 a failure, 2 a usage problem (no record, no such file).
   kit-inplace status [FILE] [--json]
         the records: each file, its version at begin, its archive copy, when it was begun and last written.
 
@@ -32,6 +36,7 @@ import hashlib
 import json
 import os
 import pathlib
+import posixpath
 import re
 import shutil
 import sys
@@ -44,8 +49,24 @@ VERSION_TEXT = re.compile(r"\bVersion\b\s*(?:No\.?|number)?\s*[:\-]?\s*v?(\d+(?:
 OTHER_VERSION = re.compile(r"\b(?:template|kit|software|product|os|operating system|server|api|tls|java|python|"
                            r"schema|firmware|agent|client)\s*$", re.I)
 VERSION_ONLY = re.compile(r"^\s*v?(\d+(?:\.\d+){0,3})\s*(?:draft|final)?\s*$", re.I)
+# What --version takes: numbers and dots, and at most a short word after them ("1.2", "v0.5.4", "2.0-draft")
+VERSION_ARG = re.compile(r"[vV]?(\d{1,6}(?:\.\d{1,6}){0,3}(?:[-_ ]?[A-Za-z][A-Za-z0-9]{0,11})?)")
+# Custom property names that mean the document's own version (lowercase, letters and digits only)
+VERSION_PROPS = {"version", "documentversion", "docversion", "versionnumber", "versionno", "documentversionnumber",
+                 "documentversionno", "docversionnumber", "docversionno"}
+VERSION_HEAD = re.compile(r"\s*(?:doc(?:ument)?\s+)?(?:version|ver|rev|revision)\.?\s*(?:no\.?|number|#)?\s*", re.I)
+HISTORY_TITLE = re.compile(r"\b(?:document|revision|version|change|amendment|release)\s+(?:history|log|record)s?\b|"
+                           r"\bchange\s*log\b|\brecord\s+of\s+(?:changes|revisions|amendments)\b", re.I)
+HISTORY_HEAD = re.compile(r"\b(?:authors?|by|change[sd]?|description|comments?|summary|reason|details|editor|"
+                          r"reviewer|approved|approver|modified|updated)\b", re.I)
+RECORD_FORMAT = 2  # records begun before Kit 1.8.10 have none: run begin again
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+P_ = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+R_ = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+SP_PROPS = "{http://schemas.microsoft.com/office/2006/metadata/properties}properties"
+SKIPPED = {"{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback", W + "del", W + "moveFrom"}
 OPC = (".docx", ".docm", ".dotx", ".pptx", ".pptm", ".potx", ".xlsx", ".xlsm", ".xltx", ".vsdx")
 TEXT = (".md", ".txt", ".markdown")
 
@@ -126,13 +147,9 @@ def zip_names(path):
 
 def custom_props(path):
     """docProps/custom.xml as {name: value}."""
-    raw = zip_read(path, "docProps/custom.xml")
     out = {}
-    if not raw:
-        return out
-    try:
-        root = ET.fromstring(raw)
-    except ET.ParseError:
+    root = parse(zip_read(path, "docProps/custom.xml"))
+    if root is None:
         return out
     for prop in root:
         name = prop.get("name")
@@ -143,149 +160,428 @@ def custom_props(path):
     return out
 
 
-def doc_id(path):
-    if not is_opc(path):
-        return None
-    p = custom_props(path)
-    did = p.get("_dlc_DocId")
-    url = p.get("_dlc_DocIdUrl")
-    if not did and not url:
-        return None
-    return {"id": did or "", "url": (url or "").split(",")[0].strip()}
-
-
-def version_from_props(path):
-    raw = zip_read(path, "docProps/core.xml")
-    if raw:
-        try:
-            root = ET.fromstring(raw)
-            for el in root:
-                if el.tag.split("}")[-1].lower() == "version" and (el.text or "").strip():
-                    m = re.search(r"v?(\d+(?:\.\d+){0,3})", el.text)
-                    if m:
-                        return m.group(1), "document properties (core)"
-        except ET.ParseError:
-            pass
-    for name, val in custom_props(path).items():
-        if name.startswith("_dlc_") or "version" not in name.lower():
-            continue
-        m = re.search(r"v?(\d+(?:\.\d+){0,3})", val or "")
-        if m:
-            return m.group(1), f"document property '{name}'"
-    return None
-
-
-def paragraphs(xml, tag_p, tag_t):
-    try:
-        root = ET.fromstring(xml)
-    except ET.ParseError:
-        return []
-    return ["".join(t.text or "" for t in p.iter(tag_t)) for p in root.iter(tag_p)]
-
-
-def text_parts(path):
-    """(label, list of paragraph texts) for the parts where a version is written, cover first."""
-    names = zip_names(path)
-    parts = []
-    if "word/document.xml" in names:
-        parts.append(("the document's text", paragraphs(zip_read(path, "word/document.xml"), W + "p", W + "t")))
-        for n in sorted(x for x in names if re.match(r"word/(footer|header)\d*\.xml$", x)):
-            parts.append(("a " + ("footer" if "footer" in n else "header"),
-                          paragraphs(zip_read(path, n), W + "p", W + "t")))
-    slides = sorted((x for x in names if re.match(r"ppt/slides/slide\d+\.xml$", x)),
-                    key=lambda x: int(re.search(r"(\d+)", x.rsplit("/", 1)[1]).group(1)))
-    for n in slides:
-        parts.append((n.rsplit("/", 1)[1], paragraphs(zip_read(path, n), A + "p", A + "t")))
-    if "xl/sharedStrings.xml" in names:
-        ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-        parts.append(("the workbook's text", paragraphs(zip_read(path, "xl/sharedStrings.xml"), ns + "si", ns + "t")))
-    return parts
-
-
-def version_from_text(path):
-    for label, paras in text_parts(path):
-        for i, t in enumerate(paras):
-            for m in VERSION_TEXT.finditer(t):
-                if not OTHER_VERSION.search(t[:m.start()]):
-                    return m.group(1), f"a Version line in {label}"
-            # "Version" on its own line, the number in the next one (a cover's label and value)
-            if re.fullmatch(r"\s*Version\s*:?\s*", t, re.I) and i + 1 < len(paras):
-                m = VERSION_ONLY.match(paras[i + 1])
-                if m:
-                    return m.group(1), f"a Version line in {label}"
-    return None
-
-
-def history_rows(path):
-    """The Document History (or Revision History, Version History) table's rows, as lists of cell texts, the
-    header row first. None when the document has no such table."""
-    raw = zip_read(path, "word/document.xml")
+def parse(raw):
     if not raw:
         return None
     try:
-        root = ET.fromstring(raw)
+        return ET.fromstring(raw)
     except ET.ParseError:
         return None
+
+
+def local(tag):
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def unescape_name(name):
+    """A column name as SharePoint writes it in XML (_x0020_ for a space), decoded."""
+    return re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m.group(1), 16)), name)
+
+
+def sharepoint_fields(path):
+    """The library's columns SharePoint keeps in the file (customXml/item*.xml, its documentManagement block), as
+    {column name: element}."""
+    out = {}
+    for n in zip_names(path):
+        if not re.fullmatch(r"customXml/item\d+\.xml", n):
+            continue
+        root = parse(zip_read(path, n))
+        if root is None or root.tag != SP_PROPS:
+            continue
+        for block in root:
+            if local(block.tag) == "documentManagement":
+                for c in block:
+                    out.setdefault(unescape_name(local(c.tag)), c)
+    return out
+
+
+def doc_id(path):
+    """The SharePoint Document ID, {"id", "url"}, or None. SharePoint keeps it with the library's columns in the file
+    (customXml); older files and other tools have it in the custom properties."""
+    if not is_opc(path):
+        return None
+    did = url = ""
+    cols = sharepoint_fields(path)
+    if "_dlc_DocId" in cols:
+        did = "".join(cols["_dlc_DocId"].itertext()).strip()
+    if "_dlc_DocIdUrl" in cols:
+        el = cols["_dlc_DocIdUrl"]
+        u = next((x for x in el.iter() if local(x.tag) == "Url"), None)
+        url = ((u.text if u is not None else "".join(el.itertext())) or "").strip()
+    p = custom_props(path)
+    did = did or (p.get("_dlc_DocId") or "").strip()
+    url = url or (p.get("_dlc_DocIdUrl") or "").split(",")[0].strip()
+    if not did and not url:
+        return None
+    return {"id": did, "url": url}
+
+
+def same_id(a, b):
+    """Whether two Document IDs (doc_id's results) are the same one; None is "no Document ID"."""
+    if not a or not b:
+        return not a and not b
+    if a.get("id") and b.get("id"):
+        return a["id"] == b["id"]
+    return (a.get("url") or "") == (b.get("url") or "")
+
+
+def plausible(v):
+    """A document's version: up to four numbers of up to four digits each (an item number like 4417203 isn't one)."""
+    return bool(v) and all(len(x) <= 4 for x in v.split("."))
+
+
+def version_value(s):
+    """S's version when S is a version and nothing else ("1.2", "v0.5.4", "Version 2.0 Draft"), else None."""
+    m = re.fullmatch(r"\s*(?:version\s*:?\s*|ver\.?\s*)?v?(\d+(?:\.\d+){0,3})\s*(?:draft|final)?\s*", s or "", re.I)
+    return m.group(1) if m and plausible(m.group(1)) else None
+
+
+def squash(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def props_versions(path):
+    """Versions in the document's own properties: the core Version property, and a custom property named for the
+    document's version ("Version", "Document Version", "Version No."). Never SharePoint's or Office's own: a name
+    starting with "_", one of the library's columns SharePoint keeps in the file, or any other name with "version" in
+    it (owshiddenversion, a VersionId), which count saves or number the library item."""
+    out = []
+    root = parse(zip_read(path, "docProps/core.xml"))
+    for el in (root if root is not None else []):
+        if local(el.tag).lower() == "version":
+            v = version_value(el.text)
+            if v:
+                out.append((v, "document properties (core)"))
+    library = {squash(n) for n in sharepoint_fields(path)}
+    for name, val in custom_props(path).items():
+        if name.startswith("_") or squash(name) not in VERSION_PROPS or squash(name) in library:
+            continue
+        v = version_value(val)
+        if v:
+            out.append((v, f"document property '{name}'"))
+    return out
+
+
+def walk(el, skip=()):
+    """EL and everything in it, in document order, less Office's fallback copies of drawings, tracked deletions and
+    moves (they repeat text or no longer hold it), and anything tagged in SKIP."""
+    yield el
+    for c in el:
+        if c.tag in SKIPPED or c.tag in skip:
+            continue
+        yield from walk(c, skip)
+
+
+def own(p):
+    """A Word paragraph's own content: not its properties, nor the text boxes anchored in it (their paragraphs are
+    paragraphs of their own)."""
+    return walk(p, (W + "pPr", W + "txbxContent"))
+
+
+def ptext(p):
+    """A Word paragraph's text (a tab or line break counts as a space)."""
+    return "".join((x.text or "") if x.tag == W + "t" else " " for x in own(p)
+                   if x.tag in (W + "t", W + "tab", W + "br", W + "cr"))
+
+
+def atext(p):
+    """A DrawingML paragraph's text (slides)."""
+    return "".join((x.text or "") if x.tag == A + "t" else " " for x in p.iter() if x.tag in (A + "t", A + "br"))
+
+
+def gallery(sdt):
+    """The building-block gallery a content control comes from ("cover pages", "table of contents"), or ""."""
+    g = sdt.find(f"{W}sdtPr/{W}docPartObj/{W}docPartGallery")
+    return (g.get(W + "val") or "").strip().lower() if g is not None else ""
+
+
+def switched_on(ppr, name):
+    """A paragraph property that's set (<w:pageBreakBefore/>, but not w:val="0")."""
+    x = ppr.find(W + name) if ppr is not None else None
+    return x is not None and (x.get(W + "val") or "on").lower() not in ("0", "false", "off")
+
+
+def heading1(p):
+    ppr = p.find(W + "pPr")
+    s = ppr.find(W + "pStyle") if ppr is not None else None
+    return s is not None and (s.get(W + "val") or "").lower() in ("heading1", "tocheading", "toc1")
+
+
+def page_text(p):
+    """(P's text up to its first page break, whether it has one): a page break, or Word's mark of where a page began
+    when it last laid the document out. A tab or line break counts as a space."""
+    out = []
+    for x in own(p):
+        if x.tag == W + "lastRenderedPageBreak" or (x.tag == W + "br" and x.get(W + "type") == "page"):
+            return "".join(out), True
+        if x.tag == W + "t":
+            out.append(x.text or "")
+        elif x.tag in (W + "tab", W + "br", W + "cr"):
+            out.append(" ")
+    return "".join(out), False
+
+
+def cover(root, skip=frozenset()):
+    """The cover's paragraph texts, less the paragraphs whose id() is in SKIP: Word's cover page (a content control
+    from the Cover Pages gallery), or else the first page, up to a page or section break (only the text before it), a
+    table of contents, or the first Heading 1."""
     body = root.find(W + "body")
     if body is None:
+        return []
+    for el in walk(body):
+        if el.tag == W + "sdt" and gallery(el) == "cover pages":
+            return [ptext(p) for p in walk(el) if p.tag == W + "p" and id(p) not in skip]
+    out = []
+    for el in walk(body):
+        if el.tag == W + "sdt" and gallery(el) == "table of contents":
+            break
+        if el.tag != W + "p":
+            continue
+        ppr = el.find(W + "pPr")
+        if heading1(el) or (out and switched_on(ppr, "pageBreakBefore")):
+            break
+        text, broke = page_text(el)
+        if id(el) not in skip:
+            out.append(text)
+        if broke or (ppr is not None and ppr.find(W + "sectPr") is not None) or len(out) >= 120:
+            break
+    return out
+
+
+def direct(el, name):
+    """EL's children named NAME (rows of a table, cells of a row), looking through content controls around them."""
+    for c in el:
+        if c.tag == W + name:
+            yield c
+        elif c.tag in (W + "sdt", W + "sdtContent", W + "customXml"):
+            yield from direct(c, name)
+
+
+def table_rows(tbl):
+    """A table's own rows (not a nested table's) as lists of cell texts; rows deleted with tracked changes left out."""
+    rows = []
+    for tr in direct(tbl, "tr"):
+        trpr = tr.find(W + "trPr")
+        if trpr is not None and trpr.find(W + "del") is not None:
+            continue
+        rows.append([" ".join(" ".join(ptext(p) for p in walk(tc) if p.tag == W + "p").split())
+                     for tc in direct(tr, "tc")])
+    return rows
+
+
+def caption(tbl):
+    pr = tbl.find(W + "tblPr")
+    if pr is None:
+        return ""
+    return " ".join((x.get(W + "val") or "") for x in pr if x.tag in (W + "tblCaption", W + "tblDescription"))
+
+
+def history_table(tbl, before):
+    """TBL as a Document History table: {"table", "rows" (the header row, then the rows that aren't empty), "col" (the
+    version column), "titled"}, or None. Its header row (one of its first three) has a Version column ("Version",
+    "Ver.", "Rev.", "Revision", "Version No."); it's titled when a heading just before it, a title row in it, or its
+    alt text says Document (or Revision, Version, Change) History. An untitled table counts only when its header also
+    has a date column and an author or description column."""
+    rows = table_rows(tbl)
+    for i, r in enumerate(rows[:3]):
+        col = next((j for j, c in enumerate(r) if VERSION_HEAD.fullmatch(c)), None)
+        if col is None:
+            continue
+        rest = " ".join(c for j, c in enumerate(r) if j != col)
+        titled = bool(any(HISTORY_TITLE.search(t) for t in before) or HISTORY_TITLE.search(caption(tbl))
+                      or any(HISTORY_TITLE.search(" ".join(x)) for x in rows[:i]))
+        if titled or (re.search(r"\bdate\b", rest, re.I) and HISTORY_HEAD.search(rest)):
+            return {"table": tbl, "rows": [r] + [x for x in rows[i + 1:] if any(x)], "col": col, "titled": titled}
         return None
-    last_heading = ""
-    for el in body:
+    return None
+
+
+def history_tables(root):
+    """The tables in a Word part that look like a Document History table, in document order, at any depth: in the
+    body, a cover page or other content control, a text box, or a table."""
+    out, recent = [], []
+    for el in walk(root):
         if el.tag == W + "p":
-            t = "".join(x.text or "" for x in el.iter(W + "t")).strip()
+            t = ptext(el).strip()
             if t:
-                last_heading = t
+                recent = (recent + [t])[-2:]
         elif el.tag == W + "tbl":
-            rows = [["".join(x.text or "" for x in tc.iter(W + "t")).strip() for tc in tr.iter(W + "tc")]
-                    for tr in el.iter(W + "tr")]
-            if not rows:
-                continue
-            head = " ".join(rows[0]).lower()
-            titled = re.search(r"(document|revision|version|change)\s+history|change\s+log", last_heading, re.I)
-            if "version" in head and (titled or re.search(r"date|author|change|description", head)):
-                return rows
-    return None
+            h = history_table(el, [t for t in recent if len(t) <= 80])
+            if h:
+                out.append(h)
+    return out
 
 
-def version_from_history(rows):
-    if not rows or len(rows) < 2:
+def history(path):
+    """The document's Document History table (see history_table), a titled one first, or None."""
+    root = parse(zip_read(path, "word/document.xml"))
+    if root is None:
         return None
-    col = next((i for i, c in enumerate(rows[0]) if "version" in c.lower()), 0)
-    for r in reversed(rows[1:]):
-        if col < len(r):
-            m = re.search(r"v?(\d+(?:\.\d+){0,3})", r[col])
-            if m:
-                return m.group(1), "the Document History table's last row"
+    found = history_tables(root)
+    return next((h for h in found if h["titled"]), found[0] if found else None)
+
+
+def history_entries(h):
+    return (len(h["rows"]) - 1) if h else None
+
+
+def version_from_history(h):
+    """The highest version in the Document History table's version column (newest-first tables too)."""
+    best = None
+    for r in (h["rows"][1:] if h else []):
+        m = re.search(r"v?(\d+(?:\.\d+){0,3})", r[h["col"]]) if h["col"] < len(r) else None
+        if m and plausible(m.group(1)) and (best is None or vkey(m.group(1)) > vkey(best)):
+            best = m.group(1)
+    return best
+
+
+def slides_in_order(path, names):
+    """A deck's slide parts in the order they're shown (the deck's slide list), else by their numbers."""
+    pres = parse(zip_read(path, "ppt/presentation.xml"))
+    rels = parse(zip_read(path, "ppt/_rels/presentation.xml.rels"))
+    order = []
+    if pres is not None and rels is not None:
+        target = {r.get("Id"): r.get("Target") or "" for r in rels.iter(REL + "Relationship")}
+        lst = pres.find(P_ + "sldIdLst")
+        for s in (lst if lst is not None else []):
+            t = target.get(s.get(R_ + "id"), "")
+            n = posixpath.normpath(t[1:] if t.startswith("/") else "ppt/" + t) if t else ""
+            if n in names:
+                order.append(n)
+    if not order:
+        order = sorted((x for x in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", x)),
+                       key=lambda x: int(re.search(r"(\d+)\.xml$", x).group(1)))
+    return order
+
+
+def slide_footer(root):
+    out = []
+    for sp in root.iter(P_ + "sp"):
+        ph = sp.find(f"{P_}nvSpPr/{P_}nvPr/{P_}ph")
+        if ph is not None and ph.get("type") == "ftr":
+            out += [atext(p) for p in sp.iter(A + "p")]
+    return out
+
+
+def text_parts(path):
+    """(label, paragraph texts) for the places a document states its version: a Word document's cover (less its
+    Document History table) and its headers and footers; a deck's first slide and its slides' footers; a workbook's
+    text."""
+    names = set(zip_names(path))
+    parts = []
+    root = parse(zip_read(path, "word/document.xml")) if "word/document.xml" in names else None
+    if root is not None:
+        hist = {id(p) for h in history_tables(root) for p in walk(h["table"]) if p.tag == W + "p"}
+        parts.append(("the cover", cover(root, hist)))
+    for n in sorted(x for x in names if re.fullmatch(r"word/(header|footer)\d*\.xml", x)):
+        r = parse(zip_read(path, n))
+        if r is not None:
+            parts.append(("a " + ("footer" if "footer" in n else "header"),
+                          [ptext(p) for p in walk(r) if p.tag == W + "p"]))
+    for i, n in enumerate(slides_in_order(path, names)):
+        r = parse(zip_read(path, n))
+        if r is None:
+            continue
+        paras = [atext(p) for p in r.iter(A + "p")] if i == 0 else slide_footer(r)
+        if paras:
+            parts.append(("the first slide" if i == 0 else "a slide's footer", paras))
+    if "xl/sharedStrings.xml" in names:
+        ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+        r = parse(zip_read(path, "xl/sharedStrings.xml"))
+        if r is not None:
+            parts.append(("the workbook's text",
+                          ["".join(t.text or "" for t in si.iter(ns + "t")) for si in r.iter(ns + "si")]))
+    return parts
+
+
+def text_version(paras):
+    """The first version a Version line states: "Version 1.2", "Document Version: 1.2", or "Version" with the number on
+    the next line (a cover's label and value); never another product's ("Template version 26.01")."""
+    for i, t in enumerate(paras):
+        for m in VERSION_TEXT.finditer(t):
+            if not OTHER_VERSION.search(t[:m.start()]) and plausible(m.group(1)):
+                return m.group(1)
+        if re.fullmatch(r"\s*Version\s*:?\s*", t, re.I):
+            m = VERSION_ONLY.match(next((x for x in paras[i + 1:] if x.strip()), ""))
+            if m and plausible(m.group(1)):
+                return m.group(1)
     return None
+
+
+def version_candidates(path):
+    """Every version the document states, as (version, where), in the order begin trusts them: its own version
+    properties, then a Version line on the cover, in a header or footer, then the Document History table."""
+    out = []
+    if is_opc(path):
+        out += props_versions(path)
+        for label, paras in text_parts(path):
+            v = text_version(paras)
+            if v:
+                out.append((v, f"a Version line in {label}"))
+        v = version_from_history(history(path))
+        if v:
+            out.append((v, "the Document History table"))
+    elif pathlib.Path(path).suffix.lower() in TEXT:
+        try:
+            head = pathlib.Path(path).read_text(encoding="utf-8", errors="replace").splitlines()[:40]
+        except OSError:
+            head = []
+        v = text_version(head)
+        if v:
+            out.append((v, "a Version line at the top of the text"))
+    return out
+
+
+def same_version(a, b):
+    """1.2, v1.2, and 1.2.0 are the same version."""
+    ka, kb = list(vkey(a)), list(vkey(b))
+    while ka and ka[-1] == 0:
+        ka.pop()
+    while kb and kb[-1] == 0:
+        kb.pop()
+    return ka == kb
 
 
 def detect_version(path):
-    if is_opc(path):
-        hist = history_rows(path)
-        for found in (version_from_props(path), version_from_text(path), version_from_history(hist)):
-            if found:
-                return found
+    """(version, where, others) for the first version found (see version_candidates), others being the places that
+    state a different one; None when the document states none."""
+    found = version_candidates(path)
+    if not found:
         return None
-    if pathlib.Path(path).suffix.lower() in TEXT:
-        try:
-            for line in pathlib.Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
-                for m in VERSION_TEXT.finditer(line):
-                    if not OTHER_VERSION.search(line[:m.start()]):
-                        return m.group(1), "a Version line in the text"
-        except OSError:
-            pass
+    v, where = found[0]
+    others = []
+    for v2, w2 in found[1:]:
+        if not same_version(v2, v) and (v2, w2) not in others:
+            others.append((v2, w2))
+    return v, where, others
+
+
+def disagreement(found):
+    v, where, others = found
+    return "; ".join([f"{v} ({where})"] + [f"{v2} ({w2})" for v2, w2 in others])
+
+
+def kind(path):
+    """What an Office file is (Word, PowerPoint, Excel, Visio), from its main part; None for anything else."""
+    names = set(zip_names(path))
+    for k, part in (("a Word", "word/document.xml"), ("a PowerPoint", "ppt/presentation.xml"),
+                    ("an Excel", "xl/workbook.xml"), ("a Visio", "visio/document.xml")):
+        if part in names:
+            return k
     return None
 
 
 def lock_files(path):
-    """Office lock files beside FILE: "~$" and the name, or the name less its first one or two characters."""
+    """Office lock files beside FILE: "~$" and its name, or its name less its first one or two characters (Word's
+    for longer names). Only FILE's own: another document's lock file that ends the same way isn't one."""
     path = pathlib.Path(path)
     name = path.name.lower()
+    mine = {name} | ({name[1:], name[2:]} if len(path.stem) > 2 else set())
     out = []
     try:
         for p in path.parent.iterdir():
             n = p.name.lower()
-            if n.startswith("~$") and len(n) > 4 and name.endswith(n[2:]):
+            if n.startswith("~$") and len(n) > 4 and n[2:] in mine:
                 out.append(p)
     except OSError:
         pass
@@ -293,12 +589,13 @@ def lock_files(path):
 
 
 def archive_dir(path):
+    """FILE's folder's archive folder: the one there (archive, Archive, or another spelling of it), else archive."""
     parent = pathlib.Path(path).parent
     try:  # the folder's own spelling (macOS and Windows match names without case)
-        names = {p.name for p in parent.iterdir() if p.is_dir()}
+        names = sorted(p.name for p in parent.iterdir() if p.is_dir())
     except OSError:
-        names = set()
-    for name in ("archive", "Archive"):
+        names = []
+    for name in ["archive", "Archive"] + [n for n in names if n.lower() == "archive"]:
         if name in names:
             return parent / name
     return parent / "archive"
@@ -323,19 +620,30 @@ def cmd_begin(args):
     f = pathlib.Path(args.file)
     if not f.is_file():
         raise Refused(f"{f}: no such file")
-    if lock_files(f):
-        raise Refused(f"{f.name} is open in Office ({lock_files(f)[0].name} beside it): close it first, so the "
+    locks = lock_files(f)
+    if locks:
+        raise Refused(f"{f.name} is open in Office ({locks[0].name} beside it): close it first, so the "
                       "archive copy is the saved version")
-    found = (args.version, "--version") if args.version else detect_version(f)
-    if not found:
-        raise Refused(f"{f.name}: no version found in the document (its properties, a Version line on the cover "
-                      "or in a footer, or a Document History table). Give it with --version V")
-    version, source = found
-    version = version.lstrip("vV")
+    found = detect_version(f)
+    notes = []
+    if args.version:
+        m = VERSION_ARG.fullmatch(args.version.strip())
+        if not m:
+            raise Refused(f"--version {args.version!r} isn't a version: give one like 1.2 or v0.5.4")
+        version, source = m.group(1), "--version"
+        if found and (found[2] or not same_version(found[0], version)):
+            notes.append(f"the document says {disagreement(found)}")
+    elif not found:
+        raise Refused(f"{f.name}: no version found in the document (its own version property, a Version line on "
+                      "the cover or in a header or footer, or a Document History table). Give it with --version V")
+    elif found[2]:
+        raise Refused(f"{f.name}: the document doesn't agree on its version: {disagreement(found)}. Find out which "
+                      "is right, then give it with --version V")
+    else:
+        version, source = found[0], found[1]
     adir = archive_dir(f)
     acopy = adir / archive_name(f, version)
     digest = sha256(f)
-    notes = []
     if acopy.exists():
         same = sha256(acopy) == digest
         notes.append(f"archive copy already there, kept as it is ({'identical' if same else 'differs from the file now'})")
@@ -349,15 +657,19 @@ def cmd_begin(args):
         else:
             os.rename(str(tmp), str(acopy))  # a new file in archive/, never the document
             notes.append("archive copy made")
-    hist = history_rows(f) if is_opc(f) else None
+    hist = history(f) if is_opc(f) else None
     rec = {
-        "file": str(f.resolve()), "name": f.name, "begun": now(), "version": version, "version_source": source,
-        "archive": str(acopy.resolve()), **identity(f), "sha256": digest, "doc_id": doc_id(f),
-        "history_rows": (len(hist) - 1) if hist else None, "last_sha256": digest, "writes": [],
+        "format": RECORD_FORMAT, "file": str(f.resolve()), "name": f.name, "begun": now(), "version": version,
+        "version_source": source, "archive": str(acopy.resolve()), **identity(f), "sha256": digest,
+        "doc_id": doc_id(f), "history_rows": history_entries(hist), "last_sha256": digest, "writes": [],
     }
     save_record(f, rec)
     return 0, {"ok": True, "file": rec["file"], "version": version, "version_source": source,
                "archive": rec["archive"], "doc_id": rec["doc_id"], "notes": notes}
+
+
+def show_id(d):
+    return (d or {}).get("id") or (d or {}).get("url") or "none"
 
 
 def require_record(f):
@@ -381,6 +693,9 @@ def cmd_write(args):
     if os.path.realpath(str(f)) == os.path.realpath(str(s)):
         raise Refused("the scratch file is the document itself")
     rec = require_record(f)
+    if rec.get("format", 1) < RECORD_FORMAT:
+        raise Refused(f"{f.name}'s record is from an older {PROG} (before Kit 1.8.10), which could misread the "
+                      f"version and miss the Document ID; run `{PROG} begin \"{f}\"` again")
     if not pathlib.Path(rec["archive"]).is_file():
         raise Refused(f"the archive copy {rec['archive']} isn't there; run begin again")
     if not same_file(f, rec):
@@ -397,13 +712,15 @@ def cmd_write(args):
     if is_opc(f):
         if not zipfile.is_zipfile(str(s)):
             raise Refused(f"{s.name} isn't an Office document, but {f.name} is")
+        if kind(s) != kind(f):
+            raise Refused(f"{s.name} is {kind(s) or 'not an Office'} document, but {f.name} is "
+                          f"{kind(f) or 'not an Office'} one")
         want, got = rec.get("doc_id"), doc_id(s)
-        if want != got:
+        if not same_id(want, got):
             if want and not got:
-                raise Refused(f"{s.name} has lost the SharePoint Document ID ({want['id']}); write the change into "
-                              "a copy of the original instead of a new document")
-            raise Refused(f"{s.name} has a different Document ID ({(got or {}).get('id') or 'none'}) from "
-                          f"{f.name} ({(want or {}).get('id') or 'none'})")
+                raise Refused(f"{s.name} has lost the SharePoint Document ID ({show_id(want)}); write the change "
+                              "into a copy of the original instead of a new document")
+            raise Refused(f"{s.name} has a different Document ID ({show_id(got)}) from {f.name} ({show_id(want)})")
     data = s.read_bytes()
     sd = state_dir()
     sd.mkdir(parents=True, exist_ok=True)
@@ -418,7 +735,7 @@ def cmd_write(args):
     if not same_file(f, rec):
         raise Refused(f"{f.name}'s file ID changed during the write; check the file (its content before is in {backup})")
     after = doc_id(f) if is_opc(f) else None
-    if after != rec.get("doc_id"):
+    if not same_id(after, rec.get("doc_id")):
         raise Refused(f"{f.name}'s Document ID changed during the write (content before is in {backup})")
     digest = sha256(f)
     rec["last_sha256"] = digest
@@ -436,37 +753,45 @@ def cmd_check(args):
     if not rec:
         return 2, {"ok": False, "fail": [f"{f.name}: no record; run `{PROG} begin` first"], "warn": []}
     fail, warn, ok = [], [], []
+    old = rec.get("format", 1) < RECORD_FORMAT
+    if old:
+        warn.append(f"the record is from an older {PROG} (before Kit 1.8.10), which could misread the version, the "
+                    "Document ID, and the Document History table; the version and history aren't checked. Run begin "
+                    "again before the next change")
     (ok if same_file(f, rec) else fail).append("same file ID as at begin" if same_file(f, rec) else
                                                "file ID changed since begin: renamed, replaced, or copied over")
     now_id = doc_id(f) if is_opc(f) else None
-    if now_id == rec.get("doc_id"):
-        ok.append(f"Document ID unchanged ({rec['doc_id']['id']})" if rec.get("doc_id") else "no Document ID, as at begin")
+    if same_id(now_id, rec.get("doc_id")):
+        ok.append(f"Document ID unchanged ({show_id(now_id)})" if now_id else "no Document ID, as at begin")
+    elif old and not rec.get("doc_id"):
+        warn.append(f"Document ID {show_id(now_id)} (begin's older record has none to compare)")
     else:
-        fail.append(f"Document ID changed: was {(rec.get('doc_id') or {}).get('id') or 'none'}, now "
-                    f"{(now_id or {}).get('id') or 'none'}")
+        fail.append(f"Document ID changed: was {show_id(rec.get('doc_id'))}, now {show_id(now_id)}")
     if pathlib.Path(rec["archive"]).is_file():
         ok.append(f"archive copy there ({pathlib.Path(rec['archive']).name})")
     else:
         fail.append(f"archive copy missing ({rec['archive']})")
-    if pathlib.Path(rec["file"]).name != f.name:
+    if pathlib.Path(rec["file"]).name != pathlib.Path(os.path.realpath(str(f))).name:
         fail.append(f"name changed: was {rec['name']}")
-    found = detect_version(f)
-    cur_v = found[0] if found else None
-    if cur_v and vkey(cur_v) > vkey(rec["version"]):
-        ok.append(f"version bumped {rec['version']} -> {cur_v}")
-    elif cur_v:
-        warn.append(f"version inside the document is still {cur_v}; bump it")
-    else:
-        warn.append("no version found inside the document")
-    if is_opc(f) and f.suffix.lower() in (".docx", ".docm", ".dotx"):
-        hist = history_rows(f)
-        n = (len(hist) - 1) if hist else None
-        if n is None:
-            warn.append("no Document History table found")
-        elif rec.get("history_rows") is not None and n <= rec["history_rows"]:
-            warn.append("no Document History row added since begin")
+    if not old:
+        found = detect_version(f)
+        cur_v = found[0] if found else None
+        if cur_v and vkey(cur_v) > vkey(rec["version"]):
+            ok.append(f"version bumped {rec['version']} -> {cur_v}")
+        elif cur_v:
+            warn.append(f"version inside the document is still {cur_v}; bump it")
         else:
-            ok.append("Document History row added")
+            warn.append("no version found inside the document")
+        if found and found[2]:
+            warn.append(f"the document doesn't agree on its version: {disagreement(found)}")
+        if is_opc(f) and f.suffix.lower() in (".docx", ".docm", ".dotx"):
+            n = history_entries(history(f))
+            if n is None:
+                warn.append("no Document History table found")
+            elif rec.get("history_rows") is not None and n <= rec["history_rows"]:
+                warn.append("no Document History row added since begin")
+            else:
+                ok.append("Document History row added")
     if sha256(f) == rec["sha256"]:
         warn.append("the file hasn't changed since begin")
     code = 1 if fail else (3 if warn else 0)
@@ -484,7 +809,7 @@ def cmd_status(args):
     for r in recs:
         rows.append({"file": r["file"], "version": r["version"], "archive": r["archive"], "begun": r["begun"],
                      "last_write": r["writes"][-1]["at"] if r.get("writes") else None,
-                     "doc_id": (r.get("doc_id") or {}).get("id")})
+                     "doc_id": show_id(r.get("doc_id")) if r.get("doc_id") else None})
     return (0 if rows or not args.file else 2), {"records": rows}
 
 

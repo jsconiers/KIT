@@ -254,7 +254,9 @@ the budget's stop level (`COST_ESSENTIAL_MODES`); and `kit-replay DATE --resend`
 `briefs/unsent-RUN.txt`, asking separately from `--yes`. There's no new setting. From 1.8.10 the ask rules for
 `kit-replay --yes`, `--resend`, and `kit-ppmx actions apply` have a wildcard on each side (rerun the installer to add
 them), and a resend with work and personal delivery split gives each side its own text again (a text kept before
-1.8.10 can't be resent that way; deliver it yourself).
+1.8.10 can't be resent that way; deliver it yourself). `kit-inplace` reads SharePoint documents correctly from 1.8.10;
+a document begun with 1.8.8 or 1.8.9 needs `kit-inplace begin` again before its next `write`, and an archive copy
+those versions named from a SharePoint property (an odd version number) can be deleted by hand.
 
 **Windows:** `platform\windows\morning\register-tasks.ps1` registers the same runs in Task Scheduler
 ("Kit Morning Brief", "Kit Weekly Review", "Kit Work List", "Kit End of Day", "Kit Backup", "Kit
