@@ -29,7 +29,11 @@ What a replay reruns, and how:
                             Outlook channels save or open a draft). It's refused when the delivery didn't fail,
                             when the saved text is gone or belongs to a later day, or outside the dates above. A
                             text that went is moved to briefs/resent-MODE-DATE.txt and recorded, so it can't go
-                            twice unless a resend fails again.
+                            twice unless a resend fails again. Where work and personal items go different ways
+                            (DELIVERY_PERSONAL or DELIVERY_WORK), the run keeps the text's work and personal
+                            versions beside it (briefs/unsent-MODE-work.txt and -personal.txt, since 1.8.10),
+                            and each side gets its own text again; without the personal version the resend is
+                            refused, so the whole text, work items and all, never goes to the personal channels.
 
 It runs through the scheduled runner (run.sh replay, or run.ps1 replay on Windows), so a replay gets what a
 scheduled run gets: the run lock (a replay doesn't wait; when a run holds the lock, it's skipped and reported), the
@@ -253,6 +257,29 @@ def start_runner(kit, cfg, env_extra):
     return 0, start
 
 
+def split_delivery(cfg):
+    """Whether work and personal items go different ways (DELIVERY_PERSONAL or DELIVERY_WORK set). deliver.py then
+    gives each side its own text, and falls back to the whole text for the personal side when its own is missing."""
+    return any((cfg.get(k) or "").strip() for k in ("DELIVERY_PERSONAL", "DELIVERY_WORK"))
+
+
+def resend_refusal(kit, cfg, run):
+    """Why a resend of RUN's saved text must not go, or None. With split delivery the personal channels may get
+    only the personal version, which the run keeps beside the text since 1.8.10."""
+    if not split_delivery(cfg):
+        return None
+    p = kit / "briefs" / f"unsent-{run}-personal.txt"
+    try:
+        if p.read_text(encoding="utf-8", errors="replace").strip():
+            return None
+    except OSError:
+        pass
+    return (f"briefs/unsent-{run}.txt has no personal version beside it (briefs/{p.name}: the run didn't write one, "
+            "or the text was kept before Kit 1.8.10), and work and personal items go different ways here "
+            "(DELIVERY_PERSONAL, DELIVERY_WORK), so a resend would send the whole text, work items and all, to the "
+            "personal channels")
+
+
 def resend(kit, cfg, day, run, records, today, as_json):
     """--resend: redo only the failed delivery of that run, from the text it kept."""
     date = day.isoformat()
@@ -272,6 +299,11 @@ def resend(kit, cfg, day, run, records, today, as_json):
     if kept != day:
         print(f"kit-replay: briefs/{u.name} is from {fmt(kept)}, not {fmt(day)}: a later {run} run's delivery "
               f"failed too, so that's the text it holds. Resend {fmt(kept)} instead.", file=sys.stderr)
+        return 2
+    refusal = resend_refusal(kit, cfg, run)
+    if refusal:
+        print(f"kit-replay: not resent: {refusal}. Nothing was sent; deliver it yourself from briefs/{u.name}, or "
+              "leave it.", file=sys.stderr)
         return 2
     print(f"kit-replay: resending the {run} run of {fmt(day)} from briefs/{u.name} (drafts and notifications "
           "only; nothing is sent as mail) ...", flush=True)
@@ -352,12 +384,14 @@ def main(argv):
     rows, rerun, refused = plan(records, only)
     dl = ks.latest(records).get("delivery")
     can_resend = bool(dl and dl["status"] == "failed")
+    refusal = resend_refusal(kit, cfg, a.run) if can_resend else None
     run_flag = f" --run {a.run}" if a.run != "morning" else ""
 
     if not a.yes:
         if a.json:
             print(json.dumps({"date": date, "run": a.run, "steps": rows, "rerun": rerun, "refused": refused,
-                              "resend": can_resend}, indent=2, ensure_ascii=False))
+                              "resend": can_resend and not refusal,
+                              **({"resend_refused": refusal} if refusal else {})}, indent=2, ensure_ascii=False))
             return 2 if refused else 0
         print(f"kit-replay: the {a.run} run of {fmt(day)}")
         for r in rows:
@@ -368,7 +402,9 @@ def main(argv):
         for s in refused:
             print(f"kit-replay: {s!r} can't be rerun: it didn't fail, or it isn't one of this run's steps",
                   file=sys.stderr)
-        if can_resend:
+        if can_resend and refusal:
+            print(f"The delivery failed, but a resend would be refused: {refusal}.")
+        elif can_resend:
             print(f"To resend the saved text (delivery only, on its own yes): kit-replay {fmt(day)}{run_flag} --resend")
         if not rerun:
             print("Nothing to rerun.")

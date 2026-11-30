@@ -73,7 +73,7 @@ def write(p, text):
 def copy_repo(dest):
     for rel in ("README.md", "DEPENDENCIES.md", "platform/mac/install.sh", "platform/windows/install.ps1",
                 "shared/kit_setup.py", "shared/kit_permissions.py", "shared/kit_commands.py", "shared/commands.json",
-                "shared/doctor.py", "shared/kit_version.py", "shared/kit_config.py"):
+                "shared/kit_policy_drift.py", "shared/doctor.py", "shared/kit_version.py", "shared/kit_config.py"):
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         if rel == "DEPENDENCIES.md" and not (REPO / rel).exists():
             # Kit's installed copy has no DEPENDENCIES.md: a stand-in with a row for every registered command, as
@@ -101,7 +101,7 @@ def main():
     perm = load_module(REPO / "shared/kit_permissions.py", "kit_permissions_t")
     want_allow = [x for e in kc.commands(reg) for x in kc.rules(e, "allow")]
     want_ask = [x for e in kc.commands(reg) for x in kc.rules(e, "ask")]
-    cmd_rule = re.compile(r"^Bash\((" + "|".join(map(re.escape, names)) + r")[ )]")
+    cmd_rule = re.compile(r"^Bash\(\*?(" + "|".join(map(re.escape, names)) + r")[ )*]")   # also Bash(*name*...)
     check("kit_setup's command allow rules are exactly the registry's",
           [x for x in setup.ALLOW if cmd_rule.match(x)] == want_allow)
     check("kit_setup's command ask rules are exactly the registry's",
@@ -112,6 +112,15 @@ def main():
     check("RETIRED_ALLOW is the registry's", setup.RETIRED_ALLOW ==
           [x for e in kc.commands(reg) for x in kc.rules(e, "retired_allow")], setup.RETIRED_ALLOW)
     check("no rule is both allowed and asked", not set(setup.ALLOW) & set(setup.ASK), set(setup.ALLOW) & set(setup.ASK))
+    # 1.8.10: an ask pattern its own command's allow rule covers gets a wildcard on each side, so it still asks
+    # when the command is chained after another; one the allow rules don't cover stays a plain rule
+    covered = {"name": "kit-x", "session": {"allow": ["*"], "allow_why": "w", "ask": ["apply *", "*--yes*"],
+                                            "ask_why": "w"}}
+    plain = {"name": "kit-x", "session": {"allow": ["status *"], "allow_why": "w", "ask": ["apply *"], "ask_why": "w"}}
+    check("an ask pattern the command's own allow rule covers gets a wildcard on each side",
+          kc.rules(covered, "ask") == ["Bash(*kit-x apply*)", "Bash(*kit-x*--yes*)"], kc.rules(covered, "ask"))
+    check("... and one its allow rules don't cover stays a plain rule",
+          kc.rules(plain, "ask") == ["Bash(kit-x apply *)"], kc.rules(plain, "ask"))
     check("RECORD_COMMANDS is the registry's", perm.RECORD_COMMANDS == kc.record_commands(reg), perm.RECORD_COMMANDS)
     empty_kit = pathlib.Path(tempfile.mkdtemp(prefix="kit-commands-kit-"))
     try:

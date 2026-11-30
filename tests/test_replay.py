@@ -58,10 +58,14 @@ def run(tmp):
                                        'RETRY_ON="off"\nCALENDAR_CACHE="off"\n')
     (kit / "QUEUE.md").write_text("# Queue\n\n## Owner\n\n## Kit\n\n## Waiting on others\n\n## Done\n")
     delivered = tmp / "delivered.txt"
+    delivered_personal = tmp / "delivered-personal.txt"   # the personal version beside --text, as deliver.py reads it
     calls = tmp / "claude-calls.txt"
     (sh / "deliver.py").write_text(
-        "import sys,pathlib\nargs=sys.argv[1:]\nt=pathlib.Path(args[args.index('--text')+1]).read_text()\n"
-        f"open({str(delivered)!r},'a').write(t.strip()+'\\n')\n")
+        "import os,sys,pathlib\nif os.environ.get('FAKE_DELIVER_FAIL'): sys.exit(1)\n"
+        "args=sys.argv[1:]\np=pathlib.Path(args[args.index('--text')+1])\nt=p.read_text()\n"
+        f"open({str(delivered)!r},'a').write(t.strip()+'\\n')\n"
+        "q=p.with_name(p.stem+'-personal'+p.suffix)\n"
+        f"q.exists() and open({str(delivered_personal)!r},'a').write(q.read_text().strip()+'\\n')\n")
     (sh / "bin/kit-degraded").write_text(
         f"open({str(kit / 'briefs/latest-text.txt')!r},'w').write('degraded brief')\n"
         "import datetime\n"
@@ -83,6 +87,8 @@ if [ -n "${{KIT_REPLAY_ADDENDUM:-}}" ]; then
   echo "Kit · should never be delivered" > "{kit}/briefs/replay-text.txt"
 else
   echo "Kit test" > "{kit}/briefs/latest-text.txt"
+  [ -n "${{FAKE_SPLIT:-}}" ] && echo "Kit test, work side" > "{kit}/briefs/latest-text-work.txt"
+  [ -n "${{FAKE_SPLIT:-}}" ] && echo "Kit test, personal side" > "{kit}/briefs/latest-text-personal.txt"
   echo "Kit test" > "{kit}/briefs/weekly-text.txt"
   echo "# Brief" > "{kit}/briefs/{today}.md"
   [ -n "${{FAKE_SKIP:-}}" ] && printf 'skipped\\t%s\\tresearcher timed out\\nok\\tnot a status\\n' "$FAKE_SKIP" > "{kit}/briefs/steps-{today}-${{FAKE_MODE:-morning}}.txt"
@@ -91,7 +97,8 @@ echo '{{"type":"result","result":"done","total_cost_usd":0.01,"usage":{{}}}}'
 """)
     claude.chmod(0o755)
     base = dict(os.environ, HOME=str(home), KIT_DIR=str(kit), PATH=f"{home / '.local/bin'}:{os.environ['PATH']}")
-    for k in ("FAKE_FAIL", "FAKE_CONN_FAIL", "FAKE_SKIP", "FAKE_STILL", "FAKE_MODE", "KIT_REPLAY_ADDENDUM"):
+    for k in ("FAKE_FAIL", "FAKE_CONN_FAIL", "FAKE_SKIP", "FAKE_STILL", "FAKE_MODE", "FAKE_SPLIT", "FAKE_DELIVER_FAIL",
+              "KIT_REPLAY_ADDENDUM"):
         base.pop(k, None)
     rec = kit / f".install/logs/steps/{today}-morning.jsonl"
 
@@ -282,8 +289,57 @@ echo '{{"type":"result","result":"done","total_cost_usd":0.01,"usage":{{}}}}'
           r.stderr)
     cost.unlink()
 
+    # ---- 1.8.10: with work and personal delivery split, a failed delivery keeps the text's work and personal
+    # versions beside it, a resend gives the personal side its own version, and without that version it's refused
+    cfg = sh / "morning/config"
+    cfg.write_text(cfg.read_text() + 'DELIVERY_PERSONAL="imessage"\nDELIVERY_WORK="outlook-drafts"\n')
+    deliv_before = ndeliv()
+    runner(FAKE_SPLIT="1", FAKE_DELIVER_FAIL="1")
+    tl = ks_latest(rec)
+    b = kit / "briefs"
+    check("a failed delivery keeps the text with its work and personal versions beside it",
+          tl.get("delivery", {}).get("status") == "failed" and text(b / "unsent-morning.txt") == "Kit test"
+          and text(b / "unsent-morning-work.txt") == "Kit test, work side"
+          and text(b / "unsent-morning-personal.txt") == "Kit test, personal side",
+          (tl.get("delivery"), sorted(x.name for x in b.glob("unsent-*"))))
+    r = replay("today")
+    check("the preview offers --resend when the personal version is there", "--resend" in r.stdout
+          and "refused" not in r.stdout, r.stdout)
+    r = replay("today", "--resend")
+    check("--resend gives the personal channels the personal version", r.returncode == 0 and ndeliv() == deliv_before + 1
+          and (text(delivered_personal) or "").endswith("Kit test, personal side"),
+          r.stdout + r.stderr)
+    check("... and moves all three aside", not list(b.glob("unsent-morning*"))
+          and (b / f"resent-morning-{today}-personal.txt").exists() and (b / f"resent-morning-{today}-work.txt").exists()
+          and (b / f"resent-morning-{today}.txt").exists(), sorted(x.name for x in b.glob("*sent-morning*")))
+    (b / "unsent-morning.txt").write_text("Kit test, kept before 1.8.10\n")   # no work or personal version beside it
+    ks.add(kit, today, "morning", "delivery", "failed", "kept in briefs/unsent-morning.txt")
+    deliv_before = ndeliv()
+    r = replay("today")
+    check("the preview says a resend would be refused without the personal version",
+          "would be refused" in r.stdout and "kit-replay" in r.stdout, r.stdout)
+    r = replay("today", "--resend")
+    check("--resend is refused without the personal version, and sends nothing (exit 2)", r.returncode == 2
+          and "personal channels" in r.stderr and ndeliv() == deliv_before and (b / "unsent-morning.txt").exists(),
+          r.stderr)
+    r = replay("today", "--json")
+    j = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
+    check("... and the JSON preview says so", j.get("resend") is False and "personal" in j.get("resend_refused", ""), r.stdout)
+    cfg.write_text(cfg.read_text().replace('DELIVERY_PERSONAL="imessage"\nDELIVERY_WORK="outlook-drafts"\n', ""))
+    r = replay("today", "--resend")
+    check("with one way for everything, the same text resends as before", r.returncode == 0
+          and ndeliv() == deliv_before + 1, r.stdout + r.stderr)
+
     print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0
+
+
+def text(path):
+    """A file's text, stripped, or None when it isn't there."""
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
 
 
 def ks_latest(path):

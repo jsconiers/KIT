@@ -517,17 +517,24 @@ KIT_REPLAY_RUN=weekly KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="dates" KIT_REPLAY_
 grep -q '"step": "replay", "status": "skipped".*budget' "$WREC" 2>/dev/null && ! grep -q '"step": "dates"' "$WREC" \
   && ok "replay: a weekly replay is skipped at the stop level" || bad "weekly replay at stop: $(cat "$WREC" 2>/dev/null)"
 printf 'Kit unsent text\n' > "$KIT/briefs/unsent-morning.txt"; rm -f "$S/claude-args.txt"
+printf 'Kit unsent, work side\n' > "$KIT/briefs/unsent-morning-work.txt"
+printf 'Kit unsent, personal side\n' > "$KIT/briefs/unsent-morning-personal.txt"
 n_before=$(wc -l < "$REC" | tr -d ' ')
 KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="" KIT_REPLAY_MODEL="" KIT_REPLAY_RESEND=1 run replay
 tail -n +$((n_before + 1)) "$REC" | grep -q '"step": "delivery", "status": "delivered".*resent.*"replay": true' \
   && [ ! -f "$KIT/briefs/unsent-morning.txt" ] && [ -f "$KIT/briefs/resent-morning-$TD.txt" ] \
   && ok "resend: delivers the saved text, records it, and moves it aside" || bad "resend: $(tail -2 "$REC")"
+[ ! -f "$KIT/briefs/unsent-morning-work.txt" ] && [ ! -f "$KIT/briefs/unsent-morning-personal.txt" ] \
+  && [ -f "$KIT/briefs/resent-morning-$TD-work.txt" ] && [ -f "$KIT/briefs/resent-morning-$TD-personal.txt" ] \
+  && ok "resend: moves the text's work and personal versions aside with it (1.8.10)" \
+  || bad "resend split copies: $(ls "$KIT/briefs" | grep sent-morning | tr '\n' ' ')"
 [ ! -f "$S/claude-args.txt" ] && ok "resend: no model call, even at the budget's stop level" || bad "resend ran claude"
 n_before=$(wc -l < "$REC" | tr -d ' ')
 KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="" KIT_REPLAY_MODEL="" KIT_REPLAY_RESEND=1 run replay
 tail -n +$((n_before + 1)) "$REC" | grep -q '"step": "delivery", "status": "failed".*no saved text' \
   && ok "resend: with no saved text it records a failure and delivers nothing" || bad "resend no text: $(tail -1 "$REC")"
-rm -f "$LEDGER" "$WREC" "$KIT/briefs/resent-morning-$TD.txt" "$KIT/dates.json" "$KIT/.install/shared/bin/kit-dates"
+rm -f "$LEDGER" "$WREC" "$KIT/briefs/resent-morning-$TD.txt" "$KIT/briefs/resent-morning-$TD-work.txt" \
+  "$KIT/briefs/resent-morning-$TD-personal.txt" "$KIT/dates.json" "$KIT/.install/shared/bin/kit-dates"
 
 echo "run.ps1 tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

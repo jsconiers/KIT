@@ -112,7 +112,8 @@ connector timed out, the model run failed), `kit-replay DATE` shows which steps 
 delivered again: the redone sections go to `briefs/DATE-replay.md` and the day's brief gets a "Replayed" note. Only
 today and back to the second working day can be replayed, and a morning replay still runs when the budget is at its
 stop level, as the brief itself does. If only the delivery failed, `kit-replay DATE --resend` (its own yes) puts the
-saved text through the delivery channels again, once; it never sends mail.
+saved text through the delivery channels again, once; it never sends mail, and with work and personal delivery split,
+each side gets its own text again.
 
 Items waiting on someone else climb a nudge ladder. After 7 days Kit drafts a follow-up, at 14 a firmer one, at 28
 one copying your manager (by role, never a name), and at 42 an escalation: for a ticket, a request to escalate it;

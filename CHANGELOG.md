@@ -5,6 +5,27 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `kit-permissions drift` no longer reports Kit's own rules. Kit's allow rules for `kit-replay` and `kit-ppmx actions`
+  covered the commands its ask rules are there to catch, so on every install the drift test found three ask rules a
+  chained command could get round (`kit-replay *--yes*`, `kit-replay *--resend*`, `kit-ppmx actions apply *`), the
+  health check warned, and the score's Audit part lost 3 points. An ask pattern its own command's allow rules cover
+  is now written with a wildcard on each side (`Bash(*kit-replay*--yes*)`, `Bash(*kit-replay*--resend*)`,
+  `Bash(*kit-ppmx actions apply*)`), so it asks however the command is chained; `kit-commands sync` writes them that
+  way, and a test checks that Kit's own rules show no drift. The older forms an install already has stay, and don't
+  drift either. Rerun the installer to add the new ones (tests/test_policy_drift.py, tests/test_commands.py).
+- `kit-replay --resend` with work and personal delivery split (`DELIVERY_PERSONAL`, `DELIVERY_WORK`): the run kept
+  only the whole text, so a resend gave the personal channels the whole text, work items and all, and the work
+  channels nothing. A failed delivery now keeps the text's work and personal versions beside it
+  (`briefs/unsent-RUN-work.txt` and `-personal.txt`), each side gets its own again, and they move to
+  `briefs/resent-RUN-DATE-work.txt` and `-personal.txt` with it. Without the personal version (a text kept before
+  1.8.10), the resend is refused and nothing is sent; the preview says why. macOS and Windows
+  (tests/test_replay.py, tests/test_runps1.sh).
+- tests/test_inplace.py: the `--version` check looks for the `Archive/` folder the test made, so it passes on a
+  case-sensitive disk too.
+
 ## [1.8.9] - 2026-11-30
 
 ### Added

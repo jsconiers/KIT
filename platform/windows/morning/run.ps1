@@ -12,7 +12,8 @@
 #                      skipped (KIT_REPLAY_DATE, KIT_REPLAY_RUN, KIT_REPLAY_SHELL, KIT_REPLAY_MODEL): never
 #                      delivers, never waits for the lock, and gets the replayed run's permission lists
 #                      (1.8.9: a morning replay is essential at the budget's stop level; with
-#                      KIT_REPLAY_RESEND=1 it redoes only a failed delivery, from briefs\unsent-RUN.txt)
+#                      KIT_REPLAY_RESEND=1 it redoes only a failed delivery, from briefs\unsent-RUN.txt and,
+#                      since 1.8.10, its work and personal versions beside it)
 #   run.ps1 NAME       a run of your own: its prompt is .install\prompts\prompt-NAME.md (kept out of the
 #                      shared package), its short text briefs\NAME-text.txt, and its extra tools
 #                      ALLOW_TOOLS_<NAME> in the config (any run's extra tools can go there, too).
@@ -292,6 +293,25 @@ function Send-Brief([string]$textFile, [bool]$withBrief = $true) {
     return (Invoke-FileFallback "$Test$message" "channels '$Delivery' unavailable")
 }
 
+# A text that didn't go is kept for kit-replay --resend with its work and personal versions beside it (1.8.10:
+# briefs\unsent-MODE-work.txt and -personal.txt), so a resend gives each side its own text, as the run would have:
+# deliver.py finds them next to briefs\unsent-MODE.txt. A text that went clears all three.
+function Save-Unsent([string]$textFile) {
+    Copy-Item -LiteralPath $textFile -Destination (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
+    foreach ($side in @("work", "personal")) {
+        $src = $textFile -replace '\.txt$', "-$side.txt"
+        $dest = Join-Path $KitHome "briefs\unsent-$Mode-$side.txt"
+        if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $dest -Force -ErrorAction SilentlyContinue }
+        else { Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Clear-Unsent {
+    foreach ($name in @("unsent-$Mode.txt", "unsent-$Mode-work.txt", "unsent-$Mode-personal.txt")) {
+        Remove-Item -LiteralPath (Join-Path $KitHome "briefs\$name") -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # --- The run ---------------------------------------------------------------------------------
 Set-Location -LiteralPath $KitHome
 Remove-Item -LiteralPath $Text -Force -ErrorAction SilentlyContinue
@@ -485,10 +505,10 @@ if ($Mode -eq "eod" -and (Cfg "EOD_MODEL" "off") -ne "on" -and (Test-Path -Liter
     if ($rc -eq 0 -and (Test-NonEmpty $Text)) {
         if (Send-Brief $Text) {
             if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
-            Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
+            Clear-Unsent
             Write-Log "== delivered"
         } else {
-            Copy-Item -LiteralPath $Text -Destination (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
+            Save-Unsent $Text
             Write-Log "== delivery failed; kept unsent copy"
         }
     } else {
@@ -656,11 +676,11 @@ function Complete-Run {
     } elseif ($quietTrim -ne "") {
         if (Send-Brief $Text) {
             if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
-            Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
+            Clear-Unsent
             Write-Log "== delivered"
             Add-Step "delivery" "delivered"
         } else {
-            Copy-Item -LiteralPath $Text -Destination (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
+            Save-Unsent $Text
             Write-Log "== delivery failed; kept unsent copy"
             Add-Step "delivery" "failed" "kept in briefs\unsent-$Mode.txt"
         }
@@ -800,8 +820,9 @@ if ($OwnLock) {
 # From here on the lock is this run's; the finally at the end releases it.
 try {
 # kit-replay --resend: redo only the delivery of a run whose delivery failed, from the text it kept
-# (briefs\unsent-RUN.txt), through deliver.py (with the file fallback) as a run does. No model call, no other step;
-# deliver.py never sends mail. The record gets the result; a text that went moves to briefs\resent-RUN-DATE.txt.
+# (briefs\unsent-RUN.txt, with its work and personal versions beside it), through deliver.py (with the file
+# fallback) as a run does. No model call, no other step; deliver.py never sends mail. The record gets the result; a
+# text that went moves to briefs\resent-RUN-DATE.txt (its versions to resent-RUN-DATE-work.txt and -personal.txt).
 if ($Resend) {
     $u = Join-Path $KitHome "briefs\unsent-$RR.txt"
     $rb = Join-Path $KitHome $(if ($RR -eq "weekly") { "briefs\weekly-$RD.md" } else { "briefs\$RD.md" })
@@ -825,6 +846,12 @@ if ($Resend) {
         }
         if ($ok) {
             Move-Item -LiteralPath $u -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD.txt") -Force
+            foreach ($side in @("work", "personal")) {
+                $su = Join-Path $KitHome "briefs\unsent-$RR-$side.txt"
+                if (Test-Path -LiteralPath $su) {
+                    Move-Item -LiteralPath $su -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD-$side.txt") -Force
+                }
+            }
             Add-Step "delivery" "delivered" "resent by kit-replay"
             Write-Log "== resent"
         } else {

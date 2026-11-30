@@ -14,9 +14,12 @@ The registry has one entry per command in shared/bin, and a few help rows about 
   session     the rules Kit's installer adds to Claude Code's settings for it. "allow": runs without asking;
               "ask": asks every time, even when a broader allow rule covers it. Each is a list of patterns for
               what follows the command: "" for the command alone, "*" for anything, "list *" for list and
-              anything after it. "allow_why" and "ask_why" say why. "retired_allow": allow rules earlier
-              versions added that the installer takes out again (only where its install record shows it added
-              them)
+              anything after it. "allow_why" and "ask_why" say why. An ask pattern that one of the command's own
+              allow patterns also covers (kit-replay's "*--yes*" under its "*") is written with a wildcard on
+              each side, Bash(*kit-replay*--yes*), so the ask rule matches the command however it's chained or
+              wrapped and the allow rule can't let it through (kit-permissions drift; since 1.8.10).
+              "retired_allow": allow rules earlier versions added that the installer takes out again (only
+              where its install record shows it added them)
   changes     what it changes, when Kit's unattended runs must never run it: a string for the whole command,
               or {"subcommand": "what"} for some of its subcommands. Each becomes a deny rule in every
               unattended run ("Bash(<command> *)"), whatever the owner's own allow rules say
@@ -42,6 +45,8 @@ import os
 import re
 import textwrap
 from pathlib import Path
+
+from kit_policy_drift import base_command, matches, proposed_rule  # the drift test's own model of the matching
 
 HERE = Path(__file__).resolve().parent          # shared/
 ROOT = HERE.parent                               # the repository (or Kit's .install copy of it)
@@ -125,9 +130,21 @@ def session(e):
 
 
 def rules(e, kind):
-    """Command E's Claude Code rules of KIND (allow, ask, retired_allow)."""
+    """Command E's Claude Code rules of KIND (allow, ask, retired_allow). An ask pattern its own allow patterns
+    cover is written with a wildcard on each side (see covered)."""
     pats = session(e).get(kind) or []
-    return [rule(e["name"], p) for p in pats if isinstance(p, str)]
+    return [proposed_rule(f"{e['name']} {p}") if kind == "ask" and covered(e, p) else rule(e["name"], p)
+            for p in pats if isinstance(p, str)]
+
+
+def covered(e, pattern):
+    """Whether one of command E's allow patterns matches the command its ask PATTERN is there to catch. Then the
+    plain ask rule would only catch the command on its own: chained after another command (cd /tmp && ...), the
+    allow rule covers its part and the ask rule, judged on the whole command, doesn't match (kit-permissions
+    drift). The wildcard on each side matches it in every shape."""
+    sample = base_command(rule(e["name"], pattern)[len("Bash("):-1])
+    return any(matches(rule(e["name"], a)[len("Bash("):-1], sample)
+               for a in session(e).get("allow") or [] if isinstance(a, str))
 
 
 def changes(e):
@@ -508,7 +525,7 @@ def handwritten_rules(reg, root=None):
     for i, ln in enumerate(lines):
         if i in inside:
             continue
-        for m in re.finditer(r"Bash\(([a-z0-9-]+)[ )]", ln):
+        for m in re.finditer(r"Bash\(\*?([a-z0-9-]+)[ )*]", ln):    # also a wildcard-on-each-side rule
             if m.group(1) in names:
                 out.append(f"shared/kit_setup.py:{i + 1}: a rule for {m.group(1)} outside the generated block "
                            f"(put it in the registry's session rules)")

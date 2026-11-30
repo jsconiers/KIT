@@ -205,10 +205,10 @@ ASK += [
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
-    "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(kit-ppmx actions apply *)",
+    "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(*kit-ppmx actions apply*)",
     # kit-replay: A replay reruns steps and a model run, at a cost, and a resend delivers a brief again: each
     # asks, every time, separately.
-    "Bash(kit-replay *--yes*)", "Bash(kit-replay *--resend*)",
+    "Bash(*kit-replay*--yes*)", "Bash(*kit-replay*--resend*)",
 ]
 # Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
 # record shows Kit added them (an owner's own rule of the same text stays).

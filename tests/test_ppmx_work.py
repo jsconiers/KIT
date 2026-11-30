@@ -304,7 +304,8 @@ ok(rc == 0 and "no actions" in o, "minutes with no actions say so")
 # ---- Kit's permission rules for them ---------------------------------------------------------------------------------
 sys.path.insert(0, str(SHARED))
 import kit_setup  # noqa: E402
-ok("Bash(kit-ppmx actions apply *)" in kit_setup.ASK, "Claude Code asks before every apply")
+ok("Bash(*kit-ppmx actions apply*)" in kit_setup.ASK,
+   "Claude Code asks before every apply, chained or not (a wildcard on each side, since 1.8.10)")
 ok({"Bash(kit-ppmx pulse)", "Bash(kit-ppmx pulse *)", "Bash(kit-ppmx actions)", "Bash(kit-ppmx actions *)"}
    <= set(kit_setup.ALLOW), "the pulse and proposals (read only) don't ask")
 ok("Bash(kit-wrap)" in kit_setup.ALLOW and "Bash(kit-rehearse *)" in kit_setup.ASK,

@@ -149,6 +149,21 @@ try:
     r = pd.check([TMP / "absent.json"], kit_rules=[])
     ok(r["settings"] == [] and r["counts"]["probed"] == 0, "no settings file: nothing probed, no crash")
 
+    # ---- Kit's own rules (1.8.10): a fresh install has nothing that slips ----------------------------------------
+    import kit_setup
+    r = pd.check([settings("kit-defaults", allow=kit_setup.ALLOW, ask=kit_setup.ASK)], kit_rules=kit_setup.ASK)
+    ok(not r["counts"]["slips"] and not r["shadows"] and r["status"] != "drift" and pd.doctor_line(r)[0] == "ok",
+       "Kit's own allow and ask rules: no ask rule slips, so a fresh install reports no drift",
+       [x["rule"] for x in r["rules"] if x["slips"]])
+    ok({"Bash(*kit-replay*--yes*)", "Bash(*kit-replay*--resend*)", "Bash(*kit-ppmx actions apply*)"}
+       <= set(kit_setup.ASK) and "Bash(kit-replay *--yes*)" not in kit_setup.ASK,
+       "an ask rule its own command's allow rule covers gets a wildcard on each side")
+    old = ["Bash(kit-replay *--yes*)", "Bash(kit-replay *--resend*)", "Bash(kit-ppmx actions apply *)"]
+    r = pd.check([settings("kit-upgraded", allow=kit_setup.ALLOW, ask=kit_setup.ASK + old)], kit_rules=kit_setup.ASK)
+    ok(not r["counts"]["slips"] and r["status"] != "drift",
+       "an install that still has the 1.8.9 forms beside the new ones doesn't drift either",
+       [x["rule"] for x in r["rules"] if x["slips"]])
+
     # ---- the command ---------------------------------------------------------------------------------------------
     def cli(*args, env=ENV):
         p = subprocess.run([sys.executable, str(TOOL), "drift", *args], capture_output=True, text=True, env=env)

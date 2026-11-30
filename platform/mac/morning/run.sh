@@ -62,7 +62,8 @@
 # never waits for the lock (it's skipped and reported), and gets the replayed run's own permission lists.
 # A morning replay counts as essential at the budget's stop level, as the morning brief does (1.8.9). With
 # KIT_REPLAY_RESEND=1 (kit-replay --resend) it redoes only a failed delivery from briefs/unsent-RUN.txt, with no
-# model call, through deliver.py (which never sends mail).
+# model call, through deliver.py (which never sends mail); since 1.8.10 the text's work and personal versions are
+# kept beside it, so each side gets its own text again.
 # One run at a time: a run that finds another still going after RUN_LOCK_WAIT seconds is skipped and reported,
 # never run alongside it (the morning brief comes from kit-degraded instead).
 MODE="${1:-morning}"
@@ -165,6 +166,18 @@ deliver() {
   [ -n "$TEST" ] && dargs+=(--test)
   python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}"
 }
+# A text that didn't go is kept for kit-replay --resend with its work and personal versions beside it (1.8.10:
+# briefs/unsent-MODE-work.txt and -personal.txt), so a resend gives each side its own text, as the run would have:
+# deliver.py finds them next to briefs/unsent-MODE.txt. A text that went clears all three.
+keep_unsent() {
+  local side
+  cp "$1" "briefs/unsent-$MODE.txt"
+  for side in work personal; do
+    if [ -f "${1%.txt}-$side.txt" ]; then cp "${1%.txt}-$side.txt" "briefs/unsent-$MODE-$side.txt"
+    else rm -f "briefs/unsent-$MODE-$side.txt"; fi
+  done
+}
+clear_unsent() { rm -f "briefs/unsent-$MODE.txt" "briefs/unsent-$MODE-work.txt" "briefs/unsent-$MODE-personal.txt"; }
 
 cd "$KIT" || exit 1
 rm -f "$TEXT" "${TEXT%.txt}-work.txt" "${TEXT%.txt}-personal.txt"   # never resend an old text
@@ -260,10 +273,10 @@ if [ "$MODE" = "eod" ] && [ "${EOD_MODEL:-off}" != "on" ] && [ -f "$KIT/.install
   if [ "$rc" -eq 0 ] && [ -s "$TEXT" ]; then
     if deliver "$TEXT" >> "$LOG" 2>&1; then
       [ -z "$TEST" ] && touch "$DONE"
-      rm -f "briefs/unsent-$MODE.txt"
+      clear_unsent
       echo "== delivered" >> "$LOG"
     else
-      cp "$TEXT" "briefs/unsent-$MODE.txt"
+      keep_unsent "$TEXT"
       echo "== delivery failed" >> "$LOG"
     fi
   else
@@ -403,11 +416,11 @@ finish() {
   elif [ -s "$TEXT" ]; then
     if deliver "$TEXT" >> "$LOG" 2>&1; then
       [ -z "$TEST" ] && touch "$DONE"
-      rm -f "briefs/unsent-$MODE.txt"
+      clear_unsent
       echo "== delivered" >> "$LOG"
       step_rec delivery delivered
     else
-      cp "$TEXT" "briefs/unsent-$MODE.txt"
+      keep_unsent "$TEXT"
       echo "== delivery failed" >> "$LOG"
       step_rec delivery failed "kept in briefs/unsent-$MODE.txt"
     fi
@@ -536,9 +549,10 @@ else
   exit 0
 fi
 # kit-replay --resend: redo only the delivery of a run whose delivery failed, from the text it kept
-# (briefs/unsent-RUN.txt), through deliver.py as a run does. No model call, no other step. deliver.py never sends
-# mail (Outlook channels save or open a draft). The record of the run gets the result; a text that went is moved
-# to briefs/resent-RUN-DATE.txt, so it can't go twice unless a resend fails again.
+# (briefs/unsent-RUN.txt, with its work and personal versions beside it), through deliver.py as a run does. No model
+# call, no other step. deliver.py never sends mail (Outlook channels save or open a draft). The record of the run gets
+# the result; a text that went is moved to briefs/resent-RUN-DATE.txt (its versions to resent-RUN-DATE-work.txt and
+# -personal.txt), so it can't go twice unless a resend fails again.
 if [ -n "$RESEND" ]; then
   U="briefs/unsent-$RR.txt"; RB="briefs/$RD.md"; [ "$RR" = "weekly" ] && RB="briefs/weekly-$RD.md"
   echo "== $(date) resend of the $RR run of $RD" >> "$LOG"
@@ -548,6 +562,9 @@ if [ -n "$RESEND" ]; then
     dargs=(--mode "$RR" --text "$U"); [ -f "$RB" ] && dargs+=(--brief "$RB")
     if python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}" >> "$LOG" 2>&1; then
       mv -f "$U" "briefs/resent-$RR-$RD.txt"
+      for side in work personal; do
+        if [ -f "briefs/unsent-$RR-$side.txt" ]; then mv -f "briefs/unsent-$RR-$side.txt" "briefs/resent-$RR-$RD-$side.txt"; fi
+      done
       step_rec delivery delivered "resent by kit-replay"
       echo "== resent" >> "$LOG"
     else

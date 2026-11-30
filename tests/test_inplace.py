@@ -131,7 +131,7 @@ try:
     code, out = run("begin", d5)
     ok(code == 1 and "--version" in out, "begin refuses without a version and asks for --version", out)
     code, out = js("begin", d5, "--version", "v0.2")
-    ok(code == 0 and out["version"] == "0.2" and (lib2 / "archive" / "nover v0.2.docx").is_file(),
+    ok(code == 0 and out["version"] == "0.2" and (lib2 / "Archive" / "nover v0.2.docx").is_file(),
        "--version gives the version (leading v dropped)", out)
 
     # ---- write: in place, same file ID ----
