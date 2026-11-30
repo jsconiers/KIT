@@ -5,10 +5,16 @@
                                                   rerun; changes nothing
   kit-replay [DATE] --yes [--steps a,b]           rerun them (only the ones named with --steps)
   kit-replay [DATE] --json                        the same, as JSON
+  kit-replay [DATE] --resend                      redo only a failed delivery, from the text the run kept
 
 DATE is today (the default), yesterday, DD-Mmm-YYYY, or YYYY-MM-DD; --run is morning (the default) or weekly.
 Each run since Kit 1.8.8 keeps a record of its steps (.install/logs/steps/, written by run.sh and run.ps1; see
 shared/kit_steps.py). A date with no record is refused.
+
+Which dates: today and back to the second working day before it (working days are the days the morning run
+doesn't skip, SKIP_DAYS in the config, or Monday to Friday when it isn't set). An older date is refused: a replay
+can't recreate a past day's calendar or mail. For a date that isn't today, the rerun steps use today's data, and
+the addendum says so.
 
 What a replay reruns, and how:
   the runner's own steps    the Outlook check (and the calendar copy), the health check, the audit, the connector
@@ -17,22 +23,30 @@ What a replay reruns, and how:
   model sections            the model run (when it failed and the brief was degraded) or the sections it said it
                             couldn't finish (the horizon scan, the calendar, ...): one focused model run that writes
                             only an addendum, briefs/DATE-replay.md (weekly: briefs/weekly-DATE-replay.md)
-  delivery                  never: nothing is delivered or sent again. A text whose delivery failed stays in
-                            briefs/unsent-MODE.txt for you.
+  delivery                  never with --yes. A text whose delivery failed stays in briefs/unsent-MODE.txt;
+                            --resend (its own yes, separate from --yes) redoes only that delivery, from that
+                            text, through the run's delivery channels (deliver.py, which never sends mail: the
+                            Outlook channels save or open a draft). It's refused when the delivery didn't fail,
+                            when the saved text is gone or belongs to a later day, or outside the dates above. A
+                            text that went is moved to briefs/resent-MODE-DATE.txt and recorded, so it can't go
+                            twice unless a resend fails again.
 
 It runs through the scheduled runner (run.sh replay, or run.ps1 replay on Windows), so a replay gets what a
 scheduled run gets: the run lock (a replay doesn't wait; when a run holds the lock, it's skipped and reported), the
 usage-limit and budget guards, the unattended deny list for that run (kit-permissions explain morning), the cost
-ledger, Kit's private history, and the dashboard rebuild. The model section run may not change the queue, so it
+ledger, Kit's private history, and the dashboard rebuild. A morning replay counts as essential at the budget's
+stop level, as the morning brief does (COST_ESSENTIAL_MODES): it still runs, with the model's part skipped while
+the budget is stopped and degraded mode is on; a weekly replay is skipped. A resend makes no model call, so the
+budget and usage-limit guards don't stop it. The model section run may not change the queue, so it
 adds no to-dos, follow-up drafts, or proposals twice. When the date isn't today, the rerun steps use today's data,
 and the addendum says so.
 
 Afterwards each rerun step's result is added to the run's record (marked as a replay), and a "Replayed" section,
 with each step and a pointer to the addendum, is added to the end of that day's brief. --yes is for a session,
-on the owner's yes; scheduled runs and texts never replay.
+on the owner's yes, and so is --resend (each asks separately); scheduled runs and texts never replay or resend.
 
-Exit status: 0 done (or nothing to rerun), 1 a rerun step failed, 2 no record or a bad argument, 3 a run holds the
-lock or Kit is paused.
+Exit status: 0 done (or nothing to rerun), 1 a rerun step or the resend failed, 2 no record, a date outside the
+window, or a bad argument, 3 a run holds the lock or Kit is paused.
 """
 import argparse
 import datetime as dt
@@ -72,6 +86,22 @@ def parse_date(s, today):
         except ValueError:
             pass
     raise ValueError(f"not a date: {s!r} (use today, yesterday, DD-Mmm-YYYY, or YYYY-MM-DD)")
+
+
+def non_working(cfg):
+    """ISO weekdays (1 Monday ... 7 Sunday) that aren't working days: SKIP_DAYS, else Saturday and Sunday."""
+    days = {int(x) for x in re.findall(r"[1-7]", cfg.get("SKIP_DAYS", "") or "")}
+    return days or {6, 7}
+
+
+def earliest(today, cfg, back=2):
+    """The second working day before today: the oldest date a replay or resend may name."""
+    skip, d, n = non_working(cfg), today, 0
+    while n < back:
+        d -= dt.timedelta(days=1)
+        if d.isoweekday() not in skip:
+            n += 1
+    return d
 
 
 def brief_path(kit, date, run):
@@ -160,7 +190,8 @@ def plan(records, only=None):
             want = False
         if want:
             if k == "never":
-                action = "not rerun: Kit never delivers twice (the text is in briefs/unsent-*.txt)"
+                action = ("not rerun by --yes: Kit never delivers twice; the text is in briefs/unsent-*.txt, and "
+                          "--resend redoes only that delivery, on its own yes")
             else:
                 action = "rerun"
                 rerun.append(step)
@@ -199,6 +230,78 @@ def append_brief(kit, date, run, results, addendum, today, now):
     return b
 
 
+def start_runner(kit, cfg, env_extra):
+    """Run run.sh/run.ps1 in replay mode, after the pause and lock checks. (rc, start) or (3/2/1, None)."""
+    if (kit / ".install" / "PAUSED").exists():
+        print("kit-replay: Kit is paused (kit-pause), so nothing is rerun or resent.", file=sys.stderr)
+        return 3, None
+    holder = lock_holder(kit, cfg)
+    if holder:
+        print(f"kit-replay: skipped: another run ({holder}) holds the lock, and Kit never runs two at once. "
+              "Try again when it's finished.", file=sys.stderr)
+        return 3, None
+    cmd, script = runner_cmd(kit)
+    if not script.exists():
+        print(f"kit-replay: the runner isn't installed ({script})", file=sys.stderr)
+        return 2, None
+    start = dt.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        subprocess.run(cmd, env=dict(os.environ, **env_extra), timeout=4 * 3600)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"kit-replay: the runner didn't run: {e}", file=sys.stderr)
+        return 1, None
+    return 0, start
+
+
+def resend(kit, cfg, day, run, records, today, as_json):
+    """--resend: redo only the failed delivery of that run, from the text it kept."""
+    date = day.isoformat()
+    last = ks.latest(records).get("delivery")
+    if not last or last["status"] != "failed":
+        st = last["status"] if last else "not recorded"
+        why = " (it was already resent)" if last and last.get("replay") and st == "delivered" else ""
+        print(f"kit-replay: nothing to resend: the {run} run of {fmt(day)} didn't fail to deliver "
+              f"(delivery: {st}{why}).", file=sys.stderr)
+        return 2
+    u = kit / "briefs" / f"unsent-{run}.txt"
+    if not u.exists() or not u.read_text(encoding="utf-8", errors="replace").strip():
+        print(f"kit-replay: nothing to resend: briefs/{u.name} is gone or empty (a later {run} run delivered, "
+              "or it was cleared).", file=sys.stderr)
+        return 2
+    kept = dt.date.fromtimestamp(u.stat().st_mtime)
+    if kept != day:
+        print(f"kit-replay: briefs/{u.name} is from {fmt(kept)}, not {fmt(day)}: a later {run} run's delivery "
+              f"failed too, so that's the text it holds. Resend {fmt(kept)} instead.", file=sys.stderr)
+        return 2
+    print(f"kit-replay: resending the {run} run of {fmt(day)} from briefs/{u.name} (drafts and notifications "
+          "only; nothing is sent as mail) ...", flush=True)
+    rc, start = start_runner(kit, cfg, {"KIT_REPLAY_DATE": date, "KIT_REPLAY_RUN": run, "KIT_REPLAY_SHELL": "",
+                                        "KIT_REPLAY_MODEL": "", "KIT_REPLAY_RESEND": "1",
+                                        "KIT_REPLAY_ADDENDUM": str(addendum_path(kit, date, run))})
+    if start is None:
+        return rc
+    after = [r for r in (ks.load(kit, date, run) or []) if r.get("replay") and r.get("ts", "") >= start
+             and r["step"] in ("delivery", "replay")]
+    if not after:
+        print("kit-replay: the runner recorded nothing; see today's log in .install/logs/.", file=sys.stderr)
+        return 1
+    res = after[-1]
+    if res["step"] == "replay":
+        print(f"kit-replay: skipped: {res.get('detail', '')}", file=sys.stderr)
+        return 3
+    ok = res["status"] == "delivered"
+    b = brief_path(kit, date, run)
+    if b.exists():
+        with open(b, "a", encoding="utf-8", newline="\n") as f:
+            f.write(f"\n\n## Resent {dt.datetime.now():%H:%M} {fmt(today)} (kit-replay)\n- delivery: {res['status']}"
+                    + (f" ({res['detail']})" if res.get("detail") else "") + "\n")
+    if as_json:
+        print(json.dumps({"date": date, "run": run, "resend": res}, indent=2, ensure_ascii=False))
+    else:
+        print(f"  delivery         {res['status']:<10} {res.get('detail', '')}".rstrip())
+    return 0 if ok else 1
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-replay", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -206,12 +309,19 @@ def main(argv):
     ap.add_argument("--run", choices=ks.MODES, default="morning")
     ap.add_argument("--steps", help="comma-separated steps to rerun (of the ones that failed or were skipped)")
     ap.add_argument("--yes", action="store_true", help="rerun them (in a session, on the owner's yes)")
+    ap.add_argument("--resend", action="store_true",
+                    help="redo only a failed delivery, from the text the run kept (its own yes; never sends mail)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--kit", help=argparse.SUPPRESS)
+    ap.add_argument("--today", help=argparse.SUPPRESS)   # tests: pretend it's this date (YYYY-MM-DD)
     a = ap.parse_args(argv)
     kit = ks.kit_dir(a.kit)
     now = dt.datetime.now()
-    today = now.date()
+    today = dt.date.fromisoformat(a.today) if a.today else now.date()
+    if a.resend and (a.yes or a.steps):
+        print("kit-replay: --resend works on its own: it redoes only the delivery. Rerun steps with --yes "
+              "separately.", file=sys.stderr)
+        return 2
     try:
         day = parse_date(a.date, today)
     except ValueError as e:
@@ -219,6 +329,13 @@ def main(argv):
         return 2
     if day > today:
         print(f"kit-replay: {fmt(day)} hasn't happened yet", file=sys.stderr)
+        return 2
+    cfg = read_config(kit)
+    first = earliest(today, cfg)
+    if day < first:
+        print(f"kit-replay: {fmt(day)} is too far back: only today and back to {fmt(first)} (two working days) can "
+              "be replayed or resent. A replay can't recreate a past day's calendar or mail, so an older run "
+              "would only mix today's data into an old brief.", file=sys.stderr)
         return 2
     date = day.isoformat()
     records = ks.load(kit, date, a.run)
@@ -229,13 +346,18 @@ def main(argv):
         print(f"kit-replay: no record of a {a.run} run on {fmt(day)}, so there's nothing to replay "
               f"(runs keep a step record from Kit 1.8.8 on).{hint}", file=sys.stderr)
         return 2
+    if a.resend:
+        return resend(kit, cfg, day, a.run, records, today, a.json)
     only = [s for s in (a.steps or "").split(",") if s.strip()] or None
     rows, rerun, refused = plan(records, only)
+    dl = ks.latest(records).get("delivery")
+    can_resend = bool(dl and dl["status"] == "failed")
+    run_flag = f" --run {a.run}" if a.run != "morning" else ""
 
     if not a.yes:
         if a.json:
-            print(json.dumps({"date": date, "run": a.run, "steps": rows, "rerun": rerun, "refused": refused},
-                             indent=2, ensure_ascii=False))
+            print(json.dumps({"date": date, "run": a.run, "steps": rows, "rerun": rerun, "refused": refused,
+                              "resend": can_resend}, indent=2, ensure_ascii=False))
             return 2 if refused else 0
         print(f"kit-replay: the {a.run} run of {fmt(day)}")
         for r in rows:
@@ -246,14 +368,15 @@ def main(argv):
         for s in refused:
             print(f"kit-replay: {s!r} can't be rerun: it didn't fail, or it isn't one of this run's steps",
                   file=sys.stderr)
+        if can_resend:
+            print(f"To resend the saved text (delivery only, on its own yes): kit-replay {fmt(day)}{run_flag} --resend")
         if not rerun:
             print("Nothing to rerun.")
             return 2 if refused else 0
         print("Would rerun: " + ", ".join(rerun) + ". Nothing is delivered again.")
         if day != today:
             print(f"It's not {fmt(day)} any more, so the rerun steps would use today's data.")
-        print(f"To rerun: kit-replay {fmt(day)}" + (f" --run {a.run}" if a.run != "morning" else "")
-              + (f" --steps {','.join(rerun)}" if only else "") + " --yes")
+        print(f"To rerun: kit-replay {fmt(day)}{run_flag}" + (f" --steps {','.join(rerun)}" if only else "") + " --yes")
         return 2 if refused else 0
 
     if refused:
@@ -264,30 +387,14 @@ def main(argv):
     if not rerun:
         print("kit-replay: nothing to rerun.")
         return 0
-    if (kit / ".install" / "PAUSED").exists():
-        print("kit-replay: Kit is paused (kit-pause), so nothing is rerun.", file=sys.stderr)
-        return 3
-    cfg = read_config(kit)
-    holder = lock_holder(kit, cfg)
-    if holder:
-        print(f"kit-replay: skipped: another run ({holder}) holds the lock, and Kit never runs two at once. "
-              "Try again when it's finished.", file=sys.stderr)
-        return 3
-    cmd, script = runner_cmd(kit)
-    if not script.exists():
-        print(f"kit-replay: the runner isn't installed ({script})", file=sys.stderr)
-        return 2
     shell = [s for s in rerun if ks.kind(s) == "shell"]
     model = [s for s in rerun if ks.kind(s) == "model"]
-    env = dict(os.environ, KIT_REPLAY_DATE=date, KIT_REPLAY_RUN=a.run, KIT_REPLAY_SHELL=" ".join(shell),
-               KIT_REPLAY_MODEL="; ".join(model), KIT_REPLAY_ADDENDUM=str(addendum_path(kit, date, a.run)))
-    start = now.strftime("%Y-%m-%dT%H:%M:%S")
     print(f"kit-replay: rerunning {', '.join(rerun)} for the {a.run} run of {fmt(day)} ...", flush=True)
-    try:
-        subprocess.run(cmd, env=env, timeout=4 * 3600)
-    except (OSError, subprocess.SubprocessError) as e:
-        print(f"kit-replay: the runner didn't run: {e}", file=sys.stderr)
-        return 1
+    rc, start = start_runner(kit, cfg, {"KIT_REPLAY_DATE": date, "KIT_REPLAY_RUN": a.run,
+                                        "KIT_REPLAY_SHELL": " ".join(shell), "KIT_REPLAY_MODEL": "; ".join(model),
+                                        "KIT_REPLAY_ADDENDUM": str(addendum_path(kit, date, a.run))})
+    if start is None:
+        return rc
     after = [r for r in (ks.load(kit, date, a.run) or []) if r.get("replay") and r.get("ts", "") >= start]
     if not after:
         print("kit-replay: the runner recorded nothing; see today's log in .install/logs/.", file=sys.stderr)

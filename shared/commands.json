@@ -635,14 +635,14 @@
       "name": "kit-replay",
       "usage": "kit-replay [DATE]",
       "area": "ops",
-      "help": "Rerun only the steps of a morning brief or weekly review that failed or were skipped, from the step record each run keeps: the runner's own steps (Outlook, health, audit, connectors, alerts, dates, renewals) and, when the model's part failed, one focused model run that writes only an addendum (`briefs/DATE-replay.md`). Shows the plan by default; `--yes` reruns, under the run lock, the usage-limit and budget guards, and that run's own deny list. Never delivers again, adds no to-dos, and adds a Replayed section to the day's brief",
+      "help": "Rerun only the steps of a morning brief or weekly review that failed or were skipped, from the step record each run keeps: the runner's own steps (Outlook, health, audit, connectors, alerts, dates, renewals) and, when the model's part failed, one focused model run that writes only an addendum (`briefs/DATE-replay.md`). Today and back to the second working day only. Shows the plan by default; `--yes` reruns, under the run lock, the usage-limit and budget guards (a morning replay is essential, like the morning brief), and that run's own deny list, and never delivers; `--resend`, on its own yes, redoes only a failed delivery from the saved text (drafts and notifications, never mail). Adds no to-dos, and adds a Replayed or Resent section to the day's brief",
       "session": {
         "allow": ["", "*"],
         "allow_why": "The preview only reads the run's step record.",
-        "ask": ["*--yes*"],
-        "ask_why": "A replay reruns steps and a model run, at a cost: it asks, every time."
+        "ask": ["*--yes*", "*--resend*"],
+        "ask_why": "A replay reruns steps and a model run, at a cost, and a resend delivers a brief again: each asks, every time, separately."
       },
-      "changes": "the day's brief and the run's step record (it reruns the run's steps)"
+      "changes": "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"
     },
     {
       "name": "kit-cost",

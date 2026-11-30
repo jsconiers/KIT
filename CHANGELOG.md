@@ -5,6 +5,30 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- `kit-replay --resend`: redo only a failed delivery of a morning brief or weekly review, from the text the run kept
+  (`briefs/unsent-RUN.txt`), through the run's own delivery channels (`deliver.py`; on Windows with its file fallback).
+  It asks on its own yes, separate from `--yes` (a new ask rule, `Bash(kit-replay *--resend*)`), and never sends mail:
+  the Outlook channels save or open a draft. It's refused when the delivery didn't fail, when the saved text is gone
+  or is a later day's, or outside the replay window; a text that went moves to `briefs/resent-RUN-DATE.txt` and is
+  recorded in the run's step record, so it can't go twice unless a resend fails again. No model call, so the budget
+  and usage-limit guards don't stop it; the brief gets a "Resent" line (tests/test_replay.py, tests/test_runps1.sh).
+
+### Changed
+- `kit-replay`: a morning replay counts as essential at the budget's stop level, as the morning brief does
+  (`COST_ESSENTIAL_MODES`): it still runs, with the model's part skipped while the budget is stopped and degraded mode
+  is on. A weekly replay is still skipped. macOS and Windows.
+- `kit-replay`: only today and back to the second working day before it (working days are the days `SKIP_DAYS`
+  doesn't skip, or Monday to Friday) can be replayed or resent; an older date is refused, because a replay can't
+  recreate a past day's calendar or mail. A past date inside the window still says the steps used today's data.
+
+### Fixed
+- `kit-permissions drift`: the rule it suggests for a gap is built from the ask rule's literal parts
+  (`Bash(kit-replay *--yes*)` now gets `Bash(*kit-replay*--yes*)`), never from the probe command, which put probe
+  text in the suggestion (tests/test_policy_drift.py).
+
 ## [1.8.8] - 2026-11-30
 
 ### Added

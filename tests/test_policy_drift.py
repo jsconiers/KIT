@@ -72,6 +72,19 @@ try:
     ok(pd.parts("echo `rm x`")[-1] == "rm x", "backticks are a part of their own")
     ok(pd.proposed_rule("osascript *") == "Bash(*osascript*)" and pd.proposed_rule("git push") == "Bash(*git push*)",
        "the proposed catch-all has a wildcard on each side")
+    ok(pd.proposed_rule("kit-tool *--yes*") == "Bash(*kit-tool*--yes*)",
+       "a mid-pattern wildcard: the suggestion keeps the rule's literal parts in order", pd.proposed_rule("kit-tool *--yes*"))
+    ok(pd.proposed_rule("kit-tool sub apply *") == "Bash(*kit-tool sub apply*)"
+       and pd.proposed_rule("git push * --force*") == "Bash(*git push*--force*)",
+       "multi-word rules keep their words, with a wildcard between literal parts")
+    ok(pd.proposed_rule("rm:*") == "Bash(*rm*)" and pd.proposed_rule("*") is None,
+       "a legacy :* prefix rule, and a bare wildcard has no suggestion")
+    ok(all("kitprobe" not in (pd.proposed_rule(r) or "") and pd.PROBE_ARG not in (pd.proposed_rule(r) or "")
+           for r in ("kit-tool *--yes*", "rm *", "git push * --force*", "a * b * c")),
+       "no probe text ever ends up in a suggestion")
+    sug = pd.proposed_rule("kit-tool *--yes*")
+    ok(all(pd.matches(sug[5:-1], cmd) for _, cmd in pd.probes("kit-tool *--yes*")),
+       "the suggested rule catches every probe of its rule", sug)
     names = [n for n, _ in pd.probes("rm *")]
     ok(len(names) == 13 and {"plain", "after cd &&", "bash -c", "env", "$(...)", "xargs", "python3 -c"} <= set(names),
        "every shape is probed", names)

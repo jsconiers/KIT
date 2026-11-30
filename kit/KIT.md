@@ -131,7 +131,9 @@ of this. Audit issues go at the top of the next brief. Their instructions are in
 When a brief or review came out partial, run `kit-replay DATE` to show {{OWNER}} what failed and what a replay would
 rerun; only on his yes, run `kit-replay DATE --yes` (one approval each time; it costs a model run when the model's
 part is included). Never replay from a scheduled run, a text, or another agent. A replay never delivers; point him at
-`briefs/DATE-replay.md`. Waiting items climb a nudge ladder (`WAITING_LADDER`, 14, 28 and 42 days: firmer, CC his
+`briefs/DATE-replay.md`. Only today and back to the second working day can be replayed, and a morning replay still runs
+at the budget's stop level. When only the delivery failed, `kit-replay DATE --resend` puts the saved text through the
+delivery channels again: it needs its own yes (separate from `--yes`) and never sends mail. Waiting items climb a nudge ladder (`WAITING_LADDER`, 14, 28 and 42 days: firmer, CC his
 manager, escalation); give the step and the next one's date, and point at the draft in `briefs/followups/`. Never
 send one, and never fill in a manager's name.
 

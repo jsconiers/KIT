@@ -60,6 +60,9 @@
 # kit-replay with KIT_REPLAY_DATE, KIT_REPLAY_RUN, KIT_REPLAY_SHELL, and KIT_REPLAY_MODEL, reruns the runner's own
 # steps and, when the model's part failed, one focused model run that writes only an addendum. It never delivers,
 # never waits for the lock (it's skipped and reported), and gets the replayed run's own permission lists.
+# A morning replay counts as essential at the budget's stop level, as the morning brief does (1.8.9). With
+# KIT_REPLAY_RESEND=1 (kit-replay --resend) it redoes only a failed delivery from briefs/unsent-RUN.txt, with no
+# model call, through deliver.py (which never sends mail).
 # One run at a time: a run that finds another still going after RUN_LOCK_WAIT seconds is skipped and reported,
 # never run alongside it (the morning brief comes from kit-degraded instead).
 MODE="${1:-morning}"
@@ -113,6 +116,10 @@ DONE="$LOGDIR/$TODAY.$MODE.done"
 STEPS_PY="$KIT/.install/shared/kit_steps.py"
 REC_MODE="$MODE"; REC_DATE="$TODAY"; REC_FLAG=(); SELF_STEP="model"
 if [ "$MODE" = "replay" ]; then REC_MODE="$RR"; REC_DATE="$RD"; REC_FLAG=(--replay); SELF_STEP="replay"; fi
+# ESS_MODE: the mode the budget guard judges. A replay counts as the run it replays, so a morning replay is
+# essential (COST_ESSENTIAL_MODES) like the morning brief. RESEND: kit-replay --resend (delivery only, no model).
+ESS_MODE="$MODE"; RESEND=""
+if [ "$MODE" = "replay" ]; then ESS_MODE="$RR"; [ "${KIT_REPLAY_RESEND:-}" = "1" ] && RESEND=1; fi
 step_rec() {
   [[ "$REC_MODE" = (morning|weekly) ]] && [ -f "$STEPS_PY" ] || return 0
   python3 "$STEPS_PY" add --kit "$KIT" --mode "$REC_MODE" --date "$REC_DATE" --step "$1" --status "$2" \
@@ -283,7 +290,7 @@ if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
   COST_LEVEL=${COST_LINE%% *}
   COST_PCT=$(print -r -- "$COST_LINE" | cut -d' ' -f2 | tr -d ';')
   case "$COST_LEVEL" in ok|warn|stop) ;; *) COST_LEVEL="ok" ;; esac
-  if [ "$COST_LEVEL" = "stop" ] && [[ " ${COST_ESSENTIAL_MODES:-morning} " != *" $MODE "* ]]; then
+  if [ -z "$RESEND" ] && [ "$COST_LEVEL" = "stop" ] && [[ " ${COST_ESSENTIAL_MODES:-morning} " != *" $ESS_MODE "* ]]; then
     echo "== $(date) $MODE run skipped: $COST_PCT of the monthly budget used (stop at ${COST_STOP_PCT:-95}%)" >> "$LOG"
     step_rec "$SELF_STEP" skipped "$COST_PCT of the monthly budget used"
     if [ "$MODE" != "replay" ] && [ ! -f "$LOGDIR/$TODAY.cost-notice" ]; then
@@ -305,7 +312,7 @@ limit_notice() {
   [ -s "$LOGDIR/usage-limit-notice.txt" ] && deliver "$LOGDIR/usage-limit-notice.txt" nobrief >> "$LOG" 2>&1 \
     && date > "$LOGDIR/usage-limit-notified"
 }
-if [ "${USAGE_LIMIT_GUARD:-on}" != "off" ] && [ -f "$LIMITS" ]; then
+if [ -z "$RESEND" ] && [ "${USAGE_LIMIT_GUARD:-on}" != "off" ] && [ -f "$LIMITS" ]; then
   LIMIT_LINE=$(python3 "$LIMITS" check --mode "$MODE" 2>> "$LOG")
   if [ "${LIMIT_LINE%% *}" = "limited" ]; then
     LIMIT_REASON="Claude usage limit reached; access returns $(python3 "$LIMITS" when 2>/dev/null)"
@@ -321,7 +328,7 @@ if [ "${USAGE_LIMIT_GUARD:-on}" != "off" ] && [ -f "$LIMITS" ]; then
 fi
 # Degraded mode: at the stop level the morning brief is written from Kit's files, with no model call.
 DEGRADED_REASON="$LIMIT_REASON"
-if [ -z "$DEGRADED_REASON" ] && [ "$MODE" = "morning" ] && [ "$COST_LEVEL" = "stop" ] && [ "${DEGRADED_MODE:-on}" != "off" ] \
+if [ -z "$DEGRADED_REASON" ] && [ "$ESS_MODE" = "morning" ] && [ "$COST_LEVEL" = "stop" ] && [ "${DEGRADED_MODE:-on}" != "off" ] \
    && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
   DEGRADED_REASON="$COST_PCT of this month's budget is used (stop at ${COST_STOP_PCT:-95}%)"
 fi
@@ -526,6 +533,29 @@ else
   deliver "$LOGDIR/skipped-$MODE.txt" nobrief >> "$LOG" 2>&1
   echo "== sent skip notice" >> "$LOG"
   run_alerts
+  exit 0
+fi
+# kit-replay --resend: redo only the delivery of a run whose delivery failed, from the text it kept
+# (briefs/unsent-RUN.txt), through deliver.py as a run does. No model call, no other step. deliver.py never sends
+# mail (Outlook channels save or open a draft). The record of the run gets the result; a text that went is moved
+# to briefs/resent-RUN-DATE.txt, so it can't go twice unless a resend fails again.
+if [ -n "$RESEND" ]; then
+  U="briefs/unsent-$RR.txt"; RB="briefs/$RD.md"; [ "$RR" = "weekly" ] && RB="briefs/weekly-$RD.md"
+  echo "== $(date) resend of the $RR run of $RD" >> "$LOG"
+  if [ ! -s "$U" ]; then
+    step_rec delivery failed "resend: no saved text in $U"
+  else
+    dargs=(--mode "$RR" --text "$U"); [ -f "$RB" ] && dargs+=(--brief "$RB")
+    if python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}" >> "$LOG" 2>&1; then
+      mv -f "$U" "briefs/resent-$RR-$RD.txt"
+      step_rec delivery delivered "resent by kit-replay"
+      echo "== resent" >> "$LOG"
+    else
+      step_rec delivery failed "resend failed; the text is still in $U"
+      echo "== resend failed" >> "$LOG"
+    fi
+  fi
+  [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
   exit 0
 fi
 if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then

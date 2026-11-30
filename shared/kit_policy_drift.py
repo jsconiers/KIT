@@ -101,16 +101,19 @@ def base_command(pat):
 
 
 def proposed_rule(pat):
-    """A rule that catches every probe: the command's first word with a wildcard on each side."""
-    word = re.split(r"[\s:*]", pat.strip(), 1)[0] if pat.strip() else ""
-    if not word:
+    """A rule that catches every probe: the rule's literal parts, in order, with a wildcard on each side and between
+    them ("osascript *" -> "Bash(*osascript*)", "kit-replay *--yes*" -> "Bash(*kit-replay*--yes*)"). Built from the
+    rule itself, never from a probe command, so no probe text ends up in the suggestion."""
+    p = pat.strip()
+    if p.endswith(":*"):
+        p = p[:-2]
+    elif p.endswith(" *"):
+        p = p[:-2]
+    lits = [" ".join(x.split()) for x in p.split("*")]
+    lits = [x for x in lits if x]
+    if not lits:
         return None
-    rest = base_command(pat)[len(word):].strip()
-    if rest and not rest.endswith(PROBE_ARG):
-        return f"Bash(*{word} {rest}*)"
-    if rest:
-        rest = rest[:-len(PROBE_ARG)].strip()
-    return f"Bash(*{word}{(' ' + rest) if rest else ''}*)"
+    return "Bash(*" + "*".join(lits) + "*)"
 
 
 def probes(pat):

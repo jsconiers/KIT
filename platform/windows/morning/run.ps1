@@ -11,6 +11,8 @@
 #   run.ps1 replay     kit-replay's rerun of only the steps of a morning or weekly run that failed or were
 #                      skipped (KIT_REPLAY_DATE, KIT_REPLAY_RUN, KIT_REPLAY_SHELL, KIT_REPLAY_MODEL): never
 #                      delivers, never waits for the lock, and gets the replayed run's permission lists
+#                      (1.8.9: a morning replay is essential at the budget's stop level; with
+#                      KIT_REPLAY_RESEND=1 it redoes only a failed delivery, from briefs\unsent-RUN.txt)
 #   run.ps1 NAME       a run of your own: its prompt is .install\prompts\prompt-NAME.md (kept out of the
 #                      shared package), its short text briefs\NAME-text.txt, and its extra tools
 #                      ALLOW_TOOLS_<NAME> in the config (any run's extra tools can go there, too).
@@ -181,6 +183,10 @@ $Done = if ($Mode -eq "morning") { Join-Path $LogDir "$Today.done" }
 $StepsPy = Join-Path $KitHome ".install\shared\kit_steps.py"
 $RecMode = $Mode; $RecDate = $Today; $RecFlag = @(); $SelfStep = "model"
 if ($Mode -eq "replay") { $RecMode = $RR; $RecDate = $RD; $RecFlag = @("--replay"); $SelfStep = "replay" }
+# EssMode: the mode the budget guard judges. A replay counts as the run it replays, so a morning replay is
+# essential (COST_ESSENTIAL_MODES) like the morning brief. Resend: kit-replay --resend (delivery only, no model).
+$EssMode = $Mode; $Resend = $false
+if ($Mode -eq "replay") { $EssMode = $RR; if ("$env:KIT_REPLAY_RESEND" -eq "1") { $Resend = $true } }
 function Add-Step([string]$step, [string]$status, [string]$detail = "") {
     if ($RecMode -notin @("morning", "weekly") -or -not (Test-Path -LiteralPath $StepsPy)) { return }
     $spy = Resolve-Python
@@ -511,7 +517,7 @@ if ($null -ne $pyc -and (Test-Path -LiteralPath $kitCost)) {
         if ($parts.Count -gt 1) { $CostPct = $parts[1].TrimEnd(';') }
     }
     $essential = (Cfg "COST_ESSENTIAL_MODES" "morning") -split '\s+'
-    if ($CostLevel -eq "stop" -and $essential -notcontains $Mode) {
+    if (-not $Resend -and $CostLevel -eq "stop" -and $essential -notcontains $EssMode) {
         Write-Log "== $(Get-Date) $Mode run skipped: $CostPct of the monthly budget used (stop at $(Cfg 'COST_STOP_PCT' '95')%)"
         Add-Step $SelfStep "skipped" "$CostPct of the monthly budget used"
         $noticeMark = Join-Path $LogDir "$Today.cost-notice"
@@ -546,7 +552,7 @@ function Send-LimitNotice {
     Set-Content -LiteralPath $n -Encoding UTF8 -Value $msg
     if (Send-Brief $n $false) { Set-Content -LiteralPath $mark -Encoding ASCII -Value "$(Get-Date)" }
 }
-if ($LimitGuard -and $null -ne $pyc -and (Test-Path -LiteralPath $kitLimits)) {
+if (-not $Resend -and $LimitGuard -and $null -ne $pyc -and (Test-Path -LiteralPath $kitLimits)) {
     $limitLine = "$(& $pyc.Exe @($pyc.Args + @($kitLimits, 'check', '--mode', $Mode)) 2>$null | Select-Object -First 1)"
     if ($limitLine.StartsWith("limited")) {
         $LimitReason = "Claude usage limit reached; access returns $(Get-LimitWhen)"
@@ -563,7 +569,7 @@ if ($LimitGuard -and $null -ne $pyc -and (Test-Path -LiteralPath $kitLimits)) {
 
 # Degraded mode: at the stop level the morning brief is written from Kit's files, with no model call.
 $DegradedReason = $LimitReason
-if ($DegradedReason -eq "" -and $Mode -eq "morning" -and $CostLevel -eq "stop" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
+if ($DegradedReason -eq "" -and $EssMode -eq "morning" -and $CostLevel -eq "stop" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
     $DegradedReason = "$CostPct of this month's budget is used (stop at $(Cfg 'COST_STOP_PCT' '95')%)"
 }
 
@@ -793,6 +799,44 @@ if ($OwnLock) {
 }
 # From here on the lock is this run's; the finally at the end releases it.
 try {
+# kit-replay --resend: redo only the delivery of a run whose delivery failed, from the text it kept
+# (briefs\unsent-RUN.txt), through deliver.py (with the file fallback) as a run does. No model call, no other step;
+# deliver.py never sends mail. The record gets the result; a text that went moves to briefs\resent-RUN-DATE.txt.
+if ($Resend) {
+    $u = Join-Path $KitHome "briefs\unsent-$RR.txt"
+    $rb = Join-Path $KitHome $(if ($RR -eq "weekly") { "briefs\weekly-$RD.md" } else { "briefs\$RD.md" })
+    Write-Log "== $(Get-Date) resend of the $RR run of $RD"
+    if (-not (Test-Path -LiteralPath $u) -or (Get-Item -LiteralPath $u).Length -eq 0) {
+        Add-Step "delivery" "failed" "resend: no saved text in briefs\unsent-$RR.txt"
+    } else {
+        $ok = $false
+        $py = Resolve-Python
+        $deliver = Join-Path $KitHome ".install\shared\deliver.py"
+        if ($null -ne $py -and (Test-Path -LiteralPath $deliver)) {
+            $dargs = @($deliver, "--mode", $RR, "--text", $u)
+            if ((Cfg "DELIVERY_PERSONAL" "") -eq "" -and (Cfg "DELIVERY_WORK" "") -eq "") { $dargs += @("--channels", $Delivery) }
+            if (Test-Path -LiteralPath $rb) { $dargs += @("--brief", $rb) }
+            & $py.Exe @($py.Args + $dargs) 2>&1 | ForEach-Object { Write-Log "   $_" }
+            $ok = ($LASTEXITCODE -eq 0)
+        }
+        if (-not $ok) {
+            $message = Get-Content -LiteralPath $u -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+            $ok = Invoke-FileFallback "$message" "resend: channels '$Delivery' unavailable"
+        }
+        if ($ok) {
+            Move-Item -LiteralPath $u -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD.txt") -Force
+            Add-Step "delivery" "delivered" "resent by kit-replay"
+            Write-Log "== resent"
+        } else {
+            Add-Step "delivery" "failed" "resend failed; the text is still in briefs\unsent-$RR.txt"
+            Write-Log "== resend failed"
+        }
+    }
+    $dash = Join-Path $KitHome ".install\shared\dashboard.py"
+    $dpy = Resolve-Python
+    if ($null -ne $dpy -and (Test-Path -LiteralPath $dash)) { & $dpy.Exe @($dpy.Args + @($dash)) *> $null }
+    exit 0
+}
 if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     $py = Resolve-Python
     if ($null -ne $py) {

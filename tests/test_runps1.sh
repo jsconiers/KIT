@@ -503,6 +503,31 @@ KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="health" KIT_REPLA
 tail -1 "$REC" | grep -q '"step": "replay", "status": "skipped"' && ok "replay: skipped and recorded while another run holds the lock" \
   || bad "replay lock: $(tail -1 "$REC")"
 rm -rf "$KIT/.install/logs/.run.lock" "$KIT/dates.json" "$KIT/.install/shared/bin/kit-dates"
+# 1.8.9: at the budget's stop level a morning replay still runs (essential, like the morning brief); a weekly one is
+# skipped. A resend (KIT_REPLAY_RESEND=1) redoes only the delivery, from briefs/unsent-RUN.txt, with no model call.
+echo "{\"date\":\"$(date +%Y-%m)-01T08:00:00\",\"mode\":\"morning\",\"cost_usd\":96}" > "$LEDGER"
+printf 'DELIVERY="local"\nRUN_ALERTS="off"\nCOST_BUDGET_MONTHLY="100"\n' > "$M/config"
+printf 'import sys\nprint("kit-dates " + " ".join(sys.argv[1:]))\n' > "$KIT/.install/shared/bin/kit-dates"; echo '{}' > "$KIT/dates.json"
+n_before=$(wc -l < "$REC" | tr -d ' ')
+KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="dates" KIT_REPLAY_MODEL="" run replay
+tail -n +$((n_before + 1)) "$REC" | grep -q '"step": "dates", "status": "ok".*"replay": true' \
+  && ok "replay: a morning replay still runs at the budget's stop level" || bad "replay at stop: $(tail -2 "$REC")"
+WREC="$KIT/.install/logs/steps/$TD-weekly.jsonl"; rm -f "$WREC"
+KIT_REPLAY_RUN=weekly KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="dates" KIT_REPLAY_MODEL="" run replay
+grep -q '"step": "replay", "status": "skipped".*budget' "$WREC" 2>/dev/null && ! grep -q '"step": "dates"' "$WREC" \
+  && ok "replay: a weekly replay is skipped at the stop level" || bad "weekly replay at stop: $(cat "$WREC" 2>/dev/null)"
+printf 'Kit unsent text\n' > "$KIT/briefs/unsent-morning.txt"; rm -f "$S/claude-args.txt"
+n_before=$(wc -l < "$REC" | tr -d ' ')
+KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="" KIT_REPLAY_MODEL="" KIT_REPLAY_RESEND=1 run replay
+tail -n +$((n_before + 1)) "$REC" | grep -q '"step": "delivery", "status": "delivered".*resent.*"replay": true' \
+  && [ ! -f "$KIT/briefs/unsent-morning.txt" ] && [ -f "$KIT/briefs/resent-morning-$TD.txt" ] \
+  && ok "resend: delivers the saved text, records it, and moves it aside" || bad "resend: $(tail -2 "$REC")"
+[ ! -f "$S/claude-args.txt" ] && ok "resend: no model call, even at the budget's stop level" || bad "resend ran claude"
+n_before=$(wc -l < "$REC" | tr -d ' ')
+KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="" KIT_REPLAY_MODEL="" KIT_REPLAY_RESEND=1 run replay
+tail -n +$((n_before + 1)) "$REC" | grep -q '"step": "delivery", "status": "failed".*no saved text' \
+  && ok "resend: with no saved text it records a failure and delivers nothing" || bad "resend no text: $(tail -1 "$REC")"
+rm -f "$LEDGER" "$WREC" "$KIT/briefs/resent-morning-$TD.txt" "$KIT/dates.json" "$KIT/.install/shared/bin/kit-dates"
 
 echo "run.ps1 tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

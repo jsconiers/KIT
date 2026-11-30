@@ -249,7 +249,14 @@ sections it couldn't finish in `briefs/steps-DATE-MODE.txt`, which the runner re
 the runner's own steps. `kit-replay --yes` starts the runner in `replay` mode with `KIT_REPLAY_*` settings: it takes
 the lock without waiting, applies the same guards, and gets the replayed run's own permission lists, so a replay can
 do no more than the original run could. It delivers nothing, sends no notices, and writes only an addendum; results go
-into the original record, marked as a replay. Delivery is never rerun, so nothing can arrive twice.
+into the original record, marked as a replay. Delivery is never rerun by `--yes`, so nothing can arrive twice. The
+budget guard judges a replay as the run it replays, so a morning replay is essential like the brief. `--resend`
+(1.8.9) is the one way to deliver again: `KIT_REPLAY_RESEND=1` makes the runner skip straight from the lock to
+delivering `briefs/unsent-RUN.txt` through `deliver.py`, with no model call and no other step; a text that went
+moves to `briefs/resent-RUN-DATE.txt`, so a second resend finds nothing unless the first one failed. kit-replay refuses
+a resend when the record shows no failed delivery or the saved text's date isn't the run's. Replays and resends keep
+to today and back to the second working day, since a rerun uses today's data and can't recreate a past day's calendar
+or mail.
 
 **Nudge ladder.** `monitor_waiting.py` gives each waiting-on-others alert a step from `WAITING_LADDER`; the step is
 the count of ladder days reached, so an item first seen late starts at the right step. `run_alerts.py` records the

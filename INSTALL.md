@@ -248,7 +248,10 @@ From 1.8.8 each morning and weekly run keeps a step record in `.install/logs/ste
 came out partial, `kit-replay DATE` (add `--run weekly` for the review) previews what failed, and `kit-replay DATE
 --yes` reruns only those steps under the same lock, guards, and deny list; it never delivers again and writes the
 redone sections to `briefs/DATE-replay.md`. Dates before 1.8.8 have no record and can't be replayed. A replay that
-finds another run holding the lock exits 3 and runs nothing.
+finds another run holding the lock exits 3 and runs nothing. From 1.8.9 only today and back to the second working
+day (the days `SKIP_DAYS` doesn't skip, or Monday to Friday) can be replayed; a morning replay counts as essential at
+the budget's stop level (`COST_ESSENTIAL_MODES`); and `kit-replay DATE --resend` redoes only a failed delivery from
+`briefs/unsent-RUN.txt`, asking separately from `--yes`. There's no new setting.
 
 **Windows:** `platform\windows\morning\register-tasks.ps1` registers the same runs in Task Scheduler
 ("Kit Morning Brief", "Kit Weekly Review", "Kit Work List", "Kit End of Day", "Kit Backup", "Kit

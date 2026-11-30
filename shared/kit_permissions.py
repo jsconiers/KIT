@@ -71,7 +71,7 @@ RECORD_COMMANDS = [
     ("kit-config", "Kit's settings"), ("kit-inplace", "shared documents"),
     ("kit-selfeval", "review drafts from Kit's notes"), ("kit-360", "review drafts from the feedback log"),
     ("kit-models", "Kit's model choices"), ("kit-pause", "Kit's schedule"),
-    ("kit-replay", "the day's brief and the run's step record (it reruns the run's steps)"),
+    ("kit-replay", "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"),
     ("kit-expiry", "the renewals list")
 ]
 # <<< kit-commands

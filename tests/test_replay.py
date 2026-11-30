@@ -212,6 +212,76 @@ echo '{{"type":"result","result":"done","total_cost_usd":0.01,"usage":{{}}}}'
     r = replay("2999-01-01")
     check("a future date is refused", r.returncode == 2, r.stderr)
 
+    # ---- the date window: today and back to the second working day before it (1.8.9)
+    r = replay("2026-11-25", "--today", "2026-11-30")
+    check("a date more than two working days back is refused (exit 2)", r.returncode == 2
+          and "too far back" in r.stderr and "26-Nov-2026" in r.stderr, r.stderr)
+    check("... saying a replay can't recreate a past day's calendar or mail", "calendar or mail" in r.stderr, r.stderr)
+    r = replay("2026-11-26", "--today", "2026-11-30")
+    check("the second working day back is inside the window (Thursday, for a Monday)", r.returncode == 2
+          and "no record" in r.stderr, r.stderr)
+    r = replay("2026-11-29", "--today", "2026-11-30")
+    check("a weekend day inside the window is allowed", "too far back" not in r.stderr, r.stderr)
+    cfgf = sh / "morning/config"
+    cfg_before = cfgf.read_text()
+    cfgf.write_text(cfg_before + 'SKIP_DAYS="7"\n')
+    r = replay("2026-11-26", "--today", "2026-11-30")
+    check("SKIP_DAYS sets the working days (only Sunday skipped: back to Friday)", r.returncode == 2
+          and "too far back" in r.stderr and "27-Nov-2026" in r.stderr, r.stderr)
+    cfgf.write_text(cfg_before)
+    r = replay("2026-11-25", "--today", "2026-11-30", "--resend")
+    check("--resend keeps to the same window", r.returncode == 2 and "too far back" in r.stderr, r.stderr)
+
+    # ---- the budget's stop level: a morning replay is essential, a weekly one isn't (1.8.9)
+    cost = sh / "bin/kit-cost"
+    cost.write_text("import sys\nif sys.argv[1:2] == ['check']: print('stop 97%;')\n")
+    ks.add(kit, y, "morning", "connectors", "failed", "connector check wrote nothing")
+    ks.add(kit, y, "morning", "horizon scan", "skipped", "researcher timed out")
+    calls_before, deliv_before = ncalls(), ndeliv()
+    r = replay("yesterday", "--yes", "--steps", "connectors,horizon scan")
+    yl = ks_latest(kit / f".install/logs/steps/{y}-morning.jsonl")
+    check("at the stop level a morning replay still runs its steps", yl["connectors"]["status"] == "ok"
+          and yl["connectors"].get("replay"), (r.stdout + r.stderr, yl.get("connectors")))
+    check("... with the model's part skipped (degraded), and no model call", yl["horizon scan"]["status"] == "skipped"
+          and "budget" in yl["horizon scan"].get("detail", "") and ncalls() == calls_before, yl.get("horizon scan"))
+    check("... and no budget notice is delivered", ndeliv() == deliv_before, delivered.read_text())
+    ks.add(kit, y, "weekly", "connectors", "failed", "connector check wrote nothing")
+    r = replay("yesterday", "--run", "weekly", "--yes")
+    wl = ks_latest(kit / f".install/logs/steps/{y}-weekly.jsonl")
+    check("at the stop level a weekly replay is skipped (exit 3)", r.returncode == 3 and wl["replay"]["status"] == "skipped"
+          and wl["connectors"]["status"] == "failed", (r.stdout + r.stderr, wl))
+    check("... and sends no notice either", ndeliv() == deliv_before, delivered.read_text())
+
+    # ---- --resend: only the failed delivery, from the text the run kept, on its own yes (1.8.9)
+    unsent = kit / "briefs/unsent-morning.txt"
+    unsent.write_text("Kit · the text that didn't go\n")
+    r = replay("yesterday", "--yes", "--resend")
+    check("--resend doesn't combine with --yes (exit 2)", r.returncode == 2 and "on its own" in r.stderr, r.stderr)
+    r = replay("yesterday", "--resend")
+    check("a saved text from another day is refused", r.returncode == 2 and "not " + dt.date.fromisoformat(y).strftime(
+        "%d-%b-%Y") in r.stderr, r.stderr)
+    ystamp = dt.datetime.combine(dt.date.fromisoformat(y), dt.time(8, 0)).timestamp()
+    os.utime(unsent, (ystamp, ystamp))
+    r = replay("yesterday")
+    check("the preview offers --resend for a failed delivery", "--resend" in r.stdout, r.stdout)
+    calls_before, deliv_before = ncalls(), ndeliv()
+    r = replay("yesterday", "--resend")      # still at the stop level: a resend makes no model call
+    yl = ks_latest(kit / f".install/logs/steps/{y}-morning.jsonl")
+    check("--resend delivers the saved text once, even at the budget's stop level", r.returncode == 0
+          and ndeliv() == deliv_before + 1 and "didn't go" in delivered.read_text().splitlines()[-1], r.stdout + r.stderr)
+    check("... with no model call", ncalls() == calls_before)
+    check("... records the delivery as resent, marked as a replay", yl["delivery"]["status"] == "delivered"
+          and yl["delivery"].get("replay") and "resent" in yl["delivery"]["detail"], yl["delivery"])
+    check("... and moves the text aside, so it can't go twice", not unsent.exists()
+          and (kit / f"briefs/resent-morning-{y}.txt").exists())
+    r = replay("yesterday", "--resend")
+    check("a second --resend is refused (exit 2)", r.returncode == 2 and "nothing to resend" in r.stderr
+          and ndeliv() == deliv_before + 1, r.stderr)
+    r = replay("today", "--resend")
+    check("--resend is refused when the delivery didn't fail", r.returncode == 2 and "didn't fail to deliver" in r.stderr,
+          r.stderr)
+    cost.unlink()
+
     print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0
 
