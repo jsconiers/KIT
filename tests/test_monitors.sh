@@ -245,7 +245,8 @@ DEC = ("- [ ] **Approve the intake rule** [work] (draft: `drafts/2026-10-11-inta
 reset_queue(W, DEC)
 before = Q.read_text()
 dry = ka("check", "--dry-run", "--only", "waiting", "--now", NOW)
-ok("Waiting 8 days: Java JRE install; follow-up draft would go to briefs/followups/java-jre-install.md" in dry.stdout
+ok("Waiting 8 days: Java JRE install; next: step 1 (firmer follow-up) on 27-Oct-2026; follow-up draft would go to "
+   "briefs/followups/java-jre-install.md" in dry.stdout
    and not (briefs / "alerts.json").exists() and not (briefs / "followups").exists(),
    "waiting: kit-alerts check --dry-run says what it would flag and writes nothing", dry.stdout)
 r = alerts("--only", "waiting", now=NOW)
@@ -257,7 +258,9 @@ txt = draft.read_text() if draft.exists() else ""
 ok("INC35958470" in txt and "Java JRE install" in txt and "To: EUC - Global Support" in txt and "never sends" in txt
    and "open since 13-Oct-2026" in txt and "Ask for a current update" not in txt,
    "waiting: follow-up draft names the request and ticket as the queue does, nothing more", txt)
-ok("Waiting 8 days: Java JRE install; follow-up draft in briefs/followups/java-jre-install.md (never sent)." in brief(),
+ok("Next step: step 1 of 3 (firmer follow-up), due 27-Oct-2026" in txt, "ladder: the first draft names the next step and its date", txt)
+ok("Waiting 8 days: Java JRE install; next: step 1 (firmer follow-up) on 27-Oct-2026; follow-up draft in "
+   "briefs/followups/java-jre-install.md (never sent)." in brief(),
    "waiting: brief line mentions the draft", brief())
 dec = st.get("waiting:approve-the-intake-rule", {})
 ok(dec.get("type") == "decision" and dec.get("days") == 10 and not dec.get("draft"), "waiting: decision item -> alert, no draft", st)
@@ -296,6 +299,105 @@ alerts("--only", "waiting", now=NOW)
 ok("waiting:approve-the-intake-rule" not in state(), "waiting: decision checked off -> clears", state())
 alerts("--only", "waiting", now=NOW, env={"MONITOR_WAITING": "off"})
 ok(not [k for k in state() if k.startswith("waiting")], "waiting: MONITOR_WAITING=off clears it", state())
+
+# ================================================================ nudge ladder
+for p in briefs.glob("alerts.json"): p.unlink()
+shutil.rmtree(briefs / "followups", ignore_errors=True)
+reset_queue(W, "")
+fu = briefs / "followups"
+jre = fu / "java-jre-install.md"
+def line_for(item):
+    return next((ln for ln in brief().splitlines() if item in ln), "")
+# step 1 at 14 days (13-Oct + 14 = 27-Oct)
+alerts("--only", "waiting", now="2026-10-27T09:00")
+a = state().get("waiting:java-jre-install", {})
+t = jre.read_text() if jre.exists() else ""
+ok(a.get("step") == 1 and "step 1 of 3 (firmer follow-up)" in t and "Second follow-up" in t and "CC:" not in t
+   and "Next step: step 2 of 3 (follow-up, CC your manager), due 10-Nov-2026" in t,
+   "ladder: 14 days -> step 1, a firmer follow-up naming step 2 and its date", (a, t))
+ok("step 1 of 3: firmer follow-up, due now; step 2 (follow-up, CC your manager) on 10-Nov-2026; step 1 draft in "
+   "briefs/followups/java-jre-install.md (never sent)" in line_for("Java JRE"), "ladder: brief line gives the step", brief())
+ok(sorted(x.name for x in fu.glob("java-*")) == ["java-jre-install.md"], "ladder: the step 1 draft replaced the follow-up (one file)")
+# step 2 at 28 days: CC the manager by role only
+alerts("--only", "waiting", now="2026-11-10T09:00")
+t = jre.read_text() if jre.exists() else ""
+ok(state().get("waiting:java-jre-install", {}).get("step") == 2 and
+   "CC: your manager (add their address yourself; Kit doesn't fill in a name)" in t and "To: EUC - Global Support" in t
+   and "due 24-Nov-2026" in t, "ladder: 28 days -> step 2, CC your manager by role, same party", t)
+ok(sorted(x.name for x in fu.glob("java-*")) == ["java-jre-install.md"], "ladder: unedited draft replaced in place at step 2", (sorted(x.name for x in fu.glob("java-*")), state()))
+# the owner edits the step 2 draft; step 3 goes beside it
+jre.write_text(t + "\nMy edits.\n")
+alerts("--only", "waiting", now="2026-11-24T09:00")
+a = state().get("waiting:java-jre-install", {})
+s3 = fu / "java-jre-install-step3.md"
+t3 = s3.read_text() if s3.exists() else ""
+ok("My edits." in jre.read_text() and a.get("step") == 3 and a.get("kept_draft") == "briefs/followups/java-jre-install.md"
+   and a.get("draft") == "briefs/followups/java-jre-install-step3.md",
+   "ladder: an edited draft is kept and the next step's draft goes beside it", a)
+ok("Subject: Escalation request: INC35958470" in t3 and "Please escalate INC35958470" in t3 and "This is the last step" in t3
+   and "To: the service desk" in t3, "ladder: step 3 for a ticket item is an escalation request for that ticket", t3)
+ln = line_for("Java JRE")
+ok("step 3 of 3: escalation, due now; last step; step 3 draft in briefs/followups/java-jre-install-step3.md "
+   "(your edited draft kept in briefs/followups/java-jre-install.md) (never sent)" in ln,
+   "ladder: brief line names the new draft and the kept one", ln)
+alerts("--only", "waiting", now="2026-11-25T09:00")
+ok(sorted(x.name for x in fu.glob("java-*")) == ["java-jre-install-step3.md", "java-jre-install.md"], "ladder: rerun at the same step, no new files")
+# clear: Kit's step 3 draft removed, the owner's edited one kept
+reset_queue(W.replace("- [ ] **Java", "- [x] **Java"), "")
+alerts("--only", "waiting", now="2026-11-25T09:00")
+ok("waiting:java-jre-install" not in state() and not s3.exists() and jre.exists(),
+   "ladder: checked off -> Kit's draft removed, the edited one kept", sorted(x.name for x in fu.glob("java-*")))
+# step 3 with no ticket: escalation note to the manager; an item first seen past 42 days goes straight to step 3
+shutil.rmtree(fu, ignore_errors=True)
+for p in briefs.glob("alerts.json"): p.unlink()
+reset_queue("- [ ] **Vendor price sheet**: Acme sales team (added 01-Sep-2026)\n", "")
+alerts("--only", "waiting", now=NOW)
+t = (fu / "vendor-price-sheet.md").read_text() if (fu / "vendor-price-sheet.md").exists() else ""
+ok("To: your manager" in t and "CC: Acme sales team" in t and "Subject: Escalation: Vendor price sheet" in t
+   and "escalate" not in t.split("Subject")[1].split("\n")[0].lower().replace("escalation", ""),
+   "ladder: step 3 without a ticket is an escalation note to your manager", t)
+# a custom ladder
+for p in briefs.glob("alerts.json"): p.unlink()
+shutil.rmtree(fu, ignore_errors=True)
+reset_queue(W, "")
+r = alerts("--only", "waiting", now=NOW, env={"WAITING_LADDER": "5, 6,30"})
+a = state().get("waiting:java-jre-install", {})
+ok(a.get("step") == 2 and "step 3 (escalation) on 12-Nov-2026" in line_for("Java JRE") and "WAITING_LADDER" not in r.stderr,
+   "ladder: a custom WAITING_LADDER (commas and spaces) sets the steps", (a, brief(), r.stderr))
+# an invalid ladder falls back to 14,28,42 with a warning
+for p in briefs.glob("alerts.json"): p.unlink()
+shutil.rmtree(fu, ignore_errors=True)
+for bad in ("28,14,42", "14,28", "x,y,z", "0,28,42"):
+    r = alerts("--only", "waiting", now="2026-10-27T09:00", env={"WAITING_LADDER": bad})
+    ok(state().get("waiting:java-jre-install", {}).get("step") == 1 and "WAITING_LADDER" in r.stderr
+       and "using 14,28,42" in r.stderr, f"ladder: invalid {bad!r} -> default, with a warning", r.stderr)
+# the settings check refuses an invalid ladder
+sys.path.insert(0, str(here / "shared"))
+import kit_schema as ks
+for good in ("14,28,42", "7 14 21"):
+    try:
+        ks.check_kind(("ladder",), good); g = True
+    except ks.Invalid:
+        g = False
+    ok(g, f"ladder: settings accept {good!r}")
+for bad in ("28,14,42", "14,28", "1,2,400", ""):
+    try:
+        ks.check_kind(("ladder",), bad); g = False
+    except ks.Invalid:
+        g = True
+    ok(g, f"ladder: settings refuse {bad!r}")
+# an alert recorded before the ladder (no step) is moved to the right step and its draft replaced
+for p in briefs.glob("alerts.json"): p.unlink()
+shutil.rmtree(fu, ignore_errors=True)
+reset_queue(W, "")
+alerts("--only", "waiting", now=NOW)
+raw = json.loads((briefs / "alerts.json").read_text())
+for k in ("step", "step_text", "draft_step"):
+    raw["alerts"]["waiting:java-jre-install"].pop(k, None)
+(briefs / "alerts.json").write_text(json.dumps(raw))
+alerts("--only", "waiting", now="2026-10-27T09:00")
+ok(state().get("waiting:java-jre-install", {}).get("step") == 1 and "step 1 of 3" in jre.read_text(),
+   "ladder: an alert from before the ladder moves up a step", state())
 
 # ================================================================ never fails
 empty = home / "empty-kit"

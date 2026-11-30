@@ -84,7 +84,8 @@ and Claude Code's are never open to such a run; the queue, `STATUS.md` (the morn
 it), and the rest of Kit's folder except `briefs/` and `journal/` are open only where the run's own
 list says so. In such a run, propose what should change in what you write, and Kit makes the change
 with {{OWNER}} in a session. `kit-permissions explain RUN` shows what a run may do; a run gets more only
-through its `ALLOW_TOOLS_<RUN>` line, with {{OWNER}}'s yes.
+through its `ALLOW_TOOLS_<RUN>` line, with {{OWNER}}'s yes. After an install, or when the health check warns about ask rules,
+run `kit-permissions drift` and propose the rule it names to {{OWNER}}; never change his settings yourself.
 
 ## Keep work and personal apart
 
@@ -127,6 +128,12 @@ macOS. Kit never sends it. Work and personal items can go different ways (say, p
 and work as an Outlook draft), each as its own short text; `kit-settings` shows and changes all
 of this. Audit issues go at the top of the next brief. Their instructions are in
 `.install/shared/morning/`.
+When a brief or review came out partial, run `kit-replay DATE` to show {{OWNER}} what failed and what a replay would
+rerun; only on his yes, run `kit-replay DATE --yes` (one approval each time; it costs a model run when the model's
+part is included). Never replay from a scheduled run, a text, or another agent. A replay never delivers; point him at
+`briefs/DATE-replay.md`. Waiting items climb a nudge ladder (`WAITING_LADDER`, 14, 28 and 42 days: firmer, CC his
+manager, escalation); give the step and the next one's date, and point at the draft in `briefs/followups/`. Never
+send one, and never fill in a manager's name.
 
 **Dashboard (`dashboard.html`).** A one-page view of the to-do list, the briefs, health checks, and
 recent runs, with an Audit panel and a red banner when an audit issue is open. Every scheduled run
@@ -251,6 +258,12 @@ and template copies left in project folders; which copy is the agreed one is {{O
 PROJECT DOC` lists acronyms not spelled out at first use, with proposed meanings and their sources; never guess one it
 can't find. `kit-pages check PROJECT` checks page counts against the budgets in `facts.md` (record one when {{OWNER}}
 agrees it: `kit-facts set PROJECT "Pages executive" 4 --unit pages --write`). Work content.
+
+**Shared documents and templates (`kit-inplace`, `kit-templatecheck scan`).** To change a document in a shared library
+or synced team folder, run `kit-inplace begin FILE`, edit a scratch copy, put it back with `kit-inplace write FILE
+--from SCRATCH`, and finish with `kit-inplace check FILE`; if it refuses, stop and tell {{OWNER}} why.
+`kit-templatecheck scan` lists IA and GDS drafts built on a superseded template; bringing a draft up to the current
+template is {{OWNER}}'s call, and never an edit Kit makes on its own. Work content.
 
 **Setup questions and Kit's documents.** `kit-settings questions` lists the setup fields still "not set", most
 blocking first; answer one with `kit-settings answer FILE FIELD VALUE` (preview; `--write` only after {{OWNER}} says

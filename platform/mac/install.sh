@@ -37,7 +37,7 @@ fi
 # Put the everyday commands on the PATH (~/.local/bin), pointing at Kit's own copy.
 mkdir -p "$HOME/.local/bin"
 # >>> kit-commands: written by kit-commands sync from shared/commands.json; edit the registry, not these lines
-for tool in todo kit-queue kit-meetprep kit-triage kit-awaiting kit-commitments kit-actions kit-holds kit-oneonone kit-wins kit-feedback kit-meetload kit-tradeinsights kit-author kit-dates kit-touch kit-library kit-textback kit-letter kit-settings kit-docs-archive kit-config kit-refarch kit-precedent kit-sysprofile kit-signoff kit-diagtext kit-dedupe kit-acronyms kit-pages kit-facts kit-drift kit-docs kit-selfeval kit-360 kit-timeoff kit-trace kit-csf kit-sizing kit-diagram-diff kit-diaglint kit-onepager kit-preread kit-review-loop kit-rehearse kit-decisions kit-links kit-viewpoints kit-coverage kit-controls kit-exceptions kit-pbc kit-vendors kit-digest kit-questions kit-templatecheck kit-alerts kit-stakeholders kit-labcheck kit-lifecycle kit-roadmap kit-techdebt kit-project kit-quality kit-team kit-teammap kit-plugin kit-models kit-delegate kit-run kit-evals kit-pause kit-permissions kit-connect kit-mcp-env kit-ppmx kit-backup kit-audit-export kit-retention kit-outlook kit-calcache kit-degraded kit-wrap kit-reliability kit-cost kit-expiry kit-tickets kit-mcp-watch kit-metrics kit-update kit-version kit-schema kit-commands kit-audit; do
+for tool in todo kit-queue kit-meetprep kit-triage kit-awaiting kit-commitments kit-actions kit-holds kit-oneonone kit-wins kit-feedback kit-meetload kit-tradeinsights kit-author kit-dates kit-touch kit-library kit-textback kit-letter kit-settings kit-docs-archive kit-config kit-refarch kit-precedent kit-sysprofile kit-signoff kit-inplace kit-diagtext kit-dedupe kit-acronyms kit-pages kit-facts kit-drift kit-docs kit-selfeval kit-360 kit-timeoff kit-trace kit-csf kit-sizing kit-diagram-diff kit-diaglint kit-onepager kit-preread kit-review-loop kit-rehearse kit-decisions kit-links kit-viewpoints kit-coverage kit-controls kit-exceptions kit-pbc kit-vendors kit-digest kit-questions kit-templatecheck kit-alerts kit-stakeholders kit-labcheck kit-lifecycle kit-roadmap kit-techdebt kit-project kit-quality kit-team kit-teammap kit-plugin kit-models kit-delegate kit-run kit-evals kit-pause kit-permissions kit-connect kit-mcp-env kit-ppmx kit-backup kit-audit-export kit-retention kit-outlook kit-calcache kit-degraded kit-wrap kit-reliability kit-replay kit-cost kit-expiry kit-tickets kit-mcp-watch kit-metrics kit-update kit-version kit-schema kit-commands kit-audit; do
 # <<< kit-commands
   ln -sf "$HOME/Claude/Agents/kit/.install/shared/bin/$tool" "$HOME/.local/bin/$tool"
 done
@@ -53,6 +53,11 @@ chmod -R go-rwx "$HOME/Claude/Agents/kit"
 # through when a hook can't start, so a guard that can't run would leave connector calls unguarded.
 "$PY" "$ROOT/shared/kit_setup.py" guardcheck \
   || die "Kit is installed, but its connector guard doesn't work (see above). Fix that, then run this installer again."
+# Policy drift test: does every ask rule still fire when its command is chained or wrapped, and does an allow rule let
+# one through? Read only and never fatal: it prints the gaps and the rule that would close each (POLICY_DRIFT="off"
+# skips it).
+"$PY" "$ROOT/shared/bin/kit-permissions" drift --installer \
+  || printf 'install: note: the policy drift test did not run; run kit-permissions drift later.\n'
 
 cat <<MSG
 

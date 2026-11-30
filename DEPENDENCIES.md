@@ -60,6 +60,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-links` | Python 3.8; the library root; pdftotext only to read a PDF | Same code | Follow the ADR and requirement IDs through the documents by hand |
 | `kit-trace` | Python 3.8; the project's IA (Markdown or .docx), plus its GDS, test plan, and change request when they exist; `--xlsx` uses `shared/kit_xlsx.py` (standard library) | Same code | Trace requirements by hand in the template |
 | `kit-signoff` | Python 3.8; the library root (or a project path) | Same code | Keep approvals in a table by hand and compare files yourself |
+| `kit-inplace` | Python 3.8 (standard library only); write access to the document's folder | Same code (file ID from os.stat works on NTFS) | Copy the file to archive/ by hand, edit it in Word, and compare its Document ID before and after |
 | `kit-tradeinsights` | Python 3.8; the trade journal run's `journal/` files | Same code | Read the journals and the monthly scorecard by hand |
 | `kit-diagtext` | Python 3.8; pdftotext only for a PDF document | Same code | Compare figures with the text by eye |
 | `kit-dedupe` | Python 3.8; pdftotext only for a PDF | Same code | Read for repeats and disagreeing figures by hand |
@@ -110,6 +111,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-teammap` | Python 3.8; the coverage file it keeps; for loads, kit-ppmx's PPM Express address and token (read only); for expertise, the kit-team cache | Same code | Keep who knows what by hand; without PPM Express the map has no loads |
 | `kit-digest` | Python 3.8; the library's decisions folder, reference architecture index, radar, and exception register, through kit-decisions, kit-refarch, kit-lifecycle, and kit-exceptions; a calendar JSON file (optional) | Same code; the monthly section runs in run.sh and run.ps1 | Assemble the digest by hand; a missing source only empties its section |
 | `kit-reliability` | Python 3.8 | Same code | No reliability view; read the run logs by hand |
+| `kit-replay` (`kit_steps.py`) | Python 3.8; the scheduled runner (`run.sh` with zsh, or `run.ps1`) and its step record (`.install/logs/steps/`, from Kit 1.8.8) | Same code (`run.ps1 replay`; no Outlook check on Windows) | Rerun the whole run by hand with the test-run marker (it delivers again) |
 | `kit-letter` | Python 3.8 (standard library); for `sign`, a transparent PNG in `letters/signature/` | Same code; tested on Linux and Windows in CI | Write letters in Word by hand |
 | `kit-expiry` | Python 3.8; `expiry.json`; network (TLS to the host, RDAP) only with `--live` | Same code | No expiry list; the health check skips it |
 | `kit-dates` | Python 3.8; `dates.json` | Same code | No date reminders in the brief |

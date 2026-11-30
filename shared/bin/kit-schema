@@ -51,6 +51,7 @@ def kind_words(v):
         "onoff": "on or off", "yesno": "yes or no", "window": "minutes (1 to 1000), or off",
         "name": "a name", "ident": "a field name", "email": "an email address",
         "phone_or_email": "a phone number or an email address", "waits": "seconds separated by spaces",
+        "ladder": "three numbers of days separated by commas, each larger",
         "modes": "run kinds separated by spaces", "names": "names separated by spaces",
         "scope": "all, mine, or portfolio and program names", "path": "a full path, or one starting with ~/",
         "model": "a model (opus, sonnet, haiku, fable, inherit, or a claude-... id)" + empty,

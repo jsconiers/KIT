@@ -251,7 +251,8 @@ def control(s, p, uid):
         return (f'<input class="kin" id="{uid}" type="number" inputmode="decimal" min="{t[1]}" max="{t[2]}" '
                 f'step="{step}" value="{e(cur)}" {label} aria-describedby="{uid}-h">'
                 f'<span class="kkey">{t[1]} to {t[2]}{", or empty" if len(t) > 3 and t[3] else ""}</span>'), cur
-    ph = {"days": "e.g. 6 7", "waits": "e.g. 30 90", "modes": "e.g. morning weekly", "email": "you@company.com",
+    ph = {"days": "e.g. 6 7", "waits": "e.g. 30 90", "ladder": "e.g. 14,28,42", "modes": "e.g. morning weekly",
+          "email": "you@company.com",
           "phone_or_email": "+15551234567", "setup_path": "`~/Documents/Library`", "date": "02-Oct-2026",
           "channels": "e.g. local outlook-drafts", "path": "~/folder", "window": "minutes, or off"}.get(kind, "")
     return (f'<input class="kin" id="{uid}" type="text" value="{e(cur)}" autocomplete="off" spellcheck="false" '

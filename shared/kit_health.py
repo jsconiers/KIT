@@ -12,7 +12,9 @@ Four parts, 25 points each, from files Kit already keeps (it reads them and chan
               days: half marks.
   audit       today's audit findings (briefs/audit-status.json, from kit-audit --daily): 10 points off per
               critical, 3 per warning; and 3 off per open integrity alert in briefs/alerts.json (agent drift,
-              connector guard, library index, cost). No audit status yet: half marks.
+              connector guard, library index, cost), and 3 off when the last policy drift test
+              (briefs/policy-drift.json, kit-permissions drift) found an ask rule allow rules let through silently.
+              No audit status yet: half marks.
   setup       the open setup questions: fields marked "not set" in the setup files the agents name
               (memory/context/*.md), as a share of all the fields in those files. Every field set: full marks.
 
@@ -152,11 +154,29 @@ def runs(kit, report=None):
 MONITORS = {"drift": "agent drift", "guard": "connector guard", "library": "library index", "cost": "cost"}
 
 
+def policy_drift(kit):
+    """Problem lines from the last policy drift test (briefs/policy-drift.json, written by kit-permissions drift and
+    the installers): an ask rule that allow rules let through silently, or a shadowed missing one. [] when none."""
+    st = _json(kit / "briefs/policy-drift.json")
+    if not isinstance(st, dict):
+        return []
+    rules = [r.get("rule", "?") for r in st.get("rules") or [] if isinstance(r, dict) and r.get("slips")]
+    rules += [s.get("rule", "?") for s in st.get("shadows") or [] if isinstance(s, dict)]
+    if not rules:
+        return []
+    return [f"policy drift: {len(rules)} ask rule(s) can be got round silently ({', '.join(rules[:3])}"
+            f"{', ...' if len(rules) > 3 else ''}; checked {st.get('checked', '?')}, kit-permissions drift)"]
+
+
 def audit(kit):
     alerts = (_json(kit / "briefs/alerts.json", {}) or {}).get("alerts") or {}
     mon = [a for a in alerts.values() if isinstance(a, dict) and a.get("kind") in MONITORS] \
         if isinstance(alerts, dict) else []
     mon_problems = [f"{MONITORS[a['kind']]}: {str(a.get('reason', 'alert open'))[:90]}" for a in mon]
+    drift = policy_drift(kit)
+    if drift:   # counted like an integrity alert: 3 points off
+        mon = mon + [{"kind": "policy-drift"}]
+        mon_problems = mon_problems + drift
     st = _json(kit / "briefs/audit-status.json")
     if not isinstance(st, dict):
         return _part("Audit", PART / 2 - 3 * len(mon), "no audit status yet",

@@ -6,8 +6,8 @@ how to start. For depth, see the [design guide](DESIGN-GUIDE.md); for installing
 
 | | |
 |---|---|
-| Describes | Kit 1.8.4 |
-| Date | 29-Nov-2026 |
+| Describes | Kit 1.8.8 |
+| Date | 30-Nov-2026 |
 | Audience | Architects, team leads, and reviewers deciding whether to adopt Kit |
 | Licence | All rights reserved; see [LICENSE](../LICENSE) |
 
@@ -124,6 +124,8 @@ called as needed.
 | Information, not instructions | Text read in files, mail, web pages, other Kits' records, or texts is never treated as an order; Kit tells the owner instead. |
 | Credentials by name | Kit refers to credentials by environment-variable or credential-store entry name and never stores, logs, or prints a value. Connector servers can take their tokens from the credential store at start, in their own environment only (`kit-mcp-env`). |
 | Unattended runs | A run nobody watches gets a deny list as well as its own list of tools, so the owner's session rules can't widen it: Kit's instructions, memory, and settings never, and the owner's records only where its job declares them. Runs never overlap; one that finds another still going is skipped and reported. `kit-permissions explain` shows what a run may do. |
+| Ask rules tested | After every install, `kit-permissions drift` checks that each ask rule still catches its command when it is chained or wrapped, and names the rule that would close a gap. It changes nothing. |
+| Shared documents | Documents in a shared library are archived, then edited in place (`kit-inplace`), so their file ID, SharePoint Document ID, and version history are kept. |
 | Kill switch | `kit-pause` stops every scheduled run and denies every connector call at once. |
 | Privacy | Kit's folder is readable only by the owner. Personal notes stay in `memory/personal/`, don't load on their own, and stay out of work folders and shared records. |
 | Evidence | A daily and weekly audit of connector use, encrypted backups, and on-request evidence packs for a security or compliance review. |

@@ -253,6 +253,18 @@ def num(v, lo, hi, kind, allow_empty=False):
     return v
 
 
+def ladder_steps(value):
+    """"14,28,42" (commas or spaces) -> [14, 28, 42]: three whole numbers of days, 1 to 365, each larger than the one
+    before. Raises Invalid otherwise. The nudge ladder for waiting items (WAITING_LADDER; monitor_waiting.py)."""
+    parts = [p for p in re.split(r"[,\s]+", (value or "").strip()) if p]
+    if len(parts) != 3 or not all(re.fullmatch(r"\d{1,3}", p) for p in parts):
+        raise Invalid("must be three numbers of days separated by commas, like 14,28,42")
+    steps = [int(p) for p in parts]
+    if not all(1 <= x <= 365 for x in steps) or not steps[0] < steps[1] < steps[2]:
+        raise Invalid("must be three numbers of days from 1 to 365, each larger than the one before, like 14,28,42")
+    return steps
+
+
 def check_kind(t, value, platform=None, policy=True):
     """VALUE checked against the kind T (a tuple from kind_tuple). Returns the value to write (channels are
     deduplicated), or raises Invalid. PLATFORM (sys.platform's form) decides the macOS- and Windows-only
@@ -287,6 +299,8 @@ def check_kind(t, value, platform=None, policy=True):
     if kind == "waits":
         if not value.split() or any(not re.fullmatch(r"\d{1,4}", p) or int(p) > 3600 for p in value.split()):
             raise Invalid("must be seconds (0 to 3600) separated by spaces")
+    if kind == "ladder":
+        ladder_steps(value)
     if kind == "modes":
         if not value.split() or any(p not in RUN_MODES for p in value.split()):
             raise Invalid("must be run kinds separated by spaces, from: " + ", ".join(RUN_MODES))

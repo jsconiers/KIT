@@ -225,18 +225,18 @@ try {
                      "kit-actions", "kit-holds", "kit-oneonone", "kit-wins", "kit-feedback", "kit-meetload",
                      "kit-tradeinsights", "kit-author", "kit-dates", "kit-touch", "kit-library", "kit-letter",
                      "kit-settings", "kit-docs-archive", "kit-config", "kit-refarch", "kit-precedent",
-                     "kit-sysprofile", "kit-signoff", "kit-diagtext", "kit-dedupe", "kit-acronyms", "kit-pages",
-                     "kit-facts", "kit-drift", "kit-docs", "kit-selfeval", "kit-360", "kit-timeoff", "kit-trace",
-                     "kit-csf", "kit-sizing", "kit-diagram-diff", "kit-diaglint", "kit-onepager", "kit-preread",
-                     "kit-review-loop", "kit-rehearse", "kit-decisions", "kit-links", "kit-viewpoints",
+                     "kit-sysprofile", "kit-signoff", "kit-inplace", "kit-diagtext", "kit-dedupe", "kit-acronyms",
+                     "kit-pages", "kit-facts", "kit-drift", "kit-docs", "kit-selfeval", "kit-360", "kit-timeoff",
+                     "kit-trace", "kit-csf", "kit-sizing", "kit-diagram-diff", "kit-diaglint", "kit-onepager",
+                     "kit-preread", "kit-review-loop", "kit-rehearse", "kit-decisions", "kit-links", "kit-viewpoints",
                      "kit-coverage", "kit-controls", "kit-exceptions", "kit-pbc", "kit-vendors", "kit-digest",
                      "kit-questions", "kit-templatecheck", "kit-alerts", "kit-stakeholders", "kit-labcheck",
                      "kit-lifecycle", "kit-roadmap", "kit-techdebt", "kit-project", "kit-quality", "kit-team",
                      "kit-teammap", "kit-plugin", "kit-models", "kit-delegate", "kit-run", "kit-evals", "kit-pause",
                      "kit-permissions", "kit-connect", "kit-mcp-env", "kit-ppmx", "kit-backup", "kit-audit-export",
-                     "kit-retention", "kit-calcache", "kit-degraded", "kit-wrap", "kit-reliability", "kit-cost",
-                     "kit-expiry", "kit-tickets", "kit-mcp-watch", "kit-metrics", "kit-update", "kit-version",
-                     "kit-schema", "kit-commands", "kit-audit")
+                     "kit-retention", "kit-calcache", "kit-degraded", "kit-wrap", "kit-reliability", "kit-replay",
+                     "kit-cost", "kit-expiry", "kit-tickets", "kit-mcp-watch", "kit-metrics", "kit-update",
+                     "kit-version", "kit-schema", "kit-commands", "kit-audit")
     # <<< kit-commands
     $sharedBin = Join-Path $kitHome ".install\shared\bin"
     foreach ($tool in $kitCommands) {
@@ -287,6 +287,11 @@ Write-Host "install: checked $($check.Files) files: Kit can read them all, and o
 if ($LASTEXITCODE -ne 0) {
     Die "Kit is installed, but its connector guard doesn't work (see above). Fix that, then run this installer again."
 }
+# Policy drift test: does every ask rule still fire when its command is chained or wrapped, and does an allow rule let
+# one through? Read only and never fatal: it prints the gaps and the rule that would close each (POLICY_DRIFT="off"
+# skips it).
+& $pyExe @pyArgs (Join-Path $root "shared\bin\kit-permissions") drift --installer
+if ($LASTEXITCODE -ne 0) { Write-Host "install: note: the policy drift test did not run; run kit-permissions drift later." }
 
 # --- Done ------------------------------------------------------------------------------------
 $uninstall = Join-Path $kitHome ".install\platform\windows\uninstall.ps1"

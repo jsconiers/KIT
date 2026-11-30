@@ -108,6 +108,8 @@ ALLOW += [
     "Bash(kit-settings questions)", "Bash(kit-settings questions *)",
     # kit-signoff: The ledger's reading commands; add and require change it only with --write.
     "Bash(kit-signoff list *)", "Bash(kit-signoff status *)", "Bash(kit-signoff check *)",
+    # kit-inplace: Its reading commands; begin and write change a shared document, so Claude Code asks.
+    "Bash(kit-inplace status *)", "Bash(kit-inplace check *)",
     # kit-diagtext: It reads documents and writes, only with --write, a report in the project's reviews/.
     "Bash(kit-diagtext *)",
     # kit-dedupe: It reads documents and writes, only with --write, a report in the project's reviews/.
@@ -141,6 +143,8 @@ ALLOW += [
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
     # (briefs/digest-*).
     "Bash(kit-digest)", "Bash(kit-digest *)",
+    # kit-templatecheck: The template version scan only reads drafts and templates.
+    "Bash(kit-templatecheck scan)", "Bash(kit-templatecheck scan *)",
     # kit-techdebt: Only the reading commands: add, set, accept, and close change the team's register in the
     # library with --write, so Claude Code asks first, as for kit-facts set.
     "Bash(kit-techdebt)", "Bash(kit-techdebt list)", "Bash(kit-techdebt list *)", "Bash(kit-techdebt show *)",
@@ -158,6 +162,8 @@ ALLOW += [
     "Bash(kit-ppmx actions)", "Bash(kit-ppmx actions *)",
     # kit-wrap: The end-of-day wrap reads Kit's files and writes only its own wrap file.
     "Bash(kit-wrap)", "Bash(kit-wrap *)",
+    # kit-replay: The preview only reads the run's step record.
+    "Bash(kit-replay)", "Bash(kit-replay *)",
     # kit-expiry: Kit's own renewals list: Kit keeps its own notes without prompting.
     "Bash(kit-expiry *)",
     # kit-tickets: The ticket watcher's last check only reads Kit's own logs.
@@ -200,6 +206,8 @@ ASK += [
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
     "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(kit-ppmx actions apply *)",
+    # kit-replay: A replay reruns steps and a model run, at a cost: it asks, every time.
+    "Bash(kit-replay *--yes*)",
 ]
 # Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
 # record shows Kit added them (an owner's own rule of the same text stays).

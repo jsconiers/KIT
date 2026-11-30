@@ -68,6 +68,10 @@ When the brief asks for slides from an IA or a GDS:
 `<library root>/artifacts/<project>/decks/<name>-v<n>.pptx`. Never overwrite a version; save the
 next one. One-pagers go in `<library root>/artifacts/<project>/onepager/`.
 
+A deck that lives in a shared library or synced team folder is changed in place, never replaced by a new
+file: `python3 ~/Claude/Agents/kit/.install/shared/bin/kit-inplace begin <file>`, then `kit-inplace write <file> --from <scratch>`, then
+`kit-inplace check <file>`. If it refuses, stop and tell Kit why.
+
 ## Rules
 
 - Write only in the project's `decks/` and `onepager/` folders in the library.

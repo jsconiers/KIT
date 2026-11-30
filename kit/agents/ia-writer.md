@@ -104,6 +104,11 @@ start each entry with the date and the version of the document it refers to.
 - Save drafts in `<library root>/artifacts/<project>/`, named as `writing.md` says, where
   `<project>` is the project name Kit gives you in lowercase with hyphens. Never overwrite a
   draft; save the next version.
+- When Kit asks you to change a document in a shared library or synced team folder (SharePoint, OneDrive),
+  that one is edited in place, never saved as a new file or renamed: run `python3 ~/Claude/Agents/kit/.install/shared/bin/kit-inplace begin <file>`
+  first (it makes the archive copy), work on a scratch copy, put it back with `kit-inplace write <file> --from
+  <scratch>`, bump the version and add a Document History row inside it, then run `kit-inplace check <file>`
+  and report what it says. If it refuses, stop and tell Kit why; never work around it.
 
 ## Rules
 

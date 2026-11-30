@@ -8,6 +8,9 @@
 #   run.ps1 open       post-open read (weekdays 9:45)        optional extra for a trading setup
 #   run.ps1 journal    trade journal after the close         optional extra for a trading setup
 #                      (no delivery unless it fails)
+#   run.ps1 replay     kit-replay's rerun of only the steps of a morning or weekly run that failed or were
+#                      skipped (KIT_REPLAY_DATE, KIT_REPLAY_RUN, KIT_REPLAY_SHELL, KIT_REPLAY_MODEL): never
+#                      delivers, never waits for the lock, and gets the replayed run's permission lists
 #   run.ps1 NAME       a run of your own: its prompt is .install\prompts\prompt-NAME.md (kept out of the
 #                      shared package), its short text briefs\NAME-text.txt, and its extra tools
 #                      ALLOW_TOOLS_<NAME> in the config (any run's extra tools can go there, too).
@@ -150,6 +153,15 @@ switch -CaseSensitive ($Mode) {
         if ((Cfg "EOD" "on") -eq "off") { exit 0 }
         $Prompt = Join-Path $ShareDir "prompt-eod.md"; $TextRel = "briefs\eod-text.txt"
     }
+    "replay"  {
+        # kit-replay: rerun only what failed in a morning or weekly run; never delivers, never waits for the lock
+        $RR = "$env:KIT_REPLAY_RUN"; $RD = "$env:KIT_REPLAY_DATE"
+        if ($RR -notin @("morning", "weekly") -or $RD -notmatch '^\d{4}-\d{2}-\d{2}$') {
+            Write-Log "== $(Get-Date) replay run refused: KIT_REPLAY_RUN and KIT_REPLAY_DATE must be set (kit-replay sets them)"
+            exit 2
+        }
+        $Prompt = Join-Path $ShareDir "prompt-replay.md"; $TextRel = "briefs\replay-text.txt"
+    }
     default   {
         if ($Mode -cmatch '^[a-z][a-z0-9-]*$' -and $Mode -ne "morning" -and (Test-Path -LiteralPath $CustomPrompt)) {
             $Prompt = $CustomPrompt; $TextRel = "briefs\$Mode-text.txt"
@@ -163,6 +175,21 @@ $Text = Join-Path $KitHome $TextRel
 # Once-per-day marker: morning uses the bare date, the others suffix the mode (matches run.sh).
 $Done = if ($Mode -eq "morning") { Join-Path $LogDir "$Today.done" }
         else                     { Join-Path $LogDir "$Today.$Mode.done" }
+
+# The step record (kit_steps.py): what each step of a morning or weekly run did, for kit-replay. A replay adds to
+# the record of the run it replays. Add-Step STEP STATUS [DETAIL]; it never fails the run.
+$StepsPy = Join-Path $KitHome ".install\shared\kit_steps.py"
+$RecMode = $Mode; $RecDate = $Today; $RecFlag = @(); $SelfStep = "model"
+if ($Mode -eq "replay") { $RecMode = $RR; $RecDate = $RD; $RecFlag = @("--replay"); $SelfStep = "replay" }
+function Add-Step([string]$step, [string]$status, [string]$detail = "") {
+    if ($RecMode -notin @("morning", "weekly") -or -not (Test-Path -LiteralPath $StepsPy)) { return }
+    $spy = Resolve-Python
+    if ($null -eq $spy) { return }
+    try {
+        & $spy.Exe @($spy.Args + @($StepsPy, "add", "--kit", $KitHome, "--mode", $RecMode, "--date", $RecDate,
+            "--step", $step, "--status", $status, "--detail=$detail") + $RecFlag) 2>&1 | ForEach-Object { Write-Log "$_" }
+    } catch { }
+}
 
 # ISO day-of-week: 1 = Monday ... 7 = Sunday (matches `date +%u`).
 $dow = [int](Get-Date).DayOfWeek      # Sunday = 0 ... Saturday = 6
@@ -186,7 +213,9 @@ if ($Mode -eq "journal" -and $Hour -lt 16) {
 # --- Test-run marker vs. skip-days / once-per-day guards --------------------------------------
 $TestMarker = Join-Path $WinDir "test-run"
 $Test = ""
-if (Test-Path -LiteralPath $TestMarker) {
+if ($Mode -eq "replay") {
+    # a replay is asked for in a session: no test marker, skip days, or once-a-day marker
+} elseif (Test-Path -LiteralPath $TestMarker) {
     $Test = "[Test] "
     Remove-Item -LiteralPath $TestMarker -Force -ErrorAction SilentlyContinue
 } else {
@@ -272,6 +301,7 @@ foreach ($side in @("work", "personal")) {   # the split texts, so an old one is
 # runs at the end of every run and before the morning and weekly model runs, is stopped after
 # RUN_ALERTS_TIMEOUT seconds (default 60), never fails the run, and RUN_ALERTS="off" skips it.
 function Invoke-RunAlerts([string[]]$extra = @()) {
+    $script:RunAlertsResult = ""
     if ((Cfg "RUN_ALERTS" "on") -eq "off") { return }
     $raPy = Join-Path $ShareDir "run_alerts.py"
     $py = Resolve-Python
@@ -285,7 +315,8 @@ function Invoke-RunAlerts([string[]]$extra = @()) {
         if (-not $p.WaitForExit($limit * 1000)) {
             try { $p.Kill() } catch {}
             Write-Log "== $(Get-Date) run alerts stopped after $limit s"
-        }
+            $script:RunAlertsResult = "timeout"
+        } elseif ($p.ExitCode -eq 0) { $script:RunAlertsResult = "ok" } else { $script:RunAlertsResult = "failed" }
         if (Test-Path -LiteralPath $errFile) {
             Get-Content -LiteralPath $errFile -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "$_" }
         }
@@ -351,12 +382,83 @@ function Invoke-KitPy([string]$Tool, [string[]]$ToolArgs, [int]$Limit, [string]$
 function Test-NonEmpty([string]$path) {
     (Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path).Length -gt 0)
 }
+# The runner's own steps for the morning brief and the weekly review, each recording its outcome (Add-Step). A
+# replay (kit-replay) reruns the same functions; it never adds to-dos (dates and renewals run without --queue).
+function Invoke-StepHealth {
+    $spy = Resolve-Python
+    $doctor = Join-Path $KitHome ".install\shared\doctor.py"
+    if ($null -eq $spy -or -not (Test-Path -LiteralPath $doctor)) { return }
+    $out = Join-Path $KitHome "briefs\health.txt"
+    & $spy.Exe @($spy.Args + @($doctor, "--brief")) *> $out
+    $hrc = $LASTEXITCODE
+    if (Test-NonEmpty $out) { Add-Step "health" "ok" } else { Add-Step "health" "failed" "doctor.py --brief wrote nothing (exit $hrc)" }
+}
+function Invoke-StepAudit {
+    $spy = Resolve-Python
+    $audit = Join-Path $KitHome ".install\shared\bin\kit-audit"
+    if ($null -eq $spy -or -not (Test-Path -LiteralPath $audit)) { return }
+    $am = if ($RecMode -eq "weekly") { "--weekly" } else { "--daily" }
+    & $spy.Exe @($spy.Args + @($audit, $am)) *> $null
+    if ($LASTEXITCODE -eq 0) { Add-Step "audit" "ok" } else { Add-Step "audit" "failed" "kit-audit $am exit $LASTEXITCODE" }
+}
+function Invoke-StepConnectors {
+    $connHealth = Join-Path $ShareDir "connector_health.py"
+    if (-not (Test-Path -LiteralPath $connHealth)) { return }
+    $connOut = Join-Path $KitHome "briefs\connectors.txt"
+    $script:ConnectLine = ""
+    $crc = 1
+    try {
+        Remove-Item -LiteralPath $connOut -Force -ErrorAction SilentlyContinue
+        $connPy = Resolve-Python
+        if ($null -ne $connPy) {
+            & $connPy.Exe @($connPy.Args + @($connHealth, "--timeout", (Cfg "CONNECTOR_CHECK_TIMEOUT" "120"),
+                "--streak", (Cfg "CONNECTOR_FAIL_STREAK" "2"), "--kit", $KitHome, "--out", $connOut)) *> $null
+            $crc = $LASTEXITCODE
+        }
+        if (Test-Path -LiteralPath $connOut) {
+            $script:ConnectLine = ((Get-Content -LiteralPath $connOut -TotalCount 1) -join "").Trim()
+        }
+    } catch {
+        $script:ConnectLine = ""
+    }
+    if ($script:ConnectLine -ne "") { Write-Log "== $(Get-Date) $($script:ConnectLine)"; Add-Step "connectors" "ok" $script:ConnectLine }
+    else { Add-Step "connectors" "failed" "no result (exit $crc)" }
+}
+function Invoke-StepAlerts {
+    $alertsOut = Join-Path $KitHome "briefs\alerts.txt"
+    Remove-Item -LiteralPath $alertsOut -Force -ErrorAction SilentlyContinue
+    Invoke-RunAlerts @("--out", "`"$alertsOut`"")
+    switch ($script:RunAlertsResult) {
+        "ok"      { Add-Step "alerts" "ok" }
+        "timeout" { Add-Step "alerts" "timeout" "over $(Cfg 'RUN_ALERTS_TIMEOUT' '60') s" }
+        "failed"  { Add-Step "alerts" "failed" "run_alerts.py failed" }
+    }
+    $script:AlertLines = ""
+    if (Test-Path -LiteralPath $alertsOut) {
+        $script:AlertLines = ((Get-Content -LiteralPath $alertsOut -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n").Trim()
+    }
+}
+function Invoke-StepDates([string[]]$flag = @()) {
+    $flag = @($flag | Where-Object { "$_" -ne "" })   # an empty list can arrive as one empty string
+    $kd = Join-Path $KitHome ".install\shared\bin\kit-dates"
+    if (-not ((Test-Path -LiteralPath (Join-Path $KitHome "dates.json")) -and (Test-Path -LiteralPath $kd))) { return }
+    $drc = Invoke-KitPy $kd (@("brief") + $flag) 300 (Join-Path $KitHome "briefs\dates.txt")
+    if ($drc -eq 0) { Add-Step "dates" "ok" } else { Add-Step "dates" "failed" "kit-dates brief failed" }
+}
+function Invoke-StepRenewals([string[]]$flag = @()) {
+    $flag = @($flag | Where-Object { "$_" -ne "" })   # an empty list can arrive as one empty string
+    $ke = Join-Path $KitHome ".install\shared\bin\kit-expiry"
+    if (-not ((Test-Path -LiteralPath (Join-Path $KitHome "expiry.json")) -and (Test-Path -LiteralPath $ke))) { return }
+    $erc = Invoke-KitPy $ke (@("brief") + $flag) 300 (Join-Path $KitHome "briefs\renewals.txt")
+    if ($erc -eq 0) { Add-Step "renewals" "ok" } else { Add-Step "renewals" "failed" "kit-expiry brief failed" }
+}
 function Save-History {
     # Save the day's changes to Kit's private local history (never pushed), then refresh the dashboard.
     if (Test-Path -LiteralPath (Join-Path $KitHome ".git")) {
         try {
             & git -C $KitHome add -A 2>&1 | Out-Null
-            & git -C $KitHome commit -qm "auto: $Mode run $Today" 2>&1 | Out-Null
+            $msg = if ($Mode -eq "replay") { "auto: replay of the $RR run $RD" } else { "auto: $Mode run $Today" }
+            & git -C $KitHome commit -qm $msg 2>&1 | Out-Null
         } catch { Write-Log "== git auto-commit skipped: $($_.Exception.Message)" }
     }
     $dashboard = Join-Path $KitHome ".install\shared\dashboard.py"
@@ -411,8 +513,9 @@ if ($null -ne $pyc -and (Test-Path -LiteralPath $kitCost)) {
     $essential = (Cfg "COST_ESSENTIAL_MODES" "morning") -split '\s+'
     if ($CostLevel -eq "stop" -and $essential -notcontains $Mode) {
         Write-Log "== $(Get-Date) $Mode run skipped: $CostPct of the monthly budget used (stop at $(Cfg 'COST_STOP_PCT' '95')%)"
+        Add-Step $SelfStep "skipped" "$CostPct of the monthly budget used"
         $noticeMark = Join-Path $LogDir "$Today.cost-notice"
-        if (-not (Test-Path -LiteralPath $noticeMark)) {
+        if ($Mode -ne "replay" -and -not (Test-Path -LiteralPath $noticeMark)) {
             $notice = Join-Path $LogDir "cost-notice.txt"
             Set-Content -LiteralPath $notice -Encoding UTF8 -Value "Kit budget: $CostPct of this month's budget is used, so Kit skipped its $Mode run. The morning brief still runs. See: kit-cost"
             if (Send-Brief $notice $false) { New-Item -ItemType File -Force -Path $noticeMark | Out-Null }
@@ -434,6 +537,7 @@ function Get-LimitWhen {
     return "$(& $pyc.Exe @($pyc.Args + @($kitLimits, 'when')) 2>$null | Select-Object -First 1)"
 }
 function Send-LimitNotice {
+    if ($Mode -eq "replay") { return }   # kit-replay reports it in the session
     $mark = Join-Path $LogDir "usage-limit-notified"
     if (Test-Path -LiteralPath $mark) { return }
     $n = Join-Path $LogDir "usage-limit-notice.txt"
@@ -450,6 +554,7 @@ if ($LimitGuard -and $null -ne $pyc -and (Test-Path -LiteralPath $kitLimits)) {
         Send-LimitNotice
         if ($Mode -ne "morning" -or -not $DegradedOn -or -not (Test-Path -LiteralPath $kitDegraded)) {
             Write-Log "== $(Get-Date) $Mode run skipped: usage limit (kit-cost limit)"
+            Add-Step $SelfStep "skipped" $LimitReason
             Invoke-RunAlerts
             exit 0
         }
@@ -465,9 +570,38 @@ if ($DegradedReason -eq "" -and $Mode -eq "morning" -and $CostLevel -eq "stop" -
 # The end of every model run (and of a morning run the lock skipped): the degraded brief if no text was
 # written, delivery or a failure notice, the alerts, and Kit's private history. A function, so the lock's
 # skip can end the same way; what it sets stays inside it.
+# A replay's end: what the model sections did, into the record of the run it replays. No delivery of any kind.
+function Complete-Replay {
+    $sf = Join-Path $KitHome "briefs\steps-$RD-$RR.txt"
+    $still = @()
+    if (Test-Path -LiteralPath $sf) {
+        $still = @(Get-Content -LiteralPath $sf -Encoding UTF8 | ForEach-Object { (("$_" -split "`t")[1] + "").Trim().ToLower() })
+        $spy = Resolve-Python
+        if ($null -ne $spy -and (Test-Path -LiteralPath $StepsPy)) {
+            & $spy.Exe @($spy.Args + @($StepsPy, "import", "--kit", $KitHome, "--mode", $RR, "--date", $RD, "--file", $sf,
+                "--replay")) *> $null
+        }
+    }
+    $addendum = "$env:KIT_REPLAY_ADDENDUM"
+    foreach ($sec in @("$env:KIT_REPLAY_MODEL" -split '; ')) {
+        if ($sec.Trim() -eq "" -or $still -contains $sec) { continue }
+        if ($DegradedReason -ne "") { $st = "skipped"; $why = $DegradedReason }
+        elseif ($TimedOut) { $st = "timeout"; $why = "the replay hit its $([int]($Timeout / 60))-minute limit" }
+        elseif ($rc -ne 0) { $st = "failed"; $why = "the replay's model run failed (exit $rc)" }
+        elseif ($addendum -eq "" -or -not (Test-NonEmpty $addendum)) { $st = "failed"; $why = "the replay wrote no addendum" }
+        else { $st = "ok"; $why = "rewritten in briefs\$(Split-Path -Leaf $addendum)" }
+        Add-Step $sec $st $why
+    }
+    Remove-Item -LiteralPath $Text -Force -ErrorAction SilentlyContinue   # a replay never delivers a text
+    Write-Log "== $(Get-Date) replay of the $RR run of $RD finished"
+    Invoke-RunAlerts
+    Save-History
+}
 function Complete-Run {
+    if ($Mode -eq "replay") { Complete-Replay; return }
     # Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
     # stopped it), kit-degraded writes the brief and texts from Kit's files so a brief still arrives.
+    $dr = ""
     if ($Mode -eq "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
         $dr = $DegradedReason
         $hasText = (Test-Path -LiteralPath $Text) -and ((Get-Item -LiteralPath $Text).Length -gt 0)
@@ -486,6 +620,22 @@ function Complete-Run {
         }
     }
 
+    # The step record: the model run, the steps it says it couldn't finish, and (below) delivery.
+    $hasTextNow = Test-NonEmpty $Text
+    if ($dr -ne "") { Add-Step "model" "degraded" $dr }
+    elseif ($DegradedReason -ne "") { Add-Step "model" "skipped" $DegradedReason }
+    elseif ($TimedOut) { Add-Step "model" "timeout" "hit its $([int]($Timeout / 60))-minute limit" }
+    elseif ($rc -ne 0) { Add-Step "model" "failed" "exit $rc" }
+    elseif (-not $hasTextNow) { Add-Step "model" "failed" "finished without writing its text" }
+    else { Add-Step "model" "ok" }
+    $sfile = Join-Path $KitHome "briefs\steps-$Today-$Mode.txt"
+    if ($Mode -in @("morning", "weekly") -and (Test-Path -LiteralPath $sfile) -and (Test-Path -LiteralPath $StepsPy)) {
+        $spy = Resolve-Python
+        if ($null -ne $spy) {
+            & $spy.Exe @($spy.Args + @($StepsPy, "import", "--kit", $KitHome, "--mode", $Mode, "--date", $Today, "--file", $sfile)) *> $null
+        }
+    }
+
     # --- Decide what to deliver (mirrors run.sh's QUIET / non-empty / empty branches) ------------
     $quiet = ""
     if (Test-Path -LiteralPath $Text) { $quiet = (Get-Content -LiteralPath $Text -Raw -ErrorAction SilentlyContinue) }
@@ -495,17 +645,21 @@ function Complete-Run {
     if ($TimedOut -and -not $Degraded) { $quietTrim = "" }   # a stopped run's partial text is never delivered
     if ($quietTrim -eq "MARKET CLOSED" -or $quietTrim -eq "NO TEXT") {
         Write-Log "== ${quietTrim}: no delivery"
+        Add-Step "delivery" "none" $quietTrim
         if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
     } elseif ($quietTrim -ne "") {
         if (Send-Brief $Text) {
             if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
             Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
             Write-Log "== delivered"
+            Add-Step "delivery" "delivered"
         } else {
             Copy-Item -LiteralPath $Text -Destination (Join-Path $KitHome "briefs\unsent-$Mode.txt") -Force -ErrorAction SilentlyContinue
             Write-Log "== delivery failed; kept unsent copy"
+            Add-Step "delivery" "failed" "kept in briefs\unsent-$Mode.txt"
         }
     } else {
+        Add-Step "delivery" "none" "no text, so a failure notice went instead"
         $failFile = Join-Path $LogDir "failure-$Mode.txt"
         if ($TimedOut) {
             Set-Content -LiteralPath $failFile -Encoding UTF8 -Value "Kit's $Mode run hit its $([int]($Timeout / 60))-minute limit and stopped before writing anything. Raise $TimeoutKey in the config if it keeps happening. Log: $Log"
@@ -538,7 +692,7 @@ function Complete-Run {
 $LockDir = Join-Path $LogDir ".run.lock"
 $LockGuard = Join-Path $LogDir ".run.lock.guard"
 $LockToken = "$PID.$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()).$(Get-Random)"
-$LockWait = [int](Cfg "RUN_LOCK_WAIT" "1800")
+$LockWait = if ($Mode -eq "replay") { 0 } else { [int](Cfg "RUN_LOCK_WAIT" "1800") }
 $LockStale = [int](Cfg "RUN_LOCK_STALE" "10800")
 $OwnLock = $false
 $waited = 0
@@ -614,6 +768,10 @@ while ($true) {
 }
 if ($OwnLock) {
     # Enter-RunLock filled in the lock (token, process id, mode, start) under the guard.
+} elseif ($Mode -eq "replay") {
+    Write-Log "== $(Get-Date) replay skipped: $LockReason (Kit never runs two at once)"
+    Add-Step "replay" "skipped" $LockReason
+    exit 0
 } elseif ($Mode -eq "morning" -and $HolderMode -ne "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
     # The other run's lock is left alone. The brief still comes, from Kit's files.
     Write-Log "== $(Get-Date) start $Mode $Test"
@@ -625,6 +783,7 @@ if ($OwnLock) {
     exit 0
 } else {
     Write-Log "== $(Get-Date) $Mode run skipped: $LockReason (Kit never runs two at once)"
+    Add-Step "model" "skipped" $LockReason
     $skipFile = Join-Path $LogDir "skipped-$Mode.txt"
     Set-Content -LiteralPath $skipFile -Encoding UTF8 -Value "Kit · Skipped: the $Mode run didn't start because $LockReason, and Kit never runs two at once. Log: $Log"
     $null = Send-Brief $skipFile $false
@@ -637,15 +796,8 @@ try {
 if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     $py = Resolve-Python
     if ($null -ne $py) {
-        $doctor = Join-Path $KitHome ".install\shared\doctor.py"
-        if (Test-Path -LiteralPath $doctor) {
-            & $py.Exe @($py.Args + @($doctor, "--brief")) *> (Join-Path $KitHome "briefs\health.txt")
-        }
-        $audit = Join-Path $KitHome ".install\shared\bin\kit-audit"
-        if (Test-Path -LiteralPath $audit) {
-            $auditMode = if ($Mode -eq "weekly") { "--weekly" } else { "--daily" }
-            & $py.Exe @($py.Args + @($audit, $auditMode)) *> $null
-        }
+        Invoke-StepHealth
+        Invoke-StepAudit
         # Calendar cache (CALENDAR_CACHE, default on): keep a copy of the calendar while it answers, so
         # kit-degraded still has one (labelled "may be stale") when Outlook doesn't. kit-calcache stops the
         # calendar command after CALENDAR_CACHE_TIMEOUT seconds (90) and never fails the run. There's no
@@ -670,31 +822,12 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
 $ConnectLine = ""
 $connHealth = Join-Path $ShareDir "connector_health.py"
 if ($Mode -eq "morning" -and (Cfg "CONNECTOR_CHECK" "on") -ne "off" -and (Test-Path -LiteralPath $connHealth)) {
-    $connOut = Join-Path $KitHome "briefs\connectors.txt"
-    try {
-        Remove-Item -LiteralPath $connOut -Force -ErrorAction SilentlyContinue
-        $connPy = Resolve-Python
-        if ($null -ne $connPy) {
-            & $connPy.Exe @($connPy.Args + @($connHealth, "--timeout", (Cfg "CONNECTOR_CHECK_TIMEOUT" "120"),
-                "--streak", (Cfg "CONNECTOR_FAIL_STREAK" "2"), "--kit", $KitHome, "--out", $connOut)) *> $null
-        }
-        if (Test-Path -LiteralPath $connOut) {
-            $ConnectLine = ((Get-Content -LiteralPath $connOut -TotalCount 1) -join "").Trim()
-        }
-    } catch {
-        $ConnectLine = ""
-    }
-    if ($ConnectLine -ne "") { Write-Log "== $(Get-Date) $ConnectLine" }
+    Invoke-StepConnectors
 }
 # Open run and cost alerts for the top of the morning brief and the weekly review (recomputed now).
 $AlertLines = ""
 if ($Mode -eq "morning" -or $Mode -eq "weekly") {
-    $alertsOut = Join-Path $KitHome "briefs\alerts.txt"
-    Remove-Item -LiteralPath $alertsOut -Force -ErrorAction SilentlyContinue
-    Invoke-RunAlerts @("--out", "`"$alertsOut`"")
-    if (Test-Path -LiteralPath $alertsOut) {
-        $AlertLines = ((Get-Content -LiteralPath $alertsOut -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n").Trim()
-    }
+    Invoke-StepAlerts
 }
 
 # Dates, renewals, and your own brief hooks, for their sections of the brief and the review: no model
@@ -711,12 +844,10 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     $binDir = Join-Path $KitHome ".install\shared\bin"
     $kitDates = Join-Path $binDir "kit-dates"
     $kitExpiry = Join-Path $binDir "kit-expiry"
-    if ((Test-Path -LiteralPath (Join-Path $KitHome "dates.json")) -and (Test-Path -LiteralPath $kitDates)) {
-        $null = Invoke-KitPy $kitDates (@("brief") + $queueFlag) 300 $datesTxt
-    }
-    if ((Test-Path -LiteralPath (Join-Path $KitHome "expiry.json")) -and (Test-Path -LiteralPath $kitExpiry)) {
-        $null = Invoke-KitPy $kitExpiry (@("brief") + $queueFlag) 300 $renewTxt
-        if ($Mode -eq "weekly") { $null = Invoke-KitPy $kitExpiry @("missing") 300 $missingTxt }
+    Invoke-StepDates $queueFlag
+    Invoke-StepRenewals $queueFlag
+    if ($Mode -eq "weekly" -and (Test-Path -LiteralPath (Join-Path $KitHome "expiry.json")) -and (Test-Path -LiteralPath $kitExpiry)) {
+        $null = Invoke-KitPy $kitExpiry @("missing") 300 $missingTxt
     }
     # Hooks: each file in .install\brief.d\ is run with the mode and up to 60 seconds; what it prints
     # becomes briefs\extra-<file name>.txt. Windows has no executable bit, so the kind of file decides
@@ -775,6 +906,15 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $trc = Invoke-KitPy $kitDebt @("brief", "weekly") 120 $debtTxt
         if ($trc -ne 0 -or -not (Test-NonEmpty $debtTxt)) { Remove-Item -LiteralPath $debtTxt -Force -ErrorAction SilentlyContinue }
     }
+    # Template versions (TEMPLATE_CHECK_BRIEF, default on): on the weekly review, kit-templatecheck scan --brief lists
+    # IA and GDS drafts built on a superseded template (the templates writing.md names; the Drift roots, else the
+    # library root). Nothing when every draft is current or no template is set. Read-only, no model call, [work].
+    $kitTpl = Join-Path $binDir "kit-templatecheck"
+    if ($Mode -eq "weekly" -and (Cfg "TEMPLATE_CHECK_BRIEF" "on") -ne "off" -and (Test-Path -LiteralPath $kitTpl)) {
+        $tplTxt = Join-Path $briefsDir "extra-templates.txt"
+        $tprc = Invoke-KitPy $kitTpl @("scan", "--brief") ([int](Cfg "TEMPLATE_CHECK_TIMEOUT" "300")) $tplTxt
+        if ($tprc -ne 0 -or -not (Test-NonEmpty $tplTxt)) { Remove-Item -LiteralPath $tplTxt -Force -ErrorAction SilentlyContinue }
+    }
     # Team feedback log (kit-feedback brief), when it has people on it: today's 1:1s with the prep command, who has
     # had no note in a while, and praise still to pass on once it's RECOGNIZE_AFTER_DAYS old; the weekly review adds
     # who hasn't been recognized in RECOGNIZE_EVERY_DAYS. Names and counts, every line [work], no "Text:" line.
@@ -800,8 +940,34 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     }
 }
 
+if ($Mode -eq "replay") {
+    Write-Log "== $(Get-Date) replay of the $RR run of ${RD}: $env:KIT_REPLAY_SHELL (model: $env:KIT_REPLAY_MODEL)"
+    foreach ($st in @("$env:KIT_REPLAY_SHELL" -split '\s+')) {
+        switch ($st) {
+            ""           { }
+            "health"     { Invoke-StepHealth }
+            "audit"      { Invoke-StepAudit }
+            "connectors" { Invoke-StepConnectors }
+            "alerts"     { Invoke-StepAlerts }
+            "dates"      { Invoke-StepDates }
+            "renewals"   { Invoke-StepRenewals }
+            default      { Write-Log "== $(Get-Date) replay: no such step on Windows: $st" }
+        }
+    }
+    $rc = 0; $TimedOut = $false; $Timeout = 0
+    if ("$env:KIT_REPLAY_MODEL".Trim() -eq "") { Complete-Run; exit 0 }
+}
 # Build the prompt (substitute {{OWNER}}) and the claude argument list.
 $promptText = (Get-Content -LiteralPath $Prompt -Raw) -replace '\{\{OWNER\}\}', $OwnerName
+if ($Mode -eq "replay") {
+    $rb = if ($RR -eq "weekly") { "briefs\weekly-$RD.md" } else { "briefs\$RD.md" }
+    $rp = Join-Path $ShareDir $(if ($RR -eq "weekly") { "prompt-weekly.md" } else { "prompt.md" })
+    $late = if ($RD -ne $Today) { " It's no longer that day: say at the top of the addendum that it uses today's data." } else { "" }
+    $human = try { ([datetime]::ParseExact($RD, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)).ToString("dd-MMM-yyyy", [Globalization.CultureInfo]::InvariantCulture) } catch { $RD }
+    $promptText = $promptText.Replace("{{RUN}}", $RR).Replace("{{DATE}}", $human).Replace("{{ISODATE}}", $RD)
+    $promptText = $promptText.Replace("{{SECTIONS}}", "$env:KIT_REPLAY_MODEL").Replace("{{PROMPT}}", $rp).Replace("{{BRIEF}}", $rb)
+    $promptText = $promptText.Replace("{{ADDENDUM}}", "briefs\$(Split-Path -Leaf "$env:KIT_REPLAY_ADDENDUM")").Replace("{{LATE}}", $late)
+}
 if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     # Records retention: show active legal holds at the top of the brief.
     $retention = Join-Path $KitHome ".install\shared\bin\kit-retention"
@@ -833,13 +999,13 @@ if ($CostLevel -eq "warn" -or $CostLevel -eq "stop") {
     }
 }
 # Time limit for this run, in seconds. The weekly review does the most, so it gets longer.
-$Timeout = switch ($Mode) {
+$Timeout = switch ($RecMode) {
     "weekly"   { [int](Cfg "RUN_TIMEOUT_WEEKLY" "3000") }
     "worklist" { [int](Cfg "RUN_TIMEOUT_WORKLIST" "900") }
     default    { [int](Cfg "RUN_TIMEOUT" "1200") }
 }
 # The setting that applies, for the failure notice.
-$TimeoutKey = switch ($Mode) { "weekly" { "RUN_TIMEOUT_WEEKLY" } "worklist" { "RUN_TIMEOUT_WORKLIST" } default { "RUN_TIMEOUT" } }
+$TimeoutKey = switch ($RecMode) { "weekly" { "RUN_TIMEOUT_WEEKLY" } "worklist" { "RUN_TIMEOUT_WORKLIST" } default { "RUN_TIMEOUT" } }
 
 # Weekly demand refresh (DEMAND_REFRESH="on" in the config; off by default): the weekly review has
 # the demand tracker re-check the demands in its register through its connector, read-only and under
@@ -942,13 +1108,15 @@ if ($Mode -eq "weekly" -and (Cfg "REG_WATCH" "off") -eq "on" -and $null -ne $pyc
 # settings always; the queue, STATUS.md, the owner's records, and Kit's record-changing commands unless the run
 # declares them; and BLOCK_TOOLS. kit-permissions explain MODE shows both. If they can't be built, the run doesn't
 # start. (--key=value keeps an empty setting from being dropped as an argument; the lists come back in a UTF-8 file.)
-$modeToolsKey = if ($Mode -eq "weekly") { "ALLOW_TOOLS_WEEKLY" } else { "ALLOW_TOOLS_" + ($Mode.ToUpper() -replace '-', '_') }
+# A replay gets the lists of the run it replays, so it can do no more than that run could.
+$PermMode = if ($Mode -eq "replay") { $RR } else { $Mode }
+$modeToolsKey = if ($PermMode -eq "weekly") { "ALLOW_TOOLS_WEEKLY" } else { "ALLOW_TOOLS_" + ($PermMode.ToUpper() -replace '-', '_') }
 $permPy = Join-Path $KitHome ".install\shared\kit_permissions.py"
 $permOut = Join-Path $LogDir ".permissions-$PID.txt"
 $allowed = @(); $denied = @(); $PermFail = ""
 if ($null -ne $pyc -and (Test-Path -LiteralPath $permPy)) {
     Remove-Item -LiteralPath $permOut -Force -ErrorAction SilentlyContinue
-    $permArgs = @("runner", "--mode=$Mode", "--platform=windows", "--home=$($env:USERPROFILE)", "--kit=$KitHome",
+    $permArgs = @("runner", "--mode=$PermMode", "--platform=windows", "--home=$($env:USERPROFILE)", "--kit=$KitHome",
                   "--allow-tools=$AllowTools", "--mode-tools=$(Cfg $modeToolsKey '')", "--block-tools=$BlockTools",
                   "--protect=$(Cfg 'UNATTENDED_PROTECT' '')", "--out=$permOut")
     foreach ($r in @($demandRules + $regWatchRules + $ticketRules)) { if ("$r".Trim() -ne "") { $permArgs += "--extra=$r" } }
@@ -969,7 +1137,10 @@ if ($allowed.Count -eq 0 -or $denied.Count -eq 0) {
     Write-Log "== $(Get-Date) ${Mode}: $PermFail"
     if ($Mode -eq "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
         if ($DegradedReason -eq "") { $DegradedReason = $PermFail }
+    } elseif ($Mode -eq "replay") {
+        $DegradedReason = $PermFail   # Complete-Replay records the model sections as skipped
     } else {
+        Add-Step "model" "skipped" $PermFail
         Write-Log "== $(Get-Date) $Mode run skipped: $PermFail"
         $failFile = Join-Path $LogDir "failure-$Mode.txt"
         Set-Content -LiteralPath $failFile -Encoding UTF8 -Value "Kit's $Mode run didn't start: $PermFail, and it never runs without one. Log: $Log"
@@ -991,7 +1162,7 @@ $claudeArgs  = @("-p", $promptText, "--output-format", "json", "--allowedTools")
 # Model for this run: kit-models apply writes MODEL_<MODE> lines to models.env (for example
 # MODEL_WEEKLY=sonnet). Without it, the run uses Claude Code's default model.
 $ModelsEnv = Read-Config (Join-Path $ShareDir "models.env")
-$modelKey = "MODEL_" + $Mode.ToUpper()
+$modelKey = "MODEL_" + $PermMode.ToUpper()
 if ($ModelsEnv.ContainsKey($modelKey) -and $ModelsEnv[$modelKey] -ne "") {
     $claudeArgs += @("--model", $ModelsEnv[$modelKey])
 }

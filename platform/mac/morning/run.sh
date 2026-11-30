@@ -55,6 +55,11 @@
 # instructions never; the queue, STATUS.md, and the owner's records unless the run declares them; see
 # kit-permissions explain). If the list can't be built, the run doesn't start: the morning brief is written by
 # kit-degraded instead, and any other run sends a notice.
+# Step record (1.8.8): the morning brief and the weekly review record what each step did (kit_steps.py, in
+# .install/logs/steps/), and kit-replay reruns only the ones that failed or were skipped: `run.sh replay`, started by
+# kit-replay with KIT_REPLAY_DATE, KIT_REPLAY_RUN, KIT_REPLAY_SHELL, and KIT_REPLAY_MODEL, reruns the runner's own
+# steps and, when the model's part failed, one focused model run that writes only an addendum. It never delivers,
+# never waits for the lock (it's skipped and reported), and gets the replayed run's own permission lists.
 # One run at a time: a run that finds another still going after RUN_LOCK_WAIT seconds is skipped and reported,
 # never run alongside it (the morning brief comes from kit-degraded instead).
 MODE="${1:-morning}"
@@ -88,6 +93,13 @@ case "$MODE" in
   journal) PROMPT="$SHAREDIR/prompt-journal.md"; TEXT="briefs/journal-text.txt" ;;
   worklist) PROMPT="$SHAREDIR/prompt-worklist.md"; TEXT="briefs/worklist-text.txt" ;;
   eod)    [ "${EOD:-on}" = "off" ] && exit 0; PROMPT="$SHAREDIR/prompt-eod.md"; TEXT="briefs/eod-text.txt" ;;
+  replay) # kit-replay: rerun only what failed in a morning or weekly run; never delivers, never waits for the lock
+          RR="${KIT_REPLAY_RUN:-}"; RD="${KIT_REPLAY_DATE:-}"
+          if [[ "$RR" != (morning|weekly) ]] || [[ "$RD" != [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] ]]; then
+            echo "== $(date) replay run refused: KIT_REPLAY_RUN and KIT_REPLAY_DATE must be set (kit-replay sets them)" >> "$LOG"
+            exit 2
+          fi
+          PROMPT="$SHAREDIR/prompt-replay.md"; TEXT="briefs/replay-text.txt"; RUN_LOCK_WAIT=0 ;;
   *)      if [[ "$MODE" =~ ^[a-z][a-z0-9-]*$ ]] && [ -f "$KIT/.install/prompts/prompt-$MODE.md" ]; then
             PROMPT="$KIT/.install/prompts/prompt-$MODE.md"; TEXT="briefs/$MODE-text.txt"
           else
@@ -96,6 +108,16 @@ case "$MODE" in
 esac
 DONE="$LOGDIR/$TODAY.$MODE.done"
 [ "$MODE" = "morning" ] && DONE="$LOGDIR/$TODAY.done"
+# The step record (kit_steps.py): what each step of a morning or weekly run did, for kit-replay. A replay adds to
+# the record of the run it replays. step_rec STEP STATUS [DETAIL]; it never fails the run.
+STEPS_PY="$KIT/.install/shared/kit_steps.py"
+REC_MODE="$MODE"; REC_DATE="$TODAY"; REC_FLAG=(); SELF_STEP="model"
+if [ "$MODE" = "replay" ]; then REC_MODE="$RR"; REC_DATE="$RD"; REC_FLAG=(--replay); SELF_STEP="replay"; fi
+step_rec() {
+  [[ "$REC_MODE" = (morning|weekly) ]] && [ -f "$STEPS_PY" ] || return 0
+  python3 "$STEPS_PY" add --kit "$KIT" --mode "$REC_MODE" --date "$REC_DATE" --step "$1" --status "$2" \
+    --detail "${3:-}" "${REC_FLAG[@]}" >/dev/null 2>> "$LOG" || true
+}
 # The journal scores a finished session, so it never runs before the close, not even as a test.
 if [ "$MODE" = "journal" ] && [ $(date +%k) -lt 16 ]; then
   echo "== $(date) journal run skipped: before the close" >> "$LOG"
@@ -103,7 +125,9 @@ if [ "$MODE" = "journal" ] && [ $(date +%k) -lt 16 ]; then
 fi
 
 TEST=""
-if [ -f "$MACDIR/test-run" ]; then
+if [ "$MODE" = "replay" ]; then
+  :   # a replay is asked for in a session: no test marker, skip days, or once-a-day marker
+elif [ -f "$MACDIR/test-run" ]; then
   TEST="[Test] "
   rm -f "$MACDIR/test-run"
 else
@@ -148,8 +172,74 @@ rm -f "$TEXT" "${TEXT%.txt}-work.txt" "${TEXT%.txt}-personal.txt"   # never rese
 run_alerts() {
   [ "${RUN_ALERTS:-on}" = "off" ] && return 0
   [ -f "$SHAREDIR/run_alerts.py" ] || return 0
+  local arc
+  [ "${1:-}" = "--out" ] && rm -f "$2"
   perl -e 'alarm shift; exec @ARGV' "${RUN_ALERTS_TIMEOUT:-60}" \
-    python3 "$SHAREDIR/run_alerts.py" --kit "$KIT" --no-dashboard "$@" >/dev/null 2>> "$LOG" || true
+    python3 "$SHAREDIR/run_alerts.py" --kit "$KIT" --no-dashboard "$@" >/dev/null 2>> "$LOG"; arc=$?
+  if [ "${1:-}" = "--out" ]; then
+    case "$arc" in 0) step_rec alerts ok ;; 142) step_rec alerts timeout "over ${RUN_ALERTS_TIMEOUT:-60} s" ;;
+                   *) step_rec alerts failed "exit $arc" ;; esac
+  fi
+  return 0
+}
+
+# The runner's own steps for the morning brief and the weekly review, each recording its outcome (step_rec). A
+# replay (kit-replay) reruns the same functions; it never adds to-dos (dates and renewals run without --queue).
+rec_outlook() {
+  case "$OUTLOOK_STATUS" in
+    not-responding|hung|blocked|error) step_rec outlook failed "$(cut -d' ' -f4- briefs/outlook.txt 2>/dev/null)" ;;
+    not-running) step_rec outlook skipped "Outlook wasn't running" ;;
+    "") step_rec outlook failed "kit-outlook wrote no result" ;;
+    *) step_rec outlook ok ;;
+  esac
+}
+run_outlook() {   # a replay: the check, then the calendar copy if Outlook answers
+  [ -f "$KIT/.install/shared/bin/kit-outlook" ] || { step_rec outlook skipped "kit-outlook isn't installed"; return; }
+  python3 "$KIT/.install/shared/bin/kit-outlook" check --retry --recover --write briefs/outlook.txt >> "$LOG" 2>&1
+  OUTLOOK_STATUS=$(cut -d' ' -f1 briefs/outlook.txt 2>/dev/null)
+  echo "== $(date) Outlook check: $(cat briefs/outlook.txt 2>/dev/null)" >> "$LOG"
+  rec_outlook
+  case "$OUTLOOK_STATUS" in
+    not-responding|hung|blocked|error|not-running|"") ;;
+    *) [ "${CALENDAR_CACHE:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-calcache" ] \
+         && perl -e 'alarm shift; exec @ARGV' $(( ${CALENDAR_CACHE_TIMEOUT:-90} + 15 )) \
+              python3 "$KIT/.install/shared/bin/kit-calcache" save >> "$LOG" 2>&1 ;;
+  esac
+}
+run_health() {
+  [ -f "$KIT/.install/shared/doctor.py" ] || return 0
+  python3 "$KIT/.install/shared/doctor.py" --brief > briefs/health.txt 2>&1
+  local hrc=$?
+  [ -s briefs/health.txt ] && step_rec health ok || step_rec health failed "doctor.py --brief wrote nothing (exit $hrc)"
+}
+run_audit() {
+  [ -f "$KIT/.install/shared/bin/kit-audit" ] || return 0
+  local am=--daily arc; [ "$REC_MODE" = "weekly" ] && am=--weekly
+  python3 "$KIT/.install/shared/bin/kit-audit" "$am" >/dev/null 2>&1; arc=$?
+  [ "$arc" -eq 0 ] && step_rec audit ok || step_rec audit failed "kit-audit $am exit $arc"
+}
+run_connectors() {
+  [ -f "$SHAREDIR/connector_health.py" ] || return 0
+  local crc
+  rm -f briefs/connectors.txt
+  perl -e 'alarm shift; exec @ARGV' $(( ${CONNECTOR_CHECK_TIMEOUT:-120} + 30 )) \
+    python3 "$SHAREDIR/connector_health.py" --timeout "${CONNECTOR_CHECK_TIMEOUT:-120}" \
+    --streak "${CONNECTOR_FAIL_STREAK:-2}" --out briefs/connectors.txt >/dev/null 2>> "$LOG"; crc=$?
+  CONNECT_LINE=$(head -1 briefs/connectors.txt 2>/dev/null)
+  [ -n "$CONNECT_LINE" ] && echo "== $(date) $CONNECT_LINE" >> "$LOG"
+  if [ "$crc" -eq 142 ]; then step_rec connectors timeout "over ${CONNECTOR_CHECK_TIMEOUT:-120} s"
+  elif [ -z "$CONNECT_LINE" ]; then step_rec connectors failed "no result (exit $crc)"
+  else step_rec connectors ok "$CONNECT_LINE"; fi
+}
+run_dates() {
+  [ -f "$KIT/dates.json" ] && [ -f "$KIT/.install/shared/bin/kit-dates" ] || return 0
+  python3 "$KIT/.install/shared/bin/kit-dates" brief "$@" > briefs/dates.txt 2>> "$LOG" \
+    && step_rec dates ok || step_rec dates failed "kit-dates brief failed"
+}
+run_renewals() {
+  [ -f "$KIT/expiry.json" ] && [ -f "$KIT/.install/shared/bin/kit-expiry" ] || return 0
+  python3 "$KIT/.install/shared/bin/kit-expiry" brief "$@" > briefs/renewals.txt 2>> "$LOG" \
+    && step_rec renewals ok || step_rec renewals failed "kit-expiry brief failed"
 }
 
 # End-of-day wrap: kit-wrap writes it from Kit's files with no model call (what got done today, what
@@ -195,7 +285,8 @@ if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
   case "$COST_LEVEL" in ok|warn|stop) ;; *) COST_LEVEL="ok" ;; esac
   if [ "$COST_LEVEL" = "stop" ] && [[ " ${COST_ESSENTIAL_MODES:-morning} " != *" $MODE "* ]]; then
     echo "== $(date) $MODE run skipped: $COST_PCT of the monthly budget used (stop at ${COST_STOP_PCT:-95}%)" >> "$LOG"
-    if [ ! -f "$LOGDIR/$TODAY.cost-notice" ]; then
+    step_rec "$SELF_STEP" skipped "$COST_PCT of the monthly budget used"
+    if [ "$MODE" != "replay" ] && [ ! -f "$LOGDIR/$TODAY.cost-notice" ]; then
       echo "Kit · Budget: $COST_PCT of this month's budget is used, so Kit skipped its $MODE run. The morning brief still runs. See: kit-cost" > "$LOGDIR/cost-notice.txt"
       deliver "$LOGDIR/cost-notice.txt" nobrief >> "$LOG" 2>&1 && touch "$LOGDIR/$TODAY.cost-notice"
     fi
@@ -208,6 +299,7 @@ fi
 LIMITS="$KIT/.install/shared/kit_limits.py"
 LIMIT_REASON=""
 limit_notice() {
+  [ "$MODE" = "replay" ] && return 0   # kit-replay reports it in the session
   [ -f "$LOGDIR/usage-limit-notified" ] && return 0
   python3 "$LIMITS" notice > "$LOGDIR/usage-limit-notice.txt" 2>> "$LOG"
   [ -s "$LOGDIR/usage-limit-notice.txt" ] && deliver "$LOGDIR/usage-limit-notice.txt" nobrief >> "$LOG" 2>&1 \
@@ -221,6 +313,7 @@ if [ "${USAGE_LIMIT_GUARD:-on}" != "off" ] && [ -f "$LIMITS" ]; then
     limit_notice
     if [ "$MODE" != "morning" ] || [ "${DEGRADED_MODE:-on}" = "off" ] || [ ! -f "$KIT/.install/shared/bin/kit-degraded" ]; then
       echo "== $(date) $MODE run skipped: usage limit (kit-cost limit)" >> "$LOG"
+      step_rec "$SELF_STEP" skipped "$LIMIT_REASON"
       run_alerts
       exit 0
     fi
@@ -234,9 +327,39 @@ if [ -z "$DEGRADED_REASON" ] && [ "$MODE" = "morning" ] && [ "$COST_LEVEL" = "st
 fi
 # The end of every model run (and of a morning run the lock skipped): the degraded brief if no text was
 # written, delivery or a failure notice, the alerts, Kit's private history, and the dashboard.
+# A replay's end: what the model sections did, into the record of the run it replays. No delivery of any kind.
+finish_replay() {
+  local sec st why still="" sf="briefs/steps-$RD-$RR.txt"
+  if [ -f "$sf" ]; then
+    still=$(cut -f2 "$sf" | tr 'A-Z' 'a-z')
+    [ -f "$STEPS_PY" ] && python3 "$STEPS_PY" import --kit "$KIT" --mode "$RR" --date "$RD" --file "$sf" --replay \
+      >/dev/null 2>> "$LOG"
+  fi
+  for sec in "${(@s:; :)KIT_REPLAY_MODEL}"; do
+    [ -n "$sec" ] || continue
+    print -r -- "$still" | grep -qxF -- "$sec" && continue   # the model said it still couldn't: recorded above
+    if [ -n "$DEGRADED_REASON" ]; then st=skipped; why="$DEGRADED_REASON"
+    elif [ -n "$TIMED_OUT" ]; then st=timeout; why="the replay hit its $((TIMEOUT / 60))-minute limit"
+    elif [ "$rc" -ne 0 ]; then st=failed; why="the replay's model run failed (exit $rc)"
+    elif [ ! -s "${KIT_REPLAY_ADDENDUM:-}" ]; then st=failed; why="the replay wrote no addendum"
+    else st=ok; why="rewritten in briefs/${KIT_REPLAY_ADDENDUM:t}"; fi
+    step_rec "$sec" "$st" "$why"
+  done
+  rm -f "$TEXT"   # a replay never delivers a text, even one the model wrote by mistake
+  echo "== $(date) replay of the $RR run of $RD finished" >> "$LOG"
+  run_alerts
+  if [ -d "$KIT/.git" ]; then
+    git -C "$KIT" add -A >/dev/null 2>&1
+    git -C "$KIT" commit -qm "auto: replay of the $RR run $RD" >/dev/null 2>&1
+  fi
+  [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
+  exit 0
+}
 finish() {
+  [ "$MODE" = "replay" ] && finish_replay
   # Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
   # stopped it), kit-degraded writes the brief and texts from Kit's files so a brief still arrives.
+  DR=""
   if [ "$MODE" = "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
     DR="$DEGRADED_REASON"
     if [ -z "$DR" ] && { [ -n "$TIMED_OUT" ] || [ ! -s "$TEXT" ]; }; then
@@ -253,21 +376,36 @@ finish() {
         && echo "== degraded brief written ($DR)" >> "$LOG"
     fi
   fi
+  # The step record: the model run, the steps it says it couldn't finish, and (below) delivery.
+  if [ -n "$DR" ]; then step_rec model degraded "$DR"
+  elif [ -n "$DEGRADED_REASON" ]; then step_rec model skipped "$DEGRADED_REASON"
+  elif [ -n "$TIMED_OUT" ]; then step_rec model timeout "hit its $((TIMEOUT / 60))-minute limit"
+  elif [ "$rc" -ne 0 ]; then step_rec model failed "exit $rc"
+  elif [ ! -s "$TEXT" ]; then step_rec model failed "finished without writing its text"
+  else step_rec model ok; fi
+  if [[ "$MODE" = (morning|weekly) ]] && [ -f "$STEPS_PY" ] && [ -f "briefs/steps-$TODAY-$MODE.txt" ]; then
+    python3 "$STEPS_PY" import --kit "$KIT" --mode "$MODE" --date "$TODAY" --file "briefs/steps-$TODAY-$MODE.txt" \
+      >/dev/null 2>> "$LOG"
+  fi
 
   QUIET=$(cat "$TEXT" 2>/dev/null)
   if [ "$QUIET" = "MARKET CLOSED" ] || [ "$QUIET" = "NO TEXT" ]; then
     echo "== $QUIET: no delivery" >> "$LOG"
+    step_rec delivery none "$QUIET"
     [ -z "$TEST" ] && touch "$DONE"
   elif [ -s "$TEXT" ]; then
     if deliver "$TEXT" >> "$LOG" 2>&1; then
       [ -z "$TEST" ] && touch "$DONE"
       rm -f "briefs/unsent-$MODE.txt"
       echo "== delivered" >> "$LOG"
+      step_rec delivery delivered
     else
       cp "$TEXT" "briefs/unsent-$MODE.txt"
       echo "== delivery failed" >> "$LOG"
+      step_rec delivery failed "kept in briefs/unsent-$MODE.txt"
     fi
   else
+    step_rec delivery none "no text, so a failure notice went instead"
     if [ -n "$TIMED_OUT" ]; then
       echo "Kit's $MODE run hit its $((TIMEOUT / 60))-minute limit and stopped before writing anything. Raise $TIMEOUT_KEY in the config if it keeps happening. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
     else
@@ -377,8 +515,13 @@ elif [ "$MODE" = "morning" ] && [ "$HMODE" != "morning" ] && [ "${DEGRADED_MODE:
   echo "== $(date) $MODE: no model run ($DEGRADED_REASON); writing a degraded brief" >> "$LOG"
   echo "== $(date) end $MODE rc=$rc" >> "$LOG"
   finish
+elif [ "$MODE" = "replay" ]; then
+  echo "== $(date) replay skipped: $LOCK_REASON (Kit never runs two at once)" >> "$LOG"
+  step_rec replay skipped "$LOCK_REASON"
+  exit 0
 else
   echo "== $(date) $MODE run skipped: $LOCK_REASON (Kit never runs two at once)" >> "$LOG"
+  step_rec model skipped "$LOCK_REASON"
   echo "Kit · Skipped: the $MODE run didn't start because $LOCK_REASON, $SKIP_WHY. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/skipped-$MODE.txt"
   deliver "$LOGDIR/skipped-$MODE.txt" nobrief >> "$LOG" 2>&1
   echo "== sent skip notice" >> "$LOG"
@@ -394,6 +537,7 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
     python3 "$KIT/.install/shared/bin/kit-outlook" check --retry --recover --write briefs/outlook.txt >> "$LOG" 2>&1
     OUTLOOK_STATUS=$(cut -d' ' -f1 briefs/outlook.txt 2>/dev/null)
     echo "== $(date) Outlook check: $(cat briefs/outlook.txt 2>/dev/null)" >> "$LOG"
+    rec_outlook
   fi
   # Calendar cache (CALENDAR_CACHE, default on): while the calendar answers, keep a copy for the mornings it
   # doesn't (kit-calcache; .install/cache/, owner-only, 14 days). When Outlook is hung, the cached events
@@ -403,16 +547,16 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
     case "$OUTLOOK_STATUS" in
       not-responding|hung|blocked|error)
         python3 "$KIT/.install/shared/bin/kit-calcache" brief > briefs/calendar-cache.txt 2>> "$LOG"
-        [ -s briefs/calendar-cache.txt ] || rm -f briefs/calendar-cache.txt ;;
+        [ -s briefs/calendar-cache.txt ] || rm -f briefs/calendar-cache.txt
+        [ -s briefs/calendar-cache.txt ] && step_rec outlook stale "Outlook $OUTLOOK_STATUS; the calendar came from Kit's saved copy" ;;
       not-running) ;;
       *)
         perl -e 'alarm shift; exec @ARGV' $(( ${CALENDAR_CACHE_TIMEOUT:-90} + 15 )) \
           python3 "$KIT/.install/shared/bin/kit-calcache" save >> "$LOG" 2>&1 ;;
     esac
   fi
-  python3 "$KIT/.install/shared/doctor.py" --brief > briefs/health.txt 2>&1
-  [ "$MODE" = "weekly" ] && AUDIT=--weekly || AUDIT=--daily
-  python3 "$KIT/.install/shared/bin/kit-audit" "$AUDIT" >/dev/null 2>&1
+  run_health
+  run_audit
 fi
 # Connector health (morning only): kit-connect test, with no read call and so no model cost, gives
 # one PASS/FAIL line per server for the top of the brief. It's time-limited (CONNECTOR_CHECK_TIMEOUT,
@@ -422,17 +566,11 @@ fi
 # banner (briefs/connectors-alerts.json); a passing check clears it.
 CONNECT_LINE=""
 if [ "$MODE" = "morning" ] && [ "${CONNECTOR_CHECK:-on}" != "off" ] && [ -f "$SHAREDIR/connector_health.py" ]; then
-  rm -f briefs/connectors.txt
-  perl -e 'alarm shift; exec @ARGV' $(( ${CONNECTOR_CHECK_TIMEOUT:-120} + 30 )) \
-    python3 "$SHAREDIR/connector_health.py" --timeout "${CONNECTOR_CHECK_TIMEOUT:-120}" \
-    --streak "${CONNECTOR_FAIL_STREAK:-2}" --out briefs/connectors.txt >/dev/null 2>> "$LOG"
-  CONNECT_LINE=$(head -1 briefs/connectors.txt 2>/dev/null)
-  [ -n "$CONNECT_LINE" ] && echo "== $(date) $CONNECT_LINE" >> "$LOG"
+  run_connectors
 fi
 # Open run and cost alerts for the top of the morning brief and the weekly review (recomputed now).
 ALERT_LINES=""
 if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
-  rm -f briefs/alerts.txt
   run_alerts --out briefs/alerts.txt
   ALERT_LINES=$(cat briefs/alerts.txt 2>/dev/null)
 fi
@@ -442,10 +580,8 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   rm -f briefs/dates.txt briefs/renewals.txt briefs/renewals-missing.txt briefs/extra-*.txt(N)
   QUEUE_FLAG=()
   [ "$MODE" = "morning" ] && [ -z "$TEST" ] && QUEUE_FLAG=(--queue)
-  [ -f "$KIT/dates.json" ] && [ -f "$KIT/.install/shared/bin/kit-dates" ] \
-    && python3 "$KIT/.install/shared/bin/kit-dates" brief "${QUEUE_FLAG[@]}" > briefs/dates.txt 2>> "$LOG"
-  [ -f "$KIT/expiry.json" ] && [ -f "$KIT/.install/shared/bin/kit-expiry" ] \
-    && python3 "$KIT/.install/shared/bin/kit-expiry" brief "${QUEUE_FLAG[@]}" > briefs/renewals.txt 2>> "$LOG"
+  run_dates "${QUEUE_FLAG[@]}"
+  run_renewals "${QUEUE_FLAG[@]}"
   [ "$MODE" = "weekly" ] && [ -f "$KIT/expiry.json" ] && [ -f "$KIT/.install/shared/bin/kit-expiry" ] \
     && python3 "$KIT/.install/shared/bin/kit-expiry" missing > briefs/renewals-missing.txt 2>> "$LOG"
   for hook in "$KIT"/.install/brief.d/*(N); do
@@ -490,6 +626,14 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
       > briefs/extra-techdebt.txt 2>> "$LOG" || rm -f briefs/extra-techdebt.txt
     [ -s briefs/extra-techdebt.txt ] || rm -f briefs/extra-techdebt.txt
   fi
+  # Template versions (TEMPLATE_CHECK_BRIEF, default on): on the weekly review, kit-templatecheck scan --brief lists
+  # IA and GDS drafts built on a superseded template (the templates writing.md names; the Drift roots, else the
+  # library root). Nothing when every draft is current or no template is set. Read-only, no model call, [work].
+  if [ "$MODE" = "weekly" ] && [ "${TEMPLATE_CHECK_BRIEF:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-templatecheck" ]; then
+    perl -e 'alarm shift; exec @ARGV' "${TEMPLATE_CHECK_TIMEOUT:-300}" python3 "$KIT/.install/shared/bin/kit-templatecheck" \
+      scan --brief > briefs/extra-templates.txt 2>> "$LOG" || rm -f briefs/extra-templates.txt
+    [ -s briefs/extra-templates.txt ] || rm -f briefs/extra-templates.txt
+  fi
   # Team feedback log (kit-feedback brief), when it has people on it: today's 1:1s with the prep command, who has
   # had no note in a while, and praise still to pass on once it's RECOGNIZE_AFTER_DAYS old; the weekly review adds
   # who hasn't been recognized in RECOGNIZE_EVERY_DAYS. Names and counts, every line [work], no "Text:" line.
@@ -509,7 +653,38 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   fi
   for f in briefs/dates.txt briefs/renewals.txt briefs/renewals-missing.txt; do [ -s "$f" ] || rm -f "$f"; done
 fi
+if [ "$MODE" = "replay" ]; then
+  echo "== $(date) replay of the $RR run of $RD: ${KIT_REPLAY_SHELL:-} ${KIT_REPLAY_MODEL:+(model: $KIT_REPLAY_MODEL)}" >> "$LOG"
+  for st in ${=KIT_REPLAY_SHELL:-}; do
+    case "$st" in
+      outlook) run_outlook ;;
+      health) run_health ;;
+      audit) run_audit ;;
+      connectors) run_connectors ;;
+      alerts) run_alerts --out briefs/alerts.txt ;;
+      dates) run_dates ;;
+      renewals) run_renewals ;;
+      *) echo "== $(date) replay: no such step: $st" >> "$LOG" ;;
+    esac
+  done
+  rc=0; TIMED_OUT=""
+  [ -z "${KIT_REPLAY_MODEL:-}" ] && finish
+fi
 PROMPT_TEXT=$(sed "s/{{OWNER}}/${OWNER_NAME:-the owner}/g" "$PROMPT")
+if [ "$MODE" = "replay" ]; then
+  RB="briefs/$RD.md"; RP="$SHAREDIR/prompt.md"
+  [ "$RR" = "weekly" ] && RB="briefs/weekly-$RD.md" && RP="$SHAREDIR/prompt-weekly.md"
+  RLATE=""
+  [ "$RD" != "$TODAY" ] && RLATE=" It's no longer that day: say at the top of the addendum that it uses today's data."
+  PROMPT_TEXT=${PROMPT_TEXT//\{\{RUN\}\}/$RR}
+  PROMPT_TEXT=${PROMPT_TEXT//\{\{DATE\}\}/$(date -j -f %Y-%m-%d "$RD" +%d-%b-%Y 2>/dev/null || print -r -- "$RD")}
+  PROMPT_TEXT=${PROMPT_TEXT//\{\{ISODATE\}\}/$RD}
+  PROMPT_TEXT=${PROMPT_TEXT//\{\{SECTIONS\}\}/$KIT_REPLAY_MODEL}
+  PROMPT_TEXT=${PROMPT_TEXT//\{\{PROMPT\}\}/$RP}
+  PROMPT_TEXT=${PROMPT_TEXT//\{\{BRIEF\}\}/$RB}
+  PROMPT_TEXT=${PROMPT_TEXT//\{\{ADDENDUM\}\}/briefs/${KIT_REPLAY_ADDENDUM:t}}
+  PROMPT_TEXT=${PROMPT_TEXT//\{\{LATE\}\}/$RLATE}
+fi
 if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   case "$OUTLOOK_STATUS" in
     not-responding|hung|blocked|error)
@@ -543,7 +718,7 @@ esac
 # sprint review, cost, retrospective), so it gets longer. Override with RUN_TIMEOUT_WEEKLY,
 # RUN_TIMEOUT_WORKLIST, or RUN_TIMEOUT (every other run) in the config; TIMEOUT_KEY names the one
 # that applies, for the failure notice.
-case "$MODE" in
+case "$REC_MODE" in
   weekly)   TIMEOUT=${RUN_TIMEOUT_WEEKLY:-3000}; TIMEOUT_KEY=RUN_TIMEOUT_WEEKLY ;;
   worklist) TIMEOUT=${RUN_TIMEOUT_WORKLIST:-900}; TIMEOUT_KEY=RUN_TIMEOUT_WORKLIST ;;
   *)        TIMEOUT=${RUN_TIMEOUT:-1200}; TIMEOUT_KEY=RUN_TIMEOUT ;;
@@ -630,12 +805,14 @@ fi
 # Claude Code rules allow but this run doesn't declare: Kit's instructions, memory, code, and settings always; the
 # queue, STATUS.md, the owner's records, and Kit's record-changing commands unless the run declares them; and
 # BLOCK_TOOLS. kit-permissions explain MODE shows both. If they can't be built, the run doesn't start.
-if [ "$MODE" = "weekly" ]; then
+# A replay gets the lists of the run it replays, so it can do no more than that run could.
+PERM_MODE="$MODE"; [ "$MODE" = "replay" ] && PERM_MODE="$RR"
+if [ "$PERM_MODE" = "weekly" ]; then
   MODE_TOOLS="${ALLOW_TOOLS_WEEKLY:-}"
 else
-  MODE_TOOLS_VAR="ALLOW_TOOLS_${(U)MODE//-/_}"; MODE_TOOLS="${(P)MODE_TOOLS_VAR:-}"
+  MODE_TOOLS_VAR="ALLOW_TOOLS_${(U)PERM_MODE//-/_}"; MODE_TOOLS="${(P)MODE_TOOLS_VAR:-}"
 fi
-PERM_ARGS=(runner --mode "$MODE" --platform mac --allow-tools "${ALLOW_TOOLS:-}" --mode-tools "$MODE_TOOLS"
+PERM_ARGS=(runner --mode "$PERM_MODE" --platform mac --allow-tools "${ALLOW_TOOLS:-}" --mode-tools "$MODE_TOOLS"
            --block-tools "${BLOCK_TOOLS:-}" --protect "${UNATTENDED_PROTECT:-}")
 for r in "${DEMAND_RULES[@]}" "${REGWATCH_RULES[@]}" "${TICKET_RULES[@]}"; do [ -n "$r" ] && PERM_ARGS+=(--extra "$r"); done
 ALLOWED=(); DENIED=(); PERM_FAIL=""
@@ -653,7 +830,10 @@ if [ ${#ALLOWED} -eq 0 ] || [ ${#DENIED} -eq 0 ]; then
   echo "== $(date) $MODE: $PERM_FAIL" >> "$LOG"
   if [ "$MODE" = "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
     DEGRADED_REASON="${DEGRADED_REASON:-$PERM_FAIL}"
+  elif [ "$MODE" = "replay" ]; then
+    DEGRADED_REASON="$PERM_FAIL"   # finish_replay records the model sections as skipped
   else
+    step_rec model skipped "$PERM_FAIL"
     echo "== $(date) $MODE run skipped: $PERM_FAIL" >> "$LOG"
     echo "Kit's $MODE run didn't start: $PERM_FAIL, and it never runs without one. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
     deliver "$LOGDIR/failure-$MODE.txt" nobrief >> "$LOG" 2>&1
@@ -666,7 +846,7 @@ args=(-p "$PROMPT_TEXT" --output-format json --allowedTools "${ALLOWED[@]}" --di
 # Model for this run: kit-models apply writes MODEL_<MODE> lines to models.env (for example
 # MODEL_WEEKLY=sonnet). Without it, the run uses Claude Code's default model.
 [ -f "$SHAREDIR/models.env" ] && source "$SHAREDIR/models.env"
-RUN_MODEL_VAR="MODEL_${(U)MODE}"
+RUN_MODEL_VAR="MODEL_${(U)PERM_MODE}"
 [ -n "${(P)RUN_MODEL_VAR:-}" ] && args+=(--model "${(P)RUN_MODEL_VAR}")
 
 echo "== $(date) start $MODE ${TEST}" >> "$LOG"

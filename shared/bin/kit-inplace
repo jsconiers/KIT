@@ -1,0 +1,553 @@
+#!/usr/bin/env python3
+"""kit-inplace: change a shared-library document in place, and only in place.
+
+  kit-inplace begin FILE [--version V] [--json]
+        before an edit: copy FILE to its folder's archive/ (Archive/ if that's the one there) as
+        "<name> v<version><ext>", never over an existing copy, and record what FILE is: its file ID (inode and
+        device), size, SHA-256, its SharePoint Document ID if it has one, its version, and the rows of its
+        Document History table. The version is read from the document (its properties, then a "Version" line on
+        the cover or in a footer, then the Document History table's last row); --version gives it when the
+        document doesn't say, and begin refuses without one.
+  kit-inplace write FILE --from SCRATCH [--json]
+        put SCRATCH's content into FILE: the same file, written over in place (never renamed, moved, or replaced,
+        so it keeps its file ID, its name, and its SharePoint Document ID and version history). Refuses unless
+        begin was run for FILE, the archive copy is there, FILE is still the same file and unchanged since begin
+        (or since the last write), FILE isn't open in Word, PowerPoint, or Excel (an Office "~$" lock file beside
+        it), and SCRATCH keeps the Document ID. FILE's content before the write is kept in Kit's state folder.
+  kit-inplace check FILE [--json]
+        after an edit: still the same file ID, the same Document ID, the archive copy there, and (warnings) the
+        version bumped inside the document and a Document History row added. Exit 0 all good, 3 good with
+        warnings, 1 a failure, 2 a usage problem (no record, no such file).
+  kit-inplace status [FILE] [--json]
+        the records: each file, its version at begin, its archive copy, when it was begun and last written.
+
+Use it for documents in a SharePoint library or a synced team folder, which others track by name and ID. A
+scratch copy is fine to work on; it goes back only through `write`. The records are small JSON files in
+<Kit folder>/.install/state/inplace/ (KIT_INPLACE_STATE overrides the folder). It reads and writes only FILE, its
+archive copy, SCRATCH, and its own records; it never deletes anything, and sends nothing anywhere.
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import sys
+import zipfile
+from xml.etree import ElementTree as ET
+
+PROG = "kit-inplace"
+VERSION_TEXT = re.compile(r"\bVersion\b\s*(?:No\.?|number)?\s*[:\-]?\s*v?(\d+(?:\.\d+){0,3})\b", re.I)
+# "Template version 26.01", "Kit version 1.8", "OS version 8": someone else's version, not the document's
+OTHER_VERSION = re.compile(r"\b(?:template|kit|software|product|os|operating system|server|api|tls|java|python|"
+                           r"schema|firmware|agent|client)\s*$", re.I)
+VERSION_ONLY = re.compile(r"^\s*v?(\d+(?:\.\d+){0,3})\s*(?:draft|final)?\s*$", re.I)
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+OPC = (".docx", ".docm", ".dotx", ".pptx", ".pptm", ".potx", ".xlsx", ".xlsm", ".xltx", ".vsdx")
+TEXT = (".md", ".txt", ".markdown")
+
+
+class Refused(Exception):
+    pass
+
+
+# ---------- where the records live ----------
+
+def state_dir():
+    d = os.environ.get("KIT_INPLACE_STATE")
+    if d:
+        return pathlib.Path(d)
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    return kit / ".install" / "state" / "inplace"
+
+
+def key_for(path):
+    real = os.path.normcase(os.path.realpath(str(path)))
+    return hashlib.sha1(real.encode("utf-8")).hexdigest()[:16]
+
+
+def record_path(path):
+    return state_dir() / (key_for(path) + ".json")
+
+
+def load_record(path):
+    p = record_path(path)
+    if not p.exists():
+        return None
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def save_record(path, rec):
+    d = state_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    p = record_path(path)
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    os.replace(str(tmp), str(p))  # Kit's own record, not the document
+
+
+# ---------- reading the document ----------
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def identity(path):
+    st = os.stat(str(path))
+    return {"ino": st.st_ino, "dev": st.st_dev, "size": st.st_size}
+
+
+def is_opc(path):
+    return pathlib.Path(path).suffix.lower() in OPC or zipfile.is_zipfile(str(path))
+
+
+def zip_read(path, name):
+    try:
+        with zipfile.ZipFile(str(path)) as z:
+            return z.read(name)
+    except (KeyError, zipfile.BadZipFile, OSError):
+        return None
+
+
+def zip_names(path):
+    try:
+        with zipfile.ZipFile(str(path)) as z:
+            return z.namelist()
+    except (zipfile.BadZipFile, OSError):
+        return []
+
+
+def custom_props(path):
+    """docProps/custom.xml as {name: value}."""
+    raw = zip_read(path, "docProps/custom.xml")
+    out = {}
+    if not raw:
+        return out
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return out
+    for prop in root:
+        name = prop.get("name")
+        if not name:
+            continue
+        val = "".join(t for c in prop for t in c.itertext()).strip()
+        out[name] = val
+    return out
+
+
+def doc_id(path):
+    if not is_opc(path):
+        return None
+    p = custom_props(path)
+    did = p.get("_dlc_DocId")
+    url = p.get("_dlc_DocIdUrl")
+    if not did and not url:
+        return None
+    return {"id": did or "", "url": (url or "").split(",")[0].strip()}
+
+
+def version_from_props(path):
+    raw = zip_read(path, "docProps/core.xml")
+    if raw:
+        try:
+            root = ET.fromstring(raw)
+            for el in root:
+                if el.tag.split("}")[-1].lower() == "version" and (el.text or "").strip():
+                    m = re.search(r"v?(\d+(?:\.\d+){0,3})", el.text)
+                    if m:
+                        return m.group(1), "document properties (core)"
+        except ET.ParseError:
+            pass
+    for name, val in custom_props(path).items():
+        if name.startswith("_dlc_") or "version" not in name.lower():
+            continue
+        m = re.search(r"v?(\d+(?:\.\d+){0,3})", val or "")
+        if m:
+            return m.group(1), f"document property '{name}'"
+    return None
+
+
+def paragraphs(xml, tag_p, tag_t):
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return []
+    return ["".join(t.text or "" for t in p.iter(tag_t)) for p in root.iter(tag_p)]
+
+
+def text_parts(path):
+    """(label, list of paragraph texts) for the parts where a version is written, cover first."""
+    names = zip_names(path)
+    parts = []
+    if "word/document.xml" in names:
+        parts.append(("the document's text", paragraphs(zip_read(path, "word/document.xml"), W + "p", W + "t")))
+        for n in sorted(x for x in names if re.match(r"word/(footer|header)\d*\.xml$", x)):
+            parts.append(("a " + ("footer" if "footer" in n else "header"),
+                          paragraphs(zip_read(path, n), W + "p", W + "t")))
+    slides = sorted((x for x in names if re.match(r"ppt/slides/slide\d+\.xml$", x)),
+                    key=lambda x: int(re.search(r"(\d+)", x.rsplit("/", 1)[1]).group(1)))
+    for n in slides:
+        parts.append((n.rsplit("/", 1)[1], paragraphs(zip_read(path, n), A + "p", A + "t")))
+    if "xl/sharedStrings.xml" in names:
+        ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+        parts.append(("the workbook's text", paragraphs(zip_read(path, "xl/sharedStrings.xml"), ns + "si", ns + "t")))
+    return parts
+
+
+def version_from_text(path):
+    for label, paras in text_parts(path):
+        for i, t in enumerate(paras):
+            for m in VERSION_TEXT.finditer(t):
+                if not OTHER_VERSION.search(t[:m.start()]):
+                    return m.group(1), f"a Version line in {label}"
+            # "Version" on its own line, the number in the next one (a cover's label and value)
+            if re.fullmatch(r"\s*Version\s*:?\s*", t, re.I) and i + 1 < len(paras):
+                m = VERSION_ONLY.match(paras[i + 1])
+                if m:
+                    return m.group(1), f"a Version line in {label}"
+    return None
+
+
+def history_rows(path):
+    """The Document History (or Revision History, Version History) table's rows, as lists of cell texts, the
+    header row first. None when the document has no such table."""
+    raw = zip_read(path, "word/document.xml")
+    if not raw:
+        return None
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return None
+    body = root.find(W + "body")
+    if body is None:
+        return None
+    last_heading = ""
+    for el in body:
+        if el.tag == W + "p":
+            t = "".join(x.text or "" for x in el.iter(W + "t")).strip()
+            if t:
+                last_heading = t
+        elif el.tag == W + "tbl":
+            rows = [["".join(x.text or "" for x in tc.iter(W + "t")).strip() for tc in tr.iter(W + "tc")]
+                    for tr in el.iter(W + "tr")]
+            if not rows:
+                continue
+            head = " ".join(rows[0]).lower()
+            titled = re.search(r"(document|revision|version|change)\s+history|change\s+log", last_heading, re.I)
+            if "version" in head and (titled or re.search(r"date|author|change|description", head)):
+                return rows
+    return None
+
+
+def version_from_history(rows):
+    if not rows or len(rows) < 2:
+        return None
+    col = next((i for i, c in enumerate(rows[0]) if "version" in c.lower()), 0)
+    for r in reversed(rows[1:]):
+        if col < len(r):
+            m = re.search(r"v?(\d+(?:\.\d+){0,3})", r[col])
+            if m:
+                return m.group(1), "the Document History table's last row"
+    return None
+
+
+def detect_version(path):
+    if is_opc(path):
+        hist = history_rows(path)
+        for found in (version_from_props(path), version_from_text(path), version_from_history(hist)):
+            if found:
+                return found
+        return None
+    if pathlib.Path(path).suffix.lower() in TEXT:
+        try:
+            for line in pathlib.Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+                for m in VERSION_TEXT.finditer(line):
+                    if not OTHER_VERSION.search(line[:m.start()]):
+                        return m.group(1), "a Version line in the text"
+        except OSError:
+            pass
+    return None
+
+
+def lock_files(path):
+    """Office lock files beside FILE: "~$" and the name, or the name less its first one or two characters."""
+    path = pathlib.Path(path)
+    name = path.name.lower()
+    out = []
+    try:
+        for p in path.parent.iterdir():
+            n = p.name.lower()
+            if n.startswith("~$") and len(n) > 4 and name.endswith(n[2:]):
+                out.append(p)
+    except OSError:
+        pass
+    return out
+
+
+def archive_dir(path):
+    parent = pathlib.Path(path).parent
+    try:  # the folder's own spelling (macOS and Windows match names without case)
+        names = {p.name for p in parent.iterdir() if p.is_dir()}
+    except OSError:
+        names = set()
+    for name in ("archive", "Archive"):
+        if name in names:
+            return parent / name
+    return parent / "archive"
+
+
+def archive_name(path, version):
+    p = pathlib.Path(path)
+    return f"{p.stem} v{version}{p.suffix}"
+
+
+def vkey(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or ""))
+
+
+def now():
+    return dt.datetime.now().replace(microsecond=0).isoformat()
+
+
+# ---------- the commands ----------
+
+def cmd_begin(args):
+    f = pathlib.Path(args.file)
+    if not f.is_file():
+        raise Refused(f"{f}: no such file")
+    if lock_files(f):
+        raise Refused(f"{f.name} is open in Office ({lock_files(f)[0].name} beside it): close it first, so the "
+                      "archive copy is the saved version")
+    found = (args.version, "--version") if args.version else detect_version(f)
+    if not found:
+        raise Refused(f"{f.name}: no version found in the document (its properties, a Version line on the cover "
+                      "or in a footer, or a Document History table). Give it with --version V")
+    version, source = found
+    version = version.lstrip("vV")
+    adir = archive_dir(f)
+    acopy = adir / archive_name(f, version)
+    digest = sha256(f)
+    notes = []
+    if acopy.exists():
+        same = sha256(acopy) == digest
+        notes.append(f"archive copy already there, kept as it is ({'identical' if same else 'differs from the file now'})")
+    else:
+        adir.mkdir(exist_ok=True)
+        tmp = adir / (acopy.name + ".kit-partial")
+        shutil.copy2(str(f), str(tmp))
+        if acopy.exists():  # appeared meanwhile: never overwrite it
+            os.remove(str(tmp))
+            notes.append("archive copy appeared meanwhile, kept as it is")
+        else:
+            os.rename(str(tmp), str(acopy))  # a new file in archive/, never the document
+            notes.append("archive copy made")
+    hist = history_rows(f) if is_opc(f) else None
+    rec = {
+        "file": str(f.resolve()), "name": f.name, "begun": now(), "version": version, "version_source": source,
+        "archive": str(acopy.resolve()), **identity(f), "sha256": digest, "doc_id": doc_id(f),
+        "history_rows": (len(hist) - 1) if hist else None, "last_sha256": digest, "writes": [],
+    }
+    save_record(f, rec)
+    return 0, {"ok": True, "file": rec["file"], "version": version, "version_source": source,
+               "archive": rec["archive"], "doc_id": rec["doc_id"], "notes": notes}
+
+
+def require_record(f):
+    rec = load_record(f)
+    if not rec:
+        raise Refused(f"{f.name}: no record; run `{PROG} begin \"{f}\"` before changing it")
+    return rec
+
+
+def same_file(f, rec):
+    cur = identity(f)
+    return cur["ino"] == rec["ino"] and cur["dev"] == rec["dev"]
+
+
+def cmd_write(args):
+    f, s = pathlib.Path(args.file), pathlib.Path(args.src)
+    if not f.is_file():
+        raise Refused(f"{f}: no such file (write only changes an existing document; it never creates one)")
+    if not s.is_file():
+        raise Refused(f"{s}: no such scratch file")
+    if os.path.realpath(str(f)) == os.path.realpath(str(s)):
+        raise Refused("the scratch file is the document itself")
+    rec = require_record(f)
+    if not pathlib.Path(rec["archive"]).is_file():
+        raise Refused(f"the archive copy {rec['archive']} isn't there; run begin again")
+    if not same_file(f, rec):
+        raise Refused(f"{f.name} isn't the same file begin recorded (its file ID changed: renamed, replaced, or "
+                      "copied over). Find out what happened before writing anything")
+    locks = lock_files(f)
+    if locks:
+        raise Refused(f"{f.name} is open in Office ({locks[0].name} beside it): close it, then write")
+    cur = sha256(f)
+    if cur != rec["last_sha256"]:
+        raise Refused(f"{f.name} changed since begin or the last write (someone saved it); your scratch copy may "
+                      f"not have those changes. Rebuild the scratch copy from the file as it is now, then run "
+                      f"`{PROG} begin` again")
+    if is_opc(f):
+        if not zipfile.is_zipfile(str(s)):
+            raise Refused(f"{s.name} isn't an Office document, but {f.name} is")
+        want, got = rec.get("doc_id"), doc_id(s)
+        if want != got:
+            if want and not got:
+                raise Refused(f"{s.name} has lost the SharePoint Document ID ({want['id']}); write the change into "
+                              "a copy of the original instead of a new document")
+            raise Refused(f"{s.name} has a different Document ID ({(got or {}).get('id') or 'none'}) from "
+                          f"{f.name} ({(want or {}).get('id') or 'none'})")
+    data = s.read_bytes()
+    sd = state_dir()
+    sd.mkdir(parents=True, exist_ok=True)
+    backup = sd / (key_for(f) + ".before-write" + f.suffix)
+    shutil.copyfile(str(f), str(backup))
+    with open(str(f), "r+b") as out:
+        out.seek(0)
+        out.write(data)
+        out.truncate()
+        out.flush()
+        os.fsync(out.fileno())
+    if not same_file(f, rec):
+        raise Refused(f"{f.name}'s file ID changed during the write; check the file (its content before is in {backup})")
+    after = doc_id(f) if is_opc(f) else None
+    if after != rec.get("doc_id"):
+        raise Refused(f"{f.name}'s Document ID changed during the write (content before is in {backup})")
+    digest = sha256(f)
+    rec["last_sha256"] = digest
+    rec["writes"].append({"at": now(), "from": str(s.resolve()), "sha256": digest, "size": len(data)})
+    save_record(f, rec)
+    return 0, {"ok": True, "file": rec["file"], "bytes": len(data), "same_file_id": True,
+               "doc_id": rec.get("doc_id"), "before_write": str(backup)}
+
+
+def cmd_check(args):
+    f = pathlib.Path(args.file)
+    if not f.is_file():
+        return 2, {"ok": False, "fail": [f"{f}: no such file"], "warn": []}
+    rec = load_record(f)
+    if not rec:
+        return 2, {"ok": False, "fail": [f"{f.name}: no record; run `{PROG} begin` first"], "warn": []}
+    fail, warn, ok = [], [], []
+    (ok if same_file(f, rec) else fail).append("same file ID as at begin" if same_file(f, rec) else
+                                               "file ID changed since begin: renamed, replaced, or copied over")
+    now_id = doc_id(f) if is_opc(f) else None
+    if now_id == rec.get("doc_id"):
+        ok.append(f"Document ID unchanged ({rec['doc_id']['id']})" if rec.get("doc_id") else "no Document ID, as at begin")
+    else:
+        fail.append(f"Document ID changed: was {(rec.get('doc_id') or {}).get('id') or 'none'}, now "
+                    f"{(now_id or {}).get('id') or 'none'}")
+    if pathlib.Path(rec["archive"]).is_file():
+        ok.append(f"archive copy there ({pathlib.Path(rec['archive']).name})")
+    else:
+        fail.append(f"archive copy missing ({rec['archive']})")
+    if pathlib.Path(rec["file"]).name != f.name:
+        fail.append(f"name changed: was {rec['name']}")
+    found = detect_version(f)
+    cur_v = found[0] if found else None
+    if cur_v and vkey(cur_v) > vkey(rec["version"]):
+        ok.append(f"version bumped {rec['version']} -> {cur_v}")
+    elif cur_v:
+        warn.append(f"version inside the document is still {cur_v}; bump it")
+    else:
+        warn.append("no version found inside the document")
+    if is_opc(f) and f.suffix.lower() in (".docx", ".docm", ".dotx"):
+        hist = history_rows(f)
+        n = (len(hist) - 1) if hist else None
+        if n is None:
+            warn.append("no Document History table found")
+        elif rec.get("history_rows") is not None and n <= rec["history_rows"]:
+            warn.append("no Document History row added since begin")
+        else:
+            ok.append("Document History row added")
+    if sha256(f) == rec["sha256"]:
+        warn.append("the file hasn't changed since begin")
+    code = 1 if fail else (3 if warn else 0)
+    return code, {"ok": not fail, "file": rec["file"], "pass": ok, "fail": fail, "warn": warn}
+
+
+def cmd_status(args):
+    rows = []
+    if args.file:
+        rec = load_record(pathlib.Path(args.file))
+        recs = [rec] if rec else []
+    else:
+        d = state_dir()
+        recs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(d.glob("*.json"))] if d.is_dir() else []
+    for r in recs:
+        rows.append({"file": r["file"], "version": r["version"], "archive": r["archive"], "begun": r["begun"],
+                     "last_write": r["writes"][-1]["at"] if r.get("writes") else None,
+                     "doc_id": (r.get("doc_id") or {}).get("id")})
+    return (0 if rows or not args.file else 2), {"records": rows}
+
+
+def show(name, code, out):
+    if name == "begin":
+        print(f"{PROG}: {pathlib.Path(out['file']).name} at version {out['version']} ({out['version_source']})")
+        print(f"  archive copy: {out['archive']}")
+        for n in out["notes"]:
+            print(f"  {n}")
+        print(f"  Document ID: {out['doc_id']['id'] if out['doc_id'] else 'none'}")
+        print(f"Edit a scratch copy, then: {PROG} write \"{out['file']}\" --from SCRATCH")
+    elif name == "write":
+        print(f"{PROG}: wrote {out['bytes']} bytes into {pathlib.Path(out['file']).name} in place; same file ID"
+              + (f", Document ID {out['doc_id']['id']} kept" if out.get("doc_id") else ""))
+        print(f"  its content before the write: {out['before_write']}")
+        print(f"Then: {PROG} check \"{out['file']}\"")
+    elif name == "check":
+        for x in out.get("pass", []):
+            print(f"  ok    {x}")
+        for x in out.get("warn", []):
+            print(f"  WARN  {x}")
+        for x in out.get("fail", []):
+            print(f"  FAIL  {x}")
+        print({0: "In place.", 3: "In place, with warnings.", 1: "NOT in place.", 2: ""}.get(code, ""))
+    elif name == "status":
+        if not out["records"]:
+            print("No records.")
+        for r in out["records"]:
+            print(f"{r['file']}\n  v{r['version']} begun {r['begun']}, last written {r['last_write'] or 'never'};"
+                  f" archive {pathlib.Path(r['archive']).name}; Document ID {r['doc_id'] or 'none'}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("begin")
+    b.add_argument("file")
+    b.add_argument("--version")
+    w = sub.add_parser("write")
+    w.add_argument("file")
+    w.add_argument("--from", dest="src", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("file")
+    s = sub.add_parser("status")
+    s.add_argument("file", nargs="?")
+    for p in (b, w, c, s):
+        p.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    fn = {"begin": cmd_begin, "write": cmd_write, "check": cmd_check, "status": cmd_status}[a.cmd]
+    try:
+        code, out = fn(a)
+    except Refused as e:
+        if a.json:
+            print(json.dumps({"ok": False, "refused": str(e)}))
+        else:
+            print(f"{PROG}: refused: {e}", file=sys.stderr)
+        return 1
+    if a.json:
+        print(json.dumps(out, indent=2))
+    else:
+        show(a.cmd, code, out)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

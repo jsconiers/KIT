@@ -3,7 +3,8 @@
 # machine: the model hook (models.env), per-run time limits, the one-run-at-a-time lock (skipped and reported,
 # never run alongside), the permission lists (kit_permissions.py), the kit-pause kill switch, the kit-cost budget guard, cost recording from JSON output, the weekly
 # demand refresh, the end-of-day wrap, runs of your own, the dates, renewals, brief.d hooks, PPM
-# Express pulse, and architecture digest sections, and the connection check's address and proxy. It uses a
+# Express pulse, and architecture digest sections, the connection check's address and proxy, and the step record and
+# replay mode (kit-replay). It uses a
 # fake Kit and a fake claude in a throwaway folder. This exercises the script's logic, not Windows
 # itself: Task Scheduler, NTFS, and the py launcher are still untested on a real Windows machine.
 # Skips (passes) when pwsh or python isn't installed.
@@ -471,6 +472,37 @@ PF_LOGGED_OUT=1 pf
 grep -q "LOGGED OUT: Not logged in" "$PFLOG" 2>/dev/null && ok "preflight: a lapsed login is still caught" || bad "preflight logged out: $(tail -1 "$PFLOG" 2>/dev/null)"
 ls "$KIT/.install/logs/".preflight-* >/dev/null 2>&1 && bad "preflight: temp files left" || ok "preflight: no temp files left"
 rm -f "$LEDGER" "$KIT/.install/logs/login-lapsed"
+
+# ---- the step record and kit-replay's runner mode (run.ps1 replay) ------------------------------------------
+cp "$HERE/shared/kit_steps.py" "$KIT/.install/shared/"
+cp "$HERE/shared/morning/prompt-replay.md" "$M/"
+printf 'DELIVERY="local"\nRUN_ALERTS="off"\n' > "$M/config"
+TD=$(date +%Y-%m-%d); REC="$KIT/.install/logs/steps/$TD-morning.jsonl"
+rm -f "$REC"; fresh; run morning
+grep -q '"step": "model", "status": "ok"' "$REC" 2>/dev/null && grep -q '"step": "delivery"' "$REC" \
+  && ok "steps: the morning run records the model run and delivery" || bad "steps record: $(cat "$REC" 2>/dev/null)"
+n_before=$(wc -l < "$REC" | tr -d ' '); rm -f "$S/claude-args.txt" "$KIT/.install/logs/"*.done
+printf 'import sys\nprint("kit-dates " + " ".join(sys.argv[1:]))\n' > "$KIT/.install/shared/bin/kit-dates"; echo '{}' > "$KIT/dates.json"
+KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="dates" KIT_REPLAY_MODEL="" run replay
+tail -n +$((n_before + 1)) "$REC" | grep -q '"step": "dates".*"replay": true' && ok "replay: reruns a runner step into the run's record" \
+  || bad "replay dates: $(tail -2 "$REC")"
+grep -qx "kit-dates brief" "$KIT/briefs/dates.txt" 2>/dev/null && ok "replay: dates rerun without --queue, so no to-dos twice" \
+  || bad "replay dates flag: $(cat "$KIT/briefs/dates.txt" 2>/dev/null)"
+[ ! -f "$S/claude-args.txt" ] && ok "replay: no model run when only the runner's steps are asked for" || bad "replay ran claude"
+tail -n +$((n_before + 1)) "$REC" | grep -q '"step": "delivery"' && bad "replay delivered" || ok "replay: delivers nothing"
+ls "$KIT/.install/logs/"*.done >/dev/null 2>&1 && bad "replay left a done marker" || ok "replay: leaves no done marker"
+KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="" KIT_REPLAY_MODEL="model" \
+  KIT_REPLAY_ADDENDUM="$KIT/briefs/$TD-replay.md" run replay
+grep -qx -- "--disallowedTools" "$S/claude-args.txt" 2>/dev/null && grep -q "Steps to redo: model" "$S/claude-args.txt" \
+  && ok "replay: the model's part runs with the deny list and the replay prompt" || bad "replay model args"
+tail -1 "$REC" | grep -q '"step": "model", "status": "failed".*no addendum.*"replay": true' \
+  && ok "replay: a model run that writes no addendum is recorded as failed" || bad "replay model record: $(tail -1 "$REC")"
+mkdir -p "$KIT/.install/logs/.run.lock"; echo $$ > "$KIT/.install/logs/.run.lock/pid"; echo weekly > "$KIT/.install/logs/.run.lock/mode"
+date +%s > "$KIT/.install/logs/.run.lock/started"
+KIT_REPLAY_RUN=morning KIT_REPLAY_DATE="$TD" KIT_REPLAY_SHELL="health" KIT_REPLAY_MODEL="" run replay
+tail -1 "$REC" | grep -q '"step": "replay", "status": "skipped"' && ok "replay: skipped and recorded while another run holds the lock" \
+  || bad "replay lock: $(tail -1 "$REC")"
+rm -rf "$KIT/.install/logs/.run.lock" "$KIT/dates.json" "$KIT/.install/shared/bin/kit-dates"
 
 echo "run.ps1 tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

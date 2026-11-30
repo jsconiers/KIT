@@ -161,6 +161,8 @@ Code and must pass before an agent moves to another model.
 | Release zips | `shared/bin/kit-update --zip` | A zip is checked before extraction (paths, links and special files, one top-level folder, size and entry caps, layout, optional `--sha256`), extracted into a new temporary folder, and never run or imported, apart from its installer on `--apply` after a yes. No network. Rollback copies live only in `.install/releases/`, and pruning deletes only folders there that carry Kit's note. |
 | Owner-allowed ask rules | `shared/kit_setup.py` (activate) | An ask rule the owner moved to their own allow list (one Kit didn't add) isn't added back on install, since an ask rule beats an allow rule; the installer names it and says how to undo it (tests/test_owner_allow.py) |
 | Settings page | `shared/kit_settings.py`, `shared/kit_settings_ui.py`, `kit-settings ui`, ask rule | A local server started on demand that edits an allowlist of settings; threats and mitigations below. |
+| Edits in place | `shared/bin/kit-inplace`, the IA and GDS writers, diagrammer, and deck builder | The edit-in-place rule is enforced, not left to judgement. Each record is keyed on the file's real path and identifies the file by inode and device (the NTFS file index on Windows) plus the SharePoint `_dlc_DocId` custom property. A write is accepted only into the same inode, with the archive copy present and the content unchanged since the last recorded state, and is done as an in-place overwrite (r+b, truncate, fsync), never a rename or replace, so sync clients keep the item's ID and version history. The pre-write bytes are kept in Kit's state folder; only `status` and `check` are allowed in a session, so Claude Code asks before `begin` and `write`, and unattended runs are denied it (tests/test_inplace.py). |
+| Policy drift | `shared/kit_policy_drift.py`, `kit-permissions drift`, the installers, `doctor.py` | Each Bash ask rule is probed chained and wrapped. The model trusts an ask or deny rule only when it matches the whole command, because Claude Code documents splitting compound commands for allow rules but not for ask rules, and on 23-Oct-2026 an ask rule didn't fire on a command with a variable assignment in front. Allow rules are judged part by part, and wrappers aren't looked inside. A pattern with a wildcard on both sides catches every shape. Read only: the result proposes rules and never writes one; the lesson about running guarded commands on their own still applies (tests/test_policy_drift.py). |
 | Plugin builds | `shared/bin/kit-plugin` | Builds in a temporary folder and swaps it in; refuses to replace a plugin folder holding files it didn't write unless `--force`; never pushes or publishes. |
 
 ### The settings page's security model
@@ -240,6 +242,25 @@ weekdays every 30 minutes, honours `kit-pause`), `kit-holds`, `kit-triage`, `kit
 `kit-oneonone`, and `kit-wins` (the weekly review runs `kit-wins collect`). They read local files and
 the calendar or mail tool's output, write only into `briefs/` (and `memory/accomplishments.md`), and
 share helpers in `shared/kit_daily.py`.
+
+**Step record and replay.** `run.sh` and `run.ps1` write one JSON line per step result to
+`.install/logs/steps/DATE-MODE.jsonl` (`shared/kit_steps.py`); a step's latest line is its outcome. The model reports
+sections it couldn't finish in `briefs/steps-DATE-MODE.txt`, which the runner reads and deletes, and it can't record
+the runner's own steps. `kit-replay --yes` starts the runner in `replay` mode with `KIT_REPLAY_*` settings: it takes
+the lock without waiting, applies the same guards, and gets the replayed run's own permission lists, so a replay can
+do no more than the original run could. It delivers nothing, sends no notices, and writes only an addendum; results go
+into the original record, marked as a replay. Delivery is never rerun, so nothing can arrive twice.
+
+**Nudge ladder.** `monitor_waiting.py` gives each waiting-on-others alert a step from `WAITING_LADDER`; the step is
+the count of ladder days reached, so an item first seen late starts at the right step. `run_alerts.py` records the
+step the draft was written for (`draft_step`) with its hash. When the step changes it replaces the draft if the hash
+still matches, or keeps it (`kept_draft`) and writes the new step's draft beside it. Clearing removes only Kit's
+unedited draft.
+
+**Template scan.** The weekly runner runs `kit-templatecheck scan --brief` before the model, the same pattern as the
+tech-debt section, and writes `briefs/extra-templates.txt`, so the unattended run needs no new permission. No model
+call. A version is inferred from headings only when one archived template version clearly fits better than the
+others; otherwise it stays unknown rather than guessed.
 
 The to-do sync is separate: `shared/reminders_sync.py` (macOS) and
 `platform/windows/reminders/reminders_sync_win.py` are thin device backends over

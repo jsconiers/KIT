@@ -53,6 +53,9 @@ talk to the rest of the staff only through Kit.
   diagram where it's wrong; where the text is wrong (a count, a port, a figure version in a caption),
   list it in your report for the writer. If the tool isn't installed, skip this step and say so.
 - For a new version, save a new file (`-v2`, `-v3`) instead of overwriting.
+- A diagram or deck that lives in a shared library or synced team folder is changed in place, never
+  replaced by a new file: `python3 ~/Claude/Agents/kit/.install/shared/bin/kit-inplace begin <file>`, then `kit-inplace write <file> --from <scratch>`,
+  then `kit-inplace check <file>`. If it refuses, stop and tell Kit why.
 - When you need a document or a fact you don't have, ask for it in a **Requests** section.
 
 ## On request: DoDAF-style viewpoints

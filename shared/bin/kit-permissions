@@ -5,6 +5,16 @@
                                                  settings, the deny list that takes some of that back, and what's left
   kit-permissions deny JOB                       the deny list alone, one rule per line, as the runner passes it
   kit-permissions list [--json]                  the runs Kit has, with the size of each list
+  kit-permissions drift [--settings FILE]... [--all] [--json] [--no-write]
+                                                 does every ask rule still fire when its command is chained or
+                                                 wrapped (cd &&, a pipe, bash -c, env, $(...), xargs, python3 -c),
+                                                 and does an allow rule let one through silently? Also: Kit ask rules
+                                                 missing from your settings, the ones you moved to allow (expected),
+                                                 and allow rules that shadow a missing one. A model of Claude Code's
+                                                 matching, not a live prompt test (shared/kit_policy_drift.py). Saves
+                                                 briefs/policy-drift.json for the health score unless --no-write.
+                                                 Exits 1 on drift. The installers run it last (--installer: the
+                                                 short form, skipped when POLICY_DRIFT is "off", never fails).
 
 JOB is a scheduled run: morning, open, weekly, worklist, eod, journal, or a run of your own (its prompt is
 .install/prompts/prompt-JOB.md). The lists come from the run config (ALLOW_TOOLS, ALLOW_TOOLS_<JOB> or
@@ -27,6 +37,7 @@ for cand in (BIN.parent, pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR
         sys.path.insert(0, str(cand))
         break
 import kit_permissions as kp  # noqa: E402
+import kit_policy_drift as pd  # noqa: E402
 
 BUILT_IN = ["morning", "open", "weekly", "worklist", "eod", "journal"]
 OPTIONS = {   # config key -> (which run, what it adds at run time)
@@ -206,6 +217,30 @@ def cmd_list(as_json):
     return 0
 
 
+def cmd_drift(files, show_all, as_json, write, installer=False):
+    if installer:
+        if kp.read_config().get("POLICY_DRIFT", "on").strip().lower() == "off":
+            print("Policy drift test: skipped (POLICY_DRIFT is off).")
+            return 0
+        try:
+            report = pd.check(files or None, kit=kp.KIT)
+        except Exception as e:  # noqa: BLE001  (the installer goes on either way)
+            print(f"Policy drift test: couldn't run ({type(e).__name__}: {e}). Run kit-permissions drift later.")
+            return 0
+        if write and kp.KIT.is_dir():
+            pd.save(report, kp.KIT)
+        print("\n".join(pd.summary_lines(report, brief=True)))
+        return 0
+    report = pd.check(files or None, kit=kp.KIT)
+    if write and kp.KIT.is_dir():
+        pd.save(report, kp.KIT)
+    if as_json:
+        print(json.dumps(report, indent=2))
+    else:
+        print("\n".join(pd.summary_lines(report, verbose=show_all)))
+    return 1 if report["status"] == "drift" else 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-permissions", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -218,6 +253,14 @@ def main(argv):
     d.add_argument("job")
     li = sub.add_parser("list")
     li.add_argument("--json", action="store_true")
+    dr = sub.add_parser("drift")
+    dr.add_argument("--settings", action="append", default=[], metavar="FILE",
+                    help="a settings file to check (repeatable); default: managed settings and ~/.claude/settings.json")
+    dr.add_argument("--all", action="store_true")
+    dr.add_argument("--json", action="store_true")
+    dr.add_argument("--no-write", action="store_true")
+    dr.add_argument("--installer", action="store_true",
+                    help="the installers' short form: skipped when POLICY_DRIFT is off, always exits 0")
     a = ap.parse_args(argv)
     if a.cmd in ("explain", "deny") and not known(a.job):
         print(f"kit-permissions: no run named {a.job!r}. Kit's runs: {', '.join(jobs())}. (run.sh and run.ps1 run "
@@ -231,6 +274,8 @@ def main(argv):
         return 0
     if a.cmd == "list":
         return cmd_list(a.json)
+    if a.cmd == "drift":
+        return cmd_drift(a.settings, a.all, a.json, not a.no_write, a.installer)
     ap.print_help()
     return 0
 

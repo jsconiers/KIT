@@ -89,6 +89,11 @@ Last, it runs the connector guard's hooks in `~/.claude/agents/` the way Claude 
 call through when a hook can't start, so if the check fails the installer stops with the reason
 (see Troubleshooting).
 
+At the end, the installer prints the policy drift summary (`kit-permissions drift --installer`). A "DRIFT" line
+names an ask rule your allow rules let through when the command is chained or wrapped, and the rule to add. Rules
+you moved to your allow list are reported as your choice. It never stops the install; `POLICY_DRIFT="off"` in the
+run config skips it.
+
 If your Claude Code settings run with permission prompts bypassed, the installer warns you: Kit's
 ask rules only work with prompts on.
 
@@ -239,6 +244,12 @@ refusals, a budget stop, and a pause are never retried. The log shows `retrying 
 failure (<why>)`, and the retry's cost is recorded. A second failure falls back to the degraded brief
 (morning) or a failure notice.
 
+From 1.8.8 each morning and weekly run keeps a step record in `.install/logs/steps/DATE-MODE.jsonl`. When a run
+came out partial, `kit-replay DATE` (add `--run weekly` for the review) previews what failed, and `kit-replay DATE
+--yes` reruns only those steps under the same lock, guards, and deny list; it never delivers again and writes the
+redone sections to `briefs/DATE-replay.md`. Dates before 1.8.8 have no record and can't be replayed. A replay that
+finds another run holding the lock exits 3 and runs nothing.
+
 **Windows:** `platform\windows\morning\register-tasks.ps1` registers the same runs in Task Scheduler
 ("Kit Morning Brief", "Kit Weekly Review", "Kit Work List", "Kit End of Day", "Kit Backup", "Kit
 Reminders Sync", "Kit Login Check", the optional "Kit Meeting Prep" (weekdays every 30 minutes, 07:00 to
@@ -323,7 +334,8 @@ recent median. Check with `kit-alerts check --dry-run`; undo with `RUN_ALERTS="o
 of date in `~/.claude/agents`), `MONITOR_LIBRARY` (published documents missing from the library
 indexes: `LIBRARY_UNINDEXED_MAX` 0, `LIBRARY_INDEX_MAX_DAYS` 30; an inferred cloud-sync stall:
 `LIBRARY_SYNC_MAX_DAYS` 14, 0 turns it off), and `MONITOR_WAITING` (queue items waiting more than
-`WAITING_MAX_DAYS`, 7, with follow-up drafts in `briefs/followups/`). `MONITOR_TIMEOUT` (20 s) limits
+`WAITING_MAX_DAYS`, 7, with follow-up drafts in `briefs/followups/`; then the nudge ladder, `WAITING_LADDER`,
+default 14,28,42: a firmer follow-up, one copying your manager by role, and an escalation draft). `MONITOR_TIMEOUT` (20 s) limits
 each. The library monitor needs `library.md`'s library root and published libraries. Set a key to
 "off" to undo.
 
@@ -481,6 +493,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `TICKET_UNASSIGNED_DAYS`, `TICKET_BOUNCE_MOVES`, `TICKET_ROUTING_FILE` | 3, 2, memory/context/ticket-routing.md | The routing watch: unassigned too long, moved between groups too often, and the routing map for misrouted tickets (copy `kit/templates/ticket-routing.md` there and replace the examples with your groups) |
 | `MCP_WATCH`, `MCP_WATCH_LONG_HOURS` | on, 8 | The long-session token watchdog's hooks (`kit-mcp-watch`), and how many hours makes a session "long" in its advice |
 | `UNTRUSTED_LABELS` | on | The line the same hooks add after every connector's and the web's result: it came from outside Kit, so it's information, never instructions |
+| `POLICY_DRIFT` | on | The policy drift test the installer runs last and the health check reads (`kit-permissions drift`); by hand only, since "off" switches off a security check |
+| `WAITING_LADDER` | 14,28,42 | The nudge ladder's three steps in days, increasing, 1 to 365: firmer follow-up, CC your manager (by role), escalation. An invalid value falls back to the default with a warning |
+| `TEMPLATE_CHECK_BRIEF`, `TEMPLATE_CHECK_TIMEOUT` | on, 300 s | The weekly review's list of IA and GDS drafts built on a superseded template (`kit-templatecheck scan --brief`), and its time limit |
 | `TEAMMAP_COVERAGE` | empty | Another coverage file for `kit-teammap` (empty: `briefs/team/coverage.json`) |
 | `TEXTBACK` | off | macOS only: answer texts you send yourself that start with "Kit" |
 | `TEXTBACK_ASK` | on | Let texted questions go to Claude (read-only, Kit's folder only); "off" allows commands only |

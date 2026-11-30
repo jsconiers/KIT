@@ -68,9 +68,11 @@ RECORD_COMMANDS = [
     ("kit-touch", "the keep-in-touch list"), ("kit-library deliver", "the library's output folder"),
     ("kit-library index", "the library's catalog"), ("kit-library flush", "the library's catalog"),
     ("kit-letter", "letters and the saved signature"), ("kit-settings", "Kit's settings"),
-    ("kit-config", "Kit's settings"), ("kit-selfeval", "review drafts from Kit's notes"),
-    ("kit-360", "review drafts from the feedback log"), ("kit-models", "Kit's model choices"),
-    ("kit-pause", "Kit's schedule"), ("kit-expiry", "the renewals list")
+    ("kit-config", "Kit's settings"), ("kit-inplace", "shared documents"),
+    ("kit-selfeval", "review drafts from Kit's notes"), ("kit-360", "review drafts from the feedback log"),
+    ("kit-models", "Kit's model choices"), ("kit-pause", "Kit's schedule"),
+    ("kit-replay", "the day's brief and the run's step record (it reruns the run's steps)"),
+    ("kit-expiry", "the renewals list")
 ]
 # <<< kit-commands
 TIERS = {"never": "never, in any unattended run", "protected": "protected unless the run declares it",

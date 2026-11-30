@@ -5,6 +5,54 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [1.8.8] - 2026-11-30
+
+### Added
+- `kit-replay`: rerun only the steps of a morning brief or weekly review that failed or were skipped, from a step
+  record each run now keeps (`.install/logs/steps/DATE-MODE.jsonl`, `shared/kit_steps.py`). `kit-replay [DATE]`
+  previews each step's outcome and what would rerun; `--yes` reruns them through `run.sh replay` (`run.ps1 replay`
+  on Windows) under the run lock (never waits: a held lock exits 3), the usage-limit and budget guards, and the
+  replayed run's own deny list. The runner's steps rerun with the same commands (dates and renewals without
+  `--queue`, so no to-do is added twice); the model's part reruns as one focused run that writes only an addendum
+  (`briefs/DATE-replay.md`). It never delivers again and sends no notices; results go into the original record,
+  marked as a replay, and the day's brief gets a "Replayed HH:MM" note. Runs before 1.8.8 have no record and can't
+  be replayed. Previews run without asking; `--yes` asks every time and unattended runs can never run it
+  (tests/test_replay.py, tests/test_runps1.sh).
+- Nudge escalation ladder: waiting-on-others items climb `WAITING_LADDER` (default 14,28,42 days) after the
+  existing `WAITING_MAX_DAYS` follow-up: a firmer follow-up, then one with "CC: your manager" (by role, never a
+  name), then an escalation draft (a request to escalate the item's ticket, or a note to your manager). Each draft
+  names the next step and its date; an unedited draft is replaced when the step rises, an edited one is kept and the
+  new step's draft goes beside it (`<slug>-step<N>.md`). Decisions aren't laddered. Drafts only; never sent
+  (tests/test_monitors.sh).
+- `kit-inplace`: the edit-in-place guard for shared-library documents. `begin FILE` copies it to `archive/` as
+  `<name> v<version>` (never over an existing copy) and records its file ID, SharePoint Document ID, version, and
+  Document History rows; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a
+  swapped or renamed file, a missing archive copy, a lost or changed Document ID, a file open in Office, or one
+  changed since; `check FILE` confirms it (exit 0, 3 with warnings, 1 failure). The IA and GDS writers, the
+  diagrammer, and the deck builder use it (tests/test_inplace.py).
+- `kit-templatecheck scan`: every IA and GDS draft built on a superseded template (the version it claims, or one
+  inferred from older templates in `archive/` beside the current one), then unknown versions, then a count of
+  current ones. Read-only; the single-draft `kit-templatecheck DRAFT` is unchanged. The weekly review lists the
+  superseded drafts: the runner writes `briefs/extra-templates.txt` before the model runs, so the weekly run needs no
+  new permission (`TEMPLATE_CHECK_BRIEF`, default on; `TEMPLATE_CHECK_TIMEOUT`, 300 s; macOS and Windows)
+  (tests/test_templatecheck_scan.py).
+- `kit-permissions drift`: the policy drift test. Every Bash ask rule is probed in 13 shapes (plain, after a
+  variable, after `cd ... &&` or `true;`, in a pipe, through `bash`, `sh`, or `zsh -c`, `env`, `$(...)`, backticks,
+  `xargs`, and `python3 -c`) with a model of Claude Code's matching. It reports the rules that fire in every shape,
+  the shapes that depend on the permission mode, the shapes allow rules let through silently (drift, with the rule
+  that would close each), ask rules the owner moved to allow (expected), missing Kit ask rules, and allow rules that
+  shadow one. Read only; a model, not a live prompt test. `POLICY_DRIFT="off"` skips it (tests/test_policy_drift.py).
+
+### Changed
+- The morning and weekly prompts list each waiting item with its ladder step, and ask the model to list any step it
+  couldn't finish in `briefs/steps-DATE-MODE.txt` (the runner reads it into the step record and deletes it).
+- The installers run the policy drift test last and never fail on it; the health check warns on drift, and the
+  health score's Audit part loses 3 points while the last saved result shows drift.
+- The IA writer, GDS writer, diagrammer, and deck builder change shared-library documents only through
+  `kit-inplace begin`, `write`, and `check`, and stop and tell Kit when it refuses.
+- The settings page has a "ladder" field type (`WAITING_LADDER`); `POLICY_DRIFT` changes only by hand, like
+  `UNTRUSTED_LABELS`, since turning it off switches off a security check.
+
 ## [1.8.7] - 2026-11-30
 
 ### Added

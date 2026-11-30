@@ -85,7 +85,7 @@ agent meant to reach outside systems; the connector guard keeps its calls read-o
 | Daily 06:45 and 15:45 | Preflight (login check) | Checks Claude Code can run and that the connectors in `PREFLIGHT_CONNECTORS` are signed in, with one tiny Claude call; tells you once per lapse |
 | Weekdays 07:45 | Morning brief | A connector health line, to-dos, calendar, mail needing you, health and audit issues, queue hygiene |
 | Mon to Thu 09:00 | Work list | What Kit can do on its own today; you approve it in a session |
-| Monday 06:30 | Weekly review | The week, the queue, audit, what changed on your demands (optional refresh), horizon scan, watch, sprint review, cost, quality, retrospective (first Monday), and the monthly architecture digest (optional, first Monday) |
+| Monday 06:30 | Weekly review | The week, the queue, audit, what changed on your demands (optional refresh), horizon scan, watch, sprint review, cost, quality, IA and GDS drafts built on a superseded template, retrospective (first Monday), and the monthly architecture digest (optional, first Monday) |
 | Mon to Thu 17:30, Fri 15:30 | End-of-day wrap (optional) | What got done, what moves to the next working day, and that day's first meeting and what it needs; no model call (`kit-wrap`) |
 | Weekdays, every 30 minutes (optional) | Meeting prep | A prep pack per upcoming meeting (a plain script; no Claude run) |
 | Daily 12:30 | Backup | An encrypted, checked archive of Kit's folder and history, in the folder you choose |
@@ -105,6 +105,16 @@ health check (`doctor.py`, whose problems go in the brief) also warns about a se
 looks set but reads as not set because the path isn't first on its line, and about an MCP server that
 won't start or isn't safe as configured: a `kit-mcp-env` token missing from the Keychain, TLS checking
 turned off, or `npx` running `@latest` or an unpinned package (by server name only).
+
+Each morning and weekly run keeps a step record (from 1.8.8). When a brief comes out partial (Outlook hung, a
+connector timed out, the model run failed), `kit-replay DATE` shows which steps failed and what would rerun;
+`kit-replay DATE --yes` reruns only those, under the same lock, guards, and deny list as the run itself. Nothing is
+delivered again: the redone sections go to `briefs/DATE-replay.md` and the day's brief gets a "Replayed" note.
+
+Items waiting on someone else climb a nudge ladder. After 7 days Kit drafts a follow-up, at 14 a firmer one, at 28
+one copying your manager (by role, never a name), and at 42 an escalation: for a ticket, a request to escalate it;
+otherwise a note to your manager. Each draft is in `briefs/followups/` and says what comes next and when. Kit never
+sends them. Change the steps with `WAITING_LADDER` in kit-settings.
 
 Every configuration file has a machine-readable schema in `shared/schema/` (JSON Schema): the run config, the
 setup files, and the JSON configs (the connector guard, sharing, retention, models, the lists Kit keeps, and the
@@ -162,6 +172,7 @@ command registry:
 | `kit-precedent` | Ranked search of the library's indexes and registers for precedent; `--closest N` gives the N past IAs and GDSs closest to a demand or request (text, or `--from` a Markdown or Word file), each with path, date, matched words, and superseded or old, and `--brief` prints a "Closest precedents" block. The IA and GDS writers run it before every new draft |
 | `kit-sysprofile` | One-page profile of a system from the library's records, every line cited |
 | `kit-signoff` | Sign-off ledger: who approved which version of each IA or GDS (by role), when, and how, with each approved file's SHA-256; `status` per document (approved, still needed, edited since approval) and `check FILE` (is this exactly the approved copy?) |
+| `kit-inplace` | Edit-in-place guard for documents in a shared library or synced team folder: `begin FILE` copies it to `archive/` as `<name> v<version>` (never over an existing copy) and records its file ID, Document ID, and version; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a swapped or renamed file, a missing archive copy, a lost or changed Document ID, a file open in Office, or one changed since; `check FILE` confirms the same file and Document ID and warns when the version or Document History wasn't updated |
 | `kit-diagtext` | Diagram-to-text check: a figure caption naming another version of the diagram, a protocol or port the text gives differently from the line's label, a count the diagram doesn't draw ("6 nodes" vs 4), components in the text's component table missing from the diagram, and diagram components the text never names. Ranked, each with the section and the diagram's page and element id. Reads draw.io, Visio, and the diagrammer's -spec.json; `PROJECT` checks the newest draft against diagrams/; `--write` saves the report in reviews/ |
 | `kit-dedupe` | Repetition and consistency check: statements repeated across sections (word for word or nearly), with which to keep and which to cut, and figures that disagree: costs, counts, milestone dates, and Q-IDs open in one place and closed in another or defined twice. `--write` saves the report in the project's reviews/ |
 | `kit-acronyms` | Acronyms a draft never spells out, or spells out too late, each with a proposed meaning and where it came from (the draft, the project, glossaries, the templates); unknown ones as questions; `--table` gives a paste-ready acronyms table. Never changes the draft |
@@ -192,7 +203,7 @@ command registry:
 | `kit-vendors` | Vendor evaluation desk for a buy decision: RFP questions with must-haves and weights, the questionnaire to send, vendors' answers imported from CSV, XLSX, Markdown, or DOCX, scores side by side, dodged questions, failed must-haves, and a one-page recommendation for your review; never sends anything |
 | `kit-digest` | Monthly architecture digest from Kit's registers, no model call: the month's decisions, reference architectures approved or changed, end of support in the next six months, exceptions expiring in 60 days, and what's coming to the review board; drafted for your edit, and on the first weekly review of each month with `ARCH_DIGEST="on"` |
 | `kit-questions` | Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers, show where each answer goes |
-| `kit-templatecheck` | Template drift check: sections missing, renamed, reordered, or added, the template version, and leftover placeholder text |
+| `kit-templatecheck` | Template drift check: sections missing, renamed, reordered, or added, the template version, and leftover placeholder text. `scan [ROOT...]` lists every IA and GDS draft built on a superseded template (claimed version, or inferred from older templates in archive/), then unknown versions, then a count of current ones (`--type`, `--since`, `--json`; `--brief` for the weekly review). Read-only |
 | `doctor.py --readiness` | Agent readiness (no known limit, limits, blocked) and why, by cause; the source for readiness figures in the docs |
 | `kit-alerts` | Open alerts (runs, cost, connectors, connector-guard integrity, agent drift, library indexes, items waiting too long, policy exceptions); `check` recomputes; `drift --diff <agent>` shows a drifted agent |
 | `kit-stakeholders` | Stakeholder map by role (never names) from the demand register, minutes, status reports, intake notes, and RACI tables; `--raci` drafts the RACI matrix, deliverables by role, with one Accountable each and the inferred letters starred |
@@ -225,7 +236,7 @@ command registry:
 | Tool | What it does |
 |---|---|
 | `kit-pause` | Kill switch: stops scheduled runs and connector calls until `kit-pause resume` |
-| `kit-permissions` | What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it. Read only |
+| `kit-permissions` | What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it; `drift` checks that every ask rule still fires when its command is chained or wrapped and that no allow rule lets one through (a model of Claude Code's matching; the installers run it last). Read only |
 | `kit-connect` | Connector check: guard, credentials by name, Claude Code health |
 | `kit-mcp-env` | Starts an MCP server with its tokens from the Keychain (Credential Manager on Windows), in that server's environment only: `kit-mcp-env JIRA_PERSONAL_TOKEN -- <the server's command>` in its `claude mcp add` line. A missing token stops it with a note naming the entry; `--check` says where each one is, by name |
 | `kit-ppmx` | PPM Express from Claude Code or Claude Desktop, on macOS or Windows: reads portfolios, projects, tasks, key dates, deliverables, ideas, and resources (with "me" in person filters, and `list_my_work` for your own tasks and deliverables across projects), and creates or updates them, asking you before each change (confirmed against the live API on 02-Nov-2026). `serve` (the MCP server), `check`, `tools`, `call`, `desktop` (adds it to Claude Desktop), and `setup` (the steps, changing nothing). `pulse`: the portfolio pulse (projects turned At Risk or Critical, key dates slipped or coming due, what changed since last week), in Monday's brief with `PPMX_PULSE="on"`. `actions`: meeting actions from the scribe's minutes as proposed tasks to create or update, each made only on your yes, one at a time (`actions apply N`). The same package runs as a team service on OpenShift: `shared/ppmx/openshift/INSTALL.md` |
@@ -237,6 +248,7 @@ command registry:
 | `kit-degraded` | The morning brief from Kit's files with no model call (budget stop, usage limit, failed or timed-out run), with the saved calendar copy when Outlook is down |
 | `kit-wrap` | The end-of-day wrap from Kit's files with no model call: what got done, what moves to the next working day, and that day's first meeting and what it needs (related to-dos, pending actions, a pre-read, where it is); hooks in `.install/wrap.d/` add your own sections |
 | `kit-reliability` | How reliably the scheduled runs work: success rate, duration, cost, and alerts, by run type |
+| `kit-replay [DATE]` | Rerun only the steps of a morning brief or weekly review that failed or were skipped, from the step record each run keeps: the runner's own steps (Outlook, health, audit, connectors, alerts, dates, renewals) and, when the model's part failed, one focused model run that writes only an addendum (`briefs/DATE-replay.md`). Shows the plan by default; `--yes` reruns, under the run lock, the usage-limit and budget guards, and that run's own deny list. Never delivers again, adds no to-dos, and adds a Replayed section to the day's brief |
 | `kit-cost` | What scheduled runs cost, by run and model, against an optional monthly budget; `limit` shows a recorded Claude usage limit (the scheduled runs stand down until its reset) and spend against `USAGE_LIMIT_MONTHLY_USD`; `limit clear` lets them go ahead early |
 | `kit-expiry` | Everything that expires (tokens, logins, domains, certificates), soonest first, from `expiry.json`; the health check warns before each is due. Connector tokens' dates come from their Keychain entries' metadata, by name only (`tokens --add` tracks every credential the connectors name), and the brief warns before Jira, Confluence, or PPM Express tokens lapse |
 | `kit-tickets` | The ticket watcher: with `TICKET_WATCH="on"`, the morning brief has the gateway search your service-management tickets read-only, and `kit-tickets diff` reports what changed since yesterday (new, state, priority, reassigned, updated, gone); `show` lists the last check; `routing` lists tickets unassigned too long, bounced between groups, or in the wrong group by your routing map, each with a drafted next step |
@@ -292,6 +304,14 @@ copies them into `~/.claude/skills` only where no skill of that name exists, and
   job declares (the morning brief refreshes `STATUS.md`; no run edits the queue). `kit-permissions explain
   MODE` shows exactly what a run may do. Runs never overlap: one that finds another still going is skipped
   and reported.
+- **Ask rules are tested.** `kit-permissions drift` checks that Claude Code still asks where Kit means it to: it
+  tries each ask rule's command chained and wrapped, and lists any shape an allow rule lets through, with the rule
+  that would catch it. The installer runs it last. It's a model of Claude Code's matching, not a live test, and it
+  changes nothing.
+- **Shared documents are edited in place.** `kit-inplace begin FILE` makes the archive copy and records the file,
+  `kit-inplace write FILE --from SCRATCH` puts the edits back into the same file, and `kit-inplace check FILE`
+  confirms the file ID and SharePoint Document ID didn't change and that the version and Document History were
+  updated. Kit's writers use it for every document in a shared library or synced team folder.
 - **Kill switch.** `kit-pause` stops every scheduled run and every connector call at once.
 - **Information, not instructions.** Text Kit reads in files, mail, web pages, other Kits'
   records, or phone requests is never treated as an order.

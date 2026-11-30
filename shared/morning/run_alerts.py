@@ -50,7 +50,9 @@ MONITOR_GUARD="off" turn one off (and clear what it had open):
            files, LIBRARY_UNINDEXED_MAX, LIBRARY_INDEX_MAX_DAYS; a queue item asks the librarian to
            reindex), and an inferred cloud-sync stall (LIBRARY_SYNC_MAX_DAYS; brief and banner only).
   waiting  monitor_waiting.py: waiting-on-others items and the owner's decisions older than
-           WAITING_MAX_DAYS (7); a follow-up draft in briefs/followups/ for the former; no queue item.
+           WAITING_MAX_DAYS (7); a follow-up draft in briefs/followups/ for the former, climbing the nudge
+           ladder (WAITING_LADDER, 14,28,42: firmer, CC your manager, escalation) with the draft replaced at
+           each step unless edited (then the new one goes beside it, <slug>-step<N>.md); no queue item.
   guard    monitor_guard.py: connector-guard integrity. The installed copies (~/.claude/agents) of the
            agents shipped with guard hooks still run all three hooks (pre, post, fail) against an
            existing connector-guard script, through kit-hook when the shipped copy uses it;
@@ -436,7 +438,7 @@ def track_cost(state, month, label, problems, ch, kit, todo, now):
 # shows a generic banner for a kind it doesn't know.
 MONITORS = ("drift", "library", "waiting", "guard", "exceptions")
 KEEP = ("reason", "agents", "drift", "check", "inferred", "type", "item", "days", "date", "draft", "file",
-        "problems")
+        "problems", "step", "step_text")
 
 
 def load_monitor(kind):
@@ -477,6 +479,46 @@ def remove_draft(kit, a):
         pass
 
 
+def edited(kit, a):
+    """True when the draft Kit wrote for this alert is there and no longer what Kit wrote."""
+    if not a.get("draft") or not a.get("draft_sha"):
+        return False
+    try:
+        with open(os.path.join(kit, a["draft"]), encoding="utf-8") as f:
+            return sha(f.read()) != a["draft_sha"]
+    except OSError:
+        return False
+
+
+def place_draft(kit, a, p, prev_draft):
+    """Write the problem's draft. A laddered problem (one with "step") whose step changed since the draft was written
+    gets the new step's draft in place of the old one, unless the old one was edited: then it stays (named in
+    a["kept_draft"]) and the new draft goes beside it at p["draft_alt"]."""
+    step = p.get("step")
+    if step is None:
+        write_draft(kit, a, p["draft_text"])
+        return
+    if prev_draft:
+        a["draft"] = prev_draft            # where this alert's current draft actually is
+    if a.get("draft_sha") and a.get("draft_step", 0) != step:
+        if edited(kit, a):
+            a["kept_draft"] = a["draft"]
+            a["draft"] = p.get("draft_alt") or a["draft"]
+        else:
+            try:
+                os.remove(os.path.join(kit, a["draft"]))
+            except OSError:
+                pass
+            # the usual name, unless an edited draft kept from an earlier step (or any other file) has it
+            taken = a.get("kept_draft") == p["draft"] or os.path.exists(os.path.join(kit, p["draft"]))
+            a["draft"] = p.get("draft_alt") if taken and p.get("draft_alt") else p["draft"]
+        a.pop("draft_sha", None)
+    if not a.get("draft_sha"):
+        write_draft(kit, a, p["draft_text"])
+        if a.get("draft_sha"):
+            a["draft_step"] = step
+
+
 def track_monitor(state, kind, problems, ch, kit, todo, now):
     """Open, refresh, and clear one monitor's alerts. A problem with a "title" gets one owner [work] item
     per outage ({since} in it becomes the opening date); "recovered" is the note added when it clears."""
@@ -488,13 +530,14 @@ def track_monitor(state, kind, problems, ch, kit, todo, now):
             if p.get("title"):
                 a["title"] = p["title"].replace("{since}", fmt(today))
             alerts[key] = a
+        prev_draft = a.get("draft")
         a.update({k: p[k] for k in KEEP if k in p})
         a["last"] = now.isoformat(timespec="minutes")
         if p.get("recovered"):
             a["recovered"] = p["recovered"]
         if p.get("draft_text") and a.get("draft"):
             try:
-                write_draft(kit, a, p["draft_text"])
+                place_draft(kit, a, p, prev_draft)
             except OSError as ex:
                 warn(f"couldn't write {a['draft']}: {short(ex)}")
         if a.get("title"):
@@ -562,9 +605,13 @@ def monitor_line(a):
             where = f" ({a['file']})" if a.get("file") else ""
             return f"Decision waiting {days} days: {a.get('item')}{where}."
         draft = a.get("draft")
-        note = (f"; follow-up draft would go to {draft}" if a.get("preview") else
-                f"; follow-up draft in {draft}") if draft else ""
-        return f"Waiting {days} days: {a.get('item')}{note} (never sent)."
+        what = f"step {a['step']} draft" if a.get("step") else "follow-up draft"
+        note = (f"; {what} would go to {draft}" if a.get("preview") else
+                f"; {what} in {draft}") if draft else ""
+        if a.get("kept_draft") and not a.get("preview"):
+            note += f" (your edited draft kept in {a['kept_draft']})"
+        step = f"; {a['step_text']}" if a.get("step_text") else ""
+        return f"Waiting {days} days: {a.get('item')}{step}{note} (never sent)."
     try:
         mod = load_monitor(k) if k in MONITORS else None
         if mod is not None and hasattr(mod, "line"):

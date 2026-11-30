@@ -109,6 +109,31 @@ def check_settings():
         add("warn", "Order tools on ask", "no explicit ask rule for: " + ", ".join(missing))
 
 
+def _run_config():
+    cfg = {}
+    try:
+        text = (KIT / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return cfg
+    for line in text.splitlines():
+        m = re.match(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$', line)
+        if m and not line.lstrip().startswith("#"):
+            cfg[m.group(1)] = m.group(2).strip().strip("\"'")
+    return cfg
+
+
+def check_policy_drift(files=None):
+    """The policy drift test (kit_policy_drift, also kit-permissions drift): warn when an ask rule can be got round
+    silently. A model of Claude Code's matching; read only (kit-permissions drift refreshes the health score's copy)."""
+    if _run_config().get("POLICY_DRIFT", "on").strip().lower() == "off":
+        add("ok", "Ask rules fire when chained or wrapped", "not checked (POLICY_DRIFT is off)")
+        return
+    import kit_policy_drift as pd
+    report = pd.check(files, kit=KIT)
+    level, detail = pd.doctor_line(report)
+    add(level, "Ask rules fire when chained or wrapped", detail)
+
+
 def check_index():
     problems, orphans = [], []
     listed = set()
@@ -1175,7 +1200,7 @@ def main(argv):
         r = readiness()
         print(json.dumps(r, indent=1) if "--json" in argv else render_readiness(r))
         return 0
-    for fn in (check_import, check_settings, check_index, check_setup_paths, check_config_files, check_jobs, check_lock_guard, check_runs, check_tokens, check_expiry, check_offsite, check_textback, check_library, check_feedback, check_mail_index,
+    for fn in (check_import, check_settings, check_policy_drift, check_index, check_setup_paths, check_config_files, check_jobs, check_lock_guard, check_runs, check_tokens, check_expiry, check_offsite, check_textback, check_library, check_feedback, check_mail_index,
                check_secrets, check_permissions, check_agents, check_connector_hooks, check_git, check_calendar, check_mail,
                check_guard, check_grammar, check_delivery, check_paused, check_outlook, check_holds,
                check_cost, check_version, check_models, check_direct_models, check_sharing_policy,

@@ -402,6 +402,32 @@
         "edit": true
       }
     },
+    "TEMPLATE_CHECK_BRIEF": {
+      "type": "string",
+      "description": "The weekly review lists IA and GDS drafts built on a superseded template.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Superseded templates in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "TEMPLATE_CHECK_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the weekly template version scan may take.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Template scan time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 10,
+          "max": 3600
+        },
+        "edit": true
+      }
+    },
     "AUTHOR_COMMON_WORDS": {
       "type": "string",
       "description": "Capitalized words the series consistency check (kit-author) never counts as a name it doesn't know.",
@@ -641,6 +667,18 @@
           "kind": "int",
           "min": 1,
           "max": 365
+        },
+        "edit": true
+      }
+    },
+    "WAITING_LADDER": {
+      "type": "string",
+      "description": "The nudge ladder for an item waiting on someone: the days at which the draft becomes a firmer follow-up, then one copying your manager, then an escalation (never sent).",
+      "x-kit": {
+        "group": "todos",
+        "label": "Waiting items: escalation steps (days)",
+        "value": {
+          "kind": "ladder"
         },
         "edit": true
       }
@@ -942,6 +980,17 @@
       "x-kit": {
         "group": "connectors",
         "label": "Untrusted labels on outside results",
+        "value": {
+          "kind": "onoff"
+        }
+      }
+    },
+    "POLICY_DRIFT": {
+      "type": "string",
+      "description": "After each install and in the health check, probe every ask rule with its command chained and wrapped, and warn when an allow rule lets one through.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Policy drift test",
         "value": {
           "kind": "onoff"
         }

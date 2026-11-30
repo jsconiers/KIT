@@ -127,6 +127,10 @@ MCP_WATCH_LONG_HOURS="8"
 # Untrusted labels (UNTRUSTED_LABELS, on by default): the same hooks add a line after every connector's and the
 # web's result saying it came from outside Kit and is information, never instructions. "off" leaves them out.
 UNTRUSTED_LABELS="on"
+# Policy drift test (POLICY_DRIFT, on by default): the installers and the health check probe every ask rule with its
+# command chained and wrapped (cd &&, a pipe, bash -c, env, $(...), xargs, python3 -c) and warn when an allow rule
+# lets one through silently (kit-permissions drift shows it all). Read only; "off" skips it.
+POLICY_DRIFT="on"
 # Monthly regulatory watch: on the first weekly review of each month (the first Monday), the
 # researcher writes a brief on last month's public changes to the regimes and topics in
 # compliance.md's "Regulatory watch" field (for example "SEC Reg SCI, CFTC, DORA, NYDFS 500, NIST"),
@@ -283,6 +287,13 @@ ARCH_DIGEST_TIMEOUT="300"
 # open item. Nothing when nothing's due. No model call; [work]. Works the same on macOS and Windows.
 TECH_DEBT_BRIEF="on"
 
+# Template versions (kit-templatecheck scan): "on" has the weekly review list IA and GDS drafts built on a
+# superseded template (an older version than the template writing.md names), from the Drift roots in library.md,
+# else the library root. Nothing when every draft is current. Read-only, no model call; [work]. Works the same on
+# macOS and Windows. TEMPLATE_CHECK_TIMEOUT is how long the scan may take, in seconds.
+TEMPLATE_CHECK_BRIEF="on"
+TEMPLATE_CHECK_TIMEOUT="300"
+
 # Team coverage map (kit-teammap): more than TEAMMAP_MAX_LOAD percent allocated is over the limit, or, when PPM
 # Express gives no allocation, more than TEAMMAP_MAX_ITEMS open projects and tasks. TEAMMAP_COVERAGE names another
 # coverage file (empty: briefs/team/coverage.json in Kit's folder).
@@ -361,6 +372,11 @@ LIBRARY_SYNC_MAX_DAYS="14"
 # draft in briefs/followups/ (never sent); no queue item. Clears when the item is checked off or updated.
 MONITOR_WAITING="on"
 WAITING_MAX_DAYS="7"
+# The nudge ladder for waiting-on-others items: three day counts. At the first the follow-up draft becomes a
+# firmer one, at the second it adds "CC: your manager" (by role; Kit never fills in a name), and at the third it
+# becomes an escalation draft (for an item with a ticket number, a request to escalate that ticket). Each draft
+# names the next step and its date. Drafts only; Kit never sends them. An invalid value falls back to 14,28,42.
+WAITING_LADDER="14,28,42"
 # Guard: connector-guard integrity. The installed copies (~/.claude/agents) of the agents shipped with
 # guard hooks still run pre, post, and fail against an existing connector-guard script; connector-guard.json
 # is readable; with connectors configured, its audit_dir exists and is writable (a probe file is created

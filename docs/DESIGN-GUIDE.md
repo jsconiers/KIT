@@ -7,8 +7,8 @@ repository; [DESIGN.md](../DESIGN.md) is the shorter reference that sits beside 
 
 | | |
 |---|---|
-| Describes | Kit 1.8.4 |
-| Date | 29-Nov-2026 |
+| Describes | Kit 1.8.8 |
+| Date | 30-Nov-2026 |
 | Audience | Maintainers, security reviewers, technical adopters |
 | Licence | All rights reserved; see [LICENSE](../LICENSE) |
 
@@ -208,6 +208,9 @@ Design choices that matter:
 - **One run at a time.** A lock taken before the pre-steps, with a wait (`RUN_LOCK_WAIT`); a run still
   waiting after it is skipped and reported, never run alongside (the morning brief is written by
   `kit-degraded`), and a lock whose run died, or older than `RUN_LOCK_STALE`, is cleared.
+- **Replay, not rerun.** Each morning and weekly run keeps a step record (`.install/logs/steps/`). `kit-replay`
+  reruns only the steps that failed, under the same lock, guards, and deny list, writes an addendum, and never
+  delivers again.
 - **Fail toward delivery.** A degraded brief arrives even when the model can't run; a timed-out run's
   partial text is never delivered, and the failure notice names the setting to raise.
 - **Everything time-limited.** Pre-steps, monitors, and the connector check have their own limits and
@@ -318,6 +321,9 @@ sequenceDiagram
 | Network lookups | `kit-expiry` looks certificates and domains up only with `--live`. |
 | Plugins | `kit-plugin` builds in a temporary folder, won't replace files it didn't write without `--force`, checks the public denylist and credential patterns, and never publishes. |
 | Calendar and mail | Holds are .ics files the owner opens; triage and awaiting-reply lists are suggestions; addresses are masked and quotes kept short. |
+| Policy drift | `kit-permissions drift` probes each Bash ask rule chained and wrapped against a model of Claude Code's matching, and names any shape an allow rule lets through, with the rule that would close it. The installers run it last; the health check warns on drift. It never changes a setting. |
+| Edits in place | `kit-inplace` archives a shared document, then writes changes into the same file (same inode, same SharePoint Document ID), refusing a swapped file, a missing archive copy, or a lost Document ID. Kit's writers use it for shared libraries. |
+| Waiting items | The nudge ladder (`WAITING_LADDER`, 14, 28, 42 days) drafts a firmer follow-up, one copying the owner's manager by role, then an escalation; drafts only, never sent. |
 | Retention | Keep everything by default; disposal only moves files, with `--yes`; held projects are never eligible. |
 
 ## 4. The connector gateway and guard

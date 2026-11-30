@@ -302,6 +302,7 @@ CONFIG_READONLY = [
     (r"^(ONEDRIVE_|PUBLISH_PERSONAL)", "What leaves this computer. " + BY_HAND),
     (r"^(MONITOR_GUARD|GUARD_)", "The connector guard's integrity monitor. " + BY_HAND),
     (r"^UNTRUSTED_LABELS$", "Whether outside results are labeled untrusted for the model. " + BY_HAND),
+    (r"^POLICY_DRIFT$", "Whether the installers and the health check test the ask rules. " + BY_HAND),
     (r"^PPMX_(BASE_URL|TOKEN|MY_NAME)", "The PPM Express connection: kit-ppmx setup."),
     (r"(_URL|_HOST|_ENDPOINT)$", "Where Kit connects. " + BY_HAND),
 ]

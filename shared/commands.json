@@ -225,6 +225,16 @@
       }
     },
     {
+      "name": "kit-inplace",
+      "area": "arch",
+      "help": "Edit-in-place guard for documents in a shared library or synced team folder: `begin FILE` copies it to `archive/` as `<name> v<version>` (never over an existing copy) and records its file ID, Document ID, and version; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a swapped or renamed file, a missing archive copy, a lost or changed Document ID, a file open in Office, or one changed since; `check FILE` confirms the same file and Document ID and warns when the version or Document History wasn't updated",
+      "changes": "shared documents",
+      "session": {
+        "allow": ["status *", "check *"],
+        "allow_why": "Its reading commands; begin and write change a shared document, so Claude Code asks."
+      }
+    },
+    {
       "name": "kit-diagtext",
       "area": "arch",
       "help": "Diagram-to-text check: a figure caption naming another version of the diagram, a protocol or port the text gives differently from the line's label, a count the diagram doesn't draw (\"6 nodes\" vs 4), components in the text's component table missing from the diagram, and diagram components the text never names. Ranked, each with the section and the diagram's page and element id. Reads draw.io, Visio, and the diagrammer's -spec.json; `PROJECT` checks the newest draft against diagrams/; `--write` saves the report in reviews/",
@@ -444,7 +454,11 @@
     {
       "name": "kit-templatecheck",
       "area": "arch",
-      "help": "Template drift check: sections missing, renamed, reordered, or added, the template version, and leftover placeholder text"
+      "help": "Template drift check: sections missing, renamed, reordered, or added, the template version, and leftover placeholder text. `scan [ROOT...]` lists every IA and GDS draft built on a superseded template (claimed version, or inferred from older templates in archive/), then unknown versions, then a count of current ones (`--type`, `--since`, `--json`; `--brief` for the weekly review). Read-only",
+      "session": {
+        "allow": ["scan", "scan *"],
+        "allow_why": "The template version scan only reads drafts and templates."
+      }
     },
     {
       "row": "`doctor.py --readiness`",
@@ -545,7 +559,7 @@
     {
       "name": "kit-permissions",
       "area": "ops",
-      "help": "What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it. Read only",
+      "help": "What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it; `drift` checks that every ask rule still fires when its command is chained or wrapped and that no allow rule lets one through (a model of Claude Code's matching; the installers run it last). Read only",
       "session": {
         "allow": ["", "*"],
         "allow_why": "It only reads the config, Kit's folder, and these settings."
@@ -616,6 +630,19 @@
       "name": "kit-reliability",
       "area": "ops",
       "help": "How reliably the scheduled runs work: success rate, duration, cost, and alerts, by run type"
+    },
+    {
+      "name": "kit-replay",
+      "usage": "kit-replay [DATE]",
+      "area": "ops",
+      "help": "Rerun only the steps of a morning brief or weekly review that failed or were skipped, from the step record each run keeps: the runner's own steps (Outlook, health, audit, connectors, alerts, dates, renewals) and, when the model's part failed, one focused model run that writes only an addendum (`briefs/DATE-replay.md`). Shows the plan by default; `--yes` reruns, under the run lock, the usage-limit and budget guards, and that run's own deny list. Never delivers again, adds no to-dos, and adds a Replayed section to the day's brief",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "The preview only reads the run's step record.",
+        "ask": ["*--yes*"],
+        "ask_why": "A replay reruns steps and a model run, at a cost: it asks, every time."
+      },
+      "changes": "the day's brief and the run's step record (it reruns the run's steps)"
     },
     {
       "name": "kit-cost",
