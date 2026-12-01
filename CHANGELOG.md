@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.10] - 2026-11-30
 
 ### Fixed
 - `kit-permissions drift` no longer reports Kit's own rules. Kit's allow rules for `kit-replay` and `kit-ppmx actions`
