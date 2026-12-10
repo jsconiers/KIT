@@ -75,6 +75,12 @@ If {{OWNER}} has saved a signature, it's in ~/Claude/Agents/kit/letters/signatur
 - No signature saved yet: {{OWNER}} can photograph a signature on plain white paper and ask Kit to
   turn it into a transparent PNG at signature/signature.png.
 
+## Second opinion
+When {{OWNER}} asks what another model thinks of a letter, run `kit-second-opinion check <folder>/letter.md --kind
+letter`. Claude Code asks before it runs, and the gate decides whether the letter may go (an unlabeled letter counts as
+confidential, and nothing in a credit folder ever goes). The findings are saved beside the letter; take what
+{{OWNER}} agrees with into letter.md and leave the rest. Never ask for one on your own.
+
 ## Rules
 - Never send, mail, email, or submit anything. {{OWNER}} sends.
 - Never invent facts, dates, amounts, or legal claims. Cite a law only from a source you can name.

@@ -108,8 +108,9 @@ ALLOW += [
     "Bash(kit-settings questions)", "Bash(kit-settings questions *)",
     # kit-signoff: The ledger's reading commands; add and require change it only with --write.
     "Bash(kit-signoff list *)", "Bash(kit-signoff status *)", "Bash(kit-signoff check *)",
-    # kit-inplace: Its reading commands; begin and write change a shared document, so Claude Code asks.
-    "Bash(kit-inplace status *)", "Bash(kit-inplace check *)",
+    # kit-inplace: Its reading commands (history-row only drafts a row); begin and write change a shared
+    # document, so Claude Code asks.
+    "Bash(kit-inplace status *)", "Bash(kit-inplace check *)", "Bash(kit-inplace history-row *)",
     # kit-diagtext: It reads documents and writes, only with --write, a report in the project's reviews/.
     "Bash(kit-diagtext *)",
     # kit-dedupe: It reads documents and writes, only with --write, a report in the project's reviews/.
@@ -122,6 +123,12 @@ ALLOW += [
     # folder, and init fills only a new or empty folder.
     "Bash(kit-docsite status)", "Bash(kit-docsite status *)", "Bash(kit-docsite check)", "Bash(kit-docsite check *)",
     "Bash(kit-docsite open)", "Bash(kit-docsite open *)", "Bash(kit-docsite new *)", "Bash(kit-docsite init *)",
+    # kit-upkeep: Kit's own home upkeep list: Kit keeps its own list without prompting, and due tasks go only to
+    # your own to-do list.
+    "Bash(kit-upkeep)", "Bash(kit-upkeep *)",
+    # kit-audio-brief: Printing the script and listing the voices only read; making the audio, and --deliver,
+    # which puts it where your phone mirror carries it, ask.
+    "Bash(kit-audio-brief --script)", "Bash(kit-audio-brief --script *)", "Bash(kit-audio-brief voices)",
     # kit-facts: The fact sheet's reading commands; set and remove change it, so Claude Code asks.
     "Bash(kit-facts show *)", "Bash(kit-facts check *)", "Bash(kit-facts check-all *)",
     # kit-drift: The copy drift watcher reads documents and writes, only with --write, a report.
@@ -179,10 +186,11 @@ ALLOW += [
     "Bash(kit-mcp-watch status)", "Bash(kit-mcp-watch status *)",
     # kit-schema: It only reads the configuration files and the schemas.
     "Bash(kit-schema)", "Bash(kit-schema *)",
-    # kit-commands: Listing, showing, and checking only read the registry and the files written from it; sync
-    # writes a clone's files, so Claude Code asks.
+    # kit-commands: Listing, showing, checking, and the usage report only read the registry, the files written
+    # from it, and your session and shell history; sync writes a clone's files, so Claude Code asks.
     "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
-    "Bash(kit-commands check)", "Bash(kit-commands check *)",
+    "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
+    "Bash(kit-commands usage *)",
 ]
 ASK += [
     # kit-actions: Approving a meeting action puts it in the queue, and dropping one decides it: each asks,
@@ -210,8 +218,9 @@ ASK += [
     # kit-review-loop: The run starts four paid agent runs on a draft, and a second opinion when it's on, so it
     # asks first (plan, merge, and feedback make no model call).
     "Bash(kit-review-loop run *)",
-    # kit-second-opinion: A run sends a draft to another model, outside Claude, so it asks first.
-    "Bash(kit-second-opinion run *)",
+    # kit-second-opinion: Run and check send a document to another model, outside Claude, and set changes
+    # models.json, so each asks first.
+    "Bash(kit-second-opinion run *)", "Bash(kit-second-opinion check *)", "Bash(kit-second-opinion set *)",
     # kit-rehearse: A rehearsal runs Claude on a document (a paid run), so it asks first.
     "Bash(kit-rehearse *)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so

@@ -5,6 +5,42 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- The second opinion on the settings page: a Second opinion section with the toggle, the profile, what each
+  provider may take, whether its credential is there (by name), and a form that gives the profile its own provider in
+  models.json (kind, model, address or command, the credential's environment variable or credential-store name, the
+  highest data class it may take). The change is shown before it's saved, checked against the models schema, backed
+  up, committed, and logged, with a configuration snapshot first. It never touches the default profile, a profile
+  agents or runs use, another profile's fallback, or a provider another profile shares, and never `enabled_phase` or
+  `org_profile`: the organization's guardrails are shown read-only. A value that looks like a key is refused; an
+  address on another computer must use https. `kit-second-opinion set` does the same from the shell.
+- A second opinion of any document, outside the review loop: `kit-second-opinion check FILE --kind KIND` (letter,
+  grant, sermon, book, general, or architecture) asks the same profile with a prompt written for that kind of work
+  and saves the findings beside the document as `<name>.second-opinion-<date>.md`, to take or leave. The same
+  data-class gate applies with no fallback, and Kit's confidential folders (pastoral care, the signature, feedback,
+  personal memory, the journal, receipts, the binder, the credit desk and its letters) are refused before anything
+  is read. With a `manual` profile it writes the prompt beside the document, and `--answer FILE` saves the answer you
+  pasted. KIT.md and the letters desk say how to ask for one; neither asks unasked. (A Kit with its own KIT.md gets
+  the paragraph in KIT.md.new.)
+- `kit-commands usage`: which Kit commands you ran in a month (`--month`, `--days`), from Claude Code's sessions and
+  your terminal's timed history, and which you haven't used in 90 days (`--retire-days`), by area, as candidates to
+  retire or merge. Your own commands are counted apart; only names are counted, never arguments.
+- `kit-inplace history-row FILE --from SCRATCH`: drafts the Document History row (the next version, today's date in
+  the table's own format, `OWNER_NAME` as author, and "Updated ...; Added ...; Removed ..." from the sections that
+  changed against the archive copy), in the table's own columns, for you to paste.
+- The home upkeep calendar, `kit-upkeep`: `upkeep.md` in Kit's folder (`init` starts it with twelve common tasks),
+  intervals or seasonal months, `done`, `add`, and `due`. With `UPKEEP="on"` the morning run adds each due task to
+  your to-dos (merged, never twice) and the brief says what's due; checking off its to-do counts as doing it.
+- The audio brief, `kit-audio-brief`: your personal text read aloud into an audio file for the drive (macOS `say`,
+  Windows speech, or espeak), put in Kit Output > Other > Audio brief for the phone mirror with `--deliver`. With
+  `AUDIO_BRIEF_DETAIL="named"` it also names your personal to-dos, dates, and renewals. Never work items, pastoral
+  care, links, paths, or long numbers; about three minutes at most. With `AUDIO_BRIEF="on"` the morning run makes it
+  before the text goes out. New settings `UPKEEP`, `AUDIO_BRIEF`, `AUDIO_BRIEF_DETAIL`, `AUDIO_BRIEF_VOICE`,
+  `AUDIO_BRIEF_RATE` (tests/test_second_opinion_ui.py, test_cmdusage.py, test_inplace_history_row.py, test_upkeep.py,
+  test_audio_brief.py).
+
 ## [1.8.13] - 2026-12-10
 
 ### Added

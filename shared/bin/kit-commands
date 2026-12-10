@@ -18,6 +18,11 @@ run without asking.
   kit-commands sync [--root DIR] [--dry-run]
       Rewrite those generated lists from the registry, in a clone (never Kit's installed copy, which the next
       install replaces). Names each file it changed; --dry-run changes nothing.
+  kit-commands usage [--month YYYY-MM | --days N] [--retire-days N] [--json]
+      Which commands you actually used (this month so far by default): how many times and on how many days, from
+      Claude Code's session transcripts and your terminal's history when it records times; your own kit-*
+      commands too. Then the registered commands not used in --retire-days (default 90), by area: the ones to
+      retire or merge. Counts names only, never arguments; writes nothing (kit_cmdusage.py).
 
 The registry is shared/commands.json; shared/kit_commands.py says what each field means. --root is the folder
 that holds shared/ (default: the one this command is in). Read only, except sync.
@@ -198,6 +203,61 @@ def verdict(e, sub):
     return "no rule of Kit's: Claude Code asks unless your own settings allow it"
 
 
+def cmd_usage(reg, args):
+    import datetime as dt
+    import kit_cmdusage as cu
+    today = dt.date.today()
+    if args.month:
+        try:
+            first = dt.datetime.strptime(args.month, "%Y-%m").date()
+        except ValueError:
+            print("kit-commands: --month is YYYY-MM", file=sys.stderr)
+            return 2
+        nxt = (first.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        since, until, label = first, min(nxt - dt.timedelta(days=1), today), first.strftime("%B %Y")
+    elif args.days:
+        since, until, label = today - dt.timedelta(days=args.days - 1), today, f"the last {args.days} days"
+    else:
+        since, until, label = today.replace(day=1), today, f"{today.strftime('%B %Y')} so far"
+    names = [c["name"] for c in kc.commands(reg) if c.get("name")]
+    areas = {c["name"]: c.get("area", "") for c in kc.commands(reg) if c.get("name")}
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    own = sorted(p.name for p in (kit / ".install/bin").iterdir() if p.is_file() and not p.name.startswith((".", "_"))) \
+        if (kit / ".install/bin").is_dir() else []
+    claude = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))) / "projects"
+    lookback = min(since, today - dt.timedelta(days=args.retire_days - 1))
+    lines = cu.from_transcripts(claude, lookback, until) + cu.from_history(cu.histories(), lookback, until)
+    now = cu.report(names, [x for x in lines if since <= x[0] <= until], own)
+    long = cu.report(names, lines, own)
+    retire = {}
+    for n in long["unused"]:
+        retire.setdefault(areas.get(n) or "other", []).append(n)
+    if args.json:
+        print(json.dumps({"from": since.isoformat(), "to": until.isoformat(), "used": now["used"], "own": now["own"],
+                          "unused_in_window": now["unused"], "retire_days": args.retire_days,
+                          "not_used_in_retire_days": long["unused"]}, indent=2))
+        return 0
+    print(f"Kit commands used in {label} ({since:%d-%b} to {until:%d-%b}), from Claude Code's sessions and your "
+          f"terminal: {len(now['used'])} of {len(names)} registered.")
+    for n, r in now["used"].items():
+        print(f"  {n:<26} {r['times']:>5} time{'s' if r['times'] != 1 else ' '} on {r['days']} day"
+              f"{'s' if r['days'] != 1 else ''}")
+    if now["own"]:
+        print("Your own commands:")
+        for n, r in now["own"].items():
+            print(f"  {n:<26} {r['times']:>5} time{'s' if r['times'] != 1 else ' '} on {r['days']} day"
+                  f"{'s' if r['days'] != 1 else ''}")
+    if not lines:
+        print("No sessions or timed terminal history found, so nothing could be counted. (For the terminal, zsh "
+              "needs setopt EXTENDED_HISTORY.)")
+        return 0
+    print(f"Not used in the last {args.retire_days} days ({len(long['unused'])}), by area: candidates to retire, "
+          "or to fold into a command you do use:")
+    for area, ns in sorted(retire.items()):
+        print(f"  {area}: {', '.join(ns)}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="kit-commands", description="Kit's command registry.")
     sp = ap.add_subparsers(dest="cmd")
@@ -215,6 +275,12 @@ def main():
     y = sp.add_parser("sync")
     y.add_argument("--root")
     y.add_argument("--dry-run", action="store_true")
+    u = sp.add_parser("usage")
+    u.add_argument("--month", help="YYYY-MM (default: this month so far)")
+    u.add_argument("--days", type=int, help="the last N days instead")
+    u.add_argument("--retire-days", type=int, default=90)
+    u.add_argument("--json", action="store_true")
+    u.add_argument("--root")
     args = ap.parse_args()
     if not args.cmd:
         ap.print_help()
@@ -248,6 +314,8 @@ def main():
     except kc.RegistryError as e:
         print(f"kit-commands: {e}", file=sys.stderr)
         return 1
+    if args.cmd == "usage":
+        return cmd_usage(reg, args)
     if args.cmd == "list":
         areas = [x["id"] for x in reg["areas"]] + [kc.INTERNAL]
         if args.area and args.area not in areas:

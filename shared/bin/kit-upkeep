@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""kit-upkeep: the home upkeep calendar: filters, smoke and CO alarms, gutters, and seasonal checks, turned into to-dos
+when they're due.
+
+  kit-upkeep                        what's overdue, due, and coming in the next 30 days
+  kit-upkeep init                   start the list from Kit's starter set (upkeep.md in Kit's folder; never overwrites)
+  kit-upkeep done TASK [--date D]   record that you did it (TASK: its number in the list, or words from its name)
+  kit-upkeep add "TASK" --every E [--months M] [--notes N]
+                                    a task of your own. E: 90 days, 6 weeks, 3 months, 1 year, monthly, quarterly,
+                                    yearly. M: the months it's due in ("Apr, Oct"), for seasonal tasks
+  kit-upkeep due [--todos] [--brief] [--days N]
+                                    the due list; --todos adds each overdue or due task to your to-do list (once per
+                                    occurrence, merged with an open match), --brief prints one line for the brief, and
+                                    nothing when nothing's due
+
+The list is upkeep.md in Kit's folder: a table of Task, Every, Months, Last done, and Notes, yours to edit by hand
+too. Checking off a task's to-do ("... (home upkeep)") counts as doing it: the next run reads the date from the
+to-do list. A task with Months is due on the first of each of those months, and counts as done for that month when its
+last done date is within the month before. Any other task is due its interval after it was last done (now, if
+never). With UPKEEP="on" in the run config, the morning run adds the due ones to your to-dos and the brief says so.
+No model call; nothing leaves this computer. Standard library only.
+"""
+import argparse
+import datetime as dt
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+LIST = KIT / "upkeep.md"
+TODO = pathlib.Path(__file__).resolve().parent / "todo"
+PROG = "kit-upkeep"
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+HEADER = "| Task | Every | Months | Last done | Notes |"
+STARTER = [
+    ("Replace the HVAC filter", "90 days", "", "Write the filter's size in Notes"),
+    ("Test the smoke and CO alarms", "1 month", "", "Press each alarm's test button"),
+    ("Replace the smoke and CO alarm batteries", "1 year", "Nov", ""),
+    ("Clean the gutters and downspouts", "6 months", "Apr, Nov", ""),
+    ("Clean the dryer vent", "1 year", "", "Lint in the vent is a fire risk"),
+    ("Flush the water heater", "1 year", "", ""),
+    ("Vacuum the refrigerator coils", "1 year", "", ""),
+    ("Check the fire extinguisher's gauge", "1 year", "", ""),
+    ("Test the GFCI outlets", "3 months", "", "Press TEST, then RESET"),
+    ("Service the heating before winter", "1 year", "Oct", ""),
+    ("Service the air conditioning before summer", "1 year", "Apr", ""),
+    ("Shut off and drain the outdoor faucets", "1 year", "Nov", "Before the first freeze"),
+]
+
+
+class Stop(Exception):
+    pass
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def parse_every(text):
+    """(number, unit) from "90 days", "6 weeks", "3 months", "1 year", "monthly", "quarterly", "yearly", "weekly"."""
+    t = (text or "").strip().lower()
+    named = {"weekly": (1, "week"), "monthly": (1, "month"), "quarterly": (3, "month"), "yearly": (1, "year"),
+             "annually": (1, "year"), "daily": (1, "day")}
+    if t in named:
+        return named[t]
+    m = re.fullmatch(r"(\d{1,4})\s*(day|week|month|year)s?", t)
+    if not m or int(m.group(1)) < 1:
+        raise Stop(f"every {text!r}: give a number of days, weeks, months, or years (or monthly, yearly)")
+    return int(m.group(1)), m.group(2)
+
+
+def add_interval(d, n, unit):
+    if unit == "day":
+        return d + dt.timedelta(days=n)
+    if unit == "week":
+        return d + dt.timedelta(weeks=n)
+    months = n * (12 if unit == "year" else 1)
+    y, m = divmod(d.month - 1 + months, 12)
+    year, month = d.year + y, m + 1
+    for day in (d.day, 30, 29, 28):
+        try:
+            return dt.date(year, month, min(day, d.day))
+        except ValueError:
+            continue
+    return dt.date(year, month, 28)
+
+
+def parse_months(text):
+    out = []
+    for w in re.split(r"[,\s]+", (text or "").strip()):
+        if not w:
+            continue
+        k = w[:3].capitalize()
+        if k not in MONTHS:
+            raise Stop(f"months {text!r}: use month names like Apr, Oct")
+        out.append(MONTHS.index(k) + 1)
+    return sorted(set(out))
+
+
+def parse_date(text):
+    t = (text or "").strip()
+    if not t or t in ("-", "never"):
+        return None
+    for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%m/%d/%Y"):
+        try:
+            return dt.datetime.strptime(t, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def load():
+    """The tasks: [{"n", "task", "every", "months", "last", "notes", "line"}]."""
+    if not LIST.exists():
+        return [], []
+    lines = LIST.read_text(encoding="utf-8").splitlines()
+    tasks = []
+    for i, ln in enumerate(lines):
+        if not ln.startswith("|") or ln.startswith("|---") or ln.strip() == HEADER:
+            continue
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        cells += [""] * (5 - len(cells))
+        if not cells[0] or cells[0].lower() == "task":
+            continue
+        tasks.append({"n": len(tasks) + 1, "task": cells[0], "every": cells[1], "months": cells[2],
+                      "last": cells[3], "notes": cells[4], "line": i})
+    return tasks, lines
+
+
+def row(t):
+    return f"| {t['task']} | {t['every']} | {t['months']} | {t['last']} | {t['notes']} |"
+
+
+def save(lines):
+    tmp = LIST.with_name(LIST.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(str(tmp), str(LIST))
+
+
+def next_due(t, on):
+    """(due date, why) for a task: the first of its months, or its interval after it was last done."""
+    last = parse_date(t["last"])
+    months = parse_months(t["months"])
+    if months:
+        for back in range(0, 13):          # the latest occurrence on or before today
+            y, m = on.year, on.month - back
+            while m < 1:
+                m, y = m + 12, y - 1
+            if m in months:
+                occ = dt.date(y, m, 1)
+                break
+        if last is None or last < occ - dt.timedelta(days=31):
+            return occ, "seasonal"
+        nxt = None
+        for ahead in range(1, 13):
+            y, m = occ.year, occ.month + ahead
+            while m > 12:
+                m, y = m - 12, y + 1
+            if m in months:
+                nxt = dt.date(y, m, 1)
+                break
+        return nxt, "seasonal"
+    n, unit = parse_every(t["every"])
+    return (add_interval(last, n, unit) if last else on), ("never recorded" if not last else "interval")
+
+
+def sync_from_queue():
+    """Last done dates from the to-do list: a checked-off "TASK (home upkeep)" item, when newer than the list's."""
+    queue = KIT / "QUEUE.md"
+    if not LIST.exists() or not queue.exists():
+        return 0
+    done = {}
+    for ln in queue.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"- \[x\] \*\*(.+?) \(home upkeep\)\*\*.*?\bdone (\d{2}-[A-Z][a-z]{2}-\d{4})", ln)
+        if m:
+            d = parse_date(m.group(2))
+            if d and d > done.get(m.group(1).lower(), dt.date.min):
+                done[m.group(1).lower()] = d
+    tasks, lines = load()
+    changed = 0
+    for t in tasks:
+        d = done.get(t["task"].lower())
+        last = parse_date(t["last"])
+        if d and (last is None or d > last):
+            t["last"] = d.isoformat()
+            lines[t["line"]] = row(t)
+            changed += 1
+    if changed:
+        save(lines)
+    return changed
+
+
+def status(days=30):
+    sync_from_queue()
+    tasks, _ = load()
+    on = today()
+    out = []
+    for t in tasks:
+        try:
+            due, why = next_due(t, on)
+        except Stop as e:
+            out.append({**t, "state": "problem", "due": None, "why": str(e)})
+            continue
+        state = ("overdue" if due < on - dt.timedelta(days=7) else "due" if due <= on
+                 else "soon" if due <= on + dt.timedelta(days=days) else "later")
+        out.append({**t, "state": state, "due": due, "why": why})
+    order = {"overdue": 0, "due": 1, "problem": 2, "soon": 3, "later": 4}
+    return sorted(out, key=lambda x: (order[x["state"]], x["due"] or on))
+
+
+def describe(t):
+    every = t["months"] and f"each {t['months']}" or f"every {t['every']}"
+    last = f"last {t['last']}" if t["last"] else "never recorded"
+    return f"{t['task']} ({every}; {last})"
+
+
+def cmd_show(args):
+    if not LIST.exists():
+        print(f"{PROG}: no list yet: kit-upkeep init starts one ({LIST})")
+        return 0
+    rows = status(args.days)
+    shown = [r for r in rows if r["state"] != "later"]
+    counts = {k: sum(1 for r in rows if r["state"] == k) for k in ("overdue", "due", "soon")}
+    print(f"Home upkeep: {counts['overdue']} overdue, {counts['due']} due, {counts['soon']} in the next {args.days} "
+          f"days ({len(rows)} tasks in {LIST.name}).")
+    for r in shown:
+        when = f" {r['due']:%d-%b-%Y}" if r["due"] else ""
+        print(f"  {r['n']:>2}. {r['state'].upper():<8}{describe(r)}{when if r['state'] == 'soon' else ''}"
+              + (f": {r['why']}" if r["state"] == "problem" else ""))
+    return 0
+
+
+def cmd_init(_args):
+    if LIST.exists():
+        raise Stop(f"{LIST} is already there; edit it, or add tasks with kit-upkeep add")
+    lines = ["# Home upkeep", "", "Kit's starter list: change it to fit your home. Every: an interval (90 days, 1 year, "
+             "monthly). Months: for seasonal tasks, the months each is due in. Last done: kit-upkeep done fills it in.",
+             "", HEADER, "|---|---|---|---|---|"]
+    lines += [f"| {t} | {e} | {m} |  | {n} |" for t, e, m, n in STARTER]
+    LIST.parent.mkdir(parents=True, exist_ok=True)
+    save(lines)
+    print(f"{PROG}: started {LIST} with {len(STARTER)} tasks; change them to fit your home")
+    return 0
+
+
+def find(tasks, which):
+    if which.isdigit() and 1 <= int(which) <= len(tasks):
+        return tasks[int(which) - 1]
+    words = [w for w in re.findall(r"[a-z0-9]+", which.lower()) if len(w) > 2]
+    hits = [t for t in tasks if words and all(w in t["task"].lower() for w in words)]
+    if len(hits) == 1:
+        return hits[0]
+    raise Stop(f"no task matches {which!r}" if not hits else
+               f"{len(hits)} tasks match {which!r}: " + ", ".join(f"{t['n']}. {t['task']}" for t in hits))
+
+
+def cmd_done(args):
+    tasks, lines = load()
+    if not tasks:
+        raise Stop("no list yet: kit-upkeep init")
+    t = find(tasks, args.task)
+    when = parse_date(args.date) if args.date else today()
+    if when is None:
+        raise Stop(f"--date {args.date!r}: use 2026-12-10 or 10-Dec-2026")
+    t["last"] = when.isoformat()
+    lines[t["line"]] = row(t)
+    save(lines)
+    due, _ = next_due(t, today())
+    print(f"{PROG}: {t['task']} done {when:%d-%b-%Y}" + (f"; next due {due:%d-%b-%Y}" if due else ""))
+    return 0
+
+
+def cmd_add(args):
+    parse_every(args.every)
+    parse_months(args.months or "")
+    if "|" in args.task + (args.notes or "") or "\n" in args.task:
+        raise Stop("a task or note can't have a | or a line break")
+    if not LIST.exists():
+        cmd_init(args)
+    tasks, lines = load()
+    if any(t["task"].lower() == args.task.lower() for t in tasks):
+        raise Stop(f"{args.task!r} is already on the list")
+    lines.append(f"| {args.task} | {args.every} | {args.months or ''} |  | {args.notes or ''} |")
+    save(lines)
+    print(f"{PROG}: added {args.task}")
+    return 0
+
+
+def cmd_due(args):
+    if not LIST.exists():
+        return 0
+    rows = [r for r in status(args.days) if r["state"] in ("overdue", "due")]
+    added = 0
+    if args.todos:
+        for r in rows:
+            title = f"{r['task']} (home upkeep)"
+            p = subprocess.run([sys.executable, str(TODO), "--merge", title, f"{r['due']:%d-%b-%Y}"
+                                if r["due"] and r["due"] >= today() else f"{today():%d-%b-%Y}"],
+                               capture_output=True, text=True, timeout=60, env=dict(os.environ, KIT_DIR=str(KIT)))
+            added += p.returncode == 0
+    if args.brief:
+        if rows:
+            names = ", ".join(r["task"] for r in rows[:4]) + (f", and {len(rows) - 4} more" if len(rows) > 4 else "")
+            print(f"Home upkeep (personal): {len(rows)} due ({names})"
+                  + (", on your to-do list" if args.todos and added else "") + ".")
+        return 0
+    for r in rows:
+        print(f"{r['state'].upper():<8}{describe(r)}")
+    if args.todos:
+        print(f"{PROG}: {added} to-do(s) added or matched")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    sub = ap.add_subparsers(dest="cmd")
+    sub.add_parser("init")
+    p = sub.add_parser("done")
+    p.add_argument("task")
+    p.add_argument("--date")
+    p = sub.add_parser("add")
+    p.add_argument("task")
+    p.add_argument("--every", required=True)
+    p.add_argument("--months")
+    p.add_argument("--notes")
+    p = sub.add_parser("due")
+    p.add_argument("--todos", action="store_true")
+    p.add_argument("--brief", action="store_true")
+    p.add_argument("--days", type=int, default=30)
+    a = ap.parse_args(argv)
+    if not a.cmd:
+        a.days = 30
+    try:
+        return {None: cmd_show, "init": cmd_init, "done": cmd_done, "add": cmd_add, "due": cmd_due}[a.cmd](a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

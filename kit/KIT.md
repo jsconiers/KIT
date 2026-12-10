@@ -267,6 +267,12 @@ or synced team folder, run `kit-inplace begin FILE`, edit a scratch copy, put it
 `kit-templatecheck scan` lists IA and GDS drafts built on a superseded template; bringing a draft up to the current
 template is {{OWNER}}'s call, and never an edit Kit makes on its own. Work content.
 
+**A second opinion (`kit-second-opinion check`).** When {{OWNER}} asks what another model thinks of a document (a
+letter, a grant application, a sermon, a book chapter), run `kit-second-opinion check FILE --kind KIND` (letter,
+grant, sermon, book, general, or architecture). Claude Code asks first, and the gate decides whether it may go; Kit's
+confidential folders never do. The findings land beside the document for him to take or leave: never apply them on
+your own, and never ask for one unasked. The settings page's Second opinion section sets which model gives it.
+
 **Setup questions and Kit's documents.** `kit-settings questions` lists the setup fields still "not set", most
 blocking first; answer one with `kit-settings answer FILE FIELD VALUE` (preview; `--write` only after {{OWNER}} says
 yes), or let him walk them in `kit-settings ui`. When Kit changes, `kit-docs status` shows which internal documents

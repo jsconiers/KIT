@@ -68,7 +68,7 @@ RECORD_COMMANDS = [
     ("kit-touch", "the keep-in-touch list"), ("kit-library deliver", "the library's output folder"),
     ("kit-library index", "the library's catalog"), ("kit-library flush", "the library's catalog"),
     ("kit-letter", "letters and the saved signature"), ("kit-settings", "Kit's settings"),
-    ("kit-config", "Kit's settings"), ("kit-inplace", "shared documents"),
+    ("kit-config", "Kit's settings"), ("kit-inplace", "shared documents"), ("kit-upkeep", "the home upkeep list"),
     ("kit-selfeval", "review drafts from Kit's notes"), ("kit-360", "review drafts from the feedback log"),
     ("kit-models", "Kit's model choices"), ("kit-pause", "Kit's schedule"),
     ("kit-replay", "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"),

@@ -499,6 +499,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `SECOND_OPINION_PROFILE` | second-opinion | The models.json profile that gives it: any API provider, a local `command`, or a `manual` website you paste into. No fallback: a refused second opinion goes nowhere else |
 | `SECOND_OPINION_DATA_CLASS` | confidential | The class of a draft that states none (its own label, a Word sensitivity label or footer marking, facts.md, or `--data-class` decide otherwise; a label always wins) |
 | `SECOND_OPINION_MAX_CHARS`, `SECOND_OPINION_MAX_OUTPUT` | 200000, 4096 | The longest draft sent, in characters (longer is refused), and the longest answer asked for, in tokens |
+| `UPKEEP` | off | `on`: the morning run lists what's due on the home upkeep calendar (`kit-upkeep`, `upkeep.md`) and adds each due task to your to-dos |
+| `AUDIO_BRIEF`, `AUDIO_BRIEF_DETAIL` | off, counts | `on`: the morning run makes an audio file of the personal brief for the phone mirror (`kit-audio-brief`); `named` also names your personal to-dos, dates, and renewals |
+| `AUDIO_BRIEF_VOICE`, `AUDIO_BRIEF_RATE` | empty | The audio brief's voice (`kit-audio-brief voices`) and speed in words per minute (80 to 400); empty uses the system's |
 | `MONTH_REPORT_MODES` | morning weekly worklist eod review-loop kit-run:* | The run kinds `kit-wins month` lists by name; every other run is one "other runs" line |
 | `TICKET_WATCH`, `TICKET_SERVER`, `TICKET_TOOLS`, `TICKET_QUERY` | off, empty | The morning ticket watcher: the gateway searches this connector with these read-only tools for your tickets (empty query: where you're the caller, requester, or assignee); `kit-tickets diff` reports what changed |
 | `TICKET_MAX`, `TICKET_DAYS` | 40, 14 | Most tickets the watcher checks, and how many days back a closed one still counts |
@@ -576,12 +579,41 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   table, and only what you accept reaches the writer. With a `manual` profile, paste
   `second-opinion/prompt-<date>.md` into the site and bring the answer back with
   `kit-second-opinion import PROJECT FILE`. Each send is in the audit folder's `models-YYYY-MM.jsonl` (kit-audit
-  counts them) and in kit-cost.
+  counts them) and in kit-cost. The settings page (`kit-settings ui`) has a Second opinion section: the toggle, the
+  profile, what each provider may take, its credential by name, and a form that gives the profile its own provider
+  (kind, model, address or command, the credential's name, the highest data class it may take), shown before it's
+  saved; `kit-second-opinion set` does the same from the shell. The organization's guardrails (the enabled phase and
+  the organization profile) are shown there but never changed.
+- **A second opinion of any document:** `kit-second-opinion check FILE --kind letter` (or `grant`, `sermon`, `book`,
+  `general`, `architecture`) asks the same profile, with a prompt for that kind of work, and saves its findings
+  beside the document as `<name>.second-opinion-<date>.md` for you to take or leave; nothing changes the document by
+  itself. The same gate applies, and Kit's confidential folders (pastoral care, the signature, feedback, personal
+  memory, the journal, receipts, the binder, the credit desk and its letters) are never sent. With a `manual` profile,
+  `check` writes the prompt beside the document and `--answer FILE` saves what you pasted back.
 - **Your how-to site:** `kit-docsite init ~/Documents/Knowledge-Base`, then set `DOCSITE_DIR` to that folder
   (`kit-settings`). Install a build tool yourself, in its own environment, pinned, after checking it for advisories
   (for example `python3 -m venv ~/Claude/Agents/kit/.install/venvs/zensical` and `pip install zensical==0.1.6` in it);
   Kit never installs one. Then `kit-docsite new "How to ..."`, `kit-docsite build`, and `kit-docsite open`.
   `DOCSITE_REFRESH="on"` rebuilds it every morning. Keep project records (IAs, designs, decisions, minutes) out of it.
+- **Which commands you use:** `kit-commands usage` counts the Kit commands you ran this month (`--month 2026-11`,
+  `--days 30`), from Claude Code's sessions and your terminal's timed history, and lists the ones you haven't used in
+  90 days (`--retire-days`), by area, as candidates to retire or merge. Your own commands are counted apart. For the
+  terminal to count, zsh needs `setopt EXTENDED_HISTORY` (and bash `HISTTIMEFORMAT`).
+- **The Document History row:** after editing a shared document with `kit-inplace begin` and a scratch copy,
+  `kit-inplace history-row FILE --from SCRATCH` drafts the row (the next version, today's date in the table's own
+  format, you as author, and a summary of what changed against the archive copy) in the table's own columns, to paste
+  in before `kit-inplace write`.
+- **Home upkeep:** `kit-upkeep init` starts `upkeep.md` in Kit's folder from a starter list (HVAC filter, smoke and CO
+  alarms, gutters, the dryer vent, the water heater, seasonal service); change it to fit your home, or
+  `kit-upkeep add "Reseal the deck" --every "2 years" --months May`. `kit-upkeep` shows what's due, and
+  `kit-upkeep done hvac` records it (checking off its to-do counts too). `UPKEEP="on"` has the morning run add the due
+  tasks to your to-dos, and the brief says so.
+- **The audio brief:** `kit-audio-brief --script` shows what it would say; `kit-audio-brief --deliver` makes the
+  audio and puts it in Kit Output > Other > Audio brief as "Morning brief", which reaches your phone if kit-library's
+  mirror is set (an iCloud Drive or OneDrive folder). `AUDIO_BRIEF="on"` makes it every morning right after the brief.
+  By default it reads only your personal text; `AUDIO_BRIEF_DETAIL="named"` also names your personal to-dos, dates,
+  and renewals. It never says work items or pastoral care. `kit-audio-brief voices` lists the voices for
+  `AUDIO_BRIEF_VOICE`; `AUDIO_BRIEF_RATE` is the speed in words per minute.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.

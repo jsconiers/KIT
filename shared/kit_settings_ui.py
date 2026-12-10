@@ -255,6 +255,122 @@ def merge_review(st, project):
     return r.returncode == 0, out, link
 
 
+def second_opinion_section(st):
+    """The Second opinion panel: on or off, which profile, that profile's own provider (written to models.json with
+    a preview), and what the gate lets it take. The organization's guardrails are shown, never changed here."""
+    import kit_second_opinion as so
+    items = {x["id"]: x for x in ks.collect(st.kit) if x["kind"] == "config"}
+    on_item, prof_item = items.get("config|SECOND_OPINION"), items.get("config|SECOND_OPINION_PROFILE")
+    on = so.enabled()
+    try:
+        s = so.status()
+    except Exception as ex:  # noqa: BLE001 - a broken models.json shows as a message, never a broken page
+        return (f'<h2 id="kso-h">Second opinion</h2><p class="kmsg bad">Couldn\'t read models.json: {e(str(ex))}. '
+                f'Fix it by hand (kit-models check says what\'s wrong).</p>')
+    g = so.guardrails()
+    try:
+        import kit_models
+        cfg = kit_models.load(st.kit)
+        names = sorted(kit_models.profiles(cfg))
+        _prof, _pname, prov, _kind = so.describe(cfg, s["profile"])
+    except Exception:  # noqa: BLE001
+        names, prov = [], {}
+    if on_item and on_item.get("editable"):
+        toggle = (f'<button type="button" data-act="so-toggle" data-value="{"off" if on else "on"}" '
+                  f'data-expect="{e(ks.fingerprint(on_item["raw"]))}">Turn it {"off" if on else "on"}</button>')
+    else:
+        toggle = '<span class="note">(set SECOND_OPINION in the run config; run kit-settings setup first)</span>'
+    expect = e(ks.fingerprint(prof_item["raw"])) if prof_item else ""
+    datalist = "".join(f'<option value="{e(n)}">' for n in names)
+    rows = ""
+    if s["known"]:
+        cred = s["credential"] or {}
+        if cred.get("needed") is False:
+            ctext = "none needed"
+        else:
+            nm = " or ".join(x for x in (cred.get("env") and f"environment variable {cred['env']}",
+                                         cred.get("entry") and f"credential store entry {cred['entry']}") if x)
+            ctext = f"{nm or 'no name in models.json'}: {'found (' + cred['found'] + ')' if cred.get('found') else 'not found'}"
+        may = "".join(f'<li>{e(dc)}: {"<strong>allowed</strong>" if not why else "refused: " + e(why)}</li>'
+                      for dc, why in s["policy"].items())
+        rows = (f'<tr><th scope="row">Provider</th><td>{e(s["provider"] or "")} ({e(s["kind"] or "")}, phase '
+                f'{e(str(s["phase"]))}), model {e(s["model"] or "")}</td></tr>'
+                f'<tr><th scope="row">May take</th><td><ul>{may}</ul></td></tr>'
+                f'<tr><th scope="row">Credential</th><td>{e(ctext)} (by name only; the key itself is never shown or '
+                f'kept here)</td></tr>')
+    else:
+        rows = (f'<tr><th scope="row">Profile</th><td>{e(s["profile"])} isn\'t in models.json yet: give it a provider '
+                f'below.</td></tr>')
+    allowed = g.get("allowed_providers")
+    guard = (f'<p class="note">The organization\'s guardrails, in models.json: <code>enabled_phase</code> '
+             f'{e(str(g.get("enabled_phase")))} (providers outside Claude need 2); outside Claude, data up to '
+             f'<code>{e(str(g.get("non_claude_max_data_class")))}</code>; allowed providers: '
+             f'{e(", ".join(allowed)) if allowed is not None else "any"}. This page doesn\'t change them: they\'re '
+             f'your organization\'s to set. To change one, edit models.json by hand (kit/models/README.md says how), '
+             f'then come back here to see the result.</p>')
+    kinds = "".join(f'<option value="{k}"{" selected" if prov.get("kind") == k else ""}>{k}</option>'
+                    for k in so.PROVIDER_KINDS)
+    dcs = "".join(f'<option value="{d}"{" selected" if prov.get("max_data_class", "public") == d else ""}>{d}</option>'
+                  for d in ("public", "internal", "confidential"))
+    cur_model = ""
+    try:
+        cur_model = (kit_models.profiles(cfg).get(s["profile"]) or {}).get("model") or ""
+    except Exception:  # noqa: BLE001
+        pass
+    cmd = prov.get("command")
+    cmd = " ".join(cmd) if isinstance(cmd, list) else (cmd or "")
+
+    def field(label, name, value, hint=""):
+        return (f'<label class="kso-f"><span>{e(label)}</span><input data-f="{name}" value="{e(value or "")}" '
+                f'placeholder="{e(hint)}" autocomplete="off"></label>')
+    form = ('<div class="kso-form">'
+            f'<label class="kso-f"><span>Kind</span><select data-f="kind">{kinds}</select></label>'
+            + field("Model", "model", cur_model, "the model's name, as the provider knows it")
+            + field("Address (an API)", "base_url", prov.get("base_url"), "https://llm.example.com/v1")
+            + field("Command (a program on this computer)", "command", cmd, "ollama run {model}")
+            + field("Site (a website you paste into)", "url", prov.get("url"), "https://chat.example.com")
+            + field("API version (Azure OpenAI only)", "api_version", prov.get("api_version"), "")
+            + field("Key: environment variable's name", "credential_env", prov.get("credential_env"), "MY_LLM_KEY")
+            + field("or credential store entry's name", "keychain_entry", prov.get("keychain_entry"), "my-llm-key")
+            + f'<label class="kso-f"><span>Highest data class it may take</span><select data-f="max_data_class">{dcs}'
+              f'</select></label>'
+            + '<p><button type="button" data-act="so-preview">Preview</button></p></div>')
+    return (f'<div id="kso"><h2 id="kso-h">Second opinion</h2>'
+            f'<p class="note">Another model reads each draft the review loop runs on, as one prompt with no tools and '
+            f'no file access; its findings join the decisions table, and nothing reaches the writer until you accept '
+            f'it. For a letter, a grant application, a sermon, or a book chapter: '
+            f'<code>kit-second-opinion check FILE --kind letter</code> (or grant, sermon, book, general).</p>'
+            f'<p><strong>In the review loop:</strong> <span class="kscore {"ok" if on else ""}">{"on" if on else "off"}'
+            f'</span> {toggle}</p>'
+            f'<p><label><strong>Profile:</strong> <input class="kso-profile" list="kso-profiles" '
+            f'value="{e(s["profile"])}" autocomplete="off"></label><datalist id="kso-profiles">{datalist}</datalist> '
+            f'<button type="button" data-act="so-use" data-expect="{expect}">Use this profile</button></p>'
+            f'<table class="kreview">{rows}</table>{guard}'
+            f'<h3>{e(s["profile"])}\'s own provider</h3>'
+            f'<p class="note">Any API (its address, and the <em>name</em> of the environment variable or credential '
+            f'store entry that holds its key, never the key), a model on this computer (ollama, or a command), or a '
+            f'website you paste into (manual). Saved to models.json after a preview, with a copy of the old file.</p>'
+            f'{form}<div class="kso-box" aria-live="polite"></div></div>')
+
+
+SO_JS = """
+function sopage(b,act){var csrf=document.querySelector('meta[name=kit-csrf]').content;
+function post(path,body){return fetch(path,{method:'POST',credentials:'same-origin',
+headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body||{})})
+.then(function(r){return r.json();});}
+var root=document.getElementById('kso'),box=root.querySelector('.kso-box');
+function say(t,bad){var p=document.createElement('div');p.className='kmsg'+(bad?' bad':'');p.textContent=t;box.textContent='';box.appendChild(p);return p;}
+function fields(){var o={};Array.prototype.forEach.call(root.querySelectorAll('[data-f]'),function(x){o[x.getAttribute('data-f')]=x.value;});return o;}
+function back(j){say(j.message||j.error,!j.ok);if(j.ok){setTimeout(function(){location.hash='kso';location.reload();},1200);}}
+if(act==='so-toggle'){post('/api/apply',{id:'config|SECOND_OPINION',value:b.getAttribute('data-value'),expect:b.getAttribute('data-expect')}).then(back);return;}
+if(act==='so-use'){post('/api/apply',{id:'config|SECOND_OPINION_PROFILE',value:root.querySelector('.kso-profile').value,expect:b.getAttribute('data-expect')}).then(back);return;}
+if(act==='so-preview'){post('/api/so/preview',{fields:fields()}).then(function(j){if(!j.ok){say(j.error,true);return;}
+box.textContent='';var pre=document.createElement('pre');pre.className='kdiff';pre.textContent=j.changes.length?j.changes.join('\\n'):'Nothing to change.';box.appendChild(pre);
+if(j.changes.length){var c=document.createElement('button');c.type='button';c.textContent='Confirm and save to models.json';c.setAttribute('data-act','so-apply');c.setAttribute('data-expect',j.expect);box.appendChild(c);}});return;}
+if(act==='so-apply'){post('/api/so/apply',{fields:fields(),expect:b.getAttribute('data-expect')}).then(back);}}
+"""
+
+
 REVIEW_JS = """
 function review(b,act){var csrf=document.querySelector('meta[name=kit-csrf]').content;
 function post(path,body){return fetch(path,{method:'POST',credentials:'same-origin',
@@ -356,7 +472,7 @@ def page(state):
     except (OSError, ValueError, kcfg.Error):
         snaps = []
     body = kp.render(items, wizard, review_section(state), snaps, state.csrf, nonce, _span(state.idle),
-                     extra_js=REVIEW_JS + SETUP_JS)
+                     extra_js=REVIEW_JS + SETUP_JS + SO_JS, second_html=second_opinion_section(state))
     return body, nonce
 
 
@@ -499,6 +615,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if path.startswith("/api/review/"):
             return self._review_api(path, body)
+        if path.startswith("/api/so/"):
+            return self._second_opinion_api(path, body)
         if path == "/api/setup/mark":
             return self._setup_mark(body)
         if path.startswith("/api/batch/"):
@@ -686,6 +804,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200 if good else 409, {"ok": good, "message" if good else "error": msg, "link": link})
         except (OSError, subprocess.SubprocessError) as ex:
             return self._json(500, {"ok": False, "error": f"couldn't run kit-review-loop: {ex}"})
+        return self._json(404, {"ok": False, "error": "not found"})
+
+    def _second_opinion_api(self, path, body):
+        """Preview or save the second opinion's own provider in models.json (the profile SECOND_OPINION_PROFILE
+        names). Never the organization's guardrails."""
+        import kit_second_opinion as so
+        fields = body.get("fields")
+        if not isinstance(fields, dict) or not all(isinstance(v, str) for v in fields.values()):
+            return self._json(400, {"ok": False, "error": "fields must be text"})
+        os.environ["KIT_DIR"] = str(self.st.kit)
+        profile = so.setting("SECOND_OPINION_PROFILE")
+        fields = {k: v for k, v in fields.items() if v.strip()}
+        try:
+            if path == "/api/so/preview":
+                _p, old, _new, changes = so.plan_provider(profile, fields, self.st.kit)
+                return self._json(200, {"ok": True, "changes": changes, "expect": so.fingerprint(old)})
+            if path == "/api/so/apply":
+                expect = body.get("expect")
+                if not isinstance(expect, str):
+                    return self._json(400, {"ok": False, "error": "preview first"})
+                so.plan_provider(profile, fields, self.st.kit)           # refuse before taking a snapshot
+                snap, warn = take_snapshot(self.st, "before the second opinion's provider changed")
+                msg = so.apply_provider(profile, fields, expect, self.st.kit)
+                return self._json(200, {"ok": True, "message": msg + (" " + warn if warn else ""), "snapshot": snap})
+        except so.Invalid as ex:
+            return self._json(400, {"ok": False, "error": str(ex)})
+        except OSError as ex:
+            return self._json(500, {"ok": False, "error": f"couldn't write models.json: {ex}"})
         return self._json(404, {"ok": False, "error": "not found"})
 
     def _method_not_allowed(self):

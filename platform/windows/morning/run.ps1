@@ -662,6 +662,19 @@ function Complete-Run {
         }
     }
 
+    # The audio brief (AUDIO_BRIEF="on"; off by default): kit-audio-brief reads today's personal text aloud (with
+    # AUDIO_BRIEF_DETAIL="named", the personal to-dos, dates, and renewals by name too) into a .wav and, outside a
+    # test run, puts it in Kit Output for the phone mirror. Never work items or pastoral care. No model call.
+    $kitAudio = Join-Path $KitHome ".install\shared\bin\kit-audio-brief"
+    $personalText = Join-Path $KitHome "briefs\latest-text-personal.txt"
+    if ($Mode -eq "morning" -and (Cfg "AUDIO_BRIEF" "off") -eq "on" -and (Test-NonEmpty $personalText) -and
+        (Test-Path -LiteralPath $kitAudio)) {
+        $audioArgs = @("--date", $Today)
+        if (-not $Test) { $audioArgs += "--deliver" }
+        $arc = Invoke-KitPy $kitAudio $audioArgs 180
+        if ($arc -eq 0) { Write-Log "== audio brief made" } else { Write-Log "== audio brief skipped (exit $arc)" }
+    }
+
     # --- Decide what to deliver (mirrors run.sh's QUIET / non-empty / empty branches) ------------
     $quiet = ""
     if (Test-Path -LiteralPath $Text) { $quiet = (Get-Content -LiteralPath $Text -Raw -ErrorAction SilentlyContinue) }
@@ -953,6 +966,16 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $docsiteTxt = Join-Path $briefsDir "extra-docsite.txt"
         $null = Invoke-KitPy $kitDocsite @("build", "--brief") 300 $docsiteTxt
         if (-not (Test-NonEmpty $docsiteTxt)) { Remove-Item -LiteralPath $docsiteTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Home upkeep (UPKEEP="on"; off by default): kit-upkeep lists what's due (filters, alarms, gutters, seasonal
+    # checks) for the brief and, outside a test run, adds each due item to the to-do list. No model call.
+    $kitUpkeep = Join-Path $binDir "kit-upkeep"
+    if ($Mode -eq "morning" -and (Cfg "UPKEEP" "off") -eq "on" -and (Test-Path -LiteralPath $kitUpkeep)) {
+        $upkeepTxt = Join-Path $briefsDir "extra-upkeep.txt"
+        $upkeepArgs = @("due", "--brief")
+        if (-not $Test) { $upkeepArgs += "--todos" }
+        $null = Invoke-KitPy $kitUpkeep $upkeepArgs 60 $upkeepTxt
+        if (-not (Test-NonEmpty $upkeepTxt)) { Remove-Item -LiteralPath $upkeepTxt -Force -ErrorAction SilentlyContinue }
     }
     # PPM Express pulse (PPMX_PULSE="on"; off by default): on PPMX_PULSE_DAY's morning brief (1, Monday, by
     # default), kit-ppmx pulse adds what changed in PPM Express since last week: projects that turned At Risk

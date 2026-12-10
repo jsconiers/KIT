@@ -24,6 +24,12 @@
         added. Exit 0 all good, 3 good with warnings, 1 a failure, 2 a usage problem (no record, no such file).
   kit-inplace status [FILE] [--json]
         the records: each file, its version at begin, its archive copy, when it was begun and last written.
+  kit-inplace history-row FILE [--from SCRATCH] [--version V] [--author NAME] [--json]
+        drafts the Document History row for this edit: the next version (the version at begin, its last part up by
+        one, or --version), today's date in the format the table already uses, the author (--author, else
+        OWNER_NAME), and a summary of what changed against the archive copy (sections changed, added, and removed,
+        from the text of each), in the table's own column order. Compares the archive copy with SCRATCH (before
+        write) or FILE (after). It only drafts: add the row yourself, or have Kit's writer add it, before write.
 
 Use it for documents in a SharePoint library or a synced team folder, which others track by name and ID. A
 scratch copy is fine to work on; it goes back only through `write`. The records are small JSON files in
@@ -813,6 +819,98 @@ def cmd_status(args):
     return (0 if rows or not args.file else 2), {"records": rows}
 
 
+def bump(version):
+    """The next version: the last number up by one ("1.2" -> "1.3", "v0.5.4" -> "0.5.5")."""
+    m = re.match(r"v?(\d+(?:\.\d+)*)", version or "")
+    if not m:
+        return None
+    parts = m.group(1).split(".")
+    parts[-1] = str(int(parts[-1]) + 1)
+    return ".".join(parts)
+
+
+DATE_FORMATS = ((r"\d{1,2}-[A-Z][a-z]{2}-\d{4}", "%d-%b-%Y"), (r"\d{4}-\d{2}-\d{2}", "%Y-%m-%d"),
+                (r"\d{1,2}/\d{1,2}/\d{4}", "%m/%d/%Y"), (r"[A-Z][a-z]+ \d{1,2}, \d{4}", "%B %d, %Y"),
+                (r"\d{1,2} [A-Z][a-z]+ \d{4}", "%d %B %Y"))
+
+
+def sections(path):
+    """{section: [block texts]} for a document, the cover (before the first heading) under ""."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_doctext
+    out = {}
+    for b in kit_doctext.blocks(path):
+        if b.kind == "heading":
+            out.setdefault(b.section, [])
+        else:
+            out.setdefault(b.section, []).append(b.text)
+    return out
+
+
+def summarize(before, after, limit=300):
+    """One line saying what changed between two {section: texts}: changed, added, and removed sections."""
+    changed = [s for s in after if s and s in before and after[s] != before[s]]
+    added = [s for s in after if s and s not in before]
+    removed = [s for s in before if s and s not in after]
+    parts = []
+    for label, names in (("Updated", changed), ("Added", added), ("Removed", removed)):
+        if names:
+            parts.append(f"{label} {', '.join(names[:6])}" + (f" and {len(names) - 6} more" if len(names) > 6 else ""))
+    if not parts:
+        return ("Updated the cover" if before.get("") != after.get("") else "No content change found") + "."
+    text = "; ".join(parts) + "."
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def cmd_history_row(args):
+    f = pathlib.Path(args.file)
+    rec = require_record(f)
+    archive = pathlib.Path(rec["archive"])
+    after = pathlib.Path(args.src) if args.src else f
+    for p in (archive, after):
+        if not p.is_file():
+            raise Refused(f"{p}: no such file")
+    try:
+        summary = summarize(sections(archive), sections(after))
+    except Exception as e:  # noqa: BLE001 - a document kit_doctext can't read
+        raise Refused(f"couldn't read the text of {after.name} or its archive copy: {e}") from None
+    version = args.version or bump(rec["version"])
+    hist = history(after) if is_opc(after) and after.suffix.lower() in (".docx", ".docm", ".dotx") else None
+    header = hist["rows"][0] if hist else ["Version", "Date", "Author", "Summary"]
+    fmt = "%d-%b-%Y"
+    if hist:
+        dcol = next((i for i, c in enumerate(header) if re.search(r"\bdate\b", c, re.I)), None)
+        last = [r[dcol] for r in hist["rows"][1:] if dcol is not None and dcol < len(r) and r[dcol].strip()]
+        for pat, f_ in DATE_FORMATS:
+            if last and re.fullmatch(pat, last[-1].strip()):
+                fmt = f_
+                break
+    author = args.author
+    if not author:
+        cfg = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit"))) / \
+            ".install/shared/morning/config"
+        m = re.search(r'^OWNER_NAME="?([^"\n]*)"?', cfg.read_text(errors="ignore"), re.M) if cfg.exists() else None
+        author = m.group(1).strip() if m else ""
+    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    values = {"version": version or "", "date": today.strftime(fmt), "author": author, "summary": summary}
+    row = []
+    for c in header:
+        low = c.lower()
+        if VERSION_HEAD.fullmatch(c):
+            row.append(values["version"])
+        elif re.search(r"\bdate\b", low):
+            row.append(values["date"])
+        elif re.search(r"\b(authors?|by|editor|modified|updated)\b", low) and not re.search(r"approv|review", low):
+            row.append(values["author"])
+        elif re.search(r"\b(change[sd]?|description|comments?|summary|reason|details)\b", low):
+            row.append(values["summary"])
+        else:
+            row.append("")
+    return 0, {"file": str(f), "compared": [str(archive), str(after)], "header": header, "row": row,
+               "table": "the document's Document History table" if hist else "none found: a standard row",
+               **values}
+
+
 def show(name, code, out):
     if name == "begin":
         print(f"{PROG}: {pathlib.Path(out['file']).name} at version {out['version']} ({out['version_source']})")
@@ -834,6 +932,12 @@ def show(name, code, out):
         for x in out.get("fail", []):
             print(f"  FAIL  {x}")
         print({0: "In place.", 3: "In place, with warnings.", 1: "NOT in place.", 2: ""}.get(code, ""))
+    elif name == "history-row":
+        print(f"{PROG}: a Document History row for {pathlib.Path(out['file']).name} ({out['table']}), from "
+              f"{pathlib.Path(out['compared'][0]).name} against {pathlib.Path(out['compared'][1]).name}:")
+        print("  | " + " | ".join(out["header"]) + " |")
+        print("  | " + " | ".join(out["row"]) + " |")
+        print("A draft: check the summary, then add the row to the table before write.")
     elif name == "status":
         if not out["records"]:
             print("No records.")
@@ -855,10 +959,16 @@ def main(argv=None):
     c.add_argument("file")
     s = sub.add_parser("status")
     s.add_argument("file", nargs="?")
-    for p in (b, w, c, s):
+    h = sub.add_parser("history-row")
+    h.add_argument("file")
+    h.add_argument("--from", dest="src", help="the scratch copy with the edit (default: FILE, after write)")
+    h.add_argument("--version")
+    h.add_argument("--author")
+    for p in (b, w, c, s, h):
         p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    fn = {"begin": cmd_begin, "write": cmd_write, "check": cmd_check, "status": cmd_status}[a.cmd]
+    fn = {"begin": cmd_begin, "write": cmd_write, "check": cmd_check, "status": cmd_status,
+          "history-row": cmd_history_row}[a.cmd]
     try:
         code, out = fn(a)
     except Refused as e:

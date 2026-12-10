@@ -408,6 +408,21 @@ finish() {
       >/dev/null 2>> "$LOG"
   fi
 
+  # The audio brief (AUDIO_BRIEF="on"; off by default): kit-audio-brief reads today's personal text aloud (with
+  # AUDIO_BRIEF_DETAIL="named", the personal to-dos, dates, and renewals by name too) into an audio file and, outside
+  # a test run, puts it in Kit Output for the phone mirror. Never work items or pastoral care. No model call.
+  if [ "$MODE" = "morning" ] && [ "${AUDIO_BRIEF:-off}" = "on" ] && [ -s "briefs/latest-text-personal.txt" ] \
+     && [ -f "$KIT/.install/shared/bin/kit-audio-brief" ]; then
+    AUDIO_ARGS=(--date "$TODAY")
+    [ -z "$TEST" ] && AUDIO_ARGS+=(--deliver)
+    if perl -e 'alarm shift; exec @ARGV' 180 python3 "$KIT/.install/shared/bin/kit-audio-brief" "${AUDIO_ARGS[@]}" \
+         >> "$LOG" 2>&1; then
+      echo "== audio brief made" >> "$LOG"
+    else
+      echo "== audio brief skipped (see above)" >> "$LOG"
+    fi
+  fi
+
   QUIET=$(cat "$TEXT" 2>/dev/null)
   if [ "$QUIET" = "MARKET CLOSED" ] || [ "$QUIET" = "NO TEXT" ]; then
     echo "== $QUIET: no delivery" >> "$LOG"
@@ -651,6 +666,15 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
     perl -e 'alarm shift; exec @ARGV' 300 python3 "$KIT/.install/shared/bin/kit-docsite" build --brief \
       > briefs/extra-docsite.txt 2>> "$LOG" || true
     [ -s briefs/extra-docsite.txt ] || rm -f briefs/extra-docsite.txt
+  fi
+  # Home upkeep (UPKEEP="on"; off by default): kit-upkeep lists what's due (filters, alarms, gutters, seasonal
+  # checks) for the brief and, outside a test run, adds each due item to the to-do list. No model call.
+  if [ "$MODE" = "morning" ] && [ "${UPKEEP:-off}" = "on" ] && [ -f "$KIT/.install/shared/bin/kit-upkeep" ]; then
+    UPKEEP_FLAG=()
+    [ -z "$TEST" ] && UPKEEP_FLAG=(--todos)
+    perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-upkeep" due --brief "${UPKEEP_FLAG[@]}" \
+      > briefs/extra-upkeep.txt 2>> "$LOG" || true
+    [ -s briefs/extra-upkeep.txt ] || rm -f briefs/extra-upkeep.txt
   fi
   # PPM Express pulse (PPMX_PULSE="on"; off by default): on PPMX_PULSE_DAY's morning brief (1, Monday, by
   # default), kit-ppmx pulse adds what changed in PPM Express since last week: projects that turned At Risk

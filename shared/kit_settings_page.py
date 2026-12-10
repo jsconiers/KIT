@@ -102,6 +102,7 @@ pre.kdiff{white-space:pre-wrap;font-size:.8rem;line-height:1.35;background:var(-
 .kprio{color:var(--warn);font-weight:600}
 .krev h2{font-size:1.3rem}
 .kreview{border-collapse:collapse;width:100%}
+.kso-form{display:grid;gap:.45rem;max-width:44rem}.kso-f{display:grid;grid-template-columns:16rem 1fr;gap:.5rem;align-items:center}.kso-f input,.kso-f select{width:100%}.kreview ul{margin:0;padding-left:1.1rem}
 .kreview th,.kreview td{text-align:left;vertical-align:top;padding:.4rem .5rem;border-top:1px solid var(--line)}
 .kscore{font-weight:600}.kscore.ok{color:var(--ok)}.kscore.warn{color:var(--warn)}.kscore.bad{color:var(--bad)}
 .klinks a{margin-right:.6rem}
@@ -177,6 +178,7 @@ document.addEventListener('click',function(ev){var b=ev.target.closest('button[d
 var act=b.getAttribute('data-act');
 if(act.indexOf('rv-')===0){if(typeof review==='function')review(b,act);return;}
 if(act.indexOf('sq-')===0){if(typeof setupq==='function')setupq(b,act);return;}
+if(act.indexOf('so-')===0){if(typeof sopage==='function')sopage(b,act);return;}
 if(act==='stop'){if(Object.keys(pending).length&&!window.confirm('You have unsaved changes. Stop anyway?'))return;
 post('/api/stop').then(function(){document.body.textContent='Stopped. You can close this tab.';});return;}
 if(act==='reset'||act==='undo'){var it=item(b),inp=$('.kin',it);
@@ -369,7 +371,7 @@ def snapshots_panel(rows):
             f'{table}<div id="ksnap-box" aria-live="polite"></div></section>')
 
 
-def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css="", extra_js=""):
+def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css="", extra_js="", second_html=""):
     c = ks.counts(items)
     navs, panels = group_panels(items)
     wiz_left = sum(1 for s in items if s["kind"] == "setup" and s["status"] == "not set")
@@ -381,7 +383,9 @@ def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css=
            f'<li><hr></li><li><button type="button" data-panel="snapshots" aria-controls="p-snapshots">'
            f'<span>Snapshots</span><span class="kn">{len(snaps)}</span></button></li>'
            f'<li><button type="button" data-panel="review" aria-controls="p-review"><span>Review loop</span></button></li>'
-           f'</ul></nav>')
+           + ('<li><button type="button" data-panel="second" aria-controls="p-second"><span>Second opinion</span>'
+              '</button></li>' if second_html else '')
+           + '</ul></nav>')
     top = (f'<header class="ktop"><h1>Kit settings</h1>'
            f'<div class="ksearch" role="search"><label for="kq" class="vh">Search settings</label>'
            f'<input id="kq" type="search" placeholder="Search {len(items)} settings (press /)" autocomplete="off">'
@@ -394,6 +398,8 @@ def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css=
              f'<p class="note kgroup-help">The setup fields still not set, one at a time, the ones that hold Kit\'s '
              f'agents back most first. Preview shows the change before it\'s saved.</p>{wizard}</section>')
     review = f'<section class="kpanel" id="p-review" aria-labelledby="krev-h" hidden>{review_html}</section>'
+    if second_html:
+        review += f'<section class="kpanel" id="p-second" aria-labelledby="kso-h" hidden>{second_html}</section>'
     barhtml = ('<div id="kbar" role="region" aria-label="Unsaved changes" hidden><div class="kbar-row">'
                '<span id="kbar-n" aria-live="polite"></span>'
                '<button type="button" class="primary" id="kbar-review" data-act="batch-preview">Review &amp; save</button>'

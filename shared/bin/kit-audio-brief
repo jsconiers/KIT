@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""kit-audio-brief: your personal morning brief as a short audio file for the phone, for the drive.
+
+  kit-audio-brief [--date YYYY-MM-DD] [--named | --counts] [--voice NAME] [--rate WPM] [--deliver] [--keep N]
+                                    make today's audio (briefs/audio/brief-YYYY-MM-DD.m4a on a Mac, .wav on
+                                    Windows); --deliver also puts it in Kit Output > Other > Audio brief as
+                                    "Morning brief" (replaced each day), which the phone mirror carries
+  kit-audio-brief --script [--named | --counts] [--date D]
+                                    print what it would say, and make no audio
+  kit-audio-brief voices            the voices this computer has
+
+What it says. By default (AUDIO_BRIEF_DETAIL="counts"), today's personal text (briefs/latest-text-personal.txt:
+the counts and pointers your phone already gets), made to read aloud. With --named (or AUDIO_BRIEF_DETAIL=
+"named"), it also names your personal to-dos that are overdue or due within three days, and your personal dates
+and renewals. Never anything tagged [work], never pastoral care, mail, meetings, or notes, and no line with a long
+number in it (an account or ID number is dropped with its line). Paths and links are left out. At most about three
+minutes; past that, the lists end with how many more there are.
+
+How. macOS's say (and afconvert), Windows's built-in speech (a .wav), or espeak where it's installed; voice and
+speed from --voice and --rate, else AUDIO_BRIEF_VOICE and AUDIO_BRIEF_RATE (words per minute), else the system's.
+The last --keep files (default 7) stay in briefs/audio/, which keeps itself out of Kit's folder history. No model
+call, and nothing leaves this computer except through your own Kit Output mirror (kit-library; work and
+confidential material is never mirrored). With AUDIO_BRIEF="on" in the run config, the morning run makes it right
+after the brief, before the text goes out. Standard library only.
+"""
+import argparse
+import datetime as dt
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_daily as kd  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+CONFIG = KIT / ".install/shared/morning/config"
+OUT = KIT / "briefs/audio"
+PROG = "kit-audio-brief"
+MONTHS = "January February March April May June July August September October November December".split()
+MON3 = [m[:3] for m in MONTHS]
+DAYS = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday", "Fri": "Friday",
+        "Sat": "Saturday", "Sun": "Sunday"}
+LIMIT = 2600                   # characters: about three minutes at an ordinary speaking speed
+SOON = 3                       # days ahead for "coming up"
+VOICE_RE = re.compile(r"^[A-Za-z0-9 ()._'-]{1,60}$")
+LONG_NUMBER = re.compile(r"\d{6,}|\d{3,4}[ -]\d{3,4}[ -]\d{3,4}")
+SKIP_MARKS = ("[work]", "care/", "pastoral")
+
+
+class Stop(Exception):
+    pass
+
+
+def today():
+    return kd.today()
+
+
+def config():
+    out = {}
+    try:
+        text = CONFIG.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return out
+    for line in text.splitlines():
+        m = re.match(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$', line)
+        if m:
+            v = m.group(2)
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            out[m.group(1)] = v
+    return out
+
+
+# ------------------------------------------------------------------ making it speakable
+
+def say_date(d, on):
+    return f"{MONTHS[d.month - 1]} {d.day}" + (f", {d.year}" if d.year != on.year else "")
+
+
+def speakable(line, on):
+    """One line of the brief as something to read aloud, or "" when it should be left out."""
+    s = line.strip()
+    if not s or any(m in s.lower() for m in SKIP_MARKS) or LONG_NUMBER.search(s):
+        return ""
+    s = re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s*)", "", s)
+    s = re.sub(r"\[[ xX]\]\s*", "", s)
+    s = s.replace("**", "").replace("__", "").replace("`", "")
+    s = re.sub(r"\s*\(personal\)", "", s)
+    s = re.sub(r"\bDraft needed:\s*\S+", "A draft is needed.", s)
+    s = re.sub(r"\bDraft:\s*\S+", "A draft is ready.", s)
+    link = r"(?:https?://\S+|\bwww\.\S+|(?<![\w.])(?:~|\.{1,2})?/?[\w.-]+(?:/[\w.-]+)+/?)"   # links and paths
+    s = re.sub(r"\b(?:see|at|in|on|from|via|to|under)\s+" + link, "", s, flags=re.I)
+    s = re.sub(link, "", s)
+    s = re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b",
+               lambda m: _date_or(m, lambda: dt.date(int(m[1]), int(m[2]), int(m[3])), on), s)
+    s = re.sub(r"\b(\d{1,2})-(" + "|".join(MON3) + r")-(\d{4})\b",
+               lambda m: _date_or(m, lambda: dt.date(int(m[3]), MON3.index(m[2]) + 1, int(m[1])), on), s)
+    s = re.sub(r"\b(\d{1,2})-(" + "|".join(MON3) + r")\b", lambda m: f"{MONTHS[MON3.index(m[2])]} {int(m[1])}", s)
+    s = re.sub(r"\b(" + "|".join(DAYS) + r")\b(?=\s+(?:" + "|".join(MONTHS) + r")\b)", lambda m: DAYS[m[1]] + ",", s)
+    s = re.sub(r"\b(" + "|".join(DAYS) + r")\b", lambda m: DAYS[m[1]], s)
+    s = re.sub(r"\bTODAY\b", "Today,", s)
+    s = re.sub(r"\bTOMORROW\b", "Tomorrow,", s)
+    for a, b in (("·", ","), (" & ", " and "), ("%", " percent"), (" @ ", " at "), ("->", " to "), ("→", " to "),
+                 ("w/", "with "), ("e.g.", "for example"), ("i.e.", "that is"), (" vs ", " versus "), ("~", "about ")):
+        s = s.replace(a, b)
+    s = re.sub(r"\s+([,.;:])", r"\1", s)
+    s = re.sub(r"[,;:]\s*(?=[.!?]|$)", "", s)
+    s = re.sub(r"\(\s*\)", "", s)
+    s = re.sub(r"\s{2,}", " ", s).strip(" ,;:")
+    if not re.search(r"[A-Za-z]", s):
+        return ""
+    return s if s[-1] in ".!?" else s + "."
+
+
+def _date_or(m, make, on):
+    try:
+        return say_date(make(), on)
+    except ValueError:
+        return m[0]
+
+
+# ------------------------------------------------------------------ what it says
+
+def personal_text(on):
+    """The day's personal text, as lines, or None when there isn't one for this date."""
+    p = KIT / "briefs/latest-text-personal.txt"
+    try:
+        lines = [ln for ln in p.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+    except OSError:
+        return None
+    if not lines:
+        return None
+    m = re.match(r"Kit · [A-Za-z]{3} (\d{1,2})-([A-Z][a-z]{2})\b", lines[0].strip())
+    if m:                                    # its own date line says which day it's for
+        fresh = int(m.group(1)) == on.day and m.group(2) == MON3[on.month - 1]
+    else:
+        try:
+            fresh = dt.date.fromtimestamp(p.stat().st_mtime) == on
+        except OSError:
+            fresh = False
+    if not fresh:
+        return None
+    rest = lines[1:] if lines[0].startswith("Kit · ") else lines
+    return [ln for ln in rest if not ln.startswith("Full brief:")]
+
+
+def personal_todos(on):
+    """(overdue, today, soon) open personal items in the owner's section of the to-do list, as (title, due)."""
+    try:
+        lines = (KIT / "QUEUE.md").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return [], [], []
+    sec = kd.owner_section(lines)
+    over, now, soon = [], [], []
+    if not sec:
+        return over, now, soon
+    for it in kd.items(lines, sec):
+        if it["done"] or it["sub"] or "[work]" in it["line"]:
+            continue
+        due = kd.due_of(it["line"])
+        if not due:
+            continue
+        if due < on:
+            over.append((it["title"], due))
+        elif due == on:
+            now.append((it["title"], due))
+        elif (due - on).days <= SOON:
+            soon.append((it["title"], due))
+    return sorted(over, key=lambda x: x[1]), now, sorted(soon, key=lambda x: x[1])
+
+
+def tool_lines(name, argv):
+    """A read-only brief from another Kit tool (kit-dates brief, kit-expiry brief): its personal lines."""
+    tool = HERE / name
+    if not tool.exists():
+        return []
+    try:
+        r = subprocess.run([sys.executable, str(tool)] + argv, capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, KIT_DIR=str(KIT)))
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if r.returncode != 0:
+        return []
+    return [ln for ln in r.stdout.splitlines() if ln.strip() and not ln.startswith("[work]")]
+
+
+def listing(label, items, on, room):
+    """A spoken list within the room left: "Label: a; b; and 2 more." Returns (text, room left)."""
+    said, more = [], 0
+    for text in items:
+        piece = speakable(text, on).rstrip(".")
+        if not piece:
+            continue
+        if len(piece) + 2 > room - len(label) - 30:
+            more += 1
+            continue
+        said.append(piece)
+        room -= len(piece) + 2
+    if not said and not more:
+        return "", room
+    body = "; ".join(said) if said else ""
+    tail = (f"{', and' if said else ''} {more} more on your list" if more else "")
+    return f"{label}: {body}{tail}.".replace(": ,", ":"), room - len(label)
+
+
+def script(on, named):
+    parts = [f"Good morning. Here's your personal brief for {on:%A}, {MONTHS[on.month - 1]} {on.day}."]
+    body = personal_text(on)
+    if body is None and not named:
+        raise Stop(f"no personal text for {on:%d-%b-%Y} yet (briefs/latest-text-personal.txt); the morning brief "
+                   "writes it, or use --named")
+    spoken = [s for s in (speakable(ln, on) for ln in (body or [])) if s]
+    if body is not None and (not spoken or spoken == ["Nothing today."]):
+        spoken = ["Nothing personal on the list today."]
+    parts += spoken
+    if named:
+        room = LIMIT - sum(len(p) + 1 for p in parts) - 40
+        over, now, soon = personal_todos(on)
+        for label, items in (("Overdue", [f"{t}, due {say_date(d, on)}" for t, d in over]),
+                             ("Due today", [t for t, _ in now]),
+                             ("Coming up", [f"{t}, {d:%A}" for t, d in soon])):
+            text, room = listing(label, items, on, room)
+            if text:
+                parts.append(text)
+        for label, lines in (("Dates", tool_lines("kit-dates", ["brief"])),
+                             ("Renewals", tool_lines("kit-expiry", ["brief"]))):
+            text, room = listing(label, lines, on, room)
+            if text:
+                parts.append(text)
+    parts.append("That's your brief.")
+    out = " ".join(parts)
+    return out[:LIMIT + 200]
+
+
+# ------------------------------------------------------------------ making the audio
+
+def wpm_to_sapi(wpm):
+    return max(-10, min(10, round((wpm - 180) / 18)))
+
+
+def engine():
+    """say (macOS), sapi (Windows speech), espeak, or None. KIT_AUDIO_ENGINE picks one, or "none" for none (the tests
+    use it, so they behave the same on a Mac, which always has say)."""
+    forced = os.environ.get("KIT_AUDIO_ENGINE", "")
+    if forced in ("say", "sapi", "espeak"):
+        return forced
+    if forced == "none":
+        return None
+    if sys.platform == "darwin" and shutil.which("say"):
+        return "say"
+    if os.name == "nt":
+        return "sapi"
+    if shutil.which("espeak-ng") or shutil.which("espeak"):
+        return "espeak"
+    return None
+
+
+def synthesize(text, base, voice=None, rate=None):
+    """Write base.m4a (Mac), base.wav (Windows or espeak), or base.aiff; returns the file, or raises Stop."""
+    how = engine()
+    with tempfile.TemporaryDirectory(prefix="kit-audio-") as tmp:
+        src = pathlib.Path(tmp) / "script.txt"
+        src.write_text(text, encoding="utf-8")
+        if how == "say":
+            opts = (["-v", voice] if voice else []) + (["-r", str(rate)] if rate else [])
+            m4a = base.with_suffix(".m4a")
+            if _run(["say", "-o", str(m4a), "--data-format=aac", "-f", str(src)] + opts) and _nonempty(m4a):
+                return m4a
+            aiff = base.with_suffix(".aiff")
+            if not (_run(["say", "-o", str(aiff), "-f", str(src)] + opts) and _nonempty(aiff)):
+                raise Stop("say couldn't write the audio" + (f" (is the voice {voice!r} installed?)" if voice else ""))
+            if shutil.which("afconvert") and _run(["afconvert", "-f", "m4af", "-d", "aac", str(aiff), str(m4a)]) \
+                    and _nonempty(m4a):
+                aiff.unlink()
+                return m4a
+            return aiff
+        if how == "sapi":
+            wav = base.with_suffix(".wav")
+            ps = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                  "if ($env:KIT_AB_VOICE) { $s.SelectVoice($env:KIT_AB_VOICE) }; "
+                  "if ($env:KIT_AB_RATE) { $s.Rate = [int]$env:KIT_AB_RATE }; "
+                  "$s.SetOutputToWaveFile($env:KIT_AB_OUT); "
+                  "$s.Speak([IO.File]::ReadAllText($env:KIT_AB_TEXT, [Text.Encoding]::UTF8)); $s.Dispose()")
+            env = dict(os.environ, KIT_AB_OUT=str(wav), KIT_AB_TEXT=str(src), KIT_AB_VOICE=voice or "",
+                       KIT_AB_RATE=str(wpm_to_sapi(rate)) if rate else "")
+            shell = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+            if _run([shell, "-NoProfile", "-NonInteractive", "-Command", ps], env=env) and _nonempty(wav):
+                return wav
+            raise Stop("Windows speech couldn't write the audio" + (f" (is the voice {voice!r} installed?)"
+                                                                    if voice else ""))
+        espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+        if how == "espeak" and espeak:
+            wav = base.with_suffix(".wav")
+            opts = (["-v", voice] if voice else []) + (["-s", str(rate)] if rate else [])
+            if _run([espeak, "-w", str(wav), "-f", str(src)] + opts) and _nonempty(wav):
+                return wav
+            raise Stop("espeak couldn't write the audio")
+    raise Stop("no speech engine here (macOS say, Windows speech, or espeak); --script prints what it would say")
+
+
+def _run(cmd, env=None):
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=300, env=env).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _nonempty(p):
+    return p.exists() and p.stat().st_size > 1000
+
+
+def prune(keep):
+    files = sorted((p for p in OUT.glob("brief-*") if p.suffix in (".m4a", ".aiff", ".wav")),
+                   key=lambda p: p.name, reverse=True)
+    for p in files[keep:]:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def deliver(audio):
+    lib = HERE / "kit-library"
+    if not lib.exists():
+        return "kit-library isn't installed, so it stays in briefs/audio/"
+    r = subprocess.run([sys.executable, str(lib), "deliver", str(audio), "--kind", "other", "--sub", "Audio brief",
+                        "--name", "Morning brief" + audio.suffix, "--no-date", "--replace"],
+                       capture_output=True, text=True, timeout=120, env=dict(os.environ, KIT_DIR=str(KIT)))
+    if r.returncode != 0:
+        return "Kit Output didn't take it: " + ((r.stderr or r.stdout).strip().splitlines() or ["no reason given"])[-1]
+    return "in Kit Output > Other > Audio brief, as Morning brief" + audio.suffix
+
+
+def voices():
+    if sys.platform == "darwin" and shutil.which("say"):
+        r = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=60)
+        return [ln.split("  ")[0].strip() for ln in r.stdout.splitlines() if ln.strip()]
+    if os.name == "nt":
+        ps = ("Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer)"
+              ".GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }")
+        r = subprocess.run([shutil.which("powershell") or "powershell", "-NoProfile", "-Command", ps],
+                           capture_output=True, text=True, timeout=60)
+        return [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    if espeak:
+        r = subprocess.run([espeak, "--voices"], capture_output=True, text=True, timeout=60)
+        return [ln.split()[3] for ln in r.stdout.splitlines()[1:] if len(ln.split()) > 3]
+    return []
+
+
+def main(argv):
+    if argv[:1] == ["voices"]:
+        names = voices()
+        print("\n".join(names) if names else f"{PROG}: no speech engine here")
+        return 0 if names else 1
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("--date")
+    detail = ap.add_mutually_exclusive_group()
+    detail.add_argument("--named", action="store_true")
+    detail.add_argument("--counts", action="store_true")
+    ap.add_argument("--voice")
+    ap.add_argument("--rate", type=int)
+    ap.add_argument("--deliver", action="store_true")
+    ap.add_argument("--keep", type=int, default=7)
+    ap.add_argument("--script", action="store_true")
+    a = ap.parse_args(argv)
+    cfg = config()
+    try:
+        on = dt.date.fromisoformat(a.date) if a.date else today()
+    except ValueError:
+        print(f"{PROG}: --date {a.date!r}: use YYYY-MM-DD", file=sys.stderr)
+        return 2
+    named = a.named or (not a.counts and cfg.get("AUDIO_BRIEF_DETAIL", "counts").strip().lower() == "named")
+    voice = (a.voice or cfg.get("AUDIO_BRIEF_VOICE", "")).strip() or None
+    rate_s = str(a.rate) if a.rate is not None else cfg.get("AUDIO_BRIEF_RATE", "").strip()
+    try:
+        if voice and not VOICE_RE.match(voice):
+            raise Stop(f"voice {voice!r}: use a name from kit-audio-brief voices")
+        rate = int(rate_s) if rate_s else None
+        if rate is not None and not 80 <= rate <= 400:
+            raise Stop(f"rate {rate}: give words per minute, 80 to 400")
+        text = script(on, named)
+        if a.script:
+            print(text)
+            return 0
+        OUT.mkdir(parents=True, exist_ok=True)
+        ignore = OUT / ".gitignore"
+        if not ignore.exists():
+            ignore.write_text("*\n", encoding="utf-8")   # audio stays out of Kit's folder history
+        for old in OUT.glob(f"brief-{on.isoformat()}.*"):
+            if old.suffix in (".m4a", ".aiff", ".wav"):
+                old.unlink()
+        audio = synthesize(text, OUT / f"brief-{on.isoformat()}", voice, rate)
+        prune(max(1, a.keep))
+        where = deliver(audio) if a.deliver else ""
+        print(f"{PROG}: {audio.relative_to(KIT).as_posix()} ({len(text.split())} words"
+              + (", named" if named else "") + ")" + (f"; {where}" if where else ""))
+        return 0
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

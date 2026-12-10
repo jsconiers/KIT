@@ -227,11 +227,11 @@
     {
       "name": "kit-inplace",
       "area": "arch",
-      "help": "Edit-in-place guard for documents in a shared library or synced team folder: `begin FILE` copies it to `archive/` as `<name> v<version>` (never over an existing copy) and records its file ID, Document ID, and version; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a swapped or renamed file, a missing archive copy, a lost or changed Document ID, a file open in Office, or one changed since; `check FILE` confirms the same file and Document ID and warns when the version or Document History wasn't updated",
+      "help": "Edit-in-place guard for documents in a shared library or synced team folder: `begin FILE` copies it to `archive/` as `<name> v<version>` (never over an existing copy) and records its file ID, Document ID, and version; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a swapped or renamed file, a missing archive copy, a lost or changed Document ID, a file open in Office, or one changed since; `check FILE` confirms the same file and Document ID and warns when the version or Document History wasn't updated; `history-row FILE --from SCRATCH` drafts the Document History row (version, date, author, and a summary of what changed against the archive copy) in the table's own columns, for you to paste",
       "changes": "shared documents",
       "session": {
-        "allow": ["status *", "check *"],
-        "allow_why": "Its reading commands; begin and write change a shared document, so Claude Code asks."
+        "allow": ["status *", "check *", "history-row *"],
+        "allow_why": "Its reading commands (history-row only drafts a row); begin and write change a shared document, so Claude Code asks."
       }
     },
     {
@@ -280,6 +280,25 @@
         "ask": ["build", "build *"],
         "ask_why": "A build runs the site's build tool, which runs any plugins or hooks the site's mkdocs.yml names, so it asks.",
         "retired_allow": ["*"]
+      }
+    },
+    {
+      "name": "kit-upkeep",
+      "area": "day",
+      "help": "The home upkeep calendar in `upkeep.md` (filters, smoke and CO alarms, gutters, seasonal checks): `init` starts it from a starter list, `done TASK` records it, `add` a task of your own with an interval or months, `due` what's due (`--todos` adds each to your to-do list; checking one off there counts as done). With UPKEEP=\"on\" the morning run adds the due ones and the brief says so",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "Kit's own home upkeep list: Kit keeps its own list without prompting, and due tasks go only to your own to-do list."
+      },
+      "changes": "the home upkeep list"
+    },
+    {
+      "name": "kit-audio-brief",
+      "area": "day",
+      "help": "Your personal morning brief as a short audio file for the phone, for the drive: today's personal text read aloud (`--named` also names your personal to-dos, dates, and renewals), never work items or pastoral care; `--script` prints what it would say, `voices` lists the voices, and `--deliver` puts it in Kit Output > Other > Audio brief for the phone mirror. macOS say, Windows speech, or espeak; no model call. With AUDIO_BRIEF=\"on\" the morning run makes it",
+      "session": {
+        "allow": ["--script", "--script *", "voices"],
+        "allow_why": "Printing the script and listing the voices only read; making the audio, and --deliver, which puts it where your phone mirror carries it, ask."
       }
     },
     {
@@ -395,12 +414,12 @@
     {
       "name": "kit-second-opinion",
       "area": "arch",
-      "help": "Another model's opinion of a draft IA or GDS, for the review loop's decisions table: `run` sends the draft as one prompt (no tools, no file access) to the profile `SECOND_OPINION_PROFILE` names in models.json, any API, a local `command`, or a `manual` website you paste into, after a data-class gate with no fallback, and saves its findings as SO-1, SO-2, ... in `reviews/`; `import` saves an answer you pasted back; `status` shows the profile, what it may take, and whether a draft may go. Nothing reaches the writer until you accept it in the decisions table",
+      "help": "Another model's opinion of a draft IA or GDS, for the review loop's decisions table: `run` sends the draft as one prompt (no tools, no file access) to the profile `SECOND_OPINION_PROFILE` names in models.json, any API, a local `command`, or a `manual` website you paste into, after a data-class gate with no fallback, and saves its findings as SO-1, SO-2, ... in `reviews/`; `import` saves an answer you pasted back; `status` shows the profile, what it may take, and whether a draft may go. Nothing reaches the writer until you accept it in the decisions table. `check FILE --kind KIND` (letter, grant, sermon, book, or general) gives any document a second opinion with a prompt for that kind of work, saved beside it; `set` gives the profile its own provider in models.json, as the settings page's Second opinion panel does",
       "session": {
         "allow": ["status", "status *", "import *"],
         "allow_why": "Status only reads, and import saves an answer you pasted as a review note in the project; neither sends anything.",
-        "ask": ["run *"],
-        "ask_why": "A run sends a draft to another model, outside Claude, so it asks first."
+        "ask": ["run *", "check *", "set *"],
+        "ask_why": "Run and check send a document to another model, outside Claude, and set changes models.json, so each asks first."
       }
     },
     {
@@ -733,10 +752,10 @@
     {
       "name": "kit-commands",
       "area": "ops",
-      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it",
+      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge",
       "session": {
-        "allow": ["", "list", "list *", "show *", "check", "check *"],
-        "allow_why": "Listing, showing, and checking only read the registry and the files written from it; sync writes a clone's files, so Claude Code asks."
+        "allow": ["", "list", "list *", "show *", "check", "check *", "usage", "usage *"],
+        "allow_why": "Listing, showing, checking, and the usage report only read the registry, the files written from it, and your session and shell history; sync writes a clone's files, so Claude Code asks."
       }
     },
     {

@@ -11,6 +11,19 @@
   kit-second-opinion status [PROJECT DRAFT] [--profile P] [--data-class C] [--json]
         whether it's on, the profile, its provider and model, what policy lets it take, whether the provider's
         credential is there (by name only), and for a draft, its data class and whether it may go. Read-only
+  kit-second-opinion check FILE [--kind letter|grant|sermon|book|general|architecture] [--profile P]
+        [--data-class C] [--out DIR] [--yes] [--answer ANSWER]
+        a second opinion of any document, outside the review loop: a letter, a grant application, a sermon, a book
+        chapter. The prompt fits the kind of work; the same gate applies. The note goes beside the document
+        (<name>.second-opinion-<date>.md, or in --out), with the findings for you to take or leave. With a manual
+        profile it writes the prompt beside the document; --answer ANSWER saves the answer you pasted. Kit's
+        confidential folders (care, the signature, feedback, personal memory, the journal, receipts, the binder,
+        the credit desk and credit letters) are never sent
+  kit-second-opinion set --kind K --model M [--base-url URL] [--command CMD] [--site URL] [--api-version V]
+        [--credential-env NAME] [--keychain-entry NAME] [--max-data-class C] [--profile P] [--yes]
+        give the second opinion's profile its own provider in models.json (what the settings page's Second opinion
+        section does): shows the change, asks, backs models.json up, and commits it. Names of credentials only,
+        never a key. enabled_phase and org_profile, the organization's guardrails, are never changed here
 
 kit-review-loop run asks for a second opinion beside its four reviews when SECOND_OPINION is "on", and merge puts the
 SO- findings in the same decisions table, marked as the second opinion's. Nothing from it reaches the writer until
@@ -26,7 +39,7 @@ Ollama, LM Studio, vLLM, LiteLLM), "command" (a local command line tool, given t
 "manual" (a website: you paste). See shared/kit_second_opinion.py and kit/models/README.md.
 
 PROJECT is a folder under <library root>/artifacts/, or a path to one; DRAFT is a file in it (or its drafts/ folder),
-or a path. Each send, refusal, failure, prompt file, and import is one line in the audit folder's
+or a path. FILE is any .md, .txt, .docx, or .pdf. Each send, refusal, failure, prompt file, and import is one line in the audit folder's
 models-YYYY-MM.jsonl; each call is also in kit-cost's ledger. Work content.
 
 Exit codes: 0 done (or the prompt written), 1 a problem, 2 refused by policy or config, 3 the provider failed.
@@ -102,6 +115,73 @@ def cmd_run(a):
     return 0
 
 
+def cmd_check(a):
+    doc = pathlib.Path(a.file).expanduser()
+    if not doc.is_file():
+        print(f"{PROG}: no such file: {doc}", file=sys.stderr)
+        return 1
+    if a.answer:
+        note, n, counts = so.import_answer(None, a.answer, a.profile, doc=doc, out=a.out)
+        print(f"{PROG}: {summary(counts, n)}; saved {note}")
+        return 0
+    said = {}
+
+    def confirm(p):
+        ch = p["choice"]
+        what = (f"{doc.name} ({p['chars']:,} characters, {p['class']['class']}: {p['class']['why']}) to profile "
+                f"{ch['profile']} ({ch['provider_name']}, {ch['kind']}, model {ch['model']}) for a {a.kind} review")
+        if a.yes:
+            return True
+        if not interactive():
+            said["why"] = f"this sends {what}: add --yes to send it with no one at the keyboard"
+            return False
+        return input(f"Send {what}? [y/N] ").strip().lower() in ("y", "yes")
+
+    r = so.run(None, doc, a.profile, a.data_class, None, kind=a.kind, out=a.out, confirm=confirm)
+    if r["state"] == "cancelled":
+        if said.get("why"):
+            print(f"{PROG}: {said['why']}", file=sys.stderr)
+            return 2
+        print(f"{PROG}: nothing sent")
+        return 0
+    if r["state"] == "waiting":
+        site = (r["choice"].get("provider") or {}).get("url")
+        print(f"{PROG}: {r['choice']['profile']} is a manual profile, so nothing was sent. Paste everything in\n"
+              f"  {r['prompt']}\ninto {site or 'the site'}. Save the answer in a text file, then run\n"
+              f"  kit-second-opinion check {shlex.quote(str(doc))} --answer FILE")
+        return 0
+    print(f"{PROG}: {summary(r['counts'], r['findings'])} from {r['choice']['profile']}; saved {r['note']}")
+    return 0
+
+
+def cmd_set(a):
+    fields = {"kind": a.kind, "model": a.model, "base_url": a.base_url, "command": a.command, "url": a.site,
+              "api_version": a.api_version, "credential_env": a.credential_env, "keychain_entry": a.keychain_entry,
+              "max_data_class": a.max_data_class}
+    profile = a.profile or so.setting("SECOND_OPINION_PROFILE")
+    try:
+        path, old, _new, changes = so.plan_provider(profile, fields)
+        if not changes:
+            print(f"{PROG}: nothing to change; models.json already says that")
+            return 0
+        print(f"{PROG}: in {path}:")
+        for c in changes:
+            print(f"  {c}")
+        if not a.yes:
+            if not interactive():
+                print(f"{PROG}: add --yes to write it with no one at the keyboard", file=sys.stderr)
+                return 2
+            if input("Write this to models.json? [y/N] ").strip().lower() not in ("y", "yes"):
+                print(f"{PROG}: nothing written")
+                return 0
+        print(f"{PROG}: " + so.apply_provider(profile, fields, so.fingerprint(old)))
+    except so.Invalid as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+    print(f"Next: kit-second-opinion status (it says whether the organization's guardrails let {profile} take a draft)")
+    return 0
+
+
 def cmd_import(a):
     proj = kit_doctext.project_dir(a.project)
     note, n, counts = so.import_answer(proj, a.file, a.profile, a.draft)
@@ -170,6 +250,26 @@ def main(argv):
     p.add_argument("file", help="the answer, pasted into a text file")
     p.add_argument("--profile", help="the profile it came from (default: the last prompt's, else SECOND_OPINION_PROFILE)")
     p.add_argument("--draft", help="the draft it's about (default: the last prompt's)")
+    p = sub.add_parser("check")
+    p.add_argument("file")
+    p.add_argument("--kind", default="general", choices=so.KINDS_OF_WORK, help="the kind of work (default general)")
+    p.add_argument("--profile")
+    p.add_argument("--data-class", choices=so.kit_models.DATA_CLASSES)
+    p.add_argument("--out", help="the folder for the note (default: beside the document)")
+    p.add_argument("--yes", action="store_true")
+    p.add_argument("--answer", help="save this pasted answer (a manual profile) instead of sending")
+    p = sub.add_parser("set")
+    p.add_argument("--profile")
+    p.add_argument("--kind", required=True, choices=so.PROVIDER_KINDS)
+    p.add_argument("--model", required=True)
+    p.add_argument("--base-url")
+    p.add_argument("--command")
+    p.add_argument("--site", help="a manual provider's web address")
+    p.add_argument("--api-version")
+    p.add_argument("--credential-env", help="the NAME of the environment variable that holds the key")
+    p.add_argument("--keychain-entry", help="the NAME of the Keychain or Credential Manager entry that holds it")
+    p.add_argument("--max-data-class", default="public", choices=so.kit_models.DATA_CLASSES)
+    p.add_argument("--yes", action="store_true")
     p = sub.add_parser("status")
     p.add_argument("project", nargs="?")
     p.add_argument("draft", nargs="?")
@@ -178,7 +278,8 @@ def main(argv):
     p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
-        return {"run": cmd_run, "import": cmd_import, "status": cmd_status}[a.cmd](a)
+        return {"run": cmd_run, "import": cmd_import, "status": cmd_status, "check": cmd_check,
+                "set": cmd_set}[a.cmd](a)
     except so.Refused as e:
         print(f"{PROG}: refused: {e}", file=sys.stderr)
         return 2

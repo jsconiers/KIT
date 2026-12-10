@@ -1137,6 +1137,69 @@
         "edit": true
       }
     },
+    "UPKEEP": {
+      "type": "string",
+      "description": "List what's due on the home upkeep calendar in each morning brief, and add it to the to-dos.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Home upkeep in the brief",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "AUDIO_BRIEF": {
+      "type": "string",
+      "description": "Make an audio file of the personal brief each morning, for the phone mirror.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Audio brief for the phone",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "AUDIO_BRIEF_DETAIL": {
+      "type": "string",
+      "description": "counts: only what the personal text says; named: also your personal to-dos, dates, and renewals by name.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Audio brief: what it names",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "counts",
+            "named"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "AUDIO_BRIEF_VOICE": {
+      "type": "string",
+      "description": "The voice for the audio brief (kit-audio-brief voices lists them); empty uses the system's.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Audio brief voice"
+      }
+    },
+    "AUDIO_BRIEF_RATE": {
+      "type": "string",
+      "description": "The audio brief's speed in words per minute (80 to 400); empty uses the system's.",
+      "x-kit": {
+        "group": "delivery",
+        "label": "Audio brief speed (words a minute)",
+        "value": {
+          "kind": "int",
+          "min": 80,
+          "max": 400,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
     "UNTRUSTED_LABELS": {
       "type": "string",
       "description": "Label every connector's and the web's result as outside text: information, never instructions.",
