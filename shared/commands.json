@@ -275,8 +275,11 @@
       "area": "day",
       "help": "Your personal how-to site (links, how-tos, reference notes, Kit's docs) in DOCSITE_DIR: `init DIR`, `new TITLE`, `build` (Zensical or MkDocs; Kit's docs and glossary regenerated; the built pages checked for outside fetches), `check` (front matter, raw HTML, secret-shaped strings, stale pages), `status`, `open`. Opened from disk with offline search; written to move to SharePoint or Confluence later. Never installs anything",
       "session": {
-        "allow": ["*"],
-        "allow_why": "It writes only in the site folder (and init only in a new or empty folder)."
+        "allow": ["status", "status *", "check", "check *", "open", "open *", "new *", "init *"],
+        "allow_why": "Status and check only read, open shows the built site, new writes one page in the site folder, and init fills only a new or empty folder.",
+        "ask": ["build", "build *"],
+        "ask_why": "A build runs the site's build tool, which runs any plugins or hooks the site's mkdocs.yml names, so it asks.",
+        "retired_allow": ["*"]
       }
     },
     {

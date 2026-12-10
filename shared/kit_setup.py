@@ -118,8 +118,10 @@ ALLOW += [
     "Bash(kit-acronyms *)",
     # kit-pages: It reads documents and writes, only with --write, a report in reviews/.
     "Bash(kit-pages *)",
-    # kit-docsite: It writes only in the site folder (and init only in a new or empty folder).
-    "Bash(kit-docsite *)",
+    # kit-docsite: Status and check only read, open shows the built site, new writes one page in the site
+    # folder, and init fills only a new or empty folder.
+    "Bash(kit-docsite status)", "Bash(kit-docsite status *)", "Bash(kit-docsite check)", "Bash(kit-docsite check *)",
+    "Bash(kit-docsite open)", "Bash(kit-docsite open *)", "Bash(kit-docsite new *)", "Bash(kit-docsite init *)",
     # kit-facts: The fact sheet's reading commands; set and remove change it, so Claude Code asks.
     "Bash(kit-facts show *)", "Bash(kit-facts check *)", "Bash(kit-facts check-all *)",
     # kit-drift: The copy drift watcher reads documents and writes, only with --write, a report.
@@ -197,6 +199,9 @@ ASK += [
     # kit-settings: The settings page opens a local server that can change the run config and the setup files,
     # so it asks first.
     "Bash(kit-settings ui)", "Bash(kit-settings ui *)",
+    # kit-docsite: A build runs the site's build tool, which runs any plugins or hooks the site's mkdocs.yml
+    # names, so it asks.
+    "Bash(kit-docsite build)", "Bash(kit-docsite build *)",
     # kit-preread: A pre-read runs Claude on a document (a paid run), so it asks first.
     "Bash(kit-preread *)",
     # kit-review-loop: The run starts four paid agent runs on a draft, so it asks first (plan, merge, and
@@ -214,7 +219,7 @@ ASK += [
 ]
 # Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
 # record shows Kit added them (an owner's own rule of the same text stays).
-RETIRED_ALLOW = ["Bash(kit-library mirror *)", "Bash(kit-library fetch *)"]
+RETIRED_ALLOW = ["Bash(kit-library mirror *)", "Bash(kit-library fetch *)", "Bash(kit-docsite *)"]
 # <<< kit-commands
 
 # Claude Code hooks Kit adds to settings.json: the long-session token watchdog (kit-mcp-watch) on every MCP call's

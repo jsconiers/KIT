@@ -22,12 +22,15 @@ decisions, minutes, briefs) don't belong here.
 
 Generated on every build (edit the sources, not these): docs/kit/ from Kit's docs in DOCSITE_KIT_SRC (default:
 Kit's installed copy, ~/Claude/Agents/kit/.install), with the links between them rewritten, and
-docs/reference/glossary.md from Kit's shared glossary (memory/glossary.md). Personal notes are never read.
+docs/reference/glossary.md from Kit's shared glossary (memory/glossary.md), less its personal sections and
+[personal] lines, by kit-acronyms' rule. Personal notes are never read.
 
 Build tool: zensical (preferred) or mkdocs, from DOCSITE_VENV/bin (default ~/Claude/Agents/kit/.install/venvs/
 zensical), else the PATH; DOCSITE_TOOL="zensical" or "mkdocs" picks one. Nothing is installed: when neither is
-found, it prints the pinned install lines. The template vendors the offline-search shim and turns web fonts off,
-and build reports any script, stylesheet, or image the built pages would load from outside DOCSITE_ALLOW_HOSTS.
+found, it prints the pinned install lines. The tool runs any plugins or hooks the site's mkdocs.yml names, so Claude
+Code asks before a build (status, check, open, new, and init it allows). The template vendors the offline-search
+shim and turns web fonts off, and build reports anything the built pages, or their stylesheets (@import, url()),
+would load from outside DOCSITE_ALLOW_HOSTS.
 
 DOCSITE_REFRESH="on" rebuilds the site in each morning run (no model call); the brief gets a line only when the
 build fails or the check finds something. Exit status: 0 fine, 1 findings or a failed build, 2 a usage problem.
@@ -67,6 +70,14 @@ SECRET = re.compile(r"(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-
                     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
 PIN_HINT = ("pip install zensical==0.1.6   (into its own environment, e.g. python3 -m venv "
             "~/Claude/Agents/kit/.install/venvs/zensical; check the version for advisories first)")
+# What stays out of the site from Kit's glossary, by the rule kit-acronyms uses: a section whose heading names one of
+# these (with everything under it), and any line tagged (personal) or [personal].
+PERSONAL_HEADING = re.compile(r"personal|family|home|health|money|trading", re.I)
+PERSONAL_LINE = re.compile(r"\(personal\)|\[personal\]", re.I)
+# What a built page loads (not links): <link rel> values, and CSS's @import and url().
+LOAD_RELS = {"stylesheet", "preload", "prefetch", "preconnect", "dns-prefetch", "icon", "apple-touch-icon", "mask-icon",
+             "modulepreload", "manifest"}
+CSS_URL = re.compile(r"""@import\s+(?:url\(\s*)?['"]?([^'")\s;]+)|url\(\s*['"]?([^'")\s]+)""", re.I)
 
 
 def say(msg, quiet=False):
@@ -96,6 +107,38 @@ def today():
 
 def fmt(d):
     return d.strftime("%d-%b-%Y")
+
+
+def yaml_scalar(s):
+    """S for a YAML value (front matter, mkdocs.yml): as it is when that's safe, else double-quoted (JSON's quoting is
+    valid YAML), so a title like "VPN: reset the client" or one with a backslash stays one string."""
+    plain = (bool(s) and s == s.strip() and not re.search(r":(\s|$)|\s#|[\\\"]", s)
+             and not re.match(r"[-?:,\[\]{}#&*!|>'%@`]", s)
+             and s.lower() not in ("true", "false", "yes", "no", "on", "off", "null", "~")
+             and not re.fullmatch(r"[-+]?(\d[\d_]*(\.\d*)?|\.\d+)([eE][-+]?\d+)?", s))
+    return s if plain else json.dumps(s, ensure_ascii=False)
+
+
+def shared_glossary(text):
+    """Kit's glossary less what stays personal (see PERSONAL_HEADING): a personal section runs to the next heading at
+    its level or above, so a subsection under it stays out too. Headings inside code fences aren't headings."""
+    out, skip, fence = [], None, False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith(("```", "~~~")):
+            fence = not fence
+        h = None if fence else re.match(r"^(#{1,6})\s+(.*)", s)
+        if h:
+            level = len(h.group(1))
+            if skip is not None and level > skip:
+                continue
+            skip = level if PERSONAL_HEADING.search(h.group(2)) else None
+            if skip is not None:
+                continue
+        elif skip is not None or PERSONAL_LINE.search(line):
+            continue
+        out.append(line)
+    return "\n".join(out) + ("\n" if out else "")
 
 
 def site_dir(arg):
@@ -183,7 +226,7 @@ def refresh_generated(d):
     ref = d / "docs/reference"
     ref.mkdir(parents=True, exist_ok=True)
     if gl.is_file():
-        body = gl.read_text(encoding="utf-8", errors="replace")
+        body = shared_glossary(gl.read_text(encoding="utf-8", errors="replace"))
         body = re.sub(r"\A# .*\n", "", body)
         (ref / "glossary.md").write_text(banner(gl, "Glossary") + "# Glossary\n" + body, encoding="utf-8")
     elif not (ref / "glossary.md").exists():
@@ -192,32 +235,66 @@ def refresh_generated(d):
 
 
 # ---- the built site's outside fetches --------------------------------------------------------------------------------
+def css_urls(text):
+    return [a or b for a, b in CSS_URL.findall(text)]
+
+
 class Loads(html.parser.HTMLParser):
+    """What a page loads: src (and srcset, poster, object data) of the elements that fetch, <link> with a loading rel
+    (rel can hold several words, such as "shortcut icon"), and CSS in <style> and style attributes."""
     def __init__(self):
         super().__init__()
         self.urls = []
+        self.in_style = False
 
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        if tag in ("script", "img", "iframe", "audio", "video", "source") and a.get("src"):
+        a = {k: v or "" for k, v in attrs}
+        if tag in ("script", "img", "iframe", "frame", "audio", "video", "source", "embed", "track", "input") and a.get("src"):
             self.urls.append(a["src"])
-        if tag == "link" and a.get("href") and (a.get("rel") or "").lower() in (
-                "stylesheet", "preload", "prefetch", "preconnect", "icon", "modulepreload", "manifest"):
+        if tag in ("img", "source") and a.get("srcset"):
+            self.urls += [c.split()[0] for c in a["srcset"].split(",") if c.split()]
+        if tag == "video" and a.get("poster"):
+            self.urls.append(a["poster"])
+        if tag == "object" and a.get("data"):
+            self.urls.append(a["data"])
+        if tag == "link" and a.get("href") and LOAD_RELS & set(a.get("rel", "").lower().split()):
             self.urls.append(a["href"])
+        if a.get("style"):
+            self.urls += css_urls(a["style"])
+        if tag == "style":
+            self.in_style = True
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self.in_style = False
+
+    def handle_data(self, data):
+        if self.in_style:
+            self.urls += css_urls(data)
 
 
 def outside_fetches(d):
+    """{url: [pages]} for what the built site would load from outside DOCSITE_ALLOW_HOSTS: from its pages, and from
+    its stylesheets' @import and url()."""
     allow = [h.strip().lower() for h in setting("DOCSITE_ALLOW_HOSTS").split(",") if h.strip()]
     found = {}
     site = d / "site"
-    for page in site.rglob("*.html") if site.is_dir() else []:
-        p = Loads()
-        try:
-            p.feed(page.read_text(encoding="utf-8", errors="replace"))
-        except Exception:  # noqa: BLE001 - a page we can't parse is reported, not fatal
-            found.setdefault("(unparsable page)", set()).add(str(page.relative_to(site)))
+    for page in sorted(site.rglob("*")) if site.is_dir() else []:
+        kind = page.suffix.lower()
+        if kind not in (".html", ".htm", ".css") or not page.is_file():
             continue
-        for u in p.urls:
+        text = page.read_text(encoding="utf-8", errors="replace")
+        if kind == ".css":
+            urls = css_urls(text)
+        else:
+            p = Loads()
+            try:
+                p.feed(text)
+            except Exception:  # noqa: BLE001 - a page we can't parse is reported, not fatal
+                found.setdefault("(unparsable page)", set()).add(str(page.relative_to(site)))
+                continue
+            urls = p.urls
+        for u in urls:
             m = re.match(r"(?:https?:)?//([^/:]+)", u, re.I)
             if m and not any(m.group(1).lower() == h or m.group(1).lower().endswith("." + h) for h in allow):
                 found.setdefault(u, set()).add(str(page.relative_to(site)))
@@ -265,7 +342,12 @@ def cmd_init(a):
     for f in d.rglob("*"):
         if f.is_file() and f.suffix in (".md", ".yml"):
             t = f.read_text(encoding="utf-8")
-            t = t.replace("SITE_TITLE", a.title).replace("OWNER", owner).replace("TODAY", fmt(today()))
+            if f.suffix == ".yml":     # site_name: a YAML value
+                t = t.replace("SITE_TITLE", yaml_scalar(a.title))
+            else:                      # front matter values in YAML; the heading as written
+                t = re.sub(r"^owner: OWNER$", lambda m: f"owner: {yaml_scalar(owner)}", t, flags=re.M)
+                t = t.replace("SITE_TITLE", a.title)
+            t = t.replace("OWNER", owner).replace("TODAY", fmt(today()))
             f.write_text(t, encoding="utf-8")
     say(f"Started a site in {d}. Next: kit-docsite build --dir {d}")
     say("Set DOCSITE_DIR to this folder (kit-settings) so the other commands find it without --dir.")
@@ -280,14 +362,17 @@ def cmd_new(a):
         die(f"{target.relative_to(d)} already exists; nothing changed")
     tpl = d / "docs/_templates/how-to.md"
     text = tpl.read_text(encoding="utf-8") if tpl.is_file() else "---\ntitle: T\ntags: []\nowner: O\nreviewed: R\n---\n"
-    text = re.sub(r"^title: .*$", f"title: {a.title}", text, count=1, flags=re.M)
-    text = re.sub(r"^reviewed: .*$", f"reviewed: {fmt(today())}", text, count=1, flags=re.M)
-    text = re.sub(r"^owner: OWNER$", f"owner: {setting('OWNER_NAME', 'Owner')}", text, count=1, flags=re.M)
-    text = re.sub(r"^# How to \.\.\.$", f"# {a.title}", text, count=1, flags=re.M)
+    # Replacements as functions, so a backslash in a title is text, not a regular-expression escape.
+    text = re.sub(r"^title: .*$", lambda m: f"title: {yaml_scalar(a.title)}", text, count=1, flags=re.M)
+    text = re.sub(r"^reviewed: .*$", lambda m: f"reviewed: {fmt(today())}", text, count=1, flags=re.M)
+    text = re.sub(r"^owner: OWNER$", lambda m: f"owner: {yaml_scalar(setting('OWNER_NAME', 'Owner'))}", text,
+                  count=1, flags=re.M)
+    text = re.sub(r"^# How to \.\.\.$", lambda m: f"# {a.title}", text, count=1, flags=re.M)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
     say(f"Made {target}")
-    say(f"Add it to nav in mkdocs.yml, under its section:\n      - {a.title}: {a.section}/{slug}.md")
+    say("Add it to nav in mkdocs.yml, under its section:\n"
+        f"      - {yaml_scalar(a.title)}: {yaml_scalar(a.section + '/' + slug + '.md')}")
     return 0
 
 
