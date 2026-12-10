@@ -5,6 +5,15 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- The personal-details check skips the copyright line of the iframe-worker license that `kit-docsite`'s template
+  ships (1.8.11), as it does the one in `LICENSE`: the line names the shim's author, with his email address, on
+  purpose, and the license stays word for word. Only that line, and only in the two listed licenses: the rest of each
+  is scanned, and so is any other license file. 1.8.11's own tag fails the check on that line; this release passes it
+  (tests/test_checks_scan.py).
+
 ## [1.8.11] - 2026-12-10
 
 ### Added

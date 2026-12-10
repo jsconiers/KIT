@@ -11,8 +11,9 @@
 6. Personal details: when SCAN_PATTERNS is set (a repository secret, one regular expression per
    line), no tracked file matches any of them. Matches are reported by file, line, and pattern
    number, never by the pattern itself. A match ending in ".md" is a Claude Code @-import of a
-   file, not an address, and isn't counted. The copyright line in LICENSE names the copyright
-   holder on purpose and isn't scanned; the rest of LICENSE is. The fourth Gospel's name in a Bible
+   file, not an address, and isn't counted. The copyright line in LICENSE, and in the license of
+   each third-party file Kit ships (LICENSES below), names the copyright holder on purpose and isn't
+   scanned; the rest of each license is. The fourth Gospel's name in a Bible
    reference (a chapter and verse, a numbered letter, or the name alone in quotes, as in the library's
    table of books) isn't a person's name and isn't counted either, as in export_public.py.
 7. Command registry: `kit-commands check`: every command in shared/bin is registered in shared/commands.json,
@@ -128,6 +129,9 @@ counts["JSON files"] = len(jsons)
 GOSPEL = "Jo" + "hn"
 BIBLE = re.compile(rf'\b[123]\s+{GOSPEL}\b|\b{GOSPEL}(?=\s+\d)|(?<="){GOSPEL}(?=")|(?<=\'){GOSPEL}(?=\')')
 patterns = [line for line in os.environ.get("SCAN_PATTERNS", "").splitlines() if line.strip()]
+# Licenses whose copyright line names the holder on purpose: Kit's own, and the license of each third-party file Kit
+# ships (kit-docsite's offline-search shim, iframe-worker, MIT). Only that line is skipped, only in these files.
+LICENSES = {"LICENSE", "shared/docsite/template/docs/assets/javascripts/iframe-worker-LICENSE.txt"}
 if patterns:
     rxs = [re.compile(x) for x in patterns]
     scanned = 0
@@ -138,7 +142,7 @@ if patterns:
             continue
         scanned += 1
         for n, line in enumerate([rel(p)] + lines):
-            if rel(p) == "LICENSE" and line.startswith("Copyright "):
+            if rel(p).replace(os.sep, "/") in LICENSES and line.startswith("Copyright "):
                 continue   # names the copyright holder on purpose
             line = BIBLE.sub("BIBLE-BOOK", line)
             for i, rx in enumerate(rxs, 1):
