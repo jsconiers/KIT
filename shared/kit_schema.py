@@ -286,6 +286,8 @@ def check_kind(t, value, platform=None, policy=True):
         raise Invalid("must be a name: letters, spaces, hyphens, and apostrophes, up to 60 characters")
     if kind == "ident" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,60}", value):
         raise Invalid("must be a field name: letters, digits, and underscores")
+    if kind == "profile" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value):
+        raise Invalid("must be a profile name from models.json: letters, digits, dots, hyphens, and underscores")
     if kind == "email" and not EMAIL.match(value):
         raise Invalid("must be an email address")
     if kind == "phone_or_email" and value and not (EMAIL.match(value) or PHONE.match(value.replace(" ", ""))):

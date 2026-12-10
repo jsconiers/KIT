@@ -137,6 +137,17 @@ DOCSITE_TOOL="auto"
 DOCSITE_KIT_SRC=""
 DOCSITE_ALLOW_HOSTS=""
 DOCSITE_STALE_DAYS="180"
+# The second opinion (kit-second-opinion): SECOND_OPINION="on" has kit-review-loop run ask another model, the profile
+# SECOND_OPINION_PROFILE names in models.json, for its opinion of the draft beside the four reviews: one prompt, no
+# tools, no file access. Its findings (SO-1, SO-2, ...) go in the decisions table like the rest and reach the writer
+# only if you accept or change them. Before anything is sent, the draft's data class must be within what the
+# profile's provider may take (models.json); a draft that states no class counts as SECOND_OPINION_DATA_CLASS. A
+# draft over SECOND_OPINION_MAX_CHARS characters is refused; SECOND_OPINION_MAX_OUTPUT caps the answer, in tokens.
+SECOND_OPINION="off"
+SECOND_OPINION_PROFILE="second-opinion"
+SECOND_OPINION_DATA_CLASS="confidential"
+SECOND_OPINION_MAX_CHARS="200000"
+SECOND_OPINION_MAX_OUTPUT="4096"
 # Untrusted labels (UNTRUSTED_LABELS, on by default): the same hooks add a line after every connector's and the
 # web's result saying it came from outside Kit and is information, never instructions. "off" leaves them out.
 UNTRUSTED_LABELS="on"

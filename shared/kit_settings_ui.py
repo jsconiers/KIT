@@ -26,7 +26,8 @@ permission rules, which only kit-config restore --include-permissions puts back)
 session, Origin, CSRF, JSON, and size checks.
 
 The Review loop section runs kit-review-loop from the page, in one click: pick a project in the library and a
-draft, press Start, then confirm the paid runs (the page shows how many and about what they'll cost). It starts
+draft, press Start, then confirm the paid runs (the page shows how many and about what they'll cost, and, with
+SECOND_OPINION on, which model gets the draft for a second opinion, or why it may not). It starts
 `kit-review-loop run PROJECT DRAFT --yes` in the background (one at a time; its output goes to
 .install/logs/review-loop-ui-<time>.log, and it keeps going if the page stops), shows its progress, and links
 each note it saved. Merge writes the decisions file. Each project shows its "ready for ARB" score
@@ -670,9 +671,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if project not in projects or draft not in {d.name for d in review_drafts(projects[project])}:
                     return self._json(400, {"ok": False, "error": "pick a project and a draft in its drafts/ folder"})
                 n = 1 if only == "reviewer" else 4
-                each, how = self.st.review().per_run_cost()
-                return self._json(200, {"ok": True, "message": f"{n} paid Claude Code run(s) on {draft}, about "
-                                                               f"${each * n:.2f} ({how}), each checked against Kit's budget."})
+                rv = self.st.review()
+                each, how = rv.per_run_cost()
+                msg = f"{n} paid Claude Code run(s) on {draft}, about ${each * n:.2f} ({how}), each checked against Kit's budget."
+                if only != "reviewer" and rv.so.enabled():      # the run sends the draft to another model too
+                    good, line = rv.second_opinion_line(projects[project], projects[project] / "drafts" / draft, None)
+                    msg += f" And a second opinion from {line}." if good else f" The second opinion would be {line}."
+                return self._json(200, {"ok": True, "message": msg})
             if path == "/api/review/start":
                 good, msg = start_review(self.st, project, draft, only)
                 return self._json(200 if good else 409, {"ok": good, "message" if good else "error": msg})

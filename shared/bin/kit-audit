@@ -15,7 +15,7 @@
                            writes nothing unless --out is given.
 
 Options (mostly for testing):
-  --log-dir <folder>       read connectors-YYYY-MM.jsonl (and ppmx-YYYY-MM.jsonl) from here instead of the
+  --log-dir <folder>       read connectors-YYYY-MM.jsonl (and ppmx- and models-YYYY-MM.jsonl) from here instead of the
                            library's audit folder
   --kit-dir <folder>       Kit's home (default ~/Claude/Agents/kit): setup in memory/context, agents in
                            agents/, output in briefs/
@@ -25,7 +25,9 @@ Options (mostly for testing):
 What it reads: the audit logs the connector guard writes (one JSON line per call, result, and session
 end), PPM Express's own audit logs (ppmx-YYYY-MM.jsonl, one line per tool call that kit-ppmx serves, in
 the same folders and in the folder kit-ppmx writes to; they're counted on their own line, with changes,
-refused changes, and errors), the guard settings (connector-guard.json, or KIT_CONNECTOR_GUARD_CONFIG), connectors.md for the
+refused changes, and errors), the second opinion's sends to other models (models-YYYY-MM.jsonl, one line per
+send, refusal, failure, prompt file, and import; counted on their own line, never with the draft's text), the
+guard settings (connector-guard.json, or KIT_CONNECTOR_GUARD_CONFIG), connectors.md for the
 direct callers, library.md for the library root, audit.md for working hours and thresholds, and the
 frontmatter of Kit's agents for the structural checks.
 
@@ -355,6 +357,66 @@ class Audit:
             except OSError as ex:
                 self.add("critical", "log-unreadable", "An audit log can't be read", f"{path}: {ex.strerror or ex}")
         self.ppmx.sort(key=lambda e: e["_t"])
+
+    def read_models(self):
+        """The second opinion's lines (kit_second_opinion writes them): {"ts", "via", "action", "outcome",
+        "profile", "provider", "kind", "model", "data_class", "project", "draft", "chars", ...}."""
+        self.models, self.models_files, dirs = [], [], list(self.log_dirs)
+        if not self.args.log_dir:
+            own = os.path.expanduser((self.guard or {}).get("audit_dir") or os.path.join(self.kit, "audit"))
+            if os.path.normcase(os.path.abspath(own)) not in {os.path.normcase(os.path.abspath(d)) for d in dirs}:
+                dirs.append(own)
+        for d in dirs:
+            if os.path.isdir(d):
+                self.models_files += sorted(glob.glob(os.path.join(d, "models-*.jsonl")))
+        for path in self.models_files:
+            try:
+                self.sizes[path] = os.path.getsize(path)
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    for n, line in enumerate(f, 1):
+                        if not line.strip():
+                            continue
+                        try:
+                            ev = json.loads(line)
+                            t = parse_time(ev.get("ts")) if isinstance(ev, dict) else None
+                            if t is None:
+                                raise ValueError
+                        except (ValueError, AttributeError):
+                            self.malformed[path] += 1
+                            continue
+                        ev["_t"], ev["_where"] = t, f"{os.path.basename(path)}:{n}"
+                        self.models.append(ev)
+            except OSError as ex:
+                self.add("critical", "log-unreadable", "An audit log can't be read", f"{path}: {ex.strerror or ex}")
+        self.models.sort(key=lambda e: e["_t"])
+
+    def models_counts(self, evs):
+        sends = [e for e in evs if e.get("action") == "send" and e.get("outcome") == "ok"]
+        return {"sends": len(sends), "refused": sum(e.get("outcome") == "refused" for e in evs),
+                "errors": sum(e.get("outcome") == "error" for e in evs),
+                "prompt_files": sum(e.get("action") == "prompt-file" for e in evs),
+                "imports": sum(e.get("action") == "import" for e in evs),
+                "by_profile": dict(Counter(str(e.get("profile")) for e in sends).most_common(10))}
+
+    def check_models(self, start, end):
+        evs = [e for e in self.models if start <= e["_t"] < end]
+        sends = [e for e in evs if e.get("action") == "send" and e.get("outcome") == "ok"]
+        errors = [e for e in evs if e.get("outcome") == "error"]
+        out = [e for e in evs if e.get("action") == "prompt-file"]
+        if sends:
+            classes = Counter(str(e.get("data_class")) for e in sends)
+            self.add("info", "model-send", "Drafts sent to other models (second opinion)",
+                     f"{len(sends)} ({', '.join(f'{k} {v}' for k, v in Counter(str(e.get('profile')) for e in sends).most_common(5))}; "
+                     f"data classes: {', '.join(f'{k} {v}' for k, v in classes.most_common())}); last at "
+                     f"{fmt(sends[-1]['_t'])}. Each passed the data-class gate.", len(sends))
+        if out:
+            self.add("info", "model-send", "Second-opinion prompts written for you to paste",
+                     f"{len(out)}; last at {fmt(out[-1]['_t'])}.", len(out))
+        if errors:
+            self.add("warning", "model-failure", "Failed second-opinion calls",
+                     f"{len(errors)} ({', '.join(f'{k} {v}' for k, v in Counter(str(e.get('profile')) for e in errors).most_common(5))}).",
+                     len(errors))
+        return evs
 
     def ppmx_counts(self, evs):
         return {"calls": len(evs), "changes": sum(bool(e.get("write")) and e.get("outcome") == "ok" for e in evs),
@@ -771,6 +833,7 @@ class Audit:
         self.load_setup()
         self.read_logs()
         self.read_ppmx()
+        self.read_models()
         self.check_files()
         if mode == "weekly":
             start = self.now - dt.timedelta(days=7)
@@ -781,6 +844,7 @@ class Audit:
                 start = max(last, self.now - dt.timedelta(days=31))
         evs = self.check_window(start, self.now)
         ppmx = self.check_ppmx(start, self.now)
+        models = self.check_models(start, self.now)
         self.check_structure()
         sev = Counter(f["severity"] for f in self.findings)
         self.findings.sort(key=lambda f: SEVERITIES.index(f["severity"]))
@@ -793,6 +857,9 @@ class Audit:
         if self.ppmx_files:
             result["ppmx"] = self.ppmx_counts(ppmx)
             result["ppmx_files"] = len(self.ppmx_files)
+        if self.models_files:
+            result["models"] = self.models_counts(models)
+            result["models_files"] = len(self.models_files)
         if mode == "weekly":
             result["summary"] = self.weekly_summary(evs, self.between(start - dt.timedelta(days=7), start))
         text = self.render(result)
@@ -832,6 +899,13 @@ class Audit:
                          f"change{'s' if pc['changes'] != 1 else ''}, {pc['refused']} refused, {pc['errors']} failed)"
                          + (f"; by tool: {', '.join(f'{k} {v}' for k, v in pc['by_tool'].items())}" if pc["calls"]
                             and r["mode"] == "weekly" else "") + ".")
+        if r.get("models"):
+            mc = r["models"]
+            lines.append(f"Second opinion: {mc['sends']} draft{'s' if mc['sends'] != 1 else ''} sent to other models "
+                         f"({mc['refused']} refused at the gate, {mc['errors']} failed, {mc['prompt_files']} prompt "
+                         f"file{'s' if mc['prompt_files'] != 1 else ''} written, {mc['imports']} imported)"
+                         + (f"; by profile: {', '.join(f'{k} {v}' for k, v in mc['by_profile'].items())}"
+                            if mc["sends"] and r["mode"] == "weekly" else "") + ".")
         if r["mode"] == "weekly":
             s = r["summary"]
             fmtc = lambda d: ", ".join(f"{k} {v}" for k, v in d.items()) or "none"  # noqa: E731

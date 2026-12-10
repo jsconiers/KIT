@@ -1068,6 +1068,75 @@
         "edit": true
       }
     },
+    "SECOND_OPINION": {
+      "type": "string",
+      "description": "Ask another model for a second opinion of each draft the review loop runs on: its findings go in the decisions table, marked as the second opinion's.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Second opinion in the review loop",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "SECOND_OPINION_PROFILE": {
+      "type": "string",
+      "description": "The profile in models.json that gives the second opinion (kit-second-opinion status shows what it may take).",
+      "x-kit": {
+        "group": "documents",
+        "label": "Second opinion profile",
+        "value": {
+          "kind": "profile"
+        },
+        "edit": true
+      }
+    },
+    "SECOND_OPINION_DATA_CLASS": {
+      "type": "string",
+      "description": "The data class of a draft that states none; a label in the draft always wins, and a draft goes only where its class may.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Second opinion: class of an unlabeled draft",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "public",
+            "internal",
+            "confidential"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "SECOND_OPINION_MAX_CHARS": {
+      "type": "string",
+      "description": "The longest draft, in characters, sent for a second opinion; a longer one is refused.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Second opinion: longest draft (characters)",
+        "value": {
+          "kind": "int",
+          "min": 1000,
+          "max": 5000000
+        },
+        "edit": true
+      }
+    },
+    "SECOND_OPINION_MAX_OUTPUT": {
+      "type": "string",
+      "description": "The longest second opinion asked for, in tokens.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Second opinion: longest answer (tokens)",
+        "value": {
+          "kind": "int",
+          "min": 256,
+          "max": 200000
+        },
+        "edit": true
+      }
+    },
     "UNTRUSTED_LABELS": {
       "type": "string",
       "description": "Label every connector's and the web's result as outside text: information, never instructions.",

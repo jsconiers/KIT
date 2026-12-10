@@ -44,6 +44,49 @@ Provider kinds: `anthropic`, and the OpenAI-compatible family: `openai`, `openai
 model), `ollama`, `lmstudio`, `vllm`, `litellm`. Each takes `base_url`, `timeout_seconds`, and an
 optional `model_ids` map from a profile's model name to the provider's.
 
+Two more kinds cover providers with no API Kit can call:
+
+- **`command`**: a local command line tool (a local model runner, say). `"command"` is the program and
+  its arguments, as a list (or a string, split the way a shell would, never run through one); Kit
+  gives it the prompt on standard input and reads the answer from standard output. `{model}` in an
+  argument becomes the profile's model; `timeout_seconds` defaults to 600. One turn, no tools, no
+  credential. It runs as you, so name only a program you trust.
+- **`manual`**: a website, or anything else you paste into. Nothing calls it: the second opinion
+  writes its prompt to a file for you to paste, and `kit-second-opinion import` reads the answer
+  back. `url` is the site, for the instructions Kit prints.
+
+Both are phase 2, and take public data only unless their `max_data_class` and the organization
+profile say more, like any provider outside Claude.
+
+## The second opinion
+
+`kit-second-opinion` (and `kit-review-loop run`, with `SECOND_OPINION="on"` in the run config) asks
+the profile `SECOND_OPINION_PROFILE` names, shipped as `second-opinion`, for another model's opinion
+of a draft: one prompt, no tools, no file access. It follows the rules above with one difference:
+no fallback. If the draft's data class is above what the profile's provider may take, or the
+provider's phase isn't enabled, or the organization profile doesn't allow it, the second opinion is
+refused with the reason, and never goes to another provider instead.
+
+The draft's class is its own label (front matter `data_class` or `classification`, a
+"Classification:" or "Data class:" line near the top, a marking such as CONFIDENTIAL, or a Word
+sensitivity label), the project's facts.md, or `--data-class`, whichever is highest; a draft that
+states none counts as `SECOND_OPINION_DATA_CLASS` (confidential). So to use one, for example:
+
+```json
+"providers": {
+  "my-api": {"kind": "openai-compatible", "phase": 2, "base_url": "https://llm.example.com/v1",
+             "keychain_entry": "my-api-key", "max_data_class": "internal"}
+},
+"profiles": {
+  "second-opinion": {"provider": "my-api", "model": "the-model-name"}
+},
+"enabled_phase": 2,
+"org_profile": {"non_claude_max_data_class": "internal"}
+```
+
+then `SECOND_OPINION="on"`, and `kit-second-opinion status PROJECT DRAFT` to see whether a draft
+may go. A local model (`ollama`, or a `command`) or a website (`manual`) works the same way.
+
 See `.install/shared/KIT-RUN.md` for kit-delegate and kit-run usage and limits.
 
 ## The eval gate

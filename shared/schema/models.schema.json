@@ -23,6 +23,14 @@
             "internal",
             "confidential"
           ]
+        },
+        "allowed_providers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The providers anything may use (a ceiling for every profile, agent, and run)."
         }
       },
       "patternProperties": {
@@ -53,7 +61,9 @@
               "lmstudio",
               "vllm",
               "litellm",
-              "local"
+              "local",
+              "command",
+              "manual"
             ]
           },
           "phase": {
@@ -86,6 +96,36 @@
           },
           "deployment": {
             "type": "string"
+          },
+          "command": {
+            "description": "A command provider's program and its arguments, given the prompt on standard input; {model} becomes the profile's model.",
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "A manual provider's site, for the instructions Kit prints."
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "model_ids": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "patternProperties": {
@@ -118,6 +158,19 @@
           "fallback": {
             "type": "string",
             "minLength": 1
+          },
+          "usd_per_mtok": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "number",
+                "minimum": 0
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
           }
         },
         "patternProperties": {

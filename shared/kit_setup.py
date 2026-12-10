@@ -137,6 +137,9 @@ ALLOW += [
     # the readiness score and status.
     "Bash(kit-review-loop plan *)", "Bash(kit-review-loop score *)", "Bash(kit-review-loop status)",
     "Bash(kit-review-loop status *)",
+    # kit-second-opinion: Status only reads, and import saves an answer you pasted as a review note in the
+    # project; neither sends anything.
+    "Bash(kit-second-opinion status)", "Bash(kit-second-opinion status *)", "Bash(kit-second-opinion import *)",
     # kit-links: The cross-reference graph reads the library and Kit's [work] queue items, and writes, only with
     # --write, a report in the project's reviews/.
     "Bash(kit-links)", "Bash(kit-links *)",
@@ -204,9 +207,11 @@ ASK += [
     "Bash(kit-docsite build)", "Bash(kit-docsite build *)",
     # kit-preread: A pre-read runs Claude on a document (a paid run), so it asks first.
     "Bash(kit-preread *)",
-    # kit-review-loop: The run starts four paid agent runs on a draft, so it asks first (plan, merge, and
-    # feedback make no model call).
+    # kit-review-loop: The run starts four paid agent runs on a draft, and a second opinion when it's on, so it
+    # asks first (plan, merge, and feedback make no model call).
     "Bash(kit-review-loop run *)",
+    # kit-second-opinion: A run sends a draft to another model, outside Claude, so it asks first.
+    "Bash(kit-second-opinion run *)",
     # kit-rehearse: A rehearsal runs Claude on a document (a paid run), so it asks first.
     "Bash(kit-rehearse *)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so

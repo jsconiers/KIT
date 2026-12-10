@@ -228,15 +228,16 @@ try {
                      "kit-sysprofile", "kit-signoff", "kit-inplace", "kit-diagtext", "kit-dedupe", "kit-acronyms",
                      "kit-pages", "kit-docsite", "kit-facts", "kit-drift", "kit-docs", "kit-selfeval", "kit-360",
                      "kit-timeoff", "kit-trace", "kit-csf", "kit-sizing", "kit-diagram-diff", "kit-diaglint",
-                     "kit-onepager", "kit-preread", "kit-review-loop", "kit-rehearse", "kit-decisions", "kit-links",
-                     "kit-viewpoints", "kit-coverage", "kit-controls", "kit-exceptions", "kit-pbc", "kit-vendors",
-                     "kit-digest", "kit-questions", "kit-templatecheck", "kit-alerts", "kit-stakeholders",
-                     "kit-labcheck", "kit-lifecycle", "kit-roadmap", "kit-techdebt", "kit-project", "kit-quality",
-                     "kit-team", "kit-teammap", "kit-plugin", "kit-models", "kit-delegate", "kit-run", "kit-evals",
-                     "kit-pause", "kit-permissions", "kit-connect", "kit-mcp-env", "kit-ppmx", "kit-backup",
-                     "kit-audit-export", "kit-retention", "kit-calcache", "kit-degraded", "kit-wrap",
-                     "kit-reliability", "kit-replay", "kit-cost", "kit-expiry", "kit-tickets", "kit-mcp-watch",
-                     "kit-metrics", "kit-update", "kit-version", "kit-schema", "kit-commands", "kit-audit")
+                     "kit-onepager", "kit-preread", "kit-review-loop", "kit-second-opinion", "kit-rehearse",
+                     "kit-decisions", "kit-links", "kit-viewpoints", "kit-coverage", "kit-controls", "kit-exceptions",
+                     "kit-pbc", "kit-vendors", "kit-digest", "kit-questions", "kit-templatecheck", "kit-alerts",
+                     "kit-stakeholders", "kit-labcheck", "kit-lifecycle", "kit-roadmap", "kit-techdebt",
+                     "kit-project", "kit-quality", "kit-team", "kit-teammap", "kit-plugin", "kit-models",
+                     "kit-delegate", "kit-run", "kit-evals", "kit-pause", "kit-permissions", "kit-connect",
+                     "kit-mcp-env", "kit-ppmx", "kit-backup", "kit-audit-export", "kit-retention", "kit-calcache",
+                     "kit-degraded", "kit-wrap", "kit-reliability", "kit-replay", "kit-cost", "kit-expiry",
+                     "kit-tickets", "kit-mcp-watch", "kit-metrics", "kit-update", "kit-version", "kit-schema",
+                     "kit-commands", "kit-audit")
     # <<< kit-commands
     $sharedBin = Join-Path $kitHome ".install\shared\bin"
     foreach ($tool in $kitCommands) {

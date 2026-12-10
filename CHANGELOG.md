@@ -5,6 +5,39 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- A second opinion from another model, `kit-second-opinion`, for the IA and GDS review loop. `run PROJECT DRAFT`
+  sends the draft as one prompt, with no tools and no file access, to the models.json profile `SECOND_OPINION_PROFILE`
+  names (shipped as `second-opinion`), and saves its findings as SO-1, SO-2, ... in `reviews/second-opinion-<date>.md`,
+  marked untrusted (kind `model`), with the answer quoted beneath and its markup escaped. With `SECOND_OPINION="on"`,
+  `kit-review-loop run` asks for one beside the four reviews (`--only second-opinion` asks for it alone), `merge` puts
+  the SO- rows in the same decisions table, marked as the second opinion's, and `feedback` passes on only the ones you
+  accept or change. The score counts them when the note is there; having none costs nothing. `import PROJECT FILE`
+  saves an answer you pasted; `status [PROJECT DRAFT]` shows the profile, what it may take, whether its credential is
+  there (by name), and whether a draft may go. The settings page has the toggle, and says before a run which model
+  gets the draft.
+- The gate comes before anything leaves Kit, with no fallback: the draft's data class (the highest of its own label,
+  a Word sensitivity label or header or footer marking, the project's facts.md, and `--data-class`, which can raise it
+  but never lower a label; an unlabeled draft is `SECOND_OPINION_DATA_CLASS`, confidential; a label Kit doesn't know
+  counts as confidential) must be within the provider's ceiling after the organization's cap, its phase must be
+  enabled, and `org_profile.allowed_providers` must include it. A refused second opinion says why and goes nowhere
+  else, Claude included.
+- Two provider kinds for models with no API Kit can call: `command`, a local command line tool given the prompt on
+  standard input (`{model}` in its arguments becomes the profile's model; never run through a shell; kit-delegate can
+  use it, kit-run can't), and `manual`, a website: Kit writes the prompt to `second-opinion/prompt-<date>.md` for you to
+  paste, and `import` brings the answer back. Kit doesn't drive the site through a browser. The shipped models.json
+  has an example of each, and the `second-opinion` profile.
+- Each send, refusal, failure, prompt file, and import is a line in the audit folder's `models-YYYY-MM.jsonl` (no draft
+  text, no credential), and kit-audit counts them on their own line; each call is in kit-cost's ledger as
+  `second-opinion`. New settings `SECOND_OPINION`, `SECOND_OPINION_PROFILE`, `SECOND_OPINION_DATA_CLASS`,
+  `SECOND_OPINION_MAX_CHARS`, `SECOND_OPINION_MAX_OUTPUT` (tests/test_second_opinion.py).
+
+### Fixed
+- The models.json schema takes `org_profile.allowed_providers`, which Kit already honored, and a profile's
+  `usd_per_mtok`, a provider's `timeout_seconds` and `model_ids`.
+
 ## [1.8.12] - 2026-12-10
 
 ### Fixed

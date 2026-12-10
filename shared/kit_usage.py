@@ -1,6 +1,6 @@
-"""kit_usage: record a direct model call (kit-delegate, kit-run) in kit-cost's ledger.
+"""kit_usage: record a direct model call (kit-delegate, kit-run, the second opinion) in kit-cost's ledger.
 
-Uses `kit-cost record-usage --source delegate|kit-run --provider P --model M [--input N]
+Uses `kit-cost record-usage --source delegate|kit-run|second-opinion --provider P --model M [--input N]
 [--output N] [--cost USD] --mode SOURCE` when that command exists, so kit-cost owns the ledger
 format; else it appends one line to .install/logs/cost.jsonl itself, in the same shape run.sh's
 records use, plus provider, profile, model, source, and turns. Cost is filled in only when the
@@ -26,7 +26,7 @@ def _cost(usage, prices):
 
 
 def record(source, choice, usage, rc=0, turns=1, duration_ms=None, kit=None):
-    """source: "delegate" or "kit-run:<agent>"; choice: a resolve_dispatch() result."""
+    """source: "delegate", "kit-run:<agent>", or "second-opinion"; choice: a resolve_dispatch() result."""
     kit = pathlib.Path(kit or KIT)
     prof = choice.get("profile")
     prices = (choice.get("prices") or {})

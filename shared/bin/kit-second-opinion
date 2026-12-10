@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""kit-second-opinion: another model's opinion of a draft IA or GDS, for the review loop's decisions table.
+
+  kit-second-opinion run PROJECT DRAFT [--profile P] [--data-class C] [--ia FILE] [--yes]
+        sends the draft, as one prompt with no tools and no file access, to the profile SECOND_OPINION_PROFILE names
+        (or --profile), and saves its findings as SO-1, SO-2, ... in PROJECT/reviews/second-opinion-<date>.md. Asks
+        before it sends (--yes doesn't). With a manual profile (a website), nothing is sent: it writes the prompt to
+        PROJECT/second-opinion/prompt-<date>.md for you to paste, and says what to do with the answer
+  kit-second-opinion import PROJECT FILE [--profile P] [--draft NAME]
+        saves an answer you pasted into FILE (from a manual profile) as the second-opinion note
+  kit-second-opinion status [PROJECT DRAFT] [--profile P] [--data-class C] [--json]
+        whether it's on, the profile, its provider and model, what policy lets it take, whether the provider's
+        credential is there (by name only), and for a draft, its data class and whether it may go. Read-only
+
+kit-review-loop run asks for a second opinion beside its four reviews when SECOND_OPINION is "on", and merge puts the
+SO- findings in the same decisions table, marked as the second opinion's. Nothing from it reaches the writer until
+you accept or change it there.
+
+The gate comes first: the draft's data class (its own label, the project's facts.md, or --data-class, which can raise
+it but never lower a label; with none, SECOND_OPINION_DATA_CLASS, shipped as confidential) must be within what the
+profile's provider may take after the organization's cap, the provider's phase must be at or below models.json
+enabled_phase, and org_profile.allowed_providers must include it. A refused second opinion goes nowhere else.
+
+Providers are models.json entries: any API kit_providers knows (Anthropic, OpenAI and OpenAI-compatible, Azure OpenAI,
+Ollama, LM Studio, vLLM, LiteLLM), "command" (a local command line tool, given the prompt on standard input), or
+"manual" (a website: you paste). See shared/kit_second_opinion.py and kit/models/README.md.
+
+PROJECT is a folder under <library root>/artifacts/, or a path to one; DRAFT is a file in it (or its drafts/ folder),
+or a path. Each send, refusal, failure, prompt file, and import is one line in the audit folder's
+models-YYYY-MM.jsonl; each call is also in kit-cost's ledger. Work content.
+
+Exit codes: 0 done (or the prompt written), 1 a problem, 2 refused by policy or config, 3 the provider failed.
+"""
+import argparse
+import json
+import pathlib
+import shlex
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_doctext  # noqa: E402
+import kit_second_opinion as so  # noqa: E402
+
+PROG = "kit-second-opinion"
+
+
+def interactive():
+    try:
+        return sys.stdin.isatty() and sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def where_to(proj, draft):
+    p = kit_doctext.project_dir(proj)
+    return p, kit_doctext.find_doc(p, draft)
+
+
+def summary(counts, n):
+    return (f"{n} finding{'s' if n != 1 else ''} ({counts['must fix']} must fix, {counts['should fix']} should fix, "
+            f"{counts['nit']} nit)")
+
+
+def cmd_run(a):
+    proj, draft = where_to(a.project, a.draft)
+    ia = kit_doctext.find_doc(proj, a.ia) if a.ia else None
+    said = {}
+
+    def confirm(p):
+        """Asked just before a send, after the gate: yes with --yes; else ask the person at the keyboard."""
+        ch = p["choice"]
+        what = (f"{draft.name} ({p['chars']:,} characters, {p['class']['class']}: {p['class']['why']}) to profile "
+                f"{ch['profile']} ({ch['provider_name']}, {ch['kind']}, model {ch['model']})")
+        if a.yes:
+            return True
+        if not interactive():
+            said["why"] = f"this sends {what}: add --yes to send it with no one at the keyboard"
+            return False
+        said["why"] = "nothing sent"
+        return input(f"Send {what}? [y/N] ").strip().lower() in ("y", "yes")
+
+    r = so.run(proj, draft, a.profile, a.data_class, ia, confirm=confirm)
+    ch = r["choice"]
+    if r["state"] == "cancelled":
+        if said.get("why", "").startswith("this sends"):
+            print(f"{PROG}: {said['why']}", file=sys.stderr)
+            return 2
+        print(f"{PROG}: nothing sent")
+        return 0
+    if r["state"] == "waiting":
+        print(f"{PROG}: {ch['profile']} is a manual profile, so nothing was sent; the prompt is written for you to paste")
+        site = (r["choice"].get("provider") or {}).get("url")
+        print(f"Paste everything in\n  {r['prompt']}\ninto {site or 'the site'}. Save the answer in a text file, then run\n"
+              f"  kit-second-opinion import {shlex.quote(a.project)} FILE")
+        return 0
+    u = r["usage"] or {}
+    tokens = (f", {u['input_tokens']:,} tokens in and {u['output_tokens']:,} out"
+              if u.get("input_tokens") is not None and u.get("output_tokens") is not None else "")
+    print(f"{PROG}: {summary(r['counts'], r['findings'])} from {ch['profile']}{tokens}; saved {r['note']}")
+    print(f"Next: kit-review-loop merge {shlex.quote(a.project)} (the SO- rows join the decisions table)")
+    return 0
+
+
+def cmd_import(a):
+    proj = kit_doctext.project_dir(a.project)
+    note, n, counts = so.import_answer(proj, a.file, a.profile, a.draft)
+    print(f"{PROG}: {summary(counts, n)}; saved {note}")
+    if not n:
+        print(f"{PROG}: the answer has no findings table; read it in the note and add anything worth deciding to the "
+              "decisions table by hand")
+    print(f"Next: kit-review-loop merge {shlex.quote(a.project)}")
+    return 0
+
+
+def cmd_status(a):
+    proj = draft = None
+    if a.project or a.draft:
+        if not (a.project and a.draft):
+            print(f"{PROG}: give both PROJECT and DRAFT, or neither", file=sys.stderr)
+            return 1
+        proj, draft = where_to(a.project, a.draft)
+    s = so.status(proj, draft, a.profile, a.data_class)
+    if a.json:
+        print(json.dumps(s, indent=2, default=str))
+        return 0
+    print(f"Second opinion: {'on' if s['enabled'] else 'off'} (SECOND_OPINION; when it's on, kit-review-loop run asks "
+          "for one beside the four reviews)")
+    if not s["known"]:
+        print(f"Profile: {s['profile']} isn't in models.json. Add a provider and a profile for it, or set "
+              "SECOND_OPINION_PROFILE (kit/models/README.md shows how)")
+        return 0
+    print(f"Profile: {s['profile']}: provider {s['provider']} ({s['kind']}, phase {s['phase']}; models.json "
+          f"enabled_phase is {s['enabled_phase']}), model {s['model']}")
+    print(f"It may take data up to: {s['ceiling']} (its max_data_class, after the organization's cap)")
+    for dc, why in s["policy"].items():
+        print(f"  {dc}: {'allowed' if not why else 'refused: ' + why}")
+    c = s["credential"] or {}
+    if c.get("needed") is False:
+        print("Credential: none needed")
+    elif c:
+        names = " or ".join(x for x in (c.get("env") and f"environment variable {c['env']}",
+                                        c.get("entry") and f"credential store entry {c['entry']}") if x)
+        print(f"Credential: {names or 'none named in models.json'}: "
+              + (f"found ({c['found']})" if c.get("found") else "not found"))
+    if s["draft"]:
+        d = s["draft"]
+        print(f"Draft: {d['name']}, {d['chars']:,} characters: {d['class']} ({d['why']})")
+        if d["refused"]:
+            print(f"  It may not go: {d['refused']}")
+        else:
+            print("  It may go.")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("run")
+    p.add_argument("project")
+    p.add_argument("draft")
+    p.add_argument("--profile", help="a models.json profile (default: SECOND_OPINION_PROFILE)")
+    p.add_argument("--data-class", choices=so.kit_models.DATA_CLASSES,
+                   help="the draft's class, if it states none (it can raise a label, never lower one)")
+    p.add_argument("--ia", help="the IA a GDS draft rests on, sent with it")
+    p.add_argument("--yes", action="store_true", help="send without asking")
+    p = sub.add_parser("import")
+    p.add_argument("project")
+    p.add_argument("file", help="the answer, pasted into a text file")
+    p.add_argument("--profile", help="the profile it came from (default: the last prompt's, else SECOND_OPINION_PROFILE)")
+    p.add_argument("--draft", help="the draft it's about (default: the last prompt's)")
+    p = sub.add_parser("status")
+    p.add_argument("project", nargs="?")
+    p.add_argument("draft", nargs="?")
+    p.add_argument("--profile")
+    p.add_argument("--data-class", choices=so.kit_models.DATA_CLASSES)
+    p.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        return {"run": cmd_run, "import": cmd_import, "status": cmd_status}[a.cmd](a)
+    except so.Refused as e:
+        print(f"{PROG}: refused: {e}", file=sys.stderr)
+        return 2
+    except so.Failed as e:
+        print(f"{PROG}: the provider failed: {e}", file=sys.stderr)
+        return 3
+    except kit_doctext.Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

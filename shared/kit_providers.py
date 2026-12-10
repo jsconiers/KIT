@@ -1,11 +1,18 @@
-"""kit_providers: two small model clients behind one interface, standard library only.
+"""kit_providers: small model clients behind one interface, standard library only.
 
   AnthropicClient          the Anthropic Messages API (POST {base_url}/v1/messages)
   OpenAICompatibleClient   chat completions (POST {base_url}/chat/completions), which covers
                            OpenAI, Azure OpenAI (kind "azure-openai": deployment URL, api-version,
                            api-key header), Ollama, LM Studio, vLLM, and a LiteLLM proxy
+  CommandClient            kind "command": a local command line tool the owner names in models.json
+                           (a local model runner, say), given the prompt on standard input; its
+                           standard output is the answer. One turn, no tools. "command" is a list of
+                           arguments (or a string, split the way a shell would, but never run through
+                           one); "{model}" in an argument becomes the profile's model
+A provider of kind "manual" (a website, or anything else with no API) has no client: the second
+opinion (kit_second_opinion) writes its prompt to a file for the owner to paste instead.
 
-Both take Kit's neutral messages and tools and return a Result, so kit-delegate and kit-run don't
+They take Kit's neutral messages and tools and return a Result, so kit-delegate and kit-run don't
 care which provider answers.
 
 Neutral messages, oldest first:
@@ -23,6 +30,8 @@ headers and never into errors, logs, or reprs.
 """
 import json
 import os
+import shlex
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -206,9 +215,67 @@ class OpenAICompatibleClient:
                       data.get("model") or model)
 
 
+def command_args(command, model=""):
+    """A provider's "command" as a list of arguments, with {model} filled in. A string is split the way a shell
+    would (on Windows, keeping backslashes); it never goes through a shell."""
+    if isinstance(command, str):
+        if os.name == "nt":
+            args = [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in shlex.split(command, posix=False)]
+        else:
+            args = shlex.split(command)
+    elif isinstance(command, list) and all(isinstance(a, str) for a in command):
+        args = list(command)
+    else:
+        raise ProviderError('a command provider needs "command": a list of arguments, or a string')
+    if not args or not args[0].strip():
+        raise ProviderError('a command provider needs "command": the program to run first')
+    return [a.replace("{model}", model or "") for a in args]
+
+
+class CommandClient:
+    """A local command line tool as a provider: the prompt on standard input, the answer on standard output."""
+
+    def __init__(self, command, timeout=600, model_ids=None):
+        self.command = command
+        self.timeout = timeout
+        self.model_ids = model_ids or {}
+
+    def complete(self, model, system, messages, tools=None, max_output=4096):
+        if tools:
+            raise ProviderError("a command provider takes one prompt and no tools (use it for kit-delegate or the "
+                                "second opinion, not kit-run)")
+        model = self.model_ids.get(model, model)
+        args = command_args(self.command, model)
+        parts = [system] if system else []
+        parts += [m.get("content", "") for m in messages if m.get("role") == "user"]
+        prompt = "\n\n".join(p for p in parts if p)
+        try:
+            r = subprocess.run(args, input=prompt.encode("utf-8"), capture_output=True, timeout=self.timeout)
+        except FileNotFoundError:
+            raise ProviderError(f"the command provider's program isn't there: {args[0]}") from None
+        except subprocess.TimeoutExpired:
+            raise ProviderError(f"the command provider's program took longer than {self.timeout:g} s") from None
+        except OSError as e:
+            raise ProviderError(f"couldn't run the command provider's program {args[0]}: {e.strerror or e}") from None
+        out = r.stdout.decode("utf-8", "replace")
+        if r.returncode != 0:
+            err = r.stderr.decode("utf-8", "replace").strip().splitlines()
+            raise ProviderError(f"the command provider's program exited {r.returncode}"
+                                + (f": {err[-1][:200]}" if err else ""))
+        if not out.strip():
+            raise ProviderError("the command provider's program printed nothing")
+        return Result(out.strip(), [], "end", {"input_tokens": None, "output_tokens": None}, model)
+
+
 def client_for(provider, credential=None):
     """A client for a provider entry from models.json."""
     kind = provider.get("kind", "")
+    if kind == "command":
+        return CommandClient(provider.get("command"), float(provider.get("timeout_seconds", 600)),
+                             provider.get("model_ids"))
+    if kind == "manual":
+        raise ProviderError("a manual provider has no API: Kit writes its prompt to a file for you to paste "
+                            "(kit-second-opinion), and nothing calls it directly")
     timeout = float(provider.get("timeout_seconds", 120))
     if kind == "anthropic":
         return AnthropicClient(provider.get("base_url") or "https://api.anthropic.com", credential, timeout,

@@ -495,6 +495,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `REHEARSE_MODEL`, `REHEARSE_TIMEOUT` | opus, 900 s | `kit-rehearse`'s model and time limit |
 | `REVIEW_LOOP_MODEL`, `REVIEW_LOOP_TIMEOUT` | each agent's own, 1800 s | `kit-review-loop run`'s model (empty: the agent's) and time limit per agent run |
 | `READINESS_THRESHOLD` | 80 | The score a project needs, with all four review notes and no must fix, to read "Ready for ARB" (`kit-review-loop score`) |
+| `SECOND_OPINION` | off | `on`: `kit-review-loop run` also asks another model for a second opinion of the draft (`kit-second-opinion`), whose SO- findings join the decisions table |
+| `SECOND_OPINION_PROFILE` | second-opinion | The models.json profile that gives it: any API provider, a local `command`, or a `manual` website you paste into. No fallback: a refused second opinion goes nowhere else |
+| `SECOND_OPINION_DATA_CLASS` | confidential | The class of a draft that states none (its own label, a Word sensitivity label or footer marking, facts.md, or `--data-class` decide otherwise; a label always wins) |
+| `SECOND_OPINION_MAX_CHARS`, `SECOND_OPINION_MAX_OUTPUT` | 200000, 4096 | The longest draft sent, in characters (longer is refused), and the longest answer asked for, in tokens |
 | `MONTH_REPORT_MODES` | morning weekly worklist eod review-loop kit-run:* | The run kinds `kit-wins month` lists by name; every other run is one "other runs" line |
 | `TICKET_WATCH`, `TICKET_SERVER`, `TICKET_TOOLS`, `TICKET_QUERY` | off, empty | The morning ticket watcher: the gateway searches this connector with these read-only tools for your tickets (empty query: where you're the caller, requester, or assignee); `kit-tickets diff` reports what changed |
 | `TICKET_MAX`, `TICKET_DAYS` | 40, 14 | Most tickets the watcher checks, and how many days back a closed one still counts |
@@ -562,6 +566,17 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   `kit-review-loop run PROJECT NEXT-DRAFT --only reviewer`. The runs read Kit's folder and the
   library and write only in the project; they get no shell, web, or MCP servers, so the reviewer's
   document QA scripts and `kit-exceptions` are skipped (the notes say so).
+- **A second opinion from another model:** add the provider to `models.json` (an API with its URL and the name of
+  its credential, a local Ollama, a `command`, or a `manual` website), point the `second-opinion` profile at it, and
+  check with `kit-second-opinion status PROJECT DRAFT`, which says what the profile may take and whether that draft
+  may go. Then `SECOND_OPINION="on"` (`kit-settings`), and `kit-review-loop run` asks for one beside the four
+  reviews; `kit-second-opinion run PROJECT DRAFT` asks on its own. A draft goes only where its data class may (an
+  unlabeled draft counts as confidential), the provider's phase must be enabled, and the organization profile must
+  allow it; the second opinion never falls back to another provider. Its findings are SO- rows in the decisions
+  table, and only what you accept reaches the writer. With a `manual` profile, paste
+  `second-opinion/prompt-<date>.md` into the site and bring the answer back with
+  `kit-second-opinion import PROJECT FILE`. Each send is in the audit folder's `models-YYYY-MM.jsonl` (kit-audit
+  counts them) and in kit-cost.
 - **Your how-to site:** `kit-docsite init ~/Documents/Knowledge-Base`, then set `DOCSITE_DIR` to that folder
   (`kit-settings`). Install a build tool yourself, in its own environment, pinned, after checking it for advisories
   (for example `python3 -m venv ~/Claude/Agents/kit/.install/venvs/zensical` and `pip install zensical==0.1.6` in it);

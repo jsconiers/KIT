@@ -10,7 +10,7 @@ Kit's model config never holds a credential. A provider names where one lives in
                                  `cmdkey /generic:NAME /user:kit /pass` (it asks for the value)
 
 The environment variable wins when both are set and present. Local providers (Ollama, LM Studio,
-and anything with "credential_required": false) need none.
+a local command, a manual one, and anything with "credential_required": false) need none.
 
 The value is wrapped in a Credential: printing it, logging it, or putting it in an exception shows
 "<credential: hidden>". Code that sends a request calls .reveal() at the last moment. Nothing here
@@ -28,7 +28,7 @@ import shutil
 import subprocess
 import sys
 
-LOCAL_KINDS = {"ollama", "lmstudio", "local"}
+LOCAL_KINDS = {"ollama", "lmstudio", "local", "command", "manual"}   # need no credential
 # This computer's credential store, by the name people know it by; None where Kit has none.
 STORE = "Credential Manager" if os.name == "nt" else "Keychain" if sys.platform == "darwin" else None
 

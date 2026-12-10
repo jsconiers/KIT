@@ -11,11 +11,11 @@
   kit-cost record --mode MODE --rc N --json-file FILE [--log FILE]
                                     used by run.sh: read one run's JSON output, write its text
                                     result to the log, and add a line to the ledger
-  kit-cost record-usage --source delegate|kit-run --provider P --model M [--input N] [--output N]
-                        [--cost USD] [--mode MODE]
+  kit-cost record-usage --source delegate|kit-run|second-opinion --provider P --model M [--input N]
+                        [--output N] [--cost USD] [--mode MODE]
                                     add a line for model use outside Claude Code's own runs (the
-                                    kit-delegate tool and the kit-run runtime); without --cost the
-                                    line counts as "not priced"
+                                    kit-delegate tool, the kit-run runtime, and the second opinion);
+                                    without --cost the line counts as "not priced"
   kit-cost limit [--json]           Claude's usage limit: whether one is recorded now (the runs stand down
                                     until it resets), and this month's spend and projection against
                                     USAGE_LIMIT_MONTHLY_USD
@@ -501,7 +501,7 @@ def main(argv):
     rec.add_argument("--json-file", required=True)
     rec.add_argument("--log")
     ru = sub.add_parser("record-usage")
-    ru.add_argument("--source", required=True, choices=["delegate", "kit-run"])
+    ru.add_argument("--source", required=True, choices=["delegate", "kit-run", "second-opinion"])
     ru.add_argument("--provider", required=True)
     ru.add_argument("--model", required=True)
     ru.add_argument("--input", type=int)

@@ -384,12 +384,23 @@
     {
       "name": "kit-review-loop",
       "area": "arch",
-      "help": "The review loop for a draft IA or GDS: `plan` shows the steps, agent commands, and cost; `run` runs the reviewer, then the red team, threat modeler, and standards checker side by side, unattended, and reports the cost (Claude Code asks first); `merge` puts every finding in one table ranked must fix, should fix, nit, for your accept, change, or reject; `feedback` turns your decisions into the writer's `feedback-v<next>.md`; `score` gives one \"ready for ARB\" score from the latest reviewer, red team, threat model, and standards notes, and `status` lists every project's. One click in `kit-settings ui` (Review loop) runs it, and the dashboard's Reviews panel links each result",
+      "help": "The review loop for a draft IA or GDS: `plan` shows the steps, agent commands, and cost; `run` runs the reviewer, then the red team, threat modeler, and standards checker side by side, unattended, and reports the cost (Claude Code asks first); `merge` puts every finding in one table ranked must fix, should fix, nit, for your accept, change, or reject; `feedback` turns your decisions into the writer's `feedback-v<next>.md`; `score` gives one \"ready for ARB\" score from the latest reviewer, red team, threat model, and standards notes, and `status` lists every project's. With `SECOND_OPINION=\"on\"`, `run` also asks another model for a second opinion (kit-second-opinion) and `merge` puts its SO- findings in the same table. One click in `kit-settings ui` (Review loop) runs it, and the dashboard's Reviews panel links each result",
       "session": {
         "allow": ["plan *", "score *", "status", "status *"],
         "allow_why": "The plan only reads (it prints the steps, the agent commands, and the cost), and so do the readiness score and status.",
         "ask": ["run *"],
-        "ask_why": "The run starts four paid agent runs on a draft, so it asks first (plan, merge, and feedback make no model call)."
+        "ask_why": "The run starts four paid agent runs on a draft, and a second opinion when it's on, so it asks first (plan, merge, and feedback make no model call)."
+      }
+    },
+    {
+      "name": "kit-second-opinion",
+      "area": "arch",
+      "help": "Another model's opinion of a draft IA or GDS, for the review loop's decisions table: `run` sends the draft as one prompt (no tools, no file access) to the profile `SECOND_OPINION_PROFILE` names in models.json, any API, a local `command`, or a `manual` website you paste into, after a data-class gate with no fallback, and saves its findings as SO-1, SO-2, ... in `reviews/`; `import` saves an answer you pasted back; `status` shows the profile, what it may take, and whether a draft may go. Nothing reaches the writer until you accept it in the decisions table",
+      "session": {
+        "allow": ["status", "status *", "import *"],
+        "allow_why": "Status only reads, and import saves an answer you pasted as a review note in the project; neither sends anything.",
+        "ask": ["run *"],
+        "ask_why": "A run sends a draft to another model, outside Claude, so it asks first."
       }
     },
     {

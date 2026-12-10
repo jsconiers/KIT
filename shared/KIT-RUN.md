@@ -10,7 +10,10 @@ model, or an agent can run without Claude Code at all.
 | `kit-run` | 3 | Runs one of Kit's agents outside Claude Code, on any profile, with a tool loop and Kit's guardrails rebuilt | **Experimental.** Check its output |
 
 Both follow the rules in `models/README.md`: `enabled_phase`, data class, the organization
-profile, fallback to Claude, credentials by name only, and usage in kit-cost's ledger.
+profile, fallback to Claude, credentials by name only, and usage in kit-cost's ledger. A `command`
+provider (a local program given the prompt on standard input) works with kit-delegate but not
+kit-run, which needs tools; a `manual` one (a website) works with neither: it's for the second
+opinion (`kit-second-opinion`), which writes a prompt file for you to paste.
 
 ## kit-delegate
 
