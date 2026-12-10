@@ -6,8 +6,8 @@ how to start. For depth, see the [design guide](DESIGN-GUIDE.md); for installing
 
 | | |
 |---|---|
-| Describes | Kit 1.8.10 |
-| Date | 30-Nov-2026 |
+| Describes | Kit 1.8.11 |
+| Date | 10-Dec-2026 |
 | Audience | Architects, team leads, and reviewers deciding whether to adopt Kit |
 | Licence | All rights reserved; see [LICENSE](../LICENSE) |
 

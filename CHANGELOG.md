@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.11] - 2026-12-10
 
 ### Added
 - `kit-docsite`: your personal how-to site (links, how-tos, reference notes, and Kit's own docs), built as a static
