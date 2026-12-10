@@ -167,6 +167,7 @@ command registry:
 | `kit-settings` | How briefs reach you and which app your to-dos sync with, work and personal; `show --all` lists every setting (run config, setup fields, JSON configs) with its source, status, and description; `ui` opens a local page to change the safe ones, grouped by area with search, plain-English help, and one Review & save step that takes a snapshot first |
 | `kit-docs-archive` | Moves superseded versions of your documents (Word, PowerPoint, PDF, Excel) into the docs folder's `archive/`; preview first, `--yes` moves; skips open or locked files; nothing is deleted |
 | `kit-config` | Configuration snapshots: `snapshot`, `list`, `diff`, and `restore` Kit's settings (never credentials); restore previews first and snapshots the current state, so it can be undone. Taken automatically before every settings save, install, and update |
+| `kit-docsite` | Your personal how-to site (links, how-tos, reference notes, Kit's docs) in DOCSITE_DIR: `init DIR`, `new TITLE`, `build` (Zensical or MkDocs; Kit's docs and glossary regenerated; the built pages checked for outside fetches), `check` (front matter, raw HTML, secret-shaped strings, stale pages), `status`, `open`. Opened from disk with offline search; written to move to SharePoint or Confluence later. Never installs anything |
 
 **Architecture work**
 

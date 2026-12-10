@@ -562,6 +562,11 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   `kit-review-loop run PROJECT NEXT-DRAFT --only reviewer`. The runs read Kit's folder and the
   library and write only in the project; they get no shell, web, or MCP servers, so the reviewer's
   document QA scripts and `kit-exceptions` are skipped (the notes say so).
+- **Your how-to site:** `kit-docsite init ~/Documents/Knowledge-Base`, then set `DOCSITE_DIR` to that folder
+  (`kit-settings`). Install a build tool yourself, in its own environment, pinned, after checking it for advisories
+  (for example `python3 -m venv ~/Claude/Agents/kit/.install/venvs/zensical` and `pip install zensical==0.1.6` in it);
+  Kit never installs one. Then `kit-docsite new "How to ..."`, `kit-docsite build`, and `kit-docsite open`.
+  `DOCSITE_REFRESH="on"` rebuilds it every morning. Keep project records (IAs, designs, decisions, minutes) out of it.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.

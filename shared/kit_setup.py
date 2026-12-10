@@ -118,6 +118,8 @@ ALLOW += [
     "Bash(kit-acronyms *)",
     # kit-pages: It reads documents and writes, only with --write, a report in reviews/.
     "Bash(kit-pages *)",
+    # kit-docsite: It writes only in the site folder (and init only in a new or empty folder).
+    "Bash(kit-docsite *)",
     # kit-facts: The fact sheet's reading commands; set and remove change it, so Claude Code asks.
     "Bash(kit-facts show *)", "Bash(kit-facts check *)", "Bash(kit-facts check-all *)",
     # kit-drift: The copy drift watcher reads documents and writes, only with --write, a report.

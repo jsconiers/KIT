@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""kit-docsite: your personal how-to site (links, how-tos, reference notes, and Kit's own docs), built as a static
+site you open from disk, with search that works offline.
+
+  kit-docsite init DIR [--title T]     start a site in DIR from Kit's template (refuses a folder that has one)
+  kit-docsite build [--dir D] [--quiet] [--brief]
+                                       refresh the generated pages, build site/ with Zensical (or MkDocs), then
+                                       check the built site for anything it would fetch from the internet
+  kit-docsite new TITLE [--section S] [--dir D]
+                                       a new page from docs/_templates/how-to.md (section how-to by default);
+                                       prints the line to add to nav in mkdocs.yml
+  kit-docsite check [--dir D] [--json] the page rules (front matter, no raw HTML, no secret-shaped strings,
+                                       reviewed in the last DOCSITE_STALE_DAYS) and the built site's outside fetches
+  kit-docsite status [--dir D] [--json]
+                                       the folder, the build tool and its version, pages, last build
+  kit-docsite open [--dir D]           open site/index.html in your browser
+
+The site lives in DOCSITE_DIR (shared/morning/config; --dir overrides). Pages are plain Markdown with front matter
+(title, tags, owner, reviewed) and only the features that map to Confluence macros and SharePoint web parts, so the
+site can move to an official SharePoint or Confluence site later. Project records (IAs, design specifications,
+decisions, minutes, briefs) don't belong here.
+
+Generated on every build (edit the sources, not these): docs/kit/ from Kit's docs in DOCSITE_KIT_SRC (default:
+Kit's installed copy, ~/Claude/Agents/kit/.install), with the links between them rewritten, and
+docs/reference/glossary.md from Kit's shared glossary (memory/glossary.md). Personal notes are never read.
+
+Build tool: zensical (preferred) or mkdocs, from DOCSITE_VENV/bin (default ~/Claude/Agents/kit/.install/venvs/
+zensical), else the PATH; DOCSITE_TOOL="zensical" or "mkdocs" picks one. Nothing is installed: when neither is
+found, it prints the pinned install lines. The template vendors the offline-search shim and turns web fonts off,
+and build reports any script, stylesheet, or image the built pages would load from outside DOCSITE_ALLOW_HOSTS.
+
+DOCSITE_REFRESH="on" rebuilds the site in each morning run (no model call); the brief gets a line only when the
+build fails or the check finds something. Exit status: 0 fine, 1 findings or a failed build, 2 a usage problem.
+"""
+import argparse
+import datetime as dt
+import html.parser
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+PROG = "kit-docsite"
+HERE = pathlib.Path(__file__).resolve().parent
+TEMPLATE = HERE.parent / "docsite/template"
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+CONFIG = KIT / ".install/shared/morning/config"
+IS_WIN = os.name == "nt"
+
+# Kit's docs: path under the source -> page name in docs/kit/.
+KIT_DOCS = [
+    ("README.md", "kit-readme.md", "README"), ("INSTALL.md", "kit-install.md", "Install"),
+    ("DESIGN.md", "kit-design.md", "Design"), ("ONBOARDING.md", "kit-onboarding.md", "Onboarding"),
+    ("GOVERNANCE.md", "kit-governance.md", "Governance"), ("DEPENDENCIES.md", "kit-dependencies.md", "Dependencies"),
+    ("CHANGELOG.md", "kit-changelog.md", "Changelog"), ("docs/OVERVIEW.md", "kit-overview.md", "Overview"),
+    ("docs/DESIGN-GUIDE.md", "kit-design-guide.md", "Design guide"),
+    ("docs/CONNECTIVITY.md", "kit-connectivity.md", "Connectivity"),
+    ("shared/KIT-RUN.md", "kit-run.md", "Running Kit"),
+]
+FRONT_KEYS = ("title", "tags", "owner", "reviewed")
+RAW_HTML = re.compile(r"<\s*(div|span|script|style|iframe|table|font|center|img|form|input|button)\b", re.I)
+SECRET = re.compile(r"(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abpr]-[A-Za-z0-9-]{10,}"
+                    r"|sk-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+                    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
+PIN_HINT = ("pip install zensical==0.1.6   (into its own environment, e.g. python3 -m venv "
+            "~/Claude/Agents/kit/.install/venvs/zensical; check the version for advisories first)")
+
+
+def say(msg, quiet=False):
+    if not quiet:
+        print(msg, flush=True)
+
+
+def die(msg, code=2):
+    print(f"{PROG}: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def setting(key, default=""):
+    if os.environ.get(key):
+        return os.environ[key]
+    try:
+        m = re.search(rf'^{key}="?([^"\n]*)"?\s*$', CONFIG.read_text(encoding="utf-8", errors="ignore"), re.M)
+    except OSError:
+        m = None
+    return m.group(1).strip() if m and m.group(1).strip() else default
+
+
+def today():
+    t = os.environ.get("KIT_TODAY")
+    return dt.date.fromisoformat(t) if t else dt.date.today()
+
+
+def fmt(d):
+    return d.strftime("%d-%b-%Y")
+
+
+def site_dir(arg):
+    raw = arg or setting("DOCSITE_DIR")
+    if not raw:
+        die("no site folder: set DOCSITE_DIR (kit-settings) or pass --dir, or start one with kit-docsite init DIR")
+    d = pathlib.Path(os.path.expanduser(raw)).resolve()
+    if not (d / "mkdocs.yml").is_file():
+        die(f"{d} has no mkdocs.yml; start a site there with: kit-docsite init {d}")
+    return d
+
+
+# ---- front matter ----------------------------------------------------------------------------------------------------
+def front_matter(text):
+    if not text.startswith("---"):
+        return None
+    end = text.find("\n---", 3)
+    if end < 0:
+        return None
+    fm = {}
+    for line in text[3:end].splitlines():
+        if ":" in line and not line.startswith((" ", "\t", "#")):
+            k, v = line.split(":", 1)
+            fm[k.strip()] = v.strip()
+    return fm
+
+
+def parse_reviewed(v):
+    for f in ("%d-%b-%Y", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(v.strip().strip("'\""), f).date()
+        except ValueError:
+            pass
+    return None
+
+
+# ---- the build tool --------------------------------------------------------------------------------------------------
+def find_tool():
+    venv = pathlib.Path(os.path.expanduser(setting("DOCSITE_VENV", "~/Claude/Agents/kit/.install/venvs/zensical")))
+    want = setting("DOCSITE_TOOL", "auto").lower()
+    names = ["zensical", "mkdocs"] if want == "auto" else [want]
+    for name in names:
+        for cand in (venv / ("Scripts" if IS_WIN else "bin") / (name + (".exe" if IS_WIN else "")),):
+            if cand.is_file():
+                return name, str(cand)
+        p = shutil.which(name)
+        if p:
+            return name, p
+    return None, None
+
+
+def tool_version(path):
+    try:
+        out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=60)
+        return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr).strip() else "?"
+    except (OSError, subprocess.SubprocessError):
+        return "?"
+
+
+# ---- generated pages -------------------------------------------------------------------------------------------------
+def banner(src, title):
+    return (f"---\ntitle: {title}\ntags: [kit, generated]\nowner: Kit\nreviewed: {fmt(today())}\n---\n\n"
+            f'!!! note "Generated"\n    Copied from `{src}` by kit-docsite. Edit the source, not this page.\n\n')
+
+
+def refresh_generated(d):
+    src_root = pathlib.Path(os.path.expanduser(setting("DOCSITE_KIT_SRC", str(KIT / ".install"))))
+    kit_dir = d / "docs/kit"
+    kit_dir.mkdir(parents=True, exist_ok=True)
+    for old in kit_dir.glob("kit-*.md"):
+        old.unlink()
+    present = [(s, p, t) for s, p, t in KIT_DOCS if (src_root / s).is_file()]
+    rules = [(re.compile(r"\]\((?:\.\./)*(?:(?:docs|shared)/)?" + re.escape(pathlib.PurePosixPath(s).name)
+                         + r"(?=[#)])"), "](" + p) for s, p, _ in present]
+    for s, p, t in present:
+        text = (src_root / s).read_text(encoding="utf-8", errors="replace")
+        for rx, rep in rules:
+            text = rx.sub(rep, text)
+        (kit_dir / p).write_text(banner(src_root / s, f"Kit {t}") + text, encoding="utf-8")
+    lines = [f"---\ntitle: Kit\ntags: [kit, generated]\nowner: Kit\nreviewed: {fmt(today())}\n---\n", "# Kit", "",
+             f"Kit's own documentation, copied from `{src_root}` on every build.", ""]
+    lines += [f"- [{t}]({p})" for _, p, t in present] or ["No Kit docs were found at that path (DOCSITE_KIT_SRC)."]
+    (kit_dir / "index.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    gl = KIT / "memory/glossary.md"
+    ref = d / "docs/reference"
+    ref.mkdir(parents=True, exist_ok=True)
+    if gl.is_file():
+        body = gl.read_text(encoding="utf-8", errors="replace")
+        body = re.sub(r"\A# .*\n", "", body)
+        (ref / "glossary.md").write_text(banner(gl, "Glossary") + "# Glossary\n" + body, encoding="utf-8")
+    elif not (ref / "glossary.md").exists():
+        (ref / "glossary.md").write_text(banner(gl, "Glossary") + "# Glossary\n\nNo glossary yet.\n", encoding="utf-8")
+    return len(present)
+
+
+# ---- the built site's outside fetches --------------------------------------------------------------------------------
+class Loads(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.urls = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("script", "img", "iframe", "audio", "video", "source") and a.get("src"):
+            self.urls.append(a["src"])
+        if tag == "link" and a.get("href") and (a.get("rel") or "").lower() in (
+                "stylesheet", "preload", "prefetch", "preconnect", "icon", "modulepreload", "manifest"):
+            self.urls.append(a["href"])
+
+
+def outside_fetches(d):
+    allow = [h.strip().lower() for h in setting("DOCSITE_ALLOW_HOSTS").split(",") if h.strip()]
+    found = {}
+    site = d / "site"
+    for page in site.rglob("*.html") if site.is_dir() else []:
+        p = Loads()
+        try:
+            p.feed(page.read_text(encoding="utf-8", errors="replace"))
+        except Exception:  # noqa: BLE001 - a page we can't parse is reported, not fatal
+            found.setdefault("(unparsable page)", set()).add(str(page.relative_to(site)))
+            continue
+        for u in p.urls:
+            m = re.match(r"(?:https?:)?//([^/:]+)", u, re.I)
+            if m and not any(m.group(1).lower() == h or m.group(1).lower().endswith("." + h) for h in allow):
+                found.setdefault(u, set()).add(str(page.relative_to(site)))
+    return {u: sorted(v) for u, v in sorted(found.items())}
+
+
+# ---- page rules ------------------------------------------------------------------------------------------------------
+def page_findings(d):
+    stale = int(setting("DOCSITE_STALE_DAYS", "180") or 180)
+    out = []
+    for page in sorted((d / "docs").rglob("*.md")):
+        rel = page.relative_to(d / "docs").as_posix()
+        if rel.startswith("_templates/"):
+            continue
+        text = page.read_text(encoding="utf-8", errors="replace")
+        fm = front_matter(text)
+        if fm is None:
+            out.append((rel, "no front matter (title, tags, owner, reviewed)"))
+        else:
+            miss = [k for k in FRONT_KEYS if k not in fm and not (k == "tags" and rel.endswith("tags.md"))]
+            if miss:
+                out.append((rel, "front matter lacks " + ", ".join(miss)))
+            r = parse_reviewed(fm.get("reviewed", ""))
+            if "reviewed" in fm and not r:
+                out.append((rel, f"reviewed date not DD-Mmm-YYYY: {fm['reviewed']}"))
+            elif r and (today() - r).days > stale:
+                out.append((rel, f"not reviewed in {stale} days (last {fmt(r)})"))
+        body = re.sub(r"```.*?```", "", text, flags=re.S)
+        if RAW_HTML.search(body):
+            out.append((rel, "raw HTML (won't carry over to SharePoint or Confluence)"))
+        if SECRET.search(text):
+            out.append((rel, "a secret-shaped string (refer to the Keychain entry by name instead)"))
+    return out
+
+
+# ---- commands --------------------------------------------------------------------------------------------------------
+def cmd_init(a):
+    d = pathlib.Path(os.path.expanduser(a.dir)).resolve()
+    if (d / "mkdocs.yml").exists():
+        die(f"{d} already has a site (mkdocs.yml); nothing changed")
+    if d.exists() and any(d.iterdir()):
+        die(f"{d} isn't empty; pick an empty or new folder")
+    shutil.copytree(TEMPLATE, d, dirs_exist_ok=True)
+    owner = setting("OWNER_NAME", "Owner")
+    for f in d.rglob("*"):
+        if f.is_file() and f.suffix in (".md", ".yml"):
+            t = f.read_text(encoding="utf-8")
+            t = t.replace("SITE_TITLE", a.title).replace("OWNER", owner).replace("TODAY", fmt(today()))
+            f.write_text(t, encoding="utf-8")
+    say(f"Started a site in {d}. Next: kit-docsite build --dir {d}")
+    say("Set DOCSITE_DIR to this folder (kit-settings) so the other commands find it without --dir.")
+    return 0
+
+
+def cmd_new(a):
+    d = site_dir(a.dir)
+    slug = re.sub(r"[^a-z0-9]+", "-", a.title.lower()).strip("-")[:60] or "page"
+    target = d / "docs" / a.section / f"{slug}.md"
+    if target.exists():
+        die(f"{target.relative_to(d)} already exists; nothing changed")
+    tpl = d / "docs/_templates/how-to.md"
+    text = tpl.read_text(encoding="utf-8") if tpl.is_file() else "---\ntitle: T\ntags: []\nowner: O\nreviewed: R\n---\n"
+    text = re.sub(r"^title: .*$", f"title: {a.title}", text, count=1, flags=re.M)
+    text = re.sub(r"^reviewed: .*$", f"reviewed: {fmt(today())}", text, count=1, flags=re.M)
+    text = re.sub(r"^owner: OWNER$", f"owner: {setting('OWNER_NAME', 'Owner')}", text, count=1, flags=re.M)
+    text = re.sub(r"^# How to \.\.\.$", f"# {a.title}", text, count=1, flags=re.M)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    say(f"Made {target}")
+    say(f"Add it to nav in mkdocs.yml, under its section:\n      - {a.title}: {a.section}/{slug}.md")
+    return 0
+
+
+def cmd_build(a):
+    d = site_dir(a.dir)
+    name, path = find_tool()
+    if not path:
+        msg = f"no build tool found (zensical or mkdocs). Nothing is installed by Kit; to add one:\n  {PIN_HINT}"
+        if a.brief:
+            print(f"How-to site\nNot rebuilt: {msg.splitlines()[0]}")
+            return 1
+        die(msg, 1)
+    n = refresh_generated(d)
+    args = [path, "build", "--clean"] + (["-f", "mkdocs.yml"] if name == "zensical" else ["--quiet"])
+    env = dict(os.environ, NO_MKDOCS_2_WARNING="1")
+    try:
+        r = subprocess.run(args, cwd=d, capture_output=True, text=True, timeout=600, env=env)
+    except (OSError, subprocess.SubprocessError) as e:
+        r = None
+        err = str(e)
+    if r is None or r.returncode != 0 or not (d / "site/index.html").is_file():
+        detail = err if r is None else (r.stderr or r.stdout).strip()[-1500:]
+        if a.brief:
+            print(f"How-to site\nThe build failed ({name}); run kit-docsite build for the details.")
+            return 1
+        die(f"the {name} build failed:\n{detail}", 1)
+    fetches = outside_fetches(d)
+    findings = page_findings(d)
+    if a.brief:
+        if fetches or findings:
+            print(f"How-to site\nRebuilt, with {len(findings)} page finding(s) and {len(fetches)} outside fetch(es); "
+                  "run kit-docsite check.")
+        return 0
+    say(f"Built {d / 'site/index.html'} with {name} ({n} Kit docs copied).", a.quiet)
+    if fetches:
+        say(f"The built pages would load {len(fetches)} thing(s) from outside (set DOCSITE_ALLOW_HOSTS for ones you "
+            "accept):")
+        for u, pages in fetches.items():
+            say(f"  {u}  (in {pages[0]}{' and others' if len(pages) > 1 else ''})")
+    if findings and not a.quiet:
+        say(f"{len(findings)} page finding(s); run kit-docsite check.")
+    return 1 if fetches else 0
+
+
+def cmd_check(a):
+    d = site_dir(a.dir)
+    findings = page_findings(d)
+    fetches = outside_fetches(d)
+    built = (d / "site/index.html").is_file()
+    if a.json:
+        print(json.dumps({"dir": str(d), "built": built, "pages": [{"page": p, "finding": f} for p, f in findings],
+                          "outside_fetches": fetches}, indent=2))
+    else:
+        for p, f in findings:
+            print(f"{p}: {f}")
+        for u, pages in fetches.items():
+            print(f"site loads {u} (in {pages[0]}{' and others' if len(pages) > 1 else ''})")
+        if not built:
+            print("site/ isn't built yet; run kit-docsite build to check its outside fetches.")
+        if not findings and not fetches:
+            print("No findings.")
+    return 1 if findings or fetches else 0
+
+
+def cmd_status(a):
+    d = site_dir(a.dir)
+    name, path = find_tool()
+    pages = [p for p in (d / "docs").rglob("*.md") if not p.relative_to(d / "docs").as_posix().startswith("_templates/")]
+    idx = d / "site/index.html"
+    built = dt.datetime.fromtimestamp(idx.stat().st_mtime).strftime("%d-%b-%Y %H:%M") if idx.is_file() else None
+    info = {"dir": str(d), "tool": name, "tool_path": path, "tool_version": tool_version(path) if path else None,
+            "pages": len(pages), "generated": sum(1 for p in pages if "/kit/" in p.as_posix()) + 1,
+            "last_build": built, "refresh_in_morning_run": setting("DOCSITE_REFRESH", "off") == "on"}
+    if a.json:
+        print(json.dumps(info, indent=2))
+        return 0
+    print(f"Site:        {d}")
+    tool_line = f"{name} ({info['tool_version']}) at {path}" if path else "none found; " + PIN_HINT
+    print(f"Build tool:  {tool_line}")
+    print(f"Pages:       {info['pages']} ({info['generated']} generated)")
+    print(f"Last build:  {built or 'never'}")
+    print(f"Morning run: {'rebuilds it (DOCSITE_REFRESH on)' if info['refresh_in_morning_run'] else 'off'}")
+    return 0
+
+
+def cmd_open(a):
+    d = site_dir(a.dir)
+    idx = d / "site/index.html"
+    if not idx.is_file():
+        die("site/ isn't built yet; run kit-docsite build", 1)
+    if IS_WIN:
+        os.startfile(str(idx))  # noqa: S606 - opens the local file in the default browser
+    else:
+        subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(idx)], check=False)
+    print(f"Opened {idx}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description="Your personal how-to site, built and checked locally.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("init")
+    p.add_argument("dir")
+    p.add_argument("--title", default="Knowledge Base")
+    p = sub.add_parser("build")
+    p.add_argument("--dir")
+    p.add_argument("--quiet", action="store_true")
+    p.add_argument("--brief", action="store_true", help="one line for the morning brief, only when something's wrong")
+    p = sub.add_parser("new")
+    p.add_argument("title")
+    p.add_argument("--section", default="how-to")
+    p.add_argument("--dir")
+    for n in ("check", "status"):
+        p = sub.add_parser(n)
+        p.add_argument("--dir")
+        p.add_argument("--json", action="store_true")
+    p = sub.add_parser("open")
+    p.add_argument("--dir")
+    a = ap.parse_args(argv)
+    if a.cmd == "new" and (".." in pathlib.PurePath(a.section).parts or pathlib.PurePath(a.section).is_absolute()):
+        die("--section must be a folder under docs/")
+    return {"init": cmd_init, "build": cmd_build, "new": cmd_new, "check": cmd_check, "status": cmd_status,
+            "open": cmd_open}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

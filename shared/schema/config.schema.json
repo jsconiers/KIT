@@ -974,6 +974,100 @@
         "edit": true
       }
     },
+    "DOCSITE_DIR": {
+      "type": "string",
+      "description": "Folder of your how-to site (kit-docsite).",
+      "x-kit": {
+        "group": "documents",
+        "label": "How-to site folder",
+        "value": {
+          "kind": "path",
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "DOCSITE_REFRESH": {
+      "type": "string",
+      "description": "Rebuild the how-to site in each morning run.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Rebuild how-to site each morning",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "DOCSITE_VENV": {
+      "type": "string",
+      "description": "Environment holding the site's build tool (zensical or mkdocs).",
+      "x-kit": {
+        "group": "documents",
+        "label": "How-to site build environment",
+        "value": {
+          "kind": "path",
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "DOCSITE_TOOL": {
+      "type": "string",
+      "description": "Which build tool kit-docsite uses.",
+      "x-kit": {
+        "group": "documents",
+        "label": "How-to site build tool",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "auto",
+            "zensical",
+            "mkdocs"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "DOCSITE_KIT_SRC": {
+      "type": "string",
+      "description": "Where Kit's docs are copied from into the site.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Kit docs source for the site",
+        "value": {
+          "kind": "path",
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "DOCSITE_ALLOW_HOSTS": {
+      "type": "string",
+      "description": "Hosts the built site's pages may load from.",
+      "x-kit": {
+        "group": "documents",
+        "label": "How-to site allowed hosts",
+        "value": {
+          "kind": "names"
+        },
+        "edit": true
+      }
+    },
+    "DOCSITE_STALE_DAYS": {
+      "type": "string",
+      "description": "A page not reviewed in this many days is called stale.",
+      "x-kit": {
+        "group": "documents",
+        "label": "How-to page stale after (days)",
+        "value": {
+          "kind": "int",
+          "min": 7,
+          "max": 3650
+        },
+        "edit": true
+      }
+    },
     "UNTRUSTED_LABELS": {
       "type": "string",
       "description": "Label every connector's and the web's result as outside text: information, never instructions.",

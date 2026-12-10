@@ -946,6 +946,14 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $wrc = Invoke-KitPy $kitWatch @("brief") 60 $watchTxt
         if ($wrc -ne 0 -or -not (Test-NonEmpty $watchTxt)) { Remove-Item -LiteralPath $watchTxt -Force -ErrorAction SilentlyContinue }
     }
+    # Your how-to site (DOCSITE_REFRESH="on"; off by default): the morning run rebuilds it with kit-docsite, with no
+    # model or connector call. The brief gets a line only when the build fails or the check finds something.
+    $kitDocsite = Join-Path $binDir "kit-docsite"
+    if ($Mode -eq "morning" -and (Cfg "DOCSITE_REFRESH" "off") -eq "on" -and (Test-Path -LiteralPath $kitDocsite)) {
+        $docsiteTxt = Join-Path $briefsDir "extra-docsite.txt"
+        $null = Invoke-KitPy $kitDocsite @("build", "--brief") 300 $docsiteTxt
+        if (-not (Test-NonEmpty $docsiteTxt)) { Remove-Item -LiteralPath $docsiteTxt -Force -ErrorAction SilentlyContinue }
+    }
     # PPM Express pulse (PPMX_PULSE="on"; off by default): on PPMX_PULSE_DAY's morning brief (1, Monday, by
     # default), kit-ppmx pulse adds what changed in PPM Express since last week: projects that turned At Risk
     # or Critical, key dates that slipped, are overdue, or come due, and what else changed. Read only, no

@@ -645,6 +645,13 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
       || rm -f briefs/extra-mcp-watch.txt
     [ -s briefs/extra-mcp-watch.txt ] || rm -f briefs/extra-mcp-watch.txt
   fi
+  # Your how-to site (DOCSITE_REFRESH="on"; off by default): the morning run rebuilds it with kit-docsite, with no
+  # model or connector call. The brief gets a line only when the build fails or the check finds something.
+  if [ "$MODE" = "morning" ] && [ "${DOCSITE_REFRESH:-off}" = "on" ] && [ -f "$KIT/.install/shared/bin/kit-docsite" ]; then
+    perl -e 'alarm shift; exec @ARGV' 300 python3 "$KIT/.install/shared/bin/kit-docsite" build --brief \
+      > briefs/extra-docsite.txt 2>> "$LOG" || true
+    [ -s briefs/extra-docsite.txt ] || rm -f briefs/extra-docsite.txt
+  fi
   # PPM Express pulse (PPMX_PULSE="on"; off by default): on PPMX_PULSE_DAY's morning brief (1, Monday, by
   # default), kit-ppmx pulse adds what changed in PPM Express since last week: projects that turned At Risk
   # or Critical, key dates that slipped, are overdue, or come due, and what else changed. Read only, no

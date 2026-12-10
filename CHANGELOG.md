@@ -5,6 +5,24 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- `kit-docsite`: your personal how-to site (links, how-tos, reference notes, and Kit's own docs), built as a static
+  site you open from disk, with search that works offline. `init DIR` starts one from Kit's template, `new TITLE`
+  makes a page from the how-to template and prints its nav line, `build` regenerates `docs/kit/` from Kit's docs
+  (links between them rewritten) and `docs/reference/glossary.md` from Kit's shared glossary (personal notes are never
+  read), builds with Zensical or MkDocs, then reports any script, stylesheet, or image the built pages would load from
+  outside `DOCSITE_ALLOW_HOSTS`; `check` enforces the page rules (front matter, no raw HTML outside code, no
+  secret-shaped strings, reviewed within `DOCSITE_STALE_DAYS`); `status` and `open`. Pages use only features that map
+  to Confluence macros and SharePoint web parts, so a site can move to an official one later. The template vendors the
+  offline-search shim (iframe-worker 1.0.4, MIT) and turns web fonts off, so opening the site fetches nothing from the
+  internet. Kit never installs the build tool: with none found, it prints the pinned line (Zensical 0.1.6).
+  `DOCSITE_REFRESH="on"` rebuilds the site in each morning run with no model call, and the brief gets a line only
+  when the build fails or the check finds something (macOS and Windows). New settings `DOCSITE_DIR`,
+  `DOCSITE_REFRESH`, `DOCSITE_VENV`, `DOCSITE_TOOL`, `DOCSITE_KIT_SRC`, `DOCSITE_ALLOW_HOSTS`, `DOCSITE_STALE_DAYS`
+  (tests/test_docsite.py).
+
 ## [1.8.10] - 2026-11-30
 
 ### Fixed

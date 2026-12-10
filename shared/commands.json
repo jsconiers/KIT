@@ -271,6 +271,15 @@
       }
     },
     {
+      "name": "kit-docsite",
+      "area": "day",
+      "help": "Your personal how-to site (links, how-tos, reference notes, Kit's docs) in DOCSITE_DIR: `init DIR`, `new TITLE`, `build` (Zensical or MkDocs; Kit's docs and glossary regenerated; the built pages checked for outside fetches), `check` (front matter, raw HTML, secret-shaped strings, stale pages), `status`, `open`. Opened from disk with offline search; written to move to SharePoint or Confluence later. Never installs anything",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It writes only in the site folder (and init only in a new or empty folder)."
+      }
+    },
+    {
       "name": "kit-facts",
       "area": "arch",
       "help": "Per-project fact sheet (`PROJECT/facts.md`): the agreed numbers and names (cost, rollback time, sponsor) with unit, aliases, source, date, and who agreed (by role). `set ... --write` keeps the old value as superseded; `check PROJECT DOC` / `check-all PROJECT` reports CONFLICT (a different value) and STALE (a superseded one)",

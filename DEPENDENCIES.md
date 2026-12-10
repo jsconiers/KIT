@@ -67,6 +67,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-facts` | Python 3.8; the library root (or a project path) | Same code | Keep the agreed numbers in a table and search drafts yourself |
 | `kit-acronyms` | Python 3.8; pdftotext only for a PDF | Same code | Search the draft for capitals and check each first use by hand |
 | `kit-pages` | Python 3.8; pdfinfo or qpdf optional (a PDF's own page tree otherwise); LibreOffice only for --render | Same code | Read the page count in Word or a PDF viewer |
+| `kit-docsite` | Python 3.8; Zensical (or MkDocs with Material) in DOCSITE_VENV or on the PATH, installed by you (pinned; Kit never installs it) | Same code | Keep how-tos as Markdown files and read them in an editor |
 | `kit-precedent --closest` | Python 3.8; library root; kit-library catalog optional | Same code | Search the indexes by hand |
 | `kit-drift` | Python 3.8; synced folders on disk | Same code (no dataless flag; zero-byte placeholders still skipped) | Compare file names and dates by hand |
 | `kit-docs` | Python 3.8; a manifest; your build scripts; optional qpdf and pdfinfo; git (status) | Same code | Run each build script and convert the PDFs by hand |

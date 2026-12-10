@@ -1,0 +1,72 @@
+site_name: SITE_TITLE
+site_description: How-tos, links, and reference notes
+docs_dir: docs
+site_dir: site
+
+# Built by kit-docsite with Zensical (which reads this mkdocs.yml) or MkDocs with Material. The site is opened
+# from disk (file://), so no directory URLs; the offline plugin makes search work without a server.
+use_directory_urls: false
+
+# Nothing is fetched from the internet when the site is opened: the offline-search shim is vendored
+# (iframe-worker 1.0.4, MIT) and web fonts are off (system fonts).
+extra:
+  generator: false
+  polyfills:
+    - assets/javascripts/iframe-worker-shim.js
+
+theme:
+  name: material
+  font: false
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+  palette:
+    - scheme: default
+      primary: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+plugins:
+  - search
+  - tags
+  - offline
+
+# Only extensions that map cleanly to Confluence macros and SharePoint web parts
+# (callouts, collapsible sections, tables, code blocks, tabs, task lists).
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - attr_list
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+exclude_docs: |
+  _templates/
+
+nav:
+  - Home: index.md
+  - Links: links.md
+  - How-to:
+      - how-to/index.md
+  - Reference:
+      - Glossary: reference/glossary.md
+      - Tags: reference/tags.md
+  - Kit: kit/index.md
