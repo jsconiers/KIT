@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.16] - 2026-12-11
 
 ### Fixed
 - `kit-render` on a Mac with Word or PowerPoint stopped with a Python error: macOS 14 and later keep the app you run
