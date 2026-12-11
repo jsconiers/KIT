@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""kit-decision-journal: your big decisions, the options you weighed and why you chose, and a date to look back at how
+each turned out.
+
+  kit-decision-journal add "TITLE" --chose "WHAT" [--option "A"] [--option "B"] [--why "..."] [--expect "..."]
+                       [--confidence 70] [--look-back 6m | 2027-06-10] [--work] [--write]
+        record a decision: what you chose, the other options, your reasons, what you expect to happen, how sure you
+        are (0-100), and when to look back (default 6 months; 3m, 1y, 2w, or a date). Personal unless --work
+  kit-decision-journal list [--open | --due | --reviewed] [--json]
+  kit-decision-journal show D-003
+  kit-decision-journal due [--brief work|personal]
+        decisions whose look-back date has come and that aren't reviewed yet; --brief is a section for the weekly
+        review, work decisions (tagged [work]) and personal ones (titled "(personal)") apart, and nothing when none
+        are due
+  kit-decision-journal review D-003 --outcome "WHAT HAPPENED" --turned-out right|partly|wrong [--lesson "..."]
+                       [--write]          record how it turned out
+  kit-decision-journal stats             how your reviewed decisions turned out: right, partly, wrong, and against
+                                         the confidence you stated when you made them
+
+The journal is decision-journal/journal.md in Kit's folder: readable only by you, kept out of git (its own
+.gitignore), in the encrypted backup, and never read by text-back. Read-only except add and review with --write.
+Nothing is sent.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_daily as kd  # noqa: E402
+
+PROG = "kit-decision-journal"
+FOLDER = kd.KIT / "decision-journal"
+JOURNAL = FOLDER / "journal.md"
+FIELDS = [("chose", "Chose"), ("options", "Options"), ("why", "Why"), ("expect", "Expect"),
+          ("confidence", "Confidence"), ("look_back", "Look back"), ("kind", "Kind"), ("outcome", "Outcome"),
+          ("turned_out", "Turned out"), ("lesson", "Lesson"), ("reviewed", "Reviewed")]
+LABEL = {k: v for k, v in FIELDS}
+KEY = {v.lower(): k for k, v in FIELDS}
+HEAD = re.compile(r"^## (D-\d{3,}): (.+?) \((\d{1,2}-[A-Z][a-z]{2}-\d{4})\)\s*$")
+
+
+class Stop(Exception):
+    def __init__(self, msg, code=2):
+        super().__init__(msg)
+        self.code = code
+
+
+def read():
+    out = []
+    cur = None
+    for line in kd.read(JOURNAL).splitlines():
+        m = HEAD.match(line)
+        if m:
+            cur = {"id": m.group(1), "title": m.group(2), "made": m.group(3)}
+            out.append(cur)
+            continue
+        f = re.match(r"^- \*\*(.+?):\*\*\s*(.*)$", line)
+        if cur is not None and f and f.group(1).lower() in KEY:
+            cur[KEY[f.group(1).lower()]] = f.group(2).strip()
+    return out
+
+
+def write(entries):
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(FOLDER, 0o700)
+    gi = FOLDER / ".gitignore"
+    if not gi.exists():
+        gi.write_text("*\n")
+    lines = ["# Decision journal", "",
+             "Big decisions, the options weighed, the reasons, and how each turned out. Kept by kit-decision-journal; "
+             "readable only by you and kept out of git.", ""]
+    for e in entries:
+        lines.append(f"## {e['id']}: {e['title']} ({e['made']})")
+        lines.append("")
+        for k, label in FIELDS:
+            if e.get(k):
+                lines.append(f"- **{label}:** {e[k]}")
+        lines.append("")
+    kd.write(JOURNAL, "\n".join(lines))
+
+
+def look_back(spec, made):
+    s = (spec or "6m").strip().lower()
+    m = re.fullmatch(r"(\d+)\s*([dwmy])", s)
+    if m:
+        n, u = int(m.group(1)), m.group(2)
+        if u == "d":
+            return made + dt.timedelta(days=n)
+        if u == "w":
+            return made + dt.timedelta(weeks=n)
+        months = n * (12 if u == "y" else 1)
+        y, mo = made.year + (made.month - 1 + months) // 12, (made.month - 1 + months) % 12 + 1
+        day = min(made.day, [31, 29 if y % 4 == 0 and (y % 100 or y % 400 == 0) else 28, 31, 30, 31, 30, 31, 31, 30,
+                             31, 30, 31][mo - 1])
+        return dt.date(y, mo, day)
+    d = kd.parse_date(spec)
+    if not d:
+        raise Stop(f"--look-back is a period (3m, 1y, 2w) or a date, not {spec}")
+    return d
+
+
+def find(entries, ident):
+    ident = ident.upper()
+    if re.fullmatch(r"\d+", ident):
+        ident = f"D-{int(ident):03d}"
+    e = next((x for x in entries if x["id"] == ident), None)
+    if not e:
+        raise Stop(f"no decision {ident} in the journal")
+    return e
+
+
+def state(e):
+    if e.get("turned_out"):
+        return "reviewed"
+    d = kd.parse_date(e.get("look_back", ""))
+    return "due" if d and d <= kd.today() else "open"
+
+
+def short(e):
+    kind = "[work]" if e.get("kind") == "[work]" else "(personal)"
+    return f"{e['id']} {e['title']} {kind}"
+
+
+def cmd_add(a):
+    entries = read()
+    if not a.chose.strip():
+        raise Stop("--chose says what you decided")
+    made = kd.today()
+    n = max([int(e["id"][2:]) for e in entries] or [0]) + 1
+    if a.confidence is not None and not 0 <= a.confidence <= 100:
+        raise Stop("--confidence is 0 to 100")
+    e = {"id": f"D-{n:03d}", "title": " ".join(a.title.split()), "made": kd.fmt(made), "chose": a.chose.strip(),
+         "options": "; ".join(o.strip() for o in (a.option or []) if o.strip()), "why": (a.why or "").strip(),
+         "expect": (a.expect or "").strip(), "confidence": f"{a.confidence}%" if a.confidence is not None else "",
+         "look_back": kd.fmt(look_back(a.look_back, made)), "kind": "[work]" if a.work else "personal"}
+    print(f"{e['id']}: {e['title']}: chose {e['chose']}; look back {e['look_back']}")
+    if not a.write:
+        print("(nothing written; add --write to keep it)")
+        return 0
+    write(entries + [e])
+    print(f"Saved in {JOURNAL}")
+    return 0
+
+
+def cmd_list(a):
+    entries = read()
+    if a.open:
+        entries = [e for e in entries if state(e) == "open"]
+    elif a.due:
+        entries = [e for e in entries if state(e) == "due"]
+    elif a.reviewed:
+        entries = [e for e in entries if state(e) == "reviewed"]
+    if a.json:
+        print(json.dumps([dict(e, state=state(e)) for e in entries], indent=2, ensure_ascii=False))
+        return 0
+    if not entries:
+        print("No decisions." if a.open or a.due or a.reviewed else
+              f"No decisions in the journal yet ({PROG} add \"TITLE\" --chose \"...\" --write)")
+        return 0
+    for e in entries:
+        st = state(e)
+        tail = {"open": f"look back {e.get('look_back', '?')}", "due": f"DUE for a look back since {e.get('look_back')}",
+                "reviewed": f"turned out {e.get('turned_out')}"}[st]
+        print(f"{short(e)}: chose {e.get('chose', '')} ({e['made']}); {tail}")
+    return 0
+
+
+def cmd_show(a):
+    e = find(read(), a.id)
+    print(f"{e['id']}: {e['title']} ({e['made']}, {state(e)})")
+    for k, label in FIELDS:
+        if e.get(k):
+            print(f"  {label}: {e[k]}")
+    return 0
+
+
+def cmd_due(a):
+    due = [e for e in read() if state(e) == "due"]
+    if a.brief:
+        work = a.brief == "work"
+        due = [e for e in due if (e.get("kind") == "[work]") == work]
+        if due:
+            names = "; ".join(f"{e['id']} {kd.clip(e['title'], 50)} (look back since {e['look_back']})"
+                              for e in due[:5]) + (f"; and {len(due) - 5} more" if len(due) > 5 else "")
+            print("Decision journal" + ("" if work else " (personal)"))
+            print(("[work] " if work else "") + f"{len(due)} decision{'s' if len(due) != 1 else ''} to look back at: "
+                  f"{names}. How did each turn out? `{PROG} review D-NNN --outcome \"...\" --turned-out "
+                  "right|partly|wrong --write`")
+        return 0
+    if not due:
+        print("No decisions are due for a look back.")
+        return 0
+    for e in due:
+        print(f"{short(e)}: chose {e.get('chose')} on {e['made']}" + (f"; expected: {e['expect']}" if e.get("expect")
+                                                                         else "") + f"; look back since {e['look_back']}")
+    return 1
+
+
+def cmd_review(a):
+    entries = read()
+    e = find(entries, a.id)
+    if a.turned_out not in ("right", "partly", "wrong"):
+        raise Stop("--turned-out is right, partly, or wrong")
+    e["outcome"] = " ".join(a.outcome.split())
+    e["turned_out"] = a.turned_out
+    if a.lesson:
+        e["lesson"] = " ".join(a.lesson.split())
+    e["reviewed"] = kd.fmt(kd.today())
+    print(f"{e['id']}: {e['title']}: turned out {e['turned_out']}" + (f"; lesson: {e['lesson']}" if a.lesson else ""))
+    if not a.write:
+        print("(nothing written; add --write to keep it)")
+        return 0
+    write(entries)
+    print(f"Saved in {JOURNAL}")
+    return 0
+
+
+def cmd_stats(a):
+    done = [e for e in read() if state(e) == "reviewed"]
+    if not done:
+        print("No reviewed decisions yet.")
+        return 0
+    n = len(done)
+    by = {k: sum(1 for e in done if e["turned_out"] == k) for k in ("right", "partly", "wrong")}
+    print(f"{n} reviewed decision{'s' if n != 1 else ''}: {by['right']} right, {by['partly']} partly, "
+          f"{by['wrong']} wrong")
+    bands = {}
+    for e in done:
+        m = re.match(r"(\d+)", e.get("confidence", ""))
+        if not m:
+            continue
+        c = int(m.group(1))
+        band = "90-100%" if c >= 90 else "70-89%" if c >= 70 else "50-69%" if c >= 50 else "under 50%"
+        b = bands.setdefault(band, [0, 0])
+        b[0] += 1
+        b[1] += 1 if e["turned_out"] == "right" else 0.5 if e["turned_out"] == "partly" else 0
+    for band in ("90-100%", "70-89%", "50-69%", "under 50%"):
+        if band in bands:
+            cnt, score = bands[band]
+            print(f"  when you were {band} sure: {score / cnt:.0%} turned out right ({cnt} decision"
+                  f"{'s' if cnt != 1 else ''}; partly counts half)")
+    lessons = [e for e in done if e.get("lesson")]
+    if lessons:
+        print("Lessons:")
+        for e in lessons[-5:]:
+            print(f"  {e['id']}: {e['lesson']}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    ad = sub.add_parser("add")
+    ad.add_argument("title")
+    ad.add_argument("--chose", required=True)
+    ad.add_argument("--option", action="append")
+    ad.add_argument("--why")
+    ad.add_argument("--expect")
+    ad.add_argument("--confidence", type=int)
+    ad.add_argument("--look-back", dest="look_back", default="6m")
+    ad.add_argument("--work", action="store_true")
+    ad.add_argument("--write", action="store_true")
+    li = sub.add_parser("list")
+    g = li.add_mutually_exclusive_group()
+    g.add_argument("--open", action="store_true")
+    g.add_argument("--due", action="store_true")
+    g.add_argument("--reviewed", action="store_true")
+    li.add_argument("--json", action="store_true")
+    sh = sub.add_parser("show")
+    sh.add_argument("id")
+    du = sub.add_parser("due")
+    du.add_argument("--brief", choices=("work", "personal"))
+    rv = sub.add_parser("review")
+    rv.add_argument("id")
+    rv.add_argument("--outcome", required=True)
+    rv.add_argument("--turned-out", dest="turned_out", required=True)
+    rv.add_argument("--lesson")
+    rv.add_argument("--write", action="store_true")
+    sub.add_parser("stats")
+    a = ap.parse_args(argv)
+    try:
+        return {"add": cmd_add, "list": cmd_list, "show": cmd_show, "due": cmd_due, "review": cmd_review,
+                "stats": cmd_stats}[a.cmd](a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -379,6 +379,25 @@ def cmd_read(namespace, exclude, msg_id):
     })
 
 
+def record_draft(to_list, subject, body):
+    """A copy of the draft for kit-edits (learn from your edits, 1.8.15), kept in Kit's state folder so what you send
+    can be compared with what Kit wrote. KITMAIL_RECORD=off skips it; a failure here never stops the draft."""
+    if os.environ.get("KITMAIL_RECORD", "on").lower() == "off":
+        return
+    import pathlib
+    import subprocess
+    tool = pathlib.Path.home() / "Claude" / "Agents" / "kit" / ".install" / "shared" / "bin" / "kit-edits"
+    if not tool.exists():
+        return
+    args = [sys.executable, str(tool), "record", "--quiet", "--subject", subject, "--body", body]
+    for t in to_list:
+        args += ["--to", t]
+    try:
+        subprocess.run(args, capture_output=True, timeout=30)
+    except Exception:
+        pass
+
+
 def cmd_draft(app, namespace, to_list, subject, body, from_addr):
     try:
         mail = app.CreateItem(OL_MAIL_ITEM)
@@ -411,6 +430,7 @@ def cmd_draft(app, namespace, to_list, subject, body, from_addr):
         mail.Display()
     except Exception as exc:
         fail("Could not open a draft: " + str(exc))
+    record_draft(to_list, subject, body)
     emit({"opened": True, "to": to_list, "subject": subject})
 
 

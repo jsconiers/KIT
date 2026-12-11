@@ -16,8 +16,8 @@ INC00123, Q-012), Roman numerals, and units (GB, TB, MHz). Add words to leave ou
 
 Each acronym gets one status:
   missing      never spelled out in the draft. A meaning is proposed from, in order: the draft's own acronyms
-               table, the project's other documents, the project's glossary (glossary.md or acronyms.md in the
-               project), the IA and GDS templates' acronyms tables (the Templates folder in library.md, else Kit's
+               table, the project's glossary (glossary.md, which kit-glossary keeps, or acronyms.md in the project),
+               the project's other documents, the IA and GDS templates' acronyms tables (the Templates folder in library.md, else Kit's
                templates/), and Kit's memory/glossary.md (work terms; a personal section is skipped), each cited.
                With none, it's a question for the owner.
   late         spelled out, but after its first use: the report says where it's first used and where it's spelled out
@@ -248,6 +248,9 @@ def sources(project, doc):
     """[(label, {acr: meaning})] in the order proposals are taken from."""
     out = []
     if project:
+        for g in ("glossary.md", "acronyms.md"):     # the project's glossary first: it's the agreed meaning (1.8.15)
+            if (project / g).is_file():
+                out.append((f"project {g}", glossary_terms(project / g)))
         others = [p for p in sorted(project.rglob("*"))
                   if p.is_file() and p.suffix.lower() in dtx.DOC_SUFFIXES and p.resolve() != doc.resolve()
                   and not p.name.startswith(("~$", ".")) and "reviews" not in p.relative_to(project).parts
@@ -256,9 +259,6 @@ def sources(project, doc):
             terms = doc_table_terms(p)
             if terms:
                 out.append((f"project document {p.relative_to(project)}", terms))
-        for g in ("glossary.md", "acronyms.md"):
-            if (project / g).is_file():
-                out.append((f"project {g}", glossary_terms(project / g)))
     for t in template_files():
         terms = doc_table_terms(t) if t.suffix.lower() != ".dotx" else {}
         if terms:

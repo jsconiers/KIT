@@ -555,7 +555,7 @@ def rel(proj, path):
 
 
 PROTECTED = ("care", "letters/signature", "feedback", "memory/personal", "journal", "receipts", "binder", "credit",
-             ".install")
+             ".install", "decision-journal")
 
 
 def protected(path, kit=None):

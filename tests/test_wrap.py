@@ -94,7 +94,8 @@ EVENTS = [
 ]
 cal = tmp / "cal.json"
 cal.write_text(json.dumps(EVENTS))
-env = dict(os.environ, KIT_DIR=str(kit), KIT_TODAY="2026-11-05", KIT_NOW="2026-11-05T17:30:00", PYTHONUTF8="1")
+env = dict(os.environ, KIT_DIR=str(kit), KIT_TODAY="2026-11-05", KIT_NOW="2026-11-05T17:30:00", PYTHONUTF8="1",
+           CLAUDE_CONFIG_DIR=str(tmp / "no-claude"))     # no transcripts: the session journal stays out (1.8.15)
 for k in ("WRAP_CALENDAR_CMD", "WRAP_CALENDAR_SIDE", "WRAP_WORKDAYS", "CALENDAR_JSON_CMD"):
     env.pop(k, None)
 

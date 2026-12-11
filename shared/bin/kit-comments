@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""kit-comments: the review comments in a document, and a clean copy without the resolved ones for approval.
+
+  kit-comments list FILE [--open | --resolved] [--json]
+        every comment: who, when, open or resolved, the text it's on, and what it says, with replies under their
+        comment. Word (.docx) and PowerPoint (.pptx; its newer comments say whether they're resolved)
+  kit-comments strip FILE --out NEW [--all] [--json]
+        a copy of a Word document without its resolved comments (a resolved thread goes with all its replies), or
+        with --all without any comment, for the version that goes for approval. The open ones stay, anchored where
+        they were. FILE is never changed. For a shared document, strip into the scratch copy and put it back with
+        kit-inplace: begin FILE, strip FILE --out SCRATCH, then kit-inplace write FILE --from SCRATCH
+
+Resolved means Word's "Resolve" (the thread's done mark, kept in the document since Word 2013). A comment with no
+done mark is open. The copy changes only the comments and their anchors: the text, tracked changes, and formatting
+are left as they are, and every part it touches must still read as XML or nothing is written. Exit 0, 1 when there
+was nothing to strip, 2 a usage problem. Nothing is sent.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+PROG = "kit-comments"
+NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "w14": "http://schemas.microsoft.com/office/word/2010/wordml",
+      "w15": "http://schemas.microsoft.com/office/word/2012/wordml",
+      "w16cid": "http://schemas.microsoft.com/office/word/2016/wordml/cid",
+      "w16cex": "http://schemas.microsoft.com/office/word/2018/wordml/cex"}
+W = "{%s}" % NS["w"]
+W14 = "{%s}" % NS["w14"]
+W15 = "{%s}" % NS["w15"]
+P188 = "{http://schemas.microsoft.com/office/powerpoint/2018/8/main}"
+PL = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+TEXT_PARTS = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$")
+
+
+class Stop(Exception):
+    def __init__(self, msg, code=2):
+        super().__init__(msg)
+        self.code = code
+
+
+def read(z, name):
+    try:
+        return z.read(name)
+    except KeyError:
+        return None
+
+
+def clip(s, n=160):
+    s = " ".join((s or "").split())
+    return s if len(s) <= n else s[:n - 1].rstrip() + "…"
+
+
+def prefix_of(xml, uri):
+    """The prefix a part binds to a namespace (Word uses w:, w15:, ... but the file decides)."""
+    m = re.search(r'xmlns:(\w+)="' + re.escape(uri) + '"', xml)
+    return m.group(1) if m else None
+
+
+# ---------------------------------------------------------------- Word
+def word_comments(z):
+    """[{id, para, author, date, text, done, parent, on}] in the order the comments part keeps them."""
+    raw = read(z, "word/comments.xml")
+    if raw is None:
+        return []
+    root = ET.fromstring(raw)
+    out = []
+    for c in root.iter(W + "comment"):
+        paras = c.findall(".//" + W + "p")
+        para = paras[-1].get(W14 + "paraId") if paras else None
+        text = " ".join("".join(t.text or "" for t in p.iter(W + "t")) for p in paras).strip()
+        out.append({"id": c.get(W + "id"), "para": para, "author": c.get(W + "author", ""),
+                    "date": (c.get(W + "date") or "")[:10], "text": text, "done": False, "parent": None, "on": ""})
+    ext = read(z, "word/commentsExtended.xml")
+    if ext is not None:
+        info = {}
+        for e in ET.fromstring(ext).iter(W15 + "commentEx"):
+            info[e.get(W15 + "paraId")] = (e.get(W15 + "done") in ("1", "true"), e.get(W15 + "paraIdParent"))
+        by_para = {c["para"]: c for c in out if c["para"]}
+        for c in out:
+            done, parent = info.get(c["para"], (False, None))
+            c["done"] = done
+            c["parent"] = by_para[parent]["id"] if parent in by_para else None
+        for c in out:                       # a reply shares its thread's state
+            top = c
+            seen = set()
+            while top["parent"] and top["parent"] not in seen:
+                seen.add(top["parent"])
+                top = next((x for x in out if x["id"] == top["parent"]), top)
+                if top is c:
+                    break
+            if top is not c:
+                c["done"] = top["done"] or c["done"]
+    # the text each comment is on: between its range start and end in the body
+    doc = read(z, "word/document.xml")
+    if doc is not None:
+        open_ids, buf = set(), {}
+        for el in ET.fromstring(doc).iter():
+            if el.tag == W + "commentRangeStart":
+                open_ids.add(el.get(W + "id"))
+            elif el.tag == W + "commentRangeEnd":
+                open_ids.discard(el.get(W + "id"))
+            elif el.tag == W + "t" and open_ids:
+                for i in open_ids:
+                    buf[i] = buf.get(i, "") + (el.text or "")
+        for c in out:
+            c["on"] = clip(buf.get(c["id"], ""), 120)
+    return out
+
+
+def strip_word(src, dest, remove_all=False):
+    """Copy SRC to DEST without the resolved comments (all, with REMOVE_ALL). (removed, kept)."""
+    with zipfile.ZipFile(src) as z:
+        comments = word_comments(z)
+        gone = [c for c in comments if remove_all or c["done"]]
+        if not gone:
+            return [], comments
+        ids = {c["id"] for c in gone}
+        paras = {c["para"] for c in gone if c["para"]}
+        parts = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+        infos = {n: z.getinfo(n) for n in z.namelist()}
+    changed = {}
+    for name, data in parts.items():
+        if not (TEXT_PARTS.match(name) or name in ("word/comments.xml", "word/commentsExtended.xml",
+                                                   "word/commentsIds.xml", "word/commentsExtensible.xml")):
+            continue
+        x = data.decode("utf-8")
+        before = x
+        if TEXT_PARTS.match(name):
+            w = prefix_of(x, NS["w"]) or "w"
+            for i in ids:
+                idq = re.escape(i)
+                x = re.sub(rf'<{w}:commentRange(?:Start|End)\b[^>]*\b{w}:id="{idq}"[^>]*/>', "", x)
+                # the run that carries the comment's mark, and nothing else of the text
+                x = re.sub(rf'<{w}:r\b(?:(?!</{w}:r>|<{w}:t\b).)*?<{w}:commentReference\b[^>]*\b{w}:id="{idq}"'
+                           rf'[^>]*/>(?:(?!</{w}:r>|<{w}:t\b).)*?</{w}:r>', "", x, flags=re.S)
+                x = re.sub(rf'<{w}:commentReference\b[^>]*\b{w}:id="{idq}"[^>]*/>', "", x)
+        elif name == "word/comments.xml":
+            w = prefix_of(x, NS["w"]) or "w"
+            for i in ids:
+                x = re.sub(rf'<{w}:comment\b[^>]*\b{w}:id="{re.escape(i)}"[^>]*>.*?</{w}:comment>', "", x, flags=re.S)
+        elif name == "word/commentsExtended.xml":
+            p15 = prefix_of(x, NS["w15"]) or "w15"
+            for p in paras:
+                x = re.sub(rf'<{p15}:commentEx\b[^>]*\b{p15}:paraId="{re.escape(p)}"[^>]*/>', "", x)
+        elif name == "word/commentsIds.xml":
+            pc = prefix_of(x, NS["w16cid"]) or "w16cid"
+            durable = set()
+            for p in paras:
+                m = re.search(rf'<{pc}:commentId\b[^>]*\b{pc}:paraId="{re.escape(p)}"[^>]*/>', x)
+                if m:
+                    d = re.search(rf'\b{pc}:durableId="([^"]+)"', m.group(0))
+                    if d:
+                        durable.add(d.group(1))
+                    x = x.replace(m.group(0), "")
+            changed["_durable"] = durable
+        if x != before:
+            try:
+                ET.fromstring(x.encode("utf-8"))
+            except ET.ParseError as e:
+                raise Stop(f"stripping would damage {name} ({e}); nothing written") from None
+            changed[name] = x.encode("utf-8")
+    durable = changed.pop("_durable", set())
+    if durable and "word/commentsExtensible.xml" in parts:
+        x = parts["word/commentsExtensible.xml"].decode("utf-8")
+        px = prefix_of(x, NS["w16cex"]) or "w16cex"
+        for d in durable:
+            dq = re.escape(d)
+            x = re.sub(rf'<{px}:commentExtensible\b[^>]*\b{px}:durableId="{dq}"[^>]*/>', "", x)
+            x = re.sub(rf'<{px}:commentExtensible\b[^>]*\b{px}:durableId="{dq}"[^>]*>.*?</{px}:commentExtensible>',
+                       "", x, flags=re.S)
+        ET.fromstring(x.encode("utf-8"))
+        changed["word/commentsExtensible.xml"] = x.encode("utf-8")
+    parts.update(changed)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".kit-comments-", suffix=dest.suffix, dir=str(dest.parent))
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as out:
+            order = ["[Content_Types].xml"] + [n for n in parts if n != "[Content_Types].xml"]
+            for n in order:
+                if n in parts:
+                    zi = zipfile.ZipInfo(n, date_time=infos[n].date_time if n in infos else (1980, 1, 1, 0, 0, 0))
+                    zi.compress_type = zipfile.ZIP_DEFLATED
+                    zi.external_attr = infos[n].external_attr if n in infos else 0o600 << 16
+                    out.writestr(zi, parts[n])
+        os.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    kept = [c for c in comments if c["id"] not in ids]
+    return gone, kept
+
+
+# ---------------------------------------------------------------- PowerPoint
+def deck_comments(z):
+    out = []
+    names = z.namelist()
+    authors = {}
+    for n in names:
+        if re.match(r"ppt/authors\.xml$", n):
+            for a in ET.fromstring(z.read(n)).iter():
+                if a.get("id") and a.get("name"):
+                    authors[a.get("id")] = a.get("name")
+        if re.match(r"ppt/commentAuthors\.xml$", n):
+            for a in ET.fromstring(z.read(n)).iter(PL + "cmAuthor"):
+                authors[a.get("id")] = a.get("name", "")
+    for n in sorted(names):
+        if re.match(r"ppt/comments/modernComment_[^/]+\.xml$", n):
+            for cm in ET.fromstring(z.read(n)).iter(P188 + "cm"):
+                text = " ".join("".join(t.text or "" for t in p.iter(A + "t")) for p in cm.iter(A + "p")).strip()
+                out.append({"id": cm.get("id"), "author": authors.get(cm.get("authorId"), ""),
+                            "date": (cm.get("created") or "")[:10], "text": text,
+                            "done": cm.get("status") == "resolved", "parent": None, "on": n.rsplit("/", 1)[1]})
+        elif re.match(r"ppt/comments/comment\d+\.xml$", n):
+            for cm in ET.fromstring(z.read(n)).iter(PL + "cm"):
+                t = cm.find(PL + "text")
+                out.append({"id": cm.get("idx"), "author": authors.get(cm.get("authorId"), ""),
+                            "date": (cm.get("dt") or "")[:10], "text": (t.text or "") if t is not None else "",
+                            "done": False, "parent": None, "on": n.rsplit("/", 1)[1]})
+    return out
+
+
+def comments_of(path):
+    try:
+        with zipfile.ZipFile(path) as z:
+            if "word/document.xml" in z.namelist():
+                return word_comments(z)
+            if "ppt/presentation.xml" in z.namelist():
+                return deck_comments(z)
+    except (zipfile.BadZipFile, ET.ParseError) as e:
+        raise Stop(f"can't read {path.name}: {e}") from None
+    raise Stop(f"{path.name} isn't a Word document or a deck")
+
+
+def show(c, indent=""):
+    state = "resolved" if c["done"] else "open"
+    who = c["author"] or "someone"
+    when = f", {c['date']}" if c["date"] else ""
+    on = f" on \"{c['on']}\"" if c.get("on") and not c["on"].endswith(".xml") else ""
+    return f"{indent}- [{state}] {who}{when}{on}: {clip(c['text'], 240)}"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    li = sub.add_parser("list")
+    li.add_argument("file")
+    g = li.add_mutually_exclusive_group()
+    g.add_argument("--open", action="store_true")
+    g.add_argument("--resolved", action="store_true")
+    li.add_argument("--json", action="store_true")
+    st = sub.add_parser("strip")
+    st.add_argument("file")
+    st.add_argument("--out", required=True)
+    st.add_argument("--all", action="store_true", help="remove every comment, not only the resolved ones")
+    st.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    src = pathlib.Path(os.path.expanduser(a.file))
+    try:
+        if not src.is_file():
+            raise Stop(f"no such file: {src}")
+        if a.cmd == "list":
+            cs = comments_of(src)
+            if a.open:
+                cs = [c for c in cs if not c["done"]]
+            elif a.resolved:
+                cs = [c for c in cs if c["done"]]
+            if a.json:
+                print(json.dumps(cs, indent=2, ensure_ascii=False))
+                return 0
+            total = comments_of(src)
+            n_res = sum(1 for c in total if c["done"])
+            print(f"{PROG}: {src.name}: {len(total)} comment{'s' if len(total) != 1 else ''}, "
+                  f"{len(total) - n_res} open, {n_res} resolved")
+            tops = [c for c in cs if not c["parent"] or not any(x["id"] == c["parent"] for x in cs)]
+            for c in tops:
+                print(show(c))
+                for r in [x for x in cs if x["parent"] == c["id"]]:
+                    print(show(r, "    "))
+            return 0
+        dest = pathlib.Path(os.path.expanduser(a.out))
+        if src.suffix.lower() not in (".docx", ".docm"):
+            raise Stop("strip works on Word documents (.docx); resolve and delete a deck's comments in PowerPoint")
+        if dest.resolve() == src.resolve():
+            raise Stop("--out must be a new file: FILE is never changed")
+        gone, kept = strip_word(src, dest, a.all)
+        if not gone:
+            msg = "no comments to remove" if a.all else "no resolved comments to remove"
+            if a.json:
+                print(json.dumps({"removed": [], "kept": kept, "written": None}))
+            else:
+                print(f"{PROG}: {src.name}: {msg}; nothing written")
+            return 1
+        threads = sum(1 for c in gone if not c["parent"])
+        if a.json:
+            print(json.dumps({"removed": gone, "kept": kept, "written": str(dest)}, indent=2, ensure_ascii=False))
+        else:
+            what = "comments" if a.all else "resolved comments"
+            print(f"{PROG}: removed {len(gone)} {what} ({threads} thread{'s' if threads != 1 else ''}) and kept "
+                  f"{len(kept)} open; wrote {dest}")
+            print(f"  {src.name} is unchanged.")
+        return 0
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

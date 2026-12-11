@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""kit-glossary: one glossary per project, and every document in it checked for using the terms the same way.
+
+  kit-glossary show PROJECT [--json]          the glossary (PROJECT/glossary.md)
+  kit-glossary build PROJECT [--write]        start or extend it from the project's documents: acronyms they spell out
+                                              ("Key Management Service (KMS)") and the rows of their acronym and
+                                              glossary tables, each with the document it came from. Terms already in
+                                              the glossary are kept as they are. Shows what it would add; --write adds
+  kit-glossary add PROJECT TERM MEANING [--also "A; B"] [--avoid "X; Y"] [--source S] [--write]
+                                              add a term, or change one (--also: other accepted spellings; --avoid:
+                                              forms that shouldn't be used, such as "fail-over" for failover)
+  kit-glossary remove PROJECT TERM [--write]
+  kit-glossary check PROJECT [--json] [--write]
+                                              the IA, the GDS, the deck, and the project's other documents, read
+                                              together:
+      conflict   an acronym spelled out one way in one document and another way elsewhere, or not as the glossary has it
+      avoid      a form the glossary says to avoid, with the document and section
+      variant    one term written more than one way across the documents ("failover" and "fail-over", "Zero Trust"
+                 and "zero trust"), with the counts by document; the glossary's form, or the commonest, is proposed
+      missing    acronyms the documents use that aren't in the glossary yet (build adds the spelled-out ones)
+      unused     glossary terms no document uses (for information)
+  kit-glossary table PROJECT [DOC]            a ready-to-paste glossary table (Term | Meaning): every term, or with DOC
+                                              only the terms that document uses (for an executive summary)
+
+PROJECT is a folder under <library root>/artifacts/ (library.md's library root), or a path to one. The documents read
+are the project's Word, PowerPoint, PDF, and Markdown files, less reviews/, archive folders, and Kit's own registers
+(glossary.md, acronyms.md, facts.md, questions.md, signoffs.md). kit-acronyms reads the same glossary.md, so a term
+added here is the meaning it proposes. Read-only except build, add, and remove with --write, and check --write
+(which saves its report in reviews/). Exit: check 0 when nothing's to fix, 1 when something is, 2 a usage problem.
+Nothing is sent. Work content.
+"""
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_doctext as dtx  # noqa: E402
+
+PROG = "kit-glossary"
+SHEET = "glossary.md"
+HEAD = ["Term", "Meaning", "Also written", "Avoid", "Source"]
+REGISTERS = {"glossary.md", "acronyms.md", "facts.md", "questions.md", "signoffs.md", "acronyms-ignore.txt"}
+
+
+def load_acronyms():
+    loader = importlib.machinery.SourceFileLoader("kit_acronyms", str(HERE / "kit-acronyms"))
+    spec = importlib.util.spec_from_loader("kit_acronyms", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+acr = load_acronyms()
+
+
+class Stop(Exception):
+    def __init__(self, msg, code=2):
+        super().__init__(msg)
+        self.code = code
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def cell(s):
+    return " ".join(str(s or "").replace("|", "/").split())
+
+
+def split_list(s):
+    return [x.strip() for x in re.split(r"[;,]", s or "") if x.strip() and x.strip() not in ("-", "none")]
+
+
+def key(term):
+    """A term's identity across spellings: lower case, hyphens and spaces gone ("Fail-over" -> "failover")."""
+    return re.sub(r"[^a-z0-9]", "", (term or "").lower())
+
+
+# ---------------------------------------------------------------- the glossary file
+def read_sheet(project):
+    p = project / SHEET
+    if not p.is_file():
+        return []
+    rows = []
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if not (s.startswith("|") and s.endswith("|")):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if not cells or cells[0].lower() in ("term", "acronym") or re.fullmatch(r":?-{2,}:?", cells[0]):
+            continue
+        cells += [""] * (len(HEAD) - len(cells))
+        rows.append({"term": cells[0].strip("* "), "meaning": cells[1], "also": cells[2], "avoid": cells[3],
+                     "source": cells[4]})
+    return rows
+
+
+def write_sheet(project, rows):
+    out = [f"# Glossary: {project.name}", "",
+           f"The project's terms, kept by kit-glossary (last written {today():%d-%b-%Y}). \"Also written\": other "
+           "accepted spellings. \"Avoid\": forms not to use. kit-acronyms reads this file too.", "",
+           "| " + " | ".join(HEAD) + " |", "|" + "---|" * len(HEAD)]
+    for r in sorted(rows, key=lambda r: r["term"].lower()):
+        out.append("| " + " | ".join(cell(r[k]) for k in ("term", "meaning", "also", "avoid", "source")) + " |")
+    path = project / SHEET
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def find(rows, term):
+    k = key(term)
+    return next((r for r in rows if key(r["term"]) == k), None)
+
+
+# ---------------------------------------------------------------- the documents
+def documents(project):
+    out = []
+    for p in sorted(project.rglob("*")):
+        if not p.is_file() or p.suffix.lower() not in dtx.READABLE or p.name.startswith(("~$", ".")):
+            continue
+        rel = p.relative_to(project).parts
+        if any(x.lower() in ("reviews", "archive", "onepager", ".kit") for x in rel[:-1]) or p.name.lower() in REGISTERS:
+            continue
+        out.append(p)
+    return out[:80]
+
+
+def label(project, p):
+    return str(p.relative_to(project))
+
+
+def read_blocks(paths):
+    out = {}
+    for p in paths:
+        try:
+            out[p] = dtx.blocks(p)
+        except Exception:  # noqa: BLE001 - a document that can't be read is skipped and named
+            out[p] = None
+    return out
+
+
+def expansions(blocks):
+    """{acronym: meaning} a document spells out or defines in a table."""
+    acrs = {t for t, _b, _s in acr.occurrences(blocks, set())}
+    acrs |= {c.strip() for b in blocks if b.kind == "row" and b.cells for c in b.cells[:1] if acr.CAND.fullmatch(c.strip())}
+    found, table = acr.expansions_in(blocks, acrs)
+    out = {a: m for a, (m, _b) in table.items()}
+    for a, lst in found.items():
+        out.setdefault(a, lst[0][0])
+    return out
+
+
+def same_meaning(a, b):
+    def n(s):
+        return re.sub(r"[^a-z0-9]", "", re.sub(r"\b(the|of|and|for|a|an)\b", "", (s or "").lower()))
+    return n(a) == n(b) or (n(a) and n(b) and (n(a) in n(b) or n(b) in n(a)))
+
+
+HYPHENATED = re.compile(r"(?<![\w-])[A-Za-z]{2,}(?:-[A-Za-z]{2,})+(?![\w-])")
+CAPS_PHRASE = re.compile(r"(?<![\w-])(?:[A-Z][a-z]+\s+){1,3}[A-Z][a-z]+(?![\w-])")
+LEADING = {"The", "A", "An", "In", "On", "For", "And", "Of", "Our", "This", "That", "These", "Each", "Every", "With",
+           "All", "Its", "Their", "Your", "We", "If", "When", "Then", "As", "At", "By", "To"}
+SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+|^\W+)$")
+
+
+def sentence_start(text, i):
+    return bool(SENTENCE_START.search(text[max(0, i - 3):i])) if i else True
+
+
+def candidates(blocks_by_doc, rows):
+    """{key: (kind, parts)}: the glossary's terms and forms, hyphenated words, and capitalised phrases used twice."""
+    out = {}
+    for r in rows:
+        for f in [r["term"]] + split_list(r["also"]) + split_list(r["avoid"]):
+            if f and not acr.CAND.fullmatch(f):
+                out[key(r["term"]) if f == r["term"] else key(f)] = ("glossary", re.split(r"[\s-]+", f.strip()))
+    caps = {}
+    for bl in blocks_by_doc.values():
+        for b in bl:
+            if b.kind == "heading" and b.level == 0:
+                continue
+            for m in HYPHENATED.finditer(b.text):
+                out.setdefault(key(m.group(0)), ("hyphen", m.group(0).split("-")))
+            for m in CAPS_PHRASE.finditer(b.text):
+                words = m.group(0).split()
+                if sentence_start(b.text, m.start()) or words[0] in LEADING:
+                    words = words[1:]           # "The Zero Trust review": the phrase is "Zero Trust"
+                if len(words) >= 2:
+                    caps[" ".join(words)] = caps.get(" ".join(words), 0) + 1
+    for phrase, n in caps.items():
+        if n >= 2:
+            out.setdefault(key(phrase), ("caps", phrase.split()))
+    return out
+
+
+def forms_used(cands, blocks_by_doc, project):
+    """{key: {form: {document: [section]}}}: how each candidate is actually written, document by document."""
+    out = {}
+    for k, (kind, parts) in cands.items():
+        joiner = r"\s+" if kind == "caps" else (r"[\s-]?" if kind == "glossary" else r"-?")
+        rx = re.compile(r"(?<![\w-])" + joiner.join(re.escape(x) for x in parts) + r"(?![\w-])", re.I)
+        for p, bl in blocks_by_doc.items():
+            for b in bl:
+                if b.kind == "heading" and b.level == 0:
+                    continue
+                for m in rx.finditer(b.text):
+                    form = m.group(0)
+                    if sentence_start(b.text, m.start()):
+                        if kind == "caps":
+                            continue        # a capital at a sentence's start says nothing about the term's case
+                        if form[1:] == form[1:].lower():
+                            form = form[0].lower() + form[1:]
+                    out.setdefault(k, {}).setdefault(form, {}).setdefault(label(project, p), []).append(
+                        b.section or "the start")
+    return out
+
+
+# ---------------------------------------------------------------- commands
+def cmd_show(project, a):
+    rows = read_sheet(project)
+    if a.json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return 0
+    if not rows:
+        print(f"{PROG}: no glossary yet in {project} (kit-glossary build {project.name} --write starts one)")
+        return 0
+    print(f"Glossary: {project.name} ({len(rows)} terms)")
+    for r in sorted(rows, key=lambda r: r["term"].lower()):
+        extra = []
+        if r["also"]:
+            extra.append(f"also {r['also']}")
+        if r["avoid"]:
+            extra.append(f"avoid {r['avoid']}")
+        print(f"  {r['term']}: {r['meaning']}" + (f" ({'; '.join(extra)})" if extra else "")
+              + (f" [{r['source']}]" if r["source"] else ""))
+    return 0
+
+
+def cmd_build(project, a):
+    rows = read_sheet(project)
+    docs = documents(project)
+    blocks = read_blocks(docs)
+    seen = {}
+    for p, bl in blocks.items():
+        if bl is None:
+            continue
+        for ac, meaning in sorted(expansions(bl).items()):
+            if not find(rows, ac):
+                seen.setdefault(ac, []).append((meaning, label(project, p)))
+    new, disagree = [], []
+    for ac, lst in sorted(seen.items()):
+        distinct = []
+        for m, d in lst:
+            if not any(same_meaning(m, x[0]) for x in distinct):
+                distinct.append((m, d))
+        if len(distinct) > 1:
+            disagree.append((ac, distinct))
+            continue
+        new.append({"term": ac, "meaning": lst[0][0], "also": "", "avoid": "", "source": lst[0][1]})
+    for ac, distinct in disagree:
+        print(f"  skip {ac}: the documents spell it out differently ("
+              + "; ".join(f"{m} in {d}" for m, d in distinct) + f"): kit-glossary add {project.name} {ac} \"...\"")
+    if not new:
+        print(f"{PROG}: nothing new to add from {len(docs)} document{'s' if len(docs) != 1 else ''}")
+        return 0
+    for n in new:
+        print(f"  add {n['term']}: {n['meaning']} [{n['source']}]")
+    if a.write:
+        write_sheet(project, rows + new)
+        print(f"Added {len(new)} term{'s' if len(new) != 1 else ''} to {project / SHEET}")
+    else:
+        print(f"{len(new)} term{'s' if len(new) != 1 else ''} to add; nothing written (add --write)")
+    return 0
+
+
+def cmd_add(project, a):
+    rows = read_sheet(project)
+    r = find(rows, a.term)
+    entry = {"term": a.term.strip(), "meaning": a.meaning.strip(), "also": a.also or "", "avoid": a.avoid or "",
+             "source": a.source or ""}
+    if r:
+        verb = "change"
+        for k in ("also", "avoid", "source"):
+            if not getattr(a, k):
+                entry[k] = r[k]
+        rows = [x for x in rows if x is not r]
+    else:
+        verb = "add"
+    print(f"  {verb} {entry['term']}: {entry['meaning']}" + (f" (was: {r['meaning']})" if r and r["meaning"] !=
+                                                              entry["meaning"] else ""))
+    if a.write:
+        write_sheet(project, rows + [entry])
+        print(f"Saved {project / SHEET}")
+    else:
+        print("Nothing written (add --write)")
+    return 0
+
+
+def cmd_remove(project, a):
+    rows = read_sheet(project)
+    r = find(rows, a.term)
+    if not r:
+        raise Stop(f"no term {a.term} in the glossary")
+    print(f"  remove {r['term']}: {r['meaning']}")
+    if a.write:
+        write_sheet(project, [x for x in rows if x is not r])
+        print(f"Saved {project / SHEET}")
+    else:
+        print("Nothing written (add --write)")
+    return 0
+
+
+def check(project):
+    rows = read_sheet(project)
+    docs = documents(project)
+    blocks = read_blocks(docs)
+    unreadable = [label(project, p) for p, b in blocks.items() if b is None]
+    blocks = {p: b for p, b in blocks.items() if b is not None}
+    findings = {"conflict": [], "avoid": [], "variant": [], "missing": [], "unused": []}
+    # acronyms: conflicting meanings
+    meanings = {}
+    for p, bl in blocks.items():
+        for ac, m in expansions(bl).items():
+            meanings.setdefault(ac, []).append((m, label(project, p)))
+    gloss = {r["term"]: r for r in rows}
+    for ac, lst in sorted(meanings.items()):
+        g = find(rows, ac)
+        if g:
+            off = [(m, d) for m, d in lst if not same_meaning(m, g["meaning"])]
+            if off:
+                findings["conflict"].append({"term": ac, "glossary": g["meaning"],
+                                             "documents": [{"meaning": m, "document": d} for m, d in off]})
+        else:
+            distinct = []
+            for m, d in lst:
+                if not any(same_meaning(m, x[0]) for x in distinct):
+                    distinct.append((m, d))
+            if len(distinct) > 1:
+                findings["conflict"].append({"term": ac, "glossary": None,
+                                             "documents": [{"meaning": m, "document": d} for m, d in lst]})
+    # forms to avoid, and variants
+    cands = candidates(blocks, rows)
+    merged = forms_used(cands, blocks, project)
+    avoid = {}
+    for r in rows:
+        for f in split_list(r["avoid"]):
+            avoid[f.lower()] = r
+    for k, fs in merged.items():
+        for f, by_doc in fs.items():
+            r = avoid.get(f.lower())
+            if r and f.lower() != r["term"].lower():
+                for d, secs in by_doc.items():
+                    findings["avoid"].append({"form": f, "term": r["term"], "document": d,
+                                              "sections": sorted(set(secs))[:5], "count": len(secs)})
+    for k, fs in sorted(merged.items()):
+        forms = {f: sum(len(x) for x in by_doc.values()) for f, by_doc in fs.items()}
+        if len(forms) < 2:
+            continue
+        kind = cands[k][0]
+        g = next((r for r in rows if key(r["term"]) == k), None)
+        if g:
+            accepted = {g["term"]} | set(split_list(g["also"]))
+            off = [f for f in forms if f not in accepted and f.lower() not in avoid]
+            if not off:
+                continue
+            prefer = g["term"]
+        elif kind == "hyphen":
+            if not (any("-" in f for f in forms) and any("-" not in f for f in forms)):
+                continue
+            prefer = max(forms, key=lambda f: (forms[f], "-" not in f))
+        elif kind == "caps":
+            if len({f.lower() for f in forms}) != 1:
+                continue
+            prefer = max(forms, key=lambda f: forms[f])
+        else:
+            continue
+        findings["variant"].append({"key": k, "forms": forms, "prefer": prefer, "in_glossary": bool(g),
+                                    "documents": {f: sorted(fs[f]) for f in forms}})
+    # acronyms used but not in the glossary; glossary terms nobody uses
+    used = {}
+    for p, bl in blocks.items():
+        for tok, _b, _s in acr.occurrences(bl, set()):
+            used.setdefault(tok, set()).add(label(project, p))
+    for tok, ds in sorted(used.items()):
+        if not find(rows, tok):
+            findings["missing"].append({"term": tok, "documents": sorted(ds),
+                                        "meaning": next((m for m, _ in meanings.get(tok, [])), "")})
+    alltext = " ".join(b.text for bl in blocks.values() for b in bl)
+    for r in rows:
+        forms = [r["term"]] + split_list(r["also"])
+        if not any(re.search(r"(?<![\w-])" + r"[\s-]?".join(re.escape(x) for x in re.split(r"[\s-]+", f)) +
+                             r"(?![\w-])", alltext, 0 if acr.CAND.fullmatch(f) else re.I) for f in forms if f):
+            findings["unused"].append(r["term"])
+    return {"project": project.name, "documents": [label(project, p) for p in blocks], "unreadable": unreadable,
+            "terms": len(rows), "findings": findings}
+
+
+def render(res):
+    f = res["findings"]
+    out = [f"Glossary check: {res['project']} ({res['terms']} terms, {len(res['documents'])} documents)"]
+    if res["unreadable"]:
+        out.append("Couldn't read: " + ", ".join(res["unreadable"]))
+    out.append("")
+    if f["conflict"]:
+        out.append(f"Spelled out differently ({len(f['conflict'])}):")
+        for c in f["conflict"]:
+            g = f"glossary: {c['glossary']}; " if c["glossary"] else ""
+            out.append(f"  - {c['term']}: {g}" + "; ".join(f"{d['document']}: {d['meaning']}" for d in c["documents"]))
+    if f["avoid"]:
+        out.append(f"Forms to avoid ({len(f['avoid'])}):")
+        for x in f["avoid"]:
+            out.append(f"  - \"{x['form']}\" (use \"{x['term']}\") in {x['document']}, {x['count']}x: "
+                       + "; ".join(x["sections"]))
+    if f["variant"]:
+        out.append(f"Written more than one way ({len(f['variant'])}):")
+        for v in f["variant"]:
+            forms = ", ".join(f"\"{k}\" {n}x ({'; '.join(v['documents'][k])})" for k, n in
+                              sorted(v["forms"].items(), key=lambda kv: -kv[1]))
+            out.append(f"  - {forms}. Use \"{v['prefer']}\"" + ("" if v["in_glossary"] else
+                                                               " (not in the glossary: add it to settle it)"))
+    if f["missing"]:
+        out.append(f"Acronyms not in the glossary yet ({len(f['missing'])}):")
+        out += [f"  - {m['term']}" + (f": {m['meaning']}" if m["meaning"] else "") + f" ({', '.join(m['documents'])})"
+                for m in f["missing"][:30]]
+        if len(f["missing"]) > 30:
+            out.append(f"  ... and {len(f['missing']) - 30} more")
+    if f["unused"]:
+        out.append("In the glossary but in no document: " + ", ".join(f["unused"]))
+    fix = len(f["conflict"]) + len(f["avoid"]) + len(f["variant"])
+    out += ["", "Result: " + ("the documents use the terms the same way." if not fix else
+                              f"{fix} thing{'s' if fix != 1 else ''} to fix."),
+            "Read-only: fix the documents in place; build or add records a term."]
+    return "\n".join(out) + "\n"
+
+
+def cmd_check(project, a):
+    res = check(project)
+    text = render(res)
+    if a.write:
+        dest = dtx.save_report(project, project.name, "glossary-check", text)
+        res["written"] = str(dest)
+    if a.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(text, end="")
+        if res.get("written"):
+            print(f"Saved: {res['written']}")
+    f = res["findings"]
+    return 1 if (f["conflict"] or f["avoid"] or f["variant"]) else 0
+
+
+def cmd_table(project, a):
+    rows = read_sheet(project)
+    if not rows:
+        raise Stop(f"no glossary yet in {project}")
+    pick = rows
+    if a.doc:
+        doc = dtx.find_doc(project, a.doc)
+        text = " ".join(b.text for b in dtx.blocks(doc))
+        pick = [r for r in rows if any(re.search(r"(?<![\w-])" + r"[\s-]?".join(
+            re.escape(x) for x in re.split(r"[\s-]+", f)) + r"(?![\w-])", text, 0 if acr.CAND.fullmatch(f) else re.I)
+            for f in [r["term"]] + split_list(r["also"]) if f)]
+    print("| Term | Meaning |")
+    print("|---|---|")
+    for r in sorted(pick, key=lambda r: r["term"].lower()):
+        print(f"| {cell(r['term'])} | {cell(r['meaning'])} |")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("show")
+    s.add_argument("project")
+    s.add_argument("--json", action="store_true")
+    b = sub.add_parser("build")
+    b.add_argument("project")
+    b.add_argument("--write", action="store_true")
+    ad = sub.add_parser("add")
+    ad.add_argument("project")
+    ad.add_argument("term")
+    ad.add_argument("meaning")
+    ad.add_argument("--also")
+    ad.add_argument("--avoid")
+    ad.add_argument("--source")
+    ad.add_argument("--write", action="store_true")
+    rm = sub.add_parser("remove")
+    rm.add_argument("project")
+    rm.add_argument("term")
+    rm.add_argument("--write", action="store_true")
+    c = sub.add_parser("check")
+    c.add_argument("project")
+    c.add_argument("--json", action="store_true")
+    c.add_argument("--write", action="store_true")
+    t = sub.add_parser("table")
+    t.add_argument("project")
+    t.add_argument("doc", nargs="?")
+    a = ap.parse_args(argv)
+    try:
+        project = dtx.project_dir(a.project)
+        return {"show": cmd_show, "build": cmd_build, "add": cmd_add, "remove": cmd_remove, "check": cmd_check,
+                "table": cmd_table}[a.cmd](project, a)
+    except (Stop, dtx.Stop) as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return getattr(e, "code", 2)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

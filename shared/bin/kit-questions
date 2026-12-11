@@ -16,6 +16,17 @@
                               per answered question, the IA or GDS section to update in the next draft
   kit-questions due --project P [--days N]
                               asked questions past due or due within N days (default 3)
+  kit-questions map [--project P] [--json] [--write]
+                              the contact map by role (1.8.15): who answered what, across every project's
+                              tracker (or one): each answering role's count, topics, projects, and typical days
+                              to answer, and the questions that went to one role but were answered by another
+                              (asked the wrong team first). --write saves it in Kit's briefs/contact-map.md
+  kit-questions route TEXT [--project P] [--json]
+                              which role to ask: the roles that answered the most similar questions before,
+                              ranked, each with the questions it answered
+
+answer takes --by ROLE for the role that actually answered (default: the owner role it was asked of); the
+tracker records it and the day it was answered, which is what map and route read.
 
 Every command takes --json, and --root DIR for a library root other than the one in library.md.
 P is a folder, or a project name under <library root>/artifacts/. Read-only by default: extract,
@@ -36,6 +47,7 @@ headings, marked "(suggested)" for the writer to confirm. It never calls an outs
 import argparse
 import datetime as dt
 import json
+import os
 import pathlib
 import re
 import sys
@@ -47,8 +59,9 @@ import kit_arch as ka  # noqa: E402
 
 STATES = ["open", "asked", "answered", "closed", "superseded"]
 COLS = ["Q-ID", "Question", "Source", "Owner role", "Asked", "Due", "Status", "Answer",
-        "Answer source", "Answer goes to"]
-KEYS = ["id", "question", "source", "owner", "asked", "due", "status", "answer", "answer_source", "goes_to"]
+        "Answer source", "Answer goes to", "Answered by (role)", "Answered"]
+KEYS = ["id", "question", "source", "owner", "asked", "due", "status", "answer", "answer_source", "goes_to",
+        "answered_by", "answered"]
 TITLE_RX = re.compile(r"^(?:\d+(?:\.\d+)*\.?\s+)?(open questions|clarifying questions|questions)\b(.*)$", re.I)
 HEAD_RX = re.compile(r"^\s*(#{1,6})\s+(.*?)\s*#*\s*$")
 BOLD_RX = re.compile(r"^\s*(?:\*\*|__)(.+?)(?:\*\*|__)\s*:?\s*$")
@@ -64,7 +77,7 @@ MAX_DOCX_XML = 50 * 1024 * 1024
 
 
 def today():
-    return dt.date.today()
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
 
 
 def fmt(d):
@@ -604,6 +617,10 @@ def cmd_answer(a, tr):
     if not a.source.strip():
         sys.exit("kit-questions: --source must say where the answer came from")
     r["answer"], r["answer_source"], r["status"] = clean(a.text), clean(a.source), "answered"
+    if "@" in (a.by or ""):
+        sys.exit("kit-questions: --by is a role (SRE, DBA team), not an address")
+    r["answered_by"] = clean(a.by) if a.by else (r["answered_by"] or r["owner"])
+    r["answered"] = fmt(today())
     if a.goes_to:
         r["goes_to"] = clean(a.goes_to)
     return done(tr, a, f"{r['id']} answered: {r['answer']} [source: {r['answer_source']}]\n"
@@ -660,7 +677,140 @@ def cmd_due(a, tr):
     return 0
 
 
+# ---------- the contact map by role (1.8.15) ----------
+
+QSTOP = set("""what which when where who whom whose how why does do did can could should would will is are was were
+the a an of to in on for and or with from by at as be been this that these those it its our your we you they them
+please confirm need needs still any there here have has had into about than then also only more most such""".split())
+
+
+def trackers(root, project=None):
+    if project:
+        return [load(project_folder(project, root))]
+    base = (root / "artifacts") if root else None
+    if not base or not base.is_dir():
+        sys.exit("kit-questions: no library root with an artifacts/ folder (give --project or set library.md)")
+    return [load(f) for f in sorted(base.iterdir()) if (f / "questions.md").is_file()]
+
+
+def answered(trs):
+    out = []
+    for tr in trs:
+        for r in tr["rows"]:
+            if r["status"] in ("answered", "closed") and (r["answered_by"] or r["owner"]):
+                out.append(dict(r, project=tr["project"], by=r["answered_by"] or r["owner"]))
+    return out
+
+
+def qwords(text):
+    return [w for w in re.findall(r"[a-z0-9][a-z0-9-]+", (text or "").lower()) if w not in QSTOP and len(w) > 2]
+
+
+def cmd_map(a, root):
+    rows = answered(trackers(root, a.project))
+    roles = {}
+    for r in rows:
+        x = roles.setdefault(r["by"], {"role": r["by"], "answered": 0, "projects": set(), "words": {}, "days": [],
+                                       "last": None})
+        x["answered"] += 1
+        x["projects"].add(r["project"])
+        for w in set(qwords(r["question"])):
+            x["words"][w] = x["words"].get(w, 0) + 1
+        a_, b_ = parse_date(r["asked"]), parse_date(r["answered"])
+        if a_ and b_ and b_ >= a_:
+            x["days"].append((b_ - a_).days)
+        if b_ and (not x["last"] or b_ > x["last"]):
+            x["last"] = b_
+    redirected = {}
+    for r in rows:
+        if r["owner"] and r["by"] and r["owner"].lower() != r["by"].lower() and r["owner"] != "unassigned":
+            k = (r["owner"], r["by"])
+            redirected.setdefault(k, []).append(f"{r['project']} {r['id']}")
+    out = []
+    for x in sorted(roles.values(), key=lambda x: (-x["answered"], x["role"].lower())):
+        days = sorted(x["days"])
+        out.append({"role": x["role"], "answered": x["answered"], "projects": sorted(x["projects"]),
+                    "topics": [w for w, _ in sorted(x["words"].items(), key=lambda kv: (-kv[1], kv[0]))[:6]],
+                    "median_days": days[len(days) // 2] if days else None,
+                    "last": fmt(x["last"]) if x["last"] else ""})
+    redir = [{"asked": k[0], "answered_by": k[1], "count": len(v), "questions": v[:5]} for k, v in
+             sorted(redirected.items(), key=lambda kv: -len(kv[1]))]
+    if a.json:
+        print(json.dumps({"roles": out, "redirected": redir, "answered": len(rows)}, indent=2))
+        return 0
+    lines = [f"# Contact map by role", "", f"From {len(rows)} answered question{'s' if len(rows) != 1 else ''}"
+             + (f" in {a.project}" if a.project else " across the projects") + f", as of {fmt(today())}.", ""]
+    if not out:
+        lines.append("No answered questions yet: `kit-questions answer ... --by ROLE --write` records who answered.")
+    for x in out:
+        lines.append(f"- **{x['role']}**: {x['answered']} answered ({', '.join(x['projects'])})"
+                     + (f"; usually in {x['median_days']} day{'s' if x['median_days'] != 1 else ''}"
+                        if x["median_days"] is not None else "")
+                     + (f"; topics: {', '.join(x['topics'])}" if x["topics"] else "")
+                     + (f"; last {x['last']}" if x["last"] else ""))
+    if redir:
+        lines += ["", "Asked one role, answered by another (ask the second first next time):"]
+        lines += [f"- asked {x['asked']}, answered by {x['answered_by']}: {x['count']} ({', '.join(x['questions'])})"
+                  for x in redir]
+    text = "\n".join(lines) + "\n"
+    print(text, end="")
+    if a.write:
+        kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+        dest = kit / "briefs" / "contact-map.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+        print(f"Saved: {dest}")
+    return 0
+
+
+def cmd_route(a, root):
+    rows = answered(trackers(root, a.project))
+    want = set(qwords(a.text))
+    if not want:
+        sys.exit("kit-questions: give the question's words")
+    scores = {}
+    for r in rows:
+        have = set(qwords(r["question"]))
+        shared = want & have
+        if not shared:
+            continue
+        sc = len(shared) / (len(want) ** 0.5 * max(1, len(have)) ** 0.5)
+        x = scores.setdefault(r["by"], {"role": r["by"], "score": 0.0, "examples": []})
+        x["score"] += sc
+        x["examples"].append((sc, f"{r['project']} {r['id']}: {r['question'][:100]}", sorted(shared)))
+    ranked = sorted(scores.values(), key=lambda x: -x["score"])
+    for x in ranked:
+        x["examples"] = [{"question": q, "shared": sh} for _, q, sh in sorted(x["examples"], reverse=True)[:3]]
+        x["score"] = round(x["score"], 2)
+    if a.json:
+        print(json.dumps(ranked[:5], indent=2))
+        return 0 if ranked else 1
+    if not ranked:
+        print("kit-questions: no answered question is like it yet; ask the owner the document names")
+        return 1
+    for i, x in enumerate(ranked[:3], 1):
+        print(f"{i}. {x['role']} (score {x['score']})")
+        for e in x["examples"]:
+            print(f"     answered {e['question']}  [{', '.join(e['shared'][:5])}]")
+    return 0
+
+
 def main(argv):
+    if argv and argv[0] in ("map", "route"):
+        ap = argparse.ArgumentParser(prog=f"kit-questions {argv[0]}")
+        if argv[0] == "route":
+            ap.add_argument("text", nargs="+")
+        ap.add_argument("--project")
+        ap.add_argument("--root")
+        ap.add_argument("--json", action="store_true")
+        if argv[0] == "map":
+            ap.add_argument("--write", action="store_true")
+        a = ap.parse_args(argv[1:])
+        root = ka.expand(a.root) if a.root else ka.library_root()
+        if argv[0] == "route":
+            a.text = " ".join(a.text)
+            return cmd_route(a, root)
+        return cmd_map(a, root)
     ap = argparse.ArgumentParser(prog="kit-questions", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     common = argparse.ArgumentParser(add_help=False)
@@ -687,6 +837,7 @@ def main(argv):
     p.add_argument("text")
     p.add_argument("--source", required=True)
     p.add_argument("--goes-to", dest="goes_to")
+    p.add_argument("--by", help="the role that answered (default: the owner role it was asked of)")
     p.add_argument("--write", action="store_true")
     p = sub.add_parser("status", parents=[common])
     p.add_argument("ids", nargs="+")

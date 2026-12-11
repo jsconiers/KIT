@@ -165,6 +165,18 @@
         "edit": true
       }
     },
+    "WRAP_SESSIONS": {
+      "type": "string",
+      "description": "The end-of-day wrap's session journal: what your Claude Code sessions did that day.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Session journal in the end-of-day wrap",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "EOD": {
       "type": "string",
       "description": "A short wrap of the day at its end.",
@@ -408,6 +420,56 @@
       "x-kit": {
         "group": "briefs",
         "label": "Superseded templates in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "TIMEOFF_AUTO": {
+      "type": "string",
+      "description": "Find leave and travel on your calendar and make each one's time-off pack ahead of time.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Time-off packs from your calendar",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "TIMEOFF_AUTO_DAYS": {
+      "type": "string",
+      "description": "How far ahead, in days, the morning run looks for leave and travel.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Time-off packs: days ahead",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 90
+        },
+        "edit": true
+      }
+    },
+    "DECISION_JOURNAL_BRIEF": {
+      "type": "string",
+      "description": "The weekly review lists the decisions due for a look back.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Decisions to look back at in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "FACTS_LIBRARY_BRIEF": {
+      "type": "string",
+      "description": "The weekly review lists the reference facts past their expiry or due soon.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Reference facts to verify in the review",
         "value": {
           "kind": "onoff"
         },
@@ -1145,6 +1207,32 @@
         "label": "Home upkeep in the brief",
         "value": {
           "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "KITMAIL_RECORD": {
+      "type": "string",
+      "description": "Keep a copy of each mail draft Kit opens, readable only by you, to learn from your edits.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Copies of mail drafts for style lessons",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "EDITS_KEEP_DAYS": {
+      "type": "string",
+      "description": "How many days Kit keeps the copies of its mail drafts.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Copies of mail drafts: days kept",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 365
         },
         "edit": true
       }

@@ -1,0 +1,619 @@
+#!/usr/bin/env python3
+"""kit-printpatch: self-checking printed patches. Print a patch (git format-patch) so it can be typed or scanned back
+exactly, and rebuild it from the transcript, byte for byte.
+
+  kit-printpatch print PATCH [-o OUT] [--text] [--rows N] [--width W]
+        lay the patch out for printing: an HTML page (OUT, default PATCH.print.html) or, with --text, plain text
+        with a form feed between pages (default PATCH.print.txt). A page holds as many whole lines as fit in N rows
+        (default 56), each row W characters of text (default 84)
+  kit-printpatch check TRANSCRIPT [--json]
+        check a transcript of the printout line by line and page by page, repairing what it safely can; exit 1
+        when a line or page still fails
+  kit-printpatch rebuild TRANSCRIPT -o PATCH [--repo DIR] [--force]
+        rebuild the patch from the transcript; it's written only when every line and page checks out and its
+        SHA-256 matches the cover's (--force writes it anyway, marked as unverified). --repo runs
+        `git apply --check` with it in DIR (nothing is applied)
+
+The printout. A cover page with the patch's SHA-256, its size, line count, whether it ends with a newline, its
+commits, and each file with its blob hashes and the pages it's on; then pages of numbered rows:
+
+  00121 a1f3 | +    return value—or None
+        note | col 20 U+2014 EM DASH; end 2 spaces
+
+  - each line: its number, a check (the first 4 hex digits of the SHA-256 of the line's UTF-8 bytes, without the
+    newline), and the text after "| "
+  - a long line wraps onto "cont" rows, never at a space
+  - a "note" row lists what print can't show: col N U+XXXX NAME (every character outside plain ASCII, by column,
+    with its code point: an en dash and an em dash can't be told apart on paper, but their notes can), col N TAB,
+    end N spaces (trailing spaces), and end CR. On the row, a tab shows as →, a trailing space as ·, and a character
+    you can't see (a no-break space, a zero-width one) as ◊
+  - each page's header has a page check: the first 8 hex digits of the SHA-256 of its lines joined with LF
+
+Rebuilding puts the noted characters back by column, turns any other dash or curly quote into its plain ASCII form
+(the notes list every character that isn't ASCII), and then tries small repairs on a line whose check still fails:
+the spaces at the start of the line or after the diff marker, a doubled or dropped space, and the usual misreads
+(0 and O, 1 and l and I). A repair is taken only when exactly one candidate matches; the page checks and the
+SHA-256 catch a wrong one. Standard library only; nothing is sent.
+"""
+import argparse
+import hashlib
+import html
+import itertools
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import unicodedata
+
+PROG = "kit-printpatch"
+ROWS_PER_PAGE = 56
+WIDTH = 84
+TAB_GLYPH, TRAIL_GLYPH, HIDDEN_GLYPH = "→", "·", "◊"
+LOOK = {"-": "-–—‒−‐‑", "'": "'‘’‚′`´", '"': '"“”„″'}          # ASCII and the characters print confuses with it
+TO_ASCII = {c: a for a, cs in LOOK.items() for c in cs if c != a}
+CONFUSE = [("0", "O"), ("O", "0"), ("1", "l"), ("l", "1"), ("I", "l"), ("l", "I"), ("1", "I"), ("I", "1"),
+           ("5", "S"), ("S", "5"), ("8", "B"), ("B", "8")]
+ROW = re.compile(r"^\s*(\d{1,7})\s+([0-9a-fA-F]{4})\s*\|(?: (.*)|)$")
+CONT = re.compile(r"^\s*cont\s*\|(?: (.*)|)$")
+NOTE = re.compile(r"^\s*note\s*\|\s?(.*)$")
+PAGE = re.compile(r"Page\s+(\d+)\s+of\s+(\d+).*?check\s+([0-9a-fA-F]{8})")
+SHA = re.compile(r"SHA-256 of the patch:\s*((?:[0-9a-fA-F]{8}\s*){8})")
+COUNT = re.compile(r"Lines:\s*(\d+)")
+NEWLINE_END = re.compile(r"Ends with a newline:\s*(yes|no)")
+
+
+class Stop(Exception):
+    pass
+
+
+def line_check(s):
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:4]
+
+
+def page_check(lines):
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:8]
+
+
+def hidden(ch):
+    return unicodedata.category(ch) in ("Cc", "Cf", "Zs", "Zl", "Zp", "Co", "Cn") and ch != " "
+
+
+# ------------------------------------------------------------------------------------------------ print
+def split(data):
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise Stop(f"the patch isn't UTF-8 text (byte {e.start}); it can't be printed and typed back exactly")
+    ends = text.endswith("\n")
+    lines = text.split("\n")
+    if ends:
+        lines.pop()
+    return lines, ends
+
+
+def notes_for(line):
+    """(display text, [notes]) for one line."""
+    body, cr = (line[:-1], True) if line.endswith("\r") else (line, False)
+    trail = len(body) - len(body.rstrip(" "))
+    notes, shown = [], []
+    for i, ch in enumerate(body, 1):
+        if i > len(body) - trail:
+            shown.append(TRAIL_GLYPH)
+        elif ch == "\t":
+            notes.append(f"col {i} TAB")
+            shown.append(TAB_GLYPH)
+        elif ord(ch) > 126 or ord(ch) < 32:
+            name = unicodedata.name(ch, "")
+            notes.append(f"col {i} U+{ord(ch):04X}" + (f" {name}" if name else ""))
+            shown.append(HIDDEN_GLYPH if hidden(ch) else ch)
+        else:
+            shown.append(ch)
+    if trail:
+        notes.append(f"end {trail} space{'s' if trail != 1 else ''}")
+    if cr:
+        notes.append("end CR")
+    return "".join(shown), notes
+
+
+def wrap(text, width):
+    """Chunks of at most WIDTH characters, never broken beside a space (a space there is easy to lose)."""
+    out = []
+    while len(text) > width:
+        cut = width
+        while cut > width // 2 and (text[cut - 1] == " " or text[cut] == " "):
+            cut -= 1
+        if text[cut - 1] == " " or text[cut] == " ":
+            cut = width
+        out.append(text[:cut])
+        text = text[cut:]
+    out.append(text)
+    return out
+
+
+def subject(head):
+    """A commit's subject from its mail header, folded lines joined and MIME words decoded."""
+    for k, x in enumerate(head):
+        if x.startswith("Subject:"):
+            raw = x[8:]
+            for y in head[k + 1:]:
+                if not y.startswith((" ", "\t")):
+                    break
+                raw += y
+            try:
+                import email.header
+                raw = str(email.header.make_header(email.header.decode_header(raw)))
+            except (ValueError, LookupError, UnicodeDecodeError):
+                pass
+            return re.sub(r"^\s*(\[PATCH[^\]]*\]\s*)?", "", " ".join(raw.split()))
+    return ""
+
+
+def files_in(lines, page_of):
+    out = []
+    for i, ln in enumerate(lines):
+        m = re.match(r"^diff --git a/(.+?) b/(.+)$", ln)
+        if m:
+            out.append({"path": m.group(2), "blobs": "", "first": page_of(i), "last": page_of(i)})
+        elif out:
+            out[-1]["last"] = page_of(i)
+            b = re.match(r"^index ([0-9a-f]+\.\.[0-9a-f]+)", ln)
+            if b and not out[-1]["blobs"]:
+                out[-1]["blobs"] = b.group(1)
+    return out
+
+
+def rows_for(n, ln, width):
+    shown, notes = notes_for(ln)
+    chunks = wrap(shown, width)
+    rows = [f"{n:05d} {line_check(ln)} | {chunks[0]}" if chunks[0] else f"{n:05d} {line_check(ln)} |"]
+    rows += [f"       cont | {c}" for c in chunks[1:]]
+    cur = ""
+    for note in notes:                          # note rows wrap between notes, never inside one
+        if cur and len(cur) + 2 + len(note) > width:
+            rows.append(f"       note | {cur}")
+            cur = ""
+        cur = f"{cur}; {note}" if cur else note
+    if cur:
+        rows.append(f"       note | {cur}")
+    return rows
+
+
+def layout(path, data, per_page=ROWS_PER_PAGE, width=WIDTH):
+    lines, ends = split(data)
+    pages, page_rows, cur, cur_rows = [], [], [], []
+    for n, ln in enumerate(lines, 1):
+        rows = rows_for(n, ln, width)
+        if cur and len(cur_rows) + len(rows) > per_page:
+            pages.append(cur)
+            page_rows.append(cur_rows)
+            cur, cur_rows = [], []
+        cur.append(ln)
+        cur_rows += rows
+    if cur or not pages:
+        pages.append(cur)
+        page_rows.append(cur_rows)
+    first_line, k = [], 1
+    for pg in pages:
+        first_line.append(k)
+        k += len(pg)
+    digest = hashlib.sha256(data).hexdigest()
+    commits = []
+    for i, ln in enumerate(lines):
+        m = re.match(r"^From ([0-9a-f]{40}) ", ln)
+        if m:
+            commits.append((m.group(1), subject(lines[i:i + 16])))
+    files = files_in(lines, lambda i: max(p for p, f in enumerate(first_line, 1) if f <= i + 1))
+    cover = ["Kit printed patch (kit-printpatch)", "",
+             f"Patch: {pathlib.Path(path).name}",
+             "SHA-256 of the patch: " + " ".join(digest[i:i + 8] for i in range(0, 64, 8)),
+             f"Lines: {len(lines)} · Bytes: {len(data)} · Ends with a newline: {'yes' if ends else 'no'} · "
+             f"Pages: {len(pages)} after this cover", ""]
+    if commits:
+        cover += ["Commits:"] + [f"  {c}  {s}" for c, s in commits] + [""]
+    if files:
+        cover += ["Files (blob before..after, pages):"]
+        cover += [f"  {f['path']}  {f['blobs'] or '-'}  p. {f['first']}" + (f"-{f['last']}" if f["last"] != f["first"]
+                                                                            else "") for f in files] + [""]
+    cover += ["How to read it: each row is a line number, a check (the first 4 hex digits of the SHA-256 of the "
+              "line's UTF-8 bytes, without the newline), and the text after \"| \". A \"cont\" row continues the "
+              "line above. A \"note\" row lists what print can't show: col N U+XXXX (that character at that column), "
+              "col N TAB, end N spaces, end CR. On the rows, → is a tab, · a trailing space, ◊ a character you can't "
+              "see. Each page check is the first 8 hex digits of the SHA-256 of the page's lines joined with LF. "
+              "Type it back with the line numbers, checks, and notes; kit-printpatch rebuild does the rest."]
+    body = []
+    for p, (page, rows) in enumerate(zip(pages, page_rows), 1):
+        first, last = first_line[p - 1], first_line[p - 1] + len(page) - 1
+        head = (f"{pathlib.Path(path).name} · Page {p} of {len(pages)} · page check {page_check(page)} · "
+                f"lines {first}-{last}" if page else f"Page {p} of {len(pages)} · page check {page_check(page)}")
+        body.append((head, rows))
+    return cover, body, {"lines": len(lines), "pages": len(pages), "sha256": digest, "files": files,
+                         "commits": len(commits)}
+
+
+def to_text(cover, body):
+    out = ["\n".join(cover)]
+    for head, rows in body:
+        out.append("\n".join([head, ""] + rows))
+    return "\n\f\n".join(out) + "\n"
+
+
+def to_html(title, cover, body):
+    css = ("@page{size:letter;margin:0.5in}body{font:9pt/1.22 'Courier New',Courier,monospace;color:#000}"
+           "section{page-break-after:always}section:last-child{page-break-after:auto}"
+           ".head{font-weight:bold;border-bottom:1px solid #000;margin-bottom:4pt}"
+           "pre{margin:0;font:inherit;white-space:pre}.note{color:#333}.cover p{white-space:pre-wrap}")
+    parts = [f"<!doctype html><html><head><meta charset=\"utf-8\"><title>{html.escape(title)}</title>"
+             f"<style>{css}</style></head><body>",
+             "<section class=\"cover\"><pre>" + html.escape("\n".join(cover[:-1])) + "</pre><p>"
+             + html.escape(cover[-1]) + "</p></section>"]
+    for head, rows in body:
+        parts.append(f"<section><div class=\"head\">{html.escape(head)}</div><pre>"
+                     + "\n".join(f"<span class=\"note\">{html.escape(r)}</span>" if r.lstrip().startswith("note |")
+                                 else html.escape(r) for r in rows) + "</pre></section>")
+    parts.append("</body></html>\n")
+    return "\n".join(parts)
+
+
+def cmd_print(a):
+    src = pathlib.Path(a.patch)
+    if not src.is_file():
+        raise Stop(f"no such file: {src}")
+    data = src.read_bytes()
+    cover, body, info = layout(src, data, a.rows, a.width)
+    out = pathlib.Path(a.output) if a.output else src.with_name(src.name + (".print.txt" if a.text else ".print.html"))
+    if a.text:
+        out.write_text(to_text(cover, body), encoding="utf-8", newline="\n")
+    else:
+        out.write_text(to_html(f"{src.name} (printed patch)", cover, body), encoding="utf-8", newline="\n")
+    print(f"{PROG}: {info['lines']} lines on {info['pages']} page{'s' if info['pages'] != 1 else ''} after the cover, "
+          f"{len(info['files'])} file{'s' if len(info['files']) != 1 else ''}, SHA-256 {info['sha256'][:16]}...: {out}")
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ read back
+def parse(text):
+    """The transcript: {"sha256", "lines", "ends", "pages": {n: (check, [line numbers])}, "rows": {n: {...}}}."""
+    t = {"sha256": None, "lines": None, "ends": None, "pages": {}, "rows": {}, "order": []}
+    m = SHA.search(text)
+    if m:
+        t["sha256"] = re.sub(r"\s", "", m.group(1)).lower()
+    m = COUNT.search(text)
+    if m:
+        t["lines"] = int(m.group(1))
+    m = NEWLINE_END.search(text)
+    if m:
+        t["ends"] = m.group(1) == "yes"
+    page, last = None, None
+    for raw in text.replace("\f", "\n").split("\n"):
+        line = raw.rstrip("\r")
+        pm = PAGE.search(line)
+        if pm and not ROW.match(line):
+            page = int(pm.group(1))
+            t["pages"][page] = (pm.group(3).lower(), [])
+            continue
+        m = ROW.match(line)
+        if m:
+            n = int(m.group(1))
+            t["rows"][n] = {"check": m.group(2).lower(), "text": m.group(3) or "", "notes": "", "page": page}
+            t["order"].append(n)
+            if page is not None:
+                t["pages"][page][1].append(n)
+            last = n
+            continue
+        m = CONT.match(line)
+        if m and last is not None:
+            t["rows"][last]["text"] += m.group(1) or ""
+            continue
+        m = NOTE.match(line)
+        if m and last is not None:
+            t["rows"][last]["notes"] += ("; " if t["rows"][last]["notes"] else "") + m.group(1).strip()
+    return t
+
+
+def read_notes(s):
+    cols, trail, cr = {}, 0, False
+    for m in re.finditer(r"col\s+(\d+)\s+(TAB|U\+([0-9A-Fa-f]{4,6}))", s):
+        cols[int(m.group(1))] = "\t" if m.group(2) == "TAB" else chr(int(m.group(3), 16))
+    m = re.search(r"end\s+(\d+)\s+spaces?", s)
+    if m:
+        trail = int(m.group(1))
+    if re.search(r"end\s+CR\b", s):
+        cr = True
+    return cols, trail, cr
+
+
+def lookalike(found, want):
+    if found == want:
+        return True
+    if want == "\t":
+        return found in (TAB_GLYPH, ">", " ")
+    if hidden(want):
+        return found in (HIDDEN_GLYPH, " ", "°", "o")
+    fam = next((cs for a, cs in LOOK.items() if want in cs), "")
+    return found in fam or found == HIDDEN_GLYPH
+
+
+TWO_CHAR = {"\t": "->", "—": "--"}         # how a tab and an em dash are often typed back
+
+
+def restore(text, notes, merge_first=True):
+    """The line as it was, from the transcribed text and its notes (before any repair). MERGE_FIRST reads "->" near a
+    noted tab, and "--" near a noted em dash, as that one character before looking at single characters."""
+    cols, trail, cr = read_notes(notes)
+    s = text.rstrip(" ")
+    k = 0
+    while s.endswith(TRAIL_GLYPH) and k < trail and not (cols.get(len(s)) == TRAIL_GLYPH):
+        s, k = s[:-1], k + 1
+    s = s.rstrip(" ")
+    chars = list(s)
+    placed = set()
+    for c in sorted(cols, reverse=True):                    # right to left, so a merge doesn't move the rest
+        want, i = cols[c], c - 1
+        pair = TWO_CHAR.get(want)
+        window = "".join(chars[max(0, i - 1):i + 3])
+        if merge_first and pair and pair in window:
+            j = max(0, i - 1) + window.find(pair)
+            chars[j:j + 2] = [want]
+            placed = {q - 1 if q > j else q for q in placed} | {j}
+            continue
+        if i < len(chars) and lookalike(chars[i], want):
+            chars[i] = want
+            placed.add(i)
+            continue
+        near = [j for d in (1, -1, 2, -2, 3, -3) for j in [i + d] if 0 <= j < len(chars) and lookalike(chars[j], want)
+                and j not in placed]
+        if near:
+            chars[near[0]] = want
+            placed.add(near[0])
+        elif want == "\t" or hidden(want):
+            chars.insert(min(i, len(chars)), want)
+            placed = {p + 1 if p >= i else p for p in placed} | {min(i, len(chars) - 1)}
+    for i, ch in enumerate(chars):
+        if i in placed:
+            continue
+        if ch in TO_ASCII:
+            chars[i] = TO_ASCII[ch]
+        elif ch == TAB_GLYPH and "\t" in cols.values():
+            chars[i] = "\t"
+    out = "".join(chars) + " " * trail + ("\r" if cr else "")
+    return out
+
+
+def candidates(s):
+    """Small repairs of a line, whitespace first."""
+    body, cr = (s[:-1], "\r") if s.endswith("\r") else (s, "")
+    seen = {s}
+    m = re.match(r"^([-+ ]?)( *)(.*)$", body, re.S)
+    lead_marks = [(m.group(1), len(m.group(2)), m.group(3))] if m else []
+    for mark, n, rest in lead_marks:
+        for k in range(0, n + 5):
+            for prefix in ({mark, ""} if mark == " " else {mark}) | ({" "} if not mark else set()):
+                c = prefix + " " * k + rest + cr
+                if c not in seen:
+                    seen.add(c)
+                    yield c
+    for i in range(len(body)):
+        if body[i] == " ":
+            for c in (body[:i] + body[i + 1:], body[:i] + "  " + body[i + 1:]):
+                c += cr
+                if c not in seen:
+                    seen.add(c)
+                    yield c
+    if not body.startswith(" ") and not body.startswith(("+", "-")):
+        c = " " + body + cr
+        if c not in seen:
+            seen.add(c)
+            yield c
+
+
+def confusions(s):
+    seen = {s}
+    for i, ch in enumerate(s):
+        for a, b in CONFUSE:
+            if ch == a:
+                c = s[:i] + b + s[i + 1:]
+                if c not in seen:
+                    seen.add(c)
+                    yield c
+    for i in range(len(s) - 1):
+        if s[i:i + 2] == "rn":
+            c = s[:i] + "m" + s[i + 2:]
+            if c not in seen:
+                seen.add(c)
+                yield c
+        if s[i] == "m":
+            c = s[:i] + "rn" + s[i + 1:]
+            if c not in seen:
+                seen.add(c)
+                yield c
+
+
+def resolve(row):
+    """(line or None, how): "ok", "repaired: ...", "ambiguous", or "failed"."""
+    want = row["check"]
+    bases = []
+    for merge in (True, False):
+        b = restore(row["text"], row["notes"], merge)
+        if b not in bases:
+            bases.append(b)
+    for b in bases:
+        if line_check(b) == want:
+            return b, "ok" if b == row["text"] else "ok (notes applied)"
+    _, trail, _ = read_notes(row["notes"])
+    if trail and re.search(r"[.·]+\s*$", row["text"]):          # trailing spaces typed back as dots
+        b = restore(re.sub(r"[.·]{1,%d}\s*$" % trail, "", row["text"]), row["notes"])
+        if line_check(b) == want:
+            return b, "repaired (trailing spaces)"
+    for stage, make in (("spacing", candidates), ("a misread character", confusions)):
+        hits = []
+        for b in bases:
+            hits += [c for c in itertools.islice(make(b), 4000) if line_check(c) == want and c not in hits]
+        if len(hits) == 1:
+            return hits[0], f"repaired ({stage})"
+        if len(hits) > 1:
+            return None, f"ambiguous: {len(hits)} repairs match the check"
+    return None, "failed"
+
+
+def check(text):
+    t = parse(text)
+    if not t["rows"]:
+        raise Stop("no numbered rows found: is this a transcript of a kit-printpatch printout?")
+    total = t["lines"] or max(t["rows"])
+    missing = [n for n in range(1, total + 1) if n not in t["rows"]]
+    lines, report = {}, []
+    for n in sorted(t["rows"]):
+        got, how = resolve(t["rows"][n])
+        if got is not None:
+            lines[n] = got
+        if how != "ok":
+            report.append({"line": n, "page": t["rows"][n]["page"], "result": how,
+                           "text": t["rows"][n]["text"][:120]})
+    pages = []
+    for p, (pc, nums) in sorted(t["pages"].items()):
+        have = [lines.get(n) for n in nums]
+        if any(x is None for x in have):
+            pages.append({"page": p, "result": "incomplete"})
+        elif page_check(have) != pc:
+            pages.append({"page": p, "result": "page check fails",
+                          "repaired": [r["line"] for r in report if r["page"] == p and r["result"].startswith("rep")]})
+        else:
+            pages.append({"page": p, "result": "ok"})
+    failed = [r for r in report if not r["result"].startswith(("ok", "repaired"))]
+    bad_pages = [p for p in pages if p["result"] != "ok"]
+    patch = None
+    if not missing and not failed and len(lines) == total:
+        body = "\n".join(lines[n] for n in range(1, total + 1))
+        patch = (body + ("\n" if t["ends"] in (True, None) else "")).encode("utf-8")
+    verdict = None
+    if patch is not None and t["sha256"]:
+        verdict = hashlib.sha256(patch).hexdigest() == t["sha256"]
+    return {"lines": total, "missing": missing, "rows": report, "pages": pages, "failed": len(failed),
+            "bad_pages": len(bad_pages), "sha256": t["sha256"], "sha256_ok": verdict, "patch": patch}
+
+
+def ranges(nums):
+    out = []
+    for _, g in itertools.groupby(enumerate(nums), lambda x: x[1] - x[0]):
+        g = [x[1] for x in g]
+        out.append(str(g[0]) if len(g) == 1 else f"{g[0]}-{g[-1]}")
+    return ", ".join(out)
+
+
+def render(res):
+    out = [f"{res['lines']} lines, {len(res['pages'])} pages"]
+    if res["missing"]:
+        out.append(f"MISSING lines {ranges(res['missing'])}")
+    for r in res["rows"]:
+        tag = "FAIL" if not r["result"].startswith(("ok", "repaired")) else "fixed" if r["result"].startswith("rep") \
+            else "note"
+        if tag == "note":
+            continue
+        out.append(f"{tag:<5} line {r['line']}" + (f" (page {r['page']})" if r["page"] else "") + f": {r['result']}"
+                   + (f": {r['text']}" if tag == "FAIL" else ""))
+    for p in res["pages"]:
+        if p["result"] == "ok":
+            continue
+        if res["sha256_ok"] is True:
+            out.append(f"note  page {p['page']}: its page check doesn't match, but the whole patch's SHA-256 does, so "
+                       "the page check itself was misread")
+        else:
+            out.append(f"FAIL  page {p['page']}: {p['result']}" + (
+                f"; recheck the repaired lines {ranges(p['repaired'])}" if p.get("repaired") else ""))
+    fixed = sum(1 for r in res["rows"] if r["result"].startswith("repaired"))
+    if res["sha256_ok"] is True:
+        out.append(f"Every line checks out ({fixed} repaired), and the SHA-256 matches the cover's: the patch is "
+                   "exactly the one printed.")
+    elif res["sha256_ok"] is False:
+        out.append("Every line resolved, but the SHA-256 doesn't match the cover's: recheck the cover and the pages "
+                   "marked above.")
+    elif res["patch"] is not None and not res["bad_pages"]:
+        out.append("Every line and page checks out; the cover's SHA-256 wasn't found, so the whole patch isn't "
+                   "verified.")
+    return "\n".join(out)
+
+
+def verified(res):
+    """True when the rebuilt patch can be trusted: the SHA-256 matches, or (without one) every page checks out."""
+    return res["patch"] is not None and (res["sha256_ok"] is True or (res["sha256_ok"] is None and
+                                                                       not res["bad_pages"]))
+
+
+def cmd_check(a):
+    res = check(pathlib.Path(a.transcript).read_text(encoding="utf-8", errors="replace"))
+    if a.json:
+        print(json.dumps({k: v for k, v in res.items() if k != "patch"}, indent=2, ensure_ascii=False))
+    else:
+        print(render(res))
+    return 0 if verified(res) else 1
+
+
+def cmd_rebuild(a):
+    res = check(pathlib.Path(a.transcript).read_text(encoding="utf-8", errors="replace"))
+    print(render(res))
+    good = verified(res)
+    if not good and not a.force:
+        print(f"{PROG}: not written: fix the lines and pages marked above, or add --force to write what resolved",
+              file=sys.stderr)
+        return 1
+    out = pathlib.Path(a.output)
+    if res["patch"] is None:
+        total = res["lines"]
+        parse_t = parse(pathlib.Path(a.transcript).read_text(encoding="utf-8", errors="replace"))
+        body = [restore(parse_t["rows"][n]["text"], parse_t["rows"][n]["notes"]) if n in parse_t["rows"] else
+                f"### kit-printpatch: line {n} is missing" for n in range(1, total + 1)]
+        out.write_bytes(("\n".join(body) + "\n").encode("utf-8"))
+        print(f"{PROG}: wrote {out} UNVERIFIED (--force): it won't apply as it is")
+        return 1
+    out.write_bytes(res["patch"])
+    print(f"{PROG}: wrote {out}" + ("" if good else " UNVERIFIED (--force)"))
+    if a.repo:
+        r = subprocess.run(["git", "-C", a.repo, "apply", "--check", str(out.resolve())], capture_output=True,
+                           text=True)
+        if r.returncode == 0:
+            print(f"git apply --check: it applies cleanly in {a.repo} (nothing was applied)")
+        else:
+            print(f"git apply --check: it doesn't apply in {a.repo}: {(r.stderr or r.stdout).strip()[:400]}")
+            return 1
+    return 0 if good else 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("print")
+    p.add_argument("patch")
+    p.add_argument("-o", "--output")
+    p.add_argument("--text", action="store_true")
+    p.add_argument("--rows", type=int, default=ROWS_PER_PAGE)
+    p.add_argument("--width", type=int, default=WIDTH)
+    c = sub.add_parser("check")
+    c.add_argument("transcript")
+    c.add_argument("--json", action="store_true")
+    r = sub.add_parser("rebuild")
+    r.add_argument("transcript")
+    r.add_argument("-o", "--output", required=True)
+    r.add_argument("--repo")
+    r.add_argument("--force", action="store_true")
+    a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    try:
+        if a.cmd == "print":
+            if a.rows < 10 or a.width < 30:
+                raise Stop("--rows is at least 10 and --width at least 30")
+            return cmd_print(a)
+        if not pathlib.Path(a.transcript).is_file():
+            raise Stop(f"no such file: {a.transcript}")
+        return cmd_check(a) if a.cmd == "check" else cmd_rebuild(a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

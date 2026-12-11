@@ -30,6 +30,13 @@ if [ "${1:-}" = "inbox" ] && [ "${KITMAIL_FAST:-on}" != "off" ] && [ -f "$FAST" 
   print "$(date '+%Y-%m-%d %H:%M:%S') quick inbox unavailable ($(head -c 120 "$err" | tr '\n' ' '))" >> "$MLOG"
   : > "$out"; : > "$err"
 fi
+# A copy of each draft for kit-edits (learn from your edits, 1.8.15), kept in Kit's state folder for EDITS_KEEP_DAYS and
+# readable only by you, so what you send can be compared with what Kit wrote. KITMAIL_RECORD=off skips it; a failure
+# here never stops the draft.
+if [ "${1:-}" = "draft" ] && [ "${KITMAIL_RECORD:-on}" != "off" ]; then
+  EDITS="$HOME/Claude/Agents/kit/.install/shared/bin/kit-edits"
+  [ -f "$EDITS" ] && /usr/bin/python3 "$EDITS" record --quiet --from-kitmail "${@:2}" >/dev/null 2>&1
+fi
 /usr/bin/open -W -n -g --stdout "$out" --stderr "$err" "$APP" --args "$@" 2>"$oerr"
 if [ ! -s "$out" ] && [ ! -s "$err" ]; then cat "$oerr" >&2; exit 1; fi
 cat "$out"

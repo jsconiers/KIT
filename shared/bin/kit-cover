@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""kit-cover: before a document goes out, do its cover, headers and footers, file properties, and Document History
+agree, and is anything from the template left in them?
+
+  kit-cover FILE [FILE ...]       check Word documents (.docx) and decks (.pptx)
+  kit-cover FILE --json           the findings as JSON
+
+What it checks:
+  version      every place the document states its version agrees: its own version properties (Version, DocVersion),
+               a Version line on the cover (or a deck's first slide), in a header or footer, and the newest row of
+               the Document History table. FAIL when they differ; a warning when none states one
+  title        the Title property (File > Properties) against the cover's title; a warning when it's empty (search
+               and SharePoint then show the file name) or says something else
+  leftovers    template text left in the properties (title, subject, keywords, category, company, comments, custom
+               properties), the cover, headers, and footers: "Base Template", "PROJECT NAME", "Document Title",
+               "[Insert ...]", "<project name>", "{{field}}", "XXX", "Lorem ipsum", "Company Name", ...; and Word
+               content controls still showing their placeholder text ("Click or tap here to enter text."), anywhere
+  dates        the cover's date against the newest Document History row's date (a warning when they differ, or a
+               row is dated after today)
+  template     the template the file says it was built on (Word's "Template" property), for information; a file
+               built on Word's blank Normal.dotm wasn't made from the team's template
+
+Exit status: 0 nothing found, 1 something to fix, 3 warnings only, 2 a file can't be read. Read-only: it never
+changes the file; fix it in place (kit-inplace for a shared document). Nothing is sent.
+"""
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+PROG = "kit-cover"
+
+
+def load_inplace():
+    loader = importlib.machinery.SourceFileLoader("kit_inplace", str(HERE / "kit-inplace"))
+    spec = importlib.util.spec_from_loader("kit_inplace", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+ip = load_inplace()
+W = ip.W
+CP = "{http://schemas.openxmlformats.org/package/2006/metadata/core-properties}"
+DC = "{http://purl.org/dc/elements/1.1/}"
+EP = "{http://schemas.openxmlformats.org/officeDocument/2006/extended-properties}"
+LEFTOVERS = [
+    (re.compile(r"\bbase\s+template\b", re.I), "Base Template"),
+    (re.compile(r"\b(?:PROJECT|SYSTEM|DOCUMENT|COMPANY|CLIENT|AUTHOR|DEPARTMENT|TEAM)[ _]NAME\b"), "a NAME placeholder"),
+    (re.compile(r"\bdocument\s+title\b", re.I), "Document Title"),
+    (re.compile(r"\[(?:insert|enter|add|type|your|project|document|title|name|date|tbd|x+)\b[^\]]{0,60}\]", re.I),
+     "a [bracketed] prompt"),
+    (re.compile(r"<(?:insert|enter|project|document|system|title|name|date|author|company)\b[^>]{0,60}>", re.I),
+     "an <angle-bracket> prompt"),
+    (re.compile(r"\{\{[^}]{1,40}\}\}"), "a {{field}}"),
+    (re.compile(r"\blorem\s+ipsum\b", re.I), "Lorem ipsum"),
+    (re.compile(r"\bclick or tap here to enter (?:text|a date)\b|\bclick here to enter (?:text|a date)\b", re.I),
+     "Word's placeholder text"),
+    (re.compile(r"\b(?:company|author|your|client)\s+name\b", re.I), "a Name placeholder"),
+    (re.compile(r"(?<![\w-])(?:XXX+|xxx+|TBD-?\d*|DOC-#+|IA-X+|GDS-X+)(?![\w-])"), "an XXX or ### placeholder"),
+    (re.compile(r"\btitle of (?:the )?document\b|\bsubtitle here\b|\btype (?:the )?(?:document )?title\b", re.I),
+     "a title prompt"),
+]
+PROP_FIELDS = [(DC + "title", "Title"), (DC + "subject", "Subject"), (CP + "keywords", "Keywords"),
+               (CP + "category", "Category"), (DC + "description", "Comments"), (CP + "contentStatus", "Status")]
+DATE_TEXT = re.compile(r"\b(?:date|issued|published|updated)\s*:?\s*(\d{1,2}[- ][A-Z][a-z]{2,8}[- ,]+\d{4}|"
+                       r"\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2,8} \d{1,2}, \d{4}|\d{1,2}/\d{1,2}/\d{4})", re.I)
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def parse_day(s):
+    s = (s or "").strip()
+    for f in ("%d-%b-%Y", "%d %b %Y", "%d-%B-%Y", "%d %B %Y", "%Y-%m-%d", "%B %d, %Y", "%b %d, %Y", "%m/%d/%Y"):
+        try:
+            return dt.datetime.strptime(re.sub(r"\s*,\s*", ", ", s), f).date()
+        except ValueError:
+            pass
+    return None
+
+
+def props(path):
+    """{label: value} from the core and extended properties, and the custom ones as "Custom: NAME"."""
+    out = {}
+    root = ip.parse(ip.zip_read(path, "docProps/core.xml"))
+    for tag, label in PROP_FIELDS:
+        el = root.find(tag) if root is not None else None
+        if el is not None and (el.text or "").strip():
+            out[label] = el.text.strip()
+    app = ip.parse(ip.zip_read(path, "docProps/app.xml"))
+    for tag, label in ((EP + "Company", "Company"), (EP + "Template", "Template"), (EP + "Manager", "Manager")):
+        el = app.find(tag) if app is not None else None
+        if el is not None and (el.text or "").strip():
+            out[label] = el.text.strip()
+    for k, v in ip.custom_props(path).items():
+        if not k.startswith("_") and v:
+            out[f"Custom: {k}"] = v
+    return out
+
+
+def leftovers_in(text):
+    found = []
+    for rx, label in LEFTOVERS:
+        m = rx.search(text or "")
+        if m:
+            found.append((label, m.group(0)))
+    return found
+
+
+def placeholder_controls(path):
+    """[(where, text)] for content controls still showing their placeholder text (w:showingPlcHdr)."""
+    out = []
+    names = ip.zip_names(path)
+    for n in [x for x in names if re.fullmatch(r"word/(document|header\d*|footer\d*)\.xml", x)]:
+        root = ip.parse(ip.zip_read(path, n))
+        if root is None:
+            continue
+        where = "the body" if n.endswith("document.xml") else ("a footer" if "footer" in n else "a header")
+        for sdt in root.iter(W + "sdt"):
+            pr = sdt.find(W + "sdtPr")
+            if pr is None or pr.find(W + "showingPlcHdr") is None:
+                continue
+            content = sdt.find(W + "sdtContent")
+            text = " ".join(t for t in (content.itertext() if content is not None else []) if t.strip()).strip()
+            if ip.gallery(sdt) in ("cover pages",):
+                continue
+            out.append((where, text or "(empty)"))
+    return out
+
+
+def cover_title(path):
+    """The cover's title: a Title-style paragraph, else the cover's first line of words, else ""."""
+    root = ip.parse(ip.zip_read(path, "word/document.xml"))
+    if root is not None:
+        styles = {}
+        st = ip.parse(ip.zip_read(path, "word/styles.xml"))
+        if st is not None:
+            for s in st.iter(W + "style"):
+                n = s.find(W + "name")
+                styles[s.get(W + "styleId")] = (n.get(W + "val") if n is not None else "") or ""
+        for p in root.iter(W + "p"):
+            ps = p.find(f"{W}pPr/{W}pStyle")
+            sid = ps.get(W + "val") if ps is not None else ""
+            if (styles.get(sid, sid) or "").lower() == "title" and ip.ptext(p).strip():
+                return ip.ptext(p).strip()
+        for t in ip.cover(root):
+            t = t.strip()
+            if len(re.findall(r"[A-Za-z]{2,}", t)) >= 2 and not re.match(r"(?i)(version|date|document history|"
+                                                                       r"prepared|classification|status)\b", t):
+                return t
+    for label, paras in ip.text_parts(path):
+        if label == "the first slide":
+            for t in paras:
+                if t.strip():
+                    return t.strip()
+    return ""
+
+
+def squash(s):
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def check(path):
+    fails, warns, oks, info = [], [], [], []
+    # version
+    found = ip.version_candidates(path)
+    if not found:
+        warns.append("no version stated anywhere (cover, headers and footers, properties, or a Document History "
+                     "table)")
+    else:
+        first = found[0][0]
+        others = [(v, w) for v, w in found if not ip.same_version(v, first)]
+        if others:
+            seen = []
+            for v, w in found:
+                if (v, w) not in seen:
+                    seen.append((v, w))
+            fails.append("the document doesn't agree on its version: " + "; ".join(f"{v} ({w})" for v, w in seen))
+        else:
+            places = sorted({w.replace("a Version line in ", "").replace("document property", "property")
+                             for _, w in found})
+            oks.append(f"version {first} wherever it's stated ({', '.join(places)})")
+    # properties: leftovers and the title
+    pr = props(path)
+    for label, value in pr.items():
+        if label == "Template":
+            continue
+        for what, hit in leftovers_in(value):
+            fails.append(f"template text in the {label} property: \"{hit}\" ({what})")
+    title = cover_title(path)
+    tp = pr.get("Title", "")
+    if not tp:
+        warns.append("the Title property is empty (File > Properties > Title): search and SharePoint show the file "
+                     "name instead" + (f"; the cover says \"{title}\"" if title else ""))
+    elif leftovers_in(tp):
+        pass                                # already a FAIL above
+    elif title and squash(tp) != squash(title) and squash(tp) not in squash(title):
+        warns.append(f"the Title property says \"{tp}\" but the cover says \"{title}\"")
+    elif title:
+        oks.append(f"the Title property matches the cover: \"{tp}\"")
+    if pr.get("Template"):
+        t = pr["Template"]
+        info.append(f"built on the template {t}" + (": Word's blank template, not the team's" if
+                                                     t.lower() in ("normal.dotm", "normal.dot", "normal") else ""))
+    # leftovers in the cover, headers, footers, and the body; content controls showing their placeholder
+    controls = placeholder_controls(path)
+    shown = {squash(t) for _, t in controls}
+    seen = set()
+    for label, paras in ip.text_parts(path):
+        for t in paras:
+            if squash(t) in shown:
+                continue
+            for what, hit in leftovers_in(t):
+                if (label, hit) not in seen:
+                    seen.add((label, hit))
+                    fails.append(f"template text in {label}: \"{hit}\" ({what})")
+    try:
+        sys.path.insert(0, str(HERE.parent))
+        import kit_doctext
+        body = [b for b in kit_doctext.blocks(path) if b.kind != "heading"]
+    except Exception:  # noqa: BLE001 - the body is a second look; the cover checks stand without it
+        body = []
+    cover_texts = {squash(t) for label, paras in ip.text_parts(path) for t in paras}
+    hits = []
+    for b in body:
+        if squash(b.text) in cover_texts or squash(b.text) in shown:
+            continue
+        for what, hit in leftovers_in(b.text):
+            if what not in ("Document Title", "a Name placeholder"):
+                hits.append(f"template text in the body ({b.section or 'before the first heading'}): \"{hit}\" ({what})")
+    fails += hits[:10] + ([f"and {len(hits) - 10} more template leftovers in the body"] if len(hits) > 10 else [])
+    for where, text in controls:
+        fails.append(f"a content control in {where} still shows its placeholder text: \"{text[:80]}\"")
+    # dates: the cover's against the newest history row
+    hist = ip.history(path) if path.suffix.lower() in (".docx", ".docm", ".dotx") else None
+    newest = None
+    if hist:
+        head = [h.lower() for h in hist["rows"][0]]
+        dcol = next((i for i, h in enumerate(head) if re.search(r"\bdate\b", h)), None)
+        days = [parse_day(r[dcol]) for r in hist["rows"][1:] if dcol is not None and dcol < len(r)]
+        days = [d for d in days if d]
+        newest = max(days) if days else None
+        if newest and newest > today():
+            warns.append(f"a Document History row is dated {newest:%d-%b-%Y}, after today")
+    cover_day = None
+    for label, paras in ip.text_parts(path):
+        if label in ("the cover", "the first slide"):
+            for t in paras:
+                m = DATE_TEXT.search(t)
+                if m and parse_day(m.group(1)):
+                    cover_day = parse_day(m.group(1))
+                    break
+    if cover_day and newest and cover_day != newest:
+        warns.append(f"the cover's date ({cover_day:%d-%b-%Y}) isn't the newest Document History row's "
+                     f"({newest:%d-%b-%Y})")
+    elif cover_day and newest:
+        oks.append(f"the cover's date matches the newest Document History row ({newest:%d-%b-%Y})")
+    if not any("template text" in f or "placeholder text" in f for f in fails):
+        oks.append("no template text left in the properties, cover, headers, footers, or body")
+    return {"file": str(path), "fail": fails, "warn": warns, "ok": oks, "info": info,
+            "version": found[0][0] if found else None, "title": title, "title_property": tp}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="+")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    results, code = [], 0
+    for f in a.files:
+        path = pathlib.Path(os.path.expanduser(f))
+        if not path.is_file():
+            print(f"{PROG}: no such file: {path}", file=sys.stderr)
+            return 2
+        if path.suffix.lower() not in (".docx", ".docm", ".dotx", ".pptx", ".pptm", ".potx") or not ip.is_opc(path):
+            print(f"{PROG}: {path.name}: give a Word document (.docx) or a deck (.pptx)", file=sys.stderr)
+            return 2
+        try:
+            r = check(path)
+        except Exception as e:  # noqa: BLE001 - a damaged file is reported, not a stack trace
+            print(f"{PROG}: can't read {path.name}: {e}", file=sys.stderr)
+            return 2
+        results.append(r)
+        code = max(code, 1 if r["fail"] else 3 if r["warn"] else 0, key=lambda c: {0: 0, 3: 1, 1: 2}[c])
+    if a.json:
+        print(json.dumps(results if len(results) > 1 else results[0], indent=2, ensure_ascii=False))
+        return code
+    for r in results:
+        print(f"{PROG}: {pathlib.Path(r['file']).name}")
+        for x in r["fail"]:
+            print(f"  FAIL  {x}")
+        for x in r["warn"]:
+            print(f"  WARN  {x}")
+        for x in r["ok"]:
+            print(f"  ok    {x}")
+        for x in r["info"]:
+            print(f"  info  {x}")
+    print({0: "Nothing to fix.", 3: "Warnings only.", 1: "Fix the FAIL lines before it goes out."}[code])
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

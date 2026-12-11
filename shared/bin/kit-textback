@@ -102,7 +102,8 @@ PATH = (f"{pathlib.Path.home()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr
 TRIGGER = re.compile(r"^\s*kit\b[\s,:;.!-]*(.*)$", re.I | re.S)
 PREFIX = "Kit · "
 # Kit's folders closed to texted questions; kit-library's text-safe mode keeps the same list.
-TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal")
+TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
+               "decision-journal")
 SAFE_ENV = {"KIT_LIBRARY_SAFE": "1"}
 DRY = False          # kit-textback test: nothing is sent, confirmed, or changed
 # Subcommands that only read; under a dry run anything else is described instead of run.

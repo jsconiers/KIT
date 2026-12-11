@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""kit-pdfdiff: what differs between two versions of a document, section by section: a PDF and the .docx it should
+have come from, two PDFs, or any two of .pdf, .docx, .pptx, .md, and .txt.
+
+  kit-pdfdiff A B                        the differences, section by section (A is the older or reference copy)
+  kit-pdfdiff A B --json                 the same as JSON
+  kit-pdfdiff A B --all                  also list the sections that are the same
+  kit-pdfdiff A B --strict               count curly against straight quotes and dashes as differences too
+  kit-pdfdiff A B --html OUT.html        a page with deleted words struck through and new ones marked
+  kit-pdfdiff A B --write                save the report in the project's reviews/ folder (or beside B)
+  kit-pdfdiff A B --deck OUT.pptx        a short "what changed since the last version" deck: a summary, a slide per
+                                         changed section, and what was removed; on the slide template writing.md's
+                                         Decks line names (--template T for another, --plain for none)
+
+Sections are paired by their headings with the numbers left out, so Word's automatic numbering (printed in the PDF,
+not held in the .docx text) isn't a difference, and a PDF heading without a number is still found when the other
+copy has it. Each section's sentences and table rows are compared, so a paragraph split differently in the PDF
+still lines up; a changed sentence shows its words: [-removed-] {+added+}. A PDF's running headers, footers, and
+page numbers, its hyphenation at line ends, ligatures, and (unless --strict) curly quotes and dashes are tidied
+first. Layout, images, and formatting aren't compared. A PDF needs pdftotext (poppler); a scanned PDF with no text
+can't be compared.
+
+Exit status: 0 the text is the same, 1 there are differences, 2 a file can't be read. Read-only, except the report,
+page, or deck you ask for. Nothing is sent.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_docdiff as dd  # noqa: E402
+import kit_doctext as dtx  # noqa: E402
+
+PROG = "kit-pdfdiff"
+OK_SUFFIXES = dtx.READABLE
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def load_pair(a, b, strict):
+    """Read A and B; a PDF on one side takes the other side's headings, so the sections line up."""
+    first = second = None
+    if a.suffix.lower() != ".pdf":
+        first = dd.read(a, strict=strict)
+    if b.suffix.lower() != ".pdf":
+        second = dd.read(b, strict=strict)
+    if first is None:
+        first = dd.read(a, headings=second.headings() if second else None, strict=strict,
+                        rows=second.row_keys() if second else None)
+    if second is None:
+        second = dd.read(b, headings=first.headings(), strict=strict, rows=first.row_keys())
+    return first, second
+
+
+def report_path(a, b):
+    proj = dtx.project_of(b) or dtx.project_of(a)
+    stem = f"{b.stem}-vs-{a.suffix.lstrip('.').lower()}" if a.stem == b.stem else f"{b.stem}-vs-{a.stem}"
+    if proj:
+        return proj / "reviews" / f"{dtx.kd.slug(stem, 70)}-compare-{today().isoformat()}.md"
+    return b.with_name(f"{b.stem}-compare-{today().isoformat()}.md")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("a", help="the older or reference copy")
+    ap.add_argument("b", help="the newer copy, or the one to check")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--all", action="store_true", help="list the sections that are the same too")
+    ap.add_argument("--strict", action="store_true", help="curly quotes and dashes count as differences")
+    ap.add_argument("--html", metavar="OUT")
+    ap.add_argument("--write", action="store_true", help="save the report")
+    ap.add_argument("--deck", metavar="OUT.pptx")
+    ap.add_argument("--template", metavar="T", help="the slide template for --deck")
+    ap.add_argument("--plain", action="store_true", help="--deck without a slide template")
+    ap.add_argument("--limit", type=int, default=40, help="changes shown per section (default 40)")
+    a = ap.parse_args(argv)
+    fa, fb = pathlib.Path(os.path.expanduser(a.a)), pathlib.Path(os.path.expanduser(a.b))
+    for f in (fa, fb):
+        if not f.is_file():
+            print(f"{PROG}: no such file: {f}", file=sys.stderr)
+            return 2
+        if f.suffix.lower() not in OK_SUFFIXES:
+            print(f"{PROG}: can't compare {f.suffix} files; give .pdf, .docx, .pptx, .md, or .txt", file=sys.stderr)
+            return 2
+    try:
+        da, db = load_pair(fa, fb, a.strict)
+    except Exception as e:  # noqa: BLE001 - an unreadable file is a usage problem, said plainly
+        print(f"{PROG}: can't read the files: {e}", file=sys.stderr)
+        return 2
+    for d in (da, db):
+        if not any(u for _, u in d.sections):
+            print(f"{PROG}: no text found in {d.path.name}" + (" (a scanned PDF?)" if d.kind == "pdf" else ""),
+                  file=sys.stderr)
+            return 2
+    result = dd.compare(da, db)
+    la, lb = fa.name, fb.name
+    title = f"{PROG}: {lb} against {la}"
+    text = dd.text_report(result, title, la, lb, limit=a.limit, show_same=a.all)
+    written = []
+    if a.write:
+        dest = report_path(fa, fb)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(f"# {lb} against {la}\n\n" + text.split("\n", 1)[1], encoding="utf-8")
+        written.append(dest)
+    if a.html:
+        out = pathlib.Path(os.path.expanduser(a.html))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(dd.html_report(result, f"{lb} against {la}", la, lb), encoding="utf-8")
+        written.append(out)
+    if a.deck:
+        tpl = None if a.plain else (pathlib.Path(os.path.expanduser(a.template)) if a.template else dd.deck_template())
+        if tpl is not None and not tpl.is_file():
+            print(f"{PROG}: no slide template at {tpl}", file=sys.stderr)
+            return 2
+        title_doc = result.get("title_b") or result.get("title_a") or fb.stem
+        try:
+            out = dd.build_deck(result, title_doc, la, lb, pathlib.Path(os.path.expanduser(a.deck)), template=tpl,
+                                today=today(), report=written[0] if written else None)
+        except (OSError, ValueError, KeyError) as e:
+            print(f"{PROG}: couldn't make the deck{' on ' + tpl.name if tpl else ''}: {e}", file=sys.stderr)
+            return 2
+        written.append(out)
+        result["deck_template"] = str(tpl) if tpl else None
+    if a.json:
+        result["written"] = [str(w) for w in written]
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        print(text, end="")
+        for w in written:
+            print(f"Saved: {w}")
+    return 0 if dd.identical(result) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

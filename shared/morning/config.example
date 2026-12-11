@@ -151,6 +151,11 @@ SECOND_OPINION_MAX_OUTPUT="4096"
 # Home upkeep (kit-upkeep): UPKEEP="on" has the morning run list what's due from upkeep.md in Kit's folder (filters,
 # smoke and CO alarms, gutters, seasonal checks; start it with kit-upkeep init) and add each due task to your to-dos.
 UPKEEP="off"
+# Learn from your edits (kit-edits): with KITMAIL_RECORD="on", kitmail draft keeps a copy of each draft it opens, in
+# Kit's state folder and readable only by you, for EDITS_KEEP_DAYS days, so kit-edits learn can compare them with what
+# you sent and propose style lessons for your yes. "off" keeps no copies.
+KITMAIL_RECORD="on"
+EDITS_KEEP_DAYS="90"
 # The audio brief (kit-audio-brief): AUDIO_BRIEF="on" has the morning run read your personal text aloud into an audio
 # file and put it in Kit Output > Other > Audio brief, for the phone mirror. AUDIO_BRIEF_DETAIL="named" also names your
 # personal to-dos, dates, and renewals; "counts", the default, says only what the personal text says. Never work items
@@ -292,6 +297,10 @@ EOD_MODEL="off"
 WRAP_WORKDAYS="1 2 3 4 5"
 WRAP_CALENDAR_CMD=""
 WRAP_CALENDAR_SIDE="work"
+# The session journal (kit-sessions): "on" adds a Session journal section to the wrap (your Claude Code sessions that
+# day, the files they changed, Kit commands run, what ran after your yes, and decisions made) and saves the details as
+# briefs/sessions-YYYY-MM-DD.md. Files in Kit's private folders are counted, never named; never in the short texts.
+WRAP_SESSIONS="on"
 
 # PPM Express pulse (kit-ppmx pulse): "on" adds what changed in PPM Express since last week to the morning
 # brief on PPMX_PULSE_DAY (1 = Monday): projects turned At Risk or Critical, key dates slipped, overdue, or
@@ -329,6 +338,21 @@ TECH_DEBT_BRIEF="on"
 # macOS and Windows. TEMPLATE_CHECK_TIMEOUT is how long the scan may take, in seconds.
 TEMPLATE_CHECK_BRIEF="on"
 TEMPLATE_CHECK_TIMEOUT="300"
+
+# Leave and travel (kit-timeoff auto): "on" has the morning run look for leave and travel on your calendar in the next
+# TIMEOFF_AUTO_DAYS days (out of office, an all-day PTO or vacation, a trip, a flight) and make each one's time-off
+# pack in briefs/ once, as drafts: nothing is set or sent. The brief names the dates, never the event. Read-only on the
+# calendar, no model call; [work]. Leave words in memory/context/timeoff.md add your own words for leave.
+TIMEOFF_AUTO="on"
+TIMEOFF_AUTO_DAYS="21"
+
+# Decision journal (kit-decision-journal): "on" has the weekly review list the decisions whose look-back date has
+# come, work and personal apart. Nothing when none are due, or when you keep no journal. No model call.
+DECISION_JOURNAL_BRIEF="on"
+
+# Reference facts (kit-facts library): "on" has the weekly review list the reference library's facts past their expiry
+# or due within 30 days, to verify again. Nothing when none are. No model call; [work].
+FACTS_LIBRARY_BRIEF="on"
 
 # Team coverage map (kit-teammap): more than TEAMMAP_MAX_LOAD percent allocated is over the limit, or, when PPM
 # Express gives no allocation, more than TEAMMAP_MAX_ITEMS open projects and tasks. TEAMMAP_COVERAGE names another

@@ -149,7 +149,7 @@ import json, sys
 d = json.load(sys.stdin)
 r = {x["id"]: x for x in d["questions"]}
 assert len(r) == 12, len(r)
-assert set(r["Q-001"]) == {"id","question","source","owner","asked","due","status","answer","answer_source","goes_to"}, r["Q-001"].keys()
+assert set(r["Q-001"]) == {"id","question","source","owner","asked","due","status","answer","answer_source","goes_to","answered_by","answered"}, r["Q-001"].keys()
 assert r["Q-005"]["owner"] == "Compliance" and r["Q-004"]["status"] == "answered"
 ' && ok "--json list shape" || bad "--json list shape"
 

@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""kit-render: turn a Word document or a PowerPoint deck into a PDF, and every page into a picture, so it's checked by
+eye before it's handed over.
+
+  kit-render FILE [FILE ...]          a PDF, an image of every page, and a contact sheet (contact.html) for each file
+  kit-render FILE --out DIR           where they go (default: Kit's briefs/render/<name>/, never beside the file)
+  kit-render FILE --dpi 80            page image resolution (default 60; 100+ to read small print)
+  kit-render FILE --pdf-only          the PDF, without page images
+  kit-render FILE --json              what was made and what the checks found, as JSON
+  kit-render --engines                which ways of making a PDF this computer has
+
+How the PDF is made, first that works:
+  - macOS with Microsoft Word or PowerPoint: the file is copied into the app's own sandbox folder
+    (~/Library/Containers/com.microsoft.Word/Data/kit-render/, or com.microsoft.Powerpoint), opened there with
+    AppleScript, saved as PDF beside it, and closed without saving; the copies are then removed. The app is started
+    if it isn't running, and quit afterwards only if Kit started it. macOS asks once whether Kit may control Word or
+    PowerPoint; that's your choice in the dialog.
+  - Windows with Microsoft Office: Word or PowerPoint through PowerShell, opened read-only and closed after.
+  - LibreOffice (soffice), anywhere it's installed: the same, with no window. Its fonts may differ from Office's;
+    the checks say when a font was swapped.
+KIT_RENDER_ENGINE=office|libreoffice picks one (mac-office and fake are for Kit's tests). A .pdf is used as it is.
+
+The page images come from pdftoppm (poppler). The checks: the page count, pages that look blank, fonts not
+embedded in the PDF, and fonts the document asks for that the PDF doesn't use (a swapped font changes the layout).
+Read-only on FILE: only the copies in the sandbox folder (removed after) and the output folder are written.
+Nothing is sent. Exit 0 when every file rendered, 1 when one didn't, 2 a usage problem.
+"""
+import argparse
+import datetime as dt
+import html
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+import zipfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+PROG = "kit-render"
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+WORD = {".docx", ".docm", ".doc", ".dotx", ".rtf", ".odt"}
+DECK = {".pptx", ".pptm", ".ppt", ".potx", ".odp"}
+MAC_APPS = {"word": ("Microsoft Word", "com.microsoft.Word"), "powerpoint": ("Microsoft PowerPoint",
+                                                                          "com.microsoft.Powerpoint")}
+
+WORD_SCRIPT = '''on run argv
+  set inPath to item 1 of argv
+  set outPath to item 2 of argv
+  set wasRunning to application "Microsoft Word" is running
+  tell application "Microsoft Word"
+    open POSIX file inPath
+    set d to active document
+    save as d file name outPath file format format PDF
+    close d saving no
+    if not wasRunning then quit saving no
+  end tell
+end run
+'''
+DECK_SCRIPT = '''on run argv
+  set inPath to item 1 of argv
+  set outPath to item 2 of argv
+  set wasRunning to application "Microsoft PowerPoint" is running
+  tell application "Microsoft PowerPoint"
+    open POSIX file inPath
+    set p to active presentation
+    save p in (POSIX file outPath as text) as save as PDF
+    close p saving no
+    if not wasRunning then quit
+  end tell
+end run
+'''
+WIN_SCRIPT = r'''$ErrorActionPreference = 'Stop'
+$in = $env:KIT_RENDER_IN; $out = $env:KIT_RENDER_OUT; $kind = $env:KIT_RENDER_KIND
+if ($kind -eq 'word') {
+  $app = New-Object -ComObject Word.Application
+  $app.Visible = $false; $app.DisplayAlerts = 0
+  try {
+    $d = $app.Documents.Open($in, $false, $true)
+    $d.ExportAsFixedFormat($out, 17)
+    $d.Close(0)
+  } finally { $app.Quit() }
+} else {
+  $app = New-Object -ComObject PowerPoint.Application
+  $p = $app.Presentations.Open($in, -1, 0, 0)
+  try { $p.SaveAs($out, 32) } finally { $p.Close() }
+  if ($app.Presentations.Count -eq 0) { $app.Quit() }
+}
+'''
+
+
+class RenderError(Exception):
+    pass
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def soffice():
+    for name in ("soffice", "libreoffice"):
+        p = shutil.which(name)
+        if p:
+            return p
+    mac = pathlib.Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
+    return str(mac) if mac.exists() else None
+
+
+def mac_app(kind):
+    name, _ = MAC_APPS[kind]
+    return sys.platform == "darwin" and pathlib.Path(f"/Applications/{name}.app").exists()
+
+
+def windows_office():
+    if os.name != "nt":
+        return False
+    roots = [os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", "")]
+    return any(pathlib.Path(r, "Microsoft Office").exists() for r in roots if r)
+
+
+def engines():
+    out = []
+    if sys.platform == "darwin":
+        out += [f"office ({MAC_APPS[k][0]})" for k in MAC_APPS if mac_app(k)]
+    if windows_office():
+        out.append("office (Windows)")
+    if soffice():
+        out.append(f"libreoffice ({soffice()})")
+    return out
+
+
+def kind_of(path):
+    s = path.suffix.lower()
+    return "word" if s in WORD else "powerpoint" if s in DECK else "pdf" if s == ".pdf" else None
+
+
+def run(cmd, timeout=300, env=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        raise RenderError(f"{pathlib.Path(cmd[0]).name} didn't finish in {timeout} seconds") from None
+    except OSError as e:
+        raise RenderError(str(e)) from None
+    return r
+
+
+def via_mac_office(src, dest, kind):
+    """Through the app's sandbox folder, so macOS doesn't stop Word or PowerPoint writing the PDF."""
+    name, bundle = MAC_APPS[kind]
+    box = pathlib.Path.home() / "Library/Containers" / bundle / "Data" / "kit-render"
+    box.mkdir(parents=True, exist_ok=True)
+    tag = uuid.uuid4().hex[:8]
+    copy = box / f"{src.stem}-{tag}{src.suffix}"
+    pdf = box / f"{src.stem}-{tag}.pdf"
+    shutil.copy2(src, copy)
+    try:
+        r = run(["osascript", "-e", WORD_SCRIPT if kind == "word" else DECK_SCRIPT, str(copy), str(pdf)], 600)
+        if r.returncode != 0 or not pdf.is_file():
+            msg = (r.stderr or r.stdout).strip()
+            if "-1743" in msg or "not allowed" in msg.lower():
+                raise RenderError(f"macOS didn't let Kit control {name}: allow it in System Settings > Privacy & "
+                                  "Security > Automation, or use LibreOffice (KIT_RENDER_ENGINE=libreoffice)")
+            raise RenderError(f"{name} couldn't save {src.name} as PDF: {msg[:300] or 'no PDF came back'}")
+        shutil.copy2(pdf, dest)
+    finally:
+        for f in (copy, pdf):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+    return f"{name} (through its sandbox folder)"
+
+
+def via_windows_office(src, dest, kind):
+    env = dict(os.environ, KIT_RENDER_IN=str(src.resolve()), KIT_RENDER_OUT=str(dest.resolve()), KIT_RENDER_KIND=kind)
+    exe = shutil.which("powershell") or shutil.which("pwsh")
+    if not exe:
+        raise RenderError("no PowerShell to drive Office")
+    r = run([exe, "-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], 600, env)
+    if r.returncode != 0 or not dest.is_file():
+        raise RenderError(f"Office couldn't save {src.name} as PDF: {(r.stderr or r.stdout).strip()[:300]}")
+    return "Microsoft Office (Windows)"
+
+
+def via_libreoffice(src, dest):
+    exe = soffice()
+    if not exe:
+        raise RenderError("LibreOffice isn't installed")
+    with tempfile.TemporaryDirectory(prefix="kit-render-") as tmp:
+        profile = pathlib.Path(tmp, "profile").as_uri()
+        r = run([exe, f"-env:UserInstallation={profile}", "--headless", "--convert-to", "pdf", "--outdir", tmp,
+                 str(src)], 600)
+        made = pathlib.Path(tmp, src.stem + ".pdf")
+        if r.returncode != 0 or not made.is_file():
+            raise RenderError(f"LibreOffice couldn't convert {src.name}: {(r.stderr or r.stdout).strip()[:300]}")
+        shutil.copy2(made, dest)
+    return "LibreOffice"
+
+
+def via_fake(src, dest):
+    """Tests only: KIT_RENDER_ENGINE=fake copies KIT_RENDER_FAKE_PDF as the PDF."""
+    fake = os.environ.get("KIT_RENDER_FAKE_PDF")
+    if not fake or not pathlib.Path(fake).is_file():
+        raise RenderError("the fake engine needs KIT_RENDER_FAKE_PDF")
+    shutil.copy2(fake, dest)
+    return "fake"
+
+
+def make_pdf(src, dest, kind):
+    want = os.environ.get("KIT_RENDER_ENGINE", "").lower()
+    if want == "fake":
+        return via_fake(src, dest)
+    if want == "mac-office":                # the Mac path wherever this runs (the tests use a stand-in osascript)
+        return via_mac_office(src, dest, kind)
+    tried = []
+    if want in ("", "office"):
+        try:
+            if mac_app(kind):
+                return via_mac_office(src, dest, kind)
+            if windows_office():
+                return via_windows_office(src, dest, kind)
+            if want == "office":
+                raise RenderError("Microsoft Office isn't installed here")
+        except RenderError as e:
+            if want == "office":
+                raise
+            tried.append(str(e))
+    if want in ("", "libreoffice"):
+        try:
+            return via_libreoffice(src, dest)
+        except RenderError as e:
+            tried.append(str(e))
+    raise RenderError("no way to make a PDF here: " + "; ".join(tried or ["install Microsoft Office or LibreOffice"]))
+
+
+# ---------------------------------------------------------------- checks
+def pdf_pages(pdf):
+    exe = shutil.which("pdfinfo")
+    if exe:
+        r = run([exe, str(pdf)], 60)
+        m = re.search(r"^Pages:\s+(\d+)", r.stdout, re.M)
+        if m:
+            return int(m.group(1))
+    data = pdf.read_bytes()
+    return len(re.findall(rb"/Type\s*/Page(?!s)", data)) or None
+
+
+def pdf_fonts(pdf):
+    """[(name, embedded)] from pdffonts, or None when it isn't installed."""
+    exe = shutil.which("pdffonts")
+    if not exe:
+        return None
+    r = run([exe, str(pdf)], 60)
+    lines = r.stdout.splitlines()
+    if len(lines) < 2:
+        return []
+    head, rule = lines[0], lines[1]
+    spans = [(m.start(), m.end()) for m in re.finditer(r"-+", rule)]   # the columns, from the dashed line
+    cols = [head[a:b].strip().lower() for a, b in spans]
+    if "name" not in cols or "emb" not in cols:
+        return []
+    ni, ei = cols.index("name"), cols.index("emb")
+    out = []
+    for ln in lines[2:]:
+        name = ln[spans[ni][0]:spans[ni][1]].strip()
+        emb = ln[spans[ei][0]:spans[ei][1] + 1].strip()
+        if name:
+            out.append((re.sub(r"^[A-Z]{6}\+", "", name), emb != "no"))
+    return out
+
+
+def asked_fonts(src):
+    """The fonts a .docx or .pptx asks for: its theme's and the ones named in its text runs."""
+    names = set()
+    try:
+        with zipfile.ZipFile(src) as z:
+            for n in z.namelist():
+                if re.match(r"(word|ppt)/(theme/theme\d+|document|styles|slides/slide\d+|slideMasters/slideMaster\d+)"
+                            r"\.xml$", n):
+                    x = z.read(n).decode("utf-8", "replace")
+                    names |= set(re.findall(r'<a:latin typeface="([^"+][^"]*)"', x))
+                    names |= set(re.findall(r'w:ascii="([^"]+)"', x))
+    except (zipfile.BadZipFile, OSError, KeyError):
+        return set()
+    return {n for n in names if n and not n.startswith("+")}
+
+
+def squash(name):
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"(-|,)?(bold|italic|regular|oblique|semibold|light|mt|ps|psmt)+$", "",
+                                           name.lower()))
+
+
+def page_images(pdf, folder, dpi):
+    exe = shutil.which("pdftoppm")
+    if not exe:
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("page-*.png"):
+        old.unlink()
+    r = run([exe, "-r", str(dpi), "-png", str(pdf), str(folder / "page")], 600)
+    if r.returncode != 0:
+        raise RenderError(f"pdftoppm couldn't draw the pages: {r.stderr.strip()[:200]}")
+
+    def num(p):
+        return int(re.search(r"(\d+)$", p.stem).group(1))
+    return sorted(folder.glob("page-*.png"), key=num)
+
+
+def blank_pages(pdf):
+    """Pages with nothing drawn on them: each page drawn small in grey (a PGM file, read as plain bytes), and a page
+    is blank when almost none of its pixels are darker than near-white."""
+    exe = shutil.which("pdftoppm")
+    if not exe:
+        return []
+    with tempfile.TemporaryDirectory(prefix="kit-render-blank-") as tmp:
+        r = run([exe, "-gray", "-r", "12", str(pdf), str(pathlib.Path(tmp, "g"))], 300)
+        if r.returncode != 0:
+            return []
+        out = []
+        for f in sorted(pathlib.Path(tmp).glob("g-*.pgm"), key=lambda p: int(re.search(r"(\d+)$", p.stem).group(1))):
+            data = f.read_bytes()
+            m = re.match(rb"P5\s+(\d+)\s+(\d+)\s+(\d+)\s", data)
+            if not m:
+                continue
+            px = data[m.end():]
+            dark = sum(1 for b in px if b < 230)
+            if dark <= max(2, len(px) // 2000):
+                out.append(int(re.search(r"(\d+)$", f.stem).group(1)))
+        return out
+
+
+def contact_sheet(dest, src, pdf, images, checks, engine):
+    e = html.escape
+    cards = "".join(f"<figure><a href='{e(p.parent.name)}/{e(p.name)}'><img src='{e(p.parent.name)}/{e(p.name)}' "
+                    f"alt='page {i}' loading='lazy'></a><figcaption>{i}"
+                    f"{' &middot; looks blank' if i in checks.get('blank', []) else ''}</figcaption></figure>"
+                    for i, p in enumerate(images, 1))
+    notes = "".join(f"<li>{e(n)}</li>" for n in checks.get("notes", [])) or "<li>Nothing found.</li>"
+    page = (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>{e(src.name)}: every page</title>"
+            "<style>body{font:14px/1.45 -apple-system,Segoe UI,Arial,sans-serif;margin:1.5rem;color:#1b1b1b}"
+            "h1{font-size:1.25rem;margin:0 0 .3rem}.meta{color:#555;margin:0 0 1rem}"
+            ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}"
+            "figure{margin:0;background:#f4f5f7;border:1px solid #d8dbe0;border-radius:6px;padding:6px}"
+            "img{width:100%;display:block;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15)}"
+            "figcaption{font-size:12px;color:#444;text-align:center;margin-top:4px}ul{margin:.2rem 0 1rem}"
+            "</style></head><body>"
+            f"<h1>{e(src.name)}</h1><p class='meta'>{len(images)} page{'s' if len(images) != 1 else ''} &middot; "
+            f"PDF: {e(pdf.name)} &middot; made with {e(engine)} on {today():%d-%b-%Y}</p>"
+            f"<strong>Checks</strong><ul>{notes}</ul><div class='grid'>{cards}</div></body></html>\n")
+    dest.write_text(page, encoding="utf-8")
+    return dest
+
+
+def render_one(src, out_root, dpi, pdf_only):
+    kind = kind_of(src)
+    if kind is None:
+        raise RenderError(f"can't render {src.suffix} files; give Word, PowerPoint, or PDF")
+    folder = out_root
+    folder.mkdir(parents=True, exist_ok=True)
+    pdf = folder / (src.stem + ".pdf")
+    if kind == "pdf":
+        if src.resolve() != pdf.resolve():
+            shutil.copy2(src, pdf)
+        engine = "the PDF as given"
+    else:
+        engine = make_pdf(src, pdf, kind)
+    res = {"file": str(src), "pdf": str(pdf), "engine": engine, "pages": pdf_pages(pdf), "images": [],
+           "sheet": None, "checks": {"notes": [], "blank": []}}
+    notes = res["checks"]["notes"]
+    fonts = pdf_fonts(pdf)
+    if fonts is None:
+        notes.append("fonts not checked: pdffonts (poppler) isn't installed")
+    else:
+        loose = sorted({n for n, emb in fonts if not emb})
+        if loose:
+            notes.append("fonts not embedded in the PDF (it may look different elsewhere): " + ", ".join(loose[:6]))
+        if kind != "pdf":
+            have = {squash(n) for n, _ in fonts}
+            swapped = sorted(f for f in asked_fonts(src) if squash(f) and not any(
+                squash(f) in h or h in squash(f) for h in have if h))
+            if swapped and fonts:
+                notes.append("fonts the file asks for that the PDF doesn't use (swapped, so the layout may differ "
+                             "from Office's): " + ", ".join(swapped[:6]))
+    if not pdf_only:
+        imgs = page_images(pdf, folder / "pages", dpi)
+        if imgs is None:
+            notes.append("no page images: pdftoppm (poppler) isn't installed; open the PDF to check it")
+        else:
+            res["images"] = [str(p) for p in imgs]
+            blank = blank_pages(pdf)
+            res["checks"]["blank"] = blank
+            if blank:
+                notes.append("pages that look blank: " + ", ".join(map(str, blank)))
+            res["sheet"] = str(contact_sheet(folder / "contact.html", src, pdf, imgs, res["checks"], engine))
+    if res["pages"] and kind == "powerpoint":
+        slides = slide_count(src)
+        if slides and slides != res["pages"]:
+            notes.append(f"the deck has {slides} slides but the PDF {res['pages']} pages (hidden slides, or notes "
+                         "pages?)")
+    return res
+
+
+def slide_count(src):
+    try:
+        with zipfile.ZipFile(src) as z:
+            x = z.read("ppt/presentation.xml").decode("utf-8", "replace")
+        return len(re.findall(r"<p:sldId\b", x)) or None
+    except (zipfile.BadZipFile, KeyError, OSError):
+        return None
+
+
+def default_out(src):
+    slug = re.sub(r"[^a-z0-9]+", "-", src.stem.lower()).strip("-")[:60] or "document"
+    return KIT / "briefs" / "render" / slug
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--out", help="the output folder (one subfolder per file when there are several)")
+    ap.add_argument("--dpi", type=int, default=60)
+    ap.add_argument("--pdf-only", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--engines", action="store_true", help="list the ways this computer can make a PDF")
+    a = ap.parse_args(argv)
+    if a.engines:
+        found = engines()
+        print("\n".join(found) if found else "none: install Microsoft Office or LibreOffice")
+        return 0 if found else 1
+    if not a.files:
+        ap.print_usage(sys.stderr)
+        return 2
+    results, failed = [], 0
+    for f in a.files:
+        src = pathlib.Path(os.path.expanduser(f))
+        if not src.is_file():
+            print(f"{PROG}: no such file: {src}", file=sys.stderr)
+            return 2
+        if kind_of(src) is None:
+            print(f"{PROG}: can't render {src.suffix} files; give Word, PowerPoint, or PDF", file=sys.stderr)
+            return 2
+        if a.out:
+            base = pathlib.Path(os.path.expanduser(a.out))
+            out = base / re.sub(r"[^a-z0-9]+", "-", src.stem.lower()).strip("-") if len(a.files) > 1 else base
+        else:
+            out = default_out(src)
+        try:
+            res = render_one(src, out, max(20, min(a.dpi, 300)), a.pdf_only)
+        except RenderError as e:
+            failed += 1
+            res = {"file": str(src), "error": str(e)}
+            if not a.json:
+                print(f"{PROG}: {src.name}: {e}", file=sys.stderr)
+        results.append(res)
+        if a.json or "error" in res:
+            continue
+        print(f"{src.name}: {res['pages'] or '?'} page{'s' if res['pages'] != 1 else ''}, made with {res['engine']}")
+        print(f"  PDF: {res['pdf']}")
+        if res["sheet"]:
+            n = len(res["images"])
+            print(f"  Every page: {res['sheet']} ({n} image{'s' if n != 1 else ''} in "
+                  f"{pathlib.Path(res['sheet']).parent}/pages)")
+        for n in res["checks"]["notes"]:
+            print(f"  Check: {n}")
+        if not res["checks"]["notes"]:
+            print("  Checks: nothing found; look at the pages before you hand it over")
+    if a.json:
+        print(json.dumps(results if len(results) > 1 else results[0], indent=2))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

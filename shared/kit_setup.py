@@ -79,6 +79,14 @@ ALLOW += [
     "Bash(kit-actions log)", "Bash(kit-actions brief)", "Bash(kit-actions propose *)",
     # kit-feedback: Kit's own private feedback log; it is never shared or texted.
     "Bash(kit-feedback *)",
+    # kit-decision-journal: Its reading commands; add and review change the journal only with --write, so Claude
+    # Code asks.
+    "Bash(kit-decision-journal list)", "Bash(kit-decision-journal list *)", "Bash(kit-decision-journal show *)",
+    "Bash(kit-decision-journal due)", "Bash(kit-decision-journal due *)", "Bash(kit-decision-journal stats)",
+    # kit-edits: It keeps draft copies and proposals in Kit's own folders; approve and drop change your mail
+    # style, so Claude Code asks.
+    "Bash(kit-edits record *)", "Bash(kit-edits learn *)", "Bash(kit-edits list)", "Bash(kit-edits list *)",
+    "Bash(kit-edits compare *)",
     # kit-meetload: The meeting load audit only reads the calendar.
     "Bash(kit-meetload *)",
     # kit-tradeinsights: It reads the journals and writes, only with --write, into journal/.
@@ -106,17 +114,33 @@ ALLOW += [
     "Bash(kit-letter build *)",
     # kit-settings: The setup questions only read; answering one asks.
     "Bash(kit-settings questions)", "Bash(kit-settings questions *)",
+    # kit-refarch: The conformance check reads the design and the reference and writes, only with --write, a
+    # report of its own.
+    "Bash(kit-refarch conform *)",
     # kit-signoff: The ledger's reading commands; add and require change it only with --write.
     "Bash(kit-signoff list *)", "Bash(kit-signoff status *)", "Bash(kit-signoff check *)",
-    # kit-inplace: Its reading commands (history-row only drafts a row); begin and write change a shared
-    # document, so Claude Code asks.
+    # kit-inplace: Its reading commands (history-row only drafts a row; diff writes only its own report in Kit's
+    # briefs); begin and write change a shared document, so Claude Code asks.
     "Bash(kit-inplace status *)", "Bash(kit-inplace check *)", "Bash(kit-inplace history-row *)",
+    "Bash(kit-inplace diff *)",
+    # kit-pdfdiff: It reads two documents and writes only its own report, page, or deck.
+    "Bash(kit-pdfdiff *)",
+    # kit-render: Listing the engines only reads; a render opens the document in Office or LibreOffice, so
+    # Claude Code asks.
+    "Bash(kit-render --engines)",
+    # kit-cover: It only reads the document.
+    "Bash(kit-cover *)",
+    # kit-comments: Listing only reads; strip writes a new copy, so Claude Code asks.
+    "Bash(kit-comments list *)",
     # kit-diagtext: It reads documents and writes, only with --write, a report in the project's reviews/.
     "Bash(kit-diagtext *)",
     # kit-dedupe: It reads documents and writes, only with --write, a report in the project's reviews/.
     "Bash(kit-dedupe *)",
     # kit-acronyms: It reads documents and writes, only with --write, a report in reviews/.
     "Bash(kit-acronyms *)",
+    # kit-glossary: Its reading commands; build, add, and remove change the glossary only with --write, so
+    # Claude Code asks.
+    "Bash(kit-glossary show *)", "Bash(kit-glossary check *)", "Bash(kit-glossary table *)",
     # kit-pages: It reads documents and writes, only with --write, a report in reviews/.
     "Bash(kit-pages *)",
     # kit-docsite: Status and check only read, open shows the built site, new writes one page in the site
@@ -131,6 +155,8 @@ ALLOW += [
     "Bash(kit-audio-brief --script)", "Bash(kit-audio-brief --script *)", "Bash(kit-audio-brief voices)",
     # kit-facts: The fact sheet's reading commands; set and remove change it, so Claude Code asks.
     "Bash(kit-facts show *)", "Bash(kit-facts check *)", "Bash(kit-facts check-all *)",
+    "Bash(kit-facts library show)", "Bash(kit-facts library show *)", "Bash(kit-facts library due)",
+    "Bash(kit-facts library due *)",
     # kit-drift: The copy drift watcher reads documents and writes, only with --write, a report.
     "Bash(kit-drift)", "Bash(kit-drift *)",
     # kit-docs: The docs builder's reading commands; building and bumping ask.
@@ -140,6 +166,9 @@ ALLOW += [
     "Bash(kit-selfeval)", "Bash(kit-selfeval *)",
     # kit-360: Review drafts read Kit's own logs and notes and write only Kit's own folders.
     "Bash(kit-360 *)",
+    # kit-patterns: Its reading commands; draft --write adds a card, so Claude Code asks.
+    "Bash(kit-patterns list)", "Bash(kit-patterns list *)", "Bash(kit-patterns find *)", "Bash(kit-patterns check)",
+    "Bash(kit-patterns check *)",
     # kit-review-loop: The plan only reads (it prints the steps, the agent commands, and the cost), and so do
     # the readiness score and status.
     "Bash(kit-review-loop plan *)", "Bash(kit-review-loop score *)", "Bash(kit-review-loop status)",
@@ -157,6 +186,10 @@ ALLOW += [
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
     # (briefs/digest-*).
     "Bash(kit-digest)", "Bash(kit-digest *)",
+    # kit-questions: Its reading commands (map --write saves only Kit's own contact map); extract, ask, answer,
+    # and status change the tracker only with --write, so Claude Code asks.
+    "Bash(kit-questions list *)", "Bash(kit-questions due *)", "Bash(kit-questions apply *)",
+    "Bash(kit-questions map)", "Bash(kit-questions map *)", "Bash(kit-questions route *)",
     # kit-templatecheck: The template version scan only reads drafts and templates.
     "Bash(kit-templatecheck scan)", "Bash(kit-templatecheck scan *)",
     # kit-techdebt: Only the reading commands: add, set, accept, and close change the team's register in the
@@ -176,6 +209,8 @@ ALLOW += [
     "Bash(kit-ppmx actions)", "Bash(kit-ppmx actions *)",
     # kit-wrap: The end-of-day wrap reads Kit's files and writes only its own wrap file.
     "Bash(kit-wrap)", "Bash(kit-wrap *)",
+    # kit-sessions: It reads the transcripts and writes only its own file in briefs/.
+    "Bash(kit-sessions)", "Bash(kit-sessions *)",
     # kit-replay: The preview only reads the run's step record.
     "Bash(kit-replay)", "Bash(kit-replay *)",
     # kit-expiry: Kit's own renewals list: Kit keeps its own notes without prompting.
@@ -191,6 +226,8 @@ ALLOW += [
     "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
     "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
     "Bash(kit-commands usage *)",
+    # kit-printpatch: check only reads; print and rebuild write files, so Claude Code asks.
+    "Bash(kit-printpatch check *)",
 ]
 ASK += [
     # kit-actions: Approving a meeting action puts it in the queue, and dropping one decides it: each asks,

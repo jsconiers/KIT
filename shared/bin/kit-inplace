@@ -30,6 +30,12 @@
         OWNER_NAME), and a summary of what changed against the archive copy (sections changed, added, and removed,
         from the text of each), in the table's own column order. Compares the archive copy with SCRATCH (before
         write) or FILE (after). It only drafts: add the row yourself, or have Kit's writer add it, before write.
+  kit-inplace diff FILE [--from SCRATCH] [--html OUT] [--deck OUT.pptx] [--write] [--json]
+        a readable before-and-after of FILE (or SCRATCH, before write) against its archive copy, to review before
+        you tell the team: the version (before and after, and a warning when it wasn't bumped), the Document History
+        rows added, and each section's changed sentences and table rows ([-removed-] {+added+}). --html writes a
+        page with the changes marked; --deck a short "what changed" deck (on writing.md's slide template when one is
+        named); --write saves the report in Kit's briefs/inplace/, never in the shared folder.
 
 Use it for documents in a SharePoint library or a synced team folder, which others track by name and ID. A
 scratch copy is fine to work on; it goes back only through `write`. The records are small JSON files in
@@ -911,6 +917,119 @@ def cmd_history_row(args):
                **values}
 
 
+HISTORY_SECTION = re.compile(r"\b(document|revision|change|version|amendment)\s+(history|log|record)\b|"
+                             r"^\s*(history|revisions)\s*$", re.I)
+
+
+def diff_report(f, archive, after):
+    """(result, extra lines, text) for kit-inplace diff: versions, history rows added, and the section diff."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_docdiff as dd
+    try:
+        da, db = dd.read(archive), dd.read(after)
+    except Exception as e:  # noqa: BLE001 - a document the reader can't take
+        raise Refused(f"couldn't read the text of {after.name} or its archive copy: {e}") from None
+    result = dd.compare(da, db)
+    hist_names = [x["name"] for x in result["sections"] if HISTORY_SECTION.search(dd.section_key(x["name"]) or "")]
+    result["sections"] = [x for x in result["sections"] if x["name"] not in hist_names]
+    for k in result["counts"]:
+        result["counts"][k] = sum(1 for x in result["sections"] if x["status"] == k)
+    word = after.suffix.lower() in (".docx", ".docm", ".dotx") and is_opc(after)
+    ha = history(archive) if word and is_opc(archive) else None
+    hb = history(after) if word else None
+    hist_keys = {dd.tidy(" | ".join(r)) for h in (ha, hb) if h for r in h["rows"]}
+    if hist_keys:                       # the history table's rows are reported on their own, not as changes
+        for x in result["sections"]:
+            x["changes"] = [c for c in x["changes"] if not (dd.tidy(c.get("old", "")) in hist_keys | {""}
+                                                            and dd.tidy(c.get("new", "")) in hist_keys | {""})]
+            if not x["changes"] and x["status"] in ("changed", "added", "removed"):
+                x["status"] = "same" if x["status"] == "changed" else x["status"]
+        result["sections"] = [x for x in result["sections"] if x["changes"] or x["status"] in ("same", "renamed")]
+        for k in result["counts"]:
+            result["counts"][k] = sum(1 for x in result["sections"] if x["status"] == k)
+        for k in result["units"]:
+            result["units"][k] = sum(1 for x in result["sections"] for c in x["changes"] if c["op"] == k)
+    va, vb = detect_version(archive), detect_version(after)
+    extra, notes = [], []
+    if va and vb:
+        if same_version(va[0], vb[0]):
+            extra.append(f"Version: {vb[0]}, not changed")
+            notes.append(f"the version is still {vb[0]}: bump it before you tell the team")
+        else:
+            extra.append(f"Version: {va[0]} → {vb[0]} ({vb[1]})")
+        if vb[2]:
+            notes.append("the document doesn't agree on its version: " + disagreement(vb))
+    elif vb:
+        extra.append(f"Version: {vb[0]} ({vb[1]})")
+    added_rows = []
+    if word:
+        before = {tuple(c.strip() for c in r) for r in (ha["rows"][1:] if ha else [])}
+        added_rows = [r for r in (hb["rows"][1:] if hb else []) if tuple(c.strip() for c in r) not in before]
+        if added_rows:
+            extra.append(f"Document History: {len(added_rows)} row{'s' if len(added_rows) != 1 else ''} added")
+        elif hb:
+            extra.append("Document History: no row added")
+            notes.append(f"no Document History row added: {PROG} history-row drafts one")
+    result["version_before"] = va[0] if va else None
+    result["version_after"] = vb[0] if vb else None
+    result["history_rows_added"] = added_rows
+    result["notes"] = notes
+    lines = [f"{PROG}: {after.name} against its archive copy {archive.name}"]
+    lines += extra
+    lines += [f"  | {' | '.join(r)} |" for r in added_rows[:3]]
+    lines += [f"Note: {n}" for n in notes]
+    body = dd.text_report(result, "", archive.name, after.name).lstrip("\n")
+    return result, extra, "\n".join(lines) + "\n" + body
+
+
+def cmd_diff(args):
+    f = pathlib.Path(args.file)
+    rec = require_record(f)
+    archive = pathlib.Path(rec["archive"])
+    after = pathlib.Path(args.src) if args.src else f
+    for p in (archive, after):
+        if not p.is_file():
+            raise Refused(f"{p}: no such file")
+    result, extra, text = diff_report(f, archive, after)
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_docdiff as dd
+    written = []
+    if args.write:
+        kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+        today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+        slug = re.sub(r"[^a-z0-9]+", "-", f.stem.lower()).strip("-")[:60] or "document"
+        dest = kit / "briefs" / "inplace" / f"{slug}-diff-{today.isoformat()}.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(f"# {after.name} against its archive copy\n\n" + text, encoding="utf-8")
+        written.append(dest)
+    if args.html:
+        out = pathlib.Path(os.path.expanduser(args.html))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        page = dd.html_report(result, f"{after.name} against {archive.name}", archive.name, after.name)
+        info = "".join(f"<p class='lead'>{dd.html.escape(x)}</p>" for x in extra + [f"Note: {n}" for n in
+                                                                                    result["notes"]])
+        out.write_text(page.replace("</h1>", "</h1>" + info, 1), encoding="utf-8")
+        written.append(out)
+    if args.deck:
+        tpl = None if args.plain else (pathlib.Path(os.path.expanduser(args.template)) if args.template
+                                       else dd.deck_template())
+        if tpl is not None and not tpl.is_file():
+            raise Refused(f"no slide template at {tpl}")
+        today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+        va, vb = result["version_before"], result["version_after"]
+        title = (result.get("title_b") or re.sub(r"[\s_-]*\bv\d+(\.\d+)*\b.*$", "", f.stem, flags=re.I) or f.stem)
+        try:
+            written.append(dd.build_deck(result, title, f"v{va}" if va else archive.name,
+                                         f"v{vb}" if vb else after.name, pathlib.Path(os.path.expanduser(args.deck)),
+                                         template=tpl, extra=extra, today=today,
+                                         report=written[0] if written else None))
+        except (OSError, ValueError, KeyError) as e:
+            raise Refused(f"couldn't make the deck: {e}") from None
+    result["written"] = [str(w) for w in written]
+    result["text"] = text
+    return 0, result
+
+
 def show(name, code, out):
     if name == "begin":
         print(f"{PROG}: {pathlib.Path(out['file']).name} at version {out['version']} ({out['version_source']})")
@@ -938,6 +1057,10 @@ def show(name, code, out):
         print("  | " + " | ".join(out["header"]) + " |")
         print("  | " + " | ".join(out["row"]) + " |")
         print("A draft: check the summary, then add the row to the table before write.")
+    elif name == "diff":
+        print(out["text"], end="")
+        for w in out.get("written", []):
+            print(f"Saved: {w}")
     elif name == "status":
         if not out["records"]:
             print("No records.")
@@ -964,11 +1087,19 @@ def main(argv=None):
     h.add_argument("--from", dest="src", help="the scratch copy with the edit (default: FILE, after write)")
     h.add_argument("--version")
     h.add_argument("--author")
-    for p in (b, w, c, s, h):
+    d = sub.add_parser("diff")
+    d.add_argument("file")
+    d.add_argument("--from", dest="src", help="the scratch copy with the edit (default: FILE, after write)")
+    d.add_argument("--html", metavar="OUT")
+    d.add_argument("--deck", metavar="OUT.pptx")
+    d.add_argument("--template", metavar="T", help="the slide template for --deck (else writing.md's)")
+    d.add_argument("--plain", action="store_true", help="--deck without a slide template")
+    d.add_argument("--write", action="store_true", help="save the report in briefs/inplace/")
+    for p in (b, w, c, s, h, d):
         p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     fn = {"begin": cmd_begin, "write": cmd_write, "check": cmd_check, "status": cmd_status,
-          "history-row": cmd_history_row}[a.cmd]
+          "history-row": cmd_history_row, "diff": cmd_diff}[a.cmd]
     try:
         code, out = fn(a)
     except Refused as e:

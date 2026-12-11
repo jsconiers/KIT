@@ -25,10 +25,29 @@ where the draft says "KEY is ...", "KEY: ...", or "KEY will be ...". A different
 value is STALE, and a fact the draft never mentions is listed as not mentioned (not a problem). Read-only except
 set and remove with --write. Exit 0 when a draft agrees, 1 on any conflict or stale value, 2 a usage problem.
 Nothing is sent. Work content: approvers are roles, never names.
+
+The reference fact library (1.8.15): verified facts reused across projects, each with its source and an expiry date.
+
+  kit-facts library show [--json]          the library's facts, the expired and soon-due ones marked
+  kit-facts library set KEY VALUE [--unit U] [--alias "A;B"] [--source S] [--verified D] [--by ROLE]
+                    [--expires D | --valid-days N] [--scope "payments; cards"] [--write]
+                                           add or change one (the old value kept as superseded); the expiry is when
+                                           it must be verified again (default: a year after it was verified)
+  kit-facts library remove KEY [--write]
+  kit-facts library promote PROJECT KEY [--expires D | --valid-days N] [--scope S] [--write]
+                                           copy a project's agreed fact into the library
+  kit-facts library due [--days N] [--brief]
+                                           facts past their expiry or due within N days (default 30); --brief is the
+                                           weekly review's section, nothing when none are due
+
+The library is <library root>/reference/facts.md (or the file library.md's "Reference facts" line names). check and
+check-all read it too: a project's own fact wins; a library fact the project doesn't have is checked as well, and
+one a draft relies on after its expiry is reported as EXPIRED, to verify again.
 """
 import argparse
 import datetime as dt
 import json
+import os
 import pathlib
 import re
 import sys
@@ -95,6 +114,195 @@ def write_sheet(project, rows):
 def find_row(rows, key):
     k = key.strip().lower()
     return next((r for r in rows if r["key"].lower() == k), None)
+
+
+# ---------------------------------------------------------------- the reference fact library (1.8.15)
+LIB_FIELDS = FIELDS + ["expires", "scope"]
+LIB_HEAD = ["Key", "Value", "Unit", "Aliases", "Source", "Verified", "By (role)", "Superseded", "Expires", "Scope"]
+
+
+def lib_path():
+    root = kd.library_root()
+    m = re.search(r"\*\*Reference facts:\*\*\s*`([^`]+)`", kd.read(kd.CONTEXT / "library.md"))
+    if m:
+        p = pathlib.Path(os.path.expanduser(m.group(1)))
+        return p if p.is_absolute() or not root else root / p
+    if not root:
+        raise dtx.Stop("no library root: set Library root in memory/context/library.md")
+    return root / "reference" / "facts.md"
+
+
+def read_lib():
+    p = lib_path()
+    if not p.is_file():
+        return []
+    rows = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        s_ = line.strip()
+        if not (s_.startswith("|") and s_.endswith("|")):
+            continue
+        cells = [c.strip() for c in s_.strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c) or cells[0].lower() == "key":
+            continue
+        cells += [""] * (len(LIB_FIELDS) - len(cells))
+        r = dict(zip(LIB_FIELDS, cells[:len(LIB_FIELDS)]))
+        if r["key"] and r["value"]:
+            r["_ref"] = True
+            rows.append(r)
+    return rows
+
+
+def write_lib(rows):
+    p = lib_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    intro = ("# Reference facts\n\nVerified facts reused across projects, one row each, with where each was verified and "
+             "when it must be verified again (Expires). Kept with `kit-facts library`; every project's drafts are "
+             "checked against them too.\n\n")
+    if p.is_file():
+        old = p.read_text(encoding="utf-8")
+        m = re.search(r"^\|", old, re.M)
+        intro = old[:m.start()] if m else old.rstrip() + "\n\n"
+    lines = ["| " + " | ".join(LIB_HEAD) + " |", "|" + "|".join("---" for _ in LIB_HEAD) + "|"]
+    for r in rows:
+        lines.append("| " + " | ".join(r.get(f, "").replace("|", "/") for f in LIB_FIELDS) + " |")
+    p.write_text(intro + "\n".join(lines) + "\n", encoding="utf-8")
+    return p
+
+
+def day_of(s):
+    try:
+        return dt.datetime.strptime(s.strip(), "%d-%b-%Y").date()
+    except (ValueError, AttributeError):
+        return kd.parse_date(s or "")
+
+
+def expiry_state(r, days=30):
+    """("expired" | "due" | "ok" | "no expiry", date)."""
+    d = day_of(r.get("expires", ""))
+    if not d:
+        return "no expiry", None
+    t = kd.today()
+    return ("expired" if d < t else "due" if d <= t + dt.timedelta(days=days) else "ok"), d
+
+
+def cmd_lib_show(a):
+    rows = read_lib()
+    if a.json:
+        print(json.dumps([{k: v for k, v in r.items() if not k.startswith("_")} for r in rows], indent=2))
+        return 0
+    if not rows:
+        print(f"No reference facts yet ({lib_path()}); add one: kit-facts library set KEY VALUE --source S --write")
+        return 0
+    w = max(len(r["key"]) for r in rows)
+    for r in rows:
+        state, d = expiry_state(r)
+        tag = {"expired": f"  EXPIRED {kd.fmt(d)}", "due": f"  due {kd.fmt(d)}", "ok": f"  until {kd.fmt(d)}",
+               "no expiry": "  no expiry"}[state]
+        extra = ", ".join(x for x in (r["source"], r["agreed"] and f"verified {r['agreed']}", r["by"]) if x)
+        print(f"{r['key']:<{w}}  {r['value']}{(' ' + r['unit']) if r['unit'] else ''}" + (f"  ({extra})" if extra
+              else "") + tag + (f"  [scope: {r['scope']}]" if r["scope"] else "")
+              + (f"  [was {r['superseded']}]" if r["superseded"] else ""))
+    return 0
+
+
+def expires_from(a, verified):
+    if getattr(a, "expires", None):
+        return parse_date(a.expires)
+    days = getattr(a, "valid_days", None)
+    base = day_of(verified) or kd.today()
+    return kd.fmt(base + dt.timedelta(days=days if days else 365))
+
+
+def cmd_lib_set(a):
+    rows = read_lib()
+    if "@" in " ".join(filter(None, [a.by, a.source])):
+        raise dtx.Stop("record who verified a fact by role, not by address or name")
+    r = find_row(rows, a.key)
+    new = r is None
+    if new:
+        r = dict.fromkeys(LIB_FIELDS, "")
+        r["key"] = a.key.strip()
+        rows.append(r)
+    elif r["value"] != a.value:
+        old = [x.strip() for x in r["superseded"].split(";") if x.strip()]
+        if r["value"] not in old:
+            old.append(r["value"])
+        r["superseded"] = "; ".join(x for x in old if x != a.value)
+    before = r["value"]
+    r["value"] = a.value.strip()
+    for f, v in (("unit", a.unit), ("aliases", a.alias), ("source", a.source), ("by", a.by), ("scope", a.scope)):
+        if v is not None:
+            r[f] = v.strip()
+    if a.verified or new or before != r["value"] or not r["agreed"]:
+        r["agreed"] = parse_date(a.verified)
+    if a.expires or a.valid_days or new or before != r["value"] or a.verified or not r["expires"]:
+        r["expires"] = expires_from(a, r["agreed"])
+    verb = "add" if new else ("change" if before != r["value"] else "update")
+    print(f"{verb} {r['key']}: {r['value']}{(' ' + r['unit']) if r['unit'] else ''}"
+          + (f" (was {before})" if verb == "change" else "") + f", verified {r['agreed']}, expires {r['expires']}")
+    if not r["source"]:
+        print("  (no --source: say where it was verified, so others can trust it)")
+    if not a.write:
+        print(f"(nothing written; add --write to save it in {lib_path()})")
+        return 0
+    print(f"Saved: {write_lib([{k: v for k, v in x.items() if not k.startswith('_')} for x in rows])}")
+    return 0
+
+
+def cmd_lib_remove(a):
+    rows = read_lib()
+    r = find_row(rows, a.key)
+    if not r:
+        raise dtx.Stop(f"no fact {a.key} in {lib_path()}")
+    print(f"remove {r['key']}: {r['value']}")
+    if not a.write:
+        print("(nothing written; add --write to remove it)")
+        return 0
+    write_lib([{k: v for k, v in x.items() if not k.startswith("_")} for x in rows if x is not r])
+    print(f"Saved: {lib_path()}")
+    return 0
+
+
+def cmd_lib_promote(a):
+    project = dtx.project_dir(a.project)
+    src = find_row(read_sheet(project), a.key)
+    if not src:
+        raise dtx.Stop(f"no fact {a.key} in {sheet_path(project)}")
+    rows = read_lib()
+    have = find_row(rows, a.key)
+    if have and have["value"] == src["value"]:
+        print(f"{src['key']} is already in the library with the same value")
+        return 0
+    a.value, a.unit, a.alias, a.by = src["value"], src["unit"], src["aliases"], src["by"]
+    a.source = src["source"] or f"{project.name} fact sheet"
+    a.verified = src["agreed"]
+    return cmd_lib_set(a)
+
+
+def cmd_lib_due(a):
+    rows = read_lib()
+    hits = []
+    for r in rows:
+        state, d = expiry_state(r, a.days)
+        if state in ("expired", "due"):
+            hits.append((d, state, r))
+    hits.sort(key=lambda x: x[0])
+    if a.brief:
+        if hits:
+            n_exp = sum(1 for h in hits if h[1] == "expired")
+            items = "; ".join(f"{r['key']} {'expired' if st == 'expired' else 'due'} {kd.fmt(d)}" for d, st, r in hits[:5])
+            print("Reference facts")                # the section's title in the weekly review
+            print(f"[work] Reference facts to verify again: {len(hits)}" + (f" ({n_exp} expired)" if n_exp else "")
+                  + f": {items}" + (f"; and {len(hits) - 5} more" if len(hits) > 5 else "")
+                  + ". `kit-facts library set KEY VALUE --verified DATE --write` after checking each.")
+        return 0
+    if not hits:
+        print(f"No reference facts expired or due in the next {a.days} days.")
+        return 0
+    for d, st, r in hits:
+        print(f"{'EXPIRED' if st == 'expired' else 'due    '} {kd.fmt(d)}  {r['key']}: {r['value']}"
+              f"{(' ' + r['unit']) if r['unit'] else ''}" + (f"  ({r['source']})" if r["source"] else ""))
+    return 1
 
 
 # ---------------------------------------------------------------- values
@@ -226,10 +434,18 @@ def quote(t, n=140):
 
 def render(doc, rows, results):
     by = {r["key"]: r for r in rows}
-    L = [f"{doc.name}: checked against {len(rows)} fact(s)"]
+    n_ref = sum(1 for r in rows if r.get("_ref"))
+    L = [f"{doc.name}: checked against {len(rows)} fact(s)" + (f", {n_ref} of them from the reference library"
+                                                                 if n_ref else "")]
     for res in results:
         r = by[res["key"]]
         src = ", ".join(x for x in (r["source"], r["agreed"], r["by"]) if x)
+        if r.get("_ref"):
+            src = ("reference library" + (", " + src if src else ""))
+            state, d = expiry_state(r, 0)
+            if state == "expired" and res["status"] != "not mentioned":
+                L.append(f"  EXPIRED  {res['key']}: the draft relies on a reference fact that expired {kd.fmt(d)}; "
+                         f"verify it again (kit-facts library set ... --verified DATE --write)")
         for c in res["conflicts"]:
             L.append(f"  CONFLICT {res['key']}: {c['where']} says {c['found']}; the fact sheet says {res['agreed']}"
                      + (f" ({src})" if src else "") + f"\n           \"{c['quote']}\"")
@@ -242,9 +458,15 @@ def render(doc, rows, results):
         L.append(f"  agrees:        {', '.join(agree)}")
     if missing:
         L.append(f"  not mentioned: {', '.join(missing)}")
-    bad = sum(len(x["conflicts"]) + len(x["stale"]) for x in results)
+    bad = sum(len(x["conflicts"]) + len(x["stale"]) for x in results) + expired_count(rows, results)
     L.append(f"  {bad} problem(s)" if bad else "  agrees with the fact sheet")
     return "\n".join(L) + "\n"
+
+
+def expired_count(rows, results):
+    by = {r["key"]: r for r in rows}
+    return sum(1 for x in results if by[x["key"]].get("_ref") and x["status"] != "not mentioned"
+               and expiry_state(by[x["key"]], 0)[0] == "expired")
 
 
 # ---------------------------------------------------------------- commands
@@ -325,6 +547,11 @@ def cmd_remove(project, a):
 
 def run_checks(project, docs, a):
     rows = read_sheet(project)
+    try:
+        ref = [r for r in read_lib() if not find_row(rows, r["key"])]   # the project's own fact wins
+    except dtx.Stop:
+        ref = []
+    rows = rows + ref
     if not rows:
         raise dtx.Stop(f"no facts in {sheet_path(project)} yet (kit-facts set {project.name} KEY VALUE --write)")
     out, bad = [], 0
@@ -333,7 +560,12 @@ def run_checks(project, docs, a):
             res = check_doc(d, rows)
         except (RuntimeError, zipfile.BadZipFile, KeyError) as e:
             raise dtx.Stop(f"can't read {d.name}: {e}")
-        bad += sum(len(x["conflicts"]) + len(x["stale"]) for x in res)
+        bad += sum(len(x["conflicts"]) + len(x["stale"]) for x in res) + expired_count(rows, res)
+        for x in res:
+            r = find_row(rows, x["key"])
+            if r and r.get("_ref"):
+                x["reference"] = True
+                x["expires"] = r.get("expires", "")
         out.append((d, res))
     if a.json:
         print(json.dumps([{"document": str(d), "facts": res} for d, res in out], indent=2))
@@ -370,7 +602,40 @@ def main(argv=None):
     s = sub.add_parser("check-all")
     s.add_argument("project")
     s.add_argument("--json", action="store_true")
+    lib = sub.add_parser("library", help="the reference fact library")
+    lsub = lib.add_subparsers(dest="lcmd", required=True)
+    s = lsub.add_parser("show")
+    s.add_argument("--json", action="store_true")
+    for name in ("set", "promote"):
+        s = lsub.add_parser(name)
+        if name == "promote":
+            s.add_argument("project")
+        s.add_argument("key")
+        if name == "set":
+            s.add_argument("value")
+            s.add_argument("--unit")
+            s.add_argument("--alias", help="other names for it, separated by semicolons")
+            s.add_argument("--source")
+            s.add_argument("--verified", help="when it was verified (default today)")
+            s.add_argument("--by", help="who verified it, by role")
+        s.add_argument("--expires", help="when it must be verified again")
+        s.add_argument("--valid-days", dest="valid_days", type=int)
+        s.add_argument("--scope", help="where it applies, such as 'payments; cards' (default: everywhere)")
+        s.add_argument("--write", action="store_true")
+    s = lsub.add_parser("remove")
+    s.add_argument("key")
+    s.add_argument("--write", action="store_true")
+    s = lsub.add_parser("due")
+    s.add_argument("--days", type=int, default=30)
+    s.add_argument("--brief", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "library":
+        try:
+            return {"show": cmd_lib_show, "set": cmd_lib_set, "remove": cmd_lib_remove, "promote": cmd_lib_promote,
+                    "due": cmd_lib_due}[a.lcmd](a)
+        except dtx.Stop as e:
+            print(f"{PROG}: {e}", file=sys.stderr)
+            return e.code
     try:
         project = dtx.project_dir(a.project)
         if a.cmd == "show":

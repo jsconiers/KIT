@@ -111,7 +111,8 @@ APP_COMMANDS = {"index", "flush", "mirror", "fetch", "--check"}
 # kit-textback sets, or --safe) also keeps these Kit folders and output kinds out of show and search;
 # kit-textback closes the same folders to its file tools.
 WORK_CLASSES = {"work", "confidential"}
-TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal")
+TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
+               "decision-journal")
 TEXT_CLOSED_KINDS = ("letters", "receipts")
 SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
 NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material

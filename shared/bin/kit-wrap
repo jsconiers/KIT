@@ -15,6 +15,10 @@ covers only today and tomorrow. WRAP_CALENDAR_SIDE says which short text the cal
 words with its title, meeting actions and commitments waiting on it, a pre-read (or how to make one, for
 a design review), and where it is.
 
+The session journal (1.8.15): a "Session journal" section with what today's Claude Code sessions did (sessions,
+files changed, Kit commands, approvals, decisions; see kit-sessions), and --write saves its details as
+briefs/sessions-YYYY-MM-DD.md. WRAP_SESSIONS="off" leaves it out. It never goes in the short texts.
+
 Hooks: each executable in .install/wrap.d/ runs with the next working day (YYYY-MM-DD) and prints a
 section: its first line is the title, the rest goes in as written, and a line starting "Text:" goes in a
 short text instead (the work one when the line says [work], otherwise the personal one).
@@ -294,6 +298,33 @@ def needs(e, mp):
 
 
 # ------------------------------------------------------------------ hooks
+def sessions_tool():
+    """kit-sessions, loaded as a module, or None (WRAP_SESSIONS="off", or it isn't there)."""
+    if setting("WRAP_SESSIONS", "on").lower() == "off":
+        return None
+    tool = BIN / "kit-sessions"
+    if not tool.exists():
+        return None
+    try:
+        loader = importlib.machinery.SourceFileLoader("kit_sessions", str(tool))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+def sessions_section(t):
+    mod = sessions_tool()
+    if mod is None:
+        return None
+    try:
+        return mod.wrap_section(t)
+    except Exception:
+        return None
+
+
 def run_hooks(n):
     """[(title, lines, texts)] from the executables in .install/wrap.d/."""
     out = []
@@ -387,6 +418,9 @@ def build(args):
         if any(pend.values()):
             md.append("- For your decision: " + ", ".join(f"{v} {k}" for k, v in pend.items() if v)
                       + " (confirm them with Kit in a session)")
+    ses = sessions_section(t)
+    if ses:
+        md += ["", f"## {ses[0]}", ""] + [f"- {ln}" for ln in ses[1]]
     hook_texts = []
     for title, body, texts in hooks:
         md += ["", f"## {title}", ""] + [ln if ln.startswith(("-", "  ")) else f"- {ln}" for ln in body]
@@ -464,6 +498,12 @@ def main(argv):
     kd.write(kd.BRIEFS / f"eod-{t.isoformat()}.md", wrap + "\n")
     for name, text in texts.items():
         kd.write(kd.BRIEFS / name, text)
+    mod = sessions_tool()
+    if mod is not None:
+        try:
+            mod.write(t)
+        except Exception:
+            pass
     print(f"kit-wrap: wrote briefs/eod-{t.isoformat()}.md and the short texts")
     return 0
 

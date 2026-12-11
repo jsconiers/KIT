@@ -5,6 +5,73 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- What changed between versions, in any mix of formats: `kit-pdfdiff OLD NEW` compares Word, PDF, PowerPoint, and
+  Markdown section by section (changed, renamed, added, removed) and sentence by sentence, word by word. A PDF is
+  cleaned first (running headers and footers, page numbers, hyphenation, table columns), guided by the other file, so
+  the PDF a reviewer marked up compares with the Word file it came from. `--html OUT` gives a side-by-side page and
+  `--write` saves the comparison in the project's reviews/. `kit-inplace diff FILE [--from SCRATCH]` does the same for
+  a shared document against its archive copy, noting a version not bumped and the history rows added.
+- A deck of the changes: `--deck OUT.pptx` on either makes a short deck (the summary, a slide per changed section with
+  the new text and what it was, what was removed or renamed) on the deck template writing.md names, or Kit's own plain
+  design with `--plain` (`shared/kit_pptx.py`, standard library). Kit's document reader now reads decks too, slide by
+  slide with the notes.
+- Render and preview, `kit-render FILE...`: the PDF and page images through Word or PowerPoint (a Mac or Windows),
+  else LibreOffice, then checks for blank pages, fonts not embedded or swapped, and a deck's slides against its pages,
+  with a contact sheet of every page (`briefs/render/`).
+- The cover and properties check, `kit-cover FILE`: the version on the cover, in the properties, the headers, and the
+  Document History agreeing; template text left behind anywhere (Base Template, PROJECT NAME, [bracketed] prompts,
+  placeholder content controls); the Title property against the cover; future-dated history rows; and the template
+  the document is attached to.
+- The template guard reaches decks and attached templates: `kit-templatecheck DECK.pptx` checks the theme fonts and
+  colours, slide size, layouts, and fonts typed over the theme against the deck template, and a Word draft's report
+  names the template it's attached to (Normal.dotm called out).
+- Resolved comments, `kit-comments`: `list FILE` shows a document's review comments, open and resolved, by thread;
+  `strip FILE --out NEW` writes a copy without the resolved ones (or `--all`), never touching the original.
+- The glossary keeper, `kit-glossary`: each project's `glossary.md` (term, meaning, also written, avoid, source),
+  `build` from the project's documents, `add`, `remove`, `check` (a term spelled several ways, a form to avoid, an
+  acronym expanded differently across documents, missing and unused terms), and `table` for a paste-ready glossary.
+  kit-acronyms reads the glossary first.
+- Reference architecture conformance, `kit-refarch conform GDS [--refarch DOC]`: the numbers the reference sets
+  (availability, RTO, RPO, TLS, key length, retention), each of its normative sentences, and its components, against
+  the design, with a proposed exception-register entry for each deviation, as a command to run if you agree.
+- The reference fact library, `kit-facts library`: numbers every project shares, each with a source, the day it was
+  verified, and an expiry (a year by default); project checks use it where a project's facts.md is silent, and the
+  weekly review lists what's expired or due (`FACTS_LIBRARY_BRIEF`).
+- Pattern cards, `kit-patterns`: `draft DOC --write` turns a signed-off IA or GDS into a one-page card in the
+  library's patterns/ (problem, context, solution, key decisions, when to use it, risks, components, numbers), every
+  line cited; `list`, `find`, and `check` for a card whose source changed or has a newer approved version.
+- The contact map by role: `kit-questions answer --by ROLE` records who actually answered; `kit-questions map` shows
+  who answers what and how fast, and the questions that went to the wrong team first; `route "QUESTION"` says which
+  role to ask.
+- Learn from your edits, `kit-edits`: kitmail keeps a private copy of each draft it opens (`KITMAIL_RECORD`,
+  `EDITS_KEEP_DAYS`, 90 days), `learn --sent FILE` pairs them with what you sent and proposes lessons that show up in
+  several edits (greeting, sign-off, phrases you always cut, words you always swap, length), and `approve L1 --write`
+  adds one to `memory/mail-style.md`, which Kit reads before drafting mail. Nothing changes without your yes.
+- The decision journal, `kit-decision-journal`: big decisions with the options, the reasons, what you expect, how sure
+  you are, and a date to look back; the weekly review lists the ones due, work and personal apart
+  (`DECISION_JOURNAL_BRIEF`); `review` records how each turned out and `stats` compares outcomes with your
+  confidence. Owner-only, kept out of git, closed to texts and the second opinion.
+- The session journal, `kit-sessions`: what your Claude Code sessions did on a day, from their transcripts: files
+  changed (Kit's private folders counted, never named), Kit commands run, what ran after your yes and by which rule,
+  what you said no to, phone approvals, and decisions. The end-of-day wrap adds a short section and saves the details
+  (`WRAP_SESSIONS`).
+- Leave and travel auto-pack, `kit-timeoff auto`: the morning run finds leave and travel on your calendar in the next
+  three weeks (out of office, PTO, vacation, a trip, a flight; holidays and declined events left out) and makes each
+  one's time-off pack once, as drafts; the brief names the dates, never the event (`TIMEOFF_AUTO`,
+  `TIMEOFF_AUTO_DAYS`; Leave words in timeoff.md).
+- Self-checking printed patches, `kit-printpatch`: `print PATCH` lays a git format-patch out for paper with a check
+  on every line and page, notes for what print can't show (tabs, trailing spaces, CR, and every character outside
+  ASCII by code point, so an en dash and an em dash can't be confused), and a cover with the SHA-256, commits, and
+  blob hashes; `rebuild TRANSCRIPT -o PATCH` reads it back, repairs the usual misreads, and writes the patch only when
+  it matches byte for byte (`--repo DIR` runs git apply --check). New settings `WRAP_SESSIONS`, `TIMEOFF_AUTO`,
+  `TIMEOFF_AUTO_DAYS`, `DECISION_JOURNAL_BRIEF`, `FACTS_LIBRARY_BRIEF`, `KITMAIL_RECORD`, `EDITS_KEEP_DAYS`
+  (tests/test_docdiff.py, test_render.py, test_cover.py, test_templatecheck_deck.py, test_comments.py,
+  test_glossary.py, test_conform.py, test_facts_library.py, test_patterns.py, test_contact_map.py, test_edits.py,
+  test_decision_journal.py, test_sessions.py, test_timeoff_auto.py, test_printpatch.py).
+
 ## [1.8.14] - 2026-12-10
 
 ### Added

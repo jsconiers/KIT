@@ -3,7 +3,8 @@ library only (pdftotext is used for a PDF when it's installed).
 
 Shared by kit-diagtext, kit-dedupe, and kit-facts.
 
-  blocks(path)      -> [Block]   .docx (paragraphs, table cells, captions), .md / .txt, .pdf (needs pdftotext)
+  blocks(path)      -> [Block]   .docx (paragraphs, table cells, captions), .md / .txt, .pdf (needs pdftotext),
+                                 .pptx / .potx (each slide a section, "Slide 3: Its title"; text boxes, tables)
   sentences(text)   -> [str]
   words(text)       -> lowercase word tokens
   norm(text)        -> lowercase text with punctuation turned into single spaces (for phrase matching)
@@ -32,16 +33,23 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kit_daily as kd  # noqa: E402
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-DOC_SUFFIXES = {".docx", ".md", ".txt", ".pdf"}
+PML = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+DML = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+DOC_SUFFIXES = {".docx", ".md", ".txt", ".pdf"}       # what a project's drafts/ folder is read for
+DECK_SUFFIXES = {".pptx", ".potx"}
+READABLE = DOC_SUFFIXES | DECK_SUFFIXES              # what blocks() reads
 
 
 class Block:
-    __slots__ = ("text", "kind", "section", "where", "cells", "index")
+    __slots__ = ("text", "kind", "section", "where", "cells", "index", "level")
 
-    def __init__(self, text, kind, section, where, cells=None, index=0):
+    def __init__(self, text, kind, section, where, cells=None, index=0, level=None):
         self.text, self.kind, self.section, self.where = text, kind, section, where
         self.cells = cells or []
         self.index = index
+        self.level = level          # a heading's level: 0 for Word's Title style, 1 for Heading 1 or "#", ...
 
     def __repr__(self):
         return f"Block({self.kind}, {self.where!r}, {self.text[:40]!r})"
@@ -100,7 +108,7 @@ def _docx(path):
             n += 1
             if lvl is not None:
                 sec = text
-                out.append(Block(text, "heading", sec, sec))
+                out.append(Block(text, "heading", sec, sec, level=lvl))
                 n = 0
             elif "caption" in style.lower() or re.match(r"(Figure|Fig\.|Table)\s+\d+", text):
                 out.append(Block(text, "caption", sec, f"{sec or 'start'}, caption"))
@@ -135,7 +143,7 @@ def _text(text):
         if m:
             flush()
             sec, n, row = m.group(2).strip(), 0, 0
-            out.append(Block(sec, "heading", sec, sec))
+            out.append(Block(sec, "heading", sec, sec, level=len(m.group(1))))
         elif s.startswith("|") and s.endswith("|"):
             flush()
             cells = [c.strip() for c in s.strip("|").split("|")]
@@ -173,11 +181,93 @@ def _pdf(path):
     return _text("\n".join(lines))
 
 
+def slide_parts(z):
+    """The slide part names of an open .pptx in show order (presentation.xml's list), else by number."""
+    names = z.namelist()
+    found = []
+    try:
+        pres = ET.fromstring(z.read("ppt/presentation.xml"))
+        rels = ET.fromstring(z.read("ppt/_rels/presentation.xml.rels"))
+        target = {r.get("Id"): r.get("Target") for r in rels.iter(PKG_REL + "Relationship")}
+        for sid in pres.iter(PML + "sldId"):
+            t = target.get(sid.get(REL + "id"), "")
+            n = "ppt/" + t.lstrip("/").replace("ppt/", "", 1) if not t.startswith("/") else t.lstrip("/")
+            if n in names:
+                found.append(n)
+    except (KeyError, ET.ParseError):
+        found = []
+    if not found:
+        def num(n):
+            m = re.search(r"(\d+)\.xml$", n)
+            return int(m.group(1)) if m else 0
+        found = sorted((n for n in names if re.match(r"ppt/slides/slide\d+\.xml$", n)), key=num)
+    return found
+
+
+def _apara(p):
+    out = []
+    for el in p.iter():
+        if el.tag == DML + "t" and el.text:
+            out.append(el.text)
+        elif el.tag == DML + "br":
+            out.append(" ")
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def slide_notes(z, part):
+    """The speaker notes' text for a slide part, or ""."""
+    rels = part.replace("slides/", "slides/_rels/") + ".rels"
+    try:
+        for r in ET.fromstring(z.read(rels)).iter(PKG_REL + "Relationship"):
+            if r.get("Type", "").endswith("/notesSlide"):
+                name = "ppt/" + r.get("Target", "").replace("../", "")
+                root = ET.fromstring(z.read(name))
+                texts = []
+                for sp in root.iter(PML + "sp"):
+                    ph = sp.find(f"{PML}nvSpPr/{PML}nvPr/{PML}ph")
+                    if ph is not None and ph.get("type") in ("body",):
+                        texts += [t for t in (_apara(p) for p in sp.iter(DML + "p")) if t]
+                return " ".join(texts)
+    except (KeyError, ET.ParseError):
+        pass
+    return ""
+
+
+def _pptx(path):
+    out = []
+    with zipfile.ZipFile(path) as z:
+        for n, part in enumerate(slide_parts(z), 1):
+            root = ET.fromstring(z.read(part))
+            title, texts = "", []
+            for sp in root.iter(PML + "sp"):
+                ph = sp.find(f"{PML}nvSpPr/{PML}nvPr/{PML}ph")
+                kind = ph.get("type") if ph is not None else None
+                if kind in ("sldNum", "dt", "ftr"):
+                    continue                    # slide number, date, and footer placeholders
+                paras = [t for t in (_apara(p) for p in sp.iter(DML + "p")) if t]
+                if kind in ("title", "ctrTitle") and not title:
+                    title = " ".join(paras)
+                else:
+                    texts += paras
+            sec = f"Slide {n}: {title}" if title else f"Slide {n}"
+            out.append(Block(sec, "heading", sec, sec, level=1))
+            for i, t in enumerate(texts, 1):
+                out.append(Block(t, "para", sec, f"{sec}, text {i}"))
+            for tbl in root.iter(DML + "tbl"):
+                for r, tr in enumerate(tbl.iter(DML + "tr"), 1):
+                    cells = [" ".join(_apara(p) for p in tc.iter(DML + "p")).strip() for tc in tr.findall(DML + "tc")]
+                    if any(cells):
+                        out.append(Block(" | ".join(cells), "row", sec, f"{sec}, table row {r}", cells))
+    return out
+
+
 def blocks(path):
     p = pathlib.Path(path)
     suf = p.suffix.lower()
     if suf == ".docx":
         out = _docx(p)
+    elif suf in DECK_SUFFIXES:
+        out = _pptx(p)
     elif suf == ".pdf":
         out = _pdf(p)
     else:

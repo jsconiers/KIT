@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""kit-patterns: pattern cards, one-page reusable designs drawn from approved documents.
+
+  kit-patterns draft DOC [--name NAME] [--project P] [--force] [--write]
+        a card from an approved IA or GDS: the problem it solves, its context, the solution in brief, its components,
+        the targets it meets (availability, RTO, RPO, TLS, AES, retention), its key decisions, when to use it and when
+        not, and its known risks, each line cited to the section it came from ("not stated" where the source is
+        silent), with where the card came from (file, version, who approved it by role, the file's SHA-256). DOC must
+        be exactly a file kit-signoff records as approved in its project; --force draws one anyway, marked NOT
+        APPROVED. Shows the card; --write saves it in the patterns folder (never over an existing card without
+        --force)
+  kit-patterns list [--json]             the cards, with their source and whether it's approved
+  kit-patterns find TEXT [--json]        the cards that fit a demand, ranked by shared terms
+  kit-patterns check [--json]            cards whose source file has changed or gone since the card was drawn, or
+                                         whose document has a newer approved version (draw it again)
+
+The patterns folder is <library root>/patterns/ (or the folder library.md's "Patterns" line names). DOC is Word,
+PDF, Markdown, or text. No model call: every line is the source's own words, so check a card before you reuse it.
+Read-only except draft --write. Nothing is sent. Work content.
+"""
+import argparse
+import datetime as dt
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_arch as ka  # noqa: E402
+import kit_conform as kc  # noqa: E402
+import kit_daily as kd  # noqa: E402
+import kit_doctext as dtx  # noqa: E402
+
+PROG = "kit-patterns"
+NOT_STATED = "not stated"
+
+
+def load_onepager():
+    loader = importlib.machinery.SourceFileLoader("kit_onepager", str(HERE / "kit-onepager"))
+    spec = importlib.util.spec_from_loader("kit_onepager", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+op = load_onepager()
+# key, title, heading words (first match wins), labelled-field names, max lines
+FIELDS = [
+    ("problem", "Problem it solves", ["problem statement", "business need", "business driver", "purpose", "objective",
+                                      "background", "executive summary", "overview", "introduction", "summary"],
+     ["business driver", "purpose", "problem", "objective"], 2),
+    ("context", "Context", ["context", "scope", "assumption", "constraint", "dependencies"], ["scope"], 3),
+    ("solution", "The solution in brief", ["solution overview", "proposed solution", "target architecture",
+                                           "architecture overview", "solution design", "proposed design",
+                                           "recommended option", "design", "architecture", "solution"],
+     ["proposed solution", "key design choices"], 4),
+    ("decisions", "Key decisions", ["key design decision", "design decision", "decisions", "key design", "adr",
+                                    "design choice"], [], 4),
+    ("when", "When to use it, and when not", ["when to use", "applicability", "options considered", "alternatives",
+                                              "options", "trade-off", "tradeoff", "limitation", "out of scope"], [], 3),
+    ("risks", "Known risks", ["risk"], [], 3),
+]
+
+
+TAG_STOP = {"gds", "ia", "field", "value", "version", "purpose", "scope", "risk", "risks", "rating", "mitigation",
+            "component", "components", "id", "adr", "options", "solution", "overview", "design", "decisions", "key",
+            "considered", "non-functional", "requirements", "notes", "the", "event", "events", "producers",
+            "consumers", "connections", "availability"}
+
+
+class Stop(Exception):
+    def __init__(self, msg, code=2):
+        super().__init__(msg)
+        self.code = code
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def folder():
+    root = kd.library_root()
+    m = re.search(r"\*\*Patterns:\*\*\s*`([^`]+)`", kd.read(kd.CONTEXT / "library.md"))
+    if m:
+        p = pathlib.Path(os.path.expanduser(m.group(1)))
+        return p if p.is_absolute() or not root else root / p
+    if not root:
+        raise Stop("no library root: set Library root in memory/context/library.md")
+    return root / "patterns"
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def approval(doc):
+    """kit-signoff's verdict on DOC in its project: {"verdict", "approved_by", "version", ...}, or None."""
+    proj = dtx.project_of(doc)
+    if not proj:
+        return None
+    r = subprocess.run([sys.executable, str(HERE / "kit-signoff"), "check", str(proj), str(doc), "--json"],
+                       capture_output=True, text=True, timeout=60, env=os.environ.copy())
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
+def components(blocks):
+    rows = [b for b in blocks if b.kind == "row" and b.cells]
+    out, col, sec = [], None, None
+    for b in rows:
+        head = [c.lower() for c in b.cells]
+        c = next((j for j, h in enumerate(head) if re.search(r"\b(component|service|technology|product|building "
+                                                                r"block|element)s?\b", h)), None)
+        if c is not None:
+            col, sec = c, b.section
+            continue
+        if col is not None and b.section == sec and col < len(b.cells) and b.cells[col].strip():
+            purpose = next((x for j, x in enumerate(b.cells) if j != col and x.strip()), "")
+            out.append((b.cells[col].strip() + (f": {purpose.strip()}" if purpose else ""), b.section or "the start"))
+    return out[:8]
+
+
+def targets(blocks):
+    vals = kc.metric_values(kc.sentences(blocks))
+    out = []
+    for name, _rx, _k, way in kc.METRICS:
+        if name in vals:
+            v = vals[name]
+            best = min(v) if way == "lower" else max(v) if way == "higher" else v[0]
+            out.append((f"{name}: {best[1]}", best[2]))
+    return out
+
+
+def build(doc, name=None):
+    lines = op.read_doc(doc)
+    plain = doc.suffix.lower() not in (".md", ".markdown", ".docx")
+    secs = op.sections(lines, plain)
+    pairs = op.kv_pairs(secs)
+    ti = op.title_index(secs)
+    title_kv = op.kv_get(pairs, ["title", "document title"])
+    title = title_kv[0] if title_kv else (secs[ti].label if ti else doc.stem)
+    version = op.kv_get(pairs, ["version"])
+    fields, used = {}, set()
+    for k, label, words, kvs, limit in FIELDS:
+        got = []
+        idx = op.find_section(secs, words, used)
+        if idx is not None:
+            used.add(idx)
+            body = op.with_children(secs, idx)
+            texts = op.top_risks(body, limit) if k == "risks" else op.items(body, limit)
+            got = [(t, secs[idx].label) for t in texts]
+        hit = op.kv_get(pairs, kvs) if kvs and not got else None
+        if hit:
+            got.append((op.clean(hit[0]), hit[1]))
+        fields[k] = got[:limit]
+    blocks = dtx.blocks(doc)
+    fields["components"] = components(blocks)
+    fields["targets"] = targets(blocks)
+    comp_rows = {re.sub(r"\W+", " ", c.split(":")[0]).strip().lower() for c, _ in fields["components"]}
+    fields["solution"] = [(t, sec) for t, sec in fields["solution"]          # the component table is listed once
+                          if re.sub(r"\W+", " ", t.split(";")[0]).strip().lower() not in comp_rows]
+    text = " ".join(b.text for b in blocks if b.kind != "row")
+    counts = {}
+    for w in ka.key_terms(text[:20000])["technologies"]:
+        counts[w] = counts.get(w, 0) + text.lower().count(w)
+    tags = [c.split(":")[0].strip().lower() for c, _ in fields["components"]][:5]
+    tags += [w for w, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= 2 and w not in TAG_STOP
+             and not re.fullmatch(r"[\d.]+|v?\d+(\.\d+)*|adr-\d+", w)][:5]
+    nfr = {"availability": "availability", "RTO": "resilience", "RPO": "resilience", "TLS version": "security",
+           "AES key length": "security", "retention": "retention"}
+    tags += [nfr[t.split(":")[0]] for t, _ in fields["targets"] if t.split(":")[0] in nfr]
+    clean_title = re.sub(r"\s*\b(GDS|IA|design spec(ification)?|impact assessment|general design specification)\b\s*$",
+                         "", re.sub(r"[\s_-]*\bv\d+(\.\d+)*\b.*$", "", title, flags=re.I), flags=re.I).strip()
+    return {"name": name or clean_title or doc.stem, "title": title, "source": str(doc),
+            "version": version[0] if version else None, "kind": op.doc_kind(doc, title),
+            "fields": fields, "tags": [t for t in dict.fromkeys(tags) if t]}
+
+
+ORDER = [("problem", "Problem it solves"), ("context", "Context"), ("solution", "The solution in brief"),
+         ("components", "Components"), ("targets", "Targets it meets"), ("decisions", "Key decisions"),
+         ("when", "When to use it, and when not"), ("risks", "Known risks")]
+
+
+def render(card, appr, digest):
+    src = pathlib.Path(card["source"]).name
+    if appr and appr.get("verdict") == "approved":
+        approved = f"yes: v{appr.get('version') or '?'} signed off by {', '.join(appr['approved_by'])} (kit-signoff)"
+    else:
+        why = {"edited": "the file changed after it was signed off", "unapproved version": "this version isn't signed "
+               "off", "never approved": "no version is signed off"}.get((appr or {}).get("verdict"),
+                                                                       "no sign-off record found")
+        approved = f"NOT APPROVED ({why}); drawn with --force"
+    out = [f"# Pattern: {card['name']}", "", "| Field | Value |", "|---|---|",
+           f"| Drawn from | {src} ({card['kind']}" + (f", version {card['version']}" if card["version"] else "") + ") |",
+           f"| Approved | {approved} |", f"| Source SHA-256 | {digest} |",
+           f"| Drawn | {today():%d-%b-%Y}, by kit-patterns |",
+           f"| Tags | {', '.join(card['tags']) or 'none'} |", ""]
+    for k, label in ORDER:
+        out += [f"## {label}", ""]
+        items = card["fields"].get(k) or []
+        if not items:
+            out.append(f"- {NOT_STATED.capitalize()} in the source.")
+        for text, sec in items:
+            out.append(f"- {text} [§{sec}]")
+        out.append("")
+    out.append("Every line is the source's own words from the cited section; \"not stated\" means the source doesn't "
+               "say. Check the card against the source before you reuse the design.")
+    return "\n".join(out) + "\n"
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")[:60] or "pattern"
+
+
+def cmd_draft(a):
+    doc = pathlib.Path(os.path.expanduser(a.doc))
+    if not doc.is_file():
+        raise Stop(f"no such file: {doc}")
+    appr = approval(doc)
+    if not (appr and appr.get("verdict") == "approved") and not a.force:
+        why = {"edited": "it changed after it was signed off", "unapproved version": "this version isn't signed off",
+               "never approved": "no version of it is signed off"}.get((appr or {}).get("verdict"),
+                                                                     "it isn't in a project with a sign-off ledger")
+        raise Stop(f"{doc.name} isn't an approved document ({why}); cards come from approved documents. "
+                   "kit-signoff records approvals; --force draws one marked NOT APPROVED", 1)
+    try:
+        card = build(doc, a.name)
+    except SystemExit as e:
+        raise Stop(str(e)) from None
+    text = render(card, appr, sha256(doc))
+    print(text, end="")
+    if a.write:
+        dest = folder() / f"{slug(card['name'])}.md"
+        if dest.exists() and not a.force:
+            raise Stop(f"{dest} is already there; --force replaces it")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+        print(f"Saved: {dest}")
+    else:
+        print("(not saved; --write saves it in the patterns folder)")
+    return 0
+
+
+def read_cards():
+    try:
+        d = folder()
+    except Stop:
+        return []
+    out = []
+    for p in sorted(d.glob("*.md")) if d.is_dir() else []:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"^# Pattern:\s*(.+)$", text, re.M)
+        if not m:
+            continue
+
+        def field(name):
+            f = re.search(r"^\|\s*" + re.escape(name) + r"\s*\|\s*(.*?)\s*\|\s*$", text, re.M)
+            return f.group(1) if f else ""
+        out.append({"file": str(p), "name": m.group(1).strip(), "drawn_from": field("Drawn from"),
+                    "approved": field("Approved"), "sha256": field("Source SHA-256"), "drawn": field("Drawn"),
+                    "tags": [t.strip() for t in field("Tags").split(",") if t.strip() and t.strip() != "none"],
+                    "text": text})
+    return out
+
+
+def cmd_list(a):
+    cards = read_cards()
+    if a.json:
+        print(json.dumps([{k: v for k, v in c.items() if k != "text"} for c in cards], indent=2))
+        return 0
+    if not cards:
+        print(f"No pattern cards yet in {folder()} (kit-patterns draft DOC --write draws one)")
+        return 0
+    for c in cards:
+        ok = "approved" if c["approved"].startswith("yes") else "NOT APPROVED"
+        print(f"{c['name']}: from {c['drawn_from']}, {ok}; {c['drawn'].split(',')[0]}"
+              + (f"; tags: {', '.join(c['tags'])}" if c["tags"] else ""))
+    return 0
+
+
+def cmd_find(a):
+    want = ka.key_terms(a.text)
+    words = set(want["technologies"]) | set(want["words"]) | {w for ws in want["nfr"].values() for w in ws}
+    scored = []
+    for c in read_cards():
+        toks = set(ka.tokens(c["text"]))
+        tags = {t.lower() for t in c["tags"]}
+        hits = sorted(w for w in words if w in toks)
+        score = len(hits) + 2 * len([w for w in want["technologies"] if w in tags])
+        if score:
+            scored.append((score, c, hits))
+    scored.sort(key=lambda x: (-x[0], x[1]["name"]))
+    if a.json:
+        print(json.dumps([{"name": c["name"], "file": c["file"], "score": s, "matched": h} for s, c, h in scored],
+                         indent=2))
+        return 0
+    if not scored:
+        print("No pattern card fits.")
+        return 1
+    for s, c, h in scored[:8]:
+        print(f"{c['name']} (score {s}): {c['file']}\n  matched: {', '.join(h[:10])}")
+    return 0
+
+
+def cmd_check(a):
+    findings = []
+    for c in read_cards():
+        m = re.match(r"(.+?) \(", c["drawn_from"])
+        name = m.group(1) if m else c["drawn_from"]
+        root = kd.library_root()
+        hits = [p for p in (root.rglob(name) if root and root.is_dir() else []) if p.is_file()
+                and "patterns" not in p.parts]
+        if not hits:
+            findings.append((c, f"its source {name} isn't in the library any more"))
+            continue
+        if not any(sha256(p) == c["sha256"] for p in hits):
+            findings.append((c, f"its source {name} has changed since the card was drawn: draw it again"))
+            continue
+        appr = approval(hits[0])
+        if appr and appr.get("approved_versions") and appr.get("version") and \
+                appr["approved_versions"][-1] != appr["version"]:
+            findings.append((c, f"version {appr['approved_versions'][-1]} of its document is approved since: draw the "
+                                "card from it"))
+    if a.json:
+        print(json.dumps([{"card": c["name"], "file": c["file"], "finding": f} for c, f in findings], indent=2))
+    elif not findings:
+        print("Every card matches its source.")
+    else:
+        for c, f in findings:
+            print(f"{c['name']}: {f}")
+    return 1 if findings else 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("draft")
+    d.add_argument("doc")
+    d.add_argument("--name")
+    d.add_argument("--project", help=argparse.SUPPRESS)
+    d.add_argument("--force", action="store_true")
+    d.add_argument("--write", action="store_true")
+    li = sub.add_parser("list")
+    li.add_argument("--json", action="store_true")
+    f = sub.add_parser("find")
+    f.add_argument("text", nargs="+")
+    f.add_argument("--json", action="store_true")
+    c = sub.add_parser("check")
+    c.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    if a.cmd == "find":
+        a.text = " ".join(a.text)
+    try:
+        return {"draft": cmd_draft, "list": cmd_list, "find": cmd_find, "check": cmd_check}[a.cmd](a)
+    except (Stop, dtx.Stop) as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return getattr(e, "code", 2)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

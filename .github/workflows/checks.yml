@@ -147,6 +147,26 @@ jobs:
         run: |
           python3 tests/test_backup_restore.py
           bash tests/test_backup_encrypt.sh
+      - name: Document checks tests (comparison, render, cover, template guard, comments, glossary, conformance, reference facts, pattern cards)
+        run: |
+          sudo apt-get install -y -qq poppler-utils
+          python3 tests/test_docdiff.py
+          python3 tests/test_render.py
+          python3 tests/test_cover.py
+          python3 tests/test_templatecheck_deck.py
+          python3 tests/test_comments.py
+          python3 tests/test_glossary.py
+          python3 tests/test_conform.py
+          python3 tests/test_facts_library.py
+          python3 tests/test_patterns.py
+      - name: Contact map, mail style, decision and session journals, time-off auto-pack, and printed patches tests
+        run: |
+          python3 tests/test_contact_map.py
+          python3 tests/test_edits.py
+          python3 tests/test_decision_journal.py
+          python3 tests/test_sessions.py
+          python3 tests/test_timeoff_auto.py
+          python3 tests/test_printpatch.py
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

@@ -1037,6 +1037,35 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $arc = Invoke-KitPy $kitAuthor @("brief", $Mode) 60 $authorTxt
         if ($arc -ne 0 -or -not (Test-NonEmpty $authorTxt)) { Remove-Item -LiteralPath $authorTxt -Force -ErrorAction SilentlyContinue }
     }
+    # Leave and travel (TIMEOFF_AUTO, default on; 1.8.15): on the morning run, kit-timeoff auto finds leave and travel
+    # on your calendar in the next TIMEOFF_AUTO_DAYS (21) days and makes each one's time-off pack in briefs\ once
+    # (drafts only: nothing is sent or set), and the brief says so; a reminder comes when the leave is 3 days off.
+    # Dates only, never an event's title. Read-only on the calendar, no model call, [work].
+    $kitTimeoff = Join-Path $binDir "kit-timeoff"
+    if ($Mode -eq "morning" -and (Cfg "TIMEOFF_AUTO" "on") -ne "off" -and (Test-Path -LiteralPath $kitTimeoff)) {
+        $toTxt = Join-Path $briefsDir "extra-timeoff.txt"
+        $torc = Invoke-KitPy $kitTimeoff @("auto", "--write", "--brief") 180 $toTxt
+        if ($torc -ne 0 -or -not (Test-NonEmpty $toTxt)) { Remove-Item -LiteralPath $toTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Decision journal (DECISION_JOURNAL_BRIEF, default on; 1.8.15): on the weekly review, the decisions whose look-back
+    # date has come: work ones ([work]) and personal ones ("(personal)") in sections of their own. No model call.
+    $kitDj = Join-Path $binDir "kit-decision-journal"
+    if ($Mode -eq "weekly" -and (Cfg "DECISION_JOURNAL_BRIEF" "on") -ne "off" -and (Test-Path -LiteralPath $kitDj) -and
+        (Test-Path -LiteralPath (Join-Path $KitHome "decision-journal\journal.md"))) {
+        foreach ($side in @("work", "personal")) {
+            $djTxt = Join-Path $briefsDir "extra-decisions-$side.txt"
+            $djrc = Invoke-KitPy $kitDj @("due", "--brief", $side) 60 $djTxt
+            if ($djrc -ne 0 -or -not (Test-NonEmpty $djTxt)) { Remove-Item -LiteralPath $djTxt -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    # Reference facts (FACTS_LIBRARY_BRIEF, default on; 1.8.15): on the weekly review, the reference library's facts
+    # past their expiry or due within 30 days (kit-facts library due). Nothing when none are. No model call, [work].
+    $kitFacts = Join-Path $binDir "kit-facts"
+    if ($Mode -eq "weekly" -and (Cfg "FACTS_LIBRARY_BRIEF" "on") -ne "off" -and (Test-Path -LiteralPath $kitFacts)) {
+        $rfTxt = Join-Path $briefsDir "extra-reference-facts.txt"
+        $rfrc = Invoke-KitPy $kitFacts @("library", "due", "--brief") 60 $rfTxt
+        if ($rfrc -ne 0 -or -not (Test-NonEmpty $rfTxt)) { Remove-Item -LiteralPath $rfTxt -Force -ErrorAction SilentlyContinue }
+    }
     foreach ($f in @($datesTxt, $renewTxt, $missingTxt)) {
         if (-not (Test-NonEmpty $f)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }

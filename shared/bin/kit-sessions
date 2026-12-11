@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""kit-sessions: the session journal: what your Claude Code sessions did on a day, from their transcripts. No model
+call.
+
+  kit-sessions [--date YYYY-MM-DD] [--json]     print the day's journal (today by default)
+  kit-sessions ... --write                      save it as briefs/sessions-YYYY-MM-DD.md (readable only by you)
+
+For the day it lists:
+  - the sessions: how many, and from when to when. Kit's own unattended runs (the morning brief, the weekly
+    review, the trade journal) are counted and left out of the rest
+  - files changed: every Edit, Write, MultiEdit, and NotebookEdit that went through, with how many edits each.
+    A file in one of Kit's private folders (care notes, letters, feedback, the trade and decision journals,
+    receipts, church, personal notes, the binder, credit, and any other folder Kit keeps out of its history) is
+    counted, never named
+  - Kit commands run, by name and count, never with their arguments
+  - approvals: the commands and edits that an ask rule held for your yes and that then ran (by the rule that
+    caught them, never the command itself), the ones you said no to, and approvals you gave from your phone
+    (briefs/phone-approvals.md)
+  - decisions: decision journal entries made that day (kit-decision-journal) and ADRs or decision notes changed
+
+The transcripts are Claude Code's (CLAUDE_CONFIG_DIR, else ~/.claude, then projects/*/*.jsonl); the ask rules
+are the ones in your Claude Code settings and Kit's own. Read-only apart from --write. kit-wrap adds a short
+"Session journal" section to the end-of-day wrap (WRAP_SESSIONS="off" leaves it out) and saves this file with it.
+Nothing is sent.
+"""
+import argparse
+import datetime as dt
+import fnmatch
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import sys
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_daily as kd  # noqa: E402
+import kit_cmdusage as cu  # noqa: E402
+import kit_policy_drift as pd  # noqa: E402
+
+PROG = "kit-sessions"
+WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
+EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+# Kit's private folders: named here so a file in one is counted and never named. A top folder that Kit's .gitignore
+# keeps out of history whole (except briefs/, Kit's own output), or that keeps itself out with a .gitignore of "*",
+# counts too, so a private desk of the owner's own is covered without being named here.
+PRIVATE = ("care", "letters", "feedback", "journal", "receipts", "church", "memory/personal", "decision-journal",
+           "binder", "credit")
+NOT_PRIVATE = {"briefs", ".install", ".git"}
+UNATTENDED = "You are Kit, on your unattended"
+SAID_NO = re.compile(r"doesn't want to proceed|tool use was rejected|user rejected|user denied", re.I)
+DECISION_FILE = re.compile(r"(?i)(^|[-_ ])ADR[-_ ]?\d+|^\d{4}-.*decision|/decisions?/")
+
+
+def claude_dir():
+    return pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")))
+
+
+def private_root(path):
+    """The private folder of Kit's that PATH is in ("care"), or None."""
+    try:
+        rel = pathlib.Path(path).resolve().relative_to(kd.KIT.resolve())
+    except (ValueError, OSError):
+        return None
+    parts = rel.parts
+    if not parts:
+        return None
+    for p in PRIVATE:
+        n = len(p.split("/"))
+        if "/".join(parts[:n]) == p:
+            return p
+    if len(parts) < 2 or parts[0] in NOT_PRIVATE:
+        return None
+    if parts[0] in ignored_tops():
+        return parts[0]
+    gi = kd.KIT / parts[0] / ".gitignore"
+    try:
+        if gi.exists() and gi.read_text(encoding="utf-8", errors="replace").strip() == "*":
+            return parts[0]
+    except OSError:
+        pass
+    return None
+
+
+_IGNORED = None
+
+
+def ignored_tops():
+    """Top folders Kit's own .gitignore keeps out of history whole ("care/", "/binder/")."""
+    global _IGNORED
+    if _IGNORED is None:
+        _IGNORED = set()
+        for line in kd.read(kd.KIT / ".gitignore").splitlines():
+            m = re.fullmatch(r"/?([^/*?\[\]!#\s][^/*?\[\]]*)/", line.strip())
+            if m:
+                _IGNORED.add(m.group(1))
+        _IGNORED -= NOT_PRIVATE
+    return _IGNORED
+
+
+def shown(path):
+    p = str(path)
+    home = str(pathlib.Path.home())
+    return "~" + p[len(home):] if p == home or p.startswith(home + os.sep) else p
+
+
+def _text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+    return ""
+
+
+def read_day(day, root=None):
+    """The day's transcript events: {"sessions": {id: {...}}, "uses": {id: {...}}, "results": {id: {...}}}."""
+    root = pathlib.Path(root) if root else claude_dir() / "projects"
+    sessions, uses, results = {}, {}, {}
+    if not root.is_dir():
+        return {"sessions": sessions, "uses": uses, "results": results}
+    floor = dt.datetime.combine(day, dt.time()).timestamp() - 86400
+    for f in sorted(root.glob("*/*.jsonl")):
+        try:
+            if f.stat().st_mtime < floor:
+                continue
+            fh = open(f, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                when = obj.get("timestamp")
+                try:
+                    t = dt.datetime.fromisoformat(str(when).replace("Z", "+00:00"))
+                    t = t.astimezone() if t.tzinfo else t
+                except ValueError:
+                    continue
+                if t.date() != day:
+                    continue
+                sid = str(obj.get("sessionId") or f.stem)
+                s = sessions.setdefault(sid, {"first": t, "last": t, "unattended": None, "cwd": obj.get("cwd")})
+                s["first"], s["last"] = min(s["first"], t), max(s["last"], t)
+                msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+                content = msg.get("content")
+                if obj.get("type") == "user" and s["unattended"] is None:
+                    txt = _text(content).lstrip()
+                    if txt and not (isinstance(content, list) and any(isinstance(b, dict) and b.get("type") ==
+                                                                      "tool_result" for b in content)):
+                        s["unattended"] = txt.startswith(UNATTENDED)
+                if not isinstance(content, list):
+                    continue
+                for b in content:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get("type") == "tool_use" and b.get("id"):
+                        uses[b["id"]] = {"name": b.get("name"), "input": b.get("input") or {}, "session": sid,
+                                         "time": t}
+                    elif b.get("type") == "tool_result" and b.get("tool_use_id"):
+                        results[b["tool_use_id"]] = {"error": bool(b.get("is_error")), "text": _text(b.get("content"))}
+    return {"sessions": sessions, "uses": uses, "results": results}
+
+
+def registered():
+    try:
+        data = json.loads((BIN.parent / "commands.json").read_text(encoding="utf-8"))
+        return {c["name"] for c in data.get("commands", data if isinstance(data, list) else [])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
+def ask_rules():
+    files = [pd.managed_path(), claude_dir() / "settings.json"]
+    rules = list(pd.load_settings(files)["ask"])
+    try:
+        rules += [r for r in pd.kit_ask_rules() if r not in rules]
+    except Exception:
+        pass
+    return rules
+
+
+def edit_rule(path, rules):
+    """The Edit or Write ask rule that holds an edit of PATH for a yes, or None."""
+    for r in rules:
+        m = re.match(r"^(Edit|Write)\((.+)\)$", r.strip())
+        if not m:
+            continue
+        pat = m.group(2)
+        if pat.startswith("~/Claude/Agents/kit"):        # Kit's rules name its usual folder; KIT_DIR may move it
+            pat = str(kd.KIT) + pat[len("~/Claude/Agents/kit"):]
+        elif pat.startswith("//"):                       # Claude Code's spelling of an absolute path
+            pat = pat[1:]
+        pat = os.path.expanduser(pat).replace("**", "*")
+        if fnmatch.fnmatch(str(path), pat):
+            return r
+    return None
+
+
+def decision_journal(day):
+    tool = BIN / "kit-decision-journal"
+    if not tool.exists():
+        return []
+    try:
+        loader = importlib.machinery.SourceFileLoader("kit_decision_journal", str(tool))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return [e for e in mod.read() if e.get("made") == kd.fmt(day)]
+    except Exception:
+        return []
+
+
+def phone_approvals(day):
+    n = 0
+    stamp = kd.fmt(day)
+    for line in kd.read(kd.BRIEFS / "phone-approvals.md").splitlines():
+        if re.match(r"^- (\[[ x]\] )?" + re.escape(stamp) + r"\b", line) and "accepted" in line:
+            n += 1
+    return n
+
+
+def journal(day, root=None):
+    data = read_day(day, root)
+    ses = data["sessions"]
+    own = {k: v for k, v in ses.items() if not v["unattended"]}
+    runs = len(ses) - len(own)
+    reg = registered()
+    rules = ask_rules()
+    files, private, commands, approved, said_no, decisions_changed = {}, {}, {}, {}, 0, []
+    for uid, u in data["uses"].items():
+        if u["session"] not in own:
+            continue
+        res = data["results"].get(uid)
+        if res is None:
+            continue
+        if res["error"]:
+            if SAID_NO.search(res["text"] or ""):
+                said_no += 1
+            continue
+        name, inp = u["name"], u["input"] if isinstance(u["input"], dict) else {}
+        if name in EDIT_TOOLS:
+            path = inp.get("file_path") or inp.get("notebook_path")
+            if not path:
+                continue
+            path = os.path.expanduser(str(path))
+            folder = private_root(path)
+            if folder:
+                private.setdefault(folder, set()).add(path)
+            else:
+                files[path] = files.get(path, 0) + 1
+                if DECISION_FILE.search(path.replace(os.sep, "/")) and path not in decisions_changed:
+                    decisions_changed.append(path)
+            r = edit_rule(path, rules)
+            if r:
+                approved[r] = approved.get(r, 0) + 1
+        elif name == "Bash":
+            cmd = str(inp.get("command") or "")
+            for n in cu.names_in(cmd):
+                if n in reg or n.startswith("kit-"):
+                    commands[n] = commands.get(n, 0) + 1
+            verdict, rule = pd.classify(cmd, rules, [], [])
+            if verdict == "caught":
+                approved[rule] = approved.get(rule, 0) + 1
+    times = sorted(t for s in own.values() for t in (s["first"], s["last"]))
+    return {"date": day.isoformat(), "sessions": len(own), "unattended_runs": runs,
+            "from": times[0].strftime("%H:%M") if times else None, "to": times[-1].strftime("%H:%M") if times else None,
+            "files": [{"path": shown(p), "edits": n} for p, n in sorted(files.items())],
+            "private_files": sum(len(v) for v in private.values()),
+            "commands": dict(sorted(commands.items(), key=lambda x: (-x[1], x[0]))),
+            "approved": dict(sorted(approved.items(), key=lambda x: (-x[1], x[0]))), "said_no": said_no,
+            "phone_approvals": phone_approvals(day),
+            "decisions": [{"id": e["id"], "title": e["title"], "chose": e.get("chose", ""),
+                           "work": e.get("kind") == "[work]"} for e in decision_journal(day)],
+            "decisions_changed": [shown(p) for p in decisions_changed]}
+
+
+def counted(d):
+    return ", ".join(f"{k} ({v})" for k, v in d.items())
+
+
+def render(j):
+    day = dt.date.fromisoformat(j["date"])
+    md = [f"# Session journal, {WEEKDAYS[day.weekday()]} {kd.fmt(day)}", ""]
+    if not j["sessions"]:
+        md += ["No Claude Code sessions of yours on this day" + (f" ({j['unattended_runs']} of Kit's unattended runs)"
+                                                                  if j["unattended_runs"] else "") + ".", ""]
+        return "\n".join(md)
+    md += [f"From Claude Code's transcripts by {PROG} (no model call): {j['sessions']} session"
+           f"{'s' if j['sessions'] != 1 else ''}, {j['from']} to {j['to']}"
+           + (f"; {j['unattended_runs']} of Kit's unattended runs left out" if j["unattended_runs"] else "") + ".", ""]
+    n_files = len(j["files"]) + j["private_files"]
+    md += [f"## Files changed ({n_files})", ""]
+    md += [f"- {f['path']}" + (f" ({f['edits']} edits)" if f["edits"] > 1 else "") for f in j["files"]]
+    if j["private_files"]:
+        md.append(f"- {j['private_files']} file{'s' if j['private_files'] != 1 else ''} in Kit's private folders "
+                  "(not named here)")
+    if not n_files:
+        md.append("- None.")
+    md += ["", "## Kit commands", "", f"- {counted(j['commands'])}" if j["commands"] else "- None."]
+    md += ["", "## Approvals", ""]
+    n_ok = sum(j["approved"].values())
+    if n_ok:
+        md.append(f"- {n_ok} ran after your yes: " + "; ".join(f"{r} ({n})" for r, n in j["approved"].items()))
+    if j["said_no"]:
+        md.append(f"- {j['said_no']} you said no to")
+    if j["phone_approvals"]:
+        md.append(f"- {j['phone_approvals']} accepted from your phone")
+    if not (n_ok or j["said_no"] or j["phone_approvals"]):
+        md.append("- None: nothing an ask rule holds ran.")
+    if j["decisions"] or j["decisions_changed"]:
+        md += ["", "## Decisions", ""]
+        md += [f"- {d['id']} {d['title']}: chose {d['chose']} " + ("[work]" if d["work"] else "(personal)")
+               for d in j["decisions"]]
+        md += [f"- Changed: {p} [work]" for p in j["decisions_changed"]]
+    md.append("")
+    return "\n".join(md)
+
+
+def wrap_section(day, root=None):
+    """(title, lines) for kit-wrap's Session journal section, or None when there were no sessions."""
+    j = journal(day, root)
+    if not j["sessions"]:
+        return None
+    n_files = len(j["files"]) + j["private_files"]
+    top = list(j["commands"].items())[:4]
+    lines = [f"{j['sessions']} Claude session{'s' if j['sessions'] != 1 else ''}, {j['from']} to {j['to']}; "
+             f"{n_files} file{'s' if n_files != 1 else ''} changed"
+             + (f"; Kit commands: {', '.join(f'{k} ({v})' for k, v in top)}"
+                + (f" and {len(j['commands']) - 4} more" if len(j["commands"]) > 4 else "") if top else "")]
+    n_ok = sum(j["approved"].values())
+    if n_ok or j["said_no"] or j["phone_approvals"]:
+        bits = [f"{n_ok} ran after your yes"] if n_ok else []
+        bits += [f"{j['said_no']} you said no to"] if j["said_no"] else []
+        bits += [f"{j['phone_approvals']} from your phone"] if j["phone_approvals"] else []
+        lines.append("Approvals: " + ", ".join(bits))
+    for d in j["decisions"]:
+        lines.append(f"Decided: {d['id']} {kd.clip(d['title'], 60)} " + ("[work]" if d["work"] else "(personal)"))
+    if j["decisions_changed"]:
+        lines.append(f"Decision records changed: {len(j['decisions_changed'])} [work]")
+    lines.append(f"Details: briefs/sessions-{j['date']}.md")
+    return "Session journal", lines
+
+
+def write(day, root=None):
+    j = journal(day, root)
+    path = kd.BRIEFS / f"sessions-{j['date']}.md"
+    kd.write(path, render(j))
+    return path, j
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--date", help="the day (YYYY-MM-DD); today by default")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--root", help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    try:
+        day = dt.date.fromisoformat(a.date) if a.date else kd.today()
+    except ValueError:
+        print(f"{PROG}: --date is YYYY-MM-DD, not {a.date}", file=sys.stderr)
+        return 2
+    if a.write:
+        path, j = write(day, a.root)
+        print(f"{PROG}: wrote {shown(path)} ({j['sessions']} session{'s' if j['sessions'] != 1 else ''})")
+        return 0
+    j = journal(day, a.root)
+    print(json.dumps(j, indent=2, ensure_ascii=False) if a.json else render(j))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,6 +6,11 @@
   kit-timeoff START END ... --handoff [--write]       also run the handoff agent on the pack's brief (one Claude
                                                       call, read only) and save its handoff brief beside the pack
   kit-timeoff START END --brief                       print just the brief for the handoff agent, to pass it yourself
+  kit-timeoff auto [--days N] [--write] [--brief] [--json] [--calendar-json FILE]
+        find leave and travel on your calendar in the next N days (TIMEOFF_AUTO_DAYS, default 21) and, with --write,
+        make each one's pack (briefs/timeoff-START.md) unless it's already there; --brief is the morning brief's
+        section (a new pack, or one whose leave starts within 3 days; nothing otherwise). The morning run does
+        this when TIMEOFF_AUTO is on (the default)
 
 The pack lists what will slip: queue items (QUEUE.md) due while you're away or within the grace days after you're
 back, and items already overdue; PPM Express key dates in the same window, from the latest saved pulse snapshot
@@ -15,8 +20,15 @@ the out-of-office message (an internal and an external version, with your return
 your delegate per open work item, and the brief for the handoff agent.
 
 Only items tagged [work] go into the delegate notes and the handoff brief; your other items are listed for you
-alone. Setup: memory/context/timeoff.md (Delegate, Grace days, Urgent contact). Every part is a DRAFT: the
-out-of-office isn't set, no meeting is declined or forwarded, and nothing is sent.
+alone. Setup: memory/context/timeoff.md (Delegate, Grace days, Urgent contact, and Leave words: more words that
+mark leave on your calendar). Every part is a DRAFT: the out-of-office isn't set, no meeting is declined or
+forwarded, and nothing is sent.
+
+What counts as leave or travel for auto (1.8.15): an event shown as out of office; an all-day event, or one of four
+hours or more, whose title says PTO, OOO, out of office, vacation, leave, time off, day(s) off, holiday,
+sabbatical, travel, trip, or conference (or a Leave word); and a flight. Events you declined, and the ones on
+holiday and birthday calendars, don't count. Events a day apart, or with only a weekend between them, make one
+stretch, and a stretch with no weekday in it is left alone. The brief names the dates, never the event's title.
 """
 import argparse
 import datetime as dt
@@ -145,14 +157,19 @@ def meetings(start, end, use=True):
     return [e for e in evs if isinstance(e, dict)], "from your calendar (kitcal), read only"
 
 
-def pack(start, end, delegate=None, use_calendar=True):
+def pack(start, end, delegate=None, use_calendar=True, events=None, skip_ids=()):
     m = re.match(r"\d+", field("Grace days"))
     grace = int(m.group(0)) if m else 7
     delegate = delegate or field("Delegate") or ""
     urgent = field("Urgent contact")
     q = queue(start, end, grace)
     kdates, kd_note = ppmx(start, end, grace)
-    evs, cal_note = meetings(start, end, use_calendar)
+    if events is None:
+        evs, cal_note = meetings(start, end, use_calendar)
+    else:                                       # auto: the events already read, less the leave itself
+        evs = [e for e in events if str(e.get("id") or "") not in skip_ids and (ev_span(e) or (None,))[0]
+               and start <= ev_span(e)[0] <= end and not NOT_MINE.search(str(e.get("calendar", "")).split("|")[0])]
+        cal_note = "from your calendar (kitcal), read only"
     ret = back_on(end)
     owner = kd.owner()
     who = delegate or "_(your delegate)_"
@@ -267,7 +284,167 @@ def run_handoff(brief):
     return rc, text
 
 
+# ---------------------------------------------------------------- auto: leave and travel from the calendar
+LEAVE_WORDS = (r"pto|ooo|out of (?:the )?office|vacation|vacay|annual leave|leave|time off|days? off|holidays?|"
+               r"sabbatical|travel(?:ling|ing)?|trip|conference")
+FLIGHT = re.compile(r"(?i)\bflights?\b|\bfly(?:ing)? (?:to|home|back)\b")
+NOT_MINE = re.compile(r"(?i)holiday|birthday")       # subscribed holiday and birthday calendars
+
+
+def leave_rx():
+    extra = [re.escape(w.strip()) for w in re.split(r"[,;]", field("Leave words")) if w.strip()]
+    return re.compile(r"(?i)\b(?:" + LEAVE_WORDS + ("|" + "|".join(extra) if extra else "") + r")\b")
+
+
+def _when(v):
+    v = str(v or "")
+    try:
+        return dt.datetime.fromisoformat(v.replace("Z", "+00:00").replace(" ", "T")) if "T" in v or " " in v.strip() \
+            else dt.datetime.combine(dt.date.fromisoformat(v[:10]), dt.time())
+    except ValueError:
+        return None
+
+
+def ev_span(e):
+    """(first day, last day) of an event, both inclusive, or None. Outlook gives an all-day event's end as the next
+    day (kitcal on Windows, which also gives show_as); the Mac gives the last day itself."""
+    a, b = _when(e.get("start")), _when(e.get("end")) or _when(e.get("start"))
+    if not a:
+        return None
+    first, last = a.date(), (b or a).date()
+    if e.get("all_day") and "show_as" in e and last > first:
+        last -= dt.timedelta(days=1)
+    elif not e.get("all_day") and b and b.time() == dt.time() and last > first:
+        last -= dt.timedelta(days=1)              # a timed event that ends at midnight ends the day before
+    return first, max(first, last)
+
+
+def is_leave(e, rx):
+    if not isinstance(e, dict) or str(e.get("my_response", "")).lower() == "declined":
+        return False
+    if NOT_MINE.search(str(e.get("calendar", "")).split("|")[0]):
+        return False
+    if str(e.get("show_as", "")).lower() == "out of office":
+        return True
+    title = str(e.get("title") or "")
+    if FLIGHT.search(title):
+        return True
+    if not rx.search(title):
+        return False
+    if e.get("all_day"):
+        return True
+    a, b = _when(e.get("start")), _when(e.get("end"))
+    return bool(a and b and (b - a) >= dt.timedelta(hours=4))
+
+
+def stretches(events, rx):
+    """[{"start", "end", "ids"}] from the leave events, joined when a day apart or only a weekend or public holidays
+    (all-day events on a holiday calendar) between them."""
+    spans = sorted((ev_span(e) + (str(e.get("id") or ""),)) for e in events if is_leave(e, rx) and ev_span(e))
+    holidays = set()
+    for e in events:
+        if isinstance(e, dict) and e.get("all_day") and re.search(r"(?i)holiday", str(e.get("calendar", ""))):
+            sp = ev_span(e)
+            if sp:
+                holidays |= {sp[0] + dt.timedelta(days=i) for i in range((sp[1] - sp[0]).days + 1)}
+    out = []
+    for first, last, ident in spans:
+        if out:
+            cur = out[-1]
+            gap = [cur["end"] + dt.timedelta(days=i) for i in range(1, (first - cur["end"]).days)]
+            if first <= cur["end"] + dt.timedelta(days=1) or all(d.weekday() >= 5 or d in holidays for d in gap):
+                cur["end"] = max(cur["end"], last)
+                cur["ids"].append(ident)
+                continue
+        out.append({"start": first, "end": last, "ids": [ident]})
+    for s in out:
+        s["workdays"] = sum(1 for i in range((s["end"] - s["start"]).days + 1)
+                            if (s["start"] + dt.timedelta(days=i)).weekday() < 5
+                            and s["start"] + dt.timedelta(days=i) not in holidays)
+    return [s for s in out if s["workdays"]]
+
+
+def auto_main(argv):
+    ap = argparse.ArgumentParser(prog=f"{PROG} auto")
+    ap.add_argument("--days", type=int, default=None)
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--brief", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--calendar-json", dest="calendar_json")
+    ap.add_argument("--delegate")
+    a = ap.parse_args(argv)
+    days = a.days
+    if days is None:
+        m = re.search(r'^\s*TIMEOFF_AUTO_DAYS="?(\d+)"?\s*$', kd.read(kd.CONFIG), re.M)
+        days = int(os.environ.get("TIMEOFF_AUTO_DAYS") or (m.group(1) if m else 21))
+    t = kd.today()
+    lo, hi = t + dt.timedelta(days=1), t + dt.timedelta(days=days)
+    if a.calendar_json:
+        try:
+            events = json.loads(pathlib.Path(a.calendar_json).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(f"{PROG}: can't read {a.calendar_json}: {e}", file=sys.stderr)
+            return 2
+        note = "from the calendar file"
+    else:
+        events, note = meetings(t, hi + dt.timedelta(days=31))    # a stretch that starts in the window may run past it
+        if not events and ("didn't answer" in note or "isn't installed" in note):
+            if a.brief:
+                return 0
+            print(f"{PROG} auto: {note}", file=sys.stderr)
+            return 1
+    events = [e for e in events if isinstance(e, dict)]
+    found = []
+    for s in stretches(events, leave_rx()):
+        if not lo <= s["start"] <= hi:
+            continue
+        f = kd.BRIEFS / f"timeoff-{s['start'].isoformat()}.md"
+        row = {"start": s["start"].isoformat(), "end": s["end"].isoformat(), "workdays": s["workdays"],
+               "pack": f"briefs/{f.name}", "made": False, "existed": f.exists()}
+        if not f.exists():
+            p = pack(s["start"], s["end"], a.delegate, True, events, set(s["ids"]))
+            row.update({"away": p["away"], "after": p["after"], "overdue": p["overdue"], "meetings": p["meetings"]})
+            if a.write:
+                kd.write(f, p["markdown"])
+                row["made"] = True
+        found.append(row)
+    if a.json:
+        print(json.dumps({"window": [lo.isoformat(), hi.isoformat()], "calendar": note, "stretches": found}, indent=2))
+        return 0
+    if a.brief:
+        lines = []
+        for r in found:
+            s, e = dt.date.fromisoformat(r["start"]), dt.date.fromisoformat(r["end"])
+            when = f"Away {day(s)}" + (f" to {day(e)}" if e != s else "") + \
+                f" ({r['workdays']} working day{'s' if r['workdays'] != 1 else ''}, from your calendar)"
+            if r["made"]:
+                lines.append(f"[work] {when}: the time-off pack is ready, {r['pack']}: {r['away']} item(s) due while "
+                             f"you're away, {r['overdue']} overdue, {r['meetings']} meeting(s) to decline or forward. "
+                             "Drafts only; nothing was sent or set.")
+            elif r["existed"] and (s - t).days <= 3:
+                lines.append(f"[work] {when}: starts soon; your pack is {r['pack']}. Set the out-of-office yourself.")
+            elif not r["existed"] and not a.write:
+                lines.append(f"[work] {when}: no pack yet (kit-timeoff {r['start']} {r['end']} --write).")
+        if lines:
+            print("Time off")
+            print("\n".join(lines))
+        return 0
+    if not found:
+        print(f"No leave or travel on your calendar from {day(lo)} to {day(hi)} ({note}).")
+        return 0
+    for r in found:
+        s, e = dt.date.fromisoformat(r["start"]), dt.date.fromisoformat(r["end"])
+        state = ("pack made: " if r["made"] else "pack already there: " if r["existed"] else "no pack yet: ") + r["pack"]
+        print(f"{day(s)}" + (f" to {day(e)}" if e != s else "") + f" ({r['workdays']} working "
+              f"day{'s' if r['workdays'] != 1 else ''}): {state}")
+    if not a.write and any(not r["existed"] for r in found):
+        print("(nothing written; add --write to make the packs)")
+    return 0
+
+
 def main(argv):
+    if argv and argv[0] == "auto":
+        return auto_main(argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("start")
     ap.add_argument("end")

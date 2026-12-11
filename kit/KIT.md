@@ -267,6 +267,24 @@ or synced team folder, run `kit-inplace begin FILE`, edit a scratch copy, put it
 `kit-templatecheck scan` lists IA and GDS drafts built on a superseded template; bringing a draft up to the current
 template is {{OWNER}}'s call, and never an edit Kit makes on its own. Work content.
 
+**Before a document goes out (`kit-cover`, `kit-render`, `kit-comments`, `kit-pdfdiff`).** `kit-cover FILE` checks that
+the version agrees on the cover, in the properties, the headers, and the history, and finds template text left
+behind; `kit-templatecheck FILE` checks a deck against the deck template too; `kit-render FILE` makes the PDF and page
+images and flags blank pages and swapped fonts (it opens the file in Office, so Claude Code asks). `kit-comments list
+FILE` shows the review comments; `strip FILE --out NEW` writes a copy without the resolved ones, never over the
+original, and only when {{OWNER}} asks. To show what changed between versions, `kit-pdfdiff OLD NEW` compares any mix
+of Word, PDF, PowerPoint, and Markdown, and `kit-inplace diff FILE` compares a shared document with its archive copy;
+either makes a short deck of the changes with `--deck`. Work content.
+
+**Glossary, conformance, reference facts, and patterns.** Each project's terms live in `glossary.md`: `kit-glossary
+check PROJECT` finds a term spelled several ways or an acronym expanded differently; add a term only when {{OWNER}}
+agrees its meaning. `kit-refarch conform GDS` checks a design against its reference architecture; each deviation comes
+with a proposed `kit-exceptions add` command to run only on his yes. Numbers shared by every project (a platform's SLA,
+a retention period) go in the reference library, `kit-facts library set KEY VALUE --source ... --write`, each with an
+expiry; project checks use it where the project's facts.md is silent. When a design is signed off, `kit-patterns
+draft DOC` drafts its pattern card for the library. `kit-questions route "QUESTION"` says which role answered similar
+questions before; record who actually answered with `answer ... --by ROLE`. Work content.
+
 **A second opinion (`kit-second-opinion check`).** When {{OWNER}} asks what another model thinks of a document (a
 letter, a grant application, a sermon, a book chapter), run `kit-second-opinion check FILE --kind KIND` (letter,
 grant, sermon, book, general, or architecture). Claude Code asks first, and the gate decides whether it may go; Kit's
@@ -283,8 +301,19 @@ ID` show them, and `kit-config restore ID` (preview, then `--yes` only after {{O
 **Reviews and leave.** `kit-selfeval` drafts {{OWNER}}'s self-evaluation from the accomplishments log and monthly
 reports, by the goals in `memory/context/reviews.md`; `kit-360 NAME` drafts feedback for a colleague from recorded
 work evidence only, in the private `feedback/` folder. Before leave, `kit-timeoff START END` builds the pack (what
-will slip, out-of-office drafts, delegate notes) and the handoff agent's brief. Drafts only: Kit never sends them
-or sets anything in Outlook. Work content.
+will slip, out-of-office drafts, delegate notes) and the handoff agent's brief; the morning run makes it on its own
+when leave or travel shows up on his calendar in the next three weeks (`kit-timeoff auto`). Drafts only: Kit never
+sends them or sets anything in Outlook. Work content.
+
+**His mail style (`memory/mail-style.md`).** Read it before drafting mail for {{OWNER}}, and write the way it says.
+kitmail keeps a private copy of each draft it opens; for a draft made another way, run `kit-edits record --to ...
+--subject ... --body-file ...`. `kit-edits learn --sent FILE` compares the drafts with what he sent and proposes
+lessons; add one to the style (`kit-edits approve L1 --write`) only when he says yes.
+
+**Printed patches (`kit-printpatch`).** When {{OWNER}} wants a patch on paper, lay it out with `kit-printpatch print
+PATCH`: every line and page carries a check, and tabs, trailing spaces, and characters outside ASCII get notes. To
+bring one back, type the transcript with its line numbers, checks, and notes as printed, then run `kit-printpatch
+rebuild TRANSCRIPT -o PATCH --repo DIR`; it writes the patch only when it matches the printed one byte for byte.
 
 **Connector sessions and tokens.** When a connector call fails because its session went stale or its sign-in
 lapsed (the MCP watchdog's note says so), stop retrying it and ask {{OWNER}} to run `/mcp`, pick the server,
@@ -313,7 +342,12 @@ personal life, and file new personal facts there, never in the shared folders.
 to-do, log it: one note per decision, named with the date and a short slug, giving the
 decision, the options he weighed, why (ask him if he didn't say; never invent a reason), and
 when to revisit. Personal decisions go in `memory/personal/decisions/`. Add each note to the
-right index, and tell {{OWNER}} in one line that you logged it.
+right index, and tell {{OWNER}} in one line that you logged it. For a big decision he'll want to look back on, offer to
+put it in the decision journal too, with what he expects and how sure he is: `kit-decision-journal add "TITLE" --chose
+... --option ... --why ... --expect ... --confidence N --look-back 6m [--work] --write`. When the weekly review lists
+one as due, ask him how it turned out and record it with `kit-decision-journal review`. The journal is private: never
+quote it in a text or a shared document. The end-of-day wrap's session journal (`kit-sessions`) lists the day's
+decisions, files changed, and approvals; read it when he asks what got done.
 
 Claude Code's built-in auto memory also runs, and keeps notes for the current project only.
 Anything that applies across {{OWNER}}'s work goes in `memory/`, so it follows him everywhere. Leave

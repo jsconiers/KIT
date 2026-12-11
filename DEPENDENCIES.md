@@ -133,6 +133,16 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-publish` | Python 3.8; `sharing.md` (the outbox, Kit id, and record types) | Same code | No shareable records; the team dashboard has nothing new from this Kit |
 | `kit-schema` | Python 3.8; `shared/schema/` | Same code | Read the configuration files against `shared/morning/config.example` and the setup file templates by hand |
 | `kit-commands` | Python 3.8; `shared/commands.json` | Same code; its check runs on Linux and Windows in GitHub's checks | The README's command tables, the installers' command lists, and the permission lists are kept by hand, with nothing to catch them drifting apart |
+| `kit-pdfdiff` | Python 3.8; pdftotext (Poppler) for a PDF; Word, PowerPoint, and Markdown are read directly (`shared/kit_docdiff.py`, `shared/kit_doctext.py`); `--deck` uses `shared/kit_pptx.py` (standard library) | Same code | Compare the two versions in Word (Review > Compare) or by eye |
+| `kit-render` | Python 3.8; Poppler (pdftoppm, pdffonts, pdfinfo) for the checks and page images; one engine: Word and PowerPoint on a Mac (AppleScript; allow Automation the first time) or Windows (COM), else LibreOffice (`soffice`) | Same code; the Office engine differs by platform | Open the file and save it as PDF yourself, then look through the pages |
+| `kit-cover` | Python 3.8 (standard library only); kit-inplace beside it for the version and history reading | Same code | Check the cover, File > Properties, the headers, and the history table by hand |
+| `kit-comments` | Python 3.8 (standard library only) | Same code | Review > Delete All Resolved Comments in Word, on a copy |
+| `kit-glossary` | Python 3.8; kit-acronyms beside it; pdftotext only for a PDF | Same code | Keep the glossary table by hand |
+| `kit-patterns` | Python 3.8; kit-signoff and kit-onepager beside it; pdftotext only for a PDF | Same code | Write the pattern card from the approved document by hand |
+| `kit-edits` | Python 3.8; the kitmail wrapper keeps the draft copies (KITMAIL_RECORD); a sent-mail export (kitmail's text) for learn | Same code; the Windows kitmail keeps copies too | No style lessons; tell Kit how you write in memory/mail-style.md yourself |
+| `kit-decision-journal` | Python 3.8 (standard library only) | Same code; owner-only permissions on macOS | Keep a decision log by hand |
+| `kit-sessions` | Python 3.8; Claude Code's transcripts (`~/.claude/projects`, or CLAUDE_CONFIG_DIR) and settings | Same code | No session journal; the wrap leaves the section out |
+| `kit-printpatch` | Python 3.8 (standard library only); git only for `rebuild --repo`; a browser to print the HTML | Same code | Print the patch as plain text and compare the rebuilt file's SHA-256 by hand |
 | `preflight.sh`, `preflight.ps1` | Claude Code; `claude mcp` for the connectors in `PREFLIGHT_CONNECTORS`; `deliver.py` | macOS (launchd `preflight` job); Windows ("Kit Login Check" task, not yet run on a real machine) | Sign-in lapses show up only when a run fails |
 
 ### macOS

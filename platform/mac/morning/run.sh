@@ -729,6 +729,32 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
       > briefs/extra-author.txt 2>> "$LOG" || rm -f briefs/extra-author.txt
     [ -s briefs/extra-author.txt ] || rm -f briefs/extra-author.txt
   fi
+  # Leave and travel (TIMEOFF_AUTO, default on; 1.8.15): on the morning run, kit-timeoff auto finds leave and travel
+  # on your calendar in the next TIMEOFF_AUTO_DAYS (21) days and makes each one's time-off pack in briefs/ once
+  # (drafts only: nothing is sent or set), and the brief says so; a reminder comes when the leave is 3 days off.
+  # Dates only, never an event's title. Read-only on the calendar, no model call, [work].
+  if [ "$MODE" = "morning" ] && [ "${TIMEOFF_AUTO:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-timeoff" ]; then
+    perl -e 'alarm shift; exec @ARGV' 180 python3 "$KIT/.install/shared/bin/kit-timeoff" auto --write --brief \
+      > briefs/extra-timeoff.txt 2>> "$LOG" || rm -f briefs/extra-timeoff.txt
+    [ -s briefs/extra-timeoff.txt ] || rm -f briefs/extra-timeoff.txt
+  fi
+  # Decision journal (DECISION_JOURNAL_BRIEF, default on; 1.8.15): on the weekly review, the decisions whose look-back
+  # date has come: work ones ([work]) and personal ones ("(personal)") in sections of their own. No model call.
+  if [ "$MODE" = "weekly" ] && [ "${DECISION_JOURNAL_BRIEF:-on}" != "off" ] && [ -f "$KIT/decision-journal/journal.md" ] \
+     && [ -f "$KIT/.install/shared/bin/kit-decision-journal" ]; then
+    for side in work personal; do
+      perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-decision-journal" due --brief "$side" \
+        > "briefs/extra-decisions-$side.txt" 2>> "$LOG" || rm -f "briefs/extra-decisions-$side.txt"
+      [ -s "briefs/extra-decisions-$side.txt" ] || rm -f "briefs/extra-decisions-$side.txt"
+    done
+  fi
+  # Reference facts (FACTS_LIBRARY_BRIEF, default on; 1.8.15): on the weekly review, the reference library's facts
+  # past their expiry or due within 30 days (kit-facts library due). Nothing when none are. No model call, [work].
+  if [ "$MODE" = "weekly" ] && [ "${FACTS_LIBRARY_BRIEF:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-facts" ]; then
+    perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-facts" library due --brief \
+      > briefs/extra-reference-facts.txt 2>> "$LOG" || rm -f briefs/extra-reference-facts.txt
+    [ -s briefs/extra-reference-facts.txt ] || rm -f briefs/extra-reference-facts.txt
+  fi
   for f in briefs/dates.txt briefs/renewals.txt briefs/renewals-missing.txt; do [ -s "$f" ] || rm -f "$f"; done
 fi
 if [ "$MODE" = "replay" ]; then

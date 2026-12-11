@@ -30,8 +30,21 @@ Where the template comes from: --template, else the "Templates" line in
   - **Templates:** IA: `~/library/templates/ia-template.docx`; GDS: `~/library/templates/gds-template.docx`
 Relative paths are read from the library root in library.md.
 
+For a Word draft it also says which template the file was built on (Word's Template property), and warns
+when that's Word's blank Normal.dotm or another file than the team's template.
+
 Exit status: 0 when every required section is there, 1 when one or more is missing, 2 when the
 draft or template can't be read. Read-only, and never calls an outside service.
+
+A deck (.pptx), against the slide template (1.8.15):
+
+  kit-templatecheck DECK.pptx                the slide template from writing.md's Decks line (a .potx or .pptx)
+  kit-templatecheck DECK.pptx --template T   compare with this one
+
+It compares the deck's theme (its name, colours, and heading and body fonts), slide size, and slide layouts with the
+template's, and lists each slide built on a layout the template doesn't have and the fonts typed into slides that
+aren't the theme's. "On the template" when the theme, colours, fonts, and size match and every slide's layout is
+one of the template's. Exit 0 on the template, 1 not, 2 a file can't be read.
 
 Across every draft (drafts built on a superseded template):
 
@@ -354,8 +367,17 @@ def run(draft, template, doc_type):
     else:
         vstatus = "ahead of the template"
     req = [m for m in missing if m["required"]]
+    attached = attached_template(draft)
+    attached_warning = ""
+    if attached:
+        same = pathlib.Path(attached.replace("\\", "/")).stem.lower() == pathlib.Path(template).stem.lower()
+        if attached.lower() in ("normal.dotm", "normal.dot", "normal"):
+            attached_warning = "built on Word's blank Normal.dotm, not the team's template"
+        elif not same and pathlib.Path(template).suffix.lower() in (".dotx", ".dotm"):
+            attached_warning = f"built on {attached}, not {pathlib.Path(template).name}"
     return {
         "draft": str(draft), "template": str(template), "type": doc_type or "",
+        "attached_template": attached, "attached_warning": attached_warning,
         "template_sections": len(tpl), "draft_sections": len(dft),
         "missing": missing, "renamed": renamed, "reordered": reordered, "added": added,
         "version": {"claimed": claim, "current": cur, "status": vstatus},
@@ -364,10 +386,27 @@ def run(draft, template, doc_type):
     }
 
 
+def attached_template(path):
+    """The template a Word file says it was built on (docProps/app.xml's Template), or ""."""
+    if pathlib.Path(path).suffix.lower() not in (".docx", ".docm", ".dotx", ".dotm"):
+        return ""
+    try:
+        with zipfile.ZipFile(path) as z:
+            x = z.read("docProps/app.xml").decode("utf-8", "replace")
+    except (KeyError, zipfile.BadZipFile, OSError):
+        return ""
+    m = re.search(r"<(?:\w+:)?Template>([^<]*)</", x)
+    return m.group(1).strip() if m else ""
+
+
 def text_report(r):
     out = [f"Template check: {r['draft']}",
            f"  against {r['template']}" + (f" ({r['type']})" if r["type"] else ""),
-           f"  {r['draft_sections']} draft sections, {r['template_sections']} in the template", ""]
+           f"  {r['draft_sections']} draft sections, {r['template_sections']} in the template"]
+    if r.get("attached_template"):
+        out.append(f"  built on: {r['attached_template']}" + (f"  WARNING: {r['attached_warning']}"
+                                                               if r.get("attached_warning") else ""))
+    out.append("")
     v = r["version"]
     out.append(f"Template version: draft claims {v['claimed'] or 'nothing'}, current is "
                f"{v['current'] or 'unknown'} ({v['status']})")
@@ -384,6 +423,196 @@ def text_report(r):
     out.append("Result: " + ("every required section is there." if r["ok"] else
                              f"{r['missing_required']} required section(s) missing."))
     return "\n".join(out)
+
+
+# ---------- decks: is it on the slide template? (1.8.15) ----------
+
+PML = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+DML = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+PKG = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+DECK_EXTS = {".pptx", ".potx", ".pptm", ".potm"}
+
+
+def _rels(z, part):
+    """{rId: target part name} for a part."""
+    d, n = part.rsplit("/", 1)
+    try:
+        root = ET.fromstring(z.read(f"{d}/_rels/{n}.rels"))
+    except (KeyError, ET.ParseError):
+        return {}
+    out = {}
+    for r in root.iter(PKG + "Relationship"):
+        t = r.get("Target", "")
+        if r.get("TargetMode") == "External":
+            continue
+        out[r.get("Id")] = posix_join(d, t)
+    return out
+
+
+def posix_join(base, target):
+    if target.startswith("/"):
+        return target.lstrip("/")
+    parts = base.split("/")
+    for seg in target.split("/"):
+        if seg == "..":
+            parts = parts[:-1]
+        elif seg and seg != ".":
+            parts.append(seg)
+    return "/".join(parts)
+
+
+def deck_profile(path):
+    """A deck's or template's look: theme name, colour scheme, fonts, slide size, layouts, and each slide's layout."""
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        pres = ET.fromstring(z.read("ppt/presentation.xml"))
+        sz = pres.find(PML + "sldSz")
+        size = (int(sz.get("cx")), int(sz.get("cy"))) if sz is not None else None
+        prels = _rels(z, "ppt/presentation.xml")
+        themes = []
+        for part in sorted(n for n in names if re.fullmatch(r"ppt/theme/theme\d+\.xml", n)):
+            t = ET.fromstring(z.read(part))
+            clr = t.find(f"{DML}themeElements/{DML}clrScheme")
+            font = t.find(f"{DML}themeElements/{DML}fontScheme")
+            major = font.find(f"{DML}majorFont/{DML}latin") if font is not None else None
+            minor = font.find(f"{DML}minorFont/{DML}latin") if font is not None else None
+            colors = []
+            if clr is not None:
+                for c in clr:
+                    v = c.find(DML + "srgbClr")
+                    s_ = c.find(DML + "sysClr")
+                    colors.append((v.get("val") if v is not None else (s_.get("lastClr") if s_ is not None else ""))
+                                  .upper())
+            themes.append({"part": part, "name": t.get("name", ""), "colors_name": clr.get("name", "") if clr is not
+                           None else "", "colors": colors, "major": major.get("typeface", "") if major is not None
+                           else "", "minor": minor.get("typeface", "") if minor is not None else ""})
+        # the masters' themes (a notes or handout master has a theme too; it doesn't count)
+        master_themes = []
+        for part in sorted(n for n in names if re.fullmatch(r"ppt/slideMasters/slideMaster\d+\.xml", n)):
+            for target in _rels(z, part).values():
+                if re.search(r"theme/theme\d+\.xml$", target):
+                    master_themes.append(target)
+        layouts = {}
+        for part in sorted(n for n in names if re.fullmatch(r"ppt/slideLayouts/slideLayout\d+\.xml", n)):
+            x = ET.fromstring(z.read(part))
+            c = x.find(PML + "cSld")
+            layouts[part] = c.get("name", "") if c is not None else ""
+        slides = []
+        order = [prels.get(s_.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"))
+                 for s_ in pres.iter(PML + "sldId")]
+        for i, part in enumerate([o for o in order if o], 1):
+            lay = next((t for t in _rels(z, part).values() if "slideLayouts/" in t), None)
+            x = z.read(part).decode("utf-8", "replace")
+            fonts = sorted(set(re.findall(r'<a:latin typeface="([^"+][^"]*)"', x)))
+            title = ""
+            try:
+                root = ET.fromstring(x)
+                for sp in root.iter(PML + "sp"):
+                    ph = sp.find(f"{PML}nvSpPr/{PML}nvPr/{PML}ph")
+                    if ph is not None and ph.get("type") in ("title", "ctrTitle"):
+                        title = " ".join("".join(t.text or "" for t in p.iter(DML + "t")) for p in sp.iter(DML + "p"))
+                        break
+            except ET.ParseError:
+                pass
+            slides.append({"n": i, "layout": layouts.get(lay, ""), "fonts": fonts, "title": title.strip()})
+    mt = [t for t in themes if t["part"] in master_themes] or themes[:1]
+    return {"file": str(path), "size": size, "themes": mt, "layouts": layouts, "slides": slides}
+
+
+def norm_layout(n):
+    return re.sub(r"\s+", " ", re.sub(r"^\d+[_\s]+", "", (n or "").strip().lower()))
+
+
+def deck_compare(deck, template):
+    d, t = deck_profile(deck), deck_profile(template)
+    reasons, notes = [], []
+    dt0 = d["themes"][0] if d["themes"] else {}
+    tt0 = t["themes"][0] if t["themes"] else {}
+    tnames = {x["name"] for x in t["themes"]}
+    if dt0 and tt0:
+        if dt0.get("major", "").lower() != tt0.get("major", "").lower() or \
+                dt0.get("minor", "").lower() != tt0.get("minor", "").lower():
+            reasons.append(f"theme fonts {dt0.get('major') or '?'} / {dt0.get('minor') or '?'} (headings / body), not "
+                           f"the template's {tt0.get('major') or '?'} / {tt0.get('minor') or '?'}")
+        if dt0.get("colors") != tt0.get("colors"):
+            reasons.append(f"colours \"{dt0.get('colors_name') or 'unnamed'}\", not the template's "
+                           f"\"{tt0.get('colors_name') or 'unnamed'}\"")
+        if dt0.get("name") not in tnames:
+            notes.append(f"theme \"{dt0.get('name') or 'unnamed'}\" (the template's: "
+                         + ", ".join(f"\"{n}\"" for n in sorted(tnames) if n) + ")")
+    if d["size"] and t["size"] and d["size"] != t["size"]:
+        def shape(sz):
+            r = sz[0] / sz[1]
+            return "16:9" if abs(r - 16 / 9) < 0.02 else "4:3" if abs(r - 4 / 3) < 0.02 else f"{sz[0]}x{sz[1]} EMU"
+        reasons.append(f"slide size {shape(d['size'])}, not the template's {shape(t['size'])}")
+    tlay = {norm_layout(n) for n in t["layouts"].values()}
+    off = [s for s in d["slides"] if s["layout"] and norm_layout(s["layout"]) not in tlay]
+    if off:
+        reasons.append(f"{len(off)} slide{'s' if len(off) != 1 else ''} on layouts the template doesn't have")
+    theme_fonts = {x.lower() for th in t["themes"] for x in (th["major"], th["minor"]) if x}
+    stray = {}
+    for s in d["slides"]:
+        for f in s["fonts"]:
+            if f.lower() not in theme_fonts:
+                stray.setdefault(f, []).append(s["n"])
+    return {"deck": str(deck), "template": str(template), "on_template": not reasons, "reasons": reasons,
+            "notes": notes, "off_layout": [{"slide": s["n"], "title": s["title"], "layout": s["layout"]} for s in off],
+            "stray_fonts": {f: v for f, v in sorted(stray.items())}, "slides": len(d["slides"]),
+            "template_layouts": sorted(n for n in t["layouts"].values() if n)}
+
+
+def deck_report(r):
+    out = [f"Deck template check: {r['deck']}", f"  against {r['template']}", f"  {r['slides']} slides", ""]
+    out.append("Result: " + ("on the template." if r["on_template"] else "NOT on the template:"))
+    out += [f"  - {x}" for x in r["reasons"]]
+    for x in r["notes"]:
+        out.append(f"Note: {x}")
+    if r["off_layout"]:
+        out.append("Slides on layouts the template doesn't have:")
+        out += [f"  - slide {s['slide']}" + (f" ({s['title'][:60]})" if s["title"] else "") +
+                f": \"{s['layout']}\"" for s in r["off_layout"][:20]]
+        out.append("  The template's layouts: " + "; ".join(r["template_layouts"][:20]))
+    if r["stray_fonts"]:
+        out.append("Fonts typed into slides that aren't the theme's:")
+        out += [f"  - {f}: slide{'s' if len(v) != 1 else ''} {', '.join(map(str, v[:12]))}"
+                for f, v in r["stray_fonts"].items()]
+    return "\n".join(out)
+
+
+def deck_template_from_writing():
+    f = ka.CONTEXT / "writing.md"
+    if not f.exists():
+        return None, f"no {f}"
+    text = ka.field(f.read_text(errors="ignore"), "Decks")
+    refs = re.findall(r"`([^`]+\.(?:potx|pptx))`", text)
+    if not refs:
+        return None, "writing.md's Decks line names no slide template (.potx or .pptx)"
+    p = ka.expand(refs[0])
+    if not p.is_absolute():
+        root = ka.library_root()
+        p = (root / p) if root else p
+    return p, ""
+
+
+def deck_main(draft, template_arg, as_json):
+    if template_arg:
+        template = pathlib.Path(os.path.expanduser(template_arg))
+    else:
+        template, why = deck_template_from_writing()
+        if template is None:
+            print(f"kit-templatecheck: no slide template to compare with ({why}); give --template PATH",
+                  file=sys.stderr)
+            return 2
+    if not template.is_file():
+        print(f"kit-templatecheck: template not found: {template}", file=sys.stderr)
+        return 2
+    try:
+        r = deck_compare(draft, template)
+    except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError, ValueError) as exc:
+        print(f"kit-templatecheck: can't read the deck or the template: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(r, indent=2) if as_json else deck_report(r))
+    return 0 if r["on_template"] else 1
 
 
 # ---------- scan: every draft against the current template version ----------
@@ -686,6 +915,8 @@ def main(argv=None):
     if not draft.is_file():
         print(f"kit-templatecheck: no such file: {draft}", file=sys.stderr)
         return 2
+    if draft.suffix.lower() in DECK_EXTS:
+        return deck_main(draft, a.template, a.json)
     try:
         dlines = read_lines(draft)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as exc:

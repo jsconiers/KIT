@@ -64,12 +64,15 @@ SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 RECORD_COMMANDS = [
     ("todo", "the queue"), ("kit-queue", "the queue"), ("kit-actions approve", "the queue, from meeting actions"),
     ("kit-actions drop", "the meeting action proposals"), ("kit-feedback", "the private team feedback log"),
+    ("kit-decision-journal", "the private decision journal"), ("kit-edits", "your mail style (memory/mail-style.md)"),
     ("kit-author", "the author's records"), ("kit-dates", "the important dates list"),
     ("kit-touch", "the keep-in-touch list"), ("kit-library deliver", "the library's output folder"),
     ("kit-library index", "the library's catalog"), ("kit-library flush", "the library's catalog"),
     ("kit-letter", "letters and the saved signature"), ("kit-settings", "Kit's settings"),
-    ("kit-config", "Kit's settings"), ("kit-inplace", "shared documents"), ("kit-upkeep", "the home upkeep list"),
-    ("kit-selfeval", "review drafts from Kit's notes"), ("kit-360", "review drafts from the feedback log"),
+    ("kit-config", "Kit's settings"), ("kit-inplace", "shared documents"),
+    ("kit-comments", "a new copy of a document (never the original)"), ("kit-glossary", "the project's glossary"),
+    ("kit-upkeep", "the home upkeep list"), ("kit-selfeval", "review drafts from Kit's notes"),
+    ("kit-360", "review drafts from the feedback log"), ("kit-patterns", "the library's pattern cards"),
     ("kit-models", "Kit's model choices"), ("kit-pause", "Kit's schedule"),
     ("kit-replay", "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"),
     ("kit-expiry", "the renewals list")

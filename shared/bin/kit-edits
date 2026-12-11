@@ -1,0 +1,519 @@
+#!/usr/bin/env python3
+"""kit-edits: learn from your edits. Kit keeps a copy of each mail draft it makes, compares it with what you actually
+sent, and proposes style lessons for your yes.
+
+  kit-edits record --to A [--to B] --subject S (--body TEXT | --body-file F)
+        keep a copy of a draft (kitmail draft does this itself; Kit runs it for a draft made another way). Copies
+        are kept for EDITS_KEEP_DAYS (default 90) in Kit's state folder, readable only by you and kept out of git;
+        KITMAIL_RECORD="off" keeps none
+  kit-edits learn --sent FILE [--days 60] [--min 2] [--write] [--json]
+        pair each kept draft with the message you sent (the same subject, Re: and Fwd: ignored, a recipient in
+        common, sent after the draft and within --days) and propose lessons from what you changed: the greeting or
+        sign-off you replace, phrases you cut or add every time, words you swap, and how much shorter you make it.
+        A lesson needs --min pairs that show it (default 2). Each lesson gives its count and the subjects it came
+        from. --write saves them to briefs/pending-style-lessons.md as L1, L2, ...
+  kit-edits compare DRAFT SENT [--json]      what changed between one draft and what was sent (files)
+  kit-edits approve L1 [L2 ...] [--write]    add proposed lessons to your mail style, memory/mail-style.md, which
+                                             Kit reads before it drafts mail
+  kit-edits drop L3 [--write]                take a proposal off the list
+  kit-edits list                             the lessons in your mail style, and the ones waiting
+
+--sent is the same file kit-awaiting reads: messages you saved yourself (headers, a dashed line, the body; several
+separated by "=== message" lines), or `kitmail sent-dump` output once kitmail has it. Only your own text is compared: quoted replies and
+what follows a signature line are left out. Nothing is sent, and no mail is read here: the file you give is the only
+mail it sees. Email addresses never reach a lesson. Exit 0, 1 when there was nothing to learn, 2 a usage problem.
+"""
+import argparse
+import datetime as dt
+import difflib
+import hashlib
+import json
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_daily as kd  # noqa: E402
+
+PROG = "kit-edits"
+STATE = kd.KIT / ".install" / "state" / "drafts"
+PENDING = kd.BRIEFS / "pending-style-lessons.md"
+STYLE = kd.KIT / "memory" / "mail-style.md"
+SIGNOFF_LINE = re.compile(r"^(best( regards)?|kind regards|regards|warm regards|thanks|thank you|many thanks|cheers|"
+                          r"sincerely|blessings|respectfully|all the best|talk soon)\b[,.!]?(\s+[A-Z][\w.'-]*){0,3}\s*$",
+                          re.I)
+GREETING = re.compile(r"^(hi|hello|hey|dear|good (morning|afternoon|evening)|greetings)\b[^\n]{0,40}$", re.I)
+SIGNOFF = re.compile(r"^(best( regards)?|kind regards|regards|warm regards|thanks|thank you|many thanks|cheers|"
+                     r"sincerely|blessings|respectfully|all the best|talk soon)[,.!]?\s*$", re.I)
+
+
+class Stop(Exception):
+    def __init__(self, msg, code=2):
+        super().__init__(msg)
+        self.code = code
+
+
+def keep_days():
+    m = re.search(r'^EDITS_KEEP_DAYS="?(\d+)"?', kd.read(kd.CONFIG), re.M)
+    return int(os.environ.get("EDITS_KEEP_DAYS") or (m.group(1) if m else 90))
+
+
+def recording():
+    """KITMAIL_RECORD (the environment, then Kit's config): "off" keeps no copies."""
+    m = re.search(r'^\s*KITMAIL_RECORD="?([^"\n]*)"?\s*$', kd.read(kd.CONFIG), re.M)
+    return (os.environ.get("KITMAIL_RECORD") or (m.group(1) if m else "on")).strip().lower() != "off"
+
+
+# ---------------------------------------------------------------- the kept drafts
+def record(to, subject, body, kind="mail"):
+    now = kd.now()
+    day = STATE / f"{now:%Y-%m}"
+    day.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        for d in (STATE, day):
+            os.chmod(d, 0o700)
+    gi = STATE / ".gitignore"
+    if not gi.exists():
+        # Keeps the copies out of Kit's folder history, whatever the folder's own .gitignore says, so a pruned copy
+        # is really gone.
+        gi.write_text("*\n", encoding="utf-8")
+    digest = hashlib.sha256(f"{to}|{subject}|{body}".encode()).hexdigest()[:10]
+    path = day / f"{now:%Y%m%d-%H%M%S}-{kd.slug(subject, 40)}-{digest}.json"
+    kd.write(path, json.dumps({"made": now.isoformat(timespec="seconds"), "kind": kind, "to": to,
+                               "subject": subject, "body": body}, indent=1))
+    prune()
+    return path
+
+
+def prune():
+    cutoff = kd.now() - dt.timedelta(days=keep_days())
+    for f in STATE.glob("*/*.json"):
+        try:
+            made = dt.datetime.fromisoformat(json.loads(f.read_text())["made"])
+        except (OSError, ValueError, KeyError):
+            continue
+        if made < cutoff:
+            f.unlink()
+
+
+def drafts():
+    out = []
+    for f in sorted(STATE.glob("*/*.json")):
+        try:
+            d = json.loads(f.read_text())
+            d["made"] = dt.datetime.fromisoformat(d["made"])
+            d["file"] = str(f)
+            out.append(d)
+        except (OSError, ValueError, KeyError):
+            continue
+    return out
+
+
+def addresses(s):
+    return {a.lower() for a in kd.EMAIL.findall(s or "")}
+
+
+# ---------------------------------------------------------------- comparing
+def own(body):
+    """Your own text: no quoted reply, nothing after a signature marker ("-- ")."""
+    text = kd.own_text(body or "")
+    text = re.split(r"(?m)^--\s*$", text)[0]
+    return "\n".join(ln.rstrip() for ln in text.strip().splitlines())
+
+
+def lines(text):
+    return [ln.strip() for ln in text.splitlines() if ln.strip()]
+
+
+def name_free(s):
+    """A greeting or sign-off with the person's name taken out: "Hi Sam," -> "Hi {name},"."""
+    return re.sub(r"^((?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\s+)([A-Z][\w'-]*)(.*)$",
+                  r"\1{name}\3", s, flags=re.I)
+
+
+def sentences(text):
+    flat = " ".join(lines(text))
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", flat) if s.strip()]
+
+
+def norm(s):
+    return " ".join(re.findall(r"[a-z0-9']+", (s or "").lower()))
+
+
+def ngrams(s, lo=3, hi=6):
+    w = norm(s).split()
+    return {" ".join(w[i:i + n]) for n in range(lo, hi + 1) for i in range(len(w) - n + 1)}
+
+
+def compare(draft, sent):
+    """What changed from DRAFT to SENT: greeting, sign-off, removed and added sentences, word swaps, lengths."""
+    d, s = own(draft), own(sent)
+    dl, sl = lines(d), lines(s)
+    out = {"greeting": None, "signoff": None, "removed": [], "added": [], "swaps": [],
+           "len_draft": len(d.split()), "len_sent": len(s.split()),
+           "bangs": (d.count("!"), s.count("!"))}
+    if dl and sl and GREETING.match(dl[0]) and name_free(dl[0]) != name_free(sl[0]):
+        out["greeting"] = (name_free(dl[0]), name_free(sl[0]) if GREETING.match(sl[0]) else "(none)")
+    dsig = next((x for x in reversed(dl[-3:]) if SIGNOFF.match(x)), None)
+    ssig = next((x for x in reversed(sl[-3:]) if SIGNOFF.match(x)), None)
+    if dsig and dsig != ssig:
+        out["signoff"] = (dsig, ssig or "(none)")
+    def body_only(ls):
+        """The lines between the greeting and the sign-off."""
+        ls = list(ls)
+        if ls and GREETING.match(ls[0]):
+            ls = ls[1:]
+        for i in range(len(ls) - 1, max(-1, len(ls) - 4), -1):
+            if SIGNOFF.match(ls[i]) or SIGNOFF_LINE.match(ls[i]):
+                ls = ls[:i]
+                break
+        return "\n".join(ls)
+    ds = [x for x in sentences(body_only(dl)) if not SIGNOFF_LINE.match(x)]
+    ss = [x for x in sentences(body_only(sl)) if not SIGNOFF_LINE.match(x)]
+    sm = difflib.SequenceMatcher(None, [norm(x) for x in ds], [norm(x) for x in ss], autojunk=False)
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op == "equal":
+            continue
+        a, b = ds[i1:i2], ss[j1:j2]
+        used = set()
+        for x in a:                     # a sentence you reworded is paired with its new wording
+            best, score = None, 0.6
+            for j, y in enumerate(b):
+                r = difflib.SequenceMatcher(None, norm(x), norm(y)).ratio()
+                if j not in used and r >= score:
+                    best, score = j, r
+            if best is None:
+                out["removed"].append(x)
+                continue
+            used.add(best)
+            wa, wb = norm(x).split(), norm(b[best]).split()
+            for o2, a1, a2, b1, b2 in difflib.SequenceMatcher(None, wa, wb, autojunk=False).get_opcodes():
+                if o2 == "replace" and a2 - a1 <= 2 and b2 - b1 <= 2:
+                    out["swaps"].append((" ".join(wa[a1:a2]), " ".join(wb[b1:b2])))
+                elif o2 == "delete" and a2 - a1 >= 3:
+                    out["removed"].append(" ".join(wa[a1:a2]))
+                elif o2 == "insert" and b2 - b1 >= 3:
+                    out["added"].append(" ".join(wb[b1:b2]))
+        out["added"] += [y for j, y in enumerate(b) if j not in used]
+    return out
+
+
+def pair(ds, sent_msgs, days):
+    """[(draft, sent message)]: the same subject, a recipient in common (when both name one), sent after the draft."""
+    out, used = [], set()
+    for d in sorted(ds, key=lambda x: x["made"], reverse=True):
+        subj = kd.norm_subject(d["subject"])
+        want = addresses(" ".join(d["to"]) if isinstance(d["to"], list) else d["to"])
+        best = None
+        for i, m in enumerate(sent_msgs):
+            if i in used or kd.norm_subject(m["subject"]) != subj:
+                continue
+            to = addresses(m["head"].get("to", "") + " " + m["head"].get("cc", ""))
+            if want and to and not (want & to):
+                continue
+            when = m["when"]
+            if when and (when < d["made"].replace(tzinfo=None) - dt.timedelta(minutes=5)
+                         or when > d["made"].replace(tzinfo=None) + dt.timedelta(days=days)):
+                continue
+            best = i
+            break
+        if best is not None:
+            used.add(best)
+            out.append((d, sent_msgs[best]))
+    return out
+
+
+def lessons(pairs, min_n):
+    """[{id, text, kind, count, subjects}] from what changed across the pairs."""
+    tally = {}
+
+    def add(k, text, subject):
+        t = tally.setdefault(k, {"text": text, "subjects": []})
+        if subject not in t["subjects"]:
+            t["subjects"].append(subject)
+
+    lens = []
+    for d, m in pairs:
+        c = compare(d["body"], m["body"])
+        subj = kd.clip(d["subject"], 60)
+        if c["greeting"]:
+            add(("greeting", c["greeting"][1]), f"Open with \"{c['greeting'][1]}\""
+                + ("" if c["greeting"][1] != "(none)" else " (no greeting)") + f", not \"{c['greeting'][0]}\"", subj)
+        if c["signoff"]:
+            add(("signoff", c["signoff"][1]), f"Sign off with \"{c['signoff'][1]}\", not \"{c['signoff'][0]}\"", subj)
+        for a, b in set(c["swaps"]):
+            if a and b and a != b:
+                add(("swap", a, b), f"Write \"{b}\", not \"{a}\"", subj)
+        for g in set().union(*[ngrams(x) | {norm(x)} for x in c["removed"]]) if c["removed"] else set():
+            if len(g.split()) >= 3:
+                add(("cut", g), f"Leave out \"{g}\"", subj)
+        for g in set().union(*[ngrams(x) | {norm(x)} for x in c["added"]]) if c["added"] else set():
+            if len(g.split()) >= 3:
+                add(("add", g), f"Include \"{g}\"", subj)
+        if c["len_draft"]:
+            lens.append(c["len_sent"] / c["len_draft"])
+        if c["bangs"][0] > c["bangs"][1]:
+            add(("bangs",), "Use fewer exclamation marks", subj)
+    out = []
+    # a long phrase beats the shorter ones inside it with the same count
+    for kind in ("cut", "add"):
+        ks = sorted([k for k in tally if k[0] == kind and len(tally[k]["subjects"]) >= min_n],
+                    key=lambda k: -len(k[1]))
+        kept = []
+        for k in ks:                    # longest first: a phrase inside a kept one, seen no more often, goes
+            if any(f" {k[1]} " in f" {big[1]} " and len(tally[big]["subjects"]) >= len(tally[k]["subjects"])
+                   for big in kept):
+                continue
+            kept.append(k)
+        for k in [k for k in tally if k[0] == kind]:
+            if k not in kept:
+                tally[k]["subjects"] = []
+    for k, t in tally.items():
+        if len(t["subjects"]) >= min_n:
+            out.append({"kind": k[0], "text": t["text"], "count": len(t["subjects"]), "subjects": t["subjects"][:5]})
+    if len(lens) >= min_n:
+        avg = sum(lens) / len(lens)
+        if avg < 0.85:
+            out.append({"kind": "length", "text": f"Write shorter: what you sent was about {round((1 - avg) * 100)}% "
+                                                  "shorter than Kit's drafts", "count": len(lens), "subjects": []})
+        elif avg > 1.2:
+            out.append({"kind": "length", "text": f"Say more: what you sent was about {round((avg - 1) * 100)}% longer "
+                                                  "than Kit's drafts", "count": len(lens), "subjects": []})
+    order = {"greeting": 0, "signoff": 1, "length": 2, "cut": 3, "swap": 4, "add": 5, "bangs": 6}
+    out.sort(key=lambda x: (order.get(x["kind"], 9), -x["count"], x["text"]))
+    for i, x in enumerate(out, 1):
+        x["id"] = f"L{i}"
+        x["text"] = kd.mask(x["text"])
+    return out
+
+
+# ---------------------------------------------------------------- the pending list and the style file
+def read_pending():
+    out = []
+    for ln in kd.read(PENDING).splitlines():
+        m = re.match(r"^- \*\*(L\d+)\*\*: (.+?) \((\d+) of your edits(?:: (.*))?\)\s*$", ln)
+        if m:
+            out.append({"id": m.group(1), "text": m.group(2), "count": int(m.group(3)),
+                        "subjects": [s.strip() for s in (m.group(4) or "").split(";") if s.strip()]})
+    return out
+
+
+def read_dropped():
+    text = kd.read(PENDING)
+    part = text.split("\n## Dropped\n", 1)[1] if "\n## Dropped\n" in text else ""
+    return [ln[2:].strip() for ln in part.splitlines() if ln.startswith("- ")]
+
+
+def write_pending(items, dropped=None):
+    dropped = read_dropped() if dropped is None else dropped
+    body = ["# Style lessons waiting for your yes", "",
+            f"Proposed by kit-edits on {kd.fmt(kd.today())} from what you changed in Kit's drafts before sending. "
+            "`kit-edits approve L1 --write` adds one to your mail style; `kit-edits drop L2 --write` takes it off.", ""]
+    for x in items:
+        subj = "; ".join(x["subjects"])
+        body.append(f"- **{x['id']}**: {x['text']} ({x['count']} of your edits" + (f": {subj}" if subj else "") + ")")
+    if dropped:
+        body += ["", "## Dropped", "", "Not proposed again:", ""] + [f"- {t}" for t in dropped]
+    kd.write(PENDING, "\n".join(body) + "\n")
+
+
+def style_lines():
+    return [ln for ln in kd.read(STYLE).splitlines() if ln.startswith("- ")]
+
+
+# ---------------------------------------------------------------- commands
+def from_kitmail(args):
+    """kitmail draft's own arguments: --to (several), --subject, --body or --body-file, --from."""
+    to, subject, body = [], "", ""
+    i = 0
+    while i < len(args):
+        a = args[i]
+        v = args[i + 1] if i + 1 < len(args) else ""
+        if a == "--to":
+            to.append(v)
+        elif a == "--subject":
+            subject = v
+        elif a == "--body":
+            body = v
+        elif a == "--body-file":
+            try:
+                body = pathlib.Path(v).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                body = ""
+        i += 2 if a.startswith("--") else 1
+    return to, subject, body
+
+
+def cmd_record(a):
+    if not recording():
+        if not a.quiet:
+            print(f"{PROG}: KITMAIL_RECORD is off, so no copy was kept")
+        return 0
+    if a.from_kitmail is not None:
+        to, subject, body = from_kitmail(a.from_kitmail)
+    else:
+        to, subject = a.to or [], a.subject or ""
+        body = a.body if a.body is not None else (pathlib.Path(a.body_file).read_text(encoding="utf-8", errors="replace")
+                                                  if a.body_file else "")
+    if not subject or not body:
+        raise Stop("a draft needs a subject and a body")
+    path = record(to, subject, body)
+    if not a.quiet:
+        print(f"{PROG}: kept a copy of the draft \"{kd.clip(subject, 60)}\" ({path.name})")
+    return 0
+
+
+def cmd_learn(a):
+    sent_file = pathlib.Path(os.path.expanduser(a.sent))
+    if a.sent != "-" and not sent_file.is_file():
+        raise Stop(f"no such file: {sent_file}")
+    text = sys.stdin.read() if a.sent == "-" else sent_file.read_text(encoding="utf-8", errors="replace")
+    msgs = kd.parse_messages(text)
+    if not msgs:
+        raise Stop("no messages in the sent file (headers, a dashed line, the body; '=== message' between them)")
+    ds = drafts()
+    pairs = pair(ds, msgs, a.days)
+    found = lessons(pairs, a.min)
+    if a.json:
+        print(json.dumps({"drafts": len(ds), "sent": len(msgs), "pairs": len(pairs), "lessons": found}, indent=2))
+    else:
+        print(f"{PROG}: {len(ds)} kept draft{'s' if len(ds) != 1 else ''}, {len(msgs)} sent message"
+              f"{'s' if len(msgs) != 1 else ''}, {len(pairs)} pair{'s' if len(pairs) != 1 else ''} matched")
+        if not found:
+            print("No lesson shows up in enough of your edits yet" + (f" (each needs {a.min})" if pairs else "") + ".")
+        for x in found:
+            print(f"  {x['id']}  {x['text']} ({x['count']} of your edits)")
+    if a.write and found:
+        have = {norm(x["text"]) for x in read_pending()} | {norm(re.sub(r"\(learned.*$", "", ln[2:]))
+                                                           for ln in style_lines()} | {norm(t) for t in read_dropped()}
+        new = [x for x in found if norm(x["text"]) not in have]
+        items = read_pending() + new
+        for i, x in enumerate(items, 1):
+            x["id"] = f"L{i}"
+        write_pending(items)
+        if not a.json:
+            print(f"Saved {len(new)} new proposal{'s' if len(new) != 1 else ''} to {PENDING}")
+    return 0 if found else 1
+
+
+def cmd_compare(a):
+    d = pathlib.Path(os.path.expanduser(a.draft)).read_text(encoding="utf-8", errors="replace")
+    s = pathlib.Path(os.path.expanduser(a.sent)).read_text(encoding="utf-8", errors="replace")
+    m = kd.parse_messages(s)
+    if m:
+        s = m[0]["body"]
+    c = compare(d, s)
+    if a.json:
+        print(json.dumps(c, indent=2))
+        return 0
+    print(f"Draft {c['len_draft']} words, sent {c['len_sent']}.")
+    if c["greeting"]:
+        print(f"Greeting: \"{c['greeting'][0]}\" -> \"{c['greeting'][1]}\"")
+    if c["signoff"]:
+        print(f"Sign-off: \"{c['signoff'][0]}\" -> \"{c['signoff'][1]}\"")
+    for x in c["removed"]:
+        print(f"  - {kd.clip(x, 160)}")
+    for x in c["added"]:
+        print(f"  + {kd.clip(x, 160)}")
+    for x, y in c["swaps"]:
+        print(f"  ~ \"{x}\" -> \"{y}\"")
+    return 0
+
+
+def cmd_approve(a):
+    items = read_pending()
+    pick = [x for x in items if x["id"] in a.ids]
+    unknown = sorted(set(a.ids) - {x["id"] for x in pick})
+    if unknown:
+        raise Stop(f"no proposal {', '.join(unknown)} in {PENDING}")
+    for x in pick:
+        print(f"  {x['id']}: {x['text']}")
+    if not a.write:
+        print("(nothing written; add --write to add them to your mail style)")
+        return 0
+    head = kd.read(STYLE) or (f"# Mail style\n\nHow {kd.owner()} writes mail, learned from what was changed in Kit's "
+                              "drafts before sending and approved one lesson at a time (kit-edits). Kit reads this "
+                              "before it drafts mail.\n\n")
+    if not head.endswith("\n"):
+        head += "\n"
+    head += "".join(f"- {x['text']} (learned {kd.fmt(kd.today())} from {x['count']} of your edits)\n" for x in pick)
+    kd.write(STYLE, head)
+    rest = [x for x in items if x not in pick]
+    for i, x in enumerate(rest, 1):
+        x["id"] = f"L{i}"
+    write_pending(rest)
+    print(f"Added to {STYLE}")
+    return 0
+
+
+def cmd_drop(a):
+    items = read_pending()
+    gone = [x for x in items if x["id"] in a.ids]
+    rest = [x for x in items if x["id"] not in a.ids]
+    if not gone:
+        raise Stop(f"no proposal {', '.join(a.ids)} in {PENDING}")
+    for x in gone:
+        print(f"  dropping {x['id']}: {x['text']}")
+    if not a.write:
+        print("(nothing written; add --write)")
+        return 0
+    for i, x in enumerate(rest, 1):
+        x["id"] = f"L{i}"
+    write_pending(rest, read_dropped() + [x["text"] for x in gone])
+    print("It won't be proposed again.")
+    return 0
+
+
+def cmd_list(a):
+    st = style_lines()
+    pend = read_pending()
+    print(f"Your mail style ({STYLE}): {len(st)} lesson{'s' if len(st) != 1 else ''}")
+    for ln in st:
+        print(f"  {ln[2:]}")
+    print(f"Waiting for your yes: {len(pend)}")
+    for x in pend:
+        print(f"  {x['id']}  {x['text']}")
+    return 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("record")
+    r.add_argument("--to", action="append")
+    r.add_argument("--subject")
+    r.add_argument("--body")
+    r.add_argument("--body-file", dest="body_file")
+    r.add_argument("--from-kitmail", dest="from_kitmail", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+    r.add_argument("--quiet", action="store_true")
+    le = sub.add_parser("learn")
+    le.add_argument("--sent", required=True)
+    le.add_argument("--days", type=int, default=60)
+    le.add_argument("--min", type=int, default=2)
+    le.add_argument("--write", action="store_true")
+    le.add_argument("--json", action="store_true")
+    c = sub.add_parser("compare")
+    c.add_argument("draft")
+    c.add_argument("sent")
+    c.add_argument("--json", action="store_true")
+    ap_ = sub.add_parser("approve")
+    ap_.add_argument("ids", nargs="+")
+    ap_.add_argument("--write", action="store_true")
+    d = sub.add_parser("drop")
+    d.add_argument("ids", nargs="+")
+    d.add_argument("--write", action="store_true")
+    sub.add_parser("list")
+    a = ap.parse_args(argv)
+    try:
+        return {"record": cmd_record, "learn": cmd_learn, "compare": cmd_compare, "approve": cmd_approve,
+                "drop": cmd_drop, "list": cmd_list}[a.cmd](a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

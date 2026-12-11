@@ -82,6 +82,26 @@
       "changes": "the private team feedback log"
     },
     {
+      "name": "kit-decision-journal",
+      "area": "day",
+      "help": "Your decision journal: each big decision with the options you weighed, why you chose, what you expect, how sure you are, and a date to look back; `due` lists the ones to review (the weekly review shows them, work and personal apart), `review D-003 --outcome ... --turned-out right` (or partly, or wrong), and `stats` (how they turned out against your confidence). Readable only by you, kept out of git, never texted",
+      "changes": "the private decision journal",
+      "session": {
+        "allow": ["list", "list *", "show *", "due", "due *", "stats"],
+        "allow_why": "Its reading commands; add and review change the journal only with --write, so Claude Code asks."
+      }
+    },
+    {
+      "name": "kit-edits",
+      "area": "day",
+      "help": "Learn from your edits: keeps a copy of each mail draft Kit opens (kitmail draft; readable only by you, kept EDITS_KEEP_DAYS), pairs them with what you sent (`learn --sent FILE`), and proposes style lessons that show up in several edits (greeting, sign-off, a phrase you always cut, a word you always swap, shorter); `approve L1 --write` adds one to memory/mail-style.md, which Kit reads before drafting mail",
+      "changes": "your mail style (memory/mail-style.md)",
+      "session": {
+        "allow": ["record *", "learn *", "list", "list *", "compare *"],
+        "allow_why": "It keeps draft copies and proposals in Kit's own folders; approve and drop change your mail style, so Claude Code asks."
+      }
+    },
+    {
       "name": "kit-meetload",
       "area": "day",
       "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; reads the calendar, a JSON file, or an .ics export",
@@ -203,7 +223,11 @@
     {
       "name": "kit-refarch",
       "area": "arch",
-      "help": "Suggests which published reference architectures fit a demand, ranked, with why"
+      "help": "Suggests which published reference architectures fit a demand, ranked, with why. `conform GDS [--refarch DOC]` checks a design against its reference architecture: the numbers it sets (availability, RTO, RPO, TLS, key length, retention), each normative sentence, and the components, with a proposed exception-register entry per deviation (`--write` saves the report). Exit 1 when it deviates",
+      "session": {
+        "allow": ["conform *"],
+        "allow_why": "The conformance check reads the design and the reference and writes, only with --write, a report of its own."
+      }
     },
     {
       "name": "kit-precedent",
@@ -227,11 +251,48 @@
     {
       "name": "kit-inplace",
       "area": "arch",
-      "help": "Edit-in-place guard for documents in a shared library or synced team folder: `begin FILE` copies it to `archive/` as `<name> v<version>` (never over an existing copy) and records its file ID, Document ID, and version; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a swapped or renamed file, a missing archive copy, a lost or changed Document ID, a file open in Office, or one changed since; `check FILE` confirms the same file and Document ID and warns when the version or Document History wasn't updated; `history-row FILE --from SCRATCH` drafts the Document History row (version, date, author, and a summary of what changed against the archive copy) in the table's own columns, for you to paste",
+      "help": "Edit-in-place guard for documents in a shared library or synced team folder: `begin FILE` copies it to `archive/` as `<name> v<version>` (never over an existing copy) and records its file ID, Document ID, and version; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a swapped or renamed file, a missing archive copy, a lost or changed Document ID, a file open in Office, or one changed since; `check FILE` confirms the same file and Document ID and warns when the version or Document History wasn't updated; `history-row FILE --from SCRATCH` drafts the Document History row (version, date, author, and a summary of what changed against the archive copy) in the table's own columns, for you to paste; `diff FILE [--from SCRATCH]` shows what changed against the archive copy (or what a write would change) section by section, with the version and the history rows added (`--html`, `--deck`, `--write`)",
       "changes": "shared documents",
       "session": {
-        "allow": ["status *", "check *", "history-row *"],
-        "allow_why": "Its reading commands (history-row only drafts a row); begin and write change a shared document, so Claude Code asks."
+        "allow": ["status *", "check *", "history-row *", "diff *"],
+        "allow_why": "Its reading commands (history-row only drafts a row; diff writes only its own report in Kit's briefs); begin and write change a shared document, so Claude Code asks."
+      }
+    },
+    {
+      "name": "kit-pdfdiff",
+      "area": "arch",
+      "help": "What changed between two versions of a document, section by section, in any mix of Word, PDF, PowerPoint, and Markdown: sections changed, renamed, added, and removed, and the changed sentences word by word, with a PDF's running headers, footers, page numbers, and hyphenation taken out first. `--html OUT` a side-by-side page, `--deck OUT.pptx` a short deck of the changes (on your writing.md deck template, or `--plain`), `--write` saves the comparison in the project's reviews/. Exit 1 when they differ",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It reads two documents and writes only its own report, page, or deck."
+      }
+    },
+    {
+      "name": "kit-render",
+      "area": "arch",
+      "help": "Render and preview: turns Word and PowerPoint files into a PDF and page images through Office (on a Mac or Windows) or LibreOffice, then checks the page count, blank pages, fonts not embedded or swapped, and a deck's slides against its pages; `contact.html` shows every page at a glance. Output in briefs/render/ (or `--out`); `--engines` lists what's installed",
+      "session": {
+        "allow": ["--engines"],
+        "allow_why": "Listing the engines only reads; a render opens the document in Office or LibreOffice, so Claude Code asks."
+      }
+    },
+    {
+      "name": "kit-cover",
+      "area": "arch",
+      "help": "Cover and properties check for a Word document before it goes out: the version on the cover, in the properties, the headers, and the Document History agreeing; template text left behind (Base Template, PROJECT NAME, [bracketed] prompts, placeholder content controls) anywhere in it; the Title property against the cover; history rows dated in the future; and the template it's attached to. Exit 1 a failure, 3 warnings only. Read-only",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It only reads the document."
+      }
+    },
+    {
+      "name": "kit-comments",
+      "area": "arch",
+      "help": "Review comments in a Word document or deck: `list FILE` (open and resolved, threads, who and when; `--open`, `--resolved`); `strip FILE --out NEW` writes a copy without the resolved comments (or `--all`), never touching the original. Word only for strip",
+      "changes": "a new copy of a document (never the original)",
+      "session": {
+        "allow": ["list *"],
+        "allow_why": "Listing only reads; strip writes a new copy, so Claude Code asks."
       }
     },
     {
@@ -255,10 +316,20 @@
     {
       "name": "kit-acronyms",
       "area": "arch",
-      "help": "Acronyms a draft never spells out, or spells out too late, each with a proposed meaning and where it came from (the draft, the project, glossaries, the templates); unknown ones as questions; `--table` gives a paste-ready acronyms table. Never changes the draft",
+      "help": "Acronyms a draft never spells out, or spells out too late, each with a proposed meaning and where it came from (the draft, the project's glossary first, the project, glossaries, the templates); unknown ones as questions; `--table` gives a paste-ready acronyms table. Never changes the draft",
       "session": {
         "allow": ["*"],
         "allow_why": "It reads documents and writes, only with --write, a report in reviews/."
+      }
+    },
+    {
+      "name": "kit-glossary",
+      "area": "arch",
+      "help": "Glossary keeper per project (`PROJECT/glossary.md`: term, meaning, also written, avoid, source): `build --write` starts one from the project's documents, `add`/`remove` keep it, `check` finds terms spelled several ways, a form to avoid, an acronym expanded differently across documents, acronyms missing from the glossary, and glossary terms no document uses; `table PROJECT [DOC]` gives a paste-ready glossary table. kit-acronyms reads it first",
+      "changes": "the project's glossary",
+      "session": {
+        "allow": ["show *", "check *", "table *"],
+        "allow_why": "Its reading commands; build, add, and remove change the glossary only with --write, so Claude Code asks."
       }
     },
     {
@@ -304,9 +375,9 @@
     {
       "name": "kit-facts",
       "area": "arch",
-      "help": "Per-project fact sheet (`PROJECT/facts.md`): the agreed numbers and names (cost, rollback time, sponsor) with unit, aliases, source, date, and who agreed (by role). `set ... --write` keeps the old value as superseded; `check PROJECT DOC` / `check-all PROJECT` reports CONFLICT (a different value) and STALE (a superseded one)",
+      "help": "Per-project fact sheet (`PROJECT/facts.md`): the agreed numbers and names (cost, rollback time, sponsor) with unit, aliases, source, date, and who agreed (by role). `set ... --write` keeps the old value as superseded; `check PROJECT DOC` / `check-all PROJECT` reports CONFLICT (a different value) and STALE (a superseded one). `library` (show, set, remove, promote, due) keeps the reference fact library shared by every project (`reference/facts.md`), each fact with an expiry date; checks use it where the project's sheet is silent, and the weekly review lists the facts due to verify again",
       "session": {
-        "allow": ["show *", "check *", "check-all *"],
+        "allow": ["show *", "check *", "check-all *", "library show", "library show *", "library due", "library due *"],
         "allow_why": "The fact sheet's reading commands; set and remove change it, so Claude Code asks."
       }
     },
@@ -359,7 +430,7 @@
       "name": "kit-timeoff",
       "usage": "kit-timeoff START END",
       "area": "arch",
-      "help": "Time-off pack: what will slip (queue items due while away or just after, PPM Express key dates from the last pulse snapshot, meetings to decline or forward), internal and external out-of-office drafts, delegate notes per [work] item, and the handoff agent's brief (`--brief`, or `--handoff` to run it). `--write` saves briefs/timeoff-START.md. Nothing is set or sent"
+      "help": "Time-off pack: what will slip (queue items due while away or just after, PPM Express key dates from the last pulse snapshot, meetings to decline or forward), internal and external out-of-office drafts, delegate notes per [work] item, and the handoff agent's brief (`--brief`, or `--handoff` to run it). `--write` saves briefs/timeoff-START.md. `auto` finds leave and travel on your calendar in the next three weeks and makes each one's pack once (the morning run does this; TIMEOFF_AUTO). Nothing is set or sent"
     },
     {
       "name": "kit-trace",
@@ -390,6 +461,16 @@
       "name": "kit-onepager",
       "area": "arch",
       "help": "One-page executive summary of an IA or GDS (Markdown, .docx, or PDF), every line cited, \"not stated\" where the document is silent; Markdown, JSON, or Word"
+    },
+    {
+      "name": "kit-patterns",
+      "area": "arch",
+      "help": "Pattern cards: `draft DOC --write` turns a signed-off IA or GDS (kit-signoff says approved) into a one-page card in the library's patterns/: the problem, context, solution, key decisions, when to use it, risks, components, and the numbers it sets, every line cited; `list`, `find TEXT`, and `check` (a card whose source changed, went, or has a newer approved version)",
+      "changes": "the library's pattern cards",
+      "session": {
+        "allow": ["list", "list *", "find *", "check", "check *"],
+        "allow_why": "Its reading commands; draft --write adds a card, so Claude Code asks."
+      }
     },
     {
       "name": "kit-preread",
@@ -491,12 +572,16 @@
     {
       "name": "kit-questions",
       "area": "arch",
-      "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers, show where each answer goes"
+      "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers (`--by ROLE` for who actually answered), show where each answer goes. `map` is the contact map by role (who answers what, how fast, and the questions that went to the wrong team first); `route TEXT` says which role to ask",
+      "session": {
+        "allow": ["list *", "due *", "apply *", "map", "map *", "route *"],
+        "allow_why": "Its reading commands (map --write saves only Kit's own contact map); extract, ask, answer, and status change the tracker only with --write, so Claude Code asks."
+      }
     },
     {
       "name": "kit-templatecheck",
       "area": "arch",
-      "help": "Template drift check: sections missing, renamed, reordered, or added, the template version, and leftover placeholder text. `scan [ROOT...]` lists every IA and GDS draft built on a superseded template (claimed version, or inferred from older templates in archive/), then unknown versions, then a count of current ones (`--type`, `--since`, `--json`; `--brief` for the weekly review). Read-only",
+      "help": "Template drift check: sections missing, renamed, reordered, or added, the template version, leftover placeholder text, and the template the document is attached to (Normal.dotm called out). A deck (.pptx or .potx) is checked against the deck template: theme fonts and colours, slide size, layouts not in the template, and fonts typed over the theme. `scan [ROOT...]` lists every IA and GDS draft built on a superseded template (claimed version, or inferred from older templates in archive/), then unknown versions, then a count of current ones (`--type`, `--since`, `--json`; `--brief` for the weekly review). Read-only",
       "session": {
         "allow": ["scan", "scan *"],
         "allow_why": "The template version scan only reads drafts and templates."
@@ -662,10 +747,19 @@
     {
       "name": "kit-wrap",
       "area": "ops",
-      "help": "The end-of-day wrap from Kit's files with no model call: what got done, what moves to the next working day, and that day's first meeting and what it needs (related to-dos, pending actions, a pre-read, where it is); hooks in `.install/wrap.d/` add your own sections",
+      "help": "The end-of-day wrap from Kit's files with no model call: what got done, what moves to the next working day, and that day's first meeting and what it needs (related to-dos, pending actions, a pre-read, where it is), and the session journal (kit-sessions; WRAP_SESSIONS); hooks in `.install/wrap.d/` add your own sections",
       "session": {
         "allow": ["", "*"],
         "allow_why": "The end-of-day wrap reads Kit's files and writes only its own wrap file."
+      }
+    },
+    {
+      "name": "kit-sessions",
+      "area": "ops",
+      "help": "The session journal: what your Claude Code sessions did on a day, from their transcripts: sessions and times, files changed (private folders counted, never named), Kit commands run, what ran after your yes and by which ask rule, what you said no to, approvals from your phone, and decisions made; the end-of-day wrap adds a short section. Never the commands themselves. `--write` saves briefs/sessions-DATE.md",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads the transcripts and writes only its own file in briefs/."
       }
     },
     {
@@ -763,6 +857,16 @@
       "area": "ops",
       "path": false,
       "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; never pushes"
+    },
+    {
+      "name": "kit-printpatch",
+      "area": "ops",
+      "path": false,
+      "help": "Self-checking printed patches: `print PATCH` lays a git format-patch out for paper with a check on every line and page, notes for what print can't show (tabs, trailing spaces, CR, and every character outside ASCII by code point), and a cover with the SHA-256, commits, and blob hashes; `check` and `rebuild TRANSCRIPT -o PATCH` read it back, repair the usual misreads, and write the patch only when it matches byte for byte (`--repo DIR` runs git apply --check)",
+      "session": {
+        "allow": ["check *"],
+        "allow_why": "check only reads; print and rebuild write files, so Claude Code asks."
+      }
     },
     {
       "name": "connector-guard",

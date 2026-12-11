@@ -14,6 +14,19 @@ index by default) on matched terms in the title and notes, matched phrases, and 
 document is, marking superseded or withdrawn ones. It also lists related precedent from
 kit-precedent's sources. When nothing scores well it says so plainly. Read-only; it suggests, and
 people decide which reference architecture applies.
+
+A design against its reference architecture (1.8.15):
+
+  kit-refarch conform GDS                 the reference architecture kit-refarch ranks first for the design's own text
+  kit-refarch conform GDS --refarch DOC   against this one
+  ... --json | --write | --all            JSON; save the report (the project's reviews/, else Kit's briefs/conformance/);
+                                          list the requirements met too
+
+It compares the numbers the reference sets (availability, RTO, RPO, TLS version, AES key length, retention) with the
+design's, looks for each of the reference's normative sentences (must, shall, required, only, never) in the design by
+its key terms, and lists the reference's components the design never mentions. Each deviation gets a proposed entry
+for the exception register, as a kit-exceptions add command to run if you agree; nothing is added. GDS and DOC are
+Word, PDF, Markdown, or text. Exit 0 no deviations, 1 deviations, 2 a usage problem. Read-only, except --write.
 """
 import argparse
 import datetime as dt
@@ -104,7 +117,129 @@ def related_precedent(terms, root, limit=5):
     return out[:limit]
 
 
+def rank(demand, root, today, limit=5):
+    """The ranking main prints: {"terms", "sources", "missing_sources", "matches", "weak", ...}."""
+    terms = ka.key_terms(demand)
+    dphr = phrases(demand)
+    sources = ka.refarch_sources(root)
+    vocab = set()
+    for src in sources:
+        if src.exists():
+            for _, row in ka.table_rows(src):
+                vocab |= set(ka.tokens(ka.cell(row, "title", "name", "document")))
+    for w in sorted(set(re.findall(r"\b[A-Z][A-Za-z0-9+#-]{2,}", demand))):
+        lw = w.lower()
+        if lw in vocab and lw not in terms["technologies"] and lw not in ka.STOP:
+            terms["technologies"].append(lw)
+    cands = []
+    for src in sources:
+        if not src.exists():
+            continue
+        for n, row in ka.table_rows(src):
+            title = ka.cell(row, "title", "name", "document")
+            if not title:
+                continue
+            sc, why, status, when = score_row(row, terms, dphr, today)
+            if sc <= 0 and not why:
+                continue
+            cands.append({"score": sc, "title": title, "number": ka.cell(row, "number", "id"),
+                          "file": ka.cell(row, "file").strip("`"), "version": ka.cell(row, "version"),
+                          "date": when.strftime("%d-%b-%Y") if when else "", "status": status,
+                          "why": why, "source": ka.cite(src, n, root), "index": str(src)})
+    cands.sort(key=lambda c: (-c["score"], c["title"].lower()))
+    return [c for c in cands if c["score"] >= GOOD][:limit]
+
+
+def locate(cand, root):
+    """The reference architecture's document: beside its index, in the library's published/, or by name anywhere."""
+    name = cand.get("file") or ""
+    if not name:
+        return None
+    p = pathlib.Path(name).expanduser()
+    if p.is_absolute() and p.is_file():
+        return p
+    for base in [pathlib.Path(cand.get("index", "")).parent] + ([root, root / "published"] if root else []):
+        if base and (base / name).is_file():
+            return base / name
+    if root and root.is_dir():
+        for hit in root.rglob(pathlib.Path(name).name):
+            if hit.is_file():
+                return hit
+    return None
+
+
+def conform_main(argv):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_conform as kc
+    import kit_doctext as dtx
+    ap = argparse.ArgumentParser(prog="kit-refarch conform", description="A design against its reference architecture.")
+    ap.add_argument("gds")
+    ap.add_argument("--refarch", help="the reference architecture document (else kit-refarch's first pick)")
+    ap.add_argument("--root")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--all", action="store_true", help="list the requirements met too")
+    ap.add_argument("--today", help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    gds = pathlib.Path(a.gds).expanduser()
+    if not gds.is_file():
+        print(f"kit-refarch: no such file: {gds}", file=sys.stderr)
+        return 2
+    root = ka.expand(a.root) if a.root else ka.library_root()
+    today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else dt.date.today()
+    if a.refarch:
+        ref = pathlib.Path(a.refarch).expanduser()
+        if not ref.is_file():
+            print(f"kit-refarch: no such file: {ref}", file=sys.stderr)
+            return 2
+        label, picked = None, "--refarch"
+    else:
+        try:
+            text = " ".join(b.text for b in dtx.blocks(gds))[:6000]
+        except Exception as e:  # noqa: BLE001
+            print(f"kit-refarch: can't read {gds.name}: {e}", file=sys.stderr)
+            return 2
+        top = rank(text, root, today, limit=3)
+        if not top:
+            print("kit-refarch: no reference architecture in the index fits this design well; give --refarch DOC",
+                  file=sys.stderr)
+            return 2
+        ref = locate(top[0], root)
+        if ref is None:
+            print(f"kit-refarch: the first pick, {top[0]['title']} ({top[0]['file'] or 'no file named'}), isn't in the "
+                  "library; give --refarch DOC", file=sys.stderr)
+            return 2
+        label = f"{top[0]['title']}" + (f" ({top[0]['number']}" + (f" v{top[0]['version']}" if top[0]['version']
+                                                                    else "") + ")" if top[0]["number"] else "")
+        picked = f"kit-refarch (score {top[0]['score']})"
+    try:
+        res = kc.check(gds, ref, label, picked)
+    except Exception as e:  # noqa: BLE001 - a document the readers can't take
+        print(f"kit-refarch: can't compare: {e}", file=sys.stderr)
+        return 2
+    text = kc.render(res, a.all)
+    if a.write:
+        proj = dtx.project_of(gds)
+        stem = re.sub(r"[^a-z0-9]+", "-", gds.stem.lower()).strip("-")[:60]
+        if proj:
+            dest = proj / "reviews" / f"{stem}-conformance-{today.isoformat()}.md"
+        else:
+            dest = ka.KIT / "briefs" / "conformance" / f"{stem}-conformance-{today.isoformat()}.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(f"# Conformance: {gds.name}\n\n" + text, encoding="utf-8")
+        res["written"] = str(dest)
+    if a.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(text, end="")
+        if res.get("written"):
+            print(f"Saved: {res['written']}")
+    return 1 if res["deviations"] else 0
+
+
 def main(argv):
+    if argv and argv[0] == "conform":
+        return conform_main(argv[1:])
     ap = argparse.ArgumentParser(prog="kit-refarch", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("text", nargs="*")

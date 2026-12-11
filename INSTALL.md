@@ -23,6 +23,8 @@ Optional components, each skipped cleanly when missing (details in DEPENDENCIES.
 - **Classic Outlook** (macOS or Windows): calendar and mail in the brief, Outlook draft delivery,
   Outlook Tasks sync, phone requests through "Kit Inbox".
 - **draw.io Desktop**: diagram exports; **LanguageTool with Java 17+**: offline grammar checks.
+- **Poppler** (`pdftotext`, `pdftoppm`, `pdffonts`) for reading PDFs and checking renders; **LibreOffice** to render
+  documents where Office isn't there.
 - **MCP servers** for the outside systems you want Kit to read (issue tracker, wiki, service
   management).
 - **A shared folder** every teammate's Kit can reach, for sharing between Kits.
@@ -303,7 +305,9 @@ of your allow rules each takes back; `kit-permissions list` gives every run in a
 | Key | What it does |
 |---|---|
 | `RUN_TIMEOUT`, `RUN_TIMEOUT_WEEKLY`, `RUN_TIMEOUT_WORKLIST`, `RUN_LOCK_WAIT` | Time limits per run, and how long a run waits for another to finish before it's skipped and reported |
-| `SKIP_DAYS`, `EOD`, `EOD_MODEL`, `WRAP_CALENDAR_CMD`, `WRAP_CALENDAR_SIDE` | Days with no scheduled runs; the optional end-of-day wrap, and where it reads the next working day's calendar |
+| `SKIP_DAYS`, `EOD`, `EOD_MODEL`, `WRAP_CALENDAR_CMD`, `WRAP_CALENDAR_SIDE`, `WRAP_SESSIONS` | Days with no scheduled runs; the optional end-of-day wrap, where it reads the next working day's calendar, and its session journal |
+| `TIMEOFF_AUTO`, `TIMEOFF_AUTO_DAYS`, `DECISION_JOURNAL_BRIEF`, `FACTS_LIBRARY_BRIEF` | Time-off packs made from your calendar, and the weekly review's decisions to look back at and reference facts to verify |
+| `KITMAIL_RECORD`, `EDITS_KEEP_DAYS` | Whether kitmail keeps copies of its drafts to learn your style, and for how long |
 | `ALLOW_TOOLS`, `ALLOW_TOOLS_WEEKLY`, `BLOCK_TOOLS`, `UNATTENDED_PROTECT` | Extra tools a run may use, tools none may, and more that the runs may not change |
 | `COST_BUDGET_MONTHLY`, `COST_WARN_PCT`, `COST_STOP_PCT`, `COST_ESSENTIAL_MODES` | The monthly budget, its warn and stop levels, and the runs that continue at the stop level |
 | `OUTLOOK_CHECK`, `OUTLOOK_RETRY_WAITS`, `CALENDAR_JSON_CMD` | Outlook health check, retry waits, and an alternative calendar command |
@@ -614,6 +618,41 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   By default it reads only your personal text; `AUDIO_BRIEF_DETAIL="named"` also names your personal to-dos, dates,
   and renewals. It never says work items or pastoral care. `kit-audio-brief voices` lists the voices for
   `AUDIO_BRIEF_VOICE`; `AUDIO_BRIEF_RATE` is the speed in words per minute.
+- **Before a document goes out:** `kit-cover FILE` (the version on the cover, in the properties, the headers, and the
+  history; template text left behind), `kit-templatecheck FILE` (a deck against the deck template too), and
+  `kit-render FILE` (the PDF and page images in `briefs/render/`, with blank pages and swapped fonts flagged).
+  kit-render uses Word or PowerPoint on a Mac (the first time, allow Automation for the app in System Settings >
+  Privacy & Security; Kit never grants it), Office on Windows, else LibreOffice; it needs Poppler (`pdftoppm`,
+  `pdffonts`). `kit-comments strip FILE --out NEW` writes a copy without the resolved comments.
+- **What changed between versions:** `kit-pdfdiff OLD NEW` (Word, PDF, PowerPoint, or Markdown, in any mix; a PDF needs
+  `pdftotext`), `--html OUT` for a side-by-side page, `--deck OUT.pptx` for a short deck of the changes on your deck
+  template (the Decks line in writing.md; `--plain` for Kit's own); `kit-inplace diff FILE` compares a shared document
+  with its archive copy the same way.
+- **Words, numbers, and patterns:** `kit-glossary build PROJECT --write` starts `glossary.md` from the project's
+  documents, and `kit-glossary check PROJECT` finds terms spelled several ways. `kit-facts library set "Payment SLA
+  availability" 99.95 --unit % --source "SLA v3" --write` records a number every project shares, with an expiry a year
+  out (`--expires`, `--valid-days`); `FACTS_LIBRARY_BRIEF` lists the ones due in the weekly review. `kit-refarch conform
+  GDS` checks a design against its reference architecture. `kit-patterns draft DOC --write` makes a pattern card from
+  a signed-off document.
+- **Who to ask:** record who actually answered with `kit-questions answer ID "TEXT" --source WHERE --by ROLE
+  --project P --write`; `kit-questions map` shows who answers what, and `kit-questions route "QUESTION"` which role to
+  ask.
+- **Your mail style:** kitmail keeps a private copy of each draft it opens (`KITMAIL_RECORD`, for `EDITS_KEEP_DAYS`).
+  Save what you sent as a file, the one kit-awaiting reads (headers, a dashed line, the body; several separated by
+  `=== message` lines; kitmail doesn't export sent mail yet), then `kit-edits learn --sent sent.txt` proposes
+  lessons; `kit-edits approve L1 --write` adds one to `memory/mail-style.md`, which Kit reads before drafting.
+- **Decision journal:** `kit-decision-journal add "TITLE" --chose "..." --option "..." --why "..." --expect "..."
+  --confidence 70 --look-back 6m --write` (`--work` for a work decision); the weekly review lists the ones due, and
+  `kit-decision-journal review D-001 --outcome "..." --turned-out right --write` records how it went. `stats` compares
+  the outcomes with how sure you were. Owner-only, kept out of git, never texted.
+- **Session journal:** `kit-sessions` shows what your Claude Code sessions did today (`--date` another day); the
+  end-of-day wrap adds a short section and saves the details in `briefs/sessions-DATE.md` (`WRAP_SESSIONS`).
+- **Leave and travel:** with `TIMEOFF_AUTO="on"` (the default) the morning run makes the time-off pack when leave or
+  travel shows up on your calendar in the next `TIMEOFF_AUTO_DAYS` days; `kit-timeoff auto` shows what it finds.
+  Add your own words for leave to `memory/context/timeoff.md` (`Leave words: jury duty, offsite`).
+- **Printed patches:** `kit-printpatch print PATCH` (HTML to print from a browser, or `--text`); to bring one back,
+  type or scan the pages with their numbers, checks, and notes, then `kit-printpatch rebuild TRANSCRIPT -o PATCH
+  --repo DIR`.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.
