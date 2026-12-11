@@ -159,26 +159,51 @@ ok(rc == 2 and "no proposal A99" in _, "drop: an unknown proposal", _)
 ok(oct(os.stat(KIT / ".install/state/answers/pending.json").st_mode & 0o777) == "0o600" or os.name == "nt",
    "the proposals are owner-only")
 
+SHOT_TEXT = "Q-003: The platform operations team owns it."
+FONTS = ["DejaVuSans.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf",
+         "/System/Library/Fonts/Helvetica.ttc", "C:/Windows/Fonts/arial.ttf", "Arial.ttf"]
+
+
+def shot_font(ImageFont):
+    """A font big and clean enough to read: Pillow's own bitmap font is too small for tesseract ("Q-003" comes back
+    as "(0.003"), and macOS has no DejaVu Sans, so try the usual system fonts and Pillow's scalable default."""
+    for name in FONTS:
+        try:
+            return ImageFont.truetype(name, 44)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=44)       # Pillow 10.1 and later, with FreeType
+    except (TypeError, OSError, ImportError):
+        return None
+
+
 if shutil.which("tesseract"):
     try:
         from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        ImageFont = None
+        print("skip a screenshot: no Pillow")
+    font = shot_font(ImageFont) if ImageFont else None
+    if ImageFont and not font:
+        print("skip a screenshot: no font big enough to read (and this Pillow has no scalable default)")
+    if font:
         img = Image.new("RGB", (1400, 160), "white")
-        d = ImageDraw.Draw(img)
-        try:
-            font = ImageFont.truetype("DejaVuSans.ttf", 44)
-        except OSError:
-            font = ImageFont.load_default()
-        d.text((20, 50), "Q-003: The platform operations team owns it.", fill="black", font=font)
+        ImageDraw.Draw(img).text((20, 50), SHOT_TEXT, fill="black", font=font)
         shot = TMP / "shot.png"
         img.save(shot)
-        for p in pending():
-            run("drop", p["n"])
-        rc, out, err = run("propose", "--image", shot, "--project", "Orders")
-        p = (pending() or [{}])[-1]
-        ok(rc == 0 and p.get("id") == "Q-003" and "operations team" in p.get("answer", "")
-           and p.get("source") == "screenshot shot.png", "a screenshot read with tesseract", (out, err, p))
-    except ImportError:
-        print("skip a screenshot: no Pillow")
+        seen = subprocess.run([shutil.which("tesseract"), str(shot), "-", "--psm", "6"], capture_output=True,
+                              text=True, timeout=120).stdout
+        if "Q-003" not in seen or "operations team" not in seen:
+            # tesseract's reading, not kit-answers, is what's off here: say what it read, and don't count it
+            print(f"skip a screenshot: this tesseract read the test image as {' '.join(seen.split())[:80]!r}")
+        else:
+            for p in pending():
+                run("drop", p["n"])
+            rc, out, err = run("propose", "--image", shot, "--project", "Orders")
+            p = (pending() or [{}])[-1]
+            ok(rc == 0 and p.get("id") == "Q-003" and "operations team" in p.get("answer", "")
+               and p.get("source") == "screenshot shot.png", "a screenshot read with tesseract", (out, err, p))
 rc, _, err = run("propose", "--image", TMP / "x.png", "--project", "Orders", env={"PATH": "/nonexistent"})
 ok(rc == 2 and "tesseract" in err, "no tesseract: says how else", err)
 

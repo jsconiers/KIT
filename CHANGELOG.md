@@ -5,6 +5,14 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `test_answers.py` on a Mac with tesseract and Pillow: the screenshot check fell back to Pillow's small bitmap font
+  when DejaVu Sans was missing (macOS has none), and tesseract read "Q-003" as "(0.003". It now uses a system font
+  (Arial or Helvetica on a Mac, Arial on Windows) or Pillow's scalable font, and skips, saying what tesseract read,
+  when tesseract can't read the test image, so only a fault in kit-answers fails it.
+
 ## [1.8.21] - 2026-12-11
 
 ### Fixed
