@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.19] - 2026-12-11
 
 ### Fixed
 - `kit-bundle` without pdftotext (poppler): the publish report says the PDF's version wasn't checked, and `check`
