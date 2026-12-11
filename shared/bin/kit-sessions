@@ -6,16 +6,17 @@ call.
   kit-sessions ... --write                      save it as briefs/sessions-YYYY-MM-DD.md (readable only by you)
 
 For the day it lists:
-  - the sessions: how many, and from when to when. Kit's own unattended runs (the morning brief, the weekly
-    review, the trade journal) are counted and left out of the rest
+  - the sessions: how many, and from when to when. Sessions Claude Code ran without you (`claude -p`: Kit's
+    scheduled runs, the login check, the review loop, text-back's questions) are counted and left out of the rest
   - files changed: every Edit, Write, MultiEdit, and NotebookEdit that went through, with how many edits each.
     A file in one of Kit's private folders (care notes, letters, feedback, the trade and decision journals,
     receipts, church, personal notes, the binder, credit, and any other folder Kit keeps out of its history) is
     counted, never named
   - Kit commands run, by name and count, never with their arguments
-  - approvals: the commands and edits that an ask rule held for your yes and that then ran (by the rule that
+  - approvals: the commands and edits that ran after your yes at Claude Code's prompt (by the ask rule that
     caught them, never the command itself), the ones you said no to, and approvals you gave from your phone
-    (briefs/phone-approvals.md)
+    (briefs/phone-approvals.md). Claude Code records each decision in the transcript; for an older transcript that
+    doesn't, an ask rule matching a command that ran counts as your yes
   - decisions: decision journal entries made that day (kit-decision-journal) and ADRs or decision notes changed
 
 The transcripts are Claude Code's (CLAUDE_CONFIG_DIR, else ~/.claude, then projects/*/*.jsonl); the ask rules
@@ -145,8 +146,11 @@ def read_day(day, root=None):
                 if t.date() != day:
                     continue
                 sid = str(obj.get("sessionId") or f.stem)
-                s = sessions.setdefault(sid, {"first": t, "last": t, "unattended": None, "cwd": obj.get("cwd")})
+                s = sessions.setdefault(sid, {"first": t, "last": t, "unattended": None, "cwd": obj.get("cwd"),
+                                              "sdk": False})
                 s["first"], s["last"] = min(s["first"], t), max(s["last"], t)
+                if str(obj.get("entrypoint") or "").startswith("sdk"):   # claude -p: a run, not a session of yours
+                    s["sdk"] = True
                 msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
                 content = msg.get("content")
                 if obj.get("type") == "user" and s["unattended"] is None:
@@ -163,8 +167,17 @@ def read_day(day, root=None):
                         uses[b["id"]] = {"name": b.get("name"), "input": b.get("input") or {}, "session": sid,
                                          "time": t}
                     elif b.get("type") == "tool_result" and b.get("tool_use_id"):
-                        results[b["tool_use_id"]] = {"error": bool(b.get("is_error")), "text": _text(b.get("content"))}
+                        pd_ = obj.get("permissionDecision")
+                        results[b["tool_use_id"]] = {"error": bool(b.get("is_error")), "text": _text(b.get("content")),
+                                                     "decision": pd_ if isinstance(pd_, dict) else None}
     return {"sessions": sessions, "uses": uses, "results": results}
+
+
+def yours(decision):
+    """A permission decision you made at Claude Code's prompt. "user_permanent" is a rule saved earlier (it shows up
+    in runs nobody watches), and "config" is the settings: neither is a yes or no given then."""
+    src = str(decision.get("source") or "")
+    return src.startswith("user") and src != "user_permanent"
 
 
 def registered():
@@ -228,7 +241,7 @@ def phone_approvals(day):
 def journal(day, root=None):
     data = read_day(day, root)
     ses = data["sessions"]
-    own = {k: v for k, v in ses.items() if not v["unattended"]}
+    own = {k: v for k, v in ses.items() if not v["unattended"] and not v.get("sdk")}
     runs = len(ses) - len(own)
     reg = registered()
     rules = ask_rules()
@@ -239,11 +252,15 @@ def journal(day, root=None):
         res = data["results"].get(uid)
         if res is None:
             continue
+        dec = res.get("decision")
         if res["error"]:
-            if SAID_NO.search(res["text"] or ""):
+            if dec is not None:     # Claude Code's own record: a no of yours, or a rule's refusal (not yours)
+                said_no += yours(dec) and dec.get("decision") == "reject"
+            elif SAID_NO.search(res["text"] or ""):
                 said_no += 1
             continue
         name, inp = u["name"], u["input"] if isinstance(u["input"], dict) else {}
+        asked = None if dec is None else (yours(dec) and dec.get("decision") == "accept")
         if name in EDIT_TOOLS:
             path = inp.get("file_path") or inp.get("notebook_path")
             if not path:
@@ -257,16 +274,18 @@ def journal(day, root=None):
                 if DECISION_FILE.search(path.replace(os.sep, "/")) and path not in decisions_changed:
                     decisions_changed.append(path)
             r = edit_rule(path, rules)
-            if r:
-                approved[r] = approved.get(r, 0) + 1
+            if asked or (asked is None and r):
+                label = r or "a prompt you answered"
+                approved[label] = approved.get(label, 0) + 1
         elif name == "Bash":
             cmd = str(inp.get("command") or "")
             for n in cu.names_in(cmd):
                 if n in reg or n.startswith("kit-"):
                     commands[n] = commands.get(n, 0) + 1
             verdict, rule = pd.classify(cmd, rules, [], [])
-            if verdict == "caught":
-                approved[rule] = approved.get(rule, 0) + 1
+            if asked or (asked is None and verdict == "caught"):
+                label = rule if verdict == "caught" else "a prompt you answered"
+                approved[label] = approved.get(label, 0) + 1
     times = sorted(t for s in own.values() for t in (s["first"], s["last"]))
     return {"date": day.isoformat(), "sessions": len(own), "unattended_runs": runs,
             "from": times[0].strftime("%H:%M") if times else None, "to": times[-1].strftime("%H:%M") if times else None,
@@ -288,12 +307,14 @@ def render(j):
     day = dt.date.fromisoformat(j["date"])
     md = [f"# Session journal, {WEEKDAYS[day.weekday()]} {kd.fmt(day)}", ""]
     if not j["sessions"]:
-        md += ["No Claude Code sessions of yours on this day" + (f" ({j['unattended_runs']} of Kit's unattended runs)"
-                                                                  if j["unattended_runs"] else "") + ".", ""]
+        md += ["No Claude Code sessions of yours on this day" + (f" ({j['unattended_runs']} run"
+                                                                  f"{'s' if j['unattended_runs'] != 1 else ''} "
+                                                                  "without you)" if j["unattended_runs"] else "") + ".", ""]
         return "\n".join(md)
     md += [f"From Claude Code's transcripts by {PROG} (no model call): {j['sessions']} session"
            f"{'s' if j['sessions'] != 1 else ''}, {j['from']} to {j['to']}"
-           + (f"; {j['unattended_runs']} of Kit's unattended runs left out" if j["unattended_runs"] else "") + ".", ""]
+           + (f"; {j['unattended_runs']} run{'s' if j['unattended_runs'] != 1 else ''} without you left out"
+              if j["unattended_runs"] else "") + ".", ""]
     n_files = len(j["files"]) + j["private_files"]
     md += [f"## Files changed ({n_files})", ""]
     md += [f"- {f['path']}" + (f" ({f['edits']} edits)" if f["edits"] > 1 else "") for f in j["files"]]

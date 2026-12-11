@@ -138,8 +138,8 @@ ok("sam@example.com" not in out and "Hello" not in out and "rm -rf" not in out,
    "never the commands themselves", out)
 
 rc, out, _ = run("kit-sessions")
-ok(out.startswith("# Session journal, Thu 10-Dec-2026") and "2 sessions, 09:05 to 16:40; 1 of Kit's unattended runs "
-   "left out" in out and "- 3 files in Kit's private folders (not named here)" in out and "- 2 ran after your yes" in out
+ok(out.startswith("# Session journal, Thu 10-Dec-2026") and "2 sessions, 09:05 to 16:40; 1 run without you left out"
+   in out and "- 3 files in Kit's private folders (not named here)" in out and "- 2 ran after your yes" in out
    and "- 1 you said no to" in out and "- 1 accepted from your phone" in out
    and "- D-002 Rent near the office: chose Rent for a year (personal)" in out
    and "- D-001 Cache the rates: chose Redis [work]" in out, "the journal", out)
@@ -167,6 +167,54 @@ ok(f.exists() and "session" not in texts.lower() and "D-00" not in texts, "--wri
    texts)
 rc, out, _ = run("kit-wrap", "--no-calendar", WRAP_SESSIONS="off")
 ok("Session journal" not in out, "WRAP_SESSIONS=off leaves it out")
+
+# ---- the transcripts Claude Code 2.1 writes: entrypoint, and its own record of each permission decision ----------
+def line2(sid, ts, typ, content, entry, **extra):
+    d = {"sessionId": sid, "timestamp": ts, "type": typ, "cwd": k, "entrypoint": entry, "userType": "external",
+         "message": {"role": typ, "content": content}}
+    d.update(extra)
+    return json.dumps(d)
+
+
+def use2(sid, ts, uid, name, inp, entry, decision, result="ok", error=False):
+    r = {"type": "tool_result", "tool_use_id": uid, "content": result}
+    if error:
+        r["is_error"] = True
+    return [line2(sid, ts, "assistant", [{"type": "tool_use", "id": uid, "name": name, "input": inp}], entry),
+            line2(sid, ts, "user", [r], entry, permissionDecision=decision,
+                  **({"toolDenialKind": "user-rejected"} if error else {}))]
+
+
+RULE = {"decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "userSettings"}
+SAVED = {"decision": "accept", "source": "user_permanent", "reasonType": "rule", "ruleSource": "userSettings"}
+YES = {"decision": "accept", "source": "user_temporary"}
+NO = {"decision": "reject", "source": "user_temporary"}
+MISS = {"decision": "reject", "source": "config", "reasonCode": "bashMiss:no-rule-match"}
+C = [line2("P", "2026-12-11T06:45:00Z", "user", "Reply with the single word OK", "sdk-cli")]   # the login check
+C += [line2("Q", "2026-12-11T09:45:00Z", "user", "Review the draft and save notes", "sdk-cli")]  # a review run
+C += use2("Q", "2026-12-11T09:46:00Z", "q1", "Write", {"file_path": k + "/notes.md"}, "sdk-cli", SAVED)
+C += use2("Q", "2026-12-11T09:47:00Z", "q2", "Bash", {"command": "rm -rf /tmp/x"}, "sdk-cli", MISS,
+          "Permission to use Bash has been denied.", True)
+C += [line2("S", "2026-12-11T17:03:00Z", "user", "Tidy my queue", "cli")]                      # yours
+C += use2("S", "2026-12-11T17:04:00Z", "s1", "Bash", {"command": "kit-queue list"}, "cli", RULE)
+C += use2("S", "2026-12-11T17:05:00Z", "s2", "Bash", {"command": "kitmail draft --to a@example.com --subject X "
+                                                                 "--body Y"}, "cli", YES, "opened")
+C += use2("S", "2026-12-11T17:06:00Z", "s3", "Bash", {"command": "make release"}, "cli", YES)
+C += use2("S", "2026-12-11T17:07:00Z", "s4", "Bash", {"command": "rm -rf /tmp/old"}, "cli", NO,
+          "The user doesn't want to proceed with this tool use.", True)
+C += use2("S", "2026-12-11T17:08:00Z", "s5", "Bash", {"command": "curl https://example.com"}, "cli", MISS,
+          "Permission to use Bash has been denied.", True)
+C += use2("S", "2026-12-11T17:09:00Z", "s6", "Edit", {"file_path": k + "/QUEUE.md"}, "cli", SAVED)
+(CL / "projects/-kit/c.jsonl").write_text("\n".join(C) + "\n")
+rc, out, _ = run("kit-sessions", "--json", "--date", "2026-12-11", KIT_TODAY="2026-12-11")
+j2 = json.loads(out)
+ok(j2["sessions"] == 1 and j2["unattended_runs"] == 2 and j2["from"] == "17:03",
+   "runs Claude Code made without you (claude -p) aren't your sessions", j2)
+ok(not any("notes.md" in f["path"] for f in j2["files"]) and any(f["path"].endswith("QUEUE.md") for f in j2["files"]),
+   "and what they changed is left out", j2["files"])
+ok(j2["approved"] == {"Bash(kitmail draft:*)": 1, "a prompt you answered": 1},
+   "your yes at the prompt counts, by the rule when one caught it; a rule's or saved rule's accept doesn't", j2["approved"])
+ok(j2["said_no"] == 1, "your no counts; a rule's refusal doesn't", j2)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-sessions tests: {P} passed, {F} failed")

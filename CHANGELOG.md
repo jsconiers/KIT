@@ -12,6 +12,10 @@ versions follow [semantic versioning](https://semver.org).
   Kit from out of another app's folder unless you allow it ("access data from other apps"), and kit-render works
   through Word's own folder. It now says what's needed (allow it when macOS asks, or Full Disk Access for that app)
   and makes the PDF with LibreOffice instead, when LibreOffice is there (tests/test_render.py).
+- The session journal (`kit-sessions`, and its section in the end-of-day wrap) counted runs Claude Code made with
+  nobody watching, such as the login check and the review loop, as your sessions. It now goes by the transcript's
+  own record: a `claude -p` run isn't a session of yours. Approvals come from Claude Code's record of each decision
+  too: a yes or no you gave at the prompt counts, a rule's never does (tests/test_sessions.py).
 
 ## [1.8.15] - 2026-12-10
 
