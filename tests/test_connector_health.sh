@@ -118,7 +118,11 @@ echo "not json" > "$AL"; chmod 000 "$Q"
 out=$(check 2026-11-12); rc=$?
 chmod 644 "$Q"
 [ "$rc" = "0" ] && case "$out" in Connectors:*) true;; *) false;; esac && ok "an unreadable queue or alert file never fails the check" || bad "robustness rc=$rc out=$out"
-grep -q 'connector_health' "$S/err.txt" && ok "problems are reported on stderr" || bad "no stderr note"
+if [ "$(id -u)" = "0" ]; then
+  echo "skip problems are reported on stderr: running as root, which reads a file whatever its mode"
+else
+  grep -q 'connector_health' "$S/err.txt" && ok "problems are reported on stderr" || bad "no stderr note"
+fi
 
 # ---- run.sh and run.ps1 pass CONNECTOR_FAIL_STREAK ---------------------------------------------
 grep -q -- '--streak "${CONNECTOR_FAIL_STREAK:-2}"' "$HERE/platform/mac/morning/run.sh" && ok "run.sh passes CONNECTOR_FAIL_STREAK" || bad "run.sh streak"

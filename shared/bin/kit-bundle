@@ -402,9 +402,12 @@ def render_plan(pl, done=False):
     if s.get("tracked_changes"):
         out.append("  SOURCE has tracked changes.")
     if pl["pdf"] == "kit-render":
-        out.append("  The PDF is made from SOURCE with kit-render" + (" and was checked." if done else "."))
+        out.append("  The PDF is made from SOURCE with kit-render" + (" and was checked." if done and
+                                                                      not pl.get("pdf_note") else "."))
     elif pl["pdf"]:
         out.append(f"  The PDF: {pl['pdf']}")
+    if pl.get("pdf_note"):
+        out.append(f"  Note: {pl['pdf_note']}.")
     if not pl["rows"]:
         out.append("No copies found in " + ", ".join(pl["folders"]) + " (--target FILE names one; --new FOLDER "
                    "starts one).")
@@ -469,9 +472,12 @@ def publish(pl):
             pdf = pathlib.Path(pl["pdf"]) if pl["pdf"] not in (None, "kit-render") else \
                 make_pdf(pathlib.Path(pl["source"]["path"]), work)
             pl["pdf_sha256"] = ip.sha256(pdf)
-            got = ip.text_version(pdf_lines(pdf) or [])
+            lines = pdf_lines(pdf)
+            got = ip.text_version(lines or [])
             if got and not ip.same_version(got, pl["version"]):
                 raise Blocked(f"the PDF says version {got}, and SOURCE is {pl['version']}: it isn't SOURCE's PDF")
+            if lines is None:
+                pl["pdf_note"] = "the PDF's version wasn't checked: its text wasn't read (pdftotext isn't installed)"
         # every copy's content, ready before anything is written
         for i, r in enumerate(rows):
             if r["kind"] == "a PDF":
@@ -563,6 +569,8 @@ def cmd_check(a):
         office = [x for x in items if x["kind"] != "a PDF"]
         newest = max((x["version"] for x in office if x["version"]), key=ip.vkey, default=None)
         for x in items:
+            if not x["version"] and x["kind"] == "a PDF" and not shutil.which("pdftotext"):
+                continue   # unread, not wrong: said once below
             if not x["version"]:
                 issues.append(f"{x['name']}: no version ({x['version_from']})")
             elif newest and ip.vkey(x["version"]) < ip.vkey(newest) and x["variant"] != "signed":
@@ -573,6 +581,8 @@ def cmd_check(a):
     else:
         if not report:
             print("No documents in " + ", ".join(a.folders) + ".")
+        if not shutil.which("pdftotext") and any(x["kind"] == "a PDF" for g in report for x in g["copies"]):
+            print("Note: PDFs' versions come from their names only here: pdftotext isn't installed to read them.")
         for g in report:
             print(f"{g['document']}: {len(g['copies'])} cop{'ies' if len(g['copies']) != 1 else 'y'}"
                   + (f", newest {g['newest']}" if g["newest"] else ""))

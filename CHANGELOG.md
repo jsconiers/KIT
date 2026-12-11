@@ -5,6 +5,17 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `kit-bundle` without pdftotext (poppler): the publish report says the PDF's version wasn't checked, and `check`
+  notes that PDFs' versions come from their names only, instead of flagging every PDF; its test skips the checks
+  that need pdftotext.
+- `kitmail` and `kitcal` make their temporary files from a template that both macOS's and GNU's mktemp accept.
+- Tests that failed outside a Mac or as root: `test_batch2_tools.sh` sets USER when it's unset and runs kit-outlook's
+  checks anywhere (its fakes stand in for Outlook), with launchd's check on macOS only; `test_connector_health.sh` and
+  `test_guard_monitor.sh` skip the unreadable-file and unwritable-folder checks as root, which ignores file modes.
+
 ## [1.8.18] - 2026-12-11
 
 ### Added

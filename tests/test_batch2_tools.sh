@@ -7,6 +7,8 @@
 # put GNU stat ahead of macOS's, where `stat -f` means something else).
 mode() { python3 -c 'import os,sys; print(format(os.stat(sys.argv[1]).st_mode & 0o777, "o"))' "$1"; }
 set -u
+export USER="${USER:-$(id -un)}"   # unset in some containers and scheduled jobs; kit-pause names plists by it
+export KIT_OUTLOOK_ANY_OS=1        # kit-outlook is macOS only; the fake pgrep and osascript below stand in anywhere
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$HERE/shared/bin"
 S="$(mktemp -d)"; trap 'rm -rf "$S"' EXIT
@@ -23,8 +25,12 @@ python3 "$BIN/kit-pause" credits ran out >/dev/null
 python3 "$BIN/kit-pause" status | grep -q "PAUSED: credits ran out" && ok "pause: status shows reason" || bad "pause status reason"
 mkdir -p "$S/LaunchAgents"; touch "$S/LaunchAgents/com.$USER.kit.morning.plist" "$S/LaunchAgents/com.$USER.kit.weekly.plist" "$S/LaunchAgents/com.other.thing.plist"
 out=$(KIT_LAUNCHAGENTS="$S/LaunchAgents" python3 "$BIN/kit-pause" incident --hard)
-echo "$out" | grep -q "would run" && [ "$(echo "$out" | grep -c 'launchctl bootout')" = 2 ] && ! echo "$out" | grep -q other.thing \
-  && ok "pause --hard without --yes: shows 2 bootout commands, runs none" || bad "pause --hard dry run: $out"
+if [ "$(uname)" = Darwin ]; then
+  echo "$out" | grep -q "would run" && [ "$(echo "$out" | grep -c 'launchctl bootout')" = 2 ] && ! echo "$out" | grep -q other.thing \
+    && ok "pause --hard without --yes: shows 2 bootout commands, runs none" || bad "pause --hard dry run: $out"
+else
+  echo "skip pause --hard dry run: launchd is macOS only"
+fi
 
 # run.sh skips while paused (HOME points at the sandbox, so the real Kit is never read).
 mkdir -p "$S/home/Claude/Agents"; ln -s "$KIT_DIR" "$S/home/Claude/Agents/kit"

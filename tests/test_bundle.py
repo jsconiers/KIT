@@ -18,6 +18,7 @@ import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TOOL = REPO / "shared/bin/kit-bundle"
+PDFTOTEXT = shutil.which("pdftotext")
 fails = []
 
 
@@ -150,15 +151,21 @@ ok(rc == 1 and "BLOCKED: open in Office" in out and all(p.read_bytes() == b for 
    and not (LIBB / "archive").exists(), "a copy open in Office: nothing written, no archive copies", out + err)
 lock.unlink()
 
-rc, out, err = run(src, "--to", LIBA, "--to", LIBB, "--clean", clean, "--yes",
-                   env={"KIT_BUNDLE_PDF": str(pdf(TMP / "old.pdf", "Orders GDS Version 1.1"))})
-ok(rc == 1 and "nothing written: the PDF says version 1.1, and SOURCE is 1.3" in out
-   and all(p.read_bytes() == b for p, (b, _) in snap.items()), "a PDF that isn't SOURCE's: nothing written", out + err)
+if PDFTOTEXT:
+    rc, out, err = run(src, "--to", LIBA, "--to", LIBB, "--clean", clean, "--yes",
+                       env={"KIT_BUNDLE_PDF": str(pdf(TMP / "old.pdf", "Orders GDS Version 1.1"))})
+    ok(rc == 1 and "nothing written: the PDF says version 1.1, and SOURCE is 1.3" in out
+       and all(p.read_bytes() == b for p, (b, _) in snap.items()), "a PDF that isn't SOURCE's: nothing written",
+       out + err)
+else:
+    print("skip a PDF that isn't SOURCE's: pdftotext isn't installed to read it")
 
 new_pdf = pdf(TMP / "new.pdf", "Orders GDS Version 1.3")
 rc, out, err = run(src, "--to", LIBA, "--to", LIBB, "--clean", clean, "--new", NEWF, "--yes",
                    env={"KIT_BUNDLE_PDF": str(new_pdf)})
 ok(rc == 0 and "6 of 6 published" in out, "--yes publishes every copy", out + err)
+ok(PDFTOTEXT or "the PDF's version wasn't checked" in out, "without pdftotext, the report says the PDF wasn't read",
+   out)
 ok(a_doc.read_bytes() == src.read_bytes() and os.stat(a_doc).st_ino == snap[a_doc][1],
    "the same library's copy: SOURCE's bytes, written in place", out)
 ok(a_pdf.read_bytes() == new_pdf.read_bytes() and os.stat(a_pdf).st_ino == snap[a_pdf][1], "its PDF, in place", out)
@@ -191,7 +198,10 @@ rc, out, _ = run("check", LIBA, LIBB)
 ok(rc == 0 and "orders gds: " in out and "to look at" not in out.split("orders ia")[0], "check: the bundle agrees", out)
 pdf(LIBA / "Orders GDS.pdf", "Orders GDS Version 1.2")
 rc, out, _ = run("check", LIBA)
-ok(rc == 1 and "Orders GDS.pdf is at 1.2, behind 1.3" in out, "check: a PDF that trails its Word copy", out)
+if PDFTOTEXT:
+    ok(rc == 1 and "Orders GDS.pdf is at 1.2, behind 1.3" in out, "check: a PDF that trails its Word copy", out)
+else:
+    ok(rc == 0 and "pdftotext isn't installed" in out, "check without pdftotext: says the PDFs weren't read", out)
 rc, _, err = run(src)
 ok(rc == 2 and "--to" in err, "usage: no folders", err)
 

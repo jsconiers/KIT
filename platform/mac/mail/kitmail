@@ -15,7 +15,7 @@ case "${1:-help}" in
       fi
     fi ;;
 esac
-out=$(/usr/bin/mktemp -t kitmail) err=$(/usr/bin/mktemp -t kitmail) oerr=$(/usr/bin/mktemp -t kitmail)
+out=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX") err=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX") oerr=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX")
 trap 'rm -f "$out" "$err" "$oerr"' EXIT
 # inbox: the quick way first (kitmail_fast.py reads Mail's index through KitMessages.app), else ask Mail.
 # Each try is logged in .install/logs/mail.log, which kit doctor reads. KITMAIL_FAST=off skips it.

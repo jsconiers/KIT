@@ -182,12 +182,16 @@ alerts()
 ok("doesn't exist" in state().get("guard", {}).get("reason", ""), "audit folder missing", state())
 guard_cfg()
 os.chmod(AUDIT, 0o500)
-alerts()
-ok("isn't writable" in state().get("guard", {}).get("reason", ""), "audit folder not writable (probe fails)", state())
-before = (briefs / "alerts.json").read_text()
-r = alerts("--no-track")
-ok("isn't writable" in r.stdout and (briefs / "alerts.json").read_text() == before,
-   "dry run: permission bits checked, nothing recorded", (r.stdout, r.stderr))
+if hasattr(os, "geteuid") and os.geteuid() == 0:
+    print("skip audit folder not writable, and its dry run: running as root, which writes whatever the mode")
+else:
+    alerts()
+    ok("isn't writable" in state().get("guard", {}).get("reason", ""), "audit folder not writable (probe fails)",
+       state())
+    before = (briefs / "alerts.json").read_text()
+    r = alerts("--no-track")
+    ok("isn't writable" in r.stdout and (briefs / "alerts.json").read_text() == before,
+       "dry run: permission bits checked, nothing recorded", (r.stdout, r.stderr))
 os.chmod(AUDIT, 0o700)
 guard_cfg(allowed_servers=[], audit_dir=str(tmp / "nowhere"))
 alerts()
