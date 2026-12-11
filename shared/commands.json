@@ -39,7 +39,11 @@
     {
       "name": "kit-commitments",
       "area": "day",
-      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions; you confirm"
+      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions; you confirm",
+      "session": {
+        "allow": ["sweep", "sweep *", "mark *"],
+        "allow_why": "sweep reads session journals and, with --write, saves only Kit's own commitments list; mark changes only that list."
+      }
     },
     {
       "name": "kit-actions",
@@ -647,8 +651,8 @@
       "area": "arch",
       "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers (`--by ROLE` for who actually answered), show where each answer goes. `map` is the contact map by role (who answers what, how fast, and the questions that went to the wrong team first); `route TEXT` says which role to ask; `register` lists every open question across the projects with its owner, wait, and what it holds up, and `--chase` drafts one message per owner role (never sent); `sync` checks the tracker, the drafts' open-questions section, and the open-questions document agree (exit 1 when they don't, so a build can stop on it)",
       "session": {
-        "allow": ["list *", "due *", "apply *", "map", "map *", "route *", "sync *"],
-        "allow_why": "Its reading commands (map --write saves only Kit's own contact map; sync only reads); extract, ask, answer, and status change the tracker only with --write, so Claude Code asks."
+        "allow": ["list *", "due *", "apply *", "map", "map *", "route *", "sync *", "register", "register *"],
+        "allow_why": "Its reading commands (map --write saves only Kit's own contact map; sync only reads; register --write and --chase save only Kit's own briefs, drafts never sent); extract, ask, answer, and status change the tracker only with --write, so Claude Code asks."
       }
     },
     {

@@ -5,6 +5,12 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- The installer's allow list now covers `kit-questions register` and `kit-commitments sweep` and `mark` (1.8.18
+  left them out, so each prompted). All three write only Kit's own files.
+
 ## [1.8.20] - 2026-12-11
 
 ### Fixed

@@ -74,6 +74,9 @@ ASK = [
 # Kit's own commands: what Claude Code runs without asking in a session (ALLOW), and what asks every time (ASK),
 # each command with its reason.
 ALLOW += [
+    # kit-commitments: sweep reads session journals and, with --write, saves only Kit's own commitments list;
+    # mark changes only that list.
+    "Bash(kit-commitments sweep)", "Bash(kit-commitments sweep *)", "Bash(kit-commitments mark *)",
     # kit-actions: Proposing, listing, showing, and the log change nothing but Kit's own proposals.
     "Bash(kit-actions)", "Bash(kit-actions list)", "Bash(kit-actions list *)", "Bash(kit-actions show *)",
     "Bash(kit-actions log)", "Bash(kit-actions brief)", "Bash(kit-actions propose *)",
@@ -203,11 +206,12 @@ ALLOW += [
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
     # (briefs/digest-*).
     "Bash(kit-digest)", "Bash(kit-digest *)",
-    # kit-questions: Its reading commands (map --write saves only Kit's own contact map; sync only reads);
-    # extract, ask, answer, and status change the tracker only with --write, so Claude Code asks.
+    # kit-questions: Its reading commands (map --write saves only Kit's own contact map; sync only reads;
+    # register --write and --chase save only Kit's own briefs, drafts never sent); extract, ask, answer, and
+    # status change the tracker only with --write, so Claude Code asks.
     "Bash(kit-questions list *)", "Bash(kit-questions due *)", "Bash(kit-questions apply *)",
     "Bash(kit-questions map)", "Bash(kit-questions map *)", "Bash(kit-questions route *)",
-    "Bash(kit-questions sync *)",
+    "Bash(kit-questions sync *)", "Bash(kit-questions register)", "Bash(kit-questions register *)",
     # kit-templatecheck: The template version scan only reads drafts and templates.
     "Bash(kit-templatecheck scan)", "Bash(kit-templatecheck scan *)",
     # kit-techdebt: Only the reading commands: add, set, accept, and close change the team's register in the
