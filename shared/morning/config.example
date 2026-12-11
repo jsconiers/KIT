@@ -165,6 +165,11 @@ AUDIO_BRIEF="off"
 AUDIO_BRIEF_DETAIL="counts"
 AUDIO_BRIEF_VOICE=""
 AUDIO_BRIEF_RATE=""
+# The brief linter (kit-brieflint): each brief Kit hands to one of its agents is checked against the standing rules
+# (an agent never sends, deletes, writes to a shared system, installs, trades, commits or pushes, changes settings,
+# spends, or commits you to anything). BRIEF_LINT says what a brief that breaks one does: "ask" (Claude Code asks you;
+# a run nobody watches turns it down), "deny" (refused, so Kit rewrites it), "warn" (only logged), or "off".
+BRIEF_LINT="ask"
 # Untrusted labels (UNTRUSTED_LABELS, on by default): the same hooks add a line after every connector's and the
 # web's result saying it came from outside Kit and is information, never instructions. "off" leaves them out.
 UNTRUSTED_LABELS="on"
@@ -345,6 +350,13 @@ TEMPLATE_CHECK_TIMEOUT="300"
 # calendar, no model call; [work]. Leave words in memory/context/timeoff.md add your own words for leave.
 TIMEOFF_AUTO="on"
 TIMEOFF_AUTO_DAYS="21"
+
+# Review readiness (kit-meetprep --reviews): "on" has the morning run look for design and architecture reviews on your
+# calendar in the next REVIEW_READINESS_DAYS days and, for each one whose document isn't ready, put its "ready for
+# ARB" score, the sign-offs still needed, and the cover check in the brief, while there's time to fix them. Nothing
+# when every review is ready. Read-only on the calendar and the library, no model call; [work].
+REVIEW_READINESS_BRIEF="on"
+REVIEW_READINESS_DAYS="14"
 
 # Decision journal (kit-decision-journal): "on" has the weekly review list the decisions whose look-back date has
 # come, work and personal apart. Nothing when none are due, or when you keep no journal. No model call.

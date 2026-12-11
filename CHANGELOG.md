@@ -5,6 +5,57 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- The brief linter, `kit-brieflint`: before Claude Code briefs one of Kit's agents, a hook reads the brief against the
+  standing rules (no sending, deleting, writing to a shared system, installing, trading, git, committing you to a
+  meeting or an approval, changing settings, paying, or a credential in the text) and asks you first when one is
+  broken, naming the rule and the words. The same words in a prohibition ("don't send"), a draft for you to send,
+  an answer format, or an edit to a draft pass. Notes, never a stop: a private folder named, an address, nothing to
+  bring back. `BRIEF_LINT` (ask, deny, warn, or off); `check FILE` by hand; `log` by agent and rule, never the brief.
+- Model cost per task, `kit-cost tasks`: what each IA, GDS, deck, or other document cost in model use this month (or
+  `--month`, `--days`), by document (its name without version or date) and project, from Claude Code's transcripts:
+  each session's cost split across the documents it wrote, priced at the rates Claude Code reported for Kit's runs.
+  Your sessions that wrote none, and Kit's runs by kind, follow.
+- IA-to-GDS drift, `kit-iadrift PROJECT`: where the design contradicts its impact assessment (active-active against
+  active-passive, MFA dropped, single sign-on, encryption at rest and in transit, a region named in one and not the
+  other), sets a weaker target (availability, RTO, RPO, TLS, key length, retention), or doesn't say what the IA
+  commits to; options considered and rejected don't count. For each, the IA update and the deviation entry (a
+  kit-exceptions command) to choose between. Exit 1 when something has drifted.
+- The Secure by Design trend, `kit-coverage --trend`: each design's score month by month (yes and half of partial,
+  from every dated review note), the change since the month before, and the portfolio's average; each run keeps this
+  month in `briefs/coverage-history.json` so a replaced note keeps its month.
+- Review-invite readiness, `kit-meetprep --reviews`: each design or architecture review on your calendar in the next
+  two weeks, matched to its project, with the draft's ready-for-ARB score, its sign-offs, and its cover check; a
+  review meeting's prep pack carries the same. The morning brief names the reviews that aren't ready, while there's
+  time to fix them (`REVIEW_READINESS_BRIEF`, `REVIEW_READINESS_DAYS`).
+- Figure legibility, `kit-legibility FILE.docx`: the printed size of the smallest text in each figure at the width
+  it's placed: from an SVG's font sizes, a draw.io diagram inside a PNG or SVG (or a .drawio file, `--width`), and an
+  estimate for a plain picture from its resolution and how far it's shrunk; Visio and other EMF pictures are listed,
+  not measured. Under 7 pt (`--min-pt`) is flagged with the width or font size that would fix it.
+- The executive glossary, `kit-glossary insert PROJECT DOC --out NEW`: the glossary terms DOC uses (every term with
+  `--all`) in a copy of it, in place of the table under its Glossary heading (the document's own header row and row
+  formatting kept) or as a new section at the end; Word or Markdown. DOC itself is never changed.
+- The speaker-note coach, `kit-notecoach DECK.pptx`: missing or thin notes, notes that read the slide out, a slide
+  too long to say, an acronym said before it's spelled out, a number the notes give differently from the slide, and
+  filler words, with the time it takes at 130 words a minute against your slot (`--minutes`) and the slides to
+  shorten. No model run.
+- The comment harvester, `kit-comments harvest PROJECT`: every comment thread in the project's latest documents in
+  one tracked list, `PROJECT/comments.md`, by initials, with the text it's on and its replies, and its state (new,
+  open, replied, resolved, gone) kept up from one harvest to the next; your Decision and Reply columns are kept.
+- Questions in lockstep, `kit-questions sync --project P`: the tracker, the drafts' open-questions section, and the
+  open-questions document compared; a question open in the tracker that one leaves out, one answered but still
+  listed, or one listed that isn't tracked puts it out of step (exit 1, so a build can stop on it); a question worded
+  differently is a warning (`--strict` counts it).
+- Agent report cards, `kit-reportcard`: each agent's month: runs from your sessions, kit-run, and the review loop,
+  finished and failed, the model, tokens and estimated cost, time a run takes, briefs the linter flagged, review
+  findings you accepted, changed, or overturned, your verdicts on its drafts (`mark AGENT VERDICT --write`), and a
+  note on its model. New settings `BRIEF_LINT`, `REVIEW_READINESS_BRIEF`, `REVIEW_READINESS_DAYS`
+  (tests/test_brieflint.py, test_cost_tasks.py, test_iadrift.py, test_coverage_trend.py, test_review_readiness.py,
+  test_legibility.py, test_glossary_insert.py, test_notecoach.py, test_comments_harvest.py, test_questions_sync.py,
+  test_reportcard.py).
+
 ## [1.8.16] - 2026-12-11
 
 ### Fixed

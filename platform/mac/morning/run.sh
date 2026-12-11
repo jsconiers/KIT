@@ -738,6 +738,16 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
       > briefs/extra-timeoff.txt 2>> "$LOG" || rm -f briefs/extra-timeoff.txt
     [ -s briefs/extra-timeoff.txt ] || rm -f briefs/extra-timeoff.txt
   fi
+  # Review readiness (REVIEW_READINESS_BRIEF, default on; 1.8.17): on the morning run, the design and architecture
+  # reviews on your calendar in the next REVIEW_READINESS_DAYS (14) days whose document isn't ready: its "ready for
+  # ARB" score, the sign-offs still needed, and the cover check (kit-meetprep --reviews --brief). Nothing when every
+  # review is ready. Read-only on the calendar and the library, no model call, [work].
+  if [ "$MODE" = "morning" ] && [ "${REVIEW_READINESS_BRIEF:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-meetprep" ]; then
+    perl -e 'alarm shift; exec @ARGV' 240 python3 "$KIT/.install/shared/bin/kit-meetprep" --reviews --brief \
+      --days "${REVIEW_READINESS_DAYS:-14}" > briefs/extra-review-readiness.txt 2>> "$LOG" \
+      || rm -f briefs/extra-review-readiness.txt
+    [ -s briefs/extra-review-readiness.txt ] || rm -f briefs/extra-review-readiness.txt
+  fi
   # Decision journal (DECISION_JOURNAL_BRIEF, default on; 1.8.15): on the weekly review, the decisions whose look-back
   # date has come: work ones ([work]) and personal ones ("(personal)") in sections of their own. No model call.
   if [ "$MODE" = "weekly" ] && [ "${DECISION_JOURNAL_BRIEF:-on}" != "off" ] && [ -f "$KIT/decision-journal/journal.md" ] \

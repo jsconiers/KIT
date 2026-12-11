@@ -7,13 +7,27 @@
   kit-meetprep ... --minutes 120   meetings starting within this many minutes (default 120)
   kit-meetprep ... --force         rewrite packs that already exist
   kit-meetprep --today             list today's packs
+  kit-meetprep --reviews [--days 14] [--brief] [--json-out]
+                                   review readiness (1.8.17): each design or architecture review on your calendar in
+                                   the next N days (14), matched to its project, with the draft's "ready for ARB"
+                                   score (kit-review-loop score), its sign-offs (kit-signoff status), and its cover
+                                   check (kit-cover), so there's time to fix it before the meeting. The calendar
+                                   comes from kitcal, read only, or from --json FILE. --brief prints only the
+                                   reviews whose document isn't ready, for the morning brief ([work]); --json-out
+                                   gives the result as JSON
 
 Each pack goes to briefs/meetprep/<date>-<HHMM>-<slug>.md: the title and time, who's there by role
 (the organizer, invited attendees, and the roles in a matching project's stakeholder map; never
 names or addresses), related queue items, pending meeting actions and commitments, related library
 documents (kit-precedent), the pre-read for a design or architecture review (kit-preread, or how to
-make one), and what to decide. All-day events, events you declined, and events with no attendees are
-skipped. A pure script: no Claude run, no network, nothing sent.
+make one), the review readiness when it's a review of a project's document, and what to decide. All-day
+events, events you declined, and events with no attendees are skipped. A pure script: no Claude run, no
+network, nothing sent.
+
+A review is matched to the project whose folder name (under <library root>/artifacts/) the meeting's title
+carries: every word of it, or most of a longer one. Readiness reads what Kit's tools already keep: the review
+notes, decisions, and drafts (kit-review-loop), the sign-off ledger (kit-signoff), and the latest draft's cover,
+properties, and history (kit-cover). Nothing in the project is changed.
 """
 import argparse
 import datetime as dt
@@ -78,9 +92,207 @@ def load_events(args):
 
 
 def wanted(e):
-    if e.get("all_day") or not e.get("has_attendees"):
+    if e.get("all_day") or not (e.get("has_attendees") or (isinstance(e.get("attendees"), int) and e["attendees"] > 0)
+                                or (isinstance(e.get("attendees"), list) and e["attendees"])):
         return False
     return str(e.get("my_response") or "").lower() not in ("declined", "decline")
+
+
+def title_of(e):
+    return kd.mask(e.get("subject") or e.get("title") or "(no subject)")
+
+
+# ---------------------------------------------------------------- review readiness (1.8.17)
+NAME_STOP = {"the", "and", "for", "of", "to", "a", "an", "in", "on", "v1", "v2", "new", "project", "design", "review"}
+
+
+def kitcal_command():
+    exe = shutil.which("kitcal")
+    if exe:
+        return [sys.executable, exe] if exe.endswith(".py") else [exe]
+    if os.name == "nt":
+        win = kd.KIT / ".install" / "platform" / "windows"
+        if (win / "bin" / "kitcal.cmd").exists():
+            return [str(win / "bin" / "kitcal.cmd")]
+        if (win / "calendar" / "kitcal.py").exists():
+            return [sys.executable, str(win / "calendar" / "kitcal.py")]
+        return None
+    mac = pathlib.Path.home() / ".local/bin/kitcal"
+    return [str(mac)] if mac.exists() else None
+
+
+def calendar_events(days):
+    """(events, note): kitcal's events from now to N days out, read only."""
+    cmd = kitcal_command()
+    if not cmd:
+        return [], "kitcal isn't installed here, so the calendar wasn't read"
+    t0 = kd.today()
+    try:
+        r = subprocess.run(cmd + ["events", "--from", t0.isoformat(), "--to", (t0 + dt.timedelta(days=days)).isoformat()],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+        evs = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        evs = None
+    if evs is None:
+        return [], "the calendar didn't answer (is Outlook running?)"
+    out = []
+    for e in evs if isinstance(evs, list) else []:
+        try:
+            start = dt.datetime.fromisoformat(str(e.get("start")))
+            end = dt.datetime.fromisoformat(str(e.get("end"))) if e.get("end") else start
+        except (ValueError, AttributeError):
+            continue
+        out.append(dict(e, start=start.replace(tzinfo=None), end=end.replace(tzinfo=None)))
+    return out, "from your calendar (kitcal), read only"
+
+
+def match_project(title):
+    """The project folder whose name the title carries, or None."""
+    root = kd.library_root()
+    if not root or not (root / "artifacts").is_dir():
+        return None
+    tw = {w.lower() for w in re.findall(r"[A-Za-z0-9]+", title)}
+    best, score = None, 0
+    for proj in sorted((root / "artifacts").iterdir()):
+        if not proj.is_dir() or proj.name.startswith("."):
+            continue
+        words = [w for w in re.findall(r"[a-z0-9]+", proj.name.lower()) if w not in NAME_STOP]
+        if not words:
+            continue
+        have = sum(1 for w in words if w in tw)
+        if have == len(words) or (len(words) >= 3 and have >= len(words) - 1):
+            if have > score:
+                best, score = proj, have
+    return best
+
+
+def run_json(args, timeout=120):
+    tool = BIN / args[0]
+    if not tool.exists():
+        return None
+    try:
+        r = subprocess.run([sys.executable, str(tool), *args[1:]], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout, env=dict(os.environ))
+        return json.loads(r.stdout) if r.stdout.strip().startswith(("{", "[")) else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def readiness(proj):
+    """What the review would find: the score, the sign-offs, and the cover check of the latest draft."""
+    score = run_json(["kit-review-loop", "score", str(proj), "--json"])
+    signs = run_json(["kit-signoff", "status", str(proj), "--json"])
+    draft = (score or {}).get("draft")
+    cover = None
+    if draft and pathlib.Path(draft).suffix.lower() in (".docx", ".pptx") and pathlib.Path(draft).is_file():
+        cover = run_json(["kit-cover", draft, "--json"])
+    docs = (signs or {}).get("documents") or []
+    stem = pathlib.Path(draft).stem.lower() if draft else ""
+    doc = next((d for d in docs if d.get("document") and d["document"].lower() in stem), None)
+    out = {"project": proj.name, "score": None, "verdict": None, "headline": None, "draft": draft,
+           "signoff": None, "cover": None, "ready": True, "todo": []}
+    if score:
+        out.update(score=score.get("score"), verdict=score.get("verdict"), headline=score.get("headline"))
+        if score.get("verdict") != "ready":
+            out["ready"] = False
+            out["todo"].append(f"kit-review-loop score {proj.name} lists what's open; kit-review-loop run {proj.name} "
+                               "DRAFT reviews it again")
+    else:
+        out["ready"] = False
+        out["headline"] = "no readiness score (no review notes yet?)"
+        out["todo"].append(f"kit-review-loop run {proj.name} DRAFT, for its first review")
+    if doc:
+        need = doc.get("still_needed") or []
+        out["signoff"] = {"document": doc["document"], "version": doc.get("latest"), "approved": doc.get("approved"),
+                          "still_needed": need, "edited_since": bool(doc.get("latest_edited_since_approval"))}
+        if need or doc.get("latest_edited_since_approval"):
+            out["ready"] = False
+    if cover is not None and isinstance(cover, dict):
+        out["cover"] = {"fail": len(cover.get("fail") or []), "warn": len(cover.get("warn") or []),
+                        "first": (cover.get("fail") or cover.get("warn") or [""])[0]}
+        if cover.get("fail"):
+            out["ready"] = False
+            out["todo"].append(f"kit-cover \"{draft}\" shows what to fix on the cover")
+    return out
+
+
+def readiness_lines(r):
+    lines = [r["headline"] or "no readiness score"]
+    so = r.get("signoff")
+    if so:
+        word = "approved" if so["approved"] else "not approved"
+        line = f"sign-offs: {so['document']} v{so['version'] or '?'} {word}"
+        if so["still_needed"]:
+            line += f"; still needed: {', '.join(so['still_needed'])}"
+        if so["edited_since"]:
+            line += "; changed since it was signed off"
+        lines.append(line)
+    else:
+        lines.append("sign-offs: none recorded for this draft")
+    cv = r.get("cover")
+    if cv:
+        lines.append("cover: " + (f"{cv['fail']} to fix ({kd.clip(cv['first'], 90)})" if cv["fail"] else
+                                  f"{cv['warn']} warning{'s' if cv['warn'] != 1 else ''}" if cv["warn"] else "fine"))
+    return lines
+
+
+def reviews(events, days):
+    t0 = kd.now()
+    t1 = dt.datetime.combine(t0.date() + dt.timedelta(days=days), dt.time.max)   # through the last day
+    out = []
+    for e in sorted(events, key=lambda e: e["start"]):
+        title = title_of(e)
+        if not wanted(e) or not REVIEW.search(title) or not t0 <= e["start"] <= t1:
+            continue
+        proj = match_project(title)
+        rec = {"title": title, "start": e["start"].isoformat(timespec="minutes"),
+               "days": (e["start"].date() - t0.date()).days, "project": proj.name if proj else None}
+        if proj:
+            rec["readiness"] = readiness(proj)
+        out.append(rec)
+    return out
+
+
+def when_text(r):
+    d = dt.datetime.fromisoformat(r["start"])
+    rel = "today" if r["days"] == 0 else "tomorrow" if r["days"] == 1 else f"in {r['days']} days"
+    return f"{d:%a %d-%b %H:%M} ({rel})"
+
+
+def render_reviews(recs, days, note=""):
+    if not recs:
+        return f"Review readiness: no design or architecture review on your calendar in the next {days} days." + \
+            (f" ({note})" if note and "read only" not in note else "") + "\n"
+    out = [f"Review readiness: {len(recs)} review meeting{'s' if len(recs) != 1 else ''} in the next {days} days"]
+    for r in recs:
+        out.append(f"- {when_text(r)}, \"{r['title']}\": " + (r["project"] or "no project matched"))
+        rd = r.get("readiness")
+        if not rd:
+            out.append("    Name the project in the invite, or run kit-review-loop score PROJECT yourself.")
+            continue
+        out += [f"    {x}" for x in readiness_lines(rd)]
+        if rd["todo"]:
+            out.append("    Next: " + "; ".join(rd["todo"]))
+    out.append("Read only: nothing was changed, sent, or answered.")
+    return "\n".join(out) + "\n"
+
+
+def brief_reviews(recs):
+    bad = [r for r in recs if r.get("readiness") and not r["readiness"]["ready"]]
+    if not bad:
+        return ""
+    out = ["[work] Reviews coming up that aren't ready"]
+    for r in bad:
+        rd = r["readiness"]
+        bits = [rd["headline"] or "no score"]
+        so = rd.get("signoff")
+        if so and so["still_needed"]:
+            bits.append(f"sign-off still needed: {', '.join(so['still_needed'])}")
+        if rd.get("cover") and rd["cover"]["fail"]:
+            bits.append(f"cover: {rd['cover']['fail']} to fix")
+        out.append(f"- {kd.clip(r['title'], 70)}, {when_text(r)}: " + "; ".join(bits) + " [work]")
+    out.append(f"(kit-meetprep --reviews for the detail)")
+    return "\n".join(out) + "\n"
 
 
 def stakeholder_roles(title):
@@ -158,7 +370,7 @@ def prereads(title):
 
 
 def pack(e):
-    title = kd.mask(e.get("subject") or "(no subject)")
+    title = title_of(e)
     resp = str(e.get("my_response") or "").lower()
     roles = ["you (organizer)" if resp == "organizer" else "organizer", "invited attendees"]
     sroles, proj = stakeholder_roles(title)
@@ -183,6 +395,13 @@ def pack(e):
         out += [f"- The red team's pre-read: {p}" for p in pre] or [
             f"- A design document to read first? `kit-preread FILE --meeting \"{title}\"` gives the red team's "
             "top findings and five questions to ask."]
+    if REVIEW.search(title):
+        rp = match_project(title)
+        if rp:
+            out += ["", f"## Review readiness ({rp.name})", ""]
+            rd = readiness(rp)
+            out += [f"- {x}" for x in readiness_lines(rd)]
+            out += [f"- Next: {t}" for t in rd["todo"]]
     out += ["", "## What to decide", ""]
     out += [f"- {d}" for d in decide] or ["- Set the decision you want from this meeting before it starts."]
     out += ["", f"_Prepared {kd.fmt(kd.today())} by kit-meetprep. Information only; nothing was sent._", ""]
@@ -196,7 +415,25 @@ def main(argv):
     ap.add_argument("--minutes", type=int, default=120)
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--today", action="store_true")
+    ap.add_argument("--reviews", action="store_true")
+    ap.add_argument("--days", type=int, default=14)
+    ap.add_argument("--brief", action="store_true")
+    ap.add_argument("--json-out", action="store_true")
     args = ap.parse_args(argv)
+    if args.reviews:
+        days = max(1, min(args.days, 60))
+        if args.json or args.from_config:
+            events, note = load_events(args), ""
+        else:
+            events, note = calendar_events(days)
+        recs = reviews(events, days)
+        if args.json_out:
+            print(json.dumps({"days": days, "note": note, "reviews": recs}, indent=2))
+        elif args.brief:
+            print(brief_reviews(recs), end="")
+        else:
+            print(render_reviews(recs, days, note), end="")
+        return 0
     if args.today:
         packs = sorted(OUT.glob(f"{kd.today().isoformat()}-*.md"))
         print(f"kit-meetprep: {len(packs)} pack(s) for today")

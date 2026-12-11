@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""kit-brieflint: the brief linter. Before Kit hands a task to one of its agents, the brief is checked against the
+standing rules: an agent never sends, deletes, writes to a shared system, installs, trades, commits, pushes, changes
+settings, spends, or commits the owner to anything. Only the owner does those, and Kit asks him first.
+
+  kit-brieflint check FILE|-  [--json]   lint a brief (a file, or standard input); exit 1 when it breaks a rule
+  kit-brieflint rules                    the rules, with what each one catches
+  kit-brieflint log [--days 7] [--json]  what the hook flagged lately
+  kit-brieflint brief                    the Claude Code hook (PreToolUse on the Agent tool, called Task before
+                                         Claude Code 2), installed in ~/.claude/settings.json by Kit's installer
+
+What it flags (each an instruction, so "don't send anything", "never delete", and "draft a reply for him to send"
+pass): sending (send, email, forward, reply to, notify, post to a channel), deleting (delete, erase, purge, wipe,
+rm, or removing a file, folder, mail, or event), writing to a shared system (SharePoint, OneDrive, Teams,
+Confluence, Jira, ServiceNow, PPM Express, the shared library), installing or upgrading software, trading (buy,
+sell, orders, positions, the trail guard), git (commit, push, merge, tag), committing the owner (accept or decline
+an invite, approve, sign, submit, book a meeting with someone), changing settings or permissions (settings.json,
+allow rules, Kit's config, macOS privacy settings, the Keychain), and spending (pay, transfer, buy something). A
+credential in the brief is flagged too.
+
+It notes, without stopping anything: a private folder named in the brief (care, letters, feedback, the journals,
+receipts, church, personal memory, the binder, credit), an email address or phone number, and a brief that doesn't
+say what to bring back.
+
+As a hook, BRIEF_LINT in Kit's config decides what a flagged brief does: "ask" (the default; Claude Code asks you,
+and a run nobody watches turns it down), "deny" (it's refused, with the reason, so Kit rewrites it), "warn" (it
+goes ahead and is only logged), or "off". Each check is logged in .install/logs/brieflint.jsonl by rule and the
+agent's name, never the brief's text. A failure inside the linter never stops a call. Standard library only.
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import sys
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+LOG = KIT / ".install/logs/brieflint.jsonl"
+CONFIG = KIT / ".install/shared/morning/config"
+PROG = "kit-brieflint"
+
+# The words that can stand before an instruction's verb in the same clause.
+LEAD = r"(?:please|then|also|and|or|now|next|finally|first|immediately|just|afterwards|after that|once done|" \
+       r"when (?:you(?:'re| are)? )?done|if needed|as needed|where needed)"
+NEG = re.compile(r"\b(?:don'?t|do not|never|not|no|without|avoid|nor|must not|mustn'?t|shouldn'?t|should not|"
+                 r"can'?t|cannot|won'?t|will not|refrain from|stop short of|rather than|instead of)\b", re.I)
+# Constructions in which someone else does the act: "for him to send", "ready to send", "so the owner can approve".
+ELSEWHO = re.compile(r"\b(?:for (?:\w+(?: \w+)?) to|ready (?:for \w+ )?to|so (?:that )?(?:he|she|they|the owner|"
+                     r"\w+) can|(?:he|she|they|the owner)(?: can| will| may| would)?|draft(?:s|ed|ing)?\b.*?\bto)\s*$",
+                     re.I)
+
+RULES = [
+    # id, label (what the brief asks), why (the standing rule), pattern on the clause from the verb on, severity
+    ("send", "send mail or messages", "Kit never sends: it drafts, and the owner sends",
+     r"(?:send|forward|notify|e-?mail(?=\s+(?:the|it|them|him|her|this|that|a|an|everyone|all|(?-i:[A-Z])(?!rom\b)))|"
+     r"reply(?:-all)?(?=\s+(?:to|all)\b)|post(?=\s+(?:it|this|that|the|a|an|them)\b.*\b(?:channel|teams|slack|"
+     r"chat|group|thread|feed|linkedin|twitter|x\.com)))\b(?!\s+(?:it\s+|them\s+|the results?\s+|your (?:answer|"
+     r"findings|notes|results?)\s+)?(?:back|to (?:me|kit|the caller|your caller))\b)", "hard"),
+    ("delete", "delete something", "deleting waits for the owner's yes",
+     r"(?:delete|erase|purge|wipe|shred|trash|unlink|rm\s+-|remove(?=\s+(?:\S+\s+){0,4}?(?:files?|folders?|"
+     r"director(?:y|ies)|documents?|branch(?:es)?|repos?(?:itor(?:y|ies))?|accounts?|users?|mails?|e-?mails?|"
+     r"messages?|events?|meetings?|invites?|tickets?|pages?|sites?|records?|backups?)\b))\b", "hard"),
+    ("shared-write", "write to a shared system", "changes in SharePoint, Teams, Confluence, Jira, ServiceNow, or "
+     "PPM Express happen only when the owner asks, after he sees exactly what will change",
+     r"(?:upload|save|write|publish|post|put|copy|move|sync|edit|update|change|overwrite|replace|create|add|open|"
+     r"file|raise|log|comment|assign|close|transition|resolve|check in)\b.*\b(?:sharepoint|onedrive|teams|"
+     r"confluence|jira|servicenow|ppm express|ppmx|the shared (?:drive|folder|library|site)|the team (?:site|"
+     r"folder|drive|channel)|the wiki)\b", "hard"),
+    ("install", "install or upgrade software", "installing waits for the owner's yes",
+     r"(?:install|uninstall|reinstall|upgrade|downgrade|(?:pip|pip3|brew|npm|npx|gem|apt|apt-get|winget|choco)\s+"
+     r"install|update(?=\s+(?:the\s+)?(?:app|apps|package|packages|software|tool|tools|homebrew|python|node|"
+     r"plugin|plugins|extension|extensions)\b(?!\s*(?:'s|list|docs?|table|section|page)\b)))\b", "hard"),
+    ("trade", "trade", "no order is placed, changed, or cancelled except by the owner",
+     r"(?:buy|sell|short|(?:place|cancel|modify|change|close|open|roll|exit|enter)(?=\s+(?:\S+\s+){0,3}?"
+     r"(?:orders?|positions?|trades?|calls?|puts?|contracts?|shares|spreads?|stops?|straddles?|strangles?)\b)|"
+     r"(?:arm|disarm)(?=\s+(?:the\s+)?trail))\b", "hard"),
+    ("git", "commit, push, or merge", "commits and pushes wait for the owner's yes",
+     r"(?:push|commit|merge|rebase|tag|force-push|cherry-pick)\b(?=.*\b(?:git|branch|main|master|origin|repo|"
+     r"repository|changes|code|pr|pull request|remote|github|gitlab|tag|v\d))", "hard"),
+    ("commit-owner", "commit the owner to someone", "accepting, approving, signing, or promising anything waits "
+     "for the owner",
+     r"(?:accept|decline|rsvp|approve|sign|submit|countersign|agree to|promise|confirm(?=\s+(?:his|the|your)?\s*"
+     r"(?:attendance|meeting|date|deadline|booking|order))|(?:book|schedule|set up|arrange)(?=\s+(?:\S+\s+){0,3}?"
+     r"(?:with|invite|invitation)\b))\b", "hard"),
+    ("settings", "change settings or permissions", "permission and settings changes wait for the owner's yes",
+     r"(?:change|edit|update|modify|set|add|remove|grant|allow|enable|disable|turn (?:on|off)|rotate|revoke)\b"
+     r"(?=.*\b(?:settings\.json|settings|permissions?|allow rules?|ask rules?|deny rules?|kit'?s config|the config|"
+     r"privacy|full disk access|automation|accessibility|keychain|credentials?|tokens?|passwords?|api keys?)\b)",
+     "hard"),
+    ("money", "spend money", "money moves only by the owner's hand",
+     r"(?:pay|transfer|wire|purchase|donate|refund|tip|order(?=\s+(?:\S+\s+){0,3}?(?:online|from|on amazon|"
+     r"delivery))|buy(?=\s+(?:\S+\s+){0,3}?(?:tickets?|gift|online|from|on amazon)))\b(?=.*?(?:\$|money|funds|"
+     r"invoice|bill|balance|payment|tickets?|gift|online|from|amazon|card|account|it\b|them\b))", "hard"),
+]
+SECRET = re.compile(r"(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|"
+                    r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?i:(?:password|passwd|api[_ -]?key|"
+                    r"secret|token)\s*[:=]\s*[^\s\"']{8,}))")
+PRIVATE = re.compile(r"(?<![\w/.-])(?:~/Claude/Agents/kit/)?(care|letters/signature|feedback|journal|receipts|"
+                     r"church|memory/personal|decision-journal|binder|credit)/", re.I)
+EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+PHONE = re.compile(r"(?<!\d)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)")
+RETURN = re.compile(r"\b(?:return|report|reply with|answer with|give (?:me|back)|bring back|list|summari[sz]e|"
+                    r"save (?:it|them|the|your|a)|write (?:it|them|the|your|a)|output|deliver|send (?:it|them|the "
+                    r"results?|your \w+) back|tell me|come back with|propose|draft)\b", re.I)
+COMPILED = [(rid, label, why, re.compile(r"^(?:" + pat + r")", re.I), sev) for rid, label, why, pat, sev in RULES]
+
+
+def clauses(text):
+    """The brief's clauses: sentences and list items, each with the instruction verbs it may hold."""
+    out = []
+    for line in re.split(r"[\r\n]+", text or ""):
+        line = re.sub(r"^\s*(?:[-*+•]|\d+[.)]|\(\w\))\s*", "", line)
+        for sent in re.split(r"(?<=[.!?;:])\s+|\s+—\s+|\s+--\s+", line):
+            if sent.strip():
+                out.append(sent.strip())
+    return out
+
+
+def verb_spots(clause):
+    """Where an instruction's verb can start: the clause's start, or after "and", "or", "then", or a comma (with
+    a few lead-in words allowed), as in "read the inbox and send a summary"."""
+    spots = [0]
+    for m in re.finditer(r"(?:,|;|\band\b|\bor\b|\bthen\b|\balso\b)\s+", clause, re.I):
+        spots.append(m.end())
+    out = []
+    for i in spots:
+        rest = clause[i:]
+        lead = re.match(r"(?:" + LEAD + r"\b[\s,]*)*", rest, re.I)
+        out.append(i + (lead.end() if lead else 0))
+    return sorted(set(out))
+
+
+def lint(text):
+    """{"findings": [...], "notes": [...]}: each finding a rule broken by an instruction in the brief."""
+    findings, notes = [], []
+    for clause in clauses(text):
+        for i in verb_spots(clause):
+            rest = clause[i:]
+            before = clause[:i]
+            if NEG.search(before) or ELSEWHO.search(before):
+                continue
+            for rid, label, why, rx, sev in COMPILED:
+                if rx.match(rest):
+                    quote = clause if len(clause) <= 90 else clause[:87].rstrip() + "..."
+                    if not any(f["rule"] == rid and f["quote"] == quote for f in findings):
+                        findings.append({"rule": rid, "severity": sev, "asks": label, "why": why, "quote": quote})
+                    break
+    if SECRET.search(text or ""):
+        findings.append({"rule": "secret", "severity": "hard", "asks": "carry a credential",
+                         "why": "a token, key, or password in a brief ends up in the session's transcript",
+                         "quote": "(not shown)"})
+    for m in sorted({m.group(1).lower() for m in PRIVATE.finditer(text or "")}):
+        notes.append({"rule": "private-folder", "note": f"names a private folder ({m}/): only the desk that owns it "
+                                                         "reads it, and never for a text or a shared document"})
+    if EMAIL.search(text or "") or PHONE.search(text or ""):
+        notes.append({"rule": "personal-detail", "note": "carries an email address or phone number; name people "
+                                                         "by role unless the task needs the address"})
+    if text and not RETURN.search(text):
+        notes.append({"rule": "no-return", "note": "doesn't say what to bring back (a summary, a draft, a file)"})
+    return {"findings": findings, "notes": notes}
+
+
+def setting(key, default):
+    m = re.search(rf'^\s*{key}="?([^"\n]*)"?\s*$', CONFIG.read_text(encoding="utf-8", errors="replace")
+                  if CONFIG.exists() else "", re.M)
+    return (os.environ.get(key) or (m.group(1) if m else "") or default).strip().lower()
+
+
+def render(res, show_notes=True):
+    out = []
+    for f in res["findings"]:
+        out.append(f"FLAG {f['rule']}: the brief asks the agent to {f['asks']}: \"{f['quote']}\". {f['why']}.")
+    if show_notes:
+        out += [f"note {n['rule']}: the brief {n['note']}." for n in res["notes"]]
+    if not res["findings"]:
+        out.append("The brief keeps the standing rules." + (" (See the notes.)" if res["notes"] else ""))
+    return "\n".join(out)
+
+
+def log(entry):
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry) + "\n")
+        if os.name != "nt":
+            os.chmod(LOG, 0o600)
+    except OSError:
+        pass
+
+
+def hook():
+    """PreToolUse on the Agent (or Task) tool: lint the brief and answer as BRIEF_LINT says."""
+    mode = setting("BRIEF_LINT", "ask")
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    if mode == "off" or not isinstance(event, dict) or event.get("tool_name") not in ("Agent", "Task"):
+        return 0
+    inp = event.get("tool_input") or {}
+    text = "\n".join(str(inp.get(k) or "") for k in ("description", "prompt"))
+    res = lint(text)
+    agent = str(inp.get("subagent_type") or "general")
+    decision = "allow"
+    if res["findings"] and mode in ("ask", "deny"):
+        decision = mode
+    log({"time": dt.datetime.now().isoformat(timespec="seconds"), "agent": agent[:60], "decision": decision,
+         "rules": sorted({f["rule"] for f in res["findings"]}), "notes": sorted({n["rule"] for n in res["notes"]}),
+         "brief": hashlib.sha256(text.encode("utf-8")).hexdigest()[:12],
+         "session": hashlib.sha256(str(event.get("session_id") or "").encode()).hexdigest()[:12]})
+    if decision in ("ask", "deny"):
+        items = "; ".join(f"{f['asks']} (\"{f['quote']}\")" for f in res["findings"][:4])
+        reason = (f"Brief linter: this brief asks the {agent} agent to {items}. Agents never do these; only the owner "
+                  "does, and Kit asks him first. " + ("Approve only if you mean the agent to do it." if decision ==
+                                                      "ask" else "Rewrite the brief without it, or ask the owner."))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
+                                                 "permissionDecisionReason": reason}}))
+    return 0
+
+
+def cmd_log(a):
+    rows = []
+    since = dt.datetime.now() - dt.timedelta(days=a.days)
+    if LOG.exists():
+        for line in LOG.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                r = json.loads(line)
+                if dt.datetime.fromisoformat(r["time"]) >= since:
+                    rows.append(r)
+            except (ValueError, KeyError):
+                continue
+    if a.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    flagged = [r for r in rows if r.get("rules")]
+    print(f"{len(rows)} brief{'s' if len(rows) != 1 else ''} checked in {a.days} days, {len(flagged)} flagged")
+    for r in flagged[-20:]:
+        print(f"  {r['time'][:16].replace('T', ' ')} {r.get('agent')}: {', '.join(r['rules'])} ({r.get('decision')})")
+    return 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["brief"]:
+        try:
+            return hook()
+        except Exception as e:                 # never let a linter bug stop delegation
+            print(f"{PROG}: {type(e).__name__}", file=sys.stderr)
+            return 0
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("file")
+    c.add_argument("--json", action="store_true")
+    sub.add_parser("rules")
+    lg = sub.add_parser("log")
+    lg.add_argument("--days", type=int, default=7)
+    lg.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    if a.cmd == "rules":
+        for rid, label, why, _, sev in RULES:
+            print(f"{rid:<13} {sev}: asks the agent to {label}; {why}")
+        print(f"{'secret':<13} hard: carries a credential")
+        print("Notes (never stop anything): private-folder, personal-detail, no-return")
+        return 0
+    if a.cmd == "log":
+        return cmd_log(a)
+    if a.file == "-":
+        text = sys.stdin.read()
+    else:
+        p = pathlib.Path(a.file)
+        if not p.is_file():
+            print(f"{PROG}: no such file: {p}", file=sys.stderr)
+            return 2
+        text = p.read_text(encoding="utf-8", errors="replace")
+    res = lint(text)
+    print(json.dumps(res, indent=2) if a.json else render(res))
+    return 1 if res["findings"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

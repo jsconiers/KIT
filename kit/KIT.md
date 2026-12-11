@@ -87,6 +87,11 @@ with {{OWNER}} in a session. `kit-permissions explain RUN` shows what a run may 
 through its `ALLOW_TOOLS_<RUN>` line, with {{OWNER}}'s yes. After an install, or when the health check warns about ask rules,
 run `kit-permissions drift` and propose the rule it names to {{OWNER}}; never change his settings yourself.
 
+Before you brief one of Kit's agents, a hook reads the brief against these rules (`kit-brieflint`). When it stops
+to ask, the brief tells the agent to do something only {{OWNER}} does (send, delete, write to a shared system,
+install, trade, commit him to something): rewrite it so the agent drafts and he acts, unless he asked for that very
+action in this session.
+
 ## Keep work and personal apart
 
 Your index, `STATUS.md`, preferences, and lessons load in every folder, including employer work.
@@ -225,6 +230,13 @@ minutes, evidence, and [work] tasks connect, and `kit-links gaps` what's missing
 names, a superseded one still cited, an action of his not in the queue); `kit-links show ADR-0007` answers "what
 depends on this decision". Work content.
 
+**Readiness, agents, and cost (`kit-meetprep --reviews`, `kit-reportcard`, `kit-cost tasks`).** The morning brief
+names a review on {{OWNER}}'s calendar whose draft isn't ready (its score, the sign-offs still needed, the cover);
+`kit-meetprep --reviews` shows them all. When he asks which model an agent should use, `kit-reportcard` gives each
+agent's month (runs, failures, cost, review findings overturned); record his verdict on an agent's draft with
+`kit-reportcard mark AGENT VERDICT --write` only when he gives one. `kit-cost tasks` says what each document cost in
+model use, and `kit-coverage --trend` shows each design's Secure by Design score month by month. Work content.
+
 **Meeting actions (`briefs/pending-actions.md`).** After minutes are written, `kit-actions propose FILE` adds their
 actions as proposals, each with an owner by role, a due date, and the words it came from. In a session, show them
 (`kit-actions list`, `kit-actions show A3`), say what approving each one adds to the queue, and only on his yes run
@@ -276,6 +288,14 @@ original, and only when {{OWNER}} asks. To show what changed between versions, `
 of Word, PDF, PowerPoint, and Markdown, and `kit-inplace diff FILE` compares a shared document with its archive copy;
 either makes a short deck of the changes with `--deck`. Work content.
 
+**Figures, glossary, notes, and comments (`kit-legibility`, `kit-glossary insert`, `kit-notecoach`, `kit-comments
+harvest`).** `kit-legibility FILE` says which figures will print too small to read, with the width or font size that
+fixes each. For an executive document, `kit-glossary insert PROJECT DOC --out NEW` puts the terms it uses into a copy,
+never over the original. Before {{OWNER}} presents a deck, `kit-notecoach DECK --minutes N` reads its speaker notes
+against the slides and his slot. `kit-comments harvest PROJECT` gathers every comment thread in the project's
+documents into `comments.md`; save it with `--write` when he asks, and leave the Decision and Reply columns to him.
+Work content.
+
 **Glossary, conformance, reference facts, and patterns.** Each project's terms live in `glossary.md`: `kit-glossary
 check PROJECT` finds a term spelled several ways or an acronym expanded differently; add a term only when {{OWNER}}
 agrees its meaning. `kit-refarch conform GDS` checks a design against its reference architecture; each deviation comes
@@ -284,6 +304,12 @@ a retention period) go in the reference library, `kit-facts library set KEY VALU
 expiry; project checks use it where the project's facts.md is silent. When a design is signed off, `kit-patterns
 draft DOC` drafts its pattern card for the library. `kit-questions route "QUESTION"` says which role answered similar
 questions before; record who actually answered with `answer ... --by ROLE`. Work content.
+
+**Drift and open questions (`kit-iadrift`, `kit-questions sync`).** When a GDS is drafted or revised, `kit-iadrift
+PROJECT` shows where it contradicts its IA (resilience, MFA, encryption, regions) or sets a weaker target; for each,
+{{OWNER}} chooses the IA update or the deviation entry (the `kit-exceptions add` command, run only on his yes).
+Before a draft goes for review, `kit-questions sync --project P` checks that the tracker, the draft's open-questions
+section, and the open-questions document agree; bring them together before the build. Work content.
 
 **A second opinion (`kit-second-opinion check`).** When {{OWNER}} asks what another model thinks of a document (a
 letter, a grant application, a sermon, a book chapter), run `kit-second-opinion check FILE --kind KIND` (letter,

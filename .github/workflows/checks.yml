@@ -167,6 +167,21 @@ jobs:
           python3 tests/test_sessions.py
           python3 tests/test_timeoff_auto.py
           python3 tests/test_printpatch.py
+      - name: Brief linter, model cost per task, IA-to-GDS drift, Secure by Design trend, and review readiness tests
+        run: |
+          python3 tests/test_brieflint.py
+          python3 tests/test_cost_tasks.py
+          python3 tests/test_iadrift.py
+          python3 tests/test_coverage_trend.py
+          python3 tests/test_review_readiness.py
+      - name: Figure legibility, glossary insert, speaker notes, comment harvest, questions in lockstep, and report cards tests
+        run: |
+          python3 tests/test_legibility.py
+          python3 tests/test_glossary_insert.py
+          python3 tests/test_notecoach.py
+          python3 tests/test_comments_harvest.py
+          python3 tests/test_questions_sync.py
+          python3 tests/test_reportcard.py
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

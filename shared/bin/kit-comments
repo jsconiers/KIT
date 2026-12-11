@@ -10,6 +10,16 @@
         they were. FILE is never changed. For a shared document, strip into the scratch copy and put it back with
         kit-inplace: begin FILE, strip FILE --out SCRATCH, then kit-inplace write FILE --from SCRATCH
 
+  kit-comments harvest PROJECT [FILE ...] [--write] [--json]
+        every comment thread in the project's documents gathered into one tracked list (1.8.17), PROJECT/comments.md:
+        a row per thread with the document, who raised it (by initials), the date, the text it's on, the comment,
+        its replies, and its state: new (first seen this harvest), open, replied (the thread has a reply), resolved
+        (Resolve in Word or PowerPoint), or gone (no longer in the document). Your Decision and Reply columns are
+        kept from one harvest to the next; fill them in by hand. FILE limits it to those documents; otherwise the
+        latest version of each Word document and deck in the project (archive and reviews folders left out). A
+        document on SharePoint carries its comments in the file, so harvest the synced copy. Shows the list and
+        what changed; --write saves it
+
 Resolved means Word's "Resolve" (the thread's done mark, kept in the document since Word 2013). A comment with no
 done mark is open. The copy changes only the comments and their anchors: the text, tracked changes, and formatting
 are left as they are, and every part it touches must still read as XML or nothing is written. Exit 0, 1 when there
@@ -22,9 +32,14 @@ import pathlib
 import re
 import shutil
 import sys
+import datetime as dt
+import hashlib
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_doctext as dtx  # noqa: E402
 
 PROG = "kit-comments"
 NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -249,9 +264,197 @@ def show(c, indent=""):
     return f"{indent}- [{state}] {who}{when}{on}: {clip(c['text'], 240)}"
 
 
+# ---------------------------------------------------------------- harvest (1.8.17)
+TRACKER = "comments.md"
+COLS = ["ID", "Document", "By", "Date", "On", "Comment", "Replies", "State", "Decision", "Reply", "Updated"]
+SKIP_DIRS = {"archive", "archived", "old", "reviews", "_archive", ".git"}
+VER = re.compile(r"[\s_-]*\bv(\d+(?:\.\d+)*)\b", re.I)
+DATE_IN = re.compile(r"[\s_-]*\b(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Za-z]{3}-\d{4})\b")
+
+
+def family(path):
+    stem = pathlib.Path(path).stem
+    m = None
+    for m in VER.finditer(stem):
+        pass
+    name = DATE_IN.sub("", VER.sub("", stem))
+    name = re.sub(r"[\s_-]+$", "", re.sub(r"\s{2,}", " ", name)).strip(" _-") or stem
+    ver = tuple(int(x) for x in m.group(1).split(".")) if m else ()
+    return name, ver
+
+
+def initials(name):
+    name = (name or "").strip()
+    if not name:
+        return "?"
+    if "," in name:
+        last, _, first = name.partition(",")
+        name = f"{first} {last}"
+    parts = [w for w in re.split(r"[\s._-]+", name) if w and w[0].isalpha()]
+    return "".join(w[0].upper() for w in parts[:3]) or "?"
+
+
+def latest_documents(project):
+    by = {}
+    for f in project.rglob("*"):
+        rel = f.relative_to(project).parts
+        if not f.is_file() or f.suffix.lower() not in (".docx", ".pptx") or f.name.startswith(("~$", ".")) or \
+                {x.lower() for x in rel[:-1]} & SKIP_DIRS:
+            continue
+        name, ver = family(f)
+        key = (name.lower(), f.suffix.lower())
+        cur = by.get(key)
+        if cur is None or (ver, f.stat().st_mtime) > (family(cur)[1], cur.stat().st_mtime):
+            by[key] = f
+    return sorted(by.values(), key=lambda f: f.name.lower())
+
+
+def cellv(s):
+    return " ".join(str(s or "").replace("|", "/").split())
+
+
+def thread_key(doc, top):
+    raw = f"{doc.lower()}\n{' '.join(top['text'].split()).lower()}\n{' '.join((top.get('on') or '').split()).lower()}"
+    return "C-" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:6]
+
+
+def read_tracker(path):
+    rows, order = {}, []
+    if not path.is_file():
+        return rows, order
+    head = None
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        t = line.strip()
+        if not (t.startswith("|") and t.endswith("|")):
+            continue
+        cells = [c.strip() for c in t.strip("|").split("|")]
+        if head is None:
+            if cells and cells[0] == "ID":
+                head = cells
+            continue
+        if re.fullmatch(r"[\s:|-]+", t):
+            continue
+        rec = {h: (cells[i] if i < len(cells) else "") for i, h in enumerate(head)}
+        if rec.get("ID"):
+            rows[rec["ID"]] = rec
+            order.append(rec["ID"])
+    return rows, order
+
+
+def write_tracker(path, project, rows, order):
+    out = [f"# Review comments: {project.name}", "",
+           "Kept by kit-comments harvest. Each row is a comment thread from the project's documents: who raised it "
+           "(initials), the text it's on, the comment and its replies, and its state (new, open, replied, resolved, "
+           "gone). Decision and Reply are yours: fill them in here; a harvest keeps them.", "",
+           "| " + " | ".join(COLS) + " |", "|" + "---|" * len(COLS)]
+    for k in order:
+        r = rows[k]
+        out.append("| " + " | ".join(cellv(r.get(c, "")) for c in COLS) + " |")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def harvest(project, files, today):
+    docs = files or latest_documents(project)
+    rows, order = read_tracker(project / TRACKER)
+    seen, docs_read, changes = set(), set(), {"new": [], "state": [], "gone": []}
+    for f in docs:
+        name, _ver = family(f)
+        try:
+            cs = comments_of(f)
+        except Stop:
+            continue
+        docs_read.add(name.lower())
+        ids = {c["id"] for c in cs}
+        tops = [c for c in cs if not c["parent"] or c["parent"] not in ids]
+        for top in tops:
+            replies = [c for c in cs if c["parent"] == top["id"]]
+            k = thread_key(name, top)
+            if k in seen:
+                continue
+            seen.add(k)
+            state = "resolved" if top["done"] else "replied" if replies else "open"
+            rec = rows.get(k)
+            reply_text = "; ".join(f"{initials(r['author'])}: {clip(r['text'], 140)}" for r in replies)
+            on = str(top.get("on") or "")
+            base = {"ID": k, "Document": name, "By": initials(top["author"]), "Date": top["date"],
+                    "On": "a slide" if on.endswith(".xml") else clip(on, 80),
+                    "Comment": clip(top["text"], 300), "Replies": reply_text}
+            if rec is None:
+                first = "new" if state in ("open", "replied") else state
+                rows[k] = dict(base, State=first, Decision="", Reply="", Updated=today)
+                order.append(k)
+                if first == "new":
+                    changes["new"].append(k)
+            else:
+                old_state = rec.get("State", "")
+                replies_changed = rec.get("Replies", "") != cellv(reply_text)
+                if old_state != state or replies_changed:
+                    rec.update(base, State=state)
+                    if not (old_state == "new" and state == "open" and not replies_changed):
+                        rec["Updated"] = today          # new turning open on the next harvest isn't news
+                        if old_state != state:
+                            changes["state"].append((k, old_state, state))
+                else:
+                    rec.update({c: base[c] for c in ("Document", "By", "Date", "On", "Comment")})
+    for k in order:
+        r = rows[k]
+        if k not in seen and r.get("Document", "").lower() in docs_read and r.get("State") not in ("gone", "resolved"):
+            changes["gone"].append((k, r.get("State", "")))
+            r["State"] = "gone"
+            r["Updated"] = today
+    return rows, order, changes, docs
+
+
+def cmd_harvest(a):
+    project = dtx.project_dir(a.project)
+    files = []
+    for f in a.files or []:
+        files.append(dtx.find_doc(project, f))
+    today = os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+    rows, order, ch, docs = harvest(project, files, today)
+    path = project / TRACKER
+    counts = {}
+    for k in order:
+        st = rows[k].get("State", "")
+        counts[st] = counts.get(st, 0) + 1
+    if a.json:
+        print(json.dumps({"tracker": str(path), "documents": [str(d) for d in docs],
+                          "rows": [rows[k] for k in order], "changes": ch, "written": bool(a.write)}, indent=2,
+                         ensure_ascii=False))
+    else:
+        print(f"{PROG}: {project.name}: {len(order)} thread{'s' if len(order) != 1 else ''} from {len(docs)} "
+              f"document{'s' if len(docs) != 1 else ''}: " + ", ".join(f"{counts[s]} {s}" for s in
+                                                                    ("new", "open", "replied", "resolved", "gone")
+                                                                    if counts.get(s)))
+        for k in ch["new"]:
+            r = rows[k]
+            print(f"  new      {k} {r['Document']}, {r['By']}: {clip(r['Comment'], 110)}")
+        for k, old, new in ch["state"]:
+            print(f"  {new:<8} {k} (was {old}) {rows[k]['Document']}: {clip(rows[k]['Comment'], 90)}")
+        for k, old in ch["gone"]:
+            print(f"  gone     {k} (was {old}) {rows[k]['Document']}: {clip(rows[k]['Comment'], 90)}")
+        waiting = [k for k in order if rows[k].get("State") in ("new", "open") and not rows[k].get("Decision")]
+        if waiting:
+            print(f"  {len(waiting)} open with no decision yet: fill in Decision and Reply in {TRACKER}.")
+    if a.write:
+        write_tracker(path, project, rows, order)
+        if not a.json:
+            print(f"{PROG}: wrote {path}")
+    elif not a.json:
+        print(f"{PROG}: nothing written; --write saves {path}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
+    hv = sub.add_parser("harvest")
+    hv.add_argument("project")
+    hv.add_argument("files", nargs="*")
+    hv.add_argument("--write", action="store_true")
+    hv.add_argument("--json", action="store_true")
     li = sub.add_parser("list")
     li.add_argument("file")
     g = li.add_mutually_exclusive_group()
@@ -264,6 +467,12 @@ def main(argv=None):
     st.add_argument("--all", action="store_true", help="remove every comment, not only the resolved ones")
     st.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "harvest":
+        try:
+            return cmd_harvest(a)
+        except (Stop, dtx.Stop) as e:
+            print(f"{PROG}: {e}", file=sys.stderr)
+            return getattr(e, "code", 2)
     src = pathlib.Path(os.path.expanduser(a.file))
     try:
         if not src.is_file():

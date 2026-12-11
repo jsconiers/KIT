@@ -24,6 +24,14 @@
   kit-questions route TEXT [--project P] [--json]
                               which role to ask: the roles that answered the most similar questions before,
                               ranked, each with the questions it answered
+  kit-questions sync --project P [--draft FILE ...] [--doc FILE] [--strict]
+                              questions in lockstep (1.8.17): the tracker (questions.md), the open-questions section
+                              of the latest IA and GDS drafts (section 7 in the team's templates), and the
+                              open-questions document must agree. Out of step: a question open in the tracker that
+                              a draft or the document leaves out, one answered or closed in the tracker that's
+                              still listed as open, and one listed that the tracker doesn't have. A question worded
+                              differently is a warning (--strict counts it too). Exit 0 in step, 1 out of step, so a
+                              build can stop on it. Read-only
 
 answer takes --by ROLE for the role that actually answered (default: the owner role it was asked of); the
 tracker records it and the day it was answered, which is what map and route read.
@@ -795,6 +803,147 @@ def cmd_route(a, root):
     return 0
 
 
+# ---------- questions in lockstep (1.8.17) ----------
+
+QID_RX = re.compile(r"(?<![\w-])Q-(\d+)(?![\w-])")
+OPEN_STATES = {"open", "asked"}
+
+
+def candidates(folder):
+    for d in (folder, folder / "drafts"):
+        if d.is_dir():
+            for p in d.iterdir():
+                if p.is_file() and p.suffix.lower() in (".md", ".docx") and not p.name.startswith(("~$", ".")):
+                    yield p
+
+
+def latest_kind(folder, kind):
+    best = None
+    for p in candidates(folder):
+        if doc_kind(p) != kind:
+            continue
+        m = re.search(r"v(\d+)(?:\.(\d+))?", p.name)
+        key = ((int(m.group(1)), int(m.group(2) or 0)) if m else (-1, 0)) + (p.stat().st_mtime,)
+        if best is None or key > best[0]:
+            best = (key, p)
+    return best[1] if best else None
+
+
+def questions_doc(folder):
+    found = [p for p in candidates(folder) if re.search(r"open[-_ ]?questions", p.stem, re.I)
+             and p.name.lower() != "questions.md" and not p.name.lower().startswith("questions-ask-")]
+    if not found:
+        return None
+    def key(p):
+        m = re.search(r"v(\d+)(?:\.(\d+))?", p.name)
+        return ((int(m.group(1)), int(m.group(2) or 0)) if m else (-1, 0)) + (p.stat().st_mtime,)
+    return max(found, key=key)
+
+
+def words_of(text):
+    return {w for w in norm(text).split() if len(w) > 2}
+
+
+def match_row(q, rows):
+    """(row, how): by Q-ID, by the same words, by most of them (reworded), or (None, None)."""
+    m = QID_RX.search(q)
+    if m:
+        row = next((r for r in rows if re.fullmatch(r"Q-\d+", r["id"]) and int(r["id"][2:]) == int(m.group(1))), None)
+        if row:
+            return row, "id"
+    n = norm(QID_RX.sub(" ", q))
+    row = next((r for r in rows if norm(r["question"]) == n), None)
+    if row:
+        return row, "same"
+    qw = words_of(QID_RX.sub(" ", q))
+    best, score = None, 0.0
+    for r in rows:
+        rw = words_of(r["question"])
+        if qw and rw:
+            j = len(qw & rw) / len(qw | rw)
+            if j > score:
+                best, score = r, j
+    return (best, "reworded") if best and score >= 0.6 else (None, None)
+
+
+def has_questions_section(path):
+    return any(b[0] == "h" and TITLE_RX.match(b[2]) for b in blocks(path))
+
+
+def place_questions(path, only_sections):
+    qs = extract(path)
+    if only_sections:
+        qs = [q for q in qs if q["item"] is not None]       # only the open-questions section's items
+    return qs
+
+
+def cmd_sync(a, folder, tr):
+    rows = tr["rows"]
+    if not tr["exists"]:
+        sys.exit(f"kit-questions: no tracker yet ({tr['path']}); run extract first")
+    drafts = [ka.expand(d) for d in a.draft] if a.draft else [x for x in (latest_kind(folder, "IA"),
+                                                                           latest_kind(folder, "GDS")) if x]
+    doc = ka.expand(a.doc) if a.doc else questions_doc(folder)
+    for path in drafts + ([doc] if doc else []):
+        if not path.is_file():
+            sys.exit(f"kit-questions: no such file: {path}")
+    skipped = [d for d in drafts if not has_questions_section(d)] if not a.draft else []
+    places = [(f"the draft {d.name}", d, True) for d in drafts if d not in skipped] + \
+        ([(f"the open-questions document {doc.name}", doc, False)] if doc else [])
+    out_of_step, warnings, summary = [], [], []
+    for label, path, sect_only in places:
+        qs = place_questions(path, sect_only)
+        listed = {}
+        for q in qs:
+            row, how = match_row(q["question"], rows)
+            if row is None:
+                out_of_step.append({"kind": "untracked", "where": label, "question": q["question"],
+                                    "text": f"\"{clean(q['question'])[:110]}\" is in {label} but not in the tracker "
+                                            f"(kit-questions extract {path.name} --project {a.project} --write)"})
+                continue
+            listed[row["id"]] = how
+            if how == "reworded":
+                warnings.append({"kind": "reworded", "where": label, "id": row["id"],
+                                 "text": f"{row['id']} is worded differently in {label}: \"{clean(q['question'])[:90]}\""})
+            if row["status"] not in OPEN_STATES:
+                out_of_step.append({"kind": "still listed", "where": label, "id": row["id"],
+                                    "text": f"{row['id']} is {row['status']} in the tracker"
+                                            + (f" ({row['answered']})" if row.get("answered") else "")
+                                            + f" but still listed as open in {label}"})
+        for r in rows:
+            if r["status"] in OPEN_STATES and r["id"] not in listed:
+                out_of_step.append({"kind": "missing", "where": label, "id": r["id"],
+                                    "text": f"{r['id']} \"{clean(r['question'])[:90]}\" is {r['status']} in the "
+                                            f"tracker but not in {label}"})
+        summary.append({"where": label, "file": str(path), "questions": len(qs)})
+    fail = out_of_step + (warnings if a.strict else [])
+    if a.json:
+        print(json.dumps({"project": tr["project"], "tracker": str(tr["path"]), "places": summary,
+                          "not_compared": [str(d) for d in skipped],
+                          "out_of_step": out_of_step, "warnings": warnings, "in_step": not fail}, indent=2))
+        return 1 if fail else 0
+    n_open = sum(1 for r in rows if r["status"] in OPEN_STATES)
+    print(f"Questions in lockstep: {tr['project']}")
+    print(f"  the tracker (questions.md): {len(rows)} questions, {n_open} open or asked")
+    for s_ in summary:
+        print(f"  {s_['where']}: {s_['questions']} question{'s' if s_['questions'] != 1 else ''}"
+              + (" in its open-questions section" if s_["where"].startswith("the draft") else ""))
+    for d in skipped:
+        print(f"  the draft {d.name}: no open-questions section, so not compared")
+    if not places:
+        print("  No draft or open-questions document found to compare (give --draft FILE or --doc FILE).")
+    if out_of_step:
+        print(f"Out of step ({len(out_of_step)}):")
+        for f in out_of_step:
+            print(f"  - {f['text']}")
+    if warnings:
+        print(f"Worded differently ({len(warnings)}){' (counted, --strict)' if a.strict else ''}:")
+        for f in warnings:
+            print(f"  - {f['text']}")
+    print("In step." if not fail else "Out of step: bring them together before the build.")
+    return 1 if fail else 0
+
+
 def main(argv):
     if argv and argv[0] in ("map", "route"):
         ap = argparse.ArgumentParser(prog=f"kit-questions {argv[0]}")
@@ -846,6 +995,10 @@ def main(argv):
     sub.add_parser("apply", parents=[common])
     p = sub.add_parser("due", parents=[common])
     p.add_argument("--days", type=int, default=3)
+    p = sub.add_parser("sync", parents=[common])
+    p.add_argument("--draft", action="append")
+    p.add_argument("--doc")
+    p.add_argument("--strict", action="store_true")
     a = ap.parse_args(argv)
     root = ka.expand(a.root) if a.root else ka.library_root()
     folder = project_folder(a.project, root)
@@ -854,6 +1007,8 @@ def main(argv):
         return cmd_extract(a, folder, tr)
     if a.cmd == "list":
         return cmd_list(a, tr)
+    if a.cmd == "sync":
+        return cmd_sync(a, folder, tr)
     if not tr["exists"]:
         sys.exit(f"kit-questions: no tracker yet ({tr['path']}); run extract first")
     if a.cmd == "ask":

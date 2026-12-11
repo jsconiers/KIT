@@ -1047,6 +1047,16 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $torc = Invoke-KitPy $kitTimeoff @("auto", "--write", "--brief") 180 $toTxt
         if ($torc -ne 0 -or -not (Test-NonEmpty $toTxt)) { Remove-Item -LiteralPath $toTxt -Force -ErrorAction SilentlyContinue }
     }
+    # Review readiness (REVIEW_READINESS_BRIEF, default on; 1.8.17): on the morning run, the design and architecture
+    # reviews on your calendar in the next REVIEW_READINESS_DAYS (14) days whose document isn't ready: its "ready for
+    # ARB" score, the sign-offs still needed, and the cover check (kit-meetprep --reviews --brief). Nothing when every
+    # review is ready. Read-only on the calendar and the library, no model call, [work].
+    $kitMeetprep = Join-Path $binDir "kit-meetprep"
+    if ($Mode -eq "morning" -and (Cfg "REVIEW_READINESS_BRIEF" "on") -ne "off" -and (Test-Path -LiteralPath $kitMeetprep)) {
+        $rrTxt = Join-Path $briefsDir "extra-review-readiness.txt"
+        $rrrc = Invoke-KitPy $kitMeetprep @("--reviews", "--brief", "--days", (Cfg "REVIEW_READINESS_DAYS" "14")) 240 $rrTxt
+        if ($rrrc -ne 0 -or -not (Test-NonEmpty $rrTxt)) { Remove-Item -LiteralPath $rrTxt -Force -ErrorAction SilentlyContinue }
+    }
     # Decision journal (DECISION_JOURNAL_BRIEF, default on; 1.8.15): on the weekly review, the decisions whose look-back
     # date has come: work ones ([work]) and personal ones ("(personal)") in sections of their own. No model call.
     $kitDj = Join-Path $binDir "kit-decision-journal"

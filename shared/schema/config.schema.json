@@ -452,6 +452,32 @@
         "edit": true
       }
     },
+    "REVIEW_READINESS_BRIEF": {
+      "type": "string",
+      "description": "Put upcoming reviews whose document isn't ready (score, sign-offs, cover) in the morning brief.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Review readiness in the brief",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "REVIEW_READINESS_DAYS": {
+      "type": "string",
+      "description": "How far ahead, in days, the morning run looks for reviews on your calendar.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Review readiness: days ahead",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 60
+        },
+        "edit": true
+      }
+    },
     "DECISION_JOURNAL_BRIEF": {
       "type": "string",
       "description": "The weekly review lists the decisions due for a look back.",
@@ -1284,6 +1310,24 @@
           "min": 80,
           "max": 400,
           "empty": true
+        },
+        "edit": true
+      }
+    },
+    "BRIEF_LINT": {
+      "type": "string",
+      "description": "What a brief to one of Kit's agents that breaks a standing rule does: ask you, be refused, be logged only, or nothing.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Brief linter",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "ask",
+            "deny",
+            "warn",
+            "off"
+          ]
         },
         "edit": true
       }

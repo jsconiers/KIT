@@ -37,7 +37,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-outlook` | `osascript`, `pgrep`, classic Outlook | macOS; reports "skipped" elsewhere | run.sh skips the check; calendar and mail fail the old way |
 | `kit-team` | Python 3.8 (sqlite3 is in the standard library); for Transport sql (MySQL with PyMySQL and PostgreSQL with psycopg 3 tested; SQL Server UNTESTED), the dialect's driver: psycopg 3, pyodbc (with ODBC Driver 18) or pymssql, PyMySQL or mysql-connector-python | Same code; owner-only permissions on macOS only | No team view; kit-publish still writes records |
 | `kit-precedent` | Python 3.8 | Same code | The precedent finder searches the indexes by hand |
-| `kit-cost` | Python 3.8; Claude Code with `--output-format json` (uses its `modelUsage` for cost by model) | Same code; run.sh guard is macOS (the Windows runner doesn't record cost yet) | No ledger or budget guard; runs go ahead as before |
+| `kit-cost` | Python 3.8; Claude Code with `--output-format json` (uses its `modelUsage` for cost by model); `tasks` reads Claude Code's transcripts | Same code; run.sh guard is macOS (the Windows runner doesn't record cost yet) | No ledger or budget guard; runs go ahead as before |
 | `kit-queue` | Python 3.8 | Same code | No hygiene report; the brief falls back to listing items untouched for seven days |
 | `kit-version` | Python 3.8; git for the GitHub comparison | Same code | No version report; `.install/VERSION.json` still records each install |
 | `kit-models` | Python 3.8 | Same code | Every agent keeps the model in its file (inherit by default) and runs use Claude Code's default |
@@ -98,7 +98,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-diagram-diff` | Python 3.8 | Same code | Compare diagrams by eye |
 | `kit-wins` | Python 3.8; kit-cost's ledger for `month` | Same code | Wins collected by hand |
 | `kit-oneonone` | Python 3.8 | Same code | Prep by hand |
-| `kit-meetprep` | Python 3.8; a calendar JSON command (kitmail calendar --json) | Same code; launchd template macOS only | No prep packs |
+| `kit-meetprep` | Python 3.8; a calendar JSON command (kitmail calendar --json); for `--reviews`, kitcal and kit-review-loop, kit-signoff, and kit-cover beside it | Same code; launchd template macOS only | No prep packs |
 | `kit-triage` | Python 3.8; kitmail inbox output | Same code | No triage suggestions |
 | `kit-awaiting` | Python 3.8; kitmail sent-items commands (not yet in kitmail) | Same code | No awaiting-reply list |
 | `kit-plugin` | Python 3.8; optional `claude` for `check --claude` (claude plugin validate) | Same code | Plugins are assembled and reviewed by hand |
@@ -143,6 +143,11 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-decision-journal` | Python 3.8 (standard library only) | Same code; owner-only permissions on macOS | Keep a decision log by hand |
 | `kit-sessions` | Python 3.8; Claude Code's transcripts (`~/.claude/projects`, or CLAUDE_CONFIG_DIR) and settings | Same code | No session journal; the wrap leaves the section out |
 | `kit-printpatch` | Python 3.8 (standard library only); git only for `rebuild --repo`; a browser to print the HTML | Same code | Print the patch as plain text and compare the rebuilt file's SHA-256 by hand |
+| `kit-brieflint` | Python 3.8 (standard library only); Claude Code's PreToolUse hook (added by the installer, removed by deactivate) | Same code; the hook runs through kit-hook on both | No check of a brief before an agent gets it; read briefs yourself |
+| `kit-iadrift` | Python 3.8; the project's IA and GDS (Word, Markdown, text; pdftotext only for a PDF); kit-trace and `shared/kit_conform.py` beside it | Same code | Read the IA's commitments against the GDS by hand |
+| `kit-legibility` | Python 3.8 (standard library only); `shared/kit_diagram.py` for draw.io diagrams | Same code | Print the page and look at each figure |
+| `kit-notecoach` | Python 3.8 (standard library only); `shared/kit_doctext.py` to read the deck | Same code | Read the notes against the slides and time a run-through |
+| `kit-reportcard` | Python 3.8; Claude Code's transcripts (`~/.claude/projects`, or CLAUDE_CONFIG_DIR), kit-run's log, kit-cost's ledger, the library's review decisions | Same code | No report cards; judge each agent from its runs by hand |
 | `preflight.sh`, `preflight.ps1` | Claude Code; `claude mcp` for the connectors in `PREFLIGHT_CONNECTORS`; `deliver.py` | macOS (launchd `preflight` job); Windows ("Kit Login Check" task, not yet run on a real machine) | Sign-in lapses show up only when a run fails |
 
 ### macOS

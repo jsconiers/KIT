@@ -130,6 +130,8 @@ ALLOW += [
     "Bash(kit-render --engines)",
     # kit-cover: It only reads the document.
     "Bash(kit-cover *)",
+    # kit-legibility: It only reads the document.
+    "Bash(kit-legibility *)",
     # kit-comments: Listing only reads; strip writes a new copy, so Claude Code asks.
     "Bash(kit-comments list *)",
     # kit-diagtext: It reads documents and writes, only with --write, a report in the project's reviews/.
@@ -166,6 +168,8 @@ ALLOW += [
     "Bash(kit-selfeval)", "Bash(kit-selfeval *)",
     # kit-360: Review drafts read Kit's own logs and notes and write only Kit's own folders.
     "Bash(kit-360 *)",
+    # kit-iadrift: It only reads the IA and the GDS.
+    "Bash(kit-iadrift *)",
     # kit-patterns: Its reading commands; draft --write adds a card, so Claude Code asks.
     "Bash(kit-patterns list)", "Bash(kit-patterns list *)", "Bash(kit-patterns find *)", "Bash(kit-patterns check)",
     "Bash(kit-patterns check *)",
@@ -176,6 +180,8 @@ ALLOW += [
     # kit-second-opinion: Status only reads, and import saves an answer you pasted as a review note in the
     # project; neither sends anything.
     "Bash(kit-second-opinion status)", "Bash(kit-second-opinion status *)", "Bash(kit-second-opinion import *)",
+    # kit-notecoach: It only reads the deck.
+    "Bash(kit-notecoach *)",
     # kit-links: The cross-reference graph reads the library and Kit's [work] queue items, and writes, only with
     # --write, a report in the project's reviews/.
     "Bash(kit-links)", "Bash(kit-links *)",
@@ -186,10 +192,11 @@ ALLOW += [
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
     # (briefs/digest-*).
     "Bash(kit-digest)", "Bash(kit-digest *)",
-    # kit-questions: Its reading commands (map --write saves only Kit's own contact map); extract, ask, answer,
-    # and status change the tracker only with --write, so Claude Code asks.
+    # kit-questions: Its reading commands (map --write saves only Kit's own contact map; sync only reads);
+    # extract, ask, answer, and status change the tracker only with --write, so Claude Code asks.
     "Bash(kit-questions list *)", "Bash(kit-questions due *)", "Bash(kit-questions apply *)",
     "Bash(kit-questions map)", "Bash(kit-questions map *)", "Bash(kit-questions route *)",
+    "Bash(kit-questions sync *)",
     # kit-templatecheck: The template version scan only reads drafts and templates.
     "Bash(kit-templatecheck scan)", "Bash(kit-templatecheck scan *)",
     # kit-techdebt: Only the reading commands: add, set, accept, and close change the team's register in the
@@ -200,6 +207,12 @@ ALLOW += [
     # kit-teammap: The team coverage map reads Kit's registers (and PPM Express, read only) and writes only
     # Kit's own files (the coverage file, briefs/teammap-*).
     "Bash(kit-teammap)", "Bash(kit-teammap *)",
+    # kit-brieflint: Checking a brief, listing the rules, and reading the log only read.
+    "Bash(kit-brieflint check *)", "Bash(kit-brieflint rules)", "Bash(kit-brieflint log)",
+    "Bash(kit-brieflint log *)",
+    # kit-reportcard: The cards only read; mark changes the verdicts only with --write, so Claude Code asks.
+    "Bash(kit-reportcard)", "Bash(kit-reportcard --month *)", "Bash(kit-reportcard --agent *)",
+    "Bash(kit-reportcard --json)", "Bash(kit-reportcard --json *)",
     # kit-permissions: It only reads the config, Kit's folder, and these settings.
     "Bash(kit-permissions)", "Bash(kit-permissions *)",
     # kit-ppmx: The connection check, the tool list, and the setup steps change nothing; the portfolio pulse and
@@ -276,12 +289,16 @@ RETIRED_ALLOW = ["Bash(kit-library mirror *)", "Bash(kit-library fetch *)", "Bas
 # Claude Code hooks Kit adds to settings.json: the long-session token watchdog (kit-mcp-watch) on every MCP call's
 # result and failure, and the untrusted label on every connector's and the web's result ("the result above came
 # from the jira connector, outside Kit, so it's untrusted"). They only log, label, and advise; they never block a
-# call (kit-hook exits 1 at worst, which Claude Code treats as a non-blocking error). Removed again by deactivate,
-# by their exact command.
+# call (kit-hook exits 1 at worst, which Claude Code treats as a non-blocking error). And the brief linter
+# (kit-brieflint, 1.8.17) on every brief handed to an agent (the Agent tool; Task before Claude Code 2): a brief that
+# breaks a standing rule gets "ask" (BRIEF_LINT), so Claude Code asks the owner and a run nobody watches turns it
+# down; a failure inside the linter never stops a call. Removed again by deactivate, by their exact command.
 WATCH = '/bin/sh "$HOME/Claude/Agents/kit/.install/shared/bin/kit-hook" kit-mcp-watch {event} || exit 1'
+BRIEFLINT = '/bin/sh "$HOME/Claude/Agents/kit/.install/shared/bin/kit-hook" kit-brieflint brief || exit 1'
 HOOKS = [("PostToolUse", "mcp__.*", WATCH.format(event="post")),
          ("PostToolUseFailure", "mcp__.*", WATCH.format(event="fail")),
-         ("PostToolUse", "WebFetch|WebSearch", WATCH.format(event="web"))]
+         ("PostToolUse", "WebFetch|WebSearch", WATCH.format(event="web")),
+         ("PreToolUse", "Agent|Task", BRIEFLINT)]
 
 
 def add_hooks(data, s):
@@ -292,13 +309,13 @@ def add_hooks(data, s):
         hooks = data["hooks"] = {}
         s["created_hooks"] = True
     if not isinstance(hooks, dict):
-        print('note: "hooks" in settings.json isn\'t an object, so the MCP watchdog hooks weren\'t added.')
+        print('note: "hooks" in settings.json isn\'t an object, so Kit\'s hooks weren\'t added.')
         return
     added = s.setdefault("added_hooks", [])
     for event, matcher, cmd in HOOKS:
         groups = hooks.setdefault(event, [])
         if not isinstance(groups, list):
-            print(f'note: "hooks.{event}" in settings.json isn\'t a list, so the MCP watchdog hook wasn\'t added there.')
+            print(f'note: "hooks.{event}" in settings.json isn\'t a list, so Kit\'s hook wasn\'t added there.')
             continue
         have = any(isinstance(g, dict) and any(isinstance(h, dict) and h.get("command") == cmd
                                                for h in (g.get("hooks") or [])) for g in groups)

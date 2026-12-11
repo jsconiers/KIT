@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""kit-notecoach: feedback on a deck's speaker notes before you present it (1.8.17). Work content.
+
+  kit-notecoach DECK.pptx [--minutes N] [--wpm 130] [--json]
+
+Slide by slide, it reads the speaker notes against the slide and says:
+  missing     a slide with content and no notes (a title-only or section slide is fine without them)
+  thin        notes under 15 words on a content slide: a cue, not something you can speak from
+  reads       notes that repeat the slide's own words: say why it matters, not what's already on the screen
+  long        one slide's notes take more than about two and a half minutes to say
+  acronym     an acronym said before the notes or slides have spelled it out (say it in full the first time)
+  figure      a number in the notes the slide gives differently (99.9% said, 99.95% shown)
+  filler      filler words ("basically", "just", "kind of", "I think") three or more times on one slide
+Then the timing: the notes' words at WPM words a minute (130, a steady presenting pace), slide by slide and in
+all, against --minutes when you give your slot, with the slides to cut or shorten when it runs over.
+
+A pure script: no model run, nothing sent, the deck never changed. Exit 0 when nothing needs a look, 1 when
+something does, 2 when the deck can't be read. kit-rehearse is the other half: the hard questions and a talk track.
+"""
+import argparse
+import json
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_doctext as dtx  # noqa: E402
+
+PROG = "kit-notecoach"
+THIN_WORDS = 15
+LONG_SECONDS = 150
+FILLERS = ["basically", "actually", "just", "really", "very", "literally", "obviously", "honestly", "kind of",
+           "sort of", "i think", "i guess", "you know", "like i said", "so yeah", "um", "uh"]
+FILLER_RX = re.compile(r"\b(" + "|".join(re.escape(f) for f in sorted(FILLERS, key=len, reverse=True)) + r")\b", re.I)
+ACR = re.compile(r"(?<![\w-])([A-Z][A-Z0-9]{1,5})s?(?![\w])")
+ACR_SKIP = {"OK", "US", "UK", "EU", "AM", "PM", "TV", "ID", "IT", "HR", "Q1", "Q2", "Q3", "Q4", "FY", "AND", "OR",
+            "THE", "TBD", "FYI", "PS", "NO", "YES", "GB", "TB", "MB", "KB", "MS", "UTC", "USD", "EUR", "GBP", "AI"}
+NUM = re.compile(r"(?<![\w.])(\$|€|£)?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(%|percent\b|[kKmMbB]\b|ms\b|"
+                 r"milliseconds?\b|seconds?\b|secs?\b|minutes?\b|mins?\b|hours?\b|hrs?\b|days?\b|weeks?\b|months?\b|"
+                 r"years?\b|TB\b|GB\b|users?\b|servers?\b|regions?\b|nodes?\b)?")
+WORD = re.compile(r"[A-Za-z][A-Za-z'’-]*")
+JOIN = {"of", "and", "for", "the", "to", "in", "on", "a", "an", "as", "at", "by", "with", "or", "via", "&"}
+STOP = set("""a an and are as at be but by for from has have in is it its of on or that the their this to was were
+will with we our you your they them can not so if then than into over more also there here which what when where who
+how all any each one two may might should would could about""".split())
+
+
+class Stop(Exception):
+    pass
+
+
+def slide_texts(z, part):
+    """(title, [body lines]) for a slide, the slide number, date, and footer placeholders left out."""
+    root = ET.fromstring(z.read(part))
+    title, body = "", []
+    for sp in root.iter(dtx.PML + "sp"):
+        ph = sp.find(f"{dtx.PML}nvSpPr/{dtx.PML}nvPr/{dtx.PML}ph")
+        kind = ph.get("type") if ph is not None else None
+        if kind in ("sldNum", "dt", "ftr"):
+            continue
+        paras = [t for t in (dtx._apara(p) for p in sp.iter(dtx.DML + "p")) if t]
+        if kind in ("title", "ctrTitle") and not title:
+            title = " ".join(paras)
+        elif kind != "subTitle":            # a title slide's subtitle isn't content to speak to
+            body += paras
+    for tbl in root.iter(dtx.DML + "tbl"):
+        for tr in tbl.iter(dtx.DML + "tr"):
+            cells = [" ".join(dtx._apara(p) for p in tc.iter(dtx.DML + "p")).strip() for tc in tr.findall(dtx.DML + "tc")]
+            if any(cells):
+                body.append(" | ".join(cells))
+    return title, body
+
+
+def words(text):
+    return WORD.findall(text or "")
+
+
+def overlap(notes, slide):
+    """The share of the notes' three-word runs that are on the slide (how much of it is read out)."""
+    nw = [w.lower() for w in words(notes)]
+    sw = [w.lower() for w in words(slide)]
+    if len(nw) < 8 or len(sw) < 5:
+        return 0.0
+    tri = {tuple(sw[i:i + 3]) for i in range(len(sw) - 2)}
+    runs = [tuple(nw[i:i + 3]) for i in range(len(nw) - 2)]
+    return sum(1 for r in runs if r in tri) / len(runs) if runs else 0.0
+
+
+def numbers(text):
+    """{unit: [(value, as written)]}; unit '' is a bare number, never compared."""
+    out = {}
+    for m in NUM.finditer(text or ""):
+        cur, val, unit = m.group(1) or "", m.group(2), (m.group(3) or "").lower()
+        unit = {"percent": "%", "milliseconds": "ms", "millisecond": "ms", "seconds": "s", "second": "s", "secs": "s",
+                "sec": "s", "minutes": "min", "minute": "min", "mins": "min", "hours": "h", "hour": "h", "hrs": "h",
+                "hr": "h", "days": "d", "day": "d", "weeks": "wk", "week": "wk", "months": "mo", "month": "mo",
+                "years": "y", "year": "y", "users": "users", "user": "users", "servers": "servers",
+                "server": "servers", "regions": "regions", "region": "regions", "nodes": "nodes",
+                "node": "nodes"}.get(unit, unit)
+        if cur:
+            unit = cur + (unit if unit in ("k", "m", "b") else "")
+        if not unit:
+            continue
+        try:
+            v = float(val.replace(",", ""))
+        except ValueError:
+            continue
+        out.setdefault(unit, []).append((v, m.group(0).strip()))
+    return out
+
+
+def expanded(acr, text):
+    """True when TEXT spells ACR out: "Key Management Service (KMS)" or "KMS (Key Management Service)"."""
+    if re.search(r"\(\s*" + re.escape(acr) + r"s?\s*\)", text):
+        return True
+    if re.search(re.escape(acr) + r"\s*\(\s*[A-Za-z][^)]{3,}\)", text):
+        return True
+    if len(acr) < 3 or not acr.isalpha():
+        return False
+    # the words themselves, capitalized, one after another: "Key Management Service" for KMS
+    toks = re.findall(r"[A-Za-z][\w-]*", text)
+    for i in range(len(toks)):
+        initials, j = "", i
+        while j < len(toks) and len(initials) < len(acr):
+            t = toks[j]
+            if t.lower() in JOIN and initials:
+                j += 1
+                continue
+            if not t[0].isupper():
+                break
+            initials += t[0]
+            j += 1
+        if initials == acr:
+            return True
+    return False
+
+
+def coach(path, minutes=None, wpm=130):
+    try:
+        z = zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, OSError) as e:
+        raise Stop(f"can't open {path.name}: {e}")
+    slides = []
+    with z:
+        parts = dtx.slide_parts(z)
+        if not parts:
+            raise Stop(f"{path.name} has no slides")
+        for n, part in enumerate(parts, 1):
+            try:
+                title, body = slide_texts(z, part)
+            except (KeyError, ET.ParseError):
+                title, body = "", []
+            slides.append({"n": n, "title": title, "body": body, "notes": dtx.slide_notes(z, part)})
+    said = ""          # everything spoken or shown so far, for acronyms spelled out earlier
+    total_words = 0
+    for s in slides:
+        notes, slide_text = s["notes"], " ".join([s["title"]] + s["body"])
+        nw = len(words(notes))
+        total_words += nw
+        s["words"] = nw
+        s["seconds"] = round(nw / wpm * 60)
+        s["findings"] = []
+
+        def add(kind, msg):
+            s["findings"].append({"kind": kind, "text": msg})
+        has_content = bool(s["body"])
+        if not notes.strip():
+            if has_content:
+                add("missing", "no notes: write what you'll say about it")
+        elif nw < THIN_WORDS and has_content:
+            add("thin", f"{nw} words: a cue, not something to speak from")
+        ov = overlap(notes, slide_text)
+        if ov >= 0.5:
+            add("reads", f"{round(ov * 100)}% of the notes repeat the slide: say why it matters, not what's on it")
+        if s["seconds"] > LONG_SECONDS:
+            add("long", f"about {s['seconds'] // 60} min {s['seconds'] % 60:02d} s to say: cut it, or split the slide")
+        seen = set()
+        for m in ACR.finditer(notes):
+            a = m.group(1)
+            if a in seen or a in ACR_SKIP or sum(c.isalpha() for c in a) < 2 or not any(c.isupper() for c in a[1:]):
+                continue
+            seen.add(a)
+            context = said + " " + slide_text + " " + notes[:m.start()]
+            if not re.search(r"(?<![\w-])" + re.escape(a) + r"s?(?![\w])", said) and not expanded(a, context + " " +
+                                                                                                    notes[m.start():m.start() + 120]):
+                add("acronym", f"{a} is said before it's spelled out: say it in full the first time")
+        sn, nn = numbers(slide_text), numbers(notes)
+        for unit, vals in nn.items():
+            shown = sn.get(unit)
+            if not shown:
+                continue
+            for v, written in vals:
+                if all(abs(v - sv) > 1e-9 for sv, _ in shown):
+                    add("figure", f"the notes say {written}; the slide shows {', '.join(w for _, w in shown[:3])}")
+        fill = [m.group(1).lower() for m in FILLER_RX.finditer(notes)]
+        if len(fill) >= 3:
+            counts = {}
+            for f in fill:
+                counts[f] = counts.get(f, 0) + 1
+            add("filler", "filler words: " + ", ".join(f"\"{k}\" x{v}" if v > 1 else f"\"{k}\"" for k, v in
+                                                      sorted(counts.items(), key=lambda kv: -kv[1])))
+        said += " " + slide_text + " " + notes
+    total_s = round(total_words / wpm * 60)
+    timing = {"words": total_words, "seconds": total_s, "wpm": wpm, "minutes": minutes, "over_by_s": None,
+              "cut": []}
+    if minutes:
+        over = total_s - minutes * 60
+        timing["over_by_s"] = over
+        if over > minutes * 6:              # more than 10% over
+            for s in sorted(slides, key=lambda s: -s["seconds"]):
+                if over <= 0:
+                    break
+                timing["cut"].append(s["n"])
+                over -= s["seconds"] // 2
+    flagged = sum(1 for s in slides if s["findings"])
+    no_notes = not any(s["notes"].strip() for s in slides)
+    return {"deck": str(path), "slides": slides, "timing": timing, "flagged": flagged, "no_notes": no_notes,
+            "counts": {k: sum(1 for s in slides for f in s["findings"] if f["kind"] == k) for k in
+                       ("missing", "thin", "reads", "long", "acronym", "figure", "filler")}}
+
+
+def mmss(sec):
+    sec = int(round(sec))
+    return f"{sec // 60}:{sec % 60:02d}"
+
+
+def render(res):
+    t = res["timing"]
+    out = [f"Speaker notes: {pathlib.Path(res['deck']).name}, {len(res['slides'])} slides"]
+    head = f"Timing: {t['words']} words, about {mmss(t['seconds'])} at {t['wpm']} words a minute"
+    if t["minutes"]:
+        over = t["over_by_s"]
+        head += (f"; your slot is {t['minutes']} min, so {mmss(over)} over" if over > 0 else
+                 f"; your slot is {t['minutes']} min, {mmss(-over)} to spare")
+    out.append(head)
+    if t["cut"]:
+        out.append("  To fit: shorten the longest notes first: slide " + ", ".join(str(n) for n in t["cut"]) + ".")
+    if res.get("no_notes"):
+        out.append("No speaker notes in this deck yet: write them in PowerPoint's Notes pane (View > Notes), then run "
+                   "this again.")
+        return "\n".join(out) + "\n"
+    c = {k: v for k, v in res["counts"].items() if v}
+    out.append(("To look at: " + ", ".join(f"{v} {k}" for k, v in c.items())) if c else "Nothing to look at.")
+    for s in res["slides"]:
+        if not s["findings"]:
+            continue
+        title = s["title"] if len(s["title"]) <= 60 else s["title"][:57] + "..."
+        name = f"Slide {s['n']}" + (f" ({title})" if title else "")
+        out.append(f"- {name}, {mmss(s['seconds'])}:")
+        out += [f"    {f['kind']}: {f['text']}" for f in s["findings"]]
+    out.append("Read-only: the deck isn't changed. kit-rehearse gives the hard questions and a talk track.")
+    return "\n".join(out) + "\n"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("deck")
+    ap.add_argument("--minutes", type=float)
+    ap.add_argument("--wpm", type=int, default=130)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    p = pathlib.Path(a.deck).expanduser()
+    try:
+        if not p.is_file():
+            raise Stop(f"no such file: {a.deck}")
+        if p.suffix.lower() != ".pptx":
+            raise Stop(f"{p.name}: give a PowerPoint deck (.pptx)")
+        res = coach(p, a.minutes, max(60, min(a.wpm, 250)))
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(res, indent=2) if a.json else render(res), end="\n" if a.json else "")
+    return 1 if res["flagged"] or (res["timing"]["over_by_s"] or 0) > (a.minutes or 0) * 6 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

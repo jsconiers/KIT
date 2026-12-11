@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""kit-iadrift: where a design (GDS) has drifted from its impact assessment (IA) (1.8.17).
+
+  kit-iadrift PROJECT                 the latest IA and GDS in the project, picked as kit-trace picks them
+  kit-iadrift --ia FILE --gds FILE    these two files (Word, Markdown, text, or PDF)
+  kit-iadrift ... --json              the result as JSON
+  kit-iadrift ... --all               also list what agrees
+
+The IA is what was approved; the design should say the same, or better. Compared:
+  targets      availability, RTO, RPO, TLS version, AES key length, and retention (the numbers kit-refarch conform
+               reads): the design's value is the same, stricter, weaker, or not stated
+  commitments  resilience (active-active, active-passive, warm standby, pilot light, backup and restore), MFA, single
+               sign-on, encryption at rest and in transit, and regions (multi-region or single region, and the regions
+               named): as the IA states each and as the design does. The design contradicts the IA, says it and
+               also says otherwise somewhere, or doesn't say it
+Statements in a section about alternatives or options considered, and ones the sentence rejects ("instead of
+active-active", "we considered active-active"), aren't counted as what the document commits to.
+
+For each drift it offers the ways out and changes nothing: update the IA (the sentence and where it is), record the
+deviation (a kit-exceptions add command to run if you agree), or, for what the design doesn't say, state it in the
+design. Exit 0 when nothing has drifted, 1 when something has, 2 when the files can't be read.
+
+Matched by wording, numbers, and names, not by reading for meaning: confirm each one in the documents. Read-only;
+it never calls an outside service. Work content.
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_arch as ka  # noqa: E402
+import kit_conform as kc  # noqa: E402
+
+PROG = "kit-iadrift"
+NEG_BEFORE = re.compile(r"\b(?:no|not|without|never|non|disabled?|exempt(?:ed)?|unencrypted|plaintext)\b", re.I)
+NEG_AFTER = re.compile(r"^\W*(?:[\w-]+\s+){0,4}?(?:is|are|will|was|be|been|isn't|aren't|won't)?\s*"
+                       r"(?:not|n't|never|optional|disabled|turned off|switched off)\b", re.I)
+REJECTED = re.compile(r"\b(?:instead of|rather than|considered|rejected|ruled out|not chosen|alternatives?|"
+                      r"options?|versus|vs\.?|compared (?:to|with))\b", re.I)
+ASIDE = re.compile(r"\b(?:alternatives?|options?(?: considered| analysis)?|considered|rejected|trade-?offs?)\b", re.I)
+CLAUSE_BEFORE = re.compile(r"[;:,()]|\bbut\b|\band\b|\bwhile\b|\bwhereas\b|\bso\b")
+CLAUSE_AFTER = re.compile(r"[;:,()]|\bbut\b|\bwhile\b|\bwhereas\b|\bexcept\b|\band\b")
+
+# (key, label, [(value, regex, value when negated or None)])
+ATTRS = [
+    ("resilience", "Resilience", [
+        ("active-active", r"\bactive[\s/-]+active\b|\bmulti[- ]active\b", None),
+        ("active-passive", r"\bactive[\s/-]+(?:passive|standby)\b|\bhot[- ]standby\b", None),
+        ("warm standby", r"\bwarm[- ]standby\b", None),
+        ("pilot light", r"\bpilot[- ]light\b", None),
+        ("backup and restore", r"\bbackup[- ](?:and|&)[- ]restore\b|\bcold[- ]standby\b", None),
+    ]),
+    ("mfa", "Multi-factor authentication", [
+        ("required", r"\b(?:MFA|multi[- ]factor(?: authentication)?|2FA|two[- ]factor)\b", "not used"),
+        ("not used", r"\bsingle[- ]factor\b|\bpassword[- ]only\b", None),
+    ]),
+    ("sso", "Single sign-on", [
+        ("used", r"\b(?:SSO|single sign[- ]on)\b", "not used"),
+    ]),
+    ("at_rest", "Encryption at rest", [
+        ("encrypted", r"\bencrypt\w*(?:\s+\w+){0,6}?\s+at[- ]rest\b|\bat[- ]rest\b(?:\s+\w+){0,4}?\s+encrypt\w*", "not encrypted"),
+    ]),
+    ("in_transit", "Encryption in transit", [
+        ("encrypted", r"\bencrypt\w*(?:\s+\w+){0,6}?\s+in[- ]transit\b|\bin[- ]transit\b(?:\s+\w+){0,4}?\s+encrypt\w*|"
+                      r"\bmTLS\b|\bmutual TLS\b", "not encrypted"),
+    ]),
+    ("regions", "Regions", [
+        ("multi-region", r"\bmulti[- ]region\b|\b(?:two|three|2|3|multiple|several)\s+(?:\w+\s+)?regions\b|"
+                         r"\bcross[- ]region\b", "single region"),
+        ("single region", r"\bsingle[- ]region\b|\bone region\b|\bin a single region\b", None),
+    ]),
+]
+REGION_RX = re.compile(
+    r"\b(?:(?:us|eu|ap|ca|sa|me|af|il|mx)-(?:gov-)?(?:north|south|east|west|central|northeast|southeast|northwest|"
+    r"southwest)-\d|(?:us|europe|asia|northamerica|southamerica|australia|me|africa)-(?:north|south|east|west|central|"
+    r"northeast|southeast|northwest|southwest)\d|(?:east|west|central|north|south|westcentral|northcentral|"
+    r"southcentral)(?:us|europe|asia)\d?)\b")
+
+
+def die(msg, code=2):
+    print(f"{PROG}: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def trace_module():
+    loader = importlib.machinery.SourceFileLoader("kit_trace_for_iadrift", str(HERE / "kit-trace"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def pick_files(a):
+    ia, gds = (ka.expand(a.ia) if a.ia else None), (ka.expand(a.gds) if a.gds else None)
+    if a.project and not (ia and gds):
+        p = ka.expand(a.project)
+        root = ka.library_root()
+        if not p.is_dir() and root:
+            p = root / "artifacts" / a.project
+        if not p.is_dir():
+            die(f"no project folder {a.project} (give a folder, or a project under <library root>/artifacts/)")
+        found = trace_module().discover(p)
+        ia = ia or found.get("ia")
+        gds = gds or found.get("gds")
+    if not ia or not gds:
+        die("needs an IA and a GDS: give a project that has both, or --ia FILE --gds FILE")
+    for f in (ia, gds):
+        if not pathlib.Path(f).is_file():
+            die(f"no such file: {f}")
+    return pathlib.Path(ia), pathlib.Path(gds)
+
+
+def asserted(sentence, m):
+    """True when the match is something the sentence commits to: not inside a rejected option."""
+    before = CLAUSE_BEFORE.split(sentence[:m.start()])[-1]
+    return not REJECTED.search(before) and not re.search(r"\b(?:instead|rather)\b\W*$", before, re.I)
+
+
+def negated(sentence, m):
+    before = CLAUSE_BEFORE.split(sentence[:m.start()])[-1]
+    after = CLAUSE_AFTER.split(sentence[m.end():])[0]
+    return bool(NEG_BEFORE.search(before[-40:]) or NEG_AFTER.search(after[:40]))
+
+
+def commitments(sents):
+    """{key: {value: [(sentence, section)]}} and the regions named {region: (sentence, section)}."""
+    out, regions = {}, {}
+    for s, sec in sents:
+        if ASIDE.search(sec or ""):
+            continue
+        for key, _label, values in ATTRS:
+            for value, rx, neg in values:
+                for m in re.finditer(rx, s, re.I):
+                    if not asserted(s, m):
+                        continue
+                    v = neg if (neg and negated(s, m)) else value
+                    out.setdefault(key, {}).setdefault(v, [])
+                    if (s, sec) not in out[key][v]:
+                        out[key][v].append((s, sec))
+        for m in REGION_RX.finditer(s):
+            if asserted(s, m):
+                regions.setdefault(m.group(0).lower(), (s, sec))
+    if len(regions) >= 2:
+        first = next(iter(regions.values()))
+        out.setdefault("regions", {}).setdefault("multi-region", []).append(
+            (f"{', '.join(sorted(regions))} are named", first[1]))
+    return out, regions
+
+
+def quote(ev, n=150):
+    s, sec = ev
+    return f"\"{s[:n]}{'...' if len(s) > n else ''}\" ({sec})"
+
+
+def name_of(path):
+    return re.sub(r"[\s_-]*\bv\d+(?:\.\d+)*\b.*$", "", pathlib.Path(path).stem, flags=re.I).strip(" _-") or \
+        pathlib.Path(path).stem
+
+
+def title_of(blocks, title):
+    """The document's title: its Title paragraph, else a top-level heading that comes first."""
+    if title:
+        return title
+    first = next((b for b in blocks if b.text.strip()), None)
+    return first.text.strip() if first is not None and first.kind == "heading" and (first.level or 0) <= 1 else ""
+
+
+def lc_first(label):
+    return label if label[:2].isupper() else label[:1].lower() + label[1:]
+
+
+def compare(ia_path, gds_path):
+    ib, ititle = kc.read_text(ia_path)
+    gb, gtitle = kc.read_text(gds_path)
+    ititle, gtitle = title_of(ib, ititle), title_of(gb, gtitle)
+    isents, gsents = kc.sentences(ib), kc.sentences(gb)
+    if not isents:
+        die(f"no text read from {ia_path}")
+    if not gsents:
+        die(f"no text read from {gds_path}")
+    targets = kc.compare_targets(kc.metric_values(isents), kc.metric_values(gsents))
+    ic, iregions = commitments(isents)
+    gc, gregions = commitments(gsents)
+    system = kc.system_name(gds_path, gtitle)
+    policy = f"Impact assessment: {ititle or name_of(ia_path)}"
+    items = []
+    for t in targets:
+        status = {"weaker": "weaker", "not stated": "not stated", "different": "contradicts"}.get(t["status"], "agrees")
+        items.append({"kind": "target", "what": t["metric"], "status": status, "ia": t["reference"],
+                      "ia_where": t["reference_where"], "gds": t["gds"], "gds_where": t["where"],
+                      "note": "stricter in the design" if t["status"] == "stricter" else ""})
+    for key, label, _values in ATTRS:
+        iv, gv = ic.get(key, {}), gc.get(key, {})
+        if not iv:
+            continue
+        ia_vals, gds_vals = set(iv), set(gv)
+        if not gds_vals:
+            status = "not stated"
+        elif not ia_vals & gds_vals:
+            status = "contradicts"
+        elif gds_vals - ia_vals:
+            status = "also says otherwise"
+        else:
+            status = "agrees"
+        ia_value = sorted(ia_vals)[0] if len(ia_vals) == 1 else " and ".join(sorted(ia_vals))
+        other = sorted(gds_vals - ia_vals) or sorted(gds_vals)
+        items.append({"kind": "commitment", "what": label, "status": status, "ia": ia_value,
+                      "ia_evidence": [{"text": s, "section": sec} for s, sec in iv[sorted(ia_vals)[0]][:2]],
+                      "gds": " and ".join(other) if gds_vals else None,
+                      "gds_evidence": [{"text": s, "section": sec} for v in other for s, sec in gv.get(v, [])[:2]],
+                      "note": ""})
+    if iregions and gregions:
+        missing = sorted(set(iregions) - set(gregions))
+        added = sorted(set(gregions) - set(iregions))
+        if missing or added:
+            items.append({"kind": "commitment", "what": "Regions named", "status": "contradicts" if missing else
+                          "also says otherwise", "ia": ", ".join(sorted(iregions)),
+                          "ia_evidence": [{"text": iregions[r][0], "section": iregions[r][1]} for r in sorted(iregions)][:2],
+                          "gds": ", ".join(sorted(gregions)),
+                          "gds_evidence": [{"text": gregions[r][0], "section": gregions[r][1]} for r in added][:2],
+                          "note": (f"the design doesn't name {', '.join(missing)}" if missing else "") +
+                                  ("; " if missing and added else "") +
+                                  (f"the design adds {', '.join(added)}" if added else "")})
+        else:
+            items.append({"kind": "commitment", "what": "Regions named", "status": "agrees",
+                          "ia": ", ".join(sorted(iregions)), "gds": ", ".join(sorted(gregions)), "ia_evidence": [],
+                          "gds_evidence": [], "note": ""})
+    for it in items:
+        if it["status"] in ("contradicts", "weaker", "also says otherwise"):
+            design = it["gds"] or "something else"
+            reason = f"{it['what']}: {design} in the design; the IA commits to {it['ia']}"
+            if it["note"]:
+                reason += f" ({it['note']})"
+            where = it.get("ia_where") or (it["ia_evidence"][0]["section"] if it.get("ia_evidence") else "")
+            it["ways_out"] = {
+                "update_ia": f"If the design is right, update the IA{f' at {where}' if where else ''} to say {design}.",
+                "deviation": " ".join(["kit-exceptions", "add", "--policy", kc.dq(policy), "--system", kc.dq(system),
+                                       "--reason", kc.dq(reason[:240])]),
+            }
+        elif it["status"] == "not stated":
+            it["ways_out"] = {"state_it": f"State {lc_first(it['what'])} in the design ({it['ia']}, as the IA does), "
+                                          "or note why it doesn't apply."}
+    drift = [i for i in items if i["status"] != "agrees"]
+    return {"ia": str(ia_path), "gds": str(gds_path), "system": system, "items": items,
+            "counts": {s: sum(1 for i in items if i["status"] == s) for s in
+                       ("contradicts", "weaker", "also says otherwise", "not stated", "agrees")},
+            "drift": len(drift)}
+
+
+def render(res, show_all=False):
+    c = res["counts"]
+    out = [f"IA-to-GDS drift: {pathlib.Path(res['gds']).name} against {pathlib.Path(res['ia']).name}"]
+    parts = [f"{c['contradicts']} contradiction{'s' if c['contradicts'] != 1 else ''}" if c["contradicts"] else "",
+             f"{c['weaker']} weaker target{'s' if c['weaker'] != 1 else ''}" if c["weaker"] else "",
+             f"{c['also says otherwise']} said both ways" if c["also says otherwise"] else "",
+             f"{c['not stated']} not stated in the design" if c["not stated"] else ""]
+    parts = [p for p in parts if p]
+    out.append((", ".join(parts) if parts else "No drift found") + f"; {c['agrees']} agree.")
+    groups = [("contradicts", "The design contradicts the IA"), ("weaker", "Weaker targets"),
+              ("also says otherwise", "Said both ways in the design"), ("not stated", "Not stated in the design")]
+    if show_all:
+        groups.append(("agrees", "Agree"))
+    for status, title in groups:
+        rows = [i for i in res["items"] if i["status"] == status]
+        if not rows:
+            continue
+        out += ["", title]
+        for i in rows:
+            if i["kind"] == "target":
+                line = f"  - {i['what']}: the IA sets {i['ia']} ({i['ia_where']})"
+                line += f"; the design: {i['gds']} ({i['gds_where']})" if i["gds"] else "; the design doesn't say"
+                if i["note"]:
+                    line += f". {i['note'].capitalize()}"
+                out.append(line)
+            else:
+                ia_ev = i.get("ia_evidence") or []
+                out.append(f"  - {i['what']}: the IA says {i['ia']}" + (f" {quote((ia_ev[0]['text'], ia_ev[0]['section']))}"
+                                                                         if ia_ev else ""))
+                if i["gds"]:
+                    gev = i.get("gds_evidence") or []
+                    out.append(f"      the design says {i['gds']}" + (f" {quote((gev[0]['text'], gev[0]['section']))}"
+                                                                      if gev else ""))
+                if i["note"]:
+                    out.append(f"      {i['note'][0].upper() + i['note'][1:]}")
+            w = i.get("ways_out") or {}
+            if w.get("update_ia"):
+                out.append(f"      {w['update_ia']}")
+                out.append(f"      If the deviation stands, record it: {w['deviation']}")
+            elif w.get("state_it"):
+                out.append(f"      {w['state_it']}")
+    out += ["", "Matched by wording, numbers, and names, not by meaning: confirm each in the documents. Nothing was "
+                "changed or added; kit-trace shows which IA requirements the design addresses."]
+    return "\n".join(out) + "\n"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("project", nargs="?")
+    ap.add_argument("--ia")
+    ap.add_argument("--gds")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--all", action="store_true")
+    a = ap.parse_args(argv)
+    if not a.project and not (a.ia and a.gds):
+        ap.error("give a PROJECT, or --ia FILE --gds FILE")
+    ia, gds = pick_files(a)
+    res = compare(ia, gds)
+    print(json.dumps(res, indent=2) if a.json else render(res, a.all), end="" if not a.json else "\n")
+    return 1 if res["drift"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

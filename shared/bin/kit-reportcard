@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""kit-reportcard: each agent's month, staff agents and reviewers alike, to guide which model each one uses (1.8.17).
+
+  kit-reportcard [--month YYYY-MM] [--agent NAME] [--json]
+        a card per agent: its runs (briefed from your Claude Code sessions, run by kit-run, or run by kit-review-loop),
+        how many finished, failed, or went to the background; the model; the tokens and their estimated cost; the
+        time a run takes; briefs the brief linter flagged; for a reviewer, its findings you accepted, changed, or
+        overturned in the review decisions; your verdicts on its drafts; and a note on its model
+  kit-reportcard mark AGENT accepted|edited|rejected [--what TEXT] [--write]
+        record your verdict on one of an agent's drafts (accepted as it was, edited before use, or not used), for
+        the cards' "drafts accepted" and "edits needed". Shows the line; --write keeps it
+
+Where it reads, all on this computer: Claude Code's transcripts (each Agent call, its result, and the agent's own
+transcript for its tokens), kit-run's log, the review decisions files in the library's projects (a finding's Source
+names the agent that raised it), the brief linter's log, and the verdicts you've marked
+(.install/logs/agent-verdicts.jsonl). Costs are priced the way kit-cost tasks prices them: the rates Claude Code
+reported for Kit's runs. The model note is a rule of thumb, never a change: many findings overturned or runs
+failing point at the agent's playbook first; a steady agent on Opus might do as well on a cheaper model, tried on a
+copy. Read-only except mark --write. Work content; never texted.
+"""
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_daily as kd  # noqa: E402
+
+PROG = "kit-reportcard"
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+LOGS = KIT / ".install/logs"
+VERDICTS = LOGS / "agent-verdicts.jsonl"
+SOURCE_AGENT = {"reviewer": "reviewer", "red team": "red-team", "threat model": "threat-modeler",
+                "standards": "standards-checker", "second opinion": "second-opinion"}
+DECIDE = {"accept": "accepted", "accepted": "accepted", "yes": "accepted", "a": "accepted",
+          "change": "changed", "changed": "changed", "modify": "changed", "c": "changed",
+          "reject": "overturned", "rejected": "overturned", "no": "overturned", "r": "overturned",
+          "drop": "overturned"}
+
+
+def load_cost():
+    loader = importlib.machinery.SourceFileLoader("kit_cost_for_cards", str(HERE / "kit-cost"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def month_range(month):
+    y, m = map(int, month.split("-"))
+    start = dt.date(y, m, 1)
+    end = (dt.date(y + (m == 12), m % 12 + 1, 1) - dt.timedelta(days=1))
+    return start, end
+
+
+def when(o):
+    try:
+        t = dt.datetime.fromisoformat(str(o.get("timestamp") or o.get("ts") or o.get("date")).replace("Z", "+00:00"))
+        return (t.astimezone() if t.tzinfo else t).date()
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def card(cards, name):
+    return cards.setdefault(name, {"agent": name, "runs": 0, "session_runs": 0, "kit_run_runs": 0, "review_runs": 0,
+                                   "done": 0, "failed": 0, "background": 0, "models": {}, "tokens": 0, "cost": 0.0,
+                                   "unpriced": False, "ms": [], "flagged": 0, "findings": {}, "verdicts": {}})
+
+
+def usage_tokens(u):
+    return {"input": u.get("input_tokens") or 0, "output": u.get("output_tokens") or 0,
+            "cache_write": u.get("cache_creation_input_tokens") or 0, "cache_read": u.get("cache_read_input_tokens") or 0}
+
+
+def subagent_usage(root):
+    """{agentId: {model: tokens}} from the agents' own transcripts (each message once)."""
+    out = {}
+    for f in root.glob("*/*/subagents/*.jsonl"):
+        aid = re.sub(r"^agent-", "", f.stem)
+        seen = {}
+        try:
+            fh = open(f, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                if '"usage"' not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                msg = o.get("message") if isinstance(o.get("message"), dict) else {}
+                if o.get("type") != "assistant" or not isinstance(msg.get("usage"), dict) or \
+                        str(msg.get("model") or "").startswith("<"):        # "<synthetic>": Claude Code's own
+                    continue
+                aid = o.get("agentId") or aid
+                key = msg.get("id") or o.get("uuid")
+                tok = usage_tokens(msg["usage"])
+                prev = seen.get(key)
+                seen[key] = (msg.get("model") or "unknown",
+                             {k: max(tok[k], prev[1][k] if prev else 0) for k in tok})
+        for model, tok in seen.values():
+            m = out.setdefault(aid, {}).setdefault(model, {k: 0 for k in tok})
+            for k in tok:
+                m[k] += tok[k]
+    return out
+
+
+def from_sessions(cards, start, end, rate):
+    root = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))) / "projects"
+    if not root.is_dir():
+        return
+    usage = subagent_usage(root)
+    floor = dt.datetime.combine(start, dt.time()).timestamp() - 86400
+    for f in root.glob("*/*.jsonl"):
+        try:
+            if f.stat().st_mtime < floor:
+                continue
+            fh = open(f, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        calls = {}
+        with fh:
+            for line in fh:
+                if '"Agent"' not in line and '"Task"' not in line and "toolUseResult" not in line \
+                        and "tool_result" not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(o, dict):
+                    continue
+                msg = o.get("message") if isinstance(o.get("message"), dict) else {}
+                blocks = msg.get("content") if isinstance(msg.get("content"), list) else []
+                for b in blocks:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get("type") == "tool_use" and b.get("name") in ("Agent", "Task"):
+                        d = when(o)
+                        if d and start <= d <= end:
+                            calls[b.get("id")] = (b.get("input") or {}).get("subagent_type") or "general-purpose"
+                    elif b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
+                        name = calls.pop(b["tool_use_id"])
+                        c = card(cards, name)
+                        c["runs"] += 1
+                        c["session_runs"] += 1
+                        tr = o.get("toolUseResult") if isinstance(o.get("toolUseResult"), dict) else {}
+                        status = str(tr.get("status") or "")
+                        if b.get("is_error") or status in ("failed", "error", "killed"):
+                            c["failed"] += 1
+                        elif status == "async_launched":
+                            c["background"] += 1
+                        else:
+                            c["done"] += 1
+                        if tr.get("resolvedModel"):
+                            c["models"][tr["resolvedModel"]] = c["models"].get(tr["resolvedModel"], 0) + 1
+                        if isinstance(tr.get("totalDurationMs"), (int, float)):
+                            c["ms"].append(tr["totalDurationMs"])
+                        for model, tok in (usage.get(str(tr.get("agentId") or "")) or {}).items():
+                            c["tokens"] += sum(tok.values())
+                            r = rate(model)
+                            if r is None:
+                                c["unpriced"] = True
+                            else:
+                                c["cost"] += r(tok)
+
+
+def from_kit_run(cards, start, end, ledger):
+    for p in sorted(LOGS.glob("kit-run-*.jsonl")):
+        for line in kd.read(p).splitlines():
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict) or o.get("event") not in ("start", "end") or o.get("parent_run"):
+                continue
+            d = when(o)
+            if not d or not start <= d <= end or not o.get("agent"):
+                continue
+            c = card(cards, o["agent"])
+            if o["event"] == "start":
+                c["runs"] += 1
+                c["kit_run_runs"] += 1
+                if o.get("model"):
+                    c["models"][o["model"]] = c["models"].get(o["model"], 0) + 1
+            elif o.get("rc") not in (0, None):
+                c["failed"] += 1
+            else:
+                c["done"] += 1
+    for rec in ledger:
+        src = str(rec.get("source") or "")
+        d = when(rec)
+        if src.startswith("kit-run:") and d and start <= d <= end:
+            c = card(cards, src.split(":", 1)[1])
+            try:
+                c["cost"] += float(rec.get("cost_usd") or 0)
+            except (TypeError, ValueError):
+                pass
+            c["tokens"] += sum(int(rec.get(k) or 0) for k in ("input_tokens", "output_tokens", "cache_read_tokens",
+                                                              "cache_write_tokens"))
+
+
+def from_reviews(cards, start, end):
+    root = kd.library_root()
+    if not root or not (root / "artifacts").is_dir():
+        return
+    for f in sorted((root / "artifacts").glob("*/review-decisions-*.md")):
+        m = re.search(r"(\d{4}-\d{2}-\d{2})", f.name)
+        d = kd.parse_date(m.group(1)) if m else None
+        if not d or not start <= d <= end:
+            continue
+        head = None
+        for line in kd.read(f).splitlines():
+            s = line.strip()
+            if not (s.startswith("|") and s.endswith("|")):
+                continue
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            low = [c.lower() for c in cells]
+            if "source" in low and any(c.startswith("decision") for c in low):
+                head = low
+                continue
+            if head is None or re.fullmatch(r"[\s:|-]+", s):
+                continue
+            src = cells[head.index("source")].lower() if head.index("source") < len(cells) else ""
+            di = next(i for i, h in enumerate(head) if h.startswith("decision"))
+            raw = (cells[di] if di < len(cells) else "").lower().rstrip(".").split()
+            agent = SOURCE_AGENT.get(src, src.replace(" ", "-") or "unknown")
+            c = card(cards, agent)
+            kind = DECIDE.get(raw[0], "undecided") if raw else "undecided"
+            c["findings"][kind] = c["findings"].get(kind, 0) + 1
+    for proj in (root / "artifacts").iterdir():
+        for sub, agent in (("reviews", "reviewer"), ("red-team", "red-team"), ("threat-model", "threat-modeler"),
+                           ("standards", "standards-checker")):
+            d = proj / sub
+            if not d.is_dir():
+                continue
+            for note in d.glob("*.md"):
+                if sub == "reviews" and re.search(r"-(?:red-team|threat-model|standards-check)-v\d+", note.name):
+                    continue        # the other reviewers' copies, counted in their own folders
+                nd = dt.date.fromtimestamp(note.stat().st_mtime)
+                m = re.search(r"(\d{4}-\d{2}-\d{2})", note.name)
+                if m:
+                    nd = kd.parse_date(m.group(1)) or nd
+                if start <= nd <= end:
+                    c = card(cards, agent)
+                    c["runs"] += 1
+                    c["review_runs"] += 1
+                    c["done"] += 1
+
+
+def from_logs(cards, start, end):
+    for line in kd.read(LOGS / "brieflint.jsonl").splitlines():
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        d = when(o)
+        if isinstance(o, dict) and d and start <= d <= end and o.get("rules"):
+            card(cards, o.get("agent") or "unknown")["flagged"] += 1
+    for line in kd.read(VERDICTS).splitlines():
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        d = when(o)
+        if isinstance(o, dict) and d and start <= d <= end and o.get("agent"):
+            v = card(cards, o["agent"])["verdicts"]
+            v[o.get("verdict", "?")] = v.get(o.get("verdict", "?"), 0) + 1
+
+
+def note_for(c):
+    f = c["findings"]
+    decided = sum(v for k, v in f.items() if k != "undecided")
+    over = f.get("overturned", 0)
+    runs = c["session_runs"] + c["kit_run_runs"]
+    rejected = c["verdicts"].get("rejected", 0)
+    judged = sum(c["verdicts"].values())
+    if decided >= 5 and over / decided >= 0.3:
+        return (f"{round(100 * over / decided)}% of its findings were overturned: tighten its playbook before "
+                "changing its model")
+    if runs >= 3 and c["failed"] / runs >= 0.2:
+        return "fails often: look at its runs (kit-reliability) before anything else"
+    if judged >= 3 and rejected / judged >= 0.3:
+        return "many drafts not used: look at its brief and playbook"
+    model = max(c["models"], key=c["models"].get) if c["models"] else ""
+    if "opus" in model and runs >= 5 and not c["failed"] and (not decided or over / decided < 0.1):
+        return "steady on Opus: a cheaper model may do as well; try one on a copy first"
+    return ""
+
+
+def build(month, only=None):
+    start, end = month_range(month)
+    cost = load_cost()
+    per_model, per_family = cost.rates()
+
+    def rate(model):
+        r = per_model.get(model, per_family.get(cost.family(model)))
+        return None if r is None else (lambda tok: r * cost.weighted(tok))
+    cards = {}
+    from_sessions(cards, start, end, rate)
+    from_kit_run(cards, start, end, cost.entries())
+    from_reviews(cards, start, end)
+    from_logs(cards, start, end)
+    out = []
+    for c in cards.values():
+        if only and c["agent"] != only:
+            continue
+        ms = c.pop("ms")
+        c["avg_seconds"] = round(sum(ms) / len(ms) / 1000) if ms else None
+        c["cost"] = round(c["cost"], 4)
+        c["note"] = note_for(c)
+        out.append(c)
+    out.sort(key=lambda c: (-c["runs"], -sum(c["findings"].values()), c["agent"]))
+    return {"month": month, "period": [start.isoformat(), end.isoformat()], "agents": out}
+
+
+def money(x):
+    return f"${x:,.2f}"
+
+
+def render(res):
+    label = dt.date.fromisoformat(res["period"][0]).strftime("%B %Y")
+    out = [f"Agent report cards, {label}"]
+    if not res["agents"]:
+        out.append("  No agent runs, review findings, or verdicts recorded for this month.")
+    for c in res["agents"]:
+        out.append(f"{c['agent']} ({c['runs']} run{'s' if c['runs'] != 1 else ''})")
+        where = [f"{c['session_runs']} from your sessions" if c["session_runs"] else "",
+                 f"{c['kit_run_runs']} by kit-run" if c["kit_run_runs"] else "",
+                 f"{c['review_runs']} review note{'s' if c['review_runs'] != 1 else ''}" if c["review_runs"] else ""]
+        where = [w for w in where if w]
+        if c["runs"]:
+            out.append(f"  runs: {', '.join(where)}: {c['done']} finished, {c['failed']} failed"
+                       + (f", {c['background']} in the background" if c["background"] else ""))
+        if c["models"]:
+            line = "  model: " + ", ".join(f"{m} ({n})" if len(c["models"]) > 1 else m for m, n in c["models"].items())
+            if c["tokens"]:
+                line += f"; {c['tokens']:,} tokens" + (f", about {money(c['cost'])}" if c["cost"] else "")
+                line += " (some not priced)" if c["unpriced"] else ""
+            if c["avg_seconds"] is not None:
+                line += f"; {c['avg_seconds']} s a run on average"
+            out.append(line)
+        f = c["findings"]
+        if f:
+            decided = sum(v for k, v in f.items() if k != "undecided")
+            out.append("  findings: " + ", ".join(f"{f.get(k, 0)} {k}" for k in ("accepted", "changed", "overturned")
+                                                   if f.get(k)) + (f", {f['undecided']} not decided yet" if
+                                                                  f.get("undecided") else "")
+                       + (f" ({round(100 * f.get('overturned', 0) / decided)}% overturned)" if decided else ""))
+        if c["verdicts"]:
+            v = c["verdicts"]
+            out.append("  your verdicts on its drafts: " + ", ".join(f"{v[k]} {k}" for k in ("accepted", "edited",
+                                                                                          "rejected") if v.get(k)))
+        if c["flagged"]:
+            out.append(f"  briefs the brief linter flagged: {c['flagged']}")
+        if c["note"]:
+            out.append(f"  note: {c['note']}")
+    out.append("Estimates from this computer's records; nothing was changed. kit-reportcard mark records your verdict "
+               "on a draft.")
+    return "\n".join(out) + "\n"
+
+
+def cmd_mark(a):
+    rec = {"date": dt.datetime.now().isoformat(timespec="seconds"), "agent": a.agent, "verdict": a.verdict}
+    if a.what:
+        rec["what"] = " ".join(a.what.split())[:120]
+    line = json.dumps(rec)
+    print(line)
+    if not a.write:
+        print(f"{PROG}: read-only; --write keeps it in {VERDICTS}")
+        return 0
+    VERDICTS.parent.mkdir(parents=True, exist_ok=True)
+    new = not VERDICTS.exists()
+    with open(VERDICTS, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    if new and os.name != "nt":
+        os.chmod(VERDICTS, 0o600)
+    print(f"{PROG}: kept in {VERDICTS}")
+    return 0
+
+
+def main(argv):
+    if argv and argv[0] == "mark":
+        ap = argparse.ArgumentParser(prog=f"{PROG} mark")
+        ap.add_argument("agent")
+        ap.add_argument("verdict", choices=["accepted", "edited", "rejected"])
+        ap.add_argument("--what")
+        ap.add_argument("--write", action="store_true")
+        return cmd_mark(ap.parse_args(argv[1:]))
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--month")
+    ap.add_argument("--agent")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    month = a.month or kd.today().strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        ap.error("--month is YYYY-MM")
+    res = build(month, a.agent)
+    print(json.dumps(res, indent=2) if a.json else render(res), end="\n" if a.json else "")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

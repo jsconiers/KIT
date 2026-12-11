@@ -22,6 +22,18 @@
   kit-cost limit --brief            one line for the brief when a limit is recorded, or spend or its
                                     projection has reached COST_WARN_PCT of the limit; nothing otherwise
   kit-cost limit clear              forget a recorded limit (after raising it, say), so the runs go ahead
+  kit-cost tasks [--month YYYY-MM | --days N] [--project SLUG] [--json]
+                                    model cost per task (1.8.17): what each IA, GDS, deck, or other document cost
+                                    in model use, from Claude Code's transcripts (your sessions and Kit's runs),
+                                    each session's cost split across the documents it wrote, grouped by document
+                                    (its name without version or date) and project; then your sessions that wrote
+                                    none, and Kit's scheduled runs by kind from the ledger
+
+Model cost per task is an estimate: the tokens come from the transcripts (each assistant message counted once), and
+each model's rate from what Claude Code reported for that model in the ledger (cost over tokens, with output, cache
+writes, and cache reads weighed 5, 1.25, and 0.1 against input, as Anthropic's prices are). A model the ledger has
+never priced shows its tokens and no cost. Kit's own folder isn't a document; a run that wrote a document counts
+under that document too.
 
 Each scheduled run (run.sh) asks Claude Code for JSON output and records its estimated cost and
 token counts in .install/logs/cost.jsonl, with the cost and tokens for each model the run used
@@ -484,6 +496,228 @@ def cmd_record_usage(args):
     return 0
 
 
+# ---------------------------------------------------------------- model cost per task (1.8.17)
+WEIGHTS = {"input": 1.0, "output": 5.0, "cache_write": 1.25, "cache_read": 0.1}
+DOC_EXT = {".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".md", ".pdf", ".drawio", ".vsdx", ".txt", ".html"}
+EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+VER = re.compile(r"[\s_-]*\bv(\d+(?:\.\d+)*)\b", re.I)
+DATE_IN = re.compile(r"[\s_-]*\b(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Za-z]{3}-\d{4})\b")
+
+
+def weighted(tok):
+    return sum((tok.get(k) or 0) * w for k, w in WEIGHTS.items())
+
+
+def family(name):
+    return re.sub(r"^claude-|-\d.*$", "", str(name or ""))
+
+
+def rates():
+    """{model: dollars per weighted token} from the ledger's per-model costs, and the same by family (opus, sonnet,
+    haiku) for a model the ledger hasn't seen."""
+    tot, fam = {}, {}
+    for rec in entries():
+        for model, m in (rec.get("models") or {}).items():
+            c = num(m.get("cost_usd"))
+            w = weighted({"input": m.get("input_tokens"), "output": m.get("output_tokens"),
+                          "cache_write": m.get("cache_write_tokens"), "cache_read": m.get("cache_read_tokens")})
+            if c is None or w <= 0:
+                continue
+            for d, k in ((tot, model), (fam, family(model))):
+                a = d.setdefault(k, [0.0, 0.0])
+                a[0] += c
+                a[1] += w
+    return ({k: v[0] / v[1] for k, v in tot.items() if v[1]}, {k: v[0] / v[1] for k, v in fam.items() if v[1]})
+
+
+def transcripts_root():
+    return pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))) / "projects"
+
+
+def read_sessions(start, end):
+    """{session: {"sdk", "models": {model: tokens}, "files": [paths written]}} for transcript lines dated in
+    [start, end] (local dates). Each assistant message counts once, however many lines Claude Code wrote for it."""
+    root = transcripts_root()
+    out, seen, uses = {}, {}, {}
+    if not root.is_dir():
+        return out
+    floor = dt.datetime.combine(start, dt.time()).timestamp() - 86400
+    for f in sorted(root.glob("*/*.jsonl")):
+        try:
+            if f.stat().st_mtime < floor:
+                continue
+            fh = open(f, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                try:
+                    o = json.loads(line)
+                    t = dt.datetime.fromisoformat(str(o.get("timestamp")).replace("Z", "+00:00"))
+                    t = t.astimezone() if t.tzinfo else t
+                except (ValueError, AttributeError):
+                    continue
+                if not isinstance(o, dict) or not start <= t.date() <= end:
+                    continue
+                sid = str(o.get("sessionId") or f.stem)
+                s = out.setdefault(sid, {"sdk": False, "models": {}, "files": [], "first": t})
+                s["first"] = min(s["first"], t)
+                if str(o.get("entrypoint") or "").startswith("sdk"):
+                    s["sdk"] = True
+                msg = o.get("message") if isinstance(o.get("message"), dict) else {}
+                if o.get("type") == "assistant" and isinstance(msg.get("usage"), dict) and \
+                        not str(msg.get("model") or "").startswith("<"):       # "<synthetic>": Claude Code's own
+                    key = msg.get("id") or o.get("requestId") or o.get("uuid")
+                    u = msg["usage"]
+                    tok = {"input": u.get("input_tokens") or 0, "output": u.get("output_tokens") or 0,
+                           "cache_write": u.get("cache_creation_input_tokens") or 0,
+                           "cache_read": u.get("cache_read_input_tokens") or 0}
+                    prev = seen.get((sid, key))
+                    seen[(sid, key)] = (msg.get("model"), {k: max(tok[k], (prev[1][k] if prev else 0)) for k in tok})
+                blocks = msg.get("content") if isinstance(msg.get("content"), list) else []
+                for b in blocks:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get("type") == "tool_use" and b.get("name") in EDIT_TOOLS:
+                        inp = b.get("input") or {}
+                        uses[b.get("id")] = (sid, inp.get("file_path") or inp.get("notebook_path"))
+                    elif b.get("type") == "tool_result" and not b.get("is_error") and b.get("tool_use_id") in uses:
+                        sid2, path = uses.pop(b["tool_use_id"])
+                        if path and path not in out[sid2]["files"]:
+                            out[sid2]["files"].append(path)
+    for (sid, _), (model, tok) in seen.items():
+        m = out[sid]["models"].setdefault(model or "unknown", {k: 0 for k in WEIGHTS})
+        for k in tok:
+            m[k] += tok[k]
+    return out
+
+
+def doc_of(path, root):
+    """(project, document, version) for a file a session wrote, or None when it isn't a document (Kit's own
+    folder, Claude Code's, or not a document type)."""
+    p = pathlib.Path(os.path.expanduser(str(path)))
+    if p.suffix.lower() not in DOC_EXT:
+        return None
+    for skip in (KIT, pathlib.Path.home() / ".claude"):
+        try:
+            p.resolve().relative_to(skip.resolve())
+            return None
+        except (ValueError, OSError):
+            pass
+    project = ""
+    if root:
+        try:
+            rel = p.resolve().relative_to((root / "artifacts").resolve())
+            project = rel.parts[0] if len(rel.parts) > 1 else ""
+        except (ValueError, OSError):
+            pass
+    stem = p.stem
+    m = None
+    for m in VER.finditer(stem):
+        pass
+    doc = DATE_IN.sub("", VER.sub("", stem))
+    doc = re.sub(r"[\s_-]+$", "", re.sub(r"\s{2,}", " ", doc)).strip(" _-") or stem
+    if "reviews" in p.parts:
+        doc = "Review notes"
+    return project, doc, (m.group(1) if m else "")
+
+
+def library_root():
+    lib = KIT / "memory/context/library.md"
+    if lib.exists():
+        m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", lib.read_text(errors="ignore"))
+        if m:
+            return pathlib.Path(os.path.expanduser(m.group(1)))
+    return None
+
+
+def cmd_tasks(args):
+    t = today()
+    if args.days:
+        start, end, label = t - dt.timedelta(days=args.days - 1), t, f"the last {args.days} days"
+    else:
+        month = args.month or t.strftime("%Y-%m")
+        y, mo = map(int, month.split("-"))
+        start = dt.date(y, mo, 1)
+        end = min(dt.date(y, mo, calendar.monthrange(y, mo)[1]), t)
+        label = dt.date(y, mo, 1).strftime("%B %Y")
+    per_model, per_family = rates()
+    root = library_root()
+    docs, projects, unpriced = {}, {}, set()
+    own_none = {"sessions": 0, "cost": 0.0, "tokens": 0}
+    for sid, s in read_sessions(start, end).items():
+        price, tokens = 0.0, 0
+        for model, tok in s["models"].items():
+            r = per_model.get(model, per_family.get(family(model)))
+            tokens += sum(tok.values())
+            if r is None:
+                unpriced.add(model)
+            else:
+                price += r * weighted(tok)
+        found = [d for d in (doc_of(f, root) for f in s["files"]) if d]
+        if args.project:
+            found = [d for d in found if d[0] == args.project]
+        if not found:
+            if not s["sdk"] and not args.project:
+                own_none["sessions"] += 1
+                own_none["cost"] += price
+                own_none["tokens"] += tokens
+            continue
+        share = price / len(found)
+        for project, doc, ver in found:
+            key = (project, doc)
+            d = docs.setdefault(key, {"project": project, "document": doc, "cost": 0.0, "sessions": set(),
+                                      "versions": set(), "runs": 0})
+            d["cost"] += share
+            d["sessions"].add(sid)
+            d["runs"] += 1 if s["sdk"] else 0
+            if ver:
+                d["versions"].add(ver)
+            if project:
+                projects[project] = projects.get(project, 0.0) + share
+    runs = {}
+    if not args.project:
+        for rec in entries():
+            day = str(rec.get("date", ""))[:10]
+            if start.isoformat() <= day <= end.isoformat():
+                runs[rec.get("mode") or "?"] = runs.get(rec.get("mode") or "?", 0.0) + cost(rec)
+    rows = sorted(docs.values(), key=lambda d: -d["cost"])
+    if args.json:
+        print(json.dumps({"period": [start.isoformat(), end.isoformat()], "documents": [
+            dict(d, sessions=len(d["sessions"]), versions=sorted(d["versions"], key=lambda v: [int(x) for x in
+                                                                                            v.split(".")]),
+                 cost=round(d["cost"], 4)) for d in rows], "projects": {k: round(v, 4) for k, v in projects.items()},
+            "your_other_sessions": dict(own_none, cost=round(own_none["cost"], 4)),
+            "runs": {k: round(v, 4) for k, v in sorted(runs.items(), key=lambda x: -x[1])},
+            "unpriced_models": sorted(unpriced)}, indent=2))
+        return 0
+    print(f"Model cost by task, {label} (estimated: tokens from Claude Code's transcripts, priced at the rates "
+          "Claude Code reported for Kit's runs)")
+    if not rows:
+        print("  No session wrote a document in this period.")
+    else:
+        print("By document:")
+        for d in rows[:40]:
+            vers = sorted(d["versions"], key=lambda v: [int(x) for x in v.split(".")])
+            n = len(d["sessions"])
+            print(f"  {money(d['cost']):>9}  {d['document']}" + (f" (v{', v'.join(vers)})" if vers else "")
+                  + f": {n} session{'s' if n != 1 else ''}" + (f", {d['runs']} of them Kit's runs" if d["runs"] else "")
+                  + (f" [{d['project']}]" if d["project"] else ""))
+        if projects:
+            print("By project:")
+            for k, v in sorted(projects.items(), key=lambda x: -x[1]):
+                print(f"  {money(v):>9}  {k}")
+    if own_none["sessions"]:
+        print(f"Your other sessions (no document written): {money(own_none['cost'])} in {own_none['sessions']} "
+              f"session{'s' if own_none['sessions'] != 1 else ''}")
+    if runs:
+        print("Kit's scheduled runs, from the ledger: " + ", ".join(f"{k} {money(v)}" for k, v in
+                                                                  sorted(runs.items(), key=lambda x: -x[1])[:8]))
+    if unpriced:
+        print(f"Not priced (the ledger has no rate for them yet): {', '.join(sorted(unpriced))}")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-cost", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -512,9 +746,15 @@ def main(argv):
     lim.add_argument("action", nargs="?", choices=["status", "clear"], default="status")
     lim.add_argument("--brief", action="store_true")
     lim.add_argument("--json", action="store_true")
+    tk = sub.add_parser("tasks")
+    g = tk.add_mutually_exclusive_group()
+    g.add_argument("--month")
+    g.add_argument("--days", type=int)
+    tk.add_argument("--project")
+    tk.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     handler = {"report": cmd_report, "check": cmd_check, "record": cmd_record,
-               "record-usage": cmd_record_usage, "limit": cmd_limit}.get(args.cmd, cmd_summary)
+               "record-usage": cmd_record_usage, "limit": cmd_limit, "tasks": cmd_tasks}.get(args.cmd, cmd_summary)
     return handler(args)
 
 

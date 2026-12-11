@@ -1,0 +1,497 @@
+#!/usr/bin/env python3
+"""kit-legibility: will the text in each figure be readable on the printed page? (1.8.17)
+
+  kit-legibility FILE.docx [FILE ...]      every figure in a Word document, at the width it's placed
+  kit-legibility IMAGE --width 6.5in       one picture (.svg, .png, .jpg, .drawio) as it would be placed
+  ... --min-pt 7                           the smallest printed size that passes (7 pt)
+  ... --assume-pt 9                        for a plain picture: the size its text is taken to be at its own size
+  ... --json
+
+For each figure it works out the printed size of its smallest text, in points:
+  SVG          the smallest font size in the picture, scaled by its placed width over the width it was drawn at
+               (its viewBox, else its width): printed pt = font size x placed width (pt) / drawn width
+  draw.io      a PNG or SVG exported with the diagram inside it ("include a copy of my diagram"), or a .drawio file:
+               each label's fontSize (draw.io's default, 12, when a label sets none) over the diagram's width
+  a plain picture (PNG, JPEG): no text can be read from it, so it's an estimate: the text is taken to be ASSUME_PT
+               (9) at the picture's own size, which comes from its resolution (the pHYs or JFIF dots per inch, 96
+               when it states none), then shrunk or enlarged to the placed width. Shown with the shrink percentage
+               and the resolution it prints at
+  EMF and WMF  pictures pasted from Visio and other Office apps: not measured; open the document and look
+Each figure is named by its caption (the "Figure N" paragraph after it) or its alt text, with the heading it sits
+under. A figure under MIN_PT is flagged, with what would fix it: the width it needs on the page, or the font size the
+diagram needs. Exit 0 when every measured figure passes, 1 when one is flagged, 2 when a file can't be read.
+
+Read-only: it never changes the file. Transforms inside an SVG (a scaled group) aren't followed, so treat a borderline
+size as one to check by eye.
+"""
+import argparse
+import html
+import json
+import pathlib
+import re
+import struct
+import sys
+import urllib.parse
+import xml.etree.ElementTree as ET
+import zipfile
+import zlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from kit_diagram import drawio_page_model, parse_style  # noqa: E402
+
+PROG = "kit-legibility"
+EMU_PER_PT = 12700
+DRAWIO_DEFAULT_FONT = 12
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+ASVG = "{http://schemas.microsoft.com/office/drawing/2016/SVG/main}"
+PR = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+V = "{urn:schemas-microsoft-com:vml}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+UNIT_PT = {"pt": 1.0, "in": 72.0, "cm": 72 / 2.54, "mm": 72 / 25.4, "px": 0.75, "pc": 12.0}
+FONT_RX = re.compile(r"font-size\s*(?::|=)\s*[\"']?\s*([\d.]+)\s*(px|pt|em|rem|%)?", re.I)
+MAX_XML = 60 * 1024 * 1024
+
+
+class Stop(Exception):
+    pass
+
+
+def length_pt(text):
+    """'6.5in', '16cm', '468pt', '624px' -> points."""
+    m = re.fullmatch(r"\s*([\d.]+)\s*(pt|in|cm|mm|px|pc)?\s*", str(text or ""), re.I)
+    if not m:
+        raise Stop(f"can't read the width {text!r} (give it as 6.5in, 16.5cm, 468pt, or 624px)")
+    return float(m.group(1)) * UNIT_PT[(m.group(2) or "pt").lower()]
+
+
+def svg_user_len(text):
+    """An SVG length in user units (px), or None for a percentage or nothing."""
+    m = re.fullmatch(r"\s*([\d.]+)\s*(px|pt|in|cm|mm|pc)?\s*", str(text or ""), re.I)
+    if not m:
+        return None
+    return float(m.group(1)) * UNIT_PT[(m.group(2) or "px").lower()] / 0.75
+
+
+# ---------------------------------------------------------------- pictures
+def png_info(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    i, w, h, dpi, texts = 8, None, None, None, {}
+    while i + 8 <= len(data):
+        ln, kind = struct.unpack(">I4s", data[i:i + 8])
+        body = data[i + 8:i + 8 + ln]
+        if kind == b"IHDR" and len(body) >= 8:
+            w, h = struct.unpack(">II", body[:8])
+        elif kind == b"pHYs" and len(body) >= 9:
+            ppx, _ppy, unit = struct.unpack(">IIB", body[:9])
+            if unit == 1 and ppx:
+                dpi = ppx * 0.0254
+        elif kind in (b"tEXt", b"zTXt", b"iTXt"):
+            key, _, rest = body.partition(b"\0")
+            try:
+                if kind == b"tEXt":
+                    val = rest.decode("latin-1")
+                elif kind == b"zTXt":
+                    val = zlib.decompress(rest[1:]).decode("latin-1")
+                else:
+                    flag, _method = rest[0], rest[1]
+                    rest = rest[2:]
+                    _lang, _, rest = rest.partition(b"\0")
+                    _tkey, _, rest = rest.partition(b"\0")
+                    val = (zlib.decompress(rest) if flag else rest).decode("utf-8")
+                texts[key.decode("latin-1")] = val
+            except (zlib.error, UnicodeDecodeError, IndexError):
+                pass
+        elif kind == b"IEND":
+            break
+        i += 12 + ln
+    return {"kind": "png", "px": w, "py": h, "dpi": dpi, "texts": texts} if w else None
+
+
+def jpeg_info(data):
+    if data[:2] != b"\xff\xd8":
+        return None
+    i, w, h, dpi = 2, None, None, None
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        ln = struct.unpack(">H", data[i + 2:i + 4])[0]
+        seg = data[i + 4:i + 2 + ln]
+        if marker == 0xE0 and seg[:5] == b"JFIF\0" and len(seg) >= 12:
+            units, xd = seg[7], struct.unpack(">H", seg[8:10])[0]
+            dpi = xd if units == 1 else xd * 2.54 if units == 2 else None
+        elif marker in (0xC0, 0xC1, 0xC2, 0xC3) and len(seg) >= 5:
+            h, w = struct.unpack(">HH", seg[1:5])
+            break
+        i += 2 + ln
+    return {"kind": "jpeg", "px": w, "py": h, "dpi": dpi or None, "texts": {}} if w else None
+
+
+def mxfile_models(xml_text):
+    """[mxGraphModel] from an mxfile's XML, compressed pages or not."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        try:
+            root = ET.fromstring(urllib.parse.unquote(xml_text))
+        except ET.ParseError:
+            return []
+    if root.tag == "mxGraphModel":
+        return [root]
+    out = []
+    for d in root.findall("diagram"):
+        try:
+            m = drawio_page_model(d)
+        except Exception:  # noqa: BLE001 - a damaged page is skipped, not fatal
+            m = None
+        if m is not None:
+            out.append(m)
+    return out
+
+
+def drawio_measure(models):
+    """(smallest fontSize among labelled cells, diagram width in draw.io units, how many labels) or None."""
+    sizes, xs, x2s, labels = [], [], [], 0
+    for model in models:
+        for c in model.iter("mxCell"):
+            g = c.find("mxGeometry")
+            if c.get("vertex") == "1" and g is not None and g.get("relative") != "1":
+                try:
+                    x, w = float(g.get("x") or 0), float(g.get("width") or 0)
+                    xs.append(x)
+                    x2s.append(x + w)
+                except ValueError:
+                    pass
+            value = c.get("value")
+            if value is None:
+                parent = next((o for o in model.iter("object") if o.find("mxCell") is c), None)
+                value = parent.get("label") if parent is not None else None
+            if value and re.sub(r"<[^>]+>", "", html.unescape(value)).strip():
+                st = parse_style(c.get("style"))
+                try:
+                    fs = float(st.get("fontSize") or DRAWIO_DEFAULT_FONT)
+                except ValueError:
+                    fs = DRAWIO_DEFAULT_FONT
+                for m in FONT_RX.finditer(html.unescape(value)):      # sizes set inside an HTML label
+                    if (m.group(2) or "px").lower() in ("px", "pt"):
+                        fs = min(fs, float(m.group(1)) * (4 / 3 if (m.group(2) or "").lower() == "pt" else 1))
+                sizes.append(fs)
+                labels += 1
+    if not sizes or not xs:
+        return None
+    return min(sizes), max(x2s) - min(xs), labels
+
+
+def svg_measure(text):
+    """{'min_font': user units, 'width': user units, 'drawio': ...} for an SVG's text, or None when it has none."""
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return None
+    vb = (root.get("viewBox") or "").replace(",", " ").split()
+    width = None
+    if len(vb) == 4:
+        try:
+            width = float(vb[2])
+        except ValueError:
+            width = None
+    if not width:
+        width = svg_user_len(root.get("width"))
+    sizes = []
+    for m in FONT_RX.finditer(text):
+        unit = (m.group(2) or "px").lower()
+        if unit in ("em", "rem", "%"):
+            continue
+        sizes.append(float(m.group(1)) * (4 / 3 if unit == "pt" else 1))
+    has_text = bool(re.search(r"<(?:\w+:)?text\b|<foreignObject\b", text))
+    if has_text and not sizes:
+        sizes.append(16.0)                      # SVG's default font size
+    content = root.get("content") or ""
+    drawio = drawio_measure(mxfile_models(html.unescape(content))) if "mxfile" in content or \
+        "mxGraphModel" in content else None
+    if not width or (not sizes and not drawio):
+        return None
+    return {"min_font": min(sizes) if sizes else None, "width": width, "drawio": drawio}
+
+
+def measure(data, name, placed_pt, assume_pt):
+    """One picture's legibility at a placed width (points)."""
+    ext = pathlib.PurePath(name).suffix.lower()
+    out = {"picture": name, "placed_in": round(placed_pt / 72, 2)}
+    if ext in (".emf", ".wmf", ".emz", ".wmz"):
+        return dict(out, kind="vector (EMF/WMF)", status="not measured",
+                    note="a picture pasted from Visio or another Office app: open the document and look")
+    if ext == ".svg" or data[:5] in (b"<?xml", b"<svg ") or b"<svg" in data[:400]:
+        text = data.decode("utf-8", "replace")
+        sm = svg_measure(text)
+        if not sm:
+            return dict(out, kind="SVG", status="no text", note="no text found in the picture")
+        if sm["min_font"] is not None:
+            pt = sm["min_font"] * placed_pt / sm["width"]
+            return dict(out, kind="SVG", status="measured", printed_pt=round(pt, 1), font=round(sm["min_font"], 1),
+                        drawn_width=round(sm["width"]), need_font=round(MIN_PT[0] * sm["width"] / placed_pt, 1),
+                        need_width_in=round(MIN_PT[0] / pt * placed_pt / 72, 1) if pt else None)
+        fs, dw, _n = sm["drawio"]
+        pt = fs * placed_pt / dw
+        return dict(out, kind="draw.io (SVG)", status="measured", printed_pt=round(pt, 1), font=fs,
+                    drawn_width=round(dw), need_font=round(MIN_PT[0] * dw / placed_pt, 1),
+                    need_width_in=round(MIN_PT[0] / pt * placed_pt / 72, 1) if pt else None)
+    if ext == ".drawio" or data[:7] in (b"<mxfile", b"<mxGrap"):
+        dm = drawio_measure(mxfile_models(data.decode("utf-8", "replace")))
+        if not dm:
+            return dict(out, kind="draw.io", status="no text", note="no labelled shapes found")
+        fs, dw, _n = dm
+        pt = fs * placed_pt / dw
+        return dict(out, kind="draw.io", status="measured", printed_pt=round(pt, 1), font=fs, drawn_width=round(dw),
+                    need_font=round(MIN_PT[0] * dw / placed_pt, 1),
+                    need_width_in=round(MIN_PT[0] / pt * placed_pt / 72, 1) if pt else None)
+    info = png_info(data) or jpeg_info(data)
+    if not info:
+        return dict(out, kind=ext.lstrip(".") or "picture", status="not measured", note="a picture type Kit can't read")
+    xml = info["texts"].get("mxfile") or info["texts"].get("mxGraphModel")
+    if xml:
+        dm = drawio_measure(mxfile_models(urllib.parse.unquote(xml) if xml.lstrip().startswith("%3C") else xml))
+        if dm:
+            fs, dw, _n = dm
+            pt = fs * placed_pt / dw
+            return dict(out, kind="draw.io (PNG)", status="measured", printed_pt=round(pt, 1), font=fs,
+                        drawn_width=round(dw), need_font=round(MIN_PT[0] * dw / placed_pt, 1),
+                        need_width_in=round(MIN_PT[0] / pt * placed_pt / 72, 1) if pt else None)
+    dpi = info["dpi"] or 96.0
+    natural_pt = info["px"] / dpi * 72
+    shrink = placed_pt / natural_pt
+    pt = assume_pt * shrink
+    return dict(out, kind=info["kind"].upper(), status="estimated", printed_pt=round(pt, 1), px=info["px"],
+                dpi=round(dpi), dpi_stated=bool(info["dpi"]), shrink_pct=round(shrink * 100),
+                print_dpi=round(info["px"] / (placed_pt / 72)),
+                need_width_in=round(MIN_PT[0] / pt * placed_pt / 72, 1) if pt else None)
+
+
+MIN_PT = [7.0]
+
+
+# ---------------------------------------------------------------- Word documents
+def rels_of(z, part):
+    folder, name = part.rsplit("/", 1)
+    rp = f"{folder}/_rels/{name}.rels"
+    if rp not in z.namelist():
+        return {}
+    out = {}
+    for r in ET.fromstring(z.read(rp)):
+        tgt = r.get("Target") or ""
+        if r.get("TargetMode") == "External":
+            continue
+        out[r.get("Id")] = tgt.lstrip("/") if tgt.startswith("/") else f"{folder}/{tgt}"
+    return out
+
+
+def norm_member(path):
+    parts = []
+    for p in path.split("/"):
+        if p == "..":
+            if parts:
+                parts.pop()
+        elif p and p != ".":
+            parts.append(p)
+    return "/".join(parts)
+
+
+def para_text(p):
+    return "".join(t.text or "" for t in p.iter(W + "t")).strip()
+
+
+def para_style(p):
+    ps = p.find(W + "pPr/" + W + "pStyle")
+    return (ps.get(W + "val") or "") if ps is not None else ""
+
+
+def is_caption(p):
+    t = para_text(p)
+    return bool(t) and bool(re.match(r"(?i)caption", para_style(p)) or re.match(r"(?i)(figure|fig\.)\s*\d", t))
+
+
+def docx_figures(path, assume_pt):
+    try:
+        z = zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, OSError) as e:
+        raise Stop(f"can't open {path.name}: {e}")
+    with z:
+        if "word/document.xml" not in z.namelist():
+            raise Stop(f"{path.name} isn't a Word document")
+        if z.getinfo("word/document.xml").file_size > MAX_XML:
+            raise Stop(f"{path.name}: the document part is too large to read")
+        rels = rels_of(z, "word/document.xml")
+        root = ET.fromstring(z.read("word/document.xml"))
+        body = root.find(W + "body")
+        paras = list(body.iter(W + "p")) if body is not None else []
+        parent = {c: q for q in root.iter() for c in q}
+
+        def in_fallback(el):
+            while el is not None:
+                if el.tag == MC + "Fallback":
+                    return True
+                el = parent.get(el)
+            return False
+
+        def own_paragraph(el):
+            """The paragraph an element sits in (a text box's paragraph, not the one holding the text box)."""
+            el = parent.get(el)
+            while el is not None and el.tag != W + "p":
+                el = parent.get(el)
+            return el
+        figures, heading = [], "the start"
+        for i, p in enumerate(paras):
+            style = para_style(p)
+            text = para_text(p)
+            if re.match(r"(?i)heading\s*\d|title$", style) and text:
+                heading = text
+            pictures = []                    # (member, placed width in points, alt text)
+            for d in p.iter(W + "drawing"):
+                if own_paragraph(d) is not p:
+                    continue                    # it's in a text box's paragraph, which is read on its own
+                frame = d.find(WP + "inline")
+                if frame is None:
+                    frame = d.find(WP + "anchor")
+                ext = frame.find(WP + "extent") if frame is not None else None
+                blip = next((b for b in d.iter(A + "blip") if own_paragraph(b) is p), None)
+                if ext is None or blip is None:
+                    continue
+                svg = blip.find(".//" + ASVG + "svgBlip")
+                rid = (svg.get(R + "embed") if svg is not None else None) or blip.get(R + "embed")
+                doc_pr = frame.find(WP + "docPr")
+                alt = ((doc_pr.get("descr") or doc_pr.get("title") or "") if doc_pr is not None else "").strip()
+                pictures.append((rid, int(ext.get("cx") or 0) / EMU_PER_PT, alt))
+            for img in p.iter(V + "imagedata"):  # older pictures and embedded objects (VML), not Word's fallbacks
+                if in_fallback(img) or own_paragraph(img) is not p:
+                    continue
+                shape = parent.get(img)
+                style = (shape.get("style") or "") if shape is not None else ""
+                m = re.search(r"(?:^|;)\s*width\s*:\s*([\d.]+)\s*(pt|in|cm|mm|px|pc)?", style, re.I)
+                if not m:
+                    continue
+                alt = ((shape.get("alt") or "") if shape is not None else "").strip()
+                pictures.append((img.get(R + "id"), length_pt(m.group(1) + (m.group(2) or "pt")), alt))
+            for rid, placed, alt in pictures:
+                member = norm_member(rels.get(rid, "")) if rid else ""
+                if not member or member not in z.namelist():
+                    continue
+                caption = ""
+                for j in (i + 1, i + 2):            # a caption under the figure, before the next figure
+                    if j >= len(paras) or paras[j].find(".//" + W + "drawing") is not None:
+                        break
+                    if is_caption(paras[j]):
+                        caption = para_text(paras[j])
+                        break
+                if not caption and i >= 1 and is_caption(paras[i - 1]) and \
+                        (i < 2 or paras[i - 2].find(".//" + W + "drawing") is None):
+                    caption = para_text(paras[i - 1])   # a caption above it, not the one under the figure before
+                if placed <= 0:
+                    continue
+                rec = measure(z.read(member), member.rsplit("/", 1)[-1], placed, assume_pt)
+                rec.update(caption=caption, alt=alt[:120], section=heading)
+                figures.append(rec)
+        return figures
+
+
+def judge(rec):
+    pt = rec.get("printed_pt")
+    if pt is None:
+        rec["verdict"] = "not measured" if rec["status"] in ("not measured",) else "no text"
+    elif pt < MIN_PT[0]:
+        rec["verdict"] = "too small" if rec["status"] == "measured" else "probably too small"
+    else:
+        rec["verdict"] = "fine" if rec["status"] == "measured" else "probably fine"
+    return rec
+
+
+def label(rec, n):
+    name = rec.get("caption") or (f'"{rec["alt"]}"' if rec.get("alt") else f"figure {n} ({rec['picture']})")
+    return name + (f" ({rec['section']})" if rec.get("section") else "")
+
+
+def render(file, figs):
+    flagged = [f for f in figs if f["verdict"] in ("too small", "probably too small")]
+    out = [f"Figure legibility: {file} ({len(figs)} figure{'s' if len(figs) != 1 else ''}; text under "
+           f"{MIN_PT[0]:g} pt flagged)" + (f": {len(flagged)} flagged" if flagged else "")]
+    if not figs:
+        out.append("  No embedded pictures found.")
+    for n, f in enumerate(figs, 1):
+        tag = {"too small": "FLAG", "probably too small": "FLAG?", "fine": "ok", "probably fine": "ok?",
+               "not measured": "--", "no text": "--"}[f["verdict"]]
+        line = f"  {tag:<5} {label(f, n)}: "
+        if f.get("printed_pt") is None:
+            line += f"{f['kind']}, {f.get('note', 'not measured')}"
+        elif f["status"] == "estimated":
+            line += (f"about {f['printed_pt']} pt, an estimate ({f['kind']}, {f['px']} px at "
+                     f"{f['dpi']} dpi{'' if f['dpi_stated'] else ' assumed'}, shrunk to {f['shrink_pct']}% at "
+                     f"{f['placed_in']} in; prints at {f['print_dpi']} dpi)")
+        else:
+            line += (f"{f['printed_pt']} pt smallest text ({f['kind']}: font {f['font']:g} on a drawing "
+                     f"{f['drawn_width']} wide, placed {f['placed_in']} in)")
+        out.append(line)
+        if f["verdict"] in ("too small", "probably too small"):
+            fix = []
+            if f.get("need_width_in"):
+                fix.append(f"place it {f['need_width_in']} in wide (a landscape page, or split it)")
+            if f.get("need_font"):
+                fix.append(f"set its smallest text to {f['need_font']:g} or more")
+            if fix:
+                out.append("        To reach " + f"{MIN_PT[0]:g} pt: " + ", or ".join(fix) + ".")
+    return "\n".join(out)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="+")
+    ap.add_argument("--width", help="the width a single picture is placed at (6.5in, 16.5cm, 468pt)")
+    ap.add_argument("--min-pt", type=float, default=7.0)
+    ap.add_argument("--assume-pt", type=float, default=9.0)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    MIN_PT[0] = a.min_pt
+    results, code = [], 0
+    for f in a.files:
+        p = pathlib.Path(f).expanduser()
+        try:
+            if not p.is_file():
+                raise Stop(f"no such file: {f}")
+            if p.suffix.lower() == ".docx":
+                figs = docx_figures(p, a.assume_pt)
+            else:
+                if not a.width:
+                    raise Stop(f"{p.name}: a single picture needs --width (the width it's placed at)")
+                figs = [dict(measure(p.read_bytes(), p.name, length_pt(a.width), a.assume_pt), caption="", alt="",
+                             section="")]
+        except Stop as e:
+            print(f"{PROG}: {e}", file=sys.stderr)
+            code = 2
+            continue
+        figs = [judge(x) for x in figs]
+        results.append({"file": str(p), "figures": figs})
+        if any(x["verdict"] in ("too small", "probably too small") for x in figs) and code == 0:
+            code = 1
+    if a.json:
+        print(json.dumps(results if len(results) != 1 else results[0], indent=2))
+    else:
+        for r in results:
+            print(render(pathlib.Path(r["file"]).name, r["figures"]))
+        if results:
+            print(f"Read-only. Estimates assume a plain picture's text was {a.assume_pt:g} pt at its own size; "
+                  "check them by eye.")
+    return code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        sys.exit(2)

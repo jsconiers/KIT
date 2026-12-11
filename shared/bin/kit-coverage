@@ -8,6 +8,10 @@
                                      briefs/coverage.md in Kit's folder (regenerated each run)
   kit-coverage --root DIR            a library root other than the one in library.md
   kit-coverage --out DIR             write the three files to DIR instead of Kit's briefs/
+  kit-coverage --trend [--months N] [--project P] [--json]
+                                     Secure by Design month by month (1.8.17): each design's score in each of
+                                     the last N months (6), from every dated review note, with the change since
+                                     the month before and the portfolio's average
 
 Reads what Kit's staff already save in <library root>/artifacts/<project>/, the latest version of each:
   NIST CSF 2.0       *csf-mapping*.md, read with kit-csf: coverage and open (no or partial) categories
@@ -22,6 +26,12 @@ Reads what Kit's staff already save in <library root>/artifacts/<project>/, the 
                      waiver or exception register under <library root>/ (waivers/, exceptions/,
                      registers/), or *waiver*.md / *exception*.md in a project folder; open waivers are
                      rows whose status isn't closed, expired, revoked, rejected, or retired
+
+The trend: a design's Secure by Design score is yes plus half of partial, over the questions answered, from the
+reviewer's table. Each review note counts in the month it's dated (the date in its name, else when it was saved); a
+month with no new review keeps the score from the one before. Each --trend or --write run also keeps this month's
+scores in briefs/coverage-history.json (Kit's folder, not the library), so the trend survives a review note being
+replaced. The scores are reading aids, not compliance scores.
 
 The framework profile in compliance.md decides what is required: CSF, Zero Trust, and Secure by Design
 are "required" only when marked yes there; the others are shown greyed as "not in profile". When the
@@ -301,35 +311,43 @@ def read_redteam(proj):
     return {"file": p, "critical": crit, "major": major, "minor": minor, "open": crit + major, "items": items[:10]}
 
 
+def sbd_notes(proj):
+    return [p for p in proj_files(proj, "*.md", "reviews")
+            if not re.search(r"-(?:red-team|threat-model|standards-check)-v\d+", p.name, re.I)]
+    # (the other reviewers' copies are read from their own folders)
+
+
+def sbd_table(p):
+    """The Secure by Design counts in one review note, or None."""
+    for t in rows_of(read(p)):
+        h = t["head"]
+        a = colx(h, r"^answer")
+        if a is None or not (re.search(r"secure by design", t["heading"], re.I) or colx(h, r"question")):
+            continue
+        q = colx(h, r"question")
+        n = colx(h, r"^#$|^no\.?$|^id$")
+        counts = {"yes": 0, "partial": 0, "no": 0}
+        weak = []
+        for r in t["rows"]:
+            v = val(r, a).lower()
+            k = "yes" if v.startswith("yes") else "partial" if v.startswith(("partial", "not stated")) else \
+                "no" if v.startswith("no") else None
+            if k:
+                counts[k] += 1
+                if k != "yes":
+                    weak.append({"n": val(r, n) if n is not None else "", "question": val(r, q) if q is not None
+                                 else "", "answer": k})
+        if sum(counts.values()):
+            return {"file": p, **counts, "weak": weak, "open": counts["no"] + counts["partial"]}
+    return None
+
+
 def read_sbd(proj):
-    best = None
-    for p in sorted(proj_files(proj, "*.md", "reviews"), key=version_key, reverse=True):
-        if re.search(r"-(?:red-team|threat-model|standards-check)-v\d+", p.name, re.I):
-            continue                      # the other reviewers' copies; they're read from their own folders
-        for t in rows_of(read(p)):
-            h = t["head"]
-            a = colx(h, r"^answer")
-            if a is None or not (re.search(r"secure by design", t["heading"], re.I) or colx(h, r"question")):
-                continue
-            q = colx(h, r"question")
-            n = colx(h, r"^#$|^no\.?$|^id$")
-            counts = {"yes": 0, "partial": 0, "no": 0}
-            weak = []
-            for r in t["rows"]:
-                v = val(r, a).lower()
-                k = "yes" if v.startswith("yes") else "partial" if v.startswith(("partial", "not stated")) else \
-                    "no" if v.startswith("no") else None
-                if k:
-                    counts[k] += 1
-                    if k != "yes":
-                        weak.append({"n": val(r, n) if n is not None else "", "question": val(r, q) if q is not None
-                                     else "", "answer": k})
-            if sum(counts.values()):
-                best = {"file": p, **counts, "weak": weak, "open": counts["no"] + counts["partial"]}
-                break
+    for p in sorted(sbd_notes(proj), key=version_key, reverse=True):
+        best = sbd_table(p)
         if best:
-            break
-    return best
+            return best
+    return None
 
 
 def waiver_registers(root):
@@ -763,6 +781,136 @@ def to_json(res):
     return clean(res)
 
 
+# ---------------------------------------------------------------- Secure by Design trend (1.8.17)
+def sbd_score(c):
+    total = c["yes"] + c["partial"] + c["no"]
+    return round(100 * (c["yes"] + 0.5 * c["partial"]) / total) if total else None
+
+
+def note_date(p):
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", p.name)
+    if m:
+        try:
+            return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            pass
+    return dt.date.fromtimestamp(p.stat().st_mtime)
+
+
+def today():
+    fake = os.environ.get("KIT_COVERAGE_TODAY")
+    return dt.date.fromisoformat(fake) if fake else dt.date.today()
+
+
+def history_path(out=None):
+    return (ka.expand(out) if out else ka.KIT / "briefs") / "coverage-history.json"
+
+
+def load_history(path):
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def record_history(path, res):
+    """Keep this month's Secure by Design scores; a later run in the same month replaces them."""
+    data = load_history(path)
+    month = today().strftime("%Y-%m")
+    sbd = data.setdefault("sbd", {})
+    changed = False
+    for d in res["designs"]:
+        det = d["frameworks"]["sbd"].get("detail")
+        if not det:
+            continue
+        rec = {k: det[k] for k in ("yes", "partial", "no")}
+        if sbd.setdefault(d["design"], {}).get(month) != rec:
+            sbd[d["design"]][month] = rec
+            changed = True
+    if changed:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
+    return changed
+
+
+def months_back(n):
+    t = today()
+    y, m = t.year, t.month
+    out = []
+    for _ in range(n):
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    return list(reversed(out))
+
+
+def trend(root, only, months, hist):
+    art = root / "artifacts"
+    projects = sorted([p for p in art.iterdir() if p.is_dir() and not p.name.startswith(".")],
+                      key=lambda p: p.name.lower()) if art.is_dir() else []
+    if only:
+        projects = [p for p in projects if p.name == only]
+    axis = months_back(months)
+    rows = []
+    for proj in projects:
+        points = {}                       # month -> (date, counts, source)
+        for mo, c in (hist.get("sbd", {}).get(proj.name) or {}).items():
+            points[mo] = (dt.date.fromisoformat(mo + "-01"), c, "history")
+        for p in sbd_notes(proj):
+            c = sbd_table(p)
+            if not c:
+                continue
+            d = note_date(p)
+            mo = d.strftime("%Y-%m")
+            if mo not in points or points[mo][2] == "history" or d >= points[mo][0]:
+                points[mo] = (d, {k: c[k] for k in ("yes", "partial", "no")}, rel(p, root))
+        if not points:
+            continue
+        values, last = [], None
+        for mo in sorted(set(points) | set(axis)):
+            if mo in points:
+                last = points[mo][1]
+            if mo in axis:
+                values.append({"month": mo, "score": sbd_score(last) if last else None,
+                               "new_review": mo in points and points[mo][2] != "history",
+                               **({k: last[k] for k in ("yes", "partial", "no")} if last else {})})
+        rows.append({"design": proj.name, "months": values})
+    avg = []
+    for i, mo in enumerate(axis):
+        vals = [r["months"][i]["score"] for r in rows if r["months"][i]["score"] is not None]
+        avg.append({"month": mo, "score": round(sum(vals) / len(vals)) if vals else None, "designs": len(vals)})
+    return {"months": axis, "designs": rows, "portfolio": avg}
+
+
+def change_text(vals):
+    known = [v for v in vals if v is not None]
+    if len(known) < 2:
+        return ""
+    a, b = known[-2], known[-1]
+    return "same" if a == b else (f"up {b - a}" if b > a else f"down {a - b}")
+
+
+def render_trend(t):
+    label = [dt.date.fromisoformat(m + "-01").strftime("%b %Y") for m in t["months"]]
+    out = ["# Secure by Design, month by month", "",
+           "Score: yes plus half of partial, over the questions answered in the reviewer's table, from the latest "
+           "review note in or before each month (* a new review that month).", ""]
+    if not t["designs"]:
+        return "\n".join(out + ["No review note with a Secure by Design table was found.", ""])
+    out += ["| Design | " + " | ".join(label) + " | Change |", "|" + "---|" * (len(label) + 2)]
+    for r in t["designs"]:
+        cells = [("—" if v["score"] is None else f"{v['score']}%" + ("*" if v["new_review"] else ""))
+                 for v in r["months"]]
+        out.append(f"| {r['design']} | " + " | ".join(cells) + f" | {change_text([v['score'] for v in r['months']])} |")
+    pv = [p["score"] for p in t["portfolio"]]
+    out.append("| Portfolio (average) | " + " | ".join("—" if v is None else f"{v}%" for v in pv) +
+               f" | {change_text(pv)} |")
+    falling = [r["design"] for r in t["designs"] if change_text([v["score"] for v in r["months"]]).startswith("down")]
+    out += ["", ("Down since the month before: " + ", ".join(falling) + "." if falling else
+                 "No design is down since the month before."), ""]
+    return "\n".join(out)
+
+
 def write_atomic(path, text):
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
@@ -777,6 +925,8 @@ def main(argv):
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--root")
     ap.add_argument("--out")
+    ap.add_argument("--trend", action="store_true")
+    ap.add_argument("--months", type=int, default=6)
     a = ap.parse_args(argv)
     root = ka.expand(a.root) if a.root else ka.library_root()
     if not root:
@@ -790,6 +940,13 @@ def main(argv):
         print(f"kit-coverage: no project folder {a.project} under {root / 'artifacts'}", file=sys.stderr)
         return 2
     res = build(root, a.project)
+    if a.trend:
+        hp = history_path(a.out)
+        if not a.project:
+            record_history(hp, res)
+        t = trend(root, a.project, max(1, min(a.months, 36)), load_history(hp))
+        print(json.dumps(t, indent=2) if a.json else render_trend(t), end="\n" if a.json else "")
+        return 0
     data = to_json(res)
     md = render_md(res)
     print(json.dumps(data, indent=2) if a.json else md, end="\n" if a.json else "")
@@ -799,6 +956,8 @@ def main(argv):
         write_atomic(out / "coverage.html", render_html(res))
         write_atomic(out / "coverage.json", json.dumps(data, indent=2) + "\n")
         write_atomic(out / "coverage.md", md)
+        if not a.project:
+            record_history(history_path(a.out), res)
         print(f"kit-coverage: wrote {out / 'coverage.html'}, coverage.json, and coverage.md", file=sys.stderr)
     return 0
 

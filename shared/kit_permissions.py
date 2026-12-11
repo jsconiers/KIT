@@ -70,10 +70,12 @@ RECORD_COMMANDS = [
     ("kit-library index", "the library's catalog"), ("kit-library flush", "the library's catalog"),
     ("kit-letter", "letters and the saved signature"), ("kit-settings", "Kit's settings"),
     ("kit-config", "Kit's settings"), ("kit-inplace", "shared documents"),
-    ("kit-comments", "a new copy of a document (never the original)"), ("kit-glossary", "the project's glossary"),
+    ("kit-comments", "a new copy of a document (never the original), and the project's comment list"),
+    ("kit-glossary", "the project's glossary, and a new copy of a document (never the original)"),
     ("kit-upkeep", "the home upkeep list"), ("kit-selfeval", "review drafts from Kit's notes"),
     ("kit-360", "review drafts from the feedback log"), ("kit-patterns", "the library's pattern cards"),
-    ("kit-models", "Kit's model choices"), ("kit-pause", "Kit's schedule"),
+    ("kit-models", "Kit's model choices"), ("kit-reportcard mark", "your verdicts on agents' drafts"),
+    ("kit-pause", "Kit's schedule"),
     ("kit-replay", "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"),
     ("kit-expiry", "the renewals list")
 ]

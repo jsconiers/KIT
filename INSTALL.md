@@ -308,6 +308,7 @@ of your allow rules each takes back; `kit-permissions list` gives every run in a
 | `SKIP_DAYS`, `EOD`, `EOD_MODEL`, `WRAP_CALENDAR_CMD`, `WRAP_CALENDAR_SIDE`, `WRAP_SESSIONS` | Days with no scheduled runs; the optional end-of-day wrap, where it reads the next working day's calendar, and its session journal |
 | `TIMEOFF_AUTO`, `TIMEOFF_AUTO_DAYS`, `DECISION_JOURNAL_BRIEF`, `FACTS_LIBRARY_BRIEF` | Time-off packs made from your calendar, and the weekly review's decisions to look back at and reference facts to verify |
 | `KITMAIL_RECORD`, `EDITS_KEEP_DAYS` | Whether kitmail keeps copies of its drafts to learn your style, and for how long |
+| `REVIEW_READINESS_BRIEF`, `REVIEW_READINESS_DAYS`, `BRIEF_LINT` | Reviews coming up whose draft isn't ready, in the morning brief, and how far ahead; what the brief linter does when a brief to an agent breaks a standing rule (ask, deny, warn, or off) |
 | `ALLOW_TOOLS`, `ALLOW_TOOLS_WEEKLY`, `BLOCK_TOOLS`, `UNATTENDED_PROTECT` | Extra tools a run may use, tools none may, and more that the runs may not change |
 | `COST_BUDGET_MONTHLY`, `COST_WARN_PCT`, `COST_STOP_PCT`, `COST_ESSENTIAL_MODES` | The monthly budget, its warn and stop levels, and the runs that continue at the stop level |
 | `OUTLOOK_CHECK`, `OUTLOOK_RETRY_WAITS`, `CALENDAR_JSON_CMD` | Outlook health check, retry waits, and an alternative calendar command |
@@ -653,6 +654,19 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Printed patches:** `kit-printpatch print PATCH` (HTML to print from a browser, or `--text`); to bring one back,
   type or scan the pages with their numbers, checks, and notes, then `kit-printpatch rebuild TRANSCRIPT -o PATCH
   --repo DIR`.
+- **Before a review:** `kit-meetprep --reviews` lists the design and architecture reviews in the next two weeks with
+  each draft's readiness, sign-offs, and cover; `kit-iadrift PROJECT` shows where the GDS has drifted from its IA;
+  `kit-questions sync --project P` checks the tracker, the draft's open questions, and the open-questions document
+  agree (exit 1 when they don't).
+- **Before a document goes out:** `kit-legibility FILE.docx` flags figures whose text prints under 7 pt;
+  `kit-glossary insert PROJECT DOC --out NEW.docx` puts the glossary terms DOC uses into a copy; `kit-comments harvest
+  PROJECT --write` keeps every comment thread in `comments.md` with your Decision and Reply columns.
+- **Before you present:** `kit-notecoach DECK.pptx --minutes 20` reads the speaker notes against the slides and the
+  slot.
+- **Agents and cost:** the brief linter checks each brief Claude Code gives one of Kit's agents (`BRIEF_LINT`;
+  `kit-brieflint log` shows what it flagged); `kit-reportcard` gives each agent's month, and `kit-reportcard mark
+  AGENT accepted --write` (or edited, rejected) records your verdict on a draft; `kit-cost tasks` shows what each
+  document cost in model use; `kit-coverage --trend` shows Secure by Design month by month.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.

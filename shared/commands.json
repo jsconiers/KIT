@@ -24,7 +24,7 @@
     {
       "name": "kit-meetprep",
       "area": "day",
-      "help": "A prep pack per upcoming meeting: roles, related items, documents, what to decide, and a design review's pre-read"
+      "help": "A prep pack per upcoming meeting: roles, related items, documents, what to decide, and a design review's pre-read; `--reviews` checks each design or architecture review in the next two weeks for readiness (the draft's score, its sign-offs, its cover), and the morning brief names the ones that aren't ready (REVIEW_READINESS_BRIEF)"
     },
     {
       "name": "kit-triage",
@@ -286,10 +286,19 @@
       }
     },
     {
+      "name": "kit-legibility",
+      "area": "arch",
+      "help": "Figure legibility: the printed size of the smallest text in each figure of a Word document at the width it's placed (SVG font sizes, a draw.io diagram inside a PNG or SVG, an estimate for a plain picture from its resolution), flagged under 7 pt with the width or font size that would fix it; one picture with `--width`. Read-only",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It only reads the document."
+      }
+    },
+    {
       "name": "kit-comments",
       "area": "arch",
-      "help": "Review comments in a Word document or deck: `list FILE` (open and resolved, threads, who and when; `--open`, `--resolved`); `strip FILE --out NEW` writes a copy without the resolved comments (or `--all`), never touching the original. Word only for strip",
-      "changes": "a new copy of a document (never the original)",
+      "help": "Review comments in a Word document or deck: `list FILE` (open and resolved, threads, who and when; `--open`, `--resolved`); `strip FILE --out NEW` writes a copy without the resolved comments (or `--all`), never touching the original. Word only for strip. `harvest PROJECT` gathers every thread in the project's documents into one tracked list (`PROJECT/comments.md`: new, open, replied, resolved, gone, by initials, your Decision and Reply kept); `--write` saves it",
+      "changes": "a new copy of a document (never the original), and the project's comment list",
       "session": {
         "allow": ["list *"],
         "allow_why": "Listing only reads; strip writes a new copy, so Claude Code asks."
@@ -325,8 +334,8 @@
     {
       "name": "kit-glossary",
       "area": "arch",
-      "help": "Glossary keeper per project (`PROJECT/glossary.md`: term, meaning, also written, avoid, source): `build --write` starts one from the project's documents, `add`/`remove` keep it, `check` finds terms spelled several ways, a form to avoid, an acronym expanded differently across documents, acronyms missing from the glossary, and glossary terms no document uses; `table PROJECT [DOC]` gives a paste-ready glossary table. kit-acronyms reads it first",
-      "changes": "the project's glossary",
+      "help": "Glossary keeper per project (`PROJECT/glossary.md`: term, meaning, also written, avoid, source): `build --write` starts one from the project's documents, `add`/`remove` keep it, `check` finds terms spelled several ways, a form to avoid, an acronym expanded differently across documents, acronyms missing from the glossary, and glossary terms no document uses; `table PROJECT [DOC]` gives a paste-ready glossary table; `insert PROJECT DOC --out NEW` puts the terms DOC uses into a copy of it, in place of its Glossary table or as a new section (Word or Markdown; DOC is never changed). kit-acronyms reads it first",
+      "changes": "the project's glossary, and a new copy of a document (never the original)",
       "session": {
         "allow": ["show *", "check *", "table *"],
         "allow_why": "Its reading commands; build, add, and remove change the glossary only with --write, so Claude Code asks."
@@ -438,6 +447,16 @@
       "help": "Requirement-to-evidence matrix: IA requirement to GDS section, test case, change step, and POC verdict, with gaps flagged; `--xlsx` writes it as an Excel workbook for reviewers (gaps shaded, Reviewer status and notes columns, gap, orphan, and summary sheets), with no Excel or add-ins needed"
     },
     {
+      "name": "kit-iadrift",
+      "usage": "kit-iadrift PROJECT",
+      "area": "arch",
+      "help": "IA-to-GDS drift: where the design contradicts its impact assessment (resilience such as active-active, MFA, single sign-on, encryption at rest and in transit, the regions named) or sets a weaker target (availability, RTO, RPO, TLS, key length, retention), or doesn't say something the IA commits to; for each, the IA update or the deviation entry (a kit-exceptions command) to choose between. Exit 1 when something has drifted. Read-only",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It only reads the IA and the GDS."
+      }
+    },
+    {
       "name": "kit-csf",
       "area": "arch",
       "help": "Coverage of a NIST CSF 2.0 mapping per Function, with gaps, blanks, and ID checks; `--portfolio` across projects"
@@ -513,6 +532,16 @@
       }
     },
     {
+      "name": "kit-notecoach",
+      "usage": "kit-notecoach DECK.pptx",
+      "area": "arch",
+      "help": "Speaker-note coach: a deck's notes read against its slides: missing or thin notes, notes that read the slide out, a slide too long to say, an acronym said before it's spelled out, a number given differently from the slide, and filler words; the time it takes at a steady pace (`--wpm`, default 130) against your slot (`--minutes`), with the slides to shorten. No model run; never texted",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It only reads the deck."
+      }
+    },
+    {
       "name": "kit-decisions",
       "area": "arch",
       "help": "Drafts proposed ADRs from architectural decisions in meeting minutes, with the classifying rule shown; never accepts anything"
@@ -534,7 +563,7 @@
     {
       "name": "kit-coverage",
       "area": "arch",
-      "help": "Framework coverage per design and across the portfolio (CSF 2.0, Zero Trust, Secure by Design, standards, threat models, red team, waivers), filtered by your framework profile; HTML and JSON"
+      "help": "Framework coverage per design and across the portfolio (CSF 2.0, Zero Trust, Secure by Design, standards, threat models, red team, waivers), filtered by your framework profile; HTML and JSON. `--trend` shows each design's Secure by Design score month by month from its dated review notes, with the change since the month before and the portfolio's average"
     },
     {
       "name": "kit-controls",
@@ -572,10 +601,10 @@
     {
       "name": "kit-questions",
       "area": "arch",
-      "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers (`--by ROLE` for who actually answered), show where each answer goes. `map` is the contact map by role (who answers what, how fast, and the questions that went to the wrong team first); `route TEXT` says which role to ask",
+      "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers (`--by ROLE` for who actually answered), show where each answer goes. `map` is the contact map by role (who answers what, how fast, and the questions that went to the wrong team first); `route TEXT` says which role to ask; `sync` checks the tracker, the drafts' open-questions section, and the open-questions document agree (exit 1 when they don't, so a build can stop on it)",
       "session": {
-        "allow": ["list *", "due *", "apply *", "map", "map *", "route *"],
-        "allow_why": "Its reading commands (map --write saves only Kit's own contact map); extract, ask, answer, and status change the tracker only with --write, so Claude Code asks."
+        "allow": ["list *", "due *", "apply *", "map", "map *", "route *", "sync *"],
+        "allow_why": "Its reading commands (map --write saves only Kit's own contact map; sync only reads); extract, ask, answer, and status change the tracker only with --write, so Claude Code asks."
       }
     },
     {
@@ -676,6 +705,25 @@
       "name": "kit-evals",
       "area": "models",
       "help": "Agent checks: static (free) and live (`--live --yes`, costs money)"
+    },
+    {
+      "name": "kit-brieflint",
+      "area": "models",
+      "help": "Brief linter: before Claude Code briefs one of Kit's agents, a hook checks the brief against the standing rules (no sending, deleting, writing to shared systems, installing, trading, git, committing you to anything, settings, money, or a credential in the text) and asks you first when one is broken (BRIEF_LINT: ask, deny, warn, or off); `check FILE` lints a brief by hand, `rules` lists them, `log` shows what was flagged by agent and rule (never the brief's text)",
+      "session": {
+        "allow": ["check *", "rules", "log", "log *"],
+        "allow_why": "Checking a brief, listing the rules, and reading the log only read."
+      }
+    },
+    {
+      "name": "kit-reportcard",
+      "area": "models",
+      "help": "Agent report cards: each agent's month, staff agents and reviewers alike: runs (from your sessions, kit-run, and the review loop), finished and failed, the model, tokens and estimated cost, time a run takes, briefs flagged, review findings you accepted, changed, or overturned, your verdicts on its drafts, and a note on its model; `mark AGENT VERDICT --write` records a verdict (accepted, edited, or rejected)",
+      "changes": {"mark": "your verdicts on agents' drafts"},
+      "session": {
+        "allow": ["", "--month *", "--agent *", "--json", "--json *"],
+        "allow_why": "The cards only read; mark changes the verdicts only with --write, so Claude Code asks."
+      }
     },
     {
       "name": "kit-pause",
@@ -783,7 +831,7 @@
     {
       "name": "kit-cost",
       "area": "ops",
-      "help": "What scheduled runs cost, by run and model, against an optional monthly budget; `limit` shows a recorded Claude usage limit (the scheduled runs stand down until its reset) and spend against `USAGE_LIMIT_MONTHLY_USD`; `limit clear` lets them go ahead early"
+      "help": "What scheduled runs cost, by run and model, against an optional monthly budget; `limit` shows a recorded Claude usage limit (the scheduled runs stand down until its reset) and spend against `USAGE_LIMIT_MONTHLY_USD`; `limit clear` lets them go ahead early; `tasks` estimates what each IA, GDS, deck, or other document cost in model use, from Claude Code's transcripts, by document and project"
     },
     {
       "name": "kit-expiry",
