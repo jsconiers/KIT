@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.15] - 2026-12-10
 
 ### Added
 - What changed between versions, in any mix of formats: `kit-pdfdiff OLD NEW` compares Word, PDF, PowerPoint, and
