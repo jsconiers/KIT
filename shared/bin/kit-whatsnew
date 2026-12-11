@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""kit-whatsnew: the monthly note on what Kit can do now that it couldn't a month ago (1.8.18).
+
+  kit-whatsnew                       the last 31 days
+  kit-whatsnew --month last          last calendar month (or this, or YYYY-MM)
+  kit-whatsnew --days N              the last N days
+  ... --brief                        the weekly review's short section: the releases, and the new things by name
+  ... --write                        save the note as Kit's briefs/whatsnew-YYYY-MM.md (one already there is kept;
+                                     --force replaces it)
+  ... --json
+
+It reads the release notes of the Kit installed here (CHANGELOG.md beside .install/VERSION, else the copy beside
+this tool): each release dated in the window, its new abilities (the Added entries, each to its first sentence), and
+how many changes and fixes came with it. Your own additions, kept in .install/CHANGELOG.private.md in the same form,
+follow in a section of their own, marked "(personal)". The weekly review runs it in the first week of each month
+(WHATSNEW_MONTHLY, default on). Read-only apart from --write; nothing is sent, and no model is used.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+PROG = "kit-whatsnew"
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+HEAD = re.compile(r"^## \[(\d+(?:\.\d+)+)\]\s*-\s*(\d{4}-\d{2}-\d{2})\s*$")
+SECTION = re.compile(r"^### (\w[\w ]*)$")
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def changelog():
+    for p in (KIT / ".install" / "CHANGELOG.md", HERE.parent.parent / "CHANGELOG.md"):
+        if p.is_file():
+            return p
+    return None
+
+
+def releases(path):
+    """[{version, date, sections: {name: [entry text]}}] from a Keep a Changelog file."""
+    out, cur, sec, item = [], None, None, None
+    try:
+        lines = pathlib.Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        m = HEAD.match(line.strip())
+        if m:
+            cur = {"version": m.group(1), "date": dt.date.fromisoformat(m.group(2)), "sections": {}}
+            out.append(cur)
+            sec = item = None
+            continue
+        if line.startswith("## "):
+            cur = sec = item = None   # [Unreleased] and anything else that isn't a dated release
+            continue
+        if cur is None:
+            continue
+        m = SECTION.match(line.strip())
+        if m:
+            sec = m.group(1).strip()
+            cur["sections"].setdefault(sec, [])
+            item = None
+            continue
+        if sec and re.match(r"^- ", line):
+            item = line[2:].strip()
+            cur["sections"][sec].append(item)
+        elif sec and item is not None and line.startswith("  ") and line.strip():
+            cur["sections"][sec][-1] += " " + line.strip()
+    return out
+
+
+def first_sentence(text, limit=220):
+    s = re.split(r"(?<=[.;])\s+(?=[A-Z(`])", text, maxsplit=1)[0]
+    s = s.rstrip(" .;")
+    return s if len(s) <= limit else s[:limit - 1].rsplit(" ", 1)[0] + "…"
+
+
+def name_of(text):
+    """The thing's name: the entry up to its first colon ("The brief linter, `kit-brieflint`")."""
+    head = text.split(":", 1)[0].strip()
+    return head if len(head) <= 90 else first_sentence(text, 90)
+
+
+def window(a):
+    t = today()
+    if a.month:
+        if a.month == "last":
+            end = t.replace(day=1) - dt.timedelta(days=1)
+            start = end.replace(day=1)
+        elif a.month == "this":
+            start, end = t.replace(day=1), t
+        else:
+            try:
+                start = dt.date.fromisoformat(a.month + "-01")
+            except ValueError:
+                raise SystemExit(f"{PROG}: --month is last, this, or YYYY-MM")
+            nxt = (start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+            end = nxt - dt.timedelta(days=1)
+        return start, end, start.strftime("%B %Y")
+    start = t - dt.timedelta(days=a.days)
+    return start, t, f"the last {a.days} days"
+
+
+def gather(start, end):
+    def pick(path):
+        rs = [r for r in releases(path) if start <= r["date"] <= end] if path else []
+        return sorted(rs, key=lambda r: [int(x) for x in r["version"].split(".")])
+    private = KIT / ".install" / "CHANGELOG.private.md"
+    return pick(changelog()), pick(private if private.is_file() else None)
+
+
+def render(rs, ps, label):
+    out = [f"# What Kit can do now, {label}", ""]
+    if not rs and not ps:
+        out.append("No new Kit releases in this window.")
+        return "\n".join(out) + "\n"
+    added = sum(len(r["sections"].get("Added", [])) for r in rs)
+    out.append(f"{len(rs)} release{'s' if len(rs) != 1 else ''} ({', '.join(r['version'] for r in rs) or 'none'}), "
+               f"{added} new abilit{'ies' if added != 1 else 'y'}.")
+    for r in rs:
+        out += ["", f"## Kit {r['version']} ({r['date']:%d-%b-%Y})", ""]
+        for e in r["sections"].get("Added", []):
+            out.append(f"- {first_sentence(e)}")
+        other = {k: len(v) for k, v in r["sections"].items() if k != "Added" and v}
+        if other:
+            out.append("- Also: " + ", ".join(f"{n} {k.lower()}" for k, n in other.items()))
+    if ps:
+        out += ["", "## Your own desks (personal)", ""]
+        for r in ps:
+            for k, entries in r["sections"].items():
+                for e in entries:
+                    out.append(f"- {first_sentence(e)} ({r['date']:%d-%b-%Y})")
+    out += ["", "Each tool's help (`kit-<name> --help`) has the details; the full notes are in the CHANGELOG."]
+    return "\n".join(out) + "\n"
+
+
+def brief(rs, ps, label, saved):
+    if not rs and not ps:
+        return ""
+    names = [name_of(e) for r in rs for e in r["sections"].get("Added", [])]
+    out = [f"What Kit learned in {label}: {len(rs)} release{'s' if len(rs) != 1 else ''}, "
+           f"{len(names)} new abilit{'ies' if len(names) != 1 else 'y'}."]
+    for n in names[:8]:
+        out.append(f"- {n}")
+    if len(names) > 8:
+        out.append(f"- and {len(names) - 8} more")
+    if ps:
+        out.append(f"- (personal) {sum(len(v) for r in ps for v in r['sections'].values())} additions to your own "
+                   "desks")
+    if saved:
+        out.append(f"The full note: {saved}")
+    return "\n".join(out) + "\n"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--month")
+    ap.add_argument("--days", type=int, default=31)
+    ap.add_argument("--brief", action="store_true")
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    if not changelog():
+        print(f"{PROG}: no CHANGELOG.md found (is Kit installed?)", file=sys.stderr)
+        return 2
+    start, end, label = window(a)
+    rs, ps = gather(start, end)
+    text = render(rs, ps, label)
+    saved = None
+    if a.write and (rs or ps):
+        dest = KIT / "briefs" / f"whatsnew-{start:%Y-%m}.md"
+        if dest.exists() and not a.force:
+            saved = dest
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text, encoding="utf-8")
+            saved = dest
+    if a.json:
+        print(json.dumps({"from": str(start), "to": str(end), "releases": [
+            {"version": r["version"], "date": str(r["date"]), "added": r["sections"].get("Added", []),
+             "other": {k: len(v) for k, v in r["sections"].items() if k != "Added"}} for r in rs],
+            "personal": [{"version": r["version"], "date": str(r["date"]), "entries": [e for v in r["sections"].values()
+                                                                                   for e in v]} for r in ps],
+            "saved": str(saved) if saved else None}, indent=2))
+    elif a.brief:
+        print(brief(rs, ps, label, saved), end="")
+    else:
+        print(text, end="")
+        if saved:
+            print(f"Saved: {saved}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

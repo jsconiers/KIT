@@ -176,25 +176,154 @@ def write_pending(rows, kit=None):
     os.replace(tmp, p)
 
 
-def add_proposals(found, kit=None):
-    """Add new commitments as proposals, skipping ones already in QUEUE.md or already proposed.
-    Returns (added, skipped)."""
+def new_proposals(found, kit=None):
+    """(rows with the new ones added, the new ones, how many skipped): commitments not already in QUEUE.md or
+    proposed (or like one found earlier in FOUND). Writes nothing."""
     k = pathlib.Path(kit) if kit else KIT
     queue = (k / "QUEUE.md").read_text(encoding="utf-8") if (k / "QUEUE.md").exists() else ""
     titles = re.findall(r"\*\*(.+?)\*\*", queue)
     rows = read_pending(k)
     n = max([int(r["id"][1:]) for r in rows] or [0])
-    added = skipped = 0
+    new, skipped = [], 0
     for f in found:
-        clean = {key: str(v).replace("|", "/") for key, v in f.items()}
-        if any(_similar(clean["action"], t) for t in titles) or any(_similar(clean["action"], r["action"]) for r in rows):
+        clean = {key: str(v).replace("|", "/") for key, v in f.items() if key in
+                 ("action", "role", "due", "source", "found")}
+        bare = re.sub(r"^\[work\]\s*", "", clean["action"])
+        if any(_similar(bare, t) for t in titles) or any(_similar(bare, re.sub(r"^\[work\]\s*", "", r["action"]))
+                                                        for r in rows):
             skipped += 1
             continue
         n += 1
-        rows.append({"id": f"C{n}", "status": "proposed", **clean})
-        added += 1
+        row = {"id": f"C{n}", "status": "proposed", **clean}
+        rows.append(row)
+        new.append(row)
+    return rows, new, skipped
+
+
+def add_proposals(found, kit=None):
+    """Add new commitments as proposals, skipping ones already in QUEUE.md or already proposed.
+    Returns (added, skipped)."""
+    k = pathlib.Path(kit) if kit else KIT
+    rows, new, skipped = new_proposals(found, k)
     write_pending(rows, k)
-    return added, skipped
+    return len(new), skipped
+
+
+# ---------- loose ends from your own Claude Code sessions (1.8.18) ----------
+
+INTENT = re.compile(
+    r"\b(remind me (?:to|about)|don'?t let me forget(?: to| about)?|I (?:still |really )?need to|I have to|"
+    r"I've got to|I gotta|I must|to-?do:|add\s+(.{3,120}?)\s+to my (?:to-?do )?(?:list|to-?dos?|queue)|"
+    r"I'?ll|I will|I'm going to|I am going to|let me)\b\s*(.*)", re.I)
+ASKS_ME = re.compile(r"\b(?:you|your|please|can we|could we|let's)\b", re.I)
+NOT_TODO = re.compile(r"(?i)^(?:know|be|see|think|try|understand|go|leave|sleep|wait|look|check if|make sure you|"
+                      r"keep|stay|say|admit|agree|guess|bet|assume|mention|start|stop|continue|do it|do that|"
+                      r"do this)\b")
+SKIP_WORDS = ("patient", "diagnos", "medication", "prescription", "therapy", "therapist", "counsel", "divorce",
+              "lawyer", "attorney", "court", "custody", "password", "passcode", " pin ", "ssn", "social security",
+              "account number", "routing number", "card number")
+WORK_WORDS = ("IA", "GDS", "ARB", "design review", "architecture", "architect", "PPM", "Jira", "ServiceNow",
+              "SharePoint", "stakeholder", "deployment", "migration", "outage", "incident", "RTO", "RPO", "SRE", "1:1",
+              "standup", "sprint", "change request", "steering committee")
+TAGS = re.compile(r"<(system-reminder|command-[a-z-]+|local-command-[a-z-]+)>.*?</\1>", re.S)
+
+
+def _transcripts_root():
+    return pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))) / "projects"
+
+
+def session_messages(days=7, today=None, root=None):
+    """[(date, text, session)] for what you typed in your own Claude Code sessions over the last DAYS days: not
+    Kit's scheduled runs (an SDK entry point), not subagents, not tool results or Claude Code's own notes."""
+    import json
+    today = today or dt.date.today()
+    start = today - dt.timedelta(days=days)
+    root = pathlib.Path(root) if root else _transcripts_root()
+    out = []
+    if not root.is_dir():
+        return out
+    floor = dt.datetime.combine(start, dt.time()).timestamp() - 86400
+    for f in sorted(root.glob("*/*.jsonl")):
+        try:
+            if f.stat().st_mtime < floor:
+                continue
+            fh = open(f, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(o, dict) or o.get("type") != "user" or o.get("isSidechain") or o.get("isMeta"):
+                    continue
+                if str(o.get("entrypoint") or "").startswith("sdk") or o.get("userType") not in (None, "external"):
+                    continue
+                try:
+                    t = dt.datetime.fromisoformat(str(o.get("timestamp")).replace("Z", "+00:00"))
+                    d = (t.astimezone() if t.tzinfo else t).date()
+                except (ValueError, AttributeError):
+                    continue
+                if not start <= d <= today:
+                    continue
+                c = (o.get("message") or {}).get("content")
+                if isinstance(c, list):
+                    c = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+                text = TAGS.sub(" ", c or "").strip()
+                if not text or text.startswith(("<", "Caveat:", "[Request interrupted")) or len(text) > 4000:
+                    continue
+                out.append((d, text, str(o.get("sessionId") or f.stem)))
+    return out
+
+
+def _setting(key):
+    """A config value: the environment's, else Kit's config file's (kit_restday reads it)."""
+    try:
+        import kit_restday
+        return kit_restday.setting(kit_restday.read_config(), key, "")
+    except Exception:  # noqa: BLE001 - an install without it: the environment only
+        return os.environ.get(key, "")
+
+
+def is_work_text(text, extra=None):
+    more = extra if extra is not None else _setting("LOOSE_ENDS_WORK_WORDS")
+    words = list(WORK_WORDS) + [w.strip() for w in more.split(",") if w.strip()]
+    return any(re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", text, re.I if not w.isupper() else 0)
+               for w in words)
+
+
+def loose_ends(messages):
+    """Things you said you'd do, in your own words, as commitments (counterpart "self")."""
+    extra_skip = [w.strip().lower() for w in _setting("LOOSE_ENDS_SKIP").split(",") if w.strip()]
+    work_words = _setting("LOOSE_ENDS_WORK_WORDS")
+    found = []
+    for d, text, _sid in messages:
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", own_text(text)):
+            s = sentence.strip()
+            if not s or s.endswith("?") or re.match(r"(?i)^(?:if|when|whether|unless)\b", s):
+                continue
+            low = f" {s.lower()} "
+            if any(w in low for w in SKIP_WORDS + tuple(extra_skip)):
+                continue
+            m = INTENT.search(s)
+            if not m:
+                continue
+            asked_list = re.match(r"(?i)remind|don'?t let|add\s|to-?do", m.group(1))
+            if not asked_list and ASKS_ME.search(s[:m.start()] + " " + s[m.start():m.start() + len(m.group(1)) + 12]):
+                continue   # "I need you to", "can you", "please": a request to Claude, not a loose end
+            rest = (m.group(2) or m.group(3) or "").strip()
+            if ASKS_ME.search(rest.split(" ", 3)[0] if rest else "") or NOT_TODO.match(rest):
+                continue
+            action = _clean_action("", rest)
+            if len(action.split()) < 2:
+                continue
+            if is_work_text(s, work_words):
+                action = "[work] " + action
+            due = parse_due(s, d)
+            found.append({"action": action[:160], "due": _fmt(due) if due else "no date", "role": "self",
+                          "source": f"Claude session {_fmt(d)}", "found": _fmt(d)})
+    return found
 
 
 def mark(cid, status, kit=None):

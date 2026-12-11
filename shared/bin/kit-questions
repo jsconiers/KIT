@@ -24,6 +24,14 @@
   kit-questions route TEXT [--project P] [--json]
                               which role to ask: the roles that answered the most similar questions before,
                               ranked, each with the questions it answered
+  kit-questions register [--owner ROLE] [--min-days N] [--chase] [--json] [--write]
+                              the open-questions register (1.8.18): every open or asked question across every
+                              project's tracker, oldest first, with its owner role, how long it has waited (since
+                              it was asked; "not asked" when it hasn't been), whether it's past due, and what it
+                              holds up (the section its answer goes to). --chase drafts one message per owner role
+                              covering all its projects' questions, each with its project, ID, wait, and what it
+                              holds up (never sent). --write saves the register as Kit's briefs/questions-register.md
+                              and, with --chase, the drafts as briefs/questions-chase-<date>.md
   kit-questions sync --project P [--draft FILE ...] [--doc FILE] [--strict]
                               questions in lockstep (1.8.17): the tracker (questions.md), the open-questions section
                               of the latest IA and GDS drafts (section 7 in the team's templates), and the
@@ -803,6 +811,101 @@ def cmd_route(a, root):
     return 0
 
 
+# ---------- the open-questions register (1.8.18) ----------
+
+def holds_up(r):
+    g = re.sub(r"\s*\(suggested\)\s*$", "", r.get("goes_to") or "").strip()
+    return g or "not said"
+
+
+def open_rows(trs, owner=None):
+    out = []
+    for tr in trs:
+        for r in tr["rows"]:
+            if r["status"] not in ("open", "asked"):
+                continue
+            if owner and r["owner"].lower() != owner.lower():
+                continue
+            asked, due = parse_date(r["asked"]), parse_date(r["due"])
+            out.append(dict(r, project=tr["project"], waited=(today() - asked).days if asked else None,
+                            overdue=bool(due and due < today()), holds=holds_up(r)))
+    return sorted(out, key=lambda x: (x["waited"] is None, -(x["waited"] or 0), x["project"].lower(), x["id"]))
+
+
+def waited(x):
+    if x["waited"] is None:
+        return "not asked"
+    return f"{x['waited']} day{'s' if x['waited'] != 1 else ''}"
+
+
+def chase_drafts(rows):
+    groups = {}
+    for x in rows:
+        groups.setdefault(x["owner"] or "unassigned", []).append(x)
+    out = [f"# Chasing open questions, {fmt(today())}", "",
+           "Drafts only, one per owner role: review, edit, and send each yourself. Nothing has been sent.", ""]
+    for owner, xs in sorted(groups.items(), key=lambda kv: (kv[0] == "unassigned", kv[0].lower())):
+        projects = sorted({x["project"] for x in xs})
+        out += [f"## To: {owner} ({len(xs)} across {len(projects)} project{'s' if len(projects) != 1 else ''})", "",
+                f"Subject: {len(xs)} open question{'s' if len(xs) != 1 else ''} waiting on {owner}", "",
+                "Hello,", "",
+                "These questions are still open, and each one holds up part of an assessment. Could you answer "
+                "them, or tell me who should? Please quote the project and question ID in your reply.", ""]
+        for proj in projects:
+            out.append(f"{proj}:")
+            for x in [x for x in xs if x["project"] == proj]:
+                late = ", past its due date" if x["overdue"] else ""
+                ask = f"asked {waited(x)} ago" if x["waited"] is not None else "not asked before"
+                out.append(f"- {x['id']}: {x['question']} ({ask}{late}; holds up {x['holds']})")
+            out.append("")
+        out += ["Thank you.", ""]
+    return "\n".join(out)
+
+
+def cmd_register(a, root):
+    rows = [x for x in open_rows(trackers(root), a.owner) if x["waited"] is None or x["waited"] >= a.min_days]
+    if a.json:
+        data = {"as_of": fmt(today()), "open": [{k: x[k] for k in ("project", "id", "question", "owner", "status",
+                                                                  "asked", "due", "waited", "overdue", "holds")}
+                                                for x in rows]}
+        if a.chase:
+            data["chase"] = chase_drafts(rows)
+        print(json.dumps(data, indent=2))
+        return 0
+    lines = [f"# Open-questions register, {fmt(today())}", "",
+             f"{len(rows)} open question{'s' if len(rows) != 1 else ''} across "
+             f"{len({x['project'] for x in rows})} project{'s' if len({x['project'] for x in rows}) != 1 else ''}"
+             + (f" for {a.owner}" if a.owner else "") + ", the longest waiting first.", ""]
+    if rows:
+        lines += ["| Project | Q-ID | Owner role | Status | Waiting | Due | Holds up | Question |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for x in rows:
+            due = (x["due"] + (" (past)" if x["overdue"] else "")) if x["due"] else ""
+            lines.append("| " + " | ".join(clean(v) for v in (x["project"], x["id"], x["owner"], x["status"],
+                                                                waited(x), due, x["holds"], x["question"])) + " |")
+        by = {}
+        for x in rows:
+            by[x["owner"]] = by.get(x["owner"], 0) + 1
+        lines += ["", "By owner role: " + ", ".join(f"{k} {v}" for k, v in
+                                                    sorted(by.items(), key=lambda kv: -kv[1]))]
+    text = "\n".join(lines) + "\n"
+    print(text, end="")
+    chase = chase_drafts(rows) if a.chase and rows else None
+    if chase:
+        print("\n" + chase, end="")
+    if a.write:
+        kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+        briefs = kit / "briefs"
+        briefs.mkdir(parents=True, exist_ok=True)
+        (briefs / "questions-register.md").write_text(text, encoding="utf-8")
+        print(f"Saved: {briefs / 'questions-register.md'}")
+        if chase:
+            dest = briefs / f"questions-chase-{today().isoformat()}.md"
+            dest.write_text(chase, encoding="utf-8")
+            print(f"Saved: {dest} (drafts; nothing sent)")
+    return 0
+
+
 # ---------- questions in lockstep (1.8.17) ----------
 
 QID_RX = re.compile(r"(?<![\w-])Q-(\d+)(?![\w-])")
@@ -945,6 +1048,16 @@ def cmd_sync(a, folder, tr):
 
 
 def main(argv):
+    if argv and argv[0] == "register":
+        ap = argparse.ArgumentParser(prog="kit-questions register")
+        ap.add_argument("--owner")
+        ap.add_argument("--min-days", dest="min_days", type=int, default=0)
+        ap.add_argument("--chase", action="store_true")
+        ap.add_argument("--root")
+        ap.add_argument("--json", action="store_true")
+        ap.add_argument("--write", action="store_true")
+        a = ap.parse_args(argv[1:])
+        return cmd_register(a, ka.expand(a.root) if a.root else ka.library_root())
     if argv and argv[0] in ("map", "route"):
         ap = argparse.ArgumentParser(prog=f"kit-questions {argv[0]}")
         if argv[0] == "route":

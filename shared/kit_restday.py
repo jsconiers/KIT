@@ -1,0 +1,229 @@
+"""kit_restday: a weekly rest day kept from sunset to sunset, so Kit's weekly review waits for it to end and Kit's
+non-urgent texts are held until it does (1.8.18).
+
+Settings, in Kit's config (shared/morning/config):
+  REST_DAY            the day, by name (saturday, sunday, friday, ...); empty, the default, means none
+  REST_DAY_BOUNDS     sunset (the default: from sunset the evening before to sunset on the day) or midnight
+  REST_DAY_LAT, REST_DAY_LON
+                      where sunset is worked out, in decimal degrees (north and east positive: 33.75, -84.39);
+                      needed for sunset bounds
+  REST_DAY_MARGIN     minutes after sunset before the day counts as over (default 10)
+  REST_DAY_HOLD_TEXTS on (the default): Kit's own texts wait until the day ends and go as one text then
+  WEEKLY_AFTER_REST   on (the default): a weekly review that starts during the day waits for it to end
+
+Sunset is NOAA's general solar position method (refraction included, 90.833 degrees from the zenith), good to a
+minute or two away from the poles; no network. Times are the computer's own local time.
+"""
+import datetime as dt
+import json
+import math
+import os
+import pathlib
+import re
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+CONFIG = KIT / ".install/shared/morning/config"
+HELD = KIT / ".install/state/restday-held.jsonl"
+RELEASED = KIT / ".install/logs/restday-released.jsonl"
+DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def read_config(path=None):
+    cfg = {}
+    p = pathlib.Path(path) if path else CONFIG
+    try:
+        text = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return cfg
+    for line in text.splitlines():
+        m = re.match(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*"?([^"\n]*?)"?\s*$', line)
+        if m:
+            cfg[m.group(1)] = m.group(2)
+    return cfg
+
+
+def setting(cfg, key, default=""):
+    v = os.environ.get(key)
+    if v is None:
+        v = (cfg or {}).get(key, "")
+    return (v or default).strip()
+
+
+def now():
+    if os.environ.get("KIT_NOW"):
+        return dt.datetime.fromisoformat(os.environ["KIT_NOW"]).astimezone()   # naive: this computer's local time
+    return dt.datetime.now().astimezone()
+
+
+def midnight(d):
+    """The start of day D in this computer's local time, with that day's own offset (summer time or not)."""
+    return dt.datetime.combine(d, dt.time(0)).astimezone()
+
+
+def sunset_utc(day, lat, lon):
+    """Sunset on DAY (a date) at LAT, LON, as an aware UTC datetime; None where the sun doesn't set or rise."""
+    n = day.timetuple().tm_yday
+    leap = day.year % 4 == 0 and (day.year % 100 != 0 or day.year % 400 == 0)
+    g = 2 * math.pi / (366 if leap else 365) * (n - 1)
+    eqtime = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g) - 0.014615 * math.cos(2 * g)
+                       - 0.040849 * math.sin(2 * g))
+    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g)
+            + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    phi = math.radians(lat)
+    x = math.cos(math.radians(90.833)) / (math.cos(phi) * math.cos(decl)) - math.tan(phi) * math.tan(decl)
+    if not -1 <= x <= 1:
+        return None
+    ha = math.degrees(math.acos(x))
+    minutes = 720 - 4 * (lon - ha) - eqtime
+    return dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc) + dt.timedelta(minutes=minutes)
+
+
+def sunset_local(day, lat, lon):
+    t = sunset_utc(day, lat, lon)
+    return t.astimezone() if t else None
+
+
+class Settings:
+    def __init__(self, cfg=None):
+        cfg = read_config() if cfg is None else cfg
+        self.day = setting(cfg, "REST_DAY").lower()
+        self.bounds = setting(cfg, "REST_DAY_BOUNDS", "sunset").lower()
+        self.lat = self.lon = None
+        try:
+            self.lat = float(setting(cfg, "REST_DAY_LAT"))
+            self.lon = float(setting(cfg, "REST_DAY_LON"))
+        except ValueError:
+            pass
+        try:
+            self.margin = max(0, min(int(setting(cfg, "REST_DAY_MARGIN", "10")), 120))
+        except ValueError:
+            self.margin = 10
+        self.hold_texts = setting(cfg, "REST_DAY_HOLD_TEXTS", "on").lower() != "off"
+        self.weekly_wait = setting(cfg, "WEEKLY_AFTER_REST", "on").lower() != "off"
+
+    def problem(self):
+        """Why the rest day can't be worked out, or None (also None when there's no rest day)."""
+        if not self.day:
+            return None
+        if self.day not in DAYS:
+            return f"REST_DAY {self.day!r} isn't a day's name (saturday, sunday, ...)"
+        if self.bounds not in ("sunset", "midnight"):
+            return f"REST_DAY_BOUNDS {self.bounds!r} is sunset or midnight"
+        if self.bounds == "sunset":
+            if self.lat is None or self.lon is None:
+                return "sunset bounds need REST_DAY_LAT and REST_DAY_LON (decimal degrees)"
+            if not (-66 < self.lat < 66 and -180 <= self.lon <= 180):
+                return "REST_DAY_LAT is between -66 and 66 (beyond that the sun may not set), REST_DAY_LON -180 to 180"
+        return None
+
+    def window(self, around):
+        """(start, end) of the rest day nearest AROUND: the one in progress, else the next one. Aware datetimes."""
+        if not self.day or self.problem():
+            return None
+        want = DAYS.index(self.day)
+        local = around.astimezone()
+        for back in range(-1, 8):
+            d = local.date() - dt.timedelta(days=back)
+            if d.weekday() != want:
+                continue
+            if self.bounds == "midnight":
+                start, end = midnight(d), midnight(d + dt.timedelta(days=1))
+            else:
+                start = sunset_local(d - dt.timedelta(days=1), self.lat, self.lon)
+                end = sunset_local(d, self.lat, self.lon)
+                end = end + dt.timedelta(minutes=self.margin)
+            if local < end:
+                if back == -1 and local < start:
+                    continue
+                return start, end
+        # the next one after this week's has ended
+        for ahead in range(1, 8):
+            d = local.date() + dt.timedelta(days=ahead)
+            if d.weekday() == want:
+                if self.bounds == "midnight":
+                    return midnight(d), midnight(d + dt.timedelta(days=1))
+                return (sunset_local(d - dt.timedelta(days=1), self.lat, self.lon),
+                        sunset_local(d, self.lat, self.lon) + dt.timedelta(minutes=self.margin))
+        return None
+
+    def current(self, at=None):
+        """(start, end) when AT (default now) is inside the rest day, else None."""
+        at = at or now()
+        w = self.window(at)
+        if w and w[0] <= at < w[1]:
+            return w
+        return None
+
+
+def holding(cfg=None, at=None):
+    """True when Kit's non-urgent texts should wait: inside the rest day, with REST_DAY_HOLD_TEXTS on."""
+    s = Settings(cfg)
+    return bool(s.hold_texts and s.current(at))
+
+
+def hold(text, source="", cfg=None, at=None):
+    """Keep TEXT for the end of the rest day. True when held, False when it's not the rest day (send it now)."""
+    s = Settings(cfg)
+    w = s.current(at) if s.hold_texts else None
+    if not w:
+        return False
+    HELD.parent.mkdir(parents=True, exist_ok=True)
+    new = not HELD.exists()
+    with open(HELD, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"held": (at or now()).isoformat(timespec="seconds"), "until": w[1].isoformat(
+            timespec="seconds"), "source": source, "text": text}) + "\n")
+    if new and os.name != "nt":
+        os.chmod(HELD, 0o600)
+    return True
+
+
+def held():
+    out = []
+    try:
+        for line in HELD.read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(rec, dict) and rec.get("text"):
+                out.append(rec)
+    except OSError:
+        pass
+    return out
+
+
+def combined(recs, limit=1500):
+    """One text for everything held: each one numbered, cut to fit."""
+    if not recs:
+        return ""
+    head = f"Held during the rest day ({len(recs)}):"
+    body = []
+    room = limit - len(head) - 2
+    each = max(80, room // len(recs) - 6)
+    for i, r in enumerate(recs, 1):
+        t = " ".join(str(r["text"]).split())
+        if len(t) > each:
+            t = t[:each - 3].rstrip() + "..."
+        body.append(f"({i}) {t}")
+    text = head + " " + " ".join(body)
+    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
+
+
+def clear(recs):
+    """Move what was sent to the released log, keeping anything held since."""
+    sent = {json.dumps(r, sort_keys=True) for r in recs}
+    keep = [r for r in held() if json.dumps(r, sort_keys=True) not in sent]
+    RELEASED.parent.mkdir(parents=True, exist_ok=True)
+    with open(RELEASED, "a", encoding="utf-8") as f:
+        for r in recs:
+            f.write(json.dumps({"released": now().isoformat(timespec="seconds"), "held": r.get("held"),
+                                "source": r.get("source")}) + "\n")
+    if keep:
+        tmp = HELD.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
+        os.replace(tmp, HELD)
+    else:
+        try:
+            HELD.unlink()
+        except OSError:
+            pass

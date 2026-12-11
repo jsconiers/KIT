@@ -52,7 +52,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-ppmx` | Python 3.8; a PPM Express tenant's API address (`PPMX_BASE_URL`) and a personal access token (read scopes to read, write scopes to make changes), from an environment variable or the credential store, by name; Claude Code or Claude Desktop for `serve` | Same code; the token in the Keychain on macOS, Credential Manager on Windows; its tests run on Windows in GitHub's checks | No PPM Express connector; use PPM Express in its own web app |
 | `kit-mcp-env` | Python 3.8; each token stored in the Keychain (macOS) or Credential Manager (Windows) under the name of the variable the server reads, or set in the environment; the MCP server's own command | Same code; tested against the real Credential Manager in GitHub's Windows checks | A server started through it doesn't start (Claude Code shows it failed, and the note names the entry to store); start that server with its token in the environment instead |
 | `kit-evals` | Python 3.8; Claude Code for --live | Same code | Agent changes and model moves go unchecked |
-| `kit-commitments` | Python 3.8 | Same code | Commitments aren't proposed; add them with `todo` yourself |
+| `kit-commitments` | Python 3.8; Claude Code's transcripts (`~/.claude/projects`, or CLAUDE_CONFIG_DIR) for `sweep` | Same code | Commitments aren't proposed; add them with `todo` yourself |
 | `kit-actions` | Python 3.8 | Same code | Copy the minutes' actions into `briefs/pending-actions.md` and add the ones you approve with `todo work` yourself |
 | `kit-quality` | Python 3.8 | Same code | Recurring findings are spotted by hand |
 | `kit-refarch` | Python 3.8; a reference-architecture index in the library | Same code | Match by hand with kit-precedent |
@@ -85,7 +85,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-templatecheck` | Python 3.8; writing.md's Templates line, or --template | Same code | Compare the draft's headings with the template by eye |
 | `kit-alerts` | Python 3.8; kit-reliability and kit-cost data; the monitors read `.install/kit/agents`, `library.md` and the synced published folders (listing only), and `QUEUE.md` | Same code | Check kit-reliability and kit-cost by hand |
 | `kit-coverage` | Python 3.8; the library's artifacts; compliance.md's framework profile | Same code | Read each project's CSF, Zero Trust, standards, and threat-model files by hand |
-| `kit-questions` | Python 3.8; the project's IA or GDS draft or intake note (Markdown or .docx) | Same code | Keep the question tracker template by hand |
+| `kit-questions` | Python 3.8; the project's IA or GDS draft or intake note (Markdown or .docx); every project's tracker for `map`, `route`, and `register` | Same code | Keep the question tracker template by hand |
 | `kit-csf` | Python 3.8; `shared/data/csf2.json` | Same code | Count the mapping's rows by hand |
 | `kit-decisions` | Python 3.8; meeting minutes with a Decisions section; decisions.md | Same code | The decision recorder drafts ADRs by hand |
 | `kit-diaglint` | Python 3.8; a rules file named in diagrams.md | Same code | Check diagrams against the standard by eye |
@@ -148,6 +148,12 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-legibility` | Python 3.8 (standard library only); `shared/kit_diagram.py` for draw.io diagrams | Same code | Print the page and look at each figure |
 | `kit-notecoach` | Python 3.8 (standard library only); `shared/kit_doctext.py` to read the deck | Same code | Read the notes against the slides and time a run-through |
 | `kit-reportcard` | Python 3.8; Claude Code's transcripts (`~/.claude/projects`, or CLAUDE_CONFIG_DIR), kit-run's log, kit-cost's ledger, the library's review decisions | Same code | No report cards; judge each agent from its runs by hand |
+| `kit-restday` | Python 3.8 (standard library only); sunset worked out on this computer (NOAA's formula, no network); kit-text or Messages to send what was held (macOS) | Same code; the Windows runner waits and releases too | No rest day: the weekly review runs at its hour and texts go out when sent |
+| `kit-airegister` | Python 3.8 (standard library only); `shared/kit_airmf.py` (the AI RMF Core) and `shared/kit_compliance.py` beside it; the library root in library.md | Same code | Keep the AI register as a table by hand |
+| `kit-recovery` | Python 3.8; the project's GDS and IA (Word, Markdown, text; pdftotext only for a PDF); kit-trace and `shared/kit_conform.py` beside it | Same code | Test the targets against the design by hand, or in a recovery test |
+| `kit-bundle` | Python 3.8; kit-inplace beside it for every write; kit-render to make the PDF (Word, PowerPoint, or LibreOffice), or `--pdf FILE`; pdftotext (poppler) to read a PDF's version | Same code | Update each copy with kit-inplace, one at a time |
+| `kit-answers` | Python 3.8 (standard library only); kit-questions beside it; tesseract only for a screenshot | Same code | Record each answer with kit-questions answer |
+| `kit-whatsnew` | Python 3.8 (standard library only); the installed CHANGELOG.md | Same code | Read the CHANGELOG |
 | `preflight.sh`, `preflight.ps1` | Claude Code; `claude mcp` for the connectors in `PREFLIGHT_CONNECTORS`; `deliver.py` | macOS (launchd `preflight` job); Windows ("Kit Login Check" task, not yet run on a real machine) | Sign-in lapses show up only when a run fails |
 
 ### macOS

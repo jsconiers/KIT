@@ -7,6 +7,16 @@
   kit-commitments list [--all]      proposals not yet confirmed or dropped (--all: every row)
   kit-commitments mark C3 confirmed|dropped
                                     record your decision (Kit adds confirmed ones with `todo work`)
+  kit-commitments sweep [--days 7] [--write] [--brief] [--json]
+                                    the weekly loose-ends sweep (1.8.18): things you said in your own Claude Code
+                                    sessions ("remind me to", "I need to", "don't let me forget", "add ... to my
+                                    list", "I'll ...") that aren't on the to-do list or proposed yet; with --write
+                                    they're added as proposals (counterpart "self", source the session's date), work
+                                    ones marked [work]. --brief prints the weekly review's section. Requests to Claude
+                                    ("I need you to", "can you"), questions, and sentences about health, legal matters,
+                                    or credentials are left out (LOOSE_ENDS_SKIP adds words; LOOSE_ENDS_WORK_WORDS adds
+                                    words that mean work). Reads Claude Code's transcripts on this computer; Kit's own
+                                    scheduled runs and subagents are skipped
 
 Proposals live in ~/Claude/Agents/kit/briefs/pending-commitments.md. Nothing is ever added to the
 queue by this command: you confirm each one with Kit in a session. Counterparts are recorded by
@@ -15,6 +25,8 @@ this command never opens your mailbox itself.
 """
 import argparse
 import datetime as dt
+import json
+import os
 import pathlib
 import sys
 
@@ -35,7 +47,36 @@ def main(argv):
     m = sub.add_parser("mark")
     m.add_argument("id")
     m.add_argument("status", choices=("confirmed", "dropped", "proposed"))
+    w = sub.add_parser("sweep")
+    w.add_argument("--days", type=int, default=7)
+    w.add_argument("--write", action="store_true")
+    w.add_argument("--brief", action="store_true")
+    w.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+
+    if a.cmd == "sweep":
+        today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+        found = kc.loose_ends(kc.session_messages(a.days, today))
+        rows, new, skipped = kc.new_proposals(found)
+        if a.write and new:
+            kc.write_pending(rows)
+        if a.json:
+            print(json.dumps({"found": len(found), "new": new, "skipped": skipped, "written": bool(a.write)},
+                             indent=2))
+            return 0
+        if a.brief:
+            if new:
+                print(f"Loose ends from your sessions this week ({len(new)}), proposed, not on your list yet:")
+                for r in new:
+                    print(f"- {r['id']} {r['action']}" + (f" (due {r['due']})" if r["due"] != "no date" else "")
+                          + f" [said {r['found']}]")
+                print("Keep one with `kit-commitments mark C# confirmed` in a session; drop the rest.")
+            return 0
+        for r in new:
+            print(f"{r['id']:>4}  {r['due']:<11}  {r['action']}  ({r['source']})")
+        print(f"kit-commitments: {len(found)} found in the last {a.days} days, {len(new)} new, {skipped} already on "
+              "the list or proposed" + ("" if a.write or not new else "; --write proposes them"))
+        return 0
 
     if a.cmd == "scan":
         raw = pathlib.Path(a.file).read_text(encoding="utf-8", errors="replace") if a.file else sys.stdin.read()

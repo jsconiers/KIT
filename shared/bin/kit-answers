@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""kit-answers: answers to open questions, from wherever they turn up, as proposed closures for your yes (1.8.18).
+
+  kit-answers propose (--text FILE | --mail FILE.eml | --image FILE | --stdin) [--project P] [--source "WHERE"]
+                      [--by ROLE] [--json]
+        a pasted chat, a mail saved from Outlook or Mail (.eml), a screenshot (its text read with tesseract), or
+        text on stdin: each answer in it to an open question becomes a proposal (project, Q-ID, the answer, where it
+        came from, and the role that answered)
+  kit-answers harvest --tickets FILE.csv|FILE.json [--project P] [--json]
+        closed tickets: a ServiceNow or Jira export (CSV or JSON). Each closed or resolved ticket whose text names
+        an open question's Q-ID, or asks much the same thing, becomes a proposal: its resolution notes as the
+        answer, the ticket number and close date as the source, its assignment group as the role that answered
+  kit-answers list [--json]                 the proposals waiting for your yes
+  kit-answers apply [N ...|all] [--yes]     record them: each through `kit-questions answer --write`, so the
+                                            tracker (the master copy) changes first; then the sections each answer
+                                            goes to (kit-questions apply) and the check that the drafts follow
+                                            (kit-questions sync). Without --yes, what it would record
+  kit-answers drop N [N ...]                set proposals aside
+
+How answers are found: a Q-ID (Q-007, Q7) outside a quoted line, with the text after it (and the lines that follow,
+to a blank line or the next Q-ID); or a quoted or echoed question (a "> " line in a reply, or a line ending in "?")
+that matches an open question's words, with the reply text after it. Without --project, every project's open
+questions are matched; a Q-ID open in more than one project needs the project's name in the text or --project.
+
+Answers keep no mail addresses ([address] in their place) and no credential-shaped text (that proposal is held).
+The proposals are kept in <Kit folder>/.install/state/answers/pending.json (owner-only). Nothing is sent, and no
+mailbox is read: only the files you give. Work content. Exit 0, 1 when nothing was found or applied, 2 usage.
+"""
+import argparse
+import csv
+import datetime as dt
+import email
+import email.policy
+import email.utils
+import html
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_arch as ka  # noqa: E402
+import kit_compliance as kcomp  # noqa: E402
+
+PROG = "kit-answers"
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+STORE = KIT / ".install" / "state" / "answers" / "pending.json"
+QID = re.compile(r"(?<![\w-])Q-?(\d{1,4})(?![\w-])", re.I)
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+CLOSED = {"closed", "resolved", "done", "complete", "completed", "fixed", "closed complete", "closed - complete"}
+COLS = {"id": r"^(?:number|key|id|ticket(?: id| number)?|issue key|incident|sys_id|ticket_number)$",
+        "state": r"^(?:state|status|incident state|ticket state)$",
+        "resolution": r"close[ _]?notes|resolution[ _]?notes|^resolution$|^close[ _]?code[ _]?notes$|^comments?$|"
+                      r"^work[ _]?notes$",
+        "summary": r"^(?:short[ _]?description|summary|title|subject)$",
+        "description": r"^description$",
+        "group": r"assignment[ _]?group|assigned[ _]?group|^team$|^group$|^component",
+        "closed": r"^(?:closed(?:[ _]at)?|resolved(?:[ _]at)?|resolution ?date|resolutiondate|closed date|"
+                  r"resolved date)$"}
+
+
+class Stop(Exception):
+    pass
+
+
+def load_questions():
+    loader = importlib.machinery.SourceFileLoader("kit_questions_for_answers", str(HERE / "kit-questions"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+kq = load_questions()
+
+
+def today():
+    return kq.today()
+
+
+# ---------- the open questions ----------
+
+def open_questions(project, root):
+    trs = kq.trackers(root, project)
+    out = []
+    for tr in trs:
+        for r in tr["rows"]:
+            if r["status"] in ("open", "asked"):
+                out.append(dict(r, project=tr["project"], folder=str(tr["path"].parent)))
+    return out
+
+
+def score(text, q):
+    want, have = set(kq.qwords(q["question"])), set(kq.qwords(text))
+    return len(want & have) / len(want) if want else 0.0
+
+
+def by_number(qs, n, text):
+    hits = [q for q in qs if re.fullmatch(r"Q-\d+", q["id"]) and int(q["id"][2:]) == n]
+    if len(hits) > 1:
+        named = [q for q in hits if re.search(r"\b" + re.escape(q["project"]) + r"\b", text, re.I)]
+        return named if len(named) == 1 else hits
+    return hits
+
+
+def tidy(answer):
+    a = ADDRESS.sub("[address]", answer)
+    a = re.sub(r"^[\s:;,.?!\-–—)\]]+", "", " ".join(a.split()))
+    return a[:600]
+
+
+# ---------- finding answers in text ----------
+
+def lines_of(text):
+    return [ln.rstrip() for ln in (text or "").replace("\r\n", "\n").split("\n")]
+
+
+def quoted(line):
+    return line.lstrip().startswith(">")
+
+
+def find_answers(text, qs, source, by=None):
+    """[(question, answer, how)] from free text."""
+    lines = lines_of(text)
+    found = []
+    seen = set()
+    for i, ln in enumerate(lines):
+        if quoted(ln):
+            continue
+        for m in QID.finditer(ln):
+            hits = by_number(qs, int(m.group(1)), text)
+            if not hits:
+                continue
+            if len(hits) > 1:
+                found.append((hits, None, f"Q-{int(m.group(1)):03d} is open in {len(hits)} projects: give --project"))
+                continue
+            q = hits[0]
+            rest = ln[m.end():]
+            nxt = QID.search(rest)
+            if nxt:
+                rest = rest[:nxt.start()]
+            body = [rest]
+            if not nxt:
+                for ln2 in lines[i + 1:]:
+                    if not ln2.strip() or quoted(ln2) or QID.search(ln2):
+                        break
+                    body.append(ln2)
+            ans = tidy(" ".join(body))
+            if ans and score(ans, q) >= 0.8 and len(kq.qwords(ans)) <= len(kq.qwords(q["question"])) + 2:
+                ans = ""   # the question said again, not an answer
+            if ans and (q["project"], q["id"]) not in seen:
+                seen.add((q["project"], q["id"]))
+                found.append((q, ans, "by its ID"))
+    # a numbered reply to a quoted, numbered ask ("> 1. Q-001: ..." quoted; "1. East US 2" in the reply)
+    asked = {}
+    for ln in lines:
+        m = re.match(r"^\s*>[>\s]*(\d{1,2})[.)]\s+.*?" + QID.pattern, ln)
+        if m:
+            asked[int(m.group(1))] = int(m.group(2))
+    for ln in lines:
+        m = re.match(r"^\s*(\d{1,2})[.)]\s+(.+)$", ln)
+        if not m or quoted(ln) or QID.search(ln) or int(m.group(1)) not in asked:
+            continue
+        hits = by_number(qs, asked[int(m.group(1))], text)
+        if len(hits) == 1 and (hits[0]["project"], hits[0]["id"]) not in seen:
+            ans = tidy(m.group(2))
+            if ans:
+                seen.add((hits[0]["project"], hits[0]["id"]))
+                found.append((hits[0], ans, "by its number in the quoted ask"))
+    # a quoted or echoed question, then the reply under it
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        bare = ln.lstrip("> ").strip()
+        if bare and (quoted(ln) or bare.endswith("?")) and not QID.search(bare):
+            best = max(qs, key=lambda q: score(bare, q), default=None)
+            if best and score(bare, best) >= 0.6 and (best["project"], best["id"]) not in seen:
+                body, j = [], i + 1
+                while j < len(lines) and (quoted(lines[j]) or not lines[j].strip()) and not body:
+                    j += 1   # past the rest of the quote, to the reply
+                while j < len(lines):
+                    l2 = lines[j]
+                    if quoted(l2) or (body and not l2.strip()) or l2.strip().endswith("?"):
+                        break
+                    if l2.strip():
+                        body.append(l2)
+                    j += 1
+                ans = tidy(" ".join(body))
+                if ans:
+                    seen.add((best["project"], best["id"]))
+                    found.append((best, ans, f"by its wording ({round(score(bare, best) * 100)}% of its words)"))
+        i += 1
+    return found
+
+
+def text_from_mail(path):
+    with open(path, "rb") as f:
+        msg = email.message_from_binary_file(f, policy=email.policy.default)
+    part = msg.get_body(preferencelist=("plain", "html"))
+    body = part.get_content() if part else ""
+    if part is not None and part.get_content_type() == "text/html":
+        body = re.sub(r"<br\s*/?>|</p>|</div>|</li>", "\n", body, flags=re.I)
+        body = html.unescape(re.sub(r"<[^>]+>", "", body))
+    subject = " ".join(str(msg.get("subject") or "").split())
+    try:
+        when = email.utils.parsedate_to_datetime(msg.get("date")).date()
+    except (TypeError, ValueError):
+        when = None
+    return f"{subject}\n{body}", f"mail \"{subject[:80]}\"" + (f", {kq.fmt(when)}" if when else "")
+
+
+def text_from_image(path):
+    exe = shutil.which("tesseract")
+    if not exe:
+        raise Stop("reading a screenshot needs tesseract (not installed here): paste its text with --text FILE, "
+                   "or have Claude read the image in a session and save the text")
+    r = subprocess.run([exe, str(path), "-", "--psm", "6"], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise Stop(f"tesseract read no text from {path.name}")
+    return r.stdout
+
+
+# ---------- tickets ----------
+
+def flat(rec):
+    """A ticket as {column: text}; a Jira issue's fields flattened."""
+    if isinstance(rec.get("fields"), dict):
+        f = rec["fields"]
+        comments = ((f.get("comment") or {}).get("comments") or [])
+        comps = f.get("components") or []
+        return {"key": rec.get("key", ""), "status": ((f.get("status") or {}).get("name") or ""),
+                "summary": f.get("summary") or "", "description": f.get("description") or "",
+                "resolution": (comments[-1].get("body") if comments else "") or "",
+                "component": (comps[0].get("name") if comps and isinstance(comps[0], dict) else "") or "",
+                "resolutiondate": f.get("resolutiondate") or ""}
+    out = {}
+    for k, v in rec.items():
+        if isinstance(v, dict):
+            v = v.get("display_value") or v.get("value") or v.get("name") or ""
+        out[str(k)] = "" if v is None else str(v)
+    return out
+
+
+def read_tickets(path):
+    p = pathlib.Path(path)
+    raw = p.read_text(encoding="utf-8-sig", errors="replace")
+    if p.suffix.lower() == ".json":
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            data = data.get("records") or data.get("result") or data.get("issues") or data.get("tickets") or []
+        return [flat(r) for r in data if isinstance(r, dict)]
+    return [flat(r) for r in csv.DictReader(raw.splitlines())]
+
+
+def column(rec, key):
+    for k, v in rec.items():
+        if re.search(COLS[key], k.strip().lower().replace("_", " ") if key != "id" else k.strip().lower(), re.I):
+            if v and str(v).strip():
+                return str(v).strip()
+    return ""
+
+
+def harvest(tickets, qs):
+    out, skipped = [], 0
+    for t in tickets:
+        state = column(t, "state").lower()
+        if state not in CLOSED:
+            skipped += 1
+            continue
+        note = column(t, "resolution")
+        if not note:
+            continue
+        num, group = column(t, "id"), column(t, "group")
+        closed = kq.parse_date(column(t, "closed")[:11]) or _iso(column(t, "closed"))
+        text = " ".join([column(t, "summary"), column(t, "description")])
+        source = f"ticket {num or '(no number)'}" + (f", closed {kq.fmt(closed)}" if closed else "")
+        hits = []
+        for m in QID.finditer(text + " " + note):
+            hits += [q for q in by_number(qs, int(m.group(1)), text + " " + note) if q not in hits]
+        how = "its Q-ID in the ticket"
+        if len(hits) != 1:
+            best = max(qs, key=lambda q: score(text, q), default=None)
+            hits = [best] if best and score(text, best) >= 0.6 else []
+            how = f"the ticket asks much the same ({round(score(text, best) * 100) if best else 0}% of its words)"
+        if hits:
+            out.append((hits[0], tidy(note), how, source, group))
+    return out, skipped
+
+
+def _iso(s):
+    try:
+        return dt.date.fromisoformat((s or "")[:10])
+    except ValueError:
+        return None
+
+
+# ---------- the pending proposals ----------
+
+def load():
+    try:
+        return json.loads(STORE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"next": 1, "proposals": []}
+
+
+def save(data):
+    STORE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(STORE.parent, 0o700)
+    except OSError:
+        pass
+    tmp = STORE.with_suffix(".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(str(tmp), str(STORE))
+
+
+def add(found, source, by):
+    data = load()
+    added, held, notes = [], [], []
+    for q, ans, how, *rest in found:
+        if ans is None:
+            notes.append(how)
+            continue
+        src = rest[0] if rest else source
+        role = (rest[1] if len(rest) > 1 and rest[1] else None) or by or q["owner"] or "unassigned"
+        if kcomp.cred_hits(ans):
+            held.append(f"{q['project']} {q['id']}: credential-shaped text in the answer; not kept")
+            continue
+        dup = next((p for p in data["proposals"] if p["project"] == q["project"] and p["id"] == q["id"]
+                    and p["answer"] == ans), None)
+        if dup:
+            continue
+        p = {"n": data["next"], "project": q["project"], "folder": q["folder"], "id": q["id"],
+             "question": q["question"], "answer": ans, "source": src, "by": role, "how": how,
+             "added": today().isoformat()}
+        data["next"] += 1
+        data["proposals"].append(p)
+        added.append(p)
+    if added:
+        save(data)
+    return added, held, notes
+
+
+def show(ps):
+    for p in ps:
+        print(f"A{p['n']}  {p['project']} {p['id']} ({p['how']}): {p['question']}")
+        print(f"      answer: {p['answer']}")
+        print(f"      source: {p['source']}; answered by: {p['by']}")
+
+
+def report(added, held, notes, as_json, extra=""):
+    if as_json:
+        print(json.dumps({"added": added, "held": held, "notes": notes}, indent=2))
+    else:
+        if added:
+            show(added)
+            print(f"{len(added)} proposal{'s' if len(added) != 1 else ''} added{extra}. Record them: "
+                  "kit-answers apply all --yes (or name them: kit-answers apply 1 3 --yes)")
+        else:
+            print("No answers to open questions found." + extra)
+        for h in held + notes:
+            print(f"  note: {h}")
+    return 0 if added else 1
+
+
+def root_of(a):
+    return ka.expand(a.root) if getattr(a, "root", None) else ka.library_root()
+
+
+def cmd_propose(a):
+    if sum(bool(x) for x in (a.text, a.mail, a.image, a.stdin)) != 1:
+        raise Stop("give one of --text FILE, --mail FILE.eml, --image FILE, or --stdin")
+    if a.mail:
+        text, source = text_from_mail(pathlib.Path(a.mail))
+    elif a.image:
+        text, source = text_from_image(pathlib.Path(a.image)), f"screenshot {pathlib.Path(a.image).name}"
+    elif a.text:
+        text, source = pathlib.Path(a.text).read_text(encoding="utf-8", errors="replace"), \
+            f"pasted text, {kq.fmt(today())}"
+    else:
+        text, source = sys.stdin.read(), f"pasted text, {kq.fmt(today())}"
+    if a.source:
+        source = " ".join(a.source.split())
+    if a.by and "@" in a.by:
+        raise Stop("--by is a role (SRE, DBA team), not an address")
+    qs = open_questions(a.project, root_of(a))
+    if not qs:
+        raise Stop("no open questions" + (f" in {a.project}" if a.project else " in any project's tracker"))
+    found = find_answers(text, qs, source, a.by)
+    added, held, notes = add(found, source, a.by)
+    return report(added, held, notes, a.json)
+
+
+def cmd_harvest(a):
+    qs = open_questions(a.project, root_of(a))
+    if not qs:
+        raise Stop("no open questions" + (f" in {a.project}" if a.project else " in any project's tracker"))
+    try:
+        tickets = read_tickets(a.tickets)
+    except (OSError, ValueError, csv.Error) as e:
+        raise Stop(f"can't read {a.tickets}: {e}")
+    found, skipped = harvest(tickets, qs)
+    added, held, notes = add(found, None, None)
+    return report(added, held, notes, a.json, f" from {len(tickets)} tickets ({skipped} not closed)")
+
+
+def cmd_list(a):
+    ps = load()["proposals"]
+    if a.json:
+        print(json.dumps(ps, indent=2))
+    elif ps:
+        show(ps)
+    else:
+        print("No proposals waiting.")
+    return 0
+
+
+def pick(ps, ns):
+    if not ns or ns == ["all"]:
+        return list(ps)
+    want = {int(re.sub(r"^[Aa]", "", n)) for n in ns if re.fullmatch(r"[Aa]?\d+", n)}
+    if len(want) != len(ns):
+        raise Stop("name proposals by number (1 or A1), or all")
+    got = [p for p in ps if p["n"] in want]
+    missing = want - {p["n"] for p in got}
+    if missing:
+        raise Stop("no proposal " + ", ".join(f"A{n}" for n in sorted(missing)))
+    return got
+
+
+def cmd_apply(a):
+    data = load()
+    ps = pick(data["proposals"], a.ids)
+    if not ps:
+        print("No proposals waiting.")
+        return 1
+    if not a.yes:
+        show(ps)
+        print("Read-only: with --yes, each is recorded in its project's tracker (kit-questions answer --write).")
+        return 0
+    done, projects = [], {}
+    for p in ps:
+        r = subprocess.run([sys.executable, str(HERE / "kit-questions"), "answer", p["id"], p["answer"], "--source",
+                            p["source"], "--by", p["by"], "--project", p["folder"], "--write"],
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode == 0:
+            done.append(p)
+            projects[p["folder"]] = p["project"]
+            print(f"recorded A{p['n']}: {p['project']} {p['id']} answered [{p['source']}]")
+        else:
+            print(f"NOT recorded A{p['n']}: {p['project']} {p['id']}: {(r.stderr or r.stdout).strip()[-200:]}")
+    data["proposals"] = [p for p in data["proposals"] if p not in done]
+    save(data)
+    for folder, name in projects.items():
+        r = subprocess.run([sys.executable, str(HERE / "kit-questions"), "apply", "--project", folder],
+                           capture_output=True, text=True, timeout=120)
+        print(f"\n{r.stdout.strip()}")
+        print(f"Then check the drafts follow: kit-questions sync --project \"{name}\"")
+    return 0 if len(done) == len(ps) else 1
+
+
+def cmd_drop(a):
+    data = load()
+    gone = pick(data["proposals"], a.ids)
+    data["proposals"] = [p for p in data["proposals"] if p not in gone]
+    save(data)
+    print(f"Set aside {len(gone)}: " + ", ".join(f"A{p['n']}" for p in gone))
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("propose")
+    for f in ("--text", "--mail", "--image", "--project", "--source", "--by", "--root"):
+        p.add_argument(f)
+    p.add_argument("--stdin", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("harvest")
+    p.add_argument("--tickets", required=True)
+    p.add_argument("--project")
+    p.add_argument("--root")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("list")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("apply")
+    p.add_argument("ids", nargs="*")
+    p.add_argument("--yes", action="store_true")
+    p = sub.add_parser("drop")
+    p.add_argument("ids", nargs="+")
+    a = ap.parse_args(argv)
+    try:
+        return {"propose": cmd_propose, "harvest": cmd_harvest, "list": cmd_list, "apply": cmd_apply,
+                "drop": cmd_drop}[a.cmd](a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -151,6 +151,16 @@ else
   fi
 fi
 
+# The rest day (REST_DAY, 1.8.18; kit-restday): a weekly review that starts during it waits for it to end, before
+# taking the run lock (WEEKLY_AFTER_REST, on by default; a test run doesn't wait), and every run sends what was held
+# during it as one text once it's over. No model call.
+if [ -n "${REST_DAY:-}" ] && [ -f "$KIT/.install/shared/bin/kit-restday" ] && [ "$MODE" != "replay" ]; then
+  if [ "$MODE" = "weekly" ] && [ -z "$TEST" ]; then
+    python3 "$KIT/.install/shared/bin/kit-restday" wait --max-hours 8 >> "$LOG" 2>&1 || true
+  fi
+  perl -e 'alarm shift; exec @ARGV' 120 python3 "$KIT/.install/shared/bin/kit-restday" release >> "$LOG" 2>&1 || true
+fi
+
 # Delivery is shared/deliver.py; the channels come from DELIVERY in the config (default local:
 # a notification plus a dashboard rebuild). It never sends mail.
 # Usage: deliver <text file> [nobrief]   (nobrief: send the text alone, as for a failure notice)
@@ -764,6 +774,25 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
     perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-facts" library due --brief \
       > briefs/extra-reference-facts.txt 2>> "$LOG" || rm -f briefs/extra-reference-facts.txt
     [ -s briefs/extra-reference-facts.txt ] || rm -f briefs/extra-reference-facts.txt
+  fi
+  # Loose ends (LOOSE_ENDS_WEEKLY, default on; 1.8.18): on the weekly review, kit-commitments sweep reads what you
+  # typed in your own Claude Code sessions over the last week and proposes the things you said you'd do that aren't on
+  # your list yet (in briefs/pending-commitments.md, for your yes in a session); the review lists the new ones. Work
+  # ones are marked [work]. Never texted, no model call.
+  if [ "$MODE" = "weekly" ] && [ "${LOOSE_ENDS_WEEKLY:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-commitments" ]; then
+    LOOSE_ENDS_WORK_WORDS="${LOOSE_ENDS_WORK_WORDS:-}" LOOSE_ENDS_SKIP="${LOOSE_ENDS_SKIP:-}" \
+      perl -e 'alarm shift; exec @ARGV' 120 python3 "$KIT/.install/shared/bin/kit-commitments" sweep --days 7 --write \
+      --brief > briefs/extra-loose-ends.txt 2>> "$LOG" || rm -f briefs/extra-loose-ends.txt
+    [ -s briefs/extra-loose-ends.txt ] || rm -f briefs/extra-loose-ends.txt
+  fi
+  # What Kit can do now (WHATSNEW_MONTHLY, default on; 1.8.18): on the weekly review in the first week of the month,
+  # kit-whatsnew writes last month's note (the new abilities from the release notes, and your own desks' additions)
+  # to briefs/whatsnew-YYYY-MM.md, and the review lists the new things by name. No model call.
+  if [ "$MODE" = "weekly" ] && [ "${WHATSNEW_MONTHLY:-on}" != "off" ] && [ "$(date +%d)" -le 7 ] \
+     && [ -f "$KIT/.install/shared/bin/kit-whatsnew" ]; then
+    perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-whatsnew" --month last --write --brief \
+      > briefs/extra-whatsnew.txt 2>> "$LOG" || rm -f briefs/extra-whatsnew.txt
+    [ -s briefs/extra-whatsnew.txt ] || rm -f briefs/extra-whatsnew.txt
   fi
   for f in briefs/dates.txt briefs/renewals.txt briefs/renewals-missing.txt; do [ -s "$f" ] || rm -f "$f"; done
 fi

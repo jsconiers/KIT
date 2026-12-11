@@ -1,0 +1,645 @@
+#!/usr/bin/env python3
+"""kit-bundle: publish a new version of a document to every copy made from it, and their PDFs, in one step: one
+plan, one approval, one identity report (1.8.18).
+
+  kit-bundle SOURCE --to FOLDER [--to FOLDER ...]   the plan: each copy of SOURCE in those folders, what it is now,
+                                                      and what would happen to it; changes nothing
+  kit-bundle SOURCE --to FOLDER ... --yes           publish: every copy written in place, then the identity report
+  ... --target FILE        a copy to include by name (one whose name doesn't match SOURCE's)
+  ... --new FOLDER         also put a first copy (and its PDF) in a folder that has none
+  ... --pdf FILE           the PDF to publish; by default kit-render makes one from SOURCE when there are PDF copies
+  ... --no-pdf             leave the PDF copies as they are
+  ... --clean FILE         the clean copy (tracked changes accepted) for copies named "clean"; when SOURCE has no
+                           tracked changes, SOURCE itself is used
+  ... --pdf-version V      the PDF copies' current version, when neither their text nor their names say it
+  ... --json
+  kit-bundle check FOLDER [FOLDER ...] [--json]     each document in the folders with its copies: their versions
+                                                      and Document IDs, and any PDF that trails its Word copy
+  kit-bundle log [--limit N] [--json]               what was published, when, and to where
+
+A copy is a file in one of the folders (never in its archive/) whose name is SOURCE's name less its version, a date,
+and words like copy, clean, final, review, or draft ("Orders GDS v1.3.docx" finds "Orders GDS.docx",
+"Orders GDS (clean).docx", and "Orders GDS v1.2.pdf"), of SOURCE's kind or a PDF. Signed, executed, or approved
+copies are listed and never written.
+
+Every copy goes through kit-inplace: begin (its archive copy, never over one already there), then write (the same
+file written over, so it keeps its name, file ID, version history, and SharePoint Document ID). A copy in another
+library has its own Document ID and library columns: it gets SOURCE's content with those put back, and the ID is
+checked before writing. Everything is checked first (open in Office, versions, Document IDs, the PDF made); if one
+copy can't be written, none is. After: the identity report (each copy's version, SHA-256, size, file ID kept,
+Document ID kept, archive copy) and a line in the publish log (<Kit folder>/.install/logs/bundle-publish.jsonl).
+
+Names are kept, because SharePoint and the team track a document by its name: a copy whose name has an older
+version in it keeps that name, and the plan says so. Nothing is sent or shared; telling the team is yours (kit-inplace
+diff drafts a what-changed page). Work content. Exit 0 published or a clean plan, 1 something blocks or failed, 2 a
+usage problem.
+"""
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from xml.etree import ElementTree as ET
+
+HERE = pathlib.Path(__file__).resolve().parent
+PROG = "kit-bundle"
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+LOG = KIT / ".install" / "logs" / "bundle-publish.jsonl"
+CUSTOM_NS = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
+VT_NS = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
+REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+CUSTOM_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties"
+CUSTOM_CT = "application/vnd.openxmlformats-officedocument.custom-properties+xml"
+FMTID = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
+IDENTITY = re.compile(r"^(?:_dlc_\w+|ContentTypeId)$")
+VARIANTS = {"copy", "final", "clean", "review", "draft", "published", "current", "latest", "for"}
+SIGNED = re.compile(r"\b(?:signed|executed|approved|countersigned|e-?signed)\b", re.I)
+VERSION_TOKEN = re.compile(r"\bv(?:ersion)?\s?(\d+(?:[._]\d+){0,3})\b", re.I)
+DATE_TOKEN = re.compile(r"\b(?:\d{4}[-.]?\d{2}[-.]?\d{2}|\d{1,2}[- ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|"
+                        r"dec)[a-z]*[- ]\d{2,4})\b", re.I)
+TRACKED = re.compile(rb"<w:(?:ins|del|moveFrom|moveTo)\b")
+
+for prefix, uri in (("", CUSTOM_NS), ("vt", VT_NS),
+                    ("p", "http://schemas.microsoft.com/office/2006/metadata/properties"),
+                    ("xsi", "http://www.w3.org/2001/XMLSchema-instance")):
+    ET.register_namespace(prefix, uri)
+
+
+class Blocked(Exception):
+    pass
+
+
+def load_inplace():
+    loader = importlib.machinery.SourceFileLoader("kit_inplace_for_bundle", str(HERE / "kit-inplace"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+ip = load_inplace()
+
+
+# ---------- names, kinds, versions ----------
+
+def family(path):
+    s = pathlib.Path(path).stem.replace("_", " ")
+    s = VERSION_TOKEN.sub(" ", s)
+    s = DATE_TOKEN.sub(" ", s)
+    s = SIGNED.sub(" ", s)
+    words = [w for w in re.split(r"[\s\-–—.,()\[\]{}]+", s.lower()) if w]
+    while words and words[-1] in VARIANTS | {"pdf"}:
+        words.pop()
+    return " ".join(w for w in words if w not in ("clean",))
+
+
+def variant(path):
+    p = pathlib.Path(path)
+    if SIGNED.search(p.stem):
+        return "signed"
+    if p.suffix.lower() == ".pdf":
+        return "pdf"
+    return "clean" if re.search(r"\bclean\b", p.stem, re.I) else "copy"
+
+
+def kind(path):
+    p = pathlib.Path(path)
+    if p.suffix.lower() == ".pdf":
+        return "a PDF"
+    return ip.kind(p) if zipfile.is_zipfile(str(p)) else None
+
+
+def name_version(path):
+    m = VERSION_TOKEN.search(pathlib.Path(path).stem.replace("_", " "))
+    return m.group(1).replace("_", ".") if m else None
+
+
+def pdf_lines(path, pages=2):
+    exe = shutil.which("pdftotext")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "-l", str(pages), "-layout", str(path), "-"], capture_output=True, text=True,
+                           timeout=60, errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return [ln.strip() for ln in r.stdout.splitlines() if ln.strip()] if r.returncode == 0 else None
+
+
+def version_of(path):
+    """(version, where) or (None, why)."""
+    p = pathlib.Path(path)
+    if p.suffix.lower() == ".pdf":
+        lines = pdf_lines(p)
+        v = ip.text_version(lines) if lines else None
+        if v:
+            return v, "its text"
+        v = name_version(p)
+        return (v, "its name") if v else (None, "no Version line in its text" if lines is not None else
+                                                "its text wasn't read (pdftotext isn't installed)")
+    found = ip.detect_version(p)
+    if not found:
+        return None, "the document states no version"
+    if found[2]:
+        return None, f"the document disagrees on its version: {ip.disagreement(found)}"
+    return found[0], found[1]
+
+
+def tracked_changes(path):
+    raw = ip.zip_read(path, "word/document.xml")
+    return bool(raw and TRACKED.search(raw))
+
+
+def short(sha):
+    return sha[:12] if sha else "-"
+
+
+# ---------- carrying a copy's own identity ----------
+
+def sp_item(path):
+    for n in ip.zip_names(path):
+        if re.fullmatch(r"customXml/item\d+\.xml", n):
+            root = ip.parse(ip.zip_read(path, n))
+            if root is not None and root.tag == ip.SP_PROPS:
+                return n
+    return None
+
+
+def strip_dlc(raw):
+    root = ET.fromstring(raw)
+    for block in root:
+        if ip.local(block.tag) == "documentManagement":
+            for c in list(block):
+                if ip.local(c.tag).startswith("_dlc_"):
+                    block.remove(c)
+    return ET.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def merge_custom(mine, theirs):
+    """docProps/custom.xml: MINE's properties, with THEIRS' identity properties (_dlc_*, ContentTypeId) in place of
+    MINE's; None when neither has any."""
+    root = ET.fromstring(mine) if mine else ET.Element(f"{{{CUSTOM_NS}}}Properties")
+    for prop in list(root):
+        if IDENTITY.match(prop.get("name") or ""):
+            root.remove(prop)
+    keep = [p for p in (ET.fromstring(theirs) if theirs else []) if IDENTITY.match(p.get("name") or "")]
+    if not mine and not keep:
+        return None
+    pid = max([int(p.get("pid") or 1) for p in root] + [1])
+    for p in keep:
+        pid += 1
+        p.set("pid", str(pid))
+        p.set("fmtid", p.get("fmtid") or FMTID)
+        root.append(p)
+    return ET.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def add_custom_part(parts):
+    """Declare docProps/custom.xml in [Content_Types].xml and the package relationships, when it's new."""
+    ct = ET.fromstring(parts["[Content_Types].xml"])
+    if not any(o.get("PartName") == "/docProps/custom.xml" for o in ct):
+        o = ET.SubElement(ct, f"{{{CT_NS}}}Override")
+        o.set("PartName", "/docProps/custom.xml")
+        o.set("ContentType", CUSTOM_CT)
+        parts["[Content_Types].xml"] = ET.tostring(ct, xml_declaration=True, encoding="UTF-8")
+    rels = ET.fromstring(parts.get("_rels/.rels") or f'<Relationships xmlns="{REL_NS}"/>')
+    if not any(r.get("Type") == CUSTOM_REL for r in rels):
+        ids = {r.get("Id") for r in rels}
+        n = 1
+        while f"rId{n}" in ids:
+            n += 1
+        r = ET.SubElement(rels, f"{{{REL_NS}}}Relationship")
+        r.set("Id", f"rId{n}")
+        r.set("Type", CUSTOM_REL)
+        r.set("Target", "docProps/custom.xml")
+        parts["_rels/.rels"] = ET.tostring(rels, xml_declaration=True, encoding="UTF-8")
+
+
+def for_copy(content, target, out):
+    """CONTENT as TARGET's copy: TARGET's library columns and Document ID in place of CONTENT's. Returns OUT."""
+    with zipfile.ZipFile(str(content)) as z:
+        infos = z.infolist()
+        parts = {i.filename: z.read(i.filename) for i in infos}
+    c_sp, t_sp = sp_item(content), sp_item(target)
+    if c_sp and t_sp:
+        parts[c_sp] = ip.zip_read(target, t_sp)
+    elif c_sp:
+        parts[c_sp] = strip_dlc(parts[c_sp])
+    elif t_sp and "_dlc_DocId" in ip.sharepoint_fields(target):
+        raise Blocked("SOURCE has no SharePoint block to carry this copy's Document ID in: publish from a copy of a "
+                      "library document")
+    had = "docProps/custom.xml" in parts
+    merged = merge_custom(parts.get("docProps/custom.xml"), ip.zip_read(target, "docProps/custom.xml"))
+    if merged is not None:
+        parts["docProps/custom.xml"] = merged
+        if not had:
+            add_custom_part(parts)
+    tmp = pathlib.Path(str(out) + ".kit-partial")
+    with zipfile.ZipFile(str(tmp), "w", zipfile.ZIP_DEFLATED) as z:
+        done = set()
+        for i in infos:   # the same order (and [Content_Types].xml first) as CONTENT's
+            z.writestr(i, parts[i.filename])
+            done.add(i.filename)
+        for n, data in parts.items():
+            if n not in done:
+                z.writestr(n, data)
+    os.replace(str(tmp), str(out))
+    if not ip.same_id(ip.doc_id(out), ip.doc_id(target)):
+        raise Blocked("couldn't carry this copy's Document ID into the new content")
+    return out
+
+
+# ---------- the plan ----------
+
+def find_copies(folder, src):
+    fam, out = family(src), []
+    try:
+        entries = sorted(folder.iterdir())
+    except OSError as e:
+        raise SystemExit(f"{PROG}: can't read {folder}: {e}")
+    for p in entries:
+        if not p.is_file() or p.name.startswith(("~$", ".")) or p.name.endswith(".kit-partial"):
+            continue
+        if p.resolve() == src.resolve() or family(p) != fam:
+            continue
+        if p.suffix.lower() == ".pdf" or p.suffix.lower() == src.suffix.lower():
+            out.append(p)
+    return out
+
+
+def fresh_record(path):
+    rec = ip.load_record(path)
+    if not rec or rec.get("format") != ip.RECORD_FORMAT:
+        return None
+    try:
+        return rec if ip.same_file(path, rec) and ip.sha256(path) == rec.get("last_sha256") else None
+    except OSError:
+        return None
+
+
+def describe(path):
+    p = pathlib.Path(path)
+    v, where = version_of(p)
+    return {"path": str(p), "name": p.name, "kind": kind(p), "variant": variant(p), "version": v,
+            "version_from": where, "sha256": ip.sha256(p), "size": p.stat().st_size, "ino": os.stat(p).st_ino,
+            "doc_id": ip.doc_id(p) if p.suffix.lower() != ".pdf" else None}
+
+
+def plan(a):
+    src = pathlib.Path(os.path.expanduser(a.source))
+    if not src.is_file():
+        raise SystemExit(f"{PROG}: no such file: {src}")
+    if kind(src) in (None, "a PDF"):
+        raise SystemExit(f"{PROG}: SOURCE is the Word, PowerPoint, Excel, or Visio document; its PDF follows it")
+    sv, swhere = version_of(src)
+    if not sv:
+        raise SystemExit(f"{PROG}: {src.name}: {swhere}. Set the new version in the document first")
+    folders = [pathlib.Path(os.path.expanduser(f)) for f in a.to]
+    for f in folders + [pathlib.Path(os.path.expanduser(f)) for f in a.new]:
+        if not f.is_dir():
+            raise SystemExit(f"{PROG}: no such folder: {f}")
+    targets = []
+    for f in folders:
+        targets += find_copies(f, src)
+    for t in a.target:
+        p = pathlib.Path(os.path.expanduser(t))
+        if not p.is_file():
+            raise SystemExit(f"{PROG}: no such file: {p}")
+        if p.resolve() not in {x.resolve() for x in targets}:
+            targets.append(p)
+    clean = pathlib.Path(os.path.expanduser(a.clean)) if a.clean else None
+    if clean and not clean.is_file():
+        raise SystemExit(f"{PROG}: no such file: {clean}")
+    pdf_given = pathlib.Path(os.path.expanduser(a.pdf)) if a.pdf else None
+    if pdf_given and (not pdf_given.is_file() or pdf_given.suffix.lower() != ".pdf"):
+        raise SystemExit(f"{PROG}: --pdf needs a PDF file: {pdf_given}")
+    s = describe(src)
+    s["tracked_changes"] = tracked_changes(src)
+    rows, by_folder = [], {}
+    for t in targets:
+        r = describe(t)
+        r.update(action="in place", content=None, notes=[], blocker=None)
+        if r["variant"] == "signed":
+            r.update(action="skip", notes=["signed, executed, or approved: never written"])
+        elif r["kind"] == "a PDF":
+            if a.no_pdf:
+                r.update(action="skip", notes=["--no-pdf"])
+            elif not r["version"]:
+                r["version"] = a.pdf_version
+                r["version_from"] = "--pdf-version" if a.pdf_version else r["version_from"]
+        elif r["kind"] != s["kind"]:
+            r.update(action="skip", notes=[f"{r['kind'] or 'not an Office document'}, and SOURCE is {s['kind']}"])
+        if r["action"] == "in place":
+            by_folder.setdefault(str(t.parent), []).append(r)
+        rows.append(r)
+    for f, rs in by_folder.items():   # a PDF with no version of its own takes its Word copy's, beside it
+        word = next((x["version"] for x in rs if x["kind"] != "a PDF" and x["version"]), None)
+        for r in rs:
+            if r["kind"] == "a PDF" and not r["version"] and word:
+                r["version"], r["version_from"] = word, "the copy beside it"
+    for r in rows:
+        if r["action"] != "in place":
+            continue
+        p = pathlib.Path(r["path"])
+        rec = fresh_record(p)
+        r["begun"] = bool(rec)
+        if not r["version"] and rec:
+            r["version"], r["version_from"] = rec["version"], "kit-inplace begin"
+        if not r["version"]:
+            r["blocker"] = (f"its version isn't known ({r['version_from']}): give --pdf-version V" if r["kind"] ==
+                            "a PDF" else f"{r['version_from']}: run kit-inplace begin \"{p}\" --version V first")
+            continue
+        if ip.lock_files(p):
+            r["blocker"] = "open in Office: close it first"
+            continue
+        if r["kind"] == "a PDF":
+            r["content"] = str(pdf_given) if pdf_given else "the PDF made from SOURCE"
+        else:
+            content = src
+            if r["variant"] == "clean":
+                if clean:
+                    content = clean
+                elif s["tracked_changes"]:
+                    r["blocker"] = "a clean copy, and SOURCE has tracked changes: give --clean FILE"
+                    continue
+            r["content"] = str(content)
+            if not ip.same_id(ip.doc_id(content), r["doc_id"]):
+                r["notes"].append("its own Document ID and library columns are kept (another library's copy)")
+        nv = name_version(p)
+        if nv and not ip.same_version(nv, sv):
+            r["notes"].append(f"its name says v{nv}; the name is kept, the content becomes {sv}")
+        if ip.vkey(r["version"]) and ip.vkey(r["version"]) >= ip.vkey(sv) and r["kind"] != "a PDF":
+            r["notes"].append(f"it's already at {r['version']}, not older than {sv}")
+    news = []
+    for f in a.new:
+        folder = pathlib.Path(os.path.expanduser(f))
+        names = [src.name] + ([] if a.no_pdf else [src.stem + ".pdf"])
+        for n in names:
+            p = folder / n
+            news.append({"path": str(p), "name": n, "kind": "a PDF" if n.endswith(".pdf") else s["kind"],
+                         "action": "new", "content": (str(pdf_given) if pdf_given else "the PDF made from SOURCE")
+                         if n.endswith(".pdf") else str(src), "notes": [], "blocker": "already there" if p.exists()
+                         else None})
+    rows += news
+    need_pdf = any(r["kind"] == "a PDF" and r["action"] in ("in place", "new") for r in rows)
+    return {"source": s, "version": sv, "version_from": swhere, "folders": [str(f) for f in folders],
+            "pdf": str(pdf_given) if pdf_given else ("kit-render" if need_pdf else None), "rows": rows}
+
+
+def render_plan(pl, done=False):
+    s = pl["source"]
+    out = [f"{'Published' if done else 'Publish'}: {s['name']} (version {pl['version']}, {pl['version_from']}; "
+           f"SHA-256 {short(s['sha256'])}; Document ID {ip.show_id(s['doc_id'])})"]
+    if s.get("tracked_changes"):
+        out.append("  SOURCE has tracked changes.")
+    if pl["pdf"] == "kit-render":
+        out.append("  The PDF is made from SOURCE with kit-render" + (" and was checked." if done else "."))
+    elif pl["pdf"]:
+        out.append(f"  The PDF: {pl['pdf']}")
+    if not pl["rows"]:
+        out.append("No copies found in " + ", ".join(pl["folders"]) + " (--target FILE names one; --new FOLDER "
+                   "starts one).")
+    for r in pl["rows"]:
+        head = f"  {r['name']}  ({pathlib.Path(r['path']).parent})"
+        if r["action"] == "skip":
+            out.append(f"{head}\n      skipped: {'; '.join(r['notes'])}")
+            continue
+        if r.get("result"):
+            out.append(f"{head}\n      {r['result']}")
+            continue
+        now = "new copy" if r["action"] == "new" else (
+            f"now {r.get('version') or '?'} ({r.get('version_from')}), SHA-256 {short(r.get('sha256'))}"
+            + ("" if r["kind"] == "a PDF" else f", Document ID {ip.show_id(r.get('doc_id'))}"))
+        out.append(f"{head}\n      {now}")
+        if r["blocker"]:
+            out.append(f"      BLOCKED: {r['blocker']}")
+        else:
+            verb = "written in place from" if r["action"] == "in place" else "copied from"
+            out.append(f"      {verb} {r['content']}" + (f"; archive copy as v{r['version']}" if
+                                                        r["action"] == "in place" and not r.get("begun") else ""))
+        for n in r["notes"]:
+            out.append(f"      note: {n}")
+    blocked = [r for r in pl["rows"] if r.get("blocker")]
+    if not done:
+        live = [r for r in pl["rows"] if r["action"] != "skip"]
+        if blocked:
+            out.append(f"{len(blocked)} of {len(live)} blocked: nothing is written until every copy can be.")
+        elif live:
+            out.append(f"{len(live)} cop{'ies' if len(live) != 1 else 'y'} to publish. Run again with --yes to "
+                       "publish them all.")
+    return "\n".join(out) + "\n"
+
+
+# ---------- publishing ----------
+
+def make_pdf(src, work):
+    if os.environ.get("KIT_BUNDLE_PDF"):   # tests
+        return pathlib.Path(os.environ["KIT_BUNDLE_PDF"])
+    r = subprocess.run([sys.executable, str(HERE / "kit-render"), str(src), "--pdf-only", "--out", str(work),
+                        "--json"], capture_output=True, text=True, timeout=600)
+    try:
+        res = json.loads(r.stdout)
+    except ValueError:
+        res = {}
+    pdf = pathlib.Path(res.get("pdf") or "")
+    if r.returncode != 0 or not pdf.is_file():
+        raise Blocked(f"kit-render couldn't make the PDF: {(r.stderr or r.stdout).strip()[-300:] or 'no PDF'}")
+    return pdf
+
+
+def publish(pl):
+    rows = [r for r in pl["rows"] if r["action"] != "skip"]
+    if not rows:
+        return 1, "nothing to publish"
+    if any(r["blocker"] for r in rows):
+        return 1, "blocked"
+    work = pathlib.Path(tempfile.mkdtemp(prefix="kit-bundle-"))
+    try:
+        pdf = None
+        if any(r["kind"] == "a PDF" for r in rows):
+            pdf = pathlib.Path(pl["pdf"]) if pl["pdf"] not in (None, "kit-render") else \
+                make_pdf(pathlib.Path(pl["source"]["path"]), work)
+            pl["pdf_sha256"] = ip.sha256(pdf)
+            got = ip.text_version(pdf_lines(pdf) or [])
+            if got and not ip.same_version(got, pl["version"]):
+                raise Blocked(f"the PDF says version {got}, and SOURCE is {pl['version']}: it isn't SOURCE's PDF")
+        # every copy's content, ready before anything is written
+        for i, r in enumerate(rows):
+            if r["kind"] == "a PDF":
+                r["ready"] = str(pdf)
+            elif r["action"] == "new" or ip.same_id(ip.doc_id(r["content"]), r.get("doc_id")):
+                r["ready"] = r["content"]
+            else:
+                out = work / f"copy{i}{pathlib.Path(r['path']).suffix}"
+                try:
+                    r["ready"] = str(for_copy(pathlib.Path(r["content"]), pathlib.Path(r["path"]), out))
+                except (Blocked, ET.ParseError, zipfile.BadZipFile, KeyError) as e:
+                    raise Blocked(f"{r['name']}: {e}")
+        # begin: each copy's archive copy and record (nothing is written yet)
+        for r in rows:
+            if r["action"] == "in place" and not r.get("begun"):
+                try:
+                    _, res = ip.cmd_begin(argparse.Namespace(file=r["path"], version=r["version"], json=True))
+                except ip.Refused as e:
+                    raise Blocked(f"{r['name']}: {e}")
+                r["archive"] = res["archive"]
+            elif r["action"] == "in place":
+                r["archive"] = (ip.load_record(pathlib.Path(r["path"])) or {}).get("archive")
+    except Blocked as e:
+        shutil.rmtree(work, ignore_errors=True)
+        return 1, f"nothing written: {e}"
+    failed = 0
+    for r in rows:
+        p = pathlib.Path(r["path"])
+        try:
+            if r["action"] == "new":
+                tmp = p.with_name(p.name + ".kit-partial")
+                shutil.copyfile(r["ready"], str(tmp))
+                if p.exists():
+                    os.remove(str(tmp))
+                    raise ip.Refused("a file appeared there meanwhile; kept as it is")
+                os.rename(str(tmp), str(p))
+                r["result"] = f"new copy, SHA-256 {short(ip.sha256(p))}"
+                r["ok"] = True
+                continue
+            ip.cmd_write(argparse.Namespace(file=str(p), src=r["ready"], json=True))
+            after = describe(p)
+            same_ino = after["ino"] == r["ino"]
+            same_doc = r["kind"] == "a PDF" or ip.same_id(after["doc_id"], r["doc_id"])
+            wrote = after["sha256"] == ip.sha256(pathlib.Path(r["ready"]))
+            r["ok"] = same_ino and same_doc and wrote
+            r["after"] = {k: after[k] for k in ("version", "version_from", "sha256", "size", "doc_id")}
+            r["result"] = (f"{r['version']} -> {after['version'] or '?'}; SHA-256 {short(after['sha256'])}, "
+                           f"{after['size']:,} bytes; file ID {'kept' if same_ino else 'CHANGED'}; Document ID "
+                           f"{'kept' if same_doc else 'CHANGED'}" + ("" if r["kind"] == "a PDF" else
+                                                                     f" ({ip.show_id(after['doc_id'])})")
+                           + f"; archive copy {pathlib.Path(r['archive']).name if r.get('archive') else '-'}")
+            if after["version"] and not ip.same_version(after["version"], pl["version"]):
+                r["result"] += f"\n      note: it now says {after['version']}, not {pl['version']}"
+        except (ip.Refused, OSError) as e:
+            failed += 1
+            r["ok"] = False
+            r["result"] = f"FAILED: {e}"
+    shutil.rmtree(work, ignore_errors=True)
+    append_log(pl, rows)
+    return (1 if failed else 0), f"{len(rows) - failed} of {len(rows)} published"
+
+
+def append_log(pl, rows):
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    rec = {"at": dt.datetime.now().replace(microsecond=0).isoformat(), "source": pl["source"]["path"],
+           "version": pl["version"], "sha256": pl["source"]["sha256"], "pdf_sha256": pl.get("pdf_sha256"),
+           "copies": [{"path": r["path"], "action": r["action"], "before": r.get("version"),
+                       "after": (r.get("after") or {}).get("version"), "ok": r.get("ok", False),
+                       "archive": r.get("archive")} for r in rows]}
+    fd = os.open(str(LOG), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+
+
+# ---------- check and log ----------
+
+def cmd_check(a):
+    groups = {}
+    for f in a.folders:
+        folder = pathlib.Path(os.path.expanduser(f))
+        if not folder.is_dir():
+            raise SystemExit(f"{PROG}: no such folder: {folder}")
+        for p in sorted(folder.iterdir()):
+            if p.is_file() and not p.name.startswith(("~$", ".")) and (p.suffix.lower() == ".pdf" or kind(p)):
+                groups.setdefault(family(p), []).append(describe(p))
+    report = []
+    for fam, items in sorted(groups.items()):
+        issues = []
+        office = [x for x in items if x["kind"] != "a PDF"]
+        newest = max((x["version"] for x in office if x["version"]), key=ip.vkey, default=None)
+        for x in items:
+            if not x["version"]:
+                issues.append(f"{x['name']}: no version ({x['version_from']})")
+            elif newest and ip.vkey(x["version"]) < ip.vkey(newest) and x["variant"] != "signed":
+                issues.append(f"{x['name']} is at {x['version']}, behind {newest}")
+        report.append({"document": fam, "newest": newest, "copies": items, "issues": issues})
+    if a.json:
+        print(json.dumps(report, indent=2, default=str))
+    else:
+        if not report:
+            print("No documents in " + ", ".join(a.folders) + ".")
+        for g in report:
+            print(f"{g['document']}: {len(g['copies'])} cop{'ies' if len(g['copies']) != 1 else 'y'}"
+                  + (f", newest {g['newest']}" if g["newest"] else ""))
+            for x in g["copies"]:
+                print(f"  {x['name']}  {x['version'] or '?'}  SHA-256 {short(x['sha256'])}"
+                      + (f"  Document ID {ip.show_id(x['doc_id'])}" if x["kind"] != "a PDF" else ""))
+            for i in g["issues"]:
+                print(f"  to look at: {i}")
+    return 1 if any(g["issues"] for g in report) else 0
+
+
+def cmd_log(a):
+    try:
+        recs = [json.loads(ln) for ln in LOG.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    except (OSError, ValueError):
+        recs = []
+    recs = recs[-a.limit:]
+    if a.json:
+        print(json.dumps(recs, indent=2))
+        return 0
+    if not recs:
+        print("Nothing published yet.")
+    for r in recs:
+        good = sum(1 for c in r["copies"] if c["ok"])
+        print(f"{r['at']}  {pathlib.Path(r['source']).name} {r['version']}: {good} of {len(r['copies'])} copies")
+        for c in r["copies"]:
+            print(f"  {'ok  ' if c['ok'] else 'FAIL'} {c['path']}  {c['before'] or 'new'} -> {c['after'] or '-'}")
+    return 0
+
+
+def main(argv):
+    if argv and argv[0] in ("check", "log"):
+        ap = argparse.ArgumentParser(prog=f"{PROG} {argv[0]}")
+        if argv[0] == "check":
+            ap.add_argument("folders", nargs="+")
+        else:
+            ap.add_argument("--limit", type=int, default=10)
+        ap.add_argument("--json", action="store_true")
+        a = ap.parse_args(argv[1:])
+        return cmd_check(a) if argv[0] == "check" else cmd_log(a)
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("source")
+    ap.add_argument("--to", action="append", default=[])
+    ap.add_argument("--target", action="append", default=[])
+    ap.add_argument("--new", action="append", default=[])
+    ap.add_argument("--pdf")
+    ap.add_argument("--no-pdf", action="store_true")
+    ap.add_argument("--clean")
+    ap.add_argument("--pdf-version")
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    if not (a.to or a.target or a.new):
+        ap.error("give the folders with --to (or copies with --target, or --new FOLDER)")
+    pl = plan(a)
+    if not a.yes:
+        blocked = any(r.get("blocker") for r in pl["rows"])
+        print(json.dumps(pl, indent=2, default=str) if a.json else render_plan(pl), end="" if not a.json else "\n")
+        return 1 if blocked else 0
+    code, msg = publish(pl)
+    if a.json:
+        print(json.dumps(dict(pl, outcome=msg), indent=2, default=str))
+    else:
+        print(render_plan(pl, done=code == 0 or "published" in msg), end="")
+        print(f"{PROG}: {msg}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

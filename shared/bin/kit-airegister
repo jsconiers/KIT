@@ -1,0 +1,421 @@
+#!/usr/bin/env python3
+"""kit-airegister: the AI system register: each AI use case with its model, the data it touches, its risk tier, the
+NIST AI RMF controls that cover it, its owner (a role), its status, and when it was last reviewed (1.8.18).
+
+  kit-airegister [list] [--tier T] [--status S] [--json]
+                                     every use case in the register
+  kit-airegister add "USE CASE" --model M --data D --tier T --owner ROLE [--controls "GOVERN 1.6, MAP 1.1"]
+                     [--status S] [--reviewed DATE] [--notes TEXT] [--write] [--json]
+                                     a new row (AI-0001 and up, never reused); read-only without --write
+  kit-airegister set ID [--model M] [--data D] [--tier T] [--owner ROLE] [--controls C] [--add-controls C]
+                     [--status S] [--reviewed DATE] [--notes TEXT] [--write]
+  kit-airegister check [--json]      what's missing or out of date (exit 1 when something is)
+  kit-airegister suggest ID          the controls to consider for that use case, from its tier, data, and model
+  kit-airegister controls [GOVERN|MAP|MEASURE|MANAGE] [--search WORDS]
+                                     the AI RMF Core subcategories, each with a short reminder of what it asks
+  ... --register FILE                use this register, not the one compliance.md names
+
+The register is a Markdown table in the library: **AI system register** in memory/context/compliance.md (default
+compliance/ai-system-register.md in the library root), started from templates/ai-system-register-template.md the
+first time --write adds a row. Columns are found by name, so the team may reorder them.
+
+Risk tiers: low, medium, high, prohibited (the EU AI Act's minimal, limited, and unacceptable are read as low,
+medium, and prohibited). Statuses: proposed, approved, live, paused, retired. Controls are AI RMF subcategory IDs
+("GOVERN 1.6"; GV, MP, MS, and MG work too).
+
+check reads each row the way an AI risk reviewer would: every field filled; control IDs that exist; a high tier
+covered in all four functions with its impacts mapped (MAP 5.1), safety evaluated (MEASURE 2.6), and a way to turn it
+off (MANAGE 2.4); a medium tier covered in MAP, MEASURE, and MANAGE; personal data with its privacy risk examined
+(MEASURE 2.10); a model from a vendor with third-party risk covered (GOVERN 6.1, MANAGE 3.1); a prohibited use that
+isn't retired; and a review within 6 months for a high tier and 12 for the rest, or ever for one that's live. The
+rules are Kit's starting point; your AI governance policy wins. Local files only; nothing is sent.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import sys
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_airmf as rmf  # noqa: E402
+import kit_compliance as kc  # noqa: E402
+
+PROG = "kit-airegister"
+COLUMNS = [("id", r"^id$|\bid\b"), ("use_case", r"use case|system|application"), ("model", r"model"),
+           ("data", r"\bdata\b"), ("tier", r"tier|risk"), ("controls", r"control|rmf"), ("owner", r"owner"),
+           ("status", r"status"), ("reviewed", r"review"), ("notes", r"note")]
+MUST = [r"\bid\b", r"tier|risk"]
+TIERS = {"low": "low", "minimal": "low", "medium": "medium", "limited": "medium", "moderate": "medium",
+         "high": "high", "prohibited": "prohibited", "unacceptable": "prohibited"}
+STATUSES = ("proposed", "approved", "live", "paused", "retired")
+PERSONAL = re.compile(r"\b(?:personal|PII|employee|customer|client|member|patient|health|biometric|HR|payroll|"
+                      r"name|address|ssn|identit)", re.I)
+VENDOR = re.compile(r"\b(?:openai|gpt|chatgpt|anthropic|claude|gemini|google|vertex|bedrock|azure openai|copilot|"
+                    r"microsoft|aws|meta|llama|mistral|cohere|vendor|third[- ]party|saas|hosted|api)\b", re.I)
+TEMPLATE = """# AI system register
+
+Each AI use case: its model, the data it touches, its risk tier, the NIST AI RMF controls that cover it, its owner (a
+role), its status, and its last review. Kept by `kit-airegister`; the team may edit it by hand.
+
+| ID | Use case | Model | Data | Risk tier | NIST AI RMF controls | Owner | Status | Reviewed | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| <AI-0001> | <what it does> | <provider, model, version> | <data it touches> | <low, medium, high> | <GOVERN 1.6, MAP 1.1> | <role> | <status> | <DD-Mmm-YYYY> | |
+"""
+
+
+class Stop(Exception):
+    pass
+
+
+def register(a):
+    if getattr(a, "register", None):
+        return pathlib.Path(os.path.expanduser(a.register))
+    p = kc.setup_path(None, "AI system register", "compliance/ai-system-register.md")
+    if p is None:
+        raise Stop("no library root yet (memory/context/library.md), so no register; give --register FILE")
+    return p
+
+
+def load(path):
+    text = kc.read(path) if path else ""
+    found, recs = kc.rows(text, MUST, COLUMNS)
+    return text, found, recs
+
+
+def tier_of(v):
+    return TIERS.get((v or "").strip().lower())
+
+
+def clean(v, what, n=200):
+    v = " ".join(str(v or "").split())
+    if kc.cred_hits(v):
+        raise Stop(f"{what} looks like it has a credential in it; leave that out")
+    if len(v) > n:
+        raise Stop(f"{what}: {n} characters at most")
+    return v
+
+
+def role(v):
+    v = clean(v, "--owner", 80)
+    if "@" in v:
+        raise Stop("--owner is a role (the AI product owner, the data science lead), not an address")
+    return v
+
+
+def norm_controls(text):
+    known, unknown = rmf.parse(text)
+    if unknown:
+        raise Stop(f"not AI RMF subcategories: {', '.join(unknown)} (kit-airegister controls lists them)")
+    if (text or "").strip() and not known:
+        raise Stop("--controls takes AI RMF subcategory IDs, like \"GOVERN 1.6, MAP 1.1\"")
+    return ", ".join(known)
+
+
+def needed(rec):
+    """[(control, why)] the rules ask for this row."""
+    tier = tier_of(rec.get("tier"))
+    out = [("GOVERN 1.6", "every AI system is in the inventory"),
+           ("MAP 1.1", "its purpose and context are written down")]
+    if tier in ("medium", "high"):
+        out += [("MAP 2.2", "its knowledge limits and human oversight"), ("MAP 3.5", "human oversight processes"),
+                ("MEASURE 2.3", "its performance measured"), ("MEASURE 2.7", "security and resilience evaluated"),
+                ("MANAGE 1.3", "responses to its main risks"), ("MANAGE 4.1", "monitoring after it goes live")]
+    if tier == "high":
+        out += [("GOVERN 1.4", "the risk process set by policy"), ("GOVERN 3.2", "human-AI roles and oversight"),
+                ("MAP 5.1", "the likelihood and size of its impacts"), ("MEASURE 1.1", "metrics for its main risks"),
+                ("MEASURE 2.6", "safety evaluated"), ("MEASURE 2.11", "fairness and bias evaluated"),
+                ("MEASURE 3.3", "a way to report problems and appeal"), ("MANAGE 2.4", "a way to turn it off"),
+                ("MANAGE 4.3", "incidents shared and tracked")]
+    if PERSONAL.search(rec.get("data", "")):
+        out += [("MEASURE 2.10", "it touches personal data: privacy risk examined"),
+                ("MAP 4.1", "the legal risks of its data mapped")]
+    if VENDOR.search(rec.get("model", "")):
+        out += [("GOVERN 6.1", "a third party's model: third-party risk policy"),
+                ("MANAGE 3.1", "the third party's risks monitored"),
+                ("MANAGE 3.2", "the pre-trained model monitored")]
+    seen, uniq = set(), []
+    for c, why in out:
+        if c not in seen:
+            seen.add(c)
+            uniq.append((c, why))
+    return uniq
+
+
+def problems(rec):
+    """[(severity, text)] for one row."""
+    out = []
+    for key, label in (("use_case", "the use case"), ("model", "the model"), ("data", "the data"),
+                       ("tier", "the risk tier"), ("owner", "the owner"), ("status", "the status")):
+        if kc.placeholder(rec.get(key)):
+            out.append(("missing", f"no {label}"))
+    tier = tier_of(rec.get("tier"))
+    if rec.get("tier") and not tier:
+        out.append(("missing", f"risk tier {rec['tier']!r} isn't low, medium, high, or prohibited"))
+    status = (rec.get("status") or "").strip().lower()
+    if status and status not in STATUSES:
+        out.append(("missing", f"status {rec['status']!r} isn't one of {', '.join(STATUSES)}"))
+    known, unknown = rmf.parse(rec.get("controls", ""))
+    if unknown:
+        out.append(("controls", f"not AI RMF subcategories: {', '.join(unknown)}"))
+    have = set(known)
+    fns = {rmf.function_of(c) for c in known}
+    if tier == "prohibited" and status not in ("retired", ""):
+        out.append(("tier", f"a prohibited use that is {status}: retire it, or record why the tier is wrong"))
+    if tier == "high" and status != "retired":
+        lack = [f for f in rmf.FUNCTIONS if f not in fns]
+        if lack:
+            out.append(("controls", f"high tier, no controls from {', '.join(lack)}"))
+    if tier == "medium" and status != "retired":
+        lack = [f for f in ("MAP", "MEASURE", "MANAGE") if f not in fns]
+        if lack:
+            out.append(("controls", f"medium tier, no controls from {', '.join(lack)}"))
+    if status != "retired":
+        must = {"high": ["MAP 5.1", "MEASURE 2.6", "MANAGE 2.4"]}.get(tier, [])
+        if PERSONAL.search(rec.get("data", "")):
+            must.append("MEASURE 2.10")
+        if VENDOR.search(rec.get("model", "")):
+            must += ["GOVERN 6.1", "MANAGE 3.1"]
+        miss = [c for c in must if c not in have]
+        if miss:
+            out.append(("controls", f"not covered: {', '.join(miss)} (kit-airegister suggest {rec.get('id')})"))
+    reviewed = kc.parse_date(rec.get("reviewed", ""))
+    if status in ("live", "approved", "paused"):
+        if not reviewed:
+            out.append(("review", f"{status}, and no review date"))
+        else:
+            months = 6 if tier == "high" else 12
+            age = (kc.today() - reviewed).days
+            if age > months * 30.5:
+                out.append(("review", f"last reviewed {kc.fmt(reviewed)}, more than {months} months ago"))
+    return out
+
+
+def show(recs, as_json):
+    if as_json:
+        print(json.dumps([{k: v for k, v in r.items() if not k.startswith("_")} for r in recs], indent=2))
+        return
+    if not recs:
+        print("The register has no use cases yet (kit-airegister add).")
+        return
+    for r in recs:
+        print(f"{r['id']}  {r['use_case']}  [{r['tier'] or 'no tier'}, {r['status'] or 'no status'}]")
+        print(f"    model: {r['model'] or '-'}; data: {r['data'] or '-'}; owner: {r['owner'] or '-'}; "
+              f"reviewed: {r['reviewed'] or '-'}")
+        print(f"    controls: {r['controls'] or '-'}")
+
+
+def cmd_list(a):
+    path = register(a)
+    _, found, recs = load(path)
+    if a.tier:
+        recs = [r for r in recs if tier_of(r["tier"]) == tier_of(a.tier)]
+    if a.status:
+        recs = [r for r in recs if r["status"].strip().lower() == a.status.lower()]
+    if not found and not a.json:
+        print(f"No register yet at {path} (kit-airegister add ... --write starts one).")
+        return 0
+    show(recs, a.json)
+    return 0
+
+
+def record(a, rec):
+    if a.model is not None:
+        rec["model"] = clean(a.model, "--model")
+    if a.data is not None:
+        rec["data"] = clean(a.data, "--data")
+    if a.tier is not None:
+        t = tier_of(a.tier)
+        if not t:
+            raise Stop("--tier is low, medium, high, or prohibited")
+        rec["tier"] = t
+    if a.owner is not None:
+        rec["owner"] = role(a.owner)
+    if a.controls is not None:
+        rec["controls"] = norm_controls(a.controls)
+    if getattr(a, "add_controls", None):
+        known = rmf.parse(rec.get("controls", ""))[0]
+        add = [c for c in rmf.parse(norm_controls(a.add_controls))[0] if c not in known]
+        rec["controls"] = ", ".join(known + add)
+    if a.status is not None:
+        if a.status.lower() not in STATUSES:
+            raise Stop(f"--status is one of {', '.join(STATUSES)}")
+        rec["status"] = a.status.lower()
+    if a.reviewed is not None:
+        d = kc.parse_date(a.reviewed)
+        if not d:
+            raise Stop("--reviewed is DD-Mmm-YYYY or YYYY-MM-DD")
+        rec["reviewed"] = kc.fmt(d)
+    if a.notes is not None:
+        rec["notes"] = clean(a.notes, "--notes", 300)
+    return rec
+
+
+def cmd_add(a):
+    path = register(a)
+    text, found, recs = load(path)
+    if not text.strip() or not found:
+        text = kc.template(None, "ai-system-register-template.md") or TEMPLATE
+        found, recs = kc.rows(text, MUST, COLUMNS)[0], []
+    if not all([a.model, a.data, a.tier, a.owner]):
+        raise Stop("add needs --model, --data, --tier, and --owner")
+    rec = {"id": kc.next_id(recs, "AI"), "use_case": clean(a.use_case, "the use case"), "status": "proposed"}
+    rec = record(a, rec)
+    probs = problems(dict(rec, controls=rec.get("controls", "")))
+    if a.json:
+        print(json.dumps({"row": rec, "register": str(path), "written": bool(a.write),
+                          "problems": [p for _, p in probs]}, indent=2))
+    else:
+        print(f"{rec['id']}: {rec['use_case']} [{rec['tier']}, {rec['status']}] model {rec['model']}; data "
+              f"{rec['data']}; owner {rec['owner']}; controls {rec.get('controls') or '-'}")
+        for _, p in probs:
+            print(f"  to look at: {p}")
+    if not a.write:
+        if not a.json:
+            print(f"{PROG}: read-only; --write adds it to {path}")
+        return 0
+    kc.write(path, kc.append_row(text, found, COLUMNS, rec))
+    if not a.json:
+        print(f"{PROG}: added {rec['id']} to {path}")
+    return 0
+
+
+def find_rec(recs, rid):
+    want = rid.strip().upper()
+    if re.fullmatch(r"\d+", want):
+        want = f"AI-{int(want):04d}"
+    hit = [r for r in recs if r["id"].strip().upper() == want]
+    if not hit:
+        raise Stop(f"no {rid} in the register")
+    return hit[0]
+
+
+def cmd_set(a):
+    path = register(a)
+    text, found, recs = load(path)
+    rec = find_rec(recs, a.id)
+    before = dict(rec)
+    rec = record(a, rec)
+    changed = [k for k, _ in COLUMNS if rec.get(k) != before.get(k)]
+    if not changed:
+        print(f"{PROG}: nothing to change")
+        return 0
+    print(f"{rec['id']}: " + "; ".join(f"{k} {before.get(k) or '-'} -> {rec.get(k) or '-'}" for k in changed))
+    if not a.write:
+        print(f"{PROG}: read-only; --write changes the register")
+        return 0
+    lines = text.splitlines()
+    head = found[0]
+    order = []
+    for h in head:
+        nh = kc.norm(h)
+        order.append(next((k for k, rx in COLUMNS if k not in order and re.search(rx, nh)), None))
+    lines[rec["_line"]] = "| " + " | ".join(kc.clean_cell(rec.get(k, "")) if k else "" for k in order) + " |"
+    kc.write(path, "\n".join(lines) + "\n")
+    print(f"{PROG}: changed {rec['id']} in {path}")
+    return 0
+
+
+def cmd_check(a):
+    path = register(a)
+    _, found, recs = load(path)
+    report = []
+    for r in recs:
+        for sev, p in problems(r):
+            report.append({"id": r["id"], "use_case": r["use_case"], "kind": sev, "problem": p})
+    if a.json:
+        print(json.dumps({"register": str(path), "use_cases": len(recs), "problems": report}, indent=2))
+        return 1 if report else 0
+    if not found:
+        print(f"No register yet at {path}.")
+        return 0
+    print(f"AI system register: {len(recs)} use case{'s' if len(recs) != 1 else ''}, "
+          f"{len({x['id'] for x in report})} with something to look at")
+    for x in report:
+        print(f"  {x['id']} {x['use_case'][:50]}: {x['problem']}")
+    if not report:
+        print("  Everything is filled in, covered, and reviewed on time.")
+    return 1 if report else 0
+
+
+def cmd_suggest(a):
+    path = register(a)
+    _, _, recs = load(path)
+    rec = find_rec(recs, a.id)
+    have = set(rmf.parse(rec.get("controls", ""))[0])
+    todo = [(c, why) for c, why in needed(rec) if c not in have]
+    print(f"{rec['id']} {rec['use_case']} [{rec['tier'] or 'no tier'}]: "
+          + (f"{len(todo)} control{'s' if len(todo) != 1 else ''} to consider" if todo else "nothing to add"))
+    for c, why in todo:
+        print(f"  {c}: {rmf.CORE[c]} ({why})")
+    if todo:
+        print(f"Add the ones that apply: kit-airegister set {rec['id']} --add-controls \""
+              + ", ".join(c for c, _ in todo) + "\" --write")
+    return 0
+
+
+def cmd_controls(a):
+    fn = (a.function or "").upper()
+    fn = rmf.ABBREV.get(fn, fn)
+    words = [w.lower() for w in (a.search or "").split()]
+    n = 0
+    for cid, text in rmf.CORE.items():
+        if fn and rmf.function_of(cid) != fn:
+            continue
+        if words and not all(w in text.lower() for w in words):
+            continue
+        print(f"{cid:<13} {text}")
+        n += 1
+    if not n:
+        print("No subcategory matches.")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+
+    def common(p):
+        p.add_argument("--register")
+        p.add_argument("--json", action="store_true")
+
+    def fields(p):
+        for f in ("--model", "--data", "--tier", "--owner", "--controls", "--status", "--reviewed", "--notes"):
+            p.add_argument(f)
+        p.add_argument("--write", action="store_true")
+    p = sub.add_parser("list")
+    common(p)
+    p.add_argument("--tier")
+    p.add_argument("--status")
+    p = sub.add_parser("add")
+    common(p)
+    p.add_argument("use_case")
+    fields(p)
+    p = sub.add_parser("set")
+    common(p)
+    p.add_argument("id")
+    fields(p)
+    p.add_argument("--add-controls")
+    p = sub.add_parser("check")
+    common(p)
+    p = sub.add_parser("suggest")
+    common(p)
+    p.add_argument("id")
+    p = sub.add_parser("controls")
+    p.add_argument("function", nargs="?")
+    p.add_argument("--search")
+    argv = list(argv)
+    if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+        argv = ["list"] + argv
+    a = ap.parse_args(argv)
+    try:
+        return {"list": cmd_list, "add": cmd_add, "set": cmd_set, "check": cmd_check, "suggest": cmd_suggest,
+                "controls": cmd_controls}[a.cmd](a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

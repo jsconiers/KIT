@@ -114,6 +114,17 @@ ALLOW += [
     "Bash(kit-letter build *)",
     # kit-settings: The setup questions only read; answering one asks.
     "Bash(kit-settings questions)", "Bash(kit-settings questions *)",
+    # kit-airegister: Listing, checking, suggesting, and the AI RMF list only read the register.
+    "Bash(kit-airegister)", "Bash(kit-airegister list)", "Bash(kit-airegister list *)", "Bash(kit-airegister check)",
+    "Bash(kit-airegister check *)", "Bash(kit-airegister suggest *)", "Bash(kit-airegister controls)",
+    "Bash(kit-airegister controls *)",
+    # kit-answers: Proposing, harvesting, listing, and dropping change only Kit's own proposals.
+    "Bash(kit-answers list)", "Bash(kit-answers list *)", "Bash(kit-answers propose *)",
+    "Bash(kit-answers harvest *)", "Bash(kit-answers drop *)",
+    # kit-bundle: check and log only read; a plan or a publish asks.
+    "Bash(kit-bundle check *)", "Bash(kit-bundle log)", "Bash(kit-bundle log *)",
+    # kit-recovery: It only reads the GDS and the IA.
+    "Bash(kit-recovery *)",
     # kit-refarch: The conformance check reads the design and the reference and writes, only with --write, a
     # report of its own.
     "Bash(kit-refarch conform *)",
@@ -220,6 +231,11 @@ ALLOW += [
     "Bash(kit-ppmx check)", "Bash(kit-ppmx check *)", "Bash(kit-ppmx tools)", "Bash(kit-ppmx tools *)",
     "Bash(kit-ppmx setup)", "Bash(kit-ppmx setup *)", "Bash(kit-ppmx pulse)", "Bash(kit-ppmx pulse *)",
     "Bash(kit-ppmx actions)", "Bash(kit-ppmx actions *)",
+    # kit-restday: Status, sunset, and the list only read.
+    "Bash(kit-restday)", "Bash(kit-restday status)", "Bash(kit-restday status *)", "Bash(kit-restday sunset)",
+    "Bash(kit-restday sunset *)", "Bash(kit-restday list)",
+    # kit-whatsnew: It reads the release notes; --write saves only Kit's own briefs.
+    "Bash(kit-whatsnew)", "Bash(kit-whatsnew *)",
     # kit-wrap: The end-of-day wrap reads Kit's files and writes only its own wrap file.
     "Bash(kit-wrap)", "Bash(kit-wrap *)",
     # kit-sessions: It reads the transcripts and writes only its own file in briefs/.
@@ -260,6 +276,8 @@ ASK += [
     # kit-settings: The settings page opens a local server that can change the run config and the setup files,
     # so it asks first.
     "Bash(kit-settings ui)", "Bash(kit-settings ui *)",
+    # kit-answers: Applying writes answers into a project's question tracker, so it asks every time.
+    "Bash(kit-answers apply *)",
     # kit-docsite: A build runs the site's build tool, which runs any plugins or hooks the site's mkdocs.yml
     # names, so it asks.
     "Bash(kit-docsite build)", "Bash(kit-docsite build *)",
@@ -277,6 +295,8 @@ ASK += [
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
     "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(*kit-ppmx actions apply*)",
+    # kit-restday: release sends texts, hold queues one, and wait sleeps for hours, so each asks.
+    "Bash(kit-restday release *)", "Bash(kit-restday hold *)", "Bash(kit-restday wait *)",
     # kit-replay: A replay reruns steps and a model run, at a cost, and a resend delivers a brief again: each
     # asks, every time, separately.
     "Bash(*kit-replay*--yes*)", "Bash(*kit-replay*--resend*)",

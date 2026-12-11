@@ -39,7 +39,7 @@
     {
       "name": "kit-commitments",
       "area": "day",
-      "help": "Proposes to-dos from promises in your sent mail or minutes; you confirm"
+      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions; you confirm"
     },
     {
       "name": "kit-actions",
@@ -219,6 +219,50 @@
       "area": "day",
       "help": "Configuration snapshots: `snapshot`, `list`, `diff`, and `restore` Kit's settings (never credentials); restore previews first and snapshots the current state, so it can be undone. Taken automatically before every settings save, install, and update",
       "changes": "Kit's settings"
+    },
+    {
+      "name": "kit-airegister",
+      "area": "arch",
+      "help": "The AI system register: each AI use case with its model, the data it touches, its risk tier (low, medium, high, prohibited), the NIST AI RMF controls that cover it, its owner (a role), its status, and its last review; `add` and `set` (read-only without `--write`), `check` for what's missing or out of date (a high tier without all four functions, personal data without its privacy check, a vendor's model without third-party risk, an overdue review), `suggest ID` for the controls to consider, `controls` for the AI RMF Core",
+      "session": {
+        "allow": ["", "list", "list *", "check", "check *", "suggest *", "controls", "controls *"],
+        "allow_why": "Listing, checking, suggesting, and the AI RMF list only read the register."
+      }
+    },
+    {
+      "name": "kit-answers",
+      "area": "arch",
+      "help": "Answer intake: answers to open questions found in a pasted chat, a saved mail, or a screenshot (`propose`), or in closed tickets' resolution notes from a ServiceNow or Jira export (`harvest`), as proposed closures (Q-ID, answer, source, the role that answered); `apply N --yes` (or `apply all --yes`) records them in the tracker first (kit-questions answer), then shows where each goes and the sync check; `list`, `drop`",
+      "changes": {
+        "apply": "the question trackers"
+      },
+      "session": {
+        "allow": ["list", "list *", "propose *", "harvest *", "drop *"],
+        "allow_why": "Proposing, harvesting, listing, and dropping change only Kit's own proposals.",
+        "ask": ["apply *"],
+        "ask_why": "Applying writes answers into a project's question tracker, so it asks every time."
+      }
+    },
+    {
+      "name": "kit-bundle",
+      "usage": "kit-bundle SOURCE --to FOLDER",
+      "area": "arch",
+      "help": "Version bundle publish: a new version of a document written to every copy made from it, and their PDFs, in one step: the plan first (each copy found by name in the folders, its version, Document ID, and what would happen), then one `--yes` that writes them all in place through kit-inplace (archive copies first; another library's copy keeps its own Document ID; nothing written if any copy can't be), the identity report, and the publish log; `check FOLDER` for copies that trail; `log`",
+      "changes": "shared documents",
+      "session": {
+        "allow": ["check *", "log", "log *"],
+        "allow_why": "check and log only read; a plan or a publish asks."
+      }
+    },
+    {
+      "name": "kit-recovery",
+      "usage": "kit-recovery PROJECT",
+      "area": "arch",
+      "help": "Recovery feasibility: the RTO, RPO, and availability a design states (or its IA does) tested against the design meant to meet them: the recovery pattern (active-active to a cold redeploy, or a single site), automatic or manual failover, replication and its lag, backups, stated restore and redeploy times, and the standby's size; each finding FAIL, RISK, or OK with the arithmetic. Exit 1 on a FAIL (`--strict`: a RISK too). Read-only",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It only reads the GDS and the IA."
+      }
     },
     {
       "name": "kit-refarch",
@@ -601,7 +645,7 @@
     {
       "name": "kit-questions",
       "area": "arch",
-      "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers (`--by ROLE` for who actually answered), show where each answer goes. `map` is the contact map by role (who answers what, how fast, and the questions that went to the wrong team first); `route TEXT` says which role to ask; `sync` checks the tracker, the drafts' open-questions section, and the open-questions document agree (exit 1 when they don't, so a build can stop on it)",
+      "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers (`--by ROLE` for who actually answered), show where each answer goes. `map` is the contact map by role (who answers what, how fast, and the questions that went to the wrong team first); `route TEXT` says which role to ask; `register` lists every open question across the projects with its owner, wait, and what it holds up, and `--chase` drafts one message per owner role (never sent); `sync` checks the tracker, the drafts' open-questions section, and the open-questions document agree (exit 1 when they don't, so a build can stop on it)",
       "session": {
         "allow": ["list *", "due *", "apply *", "map", "map *", "route *", "sync *"],
         "allow_why": "Its reading commands (map --write saves only Kit's own contact map; sync only reads); extract, ask, answer, and status change the tracker only with --write, so Claude Code asks."
@@ -772,6 +816,20 @@
       "help": "A dated evidence pack of Kit's controls for a compliance or security review; `--controls` organises it by control for an audit request, with gaps listed"
     },
     {
+      "name": "kit-restday",
+      "area": "ops",
+      "help": "The rest day (REST_DAY, sunset to sunset at REST_DAY_LAT and REST_DAY_LON, or midnight to midnight): `status`, `sunset [DATE]`, `list` of texts held for its end; the weekly review waits for its end before it runs (WEEKLY_AFTER_REST), and texts that would go out during it wait (REST_DAY_HOLD_TEXTS); `release` sends what was held, as one text, once it's over",
+      "changes": {
+        "release": "texts held for the end of the rest day"
+      },
+      "session": {
+        "allow": ["", "status", "status *", "sunset", "sunset *", "list"],
+        "allow_why": "Status, sunset, and the list only read.",
+        "ask": ["release *", "hold *", "wait *"],
+        "ask_why": "release sends texts, hold queues one, and wait sleeps for hours, so each asks."
+      }
+    },
+    {
       "name": "kit-retention",
       "area": "ops",
       "help": "Retention rules with legal holds; reports, and only moves files with `--yes`"
@@ -791,6 +849,15 @@
       "name": "kit-degraded",
       "area": "ops",
       "help": "The morning brief from Kit's files with no model call (budget stop, usage limit, failed or timed-out run), with the saved calendar copy when Outlook is down"
+    },
+    {
+      "name": "kit-whatsnew",
+      "area": "ops",
+      "help": "The monthly note on what Kit can do now: last month's releases (or `--month`, `--days`) and the new abilities in each, with your own additions; `--brief` for the weekly review, `--write` saves briefs/whatsnew-YYYY-MM.md (WHATSNEW_MONTHLY runs it in the first week of each month)",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads the release notes; --write saves only Kit's own briefs."
+      }
     },
     {
       "name": "kit-wrap",

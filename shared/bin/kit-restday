@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""kit-restday: a weekly rest day kept from sunset to sunset: when it begins and ends, the weekly review waiting
+for it to end, and Kit's texts held until then (1.8.18).
+
+  kit-restday [status] [--json]      the rest day: whether it's under way, and when it begins and ends
+  kit-restday sunset [DATE]          sunset on DATE (YYYY-MM-DD; default today) where REST_DAY_LAT/LON say
+  kit-restday wait [--max-hours N] [--dry-run]
+                                     inside the rest day, wait until it ends (at most N hours, default 8); the
+                                     weekly review runs this first (WEEKLY_AFTER_REST). Outside it, returns at once
+  kit-restday hold TEXT [--source NAME]
+                                     inside the rest day, keep TEXT to send when it ends (exit 0, "held"); outside
+                                     it, exit 3 so the caller sends it now. An urgent text shouldn't come here
+  kit-restday release [--dry-run]    after the rest day, send everything held as one text to IMESSAGE_TO (every
+                                     scheduled run calls this; nothing to do is quiet)
+  kit-restday list                   what's held
+
+Settings (Kit's config): REST_DAY (a day's name; empty means none), REST_DAY_BOUNDS (sunset or midnight),
+REST_DAY_LAT and REST_DAY_LON (where sunset is worked out), REST_DAY_MARGIN (minutes after sunset, default 10),
+REST_DAY_HOLD_TEXTS and WEEKLY_AFTER_REST (on by default). Replies to texts you send Kit are never held: you asked.
+Held texts stay in Kit's own folder (.install/state/restday-held.jsonl, readable only by you) until they're sent.
+"""
+import argparse
+import datetime as dt
+import json
+import pathlib
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_restday as kr  # noqa: E402
+
+PROG = "kit-restday"
+
+
+def when(t):
+    return t.strftime("%a %d-%b %I:%M %p").replace(" 0", " ") if t else "?"
+
+
+def span(seconds):
+    m = int(round(seconds / 60))
+    return f"{m // 60} h {m % 60:02d} min" if m >= 60 else f"{m} min"
+
+
+def cmd_status(a, s):
+    prob = s.problem()
+    if not s.day:
+        out = {"rest_day": None}
+        print(json.dumps(out) if a.json else "No rest day set (REST_DAY is empty).")
+        return 0
+    if prob:
+        print(json.dumps({"rest_day": s.day, "problem": prob}) if a.json else f"{PROG}: {prob}", file=sys.stdout)
+        return 2
+    t = kr.now()
+    w = s.window(t)
+    inside = bool(w and w[0] <= t < w[1])
+    held = kr.held()
+    if a.json:
+        print(json.dumps({"rest_day": s.day, "bounds": s.bounds, "inside": inside,
+                          "begins": w[0].isoformat(timespec="minutes") if w else None,
+                          "ends": w[1].isoformat(timespec="minutes") if w else None,
+                          "held": len(held), "hold_texts": s.hold_texts, "weekly_waits": s.weekly_wait}, indent=2))
+        return 0
+    if inside:
+        print(f"The rest day ({s.day}) is under way: it ends {when(w[1])} (in {span((w[1] - t).total_seconds())}).")
+    else:
+        print(f"The rest day ({s.day}) begins {when(w[0])} and ends {when(w[1])}.")
+    print(f"Texts: {'held until it ends' if s.hold_texts else 'sent as usual'} ({len(held)} held now). "
+          f"Weekly review: {'waits for it to end' if s.weekly_wait else 'runs on time'}."
+          + (f" Bounds: sunset, {s.margin} minutes' margin." if s.bounds == "sunset" else " Bounds: midnight."))
+    return 0
+
+
+def cmd_sunset(a, s):
+    if s.lat is None or s.lon is None:
+        print(f"{PROG}: set REST_DAY_LAT and REST_DAY_LON (decimal degrees) to work out sunset", file=sys.stderr)
+        return 2
+    try:
+        d = dt.date.fromisoformat(a.date) if a.date else kr.now().date()
+    except ValueError:
+        print(f"{PROG}: DATE is YYYY-MM-DD", file=sys.stderr)
+        return 2
+    t = kr.sunset_local(d, s.lat, s.lon)
+    print(f"Sunset {d:%a %d-%b-%Y}: {t.strftime('%I:%M %p').lstrip('0')}" if t else f"No sunset on {d} there.")
+    return 0
+
+
+def cmd_wait(a, s):
+    if not s.weekly_wait or not s.day or s.problem():
+        print("No wait (no rest day, or WEEKLY_AFTER_REST is off).")
+        return 0
+    t = kr.now()
+    w = s.current(t)
+    if not w:
+        print("Not the rest day: no wait.")
+        return 0
+    seconds = (w[1] - t).total_seconds()
+    cap = max(0.0, a.max_hours) * 3600
+    if seconds > cap:
+        print(f"The rest day ends {when(w[1])}, more than {a.max_hours:g} hours away: not waiting that long.")
+        return 4
+    print(f"The rest day ends {when(w[1])}: waiting {span(seconds)}.", flush=True)
+    if not a.dry_run:
+        time.sleep(max(0.0, seconds))
+    return 0
+
+
+def cmd_hold(a, s):
+    text = " ".join(a.text).strip()
+    if not text:
+        print(f"{PROG}: hold needs the text", file=sys.stderr)
+        return 2
+    if kr.hold(text, a.source or "", cfg=None):
+        print("held")
+        return 0
+    return 3
+
+
+def cmd_list(a, s):
+    recs = kr.held()
+    if not recs:
+        print("Nothing held.")
+    for r in recs:
+        print(f"{r.get('held', '?')[:16]}  {r.get('source') or '-'}: {r['text'][:120]}")
+    return 0
+
+
+def cmd_release(a, s):
+    recs = kr.held()
+    if not recs:
+        return 0
+    if s.current():
+        print(f"{len(recs)} held; the rest day isn't over yet.")
+        return 0
+    text = kr.combined(recs)
+    if a.dry_run:
+        print(text)
+        return 0
+    import deliver   # shared/deliver.py: the same iMessage path and record of what Kit sent
+    cfg = kr.read_config()
+    targets = [t for t in (cfg.get("IMESSAGE_TO", ""), cfg.get("IMESSAGE_TO_ALT", "")) if t]
+    if not targets or not deliver.IS_MAC:
+        print(f"{PROG}: {len(recs)} held, but there's no IMESSAGE_TO on this Mac to send them to; kept",
+              file=sys.stderr)
+        return 1
+    for to in targets:
+        rc, _, err = deliver.run(["/usr/bin/osascript", "-", to, text], timeout=60, stdin=deliver.MAC_IMESSAGE)
+        if rc == 0:
+            deliver.record_sent(text)
+            kr.clear(recs)
+            print(f"released {len(recs)} held text{'s' if len(recs) != 1 else ''}")
+            return 0
+    print(f"{PROG}: couldn't send the held texts ({err[:160]}); kept for the next run", file=sys.stderr)
+    return 1
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+    p = sub.add_parser("status")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("sunset")
+    p.add_argument("date", nargs="?")
+    p = sub.add_parser("wait")
+    p.add_argument("--max-hours", type=float, default=8.0)
+    p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("hold")
+    p.add_argument("text", nargs="+")
+    p.add_argument("--source")
+    sub.add_parser("list")
+    p = sub.add_parser("release")
+    p.add_argument("--dry-run", action="store_true")
+    argv = list(argv)
+    if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+        argv = ["status"] + argv
+    a = ap.parse_args(argv)
+    s = kr.Settings()
+    return {"status": cmd_status, "sunset": cmd_sunset, "wait": cmd_wait, "hold": cmd_hold, "list": cmd_list,
+            "release": cmd_release}[a.cmd](a, s)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

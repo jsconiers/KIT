@@ -31,6 +31,7 @@ in `memory/context/writing.md`; none ship here.
 | Diagrams | `viewpoints-template.md` | diagrammer (on request), Kit (`kit-viewpoints`) | `diagrams.md` |
 | Questions | `question-tracker-template.md` | IA writer, GDS writer, intake triager, Kit (`kit-questions`) | `writing.md` |
 | Compliance | `exception-register-template.md` | risk and compliance mapper, standards checker, Kit (`kit-exceptions`) | `compliance.md` |
+| Compliance | `ai-system-register-template.md` | risk and compliance mapper, Kit (`kit-airegister`) | `compliance.md` |
 | Compliance | `pbc-tracker-template.md` | Kit (`kit-pbc`) | `compliance.md` |
 | Compliance | `control-map.example.json` | Kit (`kit-audit-export --controls`) | `compliance.md` |
 | Kit's own documents | `docs-build.example.json` | Kit (`kit-docs`) | `~/Claude/Agents/kit/docs-build.json` (or `KIT_DOCS_MANIFEST`) |

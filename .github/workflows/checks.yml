@@ -182,6 +182,18 @@ jobs:
           python3 tests/test_comments_harvest.py
           python3 tests/test_questions_sync.py
           python3 tests/test_reportcard.py
+      - name: Rest day, AI register, recovery feasibility, version bundle, and open-questions register tests
+        run: |
+          python3 tests/test_restday.py
+          python3 tests/test_airegister.py
+          python3 tests/test_recovery.py
+          python3 tests/test_bundle.py
+          python3 tests/test_questions_register.py
+      - name: Answer intake, loose-ends sweep, and monthly note tests
+        run: |
+          python3 tests/test_answers.py
+          python3 tests/test_loose_ends.py
+          python3 tests/test_whatsnew.py
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

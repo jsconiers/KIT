@@ -346,6 +346,15 @@ def ch_imessage(ctx):
         say("imessage: IMESSAGE_TO is not set")
         return False
     msg = ("[Test] " if ctx["test"] else "") + ctx["text"]
+    # The rest day (REST_DAY, 1.8.18): the text waits for it to end; the next run after it sends what was held.
+    if not ctx["test"]:
+        try:
+            import kit_restday
+            if kit_restday.hold(msg, "brief", cfg=cfg):
+                say("imessage: held for the end of the rest day (kit-restday list)")
+                return True
+        except Exception as e:  # noqa: BLE001 - the rest day never stops a delivery
+            say(f"imessage: rest day check skipped ({e})")
     # Keep trying for about 20 minutes (one try in test mode), as the old run.sh did.
     waits = (0,) if ctx["test"] else (0, 120, 240, 360, 480)
     for wait in waits:

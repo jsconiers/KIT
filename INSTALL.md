@@ -309,6 +309,9 @@ of your allow rules each takes back; `kit-permissions list` gives every run in a
 | `TIMEOFF_AUTO`, `TIMEOFF_AUTO_DAYS`, `DECISION_JOURNAL_BRIEF`, `FACTS_LIBRARY_BRIEF` | Time-off packs made from your calendar, and the weekly review's decisions to look back at and reference facts to verify |
 | `KITMAIL_RECORD`, `EDITS_KEEP_DAYS` | Whether kitmail keeps copies of its drafts to learn your style, and for how long |
 | `REVIEW_READINESS_BRIEF`, `REVIEW_READINESS_DAYS`, `BRIEF_LINT` | Reviews coming up whose draft isn't ready, in the morning brief, and how far ahead; what the brief linter does when a brief to an agent breaks a standing rule (ask, deny, warn, or off) |
+| `REST_DAY`, `REST_DAY_BOUNDS`, `REST_DAY_LAT`, `REST_DAY_LON`, `REST_DAY_MARGIN`, `REST_DAY_HOLD_TEXTS`, `WEEKLY_AFTER_REST` | A weekly rest day kept from sunset to sunset (at your latitude and longitude) or midnight to midnight: texts that would go out during it wait and go as one text after it ends, and the weekly review waits for its end. `kit-restday status` shows the window |
+| `LOOSE_ENDS_WEEKLY`, `LOOSE_ENDS_WORK_WORDS`, `LOOSE_ENDS_SKIP` | The weekly review proposes what you said you'd do in your own Claude Code sessions and haven't put on your list; words that mark one as [work], and words whose sentences are left out |
+| `WHATSNEW_MONTHLY` | In the first week of each month, the weekly review saves the note on what Kit learned to do last month and lists the new things |
 | `ALLOW_TOOLS`, `ALLOW_TOOLS_WEEKLY`, `BLOCK_TOOLS`, `UNATTENDED_PROTECT` | Extra tools a run may use, tools none may, and more that the runs may not change |
 | `COST_BUDGET_MONTHLY`, `COST_WARN_PCT`, `COST_STOP_PCT`, `COST_ESSENTIAL_MODES` | The monthly budget, its warn and stop levels, and the runs that continue at the stop level |
 | `OUTLOOK_CHECK`, `OUTLOOK_RETRY_WAITS`, `CALENDAR_JSON_CMD` | Outlook health check, retry waits, and an alternative calendar command |
@@ -667,6 +670,19 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   `kit-brieflint log` shows what it flagged); `kit-reportcard` gives each agent's month, and `kit-reportcard mark
   AGENT accepted --write` (or edited, rejected) records your verdict on a draft; `kit-cost tasks` shows what each
   document cost in model use; `kit-coverage --trend` shows Secure by Design month by month.
+- **Designs and governance:** `kit-recovery PROJECT` tests the RTO, RPO, and availability against the recovery
+  pattern the design describes; `kit-airegister` keeps each AI use case with its tier, data, NIST AI RMF controls,
+  and owner (`check` for what's missing or overdue, `suggest ID` for the controls to consider).
+- **Publishing a new version:** `kit-bundle SOURCE --to FOLDER` shows each copy of the document (and its PDF) in the
+  folders and what would happen to it; `--yes` writes them all in place through kit-inplace, with archive copies, and
+  prints the identity report (`kit-bundle log` keeps what was published).
+- **Open questions across projects:** `kit-questions register` lists every open question with its owner, how long it
+  has waited, and what it holds up (`--chase` drafts one message per owner role, never sent); `kit-answers propose
+  --mail FILE.eml` (or `--text`, `--image`) and `kit-answers harvest --tickets FILE.csv` turn answers into proposed
+  closures that `kit-answers apply all --yes` records in the tracker first.
+- **Your week and Kit's month:** the weekly review proposes loose ends from your Claude Code sessions
+  (`kit-commitments sweep`), and in the first week of each month notes what Kit learned to do (`kit-whatsnew`). With
+  a rest day set (`REST_DAY`), texts wait for its end and the weekly review runs after it.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.

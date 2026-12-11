@@ -716,6 +716,17 @@ function Complete-Run {
     Save-History
 }
 
+# The rest day (REST_DAY, 1.8.18; kit-restday): a weekly review that starts during it waits for it to end, before
+# taking the run lock (WEEKLY_AFTER_REST, on by default; a test run doesn't wait), and every run sends what was held
+# during it as one text once it's over (a Mac's Messages only; on Windows they stay listed in kit-restday list).
+$kitRestday = Join-Path $KitHome ".install\shared\bin\kit-restday"
+if ((Cfg "REST_DAY" "") -ne "" -and (Test-Path -LiteralPath $kitRestday) -and $Mode -ne "replay") {
+    if ($Mode -eq "weekly" -and $Test -eq "") {
+        [void](Invoke-KitPy $kitRestday @("wait", "--max-hours", "8") 30000)
+    }
+    [void](Invoke-KitPy $kitRestday @("release") 120)
+}
+
 # One scheduled run at a time. The lock is taken before anything that writes the brief's shared files (the health
 # check, the calendar cache, the dates and renewals, the hooks' sections), so two runs never interleave. A run that
 # finds another still going waits up to RUN_LOCK_WAIT seconds (default 1800); then it's skipped and reported, never
@@ -1075,6 +1086,28 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $rfTxt = Join-Path $briefsDir "extra-reference-facts.txt"
         $rfrc = Invoke-KitPy $kitFacts @("library", "due", "--brief") 60 $rfTxt
         if ($rfrc -ne 0 -or -not (Test-NonEmpty $rfTxt)) { Remove-Item -LiteralPath $rfTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Loose ends (LOOSE_ENDS_WEEKLY, default on; 1.8.18): on the weekly review, kit-commitments sweep reads what you
+    # typed in your own Claude Code sessions over the last week and proposes the things you said you'd do that aren't
+    # on your list yet (in briefs\pending-commitments.md, for your yes in a session); the review lists the new ones.
+    # Work ones are marked [work]. Never texted, no model call.
+    $kitCommit = Join-Path $binDir "kit-commitments"
+    if ($Mode -eq "weekly" -and (Cfg "LOOSE_ENDS_WEEKLY" "on") -ne "off" -and (Test-Path -LiteralPath $kitCommit)) {
+        $env:LOOSE_ENDS_WORK_WORDS = Cfg "LOOSE_ENDS_WORK_WORDS" ""
+        $env:LOOSE_ENDS_SKIP = Cfg "LOOSE_ENDS_SKIP" ""
+        $leTxt = Join-Path $briefsDir "extra-loose-ends.txt"
+        $lerc = Invoke-KitPy $kitCommit @("sweep", "--days", "7", "--write", "--brief") 120 $leTxt
+        if ($lerc -ne 0 -or -not (Test-NonEmpty $leTxt)) { Remove-Item -LiteralPath $leTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # What Kit can do now (WHATSNEW_MONTHLY, default on; 1.8.18): on the weekly review in the first week of the month,
+    # kit-whatsnew writes last month's note to briefs\whatsnew-YYYY-MM.md, and the review lists the new things by
+    # name. No model call.
+    $kitNew = Join-Path $binDir "kit-whatsnew"
+    if ($Mode -eq "weekly" -and (Cfg "WHATSNEW_MONTHLY" "on") -ne "off" -and (Get-Date).Day -le 7 -and
+        (Test-Path -LiteralPath $kitNew)) {
+        $wnTxt = Join-Path $briefsDir "extra-whatsnew.txt"
+        $wnrc = Invoke-KitPy $kitNew @("--month", "last", "--write", "--brief") 60 $wnTxt
+        if ($wnrc -ne 0 -or -not (Test-NonEmpty $wnTxt)) { Remove-Item -LiteralPath $wnTxt -Force -ErrorAction SilentlyContinue }
     }
     foreach ($f in @($datesTxt, $renewTxt, $missingTxt)) {
         if (-not (Test-NonEmpty $f)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }

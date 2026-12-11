@@ -5,6 +5,38 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- The rest day, `kit-restday`: a weekly day kept from sunset to sunset (worked out on this computer from your
+  latitude and longitude, `REST_DAY`, `REST_DAY_LAT`, `REST_DAY_LON`) or midnight to midnight. Texts that would go out
+  during it, the brief's included, wait and go out as one text after it ends (`REST_DAY_HOLD_TEXTS`), and the weekly
+  review waits for its end before it runs (`WEEKLY_AFTER_REST`); `status`, `sunset`, `list`, and `release`.
+- The AI system register, `kit-airegister`: each AI use case with its model, the data it touches, its risk tier, the
+  NIST AI RMF controls that cover it, its owner (a role), its status, and its last review, in a table in the
+  library; `check` for what's missing or out of date (a high tier without all four functions, personal data without
+  its privacy check, a vendor's model without third-party risk, an overdue review), `suggest ID`, and `controls` for
+  the AI RMF Core.
+- Recovery feasibility, `kit-recovery PROJECT`: the RTO, RPO, and availability a design states (or its IA does)
+  tested against the design meant to meet them: its recovery pattern, failover, replication and lag, backups, stated
+  restore and redeploy times, and the standby's size, each finding FAIL, RISK, or OK with the arithmetic.
+- Version bundle publish, `kit-bundle SOURCE --to FOLDER`: a new version written to every copy made from it, and
+  their PDFs, in one step: the plan and identity report first, then one `--yes` that writes every copy in place
+  through kit-inplace (archive copies first; another library's copy keeps its own Document ID; nothing is written if
+  any copy can't be), and a publish log; `check FOLDER` finds copies that trail.
+- The open-questions register, `kit-questions register`: every open question across the projects with its owner,
+  how long it has waited, whether it's past due, and what it holds up; `--chase` drafts one message per owner role
+  (never sent), and `--write` saves both in Kit's briefs.
+- Answer intake, `kit-answers`: answers in a pasted chat, a saved mail, or a screenshot (`propose`), and in closed
+  tickets' resolution notes from a ServiceNow or Jira export (`harvest`), become proposed closures (Q-ID, answer,
+  source, the role that answered); `apply --yes` records them in the tracker first, then shows the sections they
+  go to and the sync check.
+- The loose-ends sweep, `kit-commitments sweep`: what you said you'd do in your own Claude Code sessions in the last
+  week ("remind me to", "I need to", "I'll ...") and haven't put on your list, proposed in the weekly review for your
+  yes (`LOOSE_ENDS_WEEKLY`, `LOOSE_ENDS_WORK_WORDS`, `LOOSE_ENDS_SKIP`).
+- The monthly note, `kit-whatsnew`: what Kit learned to do last month, from the release notes and your own
+  additions, saved in the first week of each month and listed in the weekly review (`WHATSNEW_MONTHLY`).
+
 ## [1.8.17] - 2026-12-11
 
 ### Added

@@ -153,6 +153,112 @@
         "edit": true
       }
     },
+    "REST_DAY": {
+      "type": "string",
+      "description": "A weekly rest day, by name (saturday, sunday, ...); empty means none.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Rest day",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "REST_DAY_BOUNDS": {
+      "type": "string",
+      "description": "Whether the rest day runs sunset to sunset or midnight to midnight.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Rest day bounds",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "sunset",
+            "midnight"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "REST_DAY_LAT": {
+      "type": "string",
+      "description": "Latitude for the rest day's sunset, in decimal degrees (north positive).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Rest day: latitude",
+        "value": {
+          "kind": "float",
+          "min": -66,
+          "max": 66,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "REST_DAY_LON": {
+      "type": "string",
+      "description": "Longitude for the rest day's sunset, in decimal degrees (east positive).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Rest day: longitude",
+        "value": {
+          "kind": "float",
+          "min": -180,
+          "max": 180,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "REST_DAY_MARGIN": {
+      "type": "string",
+      "description": "Minutes after sunset before the rest day counts as over.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Rest day: minutes after sunset",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 120
+        },
+        "edit": true
+      }
+    },
+    "REST_DAY_HOLD_TEXTS": {
+      "type": "string",
+      "description": "Hold Kit's own texts during the rest day and send them as one when it ends.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Rest day: hold texts",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "WEEKLY_AFTER_REST": {
+      "type": "string",
+      "description": "A weekly review that starts during the rest day waits for it to end.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Rest day: weekly review waits",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "WRAP_WORKDAYS": {
       "type": "string",
       "description": "Weekdays the end-of-day wrap runs.",
@@ -496,6 +602,46 @@
       "x-kit": {
         "group": "briefs",
         "label": "Reference facts to verify in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "LOOSE_ENDS_WEEKLY": {
+      "type": "string",
+      "description": "The weekly review proposes the things you said you'd do in your Claude Code sessions that aren't on your list.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Loose ends from your sessions in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "LOOSE_ENDS_WORK_WORDS": {
+      "type": "string",
+      "description": "Words, separated by commas, that mark a loose end as work.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Loose ends: words that mean work"
+      }
+    },
+    "LOOSE_ENDS_SKIP": {
+      "type": "string",
+      "description": "Words, separated by commas, whose sentences the loose-ends sweep leaves out.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Loose ends: words to leave out"
+      }
+    },
+    "WHATSNEW_MONTHLY": {
+      "type": "string",
+      "description": "In the first week of each month, the weekly review notes what Kit learned to do last month.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Monthly note on what Kit can do now",
         "value": {
           "kind": "onoff"
         },

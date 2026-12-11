@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""kit-recovery: can the design meet its own recovery targets? (1.8.18)
+
+  kit-recovery PROJECT               the latest GDS in the project (and its IA, for targets the GDS doesn't state)
+  kit-recovery --gds FILE [--ia FILE]
+  ... --json                         the result as JSON
+  ... --strict                       count the risks as failures too (exit 1)
+
+It reads the stated targets (RTO, RPO, availability) and the design meant to meet them, then tests one against the
+other:
+  the design   the recovery pattern (active-active, active-passive or hot standby, warm standby, pilot light, backup
+               and restore, a cold rebuild or redeploy, or a single site with no second one); failover (automatic or
+               manual); replication (synchronous or asynchronous, and any lag stated); backups (how often, and
+               point-in-time recovery); times the design states (a restore, a redeploy, a failover); and the capacity
+               left after failover (a standby or each site sized below the full load)
+  the tests    an RPO shorter than the backups behind it, or zero with asynchronous replication; an RTO shorter than a
+               restore or redeploy the design states, or than what its pattern usually takes (a cold redeploy against
+               a 2-hour RTO, a manual failover against 15 minutes); an availability whose monthly downtime budget one
+               failover would use up, or that a single site can't hold through a site outage; and a standby too small
+               to carry the load after failover
+Each finding is FAIL (the numbers can't both hold), RISK (they could, with luck or effort the design doesn't show),
+or OK, with the arithmetic. The usual times are rules of thumb from the common cloud recovery patterns; a recovery
+test is the real answer. Read-only. Exit 0 with no FAIL, 1 with one (or a RISK with --strict), 2 when the files
+can't be read. Work content.
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_arch as ka  # noqa: E402
+import kit_conform as kc  # noqa: E402
+
+PROG = "kit-recovery"
+ASIDE = re.compile(r"\b(?:alternatives?|options?(?: considered| analysis)?|considered|rejected|trade-?offs?)\b", re.I)
+REJECTED = re.compile(r"\b(?:instead of|rather than|considered|rejected|ruled out|not chosen|alternatives?|versus|"
+                      r"vs\.?)\b[^.;]*$", re.I)
+NEG = re.compile(r"\b(?:no|not|without|never)\b[^.;,]{0,25}$", re.I)
+MONTH_MIN = 30.44 * 24 * 60
+
+# pattern -> (label, usual RTO floor in minutes, usual RTO range, failover kind it implies)
+PATTERNS = [
+    ("active-active", r"\bactive[\s/-]+active\b|\bmulti[- ]active\b|\bmulti[- ]site active\b", "active-active", 0,
+     "seconds"),
+    ("hot standby", r"\bactive[\s/-]+(?:passive|standby)\b|\bhot[- ]standby\b", "active-passive (hot standby)", 5,
+     "minutes"),
+    ("warm standby", r"\bwarm[- ]standby\b|\bwarm site\b", "warm standby", 15, "minutes, often 15 to 60"),
+    ("pilot light", r"\bpilot[- ]light\b", "pilot light", 60, "an hour or more"),
+    ("backup and restore", r"\bbackup[- ](?:and|&)[- ]restore\b|\brestore(?:d)? from (?:the )?backups?\b|"
+                           r"\bcold[- ](?:standby|site)\b", "backup and restore", 240, "hours, often 4 to 24"),
+    ("redeploy", r"\b(?:re-?deploy(?:ed|ing)?|re-?build(?:s|ing)?|re-?provision(?:ed|ing)?)\b[^.]{0,60}\b(?:from "
+                 r"(?:scratch|code|terraform|templates?|IaC|infrastructure as code|pipelines?)|in (?:the|a) (?:second|"
+                 r"other|secondary|DR) region)|\bcold (?:re-?deploy|rebuild)\b", "a cold redeploy", 120,
+     "hours"),
+    ("single site", r"\bsingle[- ](?:region|site|data ?cent(?:er|re)|AZ|availability zone)\b|\bone (?:region|site|"
+                    r"data ?cent(?:er|re))\b|\bno (?:DR|disaster recovery|second (?:region|site))\b", "a single site",
+     None, "no second site to fail over to"),
+]
+UNIT = {"s": 1 / 60, "sec": 1 / 60, "second": 1 / 60, "min": 1, "minute": 1, "h": 60, "hr": 60, "hour": 60,
+        "day": 1440, "week": 10080}
+TIME = r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s\b|minutes?|mins?|hours?|hrs?|h\b|days?|weeks?)"
+FREQ_WORDS = {"hourly": 60, "every hour": 60, "daily": 1440, "nightly": 1440, "every night": 1440,
+              "every day": 1440, "weekly": 10080, "every week": 10080, "twice a day": 720, "twice daily": 720}
+
+
+def die(msg, code=2):
+    print(f"{PROG}: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def minutes(n, unit):
+    u = unit.lower().rstrip("s") if unit.lower() not in ("s",) else "s"
+    u = {"sec": "sec", "secs": "sec", "mins": "min", "hrs": "hr"}.get(u, u)
+    return float(n) * UNIT.get(u, UNIT.get(u.rstrip("s"), 1))
+
+
+def human(m):
+    if m is None:
+        return "?"
+    if m == 0:
+        return "zero"
+    if m < 1:
+        return f"{round(m * 60)} seconds"
+    if m < 60:
+        return f"{m:g} minutes"
+    if m < 1440:
+        h = m / 60
+        return f"{h:g} hour{'s' if h != 1 else ''}"
+    d = m / 1440
+    return f"{d:g} day{'s' if d != 1 else ''}"
+
+
+def asserted(s, m):
+    before = s[:m.start()]
+    return not REJECTED.search(before[-80:]) and not NEG.search(before[-30:])
+
+
+def trace_module():
+    loader = importlib.machinery.SourceFileLoader("kit_trace_for_recovery", str(HERE / "kit-trace"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def pick(a):
+    gds, ia = (ka.expand(a.gds) if a.gds else None), (ka.expand(a.ia) if a.ia else None)
+    if a.project and not gds:
+        p = ka.expand(a.project)
+        root = ka.library_root()
+        if not p.is_dir() and root:
+            p = root / "artifacts" / a.project
+        if not p.is_dir():
+            die(f"no project folder {a.project} (give a folder, or a project under <library root>/artifacts/)")
+        found = trace_module().discover(p)
+        gds, ia = found.get("gds"), ia or found.get("ia")
+    if not gds:
+        die("needs a GDS: give a project that has one, or --gds FILE")
+    for f in (gds, ia):
+        if f and not pathlib.Path(f).is_file():
+            die(f"no such file: {f}")
+    return pathlib.Path(gds), (pathlib.Path(ia) if ia else None)
+
+
+def doc_sents(path):
+    blocks, _ = kc.read_text(path)
+    sents = [(s, sec) for s, sec in kc.sentences(blocks) if not ASIDE.search(sec or "")]
+    if not sents:
+        die(f"no text read from {path}")
+    return sents
+
+
+OBJ = re.compile(r"\b(RTO|RPO|recovery time objective|recovery point objective|recovery time|recovery point)\b"
+                 r"((?:(?!\b(?:RTO|RPO|recovery (?:time|point))\b)[^.\d]){0,40}?)"
+                 r"(?:" + TIME + r"|\b(zero|none|nil)\b|(no data loss))", re.I)
+ZERO = re.compile(r"\b(?:zero|no) data loss\b|\bnear[- ]zero RPO\b|\bRPO of zero\b", re.I)
+
+
+def targets(sents, label):
+    vals = kc.metric_values(sents)
+    out = {}
+    if vals.get("availability"):
+        best = max(vals["availability"])
+        out["availability"] = {"value": best[0], "shown": best[1], "where": f"{label} {best[2]}"}
+    for s, sec in sents:
+        for m in OBJ.finditer(s):
+            name = "RTO" if re.match(r"RTO|recovery time", m.group(1), re.I) else "RPO"
+            if m.group(3):
+                v, shown = minutes(m.group(3), m.group(4)), f"{m.group(3)} {m.group(4)}"
+            elif name == "RPO":
+                v, shown = 0.0, "zero"
+            else:
+                continue
+            if name not in out or v < out[name]["value"]:
+                out[name] = {"value": v, "shown": shown, "where": f"{label} {sec}"}
+        if "RPO" not in out and ZERO.search(s):
+            out["RPO"] = {"value": 0.0, "shown": "zero", "where": f"{label} {sec}"}
+    return out
+
+
+def design(sents):
+    d = {"patterns": {}, "failover": None, "failover_where": None, "replication": None, "replication_where": None,
+         "lag": None, "backup": None, "backup_where": None, "pitr": False, "restore": None, "redeploy": None,
+         "failover_time": None, "capacity": None, "capacity_where": None, "regions": 1}
+    for s, sec in sents:
+        for key, rx, *_ in PATTERNS:
+            for m in re.finditer(rx, s, re.I):
+                if asserted(s, m):
+                    d["patterns"].setdefault(key, (s, sec))
+        for m in re.finditer(r"\b(automatic(?:ally)?|auto[- ]?)[- ]?(?:fail(?:s)?[- ]?over|failover)|"
+                             r"\bfail(?:s)?[- ]?over (?:is )?(automatic(?:ally)?)", s, re.I):
+            if asserted(s, m) and d["failover"] != "manual":
+                d["failover"], d["failover_where"] = "automatic", sec
+        for m in re.finditer(r"\bmanual(?:ly)?\b[^.]{0,30}\bfail[- ]?over\b|\bfail[- ]?over\b[^.]{0,30}\bmanual(?:ly)?"
+                             r"\b|\bDR (?:invocation|declaration)\b|\bdeclare (?:a )?disaster\b|\b(?:run|follow)(?:s)? "
+                             r"the (?:DR )?runbook\b", s, re.I):
+            if asserted(s, m):
+                d["failover"], d["failover_where"] = "manual", sec
+        for m in re.finditer(r"\bsynchronous(?:ly)?\b|\bsync(?:hronous)? (?:replication|commit|mirroring)\b|"
+                             r"\bsynchronous[- ]commit\b", s, re.I):
+            if asserted(s, m) and not re.search(r"\basync", s[max(0, m.start() - 2):m.start() + 2], re.I):
+                d["replication"], d["replication_where"] = d["replication"] or "synchronous", sec
+        for m in re.finditer(r"\basynchronous(?:ly)?\b|\basync\b|\blog shipping\b|"
+                             r"\bcross[- ]region replica(?:s|tion)?\b|\bread replicas?\b", s, re.I):
+            if asserted(s, m):
+                d["replication"], d["replication_where"] = "asynchronous", sec
+        m = re.search(r"\b(?:replication )?lag\b[^.]{0,30}?(?:of|under|below|up to|within|<|less than)?\s*" + TIME,
+                      s, re.I)
+        if m:
+            d["lag"] = max(d["lag"] or 0, minutes(m.group(1), m.group(2)))
+        for w, mins in FREQ_WORDS.items():
+            if re.search(r"\b" + w + r"\b[^.]{0,40}\b(?:backups?|snapshots?)\b|\b(?:backups?|snapshots?)\b[^.]{0,40}"
+                         r"\b" + w + r"\b", s, re.I):
+                if d["backup"] is None or mins < d["backup"]:
+                    d["backup"], d["backup_where"] = mins, sec
+        m = re.search(r"\b(?:backups?|snapshots?)\b[^.]{0,40}\bevery\s+" + TIME, s, re.I) or \
+            re.search(r"\bevery\s+" + TIME + r"[^.]{0,40}\b(?:backups?|snapshots?)\b", s, re.I)
+        if m:
+            v = minutes(m.group(1), m.group(2))
+            if d["backup"] is None or v < d["backup"]:
+                d["backup"], d["backup_where"] = v, sec
+        if re.search(r"\bpoint[- ]in[- ]time (?:recovery|restore)\b|\bPITR\b|\bcontinuous backups?\b", s, re.I):
+            d["pitr"] = True
+            d["backup_where"] = d["backup_where"] or sec
+        for key, rx in (("restore", r"\brestor(?:e|es|ing|ation)\b"), ("redeploy", r"\b(?:re-?deploy|re-?build|"
+                                                                                    r"re-?provision)\w*\b"),
+                        ("failover_time", r"\bfail[- ]?over\b")):
+            m = re.search(rx + r"[^.]{0,50}?\b(?:takes?|taking|in|within|of|about|around|approximately|up to|under)"
+                               r"\s+(?:about |around |approximately |up to )?" + TIME, s, re.I)
+            if m:
+                v = minutes(m.group(1), m.group(2))
+                d[key] = max(d[key] or 0, v)
+        m = re.search(r"\b(?:standby|secondary|DR|each|second|other) (?:region|site|environment|cluster|instance)s?\b"
+                      r"[^.]{0,50}?\b(?:sized|scaled|runs?|running|at|provisioned)\b[^.]{0,20}?(\d{1,3})\s*%", s, re.I)
+        if m:
+            d["capacity"], d["capacity_where"] = int(m.group(1)), sec
+        if re.search(r"\b(?:two|three|2|3|multiple|both) regions\b|\bmulti[- ]region\b|\bsecond(?:ary)? region\b|"
+                     r"\bDR region\b|\b(?:two|2|both) (?:data ?cent(?:er|re)s|sites)\b", s, re.I):
+            d["regions"] = 2
+    return d
+
+
+def main_pattern(d):
+    order = ["active-active", "hot standby", "warm standby", "pilot light", "redeploy", "backup and restore",
+             "single site"]
+    found = [p for p in order if p in d["patterns"]]
+    if "single site" in found and len(found) > 1 and d["regions"] > 1:
+        found.remove("single site")
+    return found[0] if found else None
+
+
+def assess(t, d):
+    """[(level, finding)]."""
+    out = []
+    pat = main_pattern(d)
+    info = next((p for p in PATTERNS if p[0] == pat), None)
+    rto, rpo, av = (t.get(k, {}).get("value") for k in ("RTO", "RPO", "availability"))
+    ts, rs = t.get("RTO", {}).get("shown"), t.get("RPO", {}).get("shown")   # the design's own words
+    manual = d["failover"] == "manual"
+    # RPO against the data's protection
+    if rpo is not None:
+        relies_on_backup = pat in ("backup and restore", "redeploy", "pilot light", "single site") and \
+            d["replication"] is None
+        if rpo == 0 and d["replication"] == "asynchronous":
+            out.append(("FAIL", "an RPO of zero with asynchronous replication: whatever hasn't replicated when the "
+                                "primary fails is lost; zero needs synchronous replication"))
+        elif rpo == 0 and d["replication"] is None:
+            out.append(("FAIL", "an RPO of zero, and the design names no synchronous replication"))
+        elif d["lag"] is not None and d["lag"] > rpo:
+            out.append(("FAIL", f"RPO {rs}, and replication can lag up to {human(d['lag'])}"))
+        elif relies_on_backup and d["backup"] is not None and not d["pitr"] and d["backup"] > rpo:
+            out.append(("FAIL", f"RPO {rs}, and recovery rests on backups taken every {human(d['backup'])}: "
+                                f"up to {human(d['backup'])} of data can be lost"))
+        elif relies_on_backup and d["backup"] is None and not d["pitr"]:
+            out.append(("RISK", f"RPO {rs}, and the design says neither how often backups run nor how data "
+                                "is replicated"))
+        elif d["replication"] == "asynchronous" and d["lag"] is None and rpo < 1:
+            out.append(("RISK", f"RPO {rs} with asynchronous replication, and no replication lag stated"))
+        else:
+            how = (f"{d['replication']} replication" if d["replication"] else
+                   "point-in-time recovery" if d["pitr"] else f"backups every {human(d['backup'])}")
+            out.append(("OK", f"RPO {rs} with {how}"))
+    # RTO against the recovery path
+    if rto is not None:
+        stated = [(k, d[k]) for k in ("restore", "redeploy", "failover_time") if d[k] is not None]
+        worst = max(stated, key=lambda x: x[1]) if stated else None
+        if worst and worst[1] > rto:
+            word = {"restore": "a restore", "redeploy": "a redeploy", "failover_time": "a failover"}[worst[0]]
+            out.append(("FAIL", f"RTO {ts}, and the design says {word} takes {human(worst[1])}"))
+        elif pat == "single site":
+            out.append(("FAIL", f"RTO {ts}, and there's no second site to recover to if this one is lost"))
+        elif info and info[3] is not None and rto < info[3]:
+            level = "FAIL" if pat in ("redeploy", "backup and restore") and rto < info[3] / 2 else "RISK"
+            out.append((level, f"RTO {ts} with {info[2]}, which usually takes {info[4]} to bring back"))
+        elif manual and rto < 30:
+            out.append(("FAIL", f"RTO {ts} with a manual failover: being paged, deciding, and running the "
+                                "runbook usually takes 30 minutes or more before anything moves"))
+        elif manual and rto < 60:
+            out.append(("RISK", f"RTO {ts} with a manual failover: paging, deciding, and the runbook can take "
+                                "most of that before the standby takes traffic"))
+        elif pat is None:
+            out.append(("RISK", f"RTO {ts}, and the design doesn't name its recovery pattern"))
+        else:
+            out.append(("OK", f"RTO {ts} with {info[2] if info else pat}"
+                              + (f", {d['failover']} failover" if d["failover"] else "")))
+    # Availability's downtime budget
+    if av is not None:
+        budget = (1 - av / 100) * MONTH_MIN
+        one = None
+        stated = d["failover_time"] if pat not in ("backup and restore", "redeploy") else \
+            (d["restore"] if pat == "backup and restore" else d["redeploy"])
+        if stated is not None:
+            one = stated
+        elif pat in ("hot standby", "warm standby", "pilot light", "backup and restore", "redeploy"):
+            one = {"hot standby": 5, "warm standby": 15, "pilot light": 60, "backup and restore": 240,
+                   "redeploy": 120}[pat]
+            if manual:
+                one = max(one, 30)
+        if pat == "single site" and av >= 99.9:
+            out.append(("RISK", f"availability {av:g}% allows {human(round(budget, 1))} of downtime a month, and a "
+                                "single site can't hold that through a site outage"))
+        elif one is not None and one > budget:
+            what = "failover" if pat in ("hot standby", "warm standby", "pilot light") else "recovery"
+            out.append(("RISK", f"availability {av:g}% allows {human(round(budget, 1))} of downtime a month; one "
+                                f"{what} ({human(one)}) would use all of it"))
+        else:
+            out.append(("OK", f"availability {av:g}%: {human(round(budget, 1))} of downtime a month"))
+    # Capacity after failover
+    if d["capacity"] is not None and d["capacity"] < 100:
+        if pat == "active-active":
+            out.append(("RISK", f"each site is sized at {d['capacity']}%: losing one leaves the others to carry the "
+                                "full load"))
+        else:
+            out.append(("RISK", f"the standby is sized at {d['capacity']}%: after failover it serves that share of "
+                                "the load until it scales (and scaling counts against the RTO)"))
+    return out
+
+
+def run_check(gds, ia):
+    gs = doc_sents(gds)
+    t = targets(gs, "GDS")
+    if ia:
+        for k, v in targets(doc_sents(ia), "IA").items():
+            if k not in t:
+                t[k] = v
+    d = design(gs)
+    findings = assess(t, d)
+    return {"gds": str(gds), "ia": str(ia) if ia else None, "targets": t,
+            "design": {"pattern": main_pattern(d), "failover": d["failover"], "replication": d["replication"],
+                       "lag_minutes": d["lag"], "backup_every_minutes": d["backup"], "point_in_time": d["pitr"],
+                       "restore_minutes": d["restore"], "redeploy_minutes": d["redeploy"],
+                       "failover_minutes": d["failover_time"], "standby_capacity_pct": d["capacity"]},
+            "findings": [{"level": lv, "text": tx} for lv, tx in findings]}
+
+
+def render(res):
+    t, d = res["targets"], res["design"]
+    out = [f"Recovery feasibility: {pathlib.Path(res['gds']).name}"]
+    if t:
+        out.append("Targets: " + "; ".join(f"{k} {v['shown'] if k != 'availability' else v['shown']} ({v['where']})"
+                                           for k, v in t.items()))
+    else:
+        out.append("Targets: none stated (RTO, RPO, availability), so there's nothing to test.")
+    pat = next((p[2] for p in PATTERNS if p[0] == d["pattern"]), None)
+    bits = [pat or "no recovery pattern named"]
+    if d["failover"]:
+        bits.append(f"{d['failover']} failover")
+    if d["replication"]:
+        bits.append(f"{d['replication']} replication" + (f" (lag up to {human(d['lag_minutes'])})"
+                                                         if d["lag_minutes"] is not None else ""))
+    if d["point_in_time"]:
+        bits.append("point-in-time recovery")
+    if d["backup_every_minutes"] is not None:
+        bits.append(f"backups every {human(d['backup_every_minutes'])}")
+    for k, w in (("restore_minutes", "a restore"), ("redeploy_minutes", "a redeploy"), ("failover_minutes",
+                                                                                     "a failover")):
+        if d[k] is not None:
+            bits.append(f"{w} takes {human(d[k])}")
+    if d["standby_capacity_pct"] is not None:
+        bits.append(f"standby at {d['standby_capacity_pct']}%")
+    out.append("Design: " + ", ".join(bits))
+    if res["findings"]:
+        out.append("Findings:")
+        for f in sorted(res["findings"], key=lambda f: ["FAIL", "RISK", "OK"].index(f["level"])):
+            out.append(f"  {f['level']:<4} {f['text']}")
+    out.append("Kit's reading of the design's words against the usual recovery patterns: a recovery test is the "
+               "real answer.")
+    return "\n".join(out) + "\n"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("project", nargs="?")
+    ap.add_argument("--gds")
+    ap.add_argument("--ia")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--strict", action="store_true")
+    a = ap.parse_args(argv)
+    if not a.project and not a.gds:
+        ap.error("give a PROJECT, or --gds FILE")
+    gds, ia = pick(a)
+    res = run_check(gds, ia)
+    print(json.dumps(res, indent=2) if a.json else render(res), end="\n" if a.json else "")
+    levels = {f["level"] for f in res["findings"]}
+    return 1 if "FAIL" in levels or (a.strict and "RISK" in levels) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

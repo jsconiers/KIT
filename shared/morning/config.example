@@ -60,6 +60,20 @@ REMINDERS_BACKEND="outlook"
 
 # Days with no morning or open run (date +%u: 1 = Monday ... 7 = Sunday), space-separated.
 SKIP_DAYS=""
+
+# A weekly rest day (kit-restday): REST_DAY names it (saturday, sunday, ...; empty means none). With sunset
+# bounds (REST_DAY_BOUNDS="sunset", the default) it runs from sunset the evening before to sunset on the day,
+# worked out for REST_DAY_LAT and REST_DAY_LON (decimal degrees, north and east positive), plus REST_DAY_MARGIN
+# minutes; "midnight" bounds need no location. During it, Kit's own texts wait and go as one text when it ends
+# (REST_DAY_HOLD_TEXTS; replies to your texts are never held), and a weekly review that starts during it waits
+# for it to end (WEEKLY_AFTER_REST).
+REST_DAY=""
+REST_DAY_BOUNDS="sunset"
+REST_DAY_LAT=""
+REST_DAY_LON=""
+REST_DAY_MARGIN="10"
+REST_DAY_HOLD_TEXTS="on"
+WEEKLY_AFTER_REST="on"
 # Tools the unattended runs may never call, space-separated.
 BLOCK_TOOLS=""
 # Extra tools the unattended runs may use, as Claude Code permission rules separated by semicolons
@@ -365,6 +379,20 @@ DECISION_JOURNAL_BRIEF="on"
 # Reference facts (kit-facts library): "on" has the weekly review list the reference library's facts past their expiry
 # or due within 30 days, to verify again. Nothing when none are. No model call; [work].
 FACTS_LIBRARY_BRIEF="on"
+
+# Loose ends (kit-commitments sweep): "on" has the weekly review read what you typed in your own Claude Code sessions
+# over the last week and propose the things you said you'd do ("remind me to", "I need to", "I'll ...") that aren't
+# on your list yet, for your yes in a session. LOOSE_ENDS_WORK_WORDS (commas) adds words that mark one as [work];
+# LOOSE_ENDS_SKIP (commas) adds words whose sentences are left out (health, legal, and credential words always are).
+# Never texted, no model call.
+LOOSE_ENDS_WEEKLY="on"
+LOOSE_ENDS_WORK_WORDS=""
+LOOSE_ENDS_SKIP=""
+
+# What Kit can do now (kit-whatsnew): "on" has the weekly review in the first week of each month save last month's
+# note (the new abilities from the release notes, and your own additions) in briefs/whatsnew-YYYY-MM.md and list the
+# new things by name. No model call.
+WHATSNEW_MONTHLY="on"
 
 # Team coverage map (kit-teammap): more than TEAMMAP_MAX_LOAD percent allocated is over the limit, or, when PPM
 # Express gives no allocation, more than TEAMMAP_MAX_ITEMS open projects and tasks. TEAMMAP_COVERAGE names another

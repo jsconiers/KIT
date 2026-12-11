@@ -26,6 +26,9 @@ computer, and the repo only has this blank template.
   `compliance/exception-register.md`. Start it from
   `~/Claude/Agents/kit/templates/exception-register-template.md`. EXCEPTIONS_WARN_DAYS in the run
   config (default 30) sets how early the morning alerts warn before an exception expires.
+- **AI system register:** optional. The register of AI use cases `kit-airegister` reads and adds to, as a full
+  path or one relative to the library root. Default: `compliance/ai-system-register.md`. Start it from
+  `~/Claude/Agents/kit/templates/ai-system-register-template.md`.
 - **Control map:** optional. The JSON file (or Markdown table: Control, Name, Evidence) mapping each
   control ID to the evidence Kit has, for `kit-audit-export --controls`. Start from
   `~/Claude/Agents/kit/templates/control-map.example.json`.
