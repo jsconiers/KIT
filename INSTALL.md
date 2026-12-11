@@ -621,9 +621,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Before a document goes out:** `kit-cover FILE` (the version on the cover, in the properties, the headers, and the
   history; template text left behind), `kit-templatecheck FILE` (a deck against the deck template too), and
   `kit-render FILE` (the PDF and page images in `briefs/render/`, with blank pages and swapped fonts flagged).
-  kit-render uses Word or PowerPoint on a Mac (the first time, allow Automation for the app in System Settings >
-  Privacy & Security; Kit never grants it), Office on Windows, else LibreOffice; it needs Poppler (`pdftoppm`,
-  `pdffonts`). `kit-comments strip FILE --out NEW` writes a copy without the resolved comments.
+  kit-render uses Word or PowerPoint on a Mac (the first time, macOS asks whether Kit may control the app, and
+  whether the app you run Kit from may access data from other apps; Kit never grants either, and uses LibreOffice
+  when one is refused), Office on Windows, else LibreOffice; it needs Poppler (`pdftoppm`, `pdffonts`). `kit-comments strip FILE --out NEW` writes a copy without the resolved comments.
 - **What changed between versions:** `kit-pdfdiff OLD NEW` (Word, PDF, PowerPoint, or Markdown, in any mix; a PDF needs
   `pdftotext`), `--html OUT` for a side-by-side page, `--deck OUT.pptx` for a short deck of the changes on your deck
   template (the Decks line in writing.md; `--plain` for Kit's own); `kit-inplace diff FILE` compares a shared document

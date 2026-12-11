@@ -5,6 +5,14 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `kit-render` on a Mac with Word or PowerPoint stopped with a Python error: macOS 14 and later keep the app you run
+  Kit from out of another app's folder unless you allow it ("access data from other apps"), and kit-render works
+  through Word's own folder. It now says what's needed (allow it when macOS asks, or Full Disk Access for that app)
+  and makes the PDF with LibreOffice instead, when LibreOffice is there (tests/test_render.py).
+
 ## [1.8.15] - 2026-12-10
 
 ### Added

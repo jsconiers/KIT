@@ -132,8 +132,20 @@ ok(rc == 2 and "no such file" in err, "a missing file: exit 2", err)
 (TMP / "sheet.xlsx").write_text("x")
 rc, out, err = run(TMP / "sheet.xlsx")
 ok(rc == 2 and "can't render .xlsx" in err, "an unsupported kind: exit 2", err)
-rc, out, err = run(doc, env=dict(BASE, KIT_RENDER_ENGINE="office"))
-ok(rc == 1 and "isn't installed" in err, "asked for Office where there's none: it says so", err)
+NOAPPS = TMP / "no-apps"                 # an Applications folder without Office, whatever this computer has
+NOAPPS.mkdir()
+rc, out, err = run(doc, env=dict(BASE, KIT_RENDER_ENGINE="office", KIT_RENDER_APPS=str(NOAPPS), HOME=str(HOME)))
+ok(rc == 1 and "isn't installed" in err and "Traceback" not in err, "asked for Office where there's none: it says so",
+   err)
+
+# macOS keeping Kit out of Word's folder (App Data protection): a clear message, never a traceback
+BLOCKED = TMP / "blocked-home"
+(BLOCKED / "Library/Containers/com.microsoft.Word").mkdir(parents=True)
+(BLOCKED / "Library/Containers/com.microsoft.Word/Data").write_text("not a folder")   # so making kit-render/ fails
+rc, out, err = run(doc, "--out", TMP / "blocked", env=dict(mac, HOME=str(BLOCKED)))
+ok(rc == 1 and "didn't let Kit put a copy where Microsoft Word can open it" in err and "Full Disk Access" in err
+   and "KIT_RENDER_ENGINE=libreoffice" in err and "Traceback" not in err,
+   "Word's folder out of reach: it says why and what to do", err)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-render tests: {P} passed, {Fl} failed")

@@ -14,7 +14,8 @@ How the PDF is made, first that works:
     (~/Library/Containers/com.microsoft.Word/Data/kit-render/, or com.microsoft.Powerpoint), opened there with
     AppleScript, saved as PDF beside it, and closed without saving; the copies are then removed. The app is started
     if it isn't running, and quit afterwards only if Kit started it. macOS asks once whether Kit may control Word or
-    PowerPoint; that's your choice in the dialog.
+    PowerPoint, and (macOS 14 and later) whether the app you run Kit from may access data from other apps; both are
+    your choice in the dialog. When macOS says no to the second, kit-render says so and uses LibreOffice instead.
   - Windows with Microsoft Office: Word or PowerPoint through PowerShell, opened read-only and closed after.
   - LibreOffice (soffice), anywhere it's installed: the same, with no window. Its fonts may differ from Office's;
     the checks say when a font was swapped.
@@ -110,8 +111,10 @@ def soffice():
 
 
 def mac_app(kind):
+    """Word or PowerPoint in the Applications folder (KIT_RENDER_APPS names another, for the tests)."""
     name, _ = MAC_APPS[kind]
-    return sys.platform == "darwin" and pathlib.Path(f"/Applications/{name}.app").exists()
+    apps = pathlib.Path(os.environ.get("KIT_RENDER_APPS") or "/Applications")
+    return sys.platform == "darwin" and (apps / f"{name}.app").exists()
 
 
 def windows_office():
@@ -147,24 +150,41 @@ def run(cmd, timeout=300, env=None):
     return r
 
 
+USE_LO = " Or use LibreOffice (KIT_RENDER_ENGINE=libreoffice)"
+
+
+def no_container(name, err):
+    """macOS keeps one app out of another's data (App Data protection, macOS 14 and later)."""
+    why = getattr(err, "strerror", None) or str(err)
+    return RenderError(f"macOS didn't let Kit put a copy where {name} can open it ({why}). The app you run Kit from "
+                       "needs permission to access data from other apps: allow it when macOS asks, or turn on Full "
+                       "Disk Access for it in System Settings > Privacy & Security." + USE_LO)
+
+
 def via_mac_office(src, dest, kind):
     """Through the app's sandbox folder, so macOS doesn't stop Word or PowerPoint writing the PDF."""
     name, bundle = MAC_APPS[kind]
     box = pathlib.Path.home() / "Library/Containers" / bundle / "Data" / "kit-render"
-    box.mkdir(parents=True, exist_ok=True)
     tag = uuid.uuid4().hex[:8]
     copy = box / f"{src.stem}-{tag}{src.suffix}"
     pdf = box / f"{src.stem}-{tag}.pdf"
-    shutil.copy2(src, copy)
+    try:
+        box.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, copy)
+    except OSError as e:
+        raise no_container(name, e) from None
     try:
         r = run(["osascript", "-e", WORD_SCRIPT if kind == "word" else DECK_SCRIPT, str(copy), str(pdf)], 600)
         if r.returncode != 0 or not pdf.is_file():
             msg = (r.stderr or r.stdout).strip()
             if "-1743" in msg or "not allowed" in msg.lower():
                 raise RenderError(f"macOS didn't let Kit control {name}: allow it in System Settings > Privacy & "
-                                  "Security > Automation, or use LibreOffice (KIT_RENDER_ENGINE=libreoffice)")
+                                  "Security > Automation." + USE_LO)
             raise RenderError(f"{name} couldn't save {src.name} as PDF: {msg[:300] or 'no PDF came back'}")
-        shutil.copy2(pdf, dest)
+        try:
+            shutil.copy2(pdf, dest)
+        except OSError as e:
+            raise no_container(name, e) from None
     finally:
         for f in (copy, pdf):
             try:
@@ -230,7 +250,11 @@ def make_pdf(src, dest, kind):
             tried.append(str(e))
     if want in ("", "libreoffice"):
         try:
-            return via_libreoffice(src, dest)
+            made = via_libreoffice(src, dest)
+            if tried:                       # Office is here but couldn't be used: say why, so it can be fixed
+                why = tried[0].replace(USE_LO, "")
+                print(f"{PROG}: {src.name}: used LibreOffice, since {why[0].lower() + why[1:]}", file=sys.stderr)
+            return made
         except RenderError as e:
             tried.append(str(e))
     raise RenderError("no way to make a PDF here: " + "; ".join(tried or ["install Microsoft Office or LibreOffice"]))
