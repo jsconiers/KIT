@@ -105,7 +105,9 @@ diff -q "$K/QUEUE.md" "$S/restored/QUEUE.md" >/dev/null && [ -f "$S/restored/mem
   && git -C "$S/restored" status --porcelain | grep -q "QUEUE.md" \
   && ok "backup: round trip restores files, uncommitted edit, both branches, no remote" || bad "backup round trip"
 HOME="$S" python3 "$BIN/kit-backup" restore "$A" --to "$S/restored" >/dev/null 2>&1 && bad "backup: refuses non-empty target" || ok "backup: refuses non-empty target"
-mkdir -p "$S/tamper" && tar -xzf "$A" -C "$S/tamper" && echo evil >> "$S/tamper/files/QUEUE.md" && (cd "$S/tamper" && tar -czf "$S/bad.tar.gz" .)
+# COPYFILE_DISABLE: macOS's tar would add "._" files for extended attributes, which kit-backup rejects as unsafe
+# before it gets to the checksums (Kit's own backups never have them; GNU tar ignores the variable).
+mkdir -p "$S/tamper" && tar -xzf "$A" -C "$S/tamper" && echo evil >> "$S/tamper/files/QUEUE.md" && (cd "$S/tamper" && COPYFILE_DISABLE=1 tar -czf "$S/bad.tar.gz" .)
 HOME="$S" python3 "$BIN/kit-backup" verify "$S/bad.tar.gz" | grep -q "checksum differs: QUEUE.md" && ok "backup: verify catches a changed file" || bad "backup tamper"
 sleep 1; HOME="$S" python3 "$BIN/kit-backup" >/dev/null; sleep 1; HOME="$S" python3 "$BIN/kit-backup" >/dev/null
 [ "$(ls "$S/backups"/kit-backup-*.tar.gz | wc -l | tr -d ' ')" = 2 ] && ok "backup: keeps the newest BACKUP_KEEP (2)" || bad "backup rotation"

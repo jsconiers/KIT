@@ -5,6 +5,12 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `test_batch2_tools.sh` on a Mac whose files carry extended attributes: the backup it tampers with is packed again
+  without macOS's "._" files (COPYFILE_DISABLE), which kit-backup rejects as unsafe before it gets to the checksums.
+
 ## [1.8.19] - 2026-12-11
 
 ### Fixed
