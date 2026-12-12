@@ -37,6 +37,15 @@
       "help": "Sent mail that asked for something and got no reply after N days, with draft nudges (needs a mail tool with sent-items commands)"
     },
     {
+      "name": "kit-heatmap",
+      "area": "day",
+      "help": "Who you owe a reply, by person and how long: mail that asked you something with no reply from you (`--inbox`, `--sent`, the files kit-awaiting reads) and your approved meeting actions still open; a heat for each (hot, warm, mild); `--write` saves the list and the dashboard's file, `--brief` the weekly review's lines. Never sends or drafts",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads the mail files you give it and Kit's own files, and writes only Kit's briefs."
+      }
+    },
+    {
       "name": "kit-commitments",
       "area": "day",
       "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions; you confirm",
@@ -58,6 +67,20 @@
       "changes": {
         "approve": "the queue, from meeting actions",
         "drop": "the meeting action proposals"
+      }
+    },
+    {
+      "name": "kit-closure",
+      "area": "day",
+      "help": "Meeting-to-action closure: each approved meeting action matched to later mail you sent or received (`--sent`, `--inbox`) and to documents changed in its project since, marked likely done (with the evidence), maybe done, or still open (overdue past its due date); `show A3` gives the evidence; `close A3 --yes` ticks the to-do (Claude Code asks; scheduled runs can't); `--write`, `--brief`",
+      "changes": {
+        "close": "QUEUE.md, from meeting actions"
+      },
+      "session": {
+        "allow": ["", "list", "list *", "show *"],
+        "allow_why": "Listing and showing only read the actions, the queue, the mail files, and the project's documents; list --write saves only Kit's briefs.",
+        "ask": ["close *", "*--yes*"],
+        "ask_why": "close ticks to-dos in the queue, so it asks every time."
       }
     },
     {
@@ -126,10 +149,12 @@
     {
       "name": "kit-author",
       "area": "day",
-      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; personal, never tagged work",
+      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); personal, never tagged work",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes."
+        "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.",
+        "ask": ["readers remove *"],
+        "ask_why": "Taking a reader off the team deletes their record, so it asks."
       },
       "changes": "the author's records"
     },
@@ -691,6 +716,25 @@
       "help": "End-of-support early warning from an inventory and sourced dates: past, extended (inside paid extended support), urgent, warning; a data-quality section; `--import` turns a CMDB export into the inventory"
     },
     {
+      "name": "kit-depradar",
+      "area": "arch",
+      "help": "Dependency radar: for each platform kit-lifecycle flags (past end of support, in extended support, 12 or 24 months left), every IA and GDS that names it at that version, with the section and words, and the ones that name it with no version, to check; other names in the radar folder's aliases.json; `--write` saves it beside the lifecycle summary, `--brief` the weekly review's lines. Read-only otherwise",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads kit-lifecycle's flags and the library's documents; --write saves only its report in the radar folder."
+      }
+    },
+    {
+      "name": "kit-timeline",
+      "usage": "kit-timeline PROJECT [DOC]",
+      "area": "arch",
+      "help": "Timeline sanity check: a document's ranges and stated durations (weeks, working days, months, sprints) tested against the calendar, weekends and holidays (us-federal, us-market, your own days off), the review board's and change board's dates or cadence, change freezes, and your leave; each finding FAIL, RISK, or NOTE with its section and words; `holidays YEAR`; setup in memory/context/timeline.md. Exit 1 on a FAIL (`--strict`: a RISK too); `--write` saves it in the project's reviews/",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It only reads the document and the setup; --write saves only its report in the project's reviews/ folder."
+      }
+    },
+    {
       "name": "kit-roadmap",
       "area": "arch",
       "help": "Drafts a 1-to-3-year technology roadmap"
@@ -726,6 +770,30 @@
       "session": {
         "allow": ["", "*"],
         "allow_why": "The team coverage map reads Kit's registers (and PPM Express, read only) and writes only Kit's own files (the coverage file, briefs/teammap-*)."
+      }
+    },
+    {
+      "name": "kit-peer-lessons",
+      "area": "team",
+      "help": "Peer lessons: other Kits' shared lessons (from kit-team sync) waiting for your yes or no; `show N` in full; `accept N --yes` makes it one of your lessons (lessons/ and INDEX.md, @ imports and links made harmless, never re-shared), `decline N`; a changed one comes back; `brief`; the team dashboard shows each lesson's state",
+      "changes": {
+        "accept": "your lessons",
+        "decline": "your decisions on peer lessons"
+      },
+      "session": {
+        "allow": ["", "list", "list *", "show *", "brief", "states", "states *"],
+        "allow_why": "Listing, showing, the brief line, and the states only read the team cache and your decisions.",
+        "ask": ["accept *", "decline *"],
+        "ask_why": "Accepting adds another person's lesson to the ones every session loads, and declining decides it: each asks."
+      }
+    },
+    {
+      "name": "kit-peers",
+      "area": "team",
+      "help": "You beside your peers: your counts (replies owed, meeting actions, flagged platforms and documents, timeline findings, peer lessons waiting, open questions, review readiness) next to the team's median and each Kit's shared pulse, by Kit id and role, stale ones marked; counts only; `--write` saves peers.html (yours alone), `--open`",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads Kit's own files and the team cache, and writes only peers.html in Kit's folder."
       }
     },
     {
@@ -822,7 +890,7 @@
     {
       "name": "kit-restday",
       "area": "ops",
-      "help": "The rest day (REST_DAY, sunset to sunset at REST_DAY_LAT and REST_DAY_LON, or midnight to midnight): `status`, `sunset [DATE]`, `list` of texts held for its end; the weekly review waits for its end before it runs (WEEKLY_AFTER_REST), and texts that would go out during it wait (REST_DAY_HOLD_TEXTS); `release` sends what was held, as one text, once it's over",
+      "help": "The rest day (REST_DAY, sunset to sunset at REST_DAY_LAT and REST_DAY_LON, or midnight to midnight): `status`, `sunset [DATE]`, `list` of texts held for its end; the weekly review waits for its end before it runs (WEEKLY_AFTER_REST), and texts that would go out during it wait (REST_DAY_HOLD_TEXTS); `release` sends what was held, as one text, once it's over; quiet hours (QUIET_HOURS, like 22:00-07:00) hold Kit's non-urgent texts every night the same way, and the brief's text waits for their end when it's within QUIET_HOURS_WAIT minutes",
       "changes": {
         "release": "texts held for the end of the rest day"
       },
@@ -831,6 +899,18 @@
         "allow_why": "Status, sunset, and the list only read.",
         "ask": ["release *", "hold *", "wait *"],
         "ask_why": "release sends texts, hold queues one, and wait sleeps for hours, so each asks."
+      }
+    },
+    {
+      "name": "kit-quietday",
+      "area": "day",
+      "help": "The quiet-day brief: compares Kit's files with the last morning brief (to-dos added, finished, or come due; open alerts; new health problems; more proposals waiting; a desk's section with a new line; more meetings than QUIET_DAY_MEETINGS on the saved calendar) and, when nothing changed, the morning run asks for the short form of the brief (QUIET_DAY, QUIET_DAY_MAX lines); the model still writes the usual brief when mail or the calendar has news. `--json`; holds counts and digests only",
+      "changes": {
+        "check": "Kit's briefs (quiet-day.json and .txt) and its own state, with --write"
+      },
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt, and its state."
       }
     },
     {
@@ -852,7 +932,7 @@
     {
       "name": "kit-degraded",
       "area": "ops",
-      "help": "The morning brief from Kit's files with no model call (budget stop, usage limit, failed or timed-out run), with the saved calendar copy when Outlook is down"
+      "help": "The morning brief from Kit's files with no model call (budget stop, usage limit, failed or timed-out run), with the saved calendar copy when Outlook is down; with LOCAL_FALLBACK on, a model on your own hardware (the models.json profile LOCAL_FALLBACK_PROFILE) writes its summary, [work] lines left out unless LOCAL_FALLBACK_WORK is on"
     },
     {
       "name": "kit-whatsnew",
@@ -861,6 +941,15 @@
       "session": {
         "allow": ["", "*"],
         "allow_why": "It reads the release notes; --write saves only Kit's own briefs."
+      }
+    },
+    {
+      "name": "kit-life",
+      "area": "day",
+      "help": "Your personal-life dashboard: one private page (life.html, readable only by you) with your personal to-dos, important dates, keep in touch, renewals, home upkeep, books, decisions to look back at, and your own desks' panels (.install/life.d/); no [work] line ever; `--open`, `--print`; LIFE_DASHBOARD has the runs rebuild it",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads your personal tools' output and writes only life.html in Kit's folder."
       }
     },
     {
@@ -936,7 +1025,13 @@
       "row": "`doctor.py --score`",
       "of": "shared/doctor.py",
       "area": "ops",
-      "help": "The health score on the dashboard's badge (0 to 100: connectors, runs, audit, open setup questions) and where it lost points"
+      "help": "The health score on the dashboard's badge (0 to 100: connectors, runs, audit, open setup questions) and where it lost points; it keeps the day's score for the trend"
+    },
+    {
+      "row": "`doctor.py --trend`",
+      "of": "shared/doctor.py",
+      "area": "ops",
+      "help": "The health score over the last 30 days (`--days N`) and what moved it: each part's changes of 2 points or more, with the problems that came or went; the dashboard draws the line, and the weekly review gets the lines (HEALTH_TREND_WEEKLY)"
     },
     {
       "name": "kit-metrics",
@@ -975,7 +1070,7 @@
       "name": "kit-release",
       "area": "ops",
       "path": false,
-      "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; never pushes"
+      "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; `--publish` then scans the outgoing commits for secrets (your own scan with RELEASE_SCAN_CMD, or the built-in patterns and RELEASE_SCAN_PATTERNS), pushes the branch (RELEASE_PUSH_CMD, or git push), and only then the tag, and makes the GitHub release with the zip and its notes (gh); `--publish-only` publishes a release already cut. Without them it never pushes"
     },
     {
       "name": "kit-printpatch",

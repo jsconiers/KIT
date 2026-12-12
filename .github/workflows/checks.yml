@@ -194,6 +194,21 @@ jobs:
           python3 tests/test_answers.py
           python3 tests/test_loose_ends.py
           python3 tests/test_whatsnew.py
+      - name: Replies owed, meeting-action closure, dependency radar, timeline, peer lessons, dashboards, and local model tests
+        run: |
+          python3 tests/test_heatmap.py
+          python3 tests/test_closure.py
+          python3 tests/test_depradar.py
+          python3 tests/test_timeline.py
+          python3 tests/test_peer_lessons.py
+          python3 tests/test_desks.py
+          python3 tests/test_local_fallback.py
+      - name: One-step publishing, health trend, quiet day, and quiet hours tests
+        run: |
+          python3 tests/test_release_publish.py
+          python3 tests/test_health_trend.py
+          python3 tests/test_quietday.py
+          python3 tests/test_quiet_hours.py
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

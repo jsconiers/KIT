@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""kit-quietday: is today a quiet day? Compares what Kit's files show now with what they showed at the last
+morning brief, and when nothing changed, the morning run asks for the short form of the brief (1.8.23).
+
+  kit-quietday [check] [--json]     the verdict and why, read-only
+  kit-quietday check --write        the morning run's call: writes briefs/quiet-day.json (the verdict, counts
+                                    only), and briefs/quiet-day.txt (the instruction the run adds to the brief's
+                                    prompt) only when the day is quiet; keeps today's state for tomorrow's
+                                    comparison (--no-save: it doesn't, for a test run)
+
+What counts as new since the last brief: a to-do added to or finished in QUEUE.md; a to-do that came due (due
+today, or due on a day since the last brief); an open alert (briefs/alerts.txt); a health problem that wasn't
+there before (briefs/health.txt); more proposals waiting for approval (commitments, meeting actions, lessons), or
+a phone approval or request today; a section from a hook or desk (briefs/extra-*.txt) with a line it didn't have
+(numbers and dates aside, so "in 3 days" becoming "in 2 days" isn't news); and, when Kit's saved calendar has
+today, more than QUIET_DAY_MEETINGS meetings. The first run has nothing to compare with, so it's never quiet.
+
+The model still reads mail and the calendar: the instruction tells it to write the usual brief when its own steps
+find something new. Settings (Kit's config): QUIET_DAY (off by default), QUIET_DAY_MAX (lines in the short form,
+default 3), QUIET_DAY_MEETINGS (default 2). It never names a to-do, a person, or a section's content: its files
+hold counts and digests.
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+try:
+    import kit_calcache as kc  # noqa: E402
+except ImportError:
+    kc = None
+
+PROG = "kit-quietday"
+WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
+STATE = ".install/state/quiet-day.json"
+
+
+def setting(name, default=""):
+    if os.environ.get(name) is not None:
+        return os.environ[name]
+    m = re.search(rf'^{name}="([^"]*)"', kd.read(kd.CONFIG), re.M)
+    return m.group(1) if m else default
+
+
+def number(name, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(setting(name, str(default)))))
+    except ValueError:
+        return default
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8", "ignore")).hexdigest()[:16]
+
+
+def norm(text):
+    """A line with its numbers and dates taken out, so a countdown doesn't count as a change."""
+    t = re.sub(r"\d+", "#", text.lower())
+    return re.sub(r"\s+", " ", t).strip(" -*•")
+
+
+def queue_state(lines, today):
+    """Open to-dos (digests) and the ones that came due: due today, or due after `since` (filled in later)."""
+    open_ = {}
+    for name in kd.sections(lines):
+        if name == "Done":
+            continue
+        for it in kd.items(lines, name):
+            if it["done"] or it["sub"]:
+                continue
+            due = kd.due_of(it["line"])
+            open_[digest(name + "\t" + it["title"].strip().lower())] = due.isoformat() if due else ""
+    return open_
+
+
+def health_problems():
+    out = []
+    for ln in kd.read(kd.BRIEFS / "health.txt").splitlines():
+        ln = ln.strip()
+        if ln and not ln.lower().startswith(("ok", "all checks passed")):
+            out.append(digest(norm(ln)))
+    return sorted(set(out))
+
+
+def extras():
+    out = {}
+    for p in sorted(kd.BRIEFS.glob("extra-*.txt")):
+        lines = {digest(norm(ln)) for ln in kd.read(p).splitlines() if ln.strip() and norm(ln)}
+        if lines:
+            out[p.stem[len("extra-"):]] = sorted(lines)
+    return out
+
+
+def proposals():
+    b = kd.BRIEFS
+    t = kd.fmt(kd.today())
+
+    def rows(path, word):
+        return sum(1 for ln in kd.read(path).splitlines()
+                   if (ln.startswith("|") and re.search(rf"\|\s*{word}\s*\|", ln))
+                   or (ln.lstrip().lower().startswith(("- [action]", "* [action]")) and kd.proposal_status(ln) == word))
+
+    return {"commitments": rows(b / "pending-commitments.md", "proposed"),
+            "meeting actions": rows(b / "pending-actions.md", "proposed"),
+            "lessons": kd.read(b / "pending-lessons.md").count("<!-- kit-quality:"),
+            "phone today": sum(1 for f in ("phone-approvals.md", "requests.md")
+                               for ln in kd.read(b / f).splitlines() if t in ln)}
+
+
+def meetings(today):
+    """Today's meetings from Kit's saved calendar, or None when it hasn't got today."""
+    if kc is None:
+        return None
+    try:
+        evs, _label, kind = kc.lookup(kd.KIT, today)
+    except Exception:  # noqa: BLE001 - the saved calendar is a help, never a requirement
+        return None
+    if kind != "cache":
+        return None
+    return sum(1 for e in evs if not e.get("all_day"))      # lookup leaves out declined ones
+
+
+def alerts():
+    return sum(1 for ln in kd.read(kd.BRIEFS / "alerts.txt").splitlines() if ln.strip())
+
+
+def snapshot(today):
+    return {"date": today.isoformat(), "queue": queue_state(kd.queue_lines(), today), "health": health_problems(),
+            "extras": extras(), "proposals": proposals()}
+
+
+def load_state():
+    try:
+        return json.loads((kd.KIT / STATE).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    path = kd.KIT / STATE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(state))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def label(iso):
+    d = dt.date.fromisoformat(iso)
+    return f"{WEEKDAYS[d.weekday()]} {d.day:02d}-{d:%b}"
+
+
+def judge(now, before, today, meeting_count, alert_count, max_meetings):
+    """(quiet, reasons, counts): what changed between the snapshot `before` and `now`."""
+    if not before:
+        return False, ["no earlier brief to compare with"], {}
+    since = dt.date.fromisoformat(before["date"])
+    q0, q1 = before.get("queue", {}), now["queue"]
+    added = [k for k in q1 if k not in q0]
+    finished = [k for k in q0 if k not in q1]
+    came_due = [k for k, d in q1.items() if d and since < dt.date.fromisoformat(d) <= today]
+    new_health = [h for h in now["health"] if h not in set(before.get("health", []))]
+    changed = [name for name, lines in now["extras"].items()
+               if set(lines) - set(before.get("extras", {}).get(name, []))]
+    p0, p1 = before.get("proposals", {}), now["proposals"]
+    more = {k: v - p0.get(k, 0) for k, v in p1.items() if k != "phone today" and v > p0.get(k, 0)}
+    counts = {"added": len(added), "finished": len(finished), "came_due": len(came_due), "alerts": alert_count,
+              "new_health_problems": len(new_health), "changed_sections": len(changed),
+              "more_proposals": sum(more.values()), "phone_today": p1.get("phone today", 0),
+              "meetings": meeting_count}
+    reasons = []
+    if added:
+        reasons.append(f"{len(added)} to-do(s) added")
+    if finished:
+        reasons.append(f"{len(finished)} to-do(s) finished or removed")
+    if came_due:
+        reasons.append(f"{len(came_due)} to-do(s) came due")
+    if alert_count:
+        reasons.append(f"{alert_count} open alert(s)")
+    if new_health:
+        reasons.append(f"{len(new_health)} new health problem(s)")
+    if changed:
+        reasons.append("new lines in " + ", ".join(changed[:4]) + (f" and {len(changed) - 4} more" if len(changed) > 4
+                                                                    else ""))
+    if more:
+        reasons.append("more waiting for approval: " + ", ".join(f"{k} +{v}" for k, v in more.items()))
+    if p1.get("phone today"):
+        reasons.append(f"{p1['phone today']} phone approval(s) or request(s) today")
+    if meeting_count is not None and meeting_count > max_meetings:
+        reasons.append(f"{meeting_count} meetings today (more than {max_meetings})")
+    return not reasons, reasons, counts
+
+
+def instruction(since, max_lines, max_meetings, meeting_count):
+    owner = setting("OWNER_NAME", "the owner") or "the owner"
+    when = label(since)
+    cal = (f" Kit's saved calendar shows {meeting_count} meeting(s) today." if meeting_count is not None else "")
+    return (f"Quiet day (kit-quietday): since the last brief ({when}), nothing was added to or finished in QUEUE.md, "
+            "nothing new came due, there are no open alerts or new health problems, nothing new waits for approval, "
+            f"and the sections Kit prepared for this brief have nothing new.{cal} Unless your own steps find "
+            f"something new that {owner} needs today (mail that needs {owner}, more than {max_meetings} meetings "
+            "on today's calendar, a trading read or an agentic position that calls for action, or anything you "
+            "would normally put first), write the short form. In the brief: the heading and the health section "
+            f"as usual, then a \"Quiet day\" section with at most {max_lines} lines on what still matters today "
+            "(the day's meetings, what's due next), then only the sections that have something new. In each "
+            f"short text: the first line as usual, then \"Quiet day: nothing new since {when}\", at most "
+            f"{max_lines} more lines, and the usual last line. If you find something new, write the usual brief "
+            "and leave this out.")
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", nargs="?", default="check", choices=["check"])
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true", help="write briefs/quiet-day.json and, when quiet, .txt")
+    ap.add_argument("--no-save", dest="save", action="store_false", help="don't keep today's state")
+    a = ap.parse_args(argv)
+    today = kd.today()
+    max_lines = number("QUIET_DAY_MAX", 3, 1, 10)
+    max_meetings = number("QUIET_DAY_MEETINGS", 2, 0, 20)
+    state = load_state()
+    before = state.get("prior") if state.get("date") == today.isoformat() else state.get("current")
+    now = snapshot(today)
+    meeting_count = meetings(today)
+    quiet, reasons, counts = judge(now, before, today, meeting_count, alerts(), max_meetings)
+    since = before["date"] if before else None
+    out = {"date": today.isoformat(), "quiet": quiet, "since": since, "reasons": reasons, "counts": counts}
+    if a.write:
+        kd.BRIEFS.mkdir(parents=True, exist_ok=True)
+        path = kd.BRIEFS / "quiet-day.json"
+        path.write_text(json.dumps(out, indent=1) + "\n")
+        os.chmod(path, 0o600)
+        txt = kd.BRIEFS / "quiet-day.txt"
+        if quiet:
+            txt.write_text(instruction(since, max_lines, max_meetings, meeting_count) + "\n")
+            os.chmod(txt, 0o600)
+        else:
+            txt.unlink(missing_ok=True)
+        if a.save:
+            prior = state.get("prior") if state.get("date") == today.isoformat() else state.get("current")
+            save_state({"date": today.isoformat(), "current": now, "prior": prior})
+    if a.json:
+        print(json.dumps(out, indent=1))
+    elif quiet:
+        print(f"Quiet: nothing new since {label(since)}'s brief.")
+    else:
+        print("Not quiet: " + "; ".join(reasons) + ".")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

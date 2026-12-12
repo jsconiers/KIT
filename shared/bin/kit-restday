@@ -16,7 +16,10 @@ for it to end, and Kit's texts held until then (1.8.18).
 
 Settings (Kit's config): REST_DAY (a day's name; empty means none), REST_DAY_BOUNDS (sunset or midnight),
 REST_DAY_LAT and REST_DAY_LON (where sunset is worked out), REST_DAY_MARGIN (minutes after sunset, default 10),
-REST_DAY_HOLD_TEXTS and WEEKLY_AFTER_REST (on by default). Replies to texts you send Kit are never held: you asked.
+REST_DAY_HOLD_TEXTS and WEEKLY_AFTER_REST (on by default). Quiet hours (1.8.23): QUIET_HOURS ("22:00-07:00"; empty
+means none) holds Kit's non-urgent texts every night the same way, released by the first run after they end; the
+brief's text waits for their end instead when it's within QUIET_HOURS_WAIT minutes (default 90). Replies to texts you
+send Kit are never held: you asked.
 Held texts stay in Kit's own folder (.install/state/restday-held.jsonl, readable only by you) until they're sent.
 """
 import argparse
@@ -41,11 +44,24 @@ def span(seconds):
     return f"{m // 60} h {m % 60:02d} min" if m >= 60 else f"{m} min"
 
 
+def quiet_line(s):
+    if s.quiet_problem:
+        return f"Quiet hours: {s.quiet_problem}."
+    if not s.quiet:
+        return "Quiet hours: none (QUIET_HOURS is empty)."
+    (sh, sm), (eh, em) = s.quiet
+    q = s.quiet_window()
+    return (f"Quiet hours: {sh:02d}:{sm:02d} to {eh:02d}:{em:02d}, " +
+            (f"under way until {when(q[1])}" if q else "not now") + "; non-urgent texts wait for their end.")
+
+
 def cmd_status(a, s):
     prob = s.problem()
     if not s.day:
-        out = {"rest_day": None}
-        print(json.dumps(out) if a.json else "No rest day set (REST_DAY is empty).")
+        q = s.quiet_window()
+        out = {"rest_day": None, "quiet_hours": bool(s.quiet), "quiet_now": bool(q),
+               "quiet_ends": q[1].isoformat(timespec="minutes") if q else None, "held": len(kr.held())}
+        print(json.dumps(out) if a.json else "No rest day set (REST_DAY is empty).\n" + quiet_line(s))
         return 0
     if prob:
         print(json.dumps({"rest_day": s.day, "problem": prob}) if a.json else f"{PROG}: {prob}", file=sys.stdout)
@@ -55,10 +71,13 @@ def cmd_status(a, s):
     inside = bool(w and w[0] <= t < w[1])
     held = kr.held()
     if a.json:
+        q = s.quiet_window(t)
         print(json.dumps({"rest_day": s.day, "bounds": s.bounds, "inside": inside,
                           "begins": w[0].isoformat(timespec="minutes") if w else None,
                           "ends": w[1].isoformat(timespec="minutes") if w else None,
-                          "held": len(held), "hold_texts": s.hold_texts, "weekly_waits": s.weekly_wait}, indent=2))
+                          "held": len(held), "hold_texts": s.hold_texts, "weekly_waits": s.weekly_wait,
+                          "quiet_hours": bool(s.quiet), "quiet_now": bool(q),
+                          "quiet_ends": q[1].isoformat(timespec="minutes") if q else None}, indent=2))
         return 0
     if inside:
         print(f"The rest day ({s.day}) is under way: it ends {when(w[1])} (in {span((w[1] - t).total_seconds())}).")
@@ -67,6 +86,7 @@ def cmd_status(a, s):
     print(f"Texts: {'held until it ends' if s.hold_texts else 'sent as usual'} ({len(held)} held now). "
           f"Weekly review: {'waits for it to end' if s.weekly_wait else 'runs on time'}."
           + (f" Bounds: sunset, {s.margin} minutes' margin." if s.bounds == "sunset" else " Bounds: midnight."))
+    print(quiet_line(s))
     return 0
 
 
@@ -128,8 +148,10 @@ def cmd_release(a, s):
     recs = kr.held()
     if not recs:
         return 0
-    if s.current():
-        print(f"{len(recs)} held; the rest day isn't over yet.")
+    w = s.hold_window()
+    if w:
+        print(f"{len(recs)} held; {'the rest day' if w[2] == 'rest day' else 'quiet hours'} "
+              f"{'isn' if w[2] == 'rest day' else 'aren'}'t over yet.")
         return 0
     text = kr.combined(recs)
     if a.dry_run:

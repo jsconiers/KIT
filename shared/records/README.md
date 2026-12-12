@@ -30,6 +30,7 @@ never the document itself.
 | `artifact-pointer` | A library holding's accession and document number, title, type, status, version, date, and library path | `CATALOG.md` in the library |
 | `demand-rollup` | Per project, counts of demands and tickets by status, and a short list with due dates | `demands/REGISTER.md` in the library, or the register named in `demands.md` |
 | `handoff-pointer` | A handoff brief's date, title, one-paragraph standing, and section names | `artifacts/<project>/handoff/handoff-*.md` in the library |
+| `pulse` | This Kit's counts only: replies owed, meeting actions open and likely done, flagged platforms and the documents on them, timeline findings, peer lessons waiting, open questions, review readiness. No names, titles, subjects, or projects (1.8.23) | What kit-heatmap, kit-closure, kit-depradar, kit-timeline, kit-peer-lessons, kit-questions, and kit-review-loop last wrote (`shared/kit_pulse.py`); only when `pulse` is in Publish |
 
 The library is the folder named under **Library root** in `memory/context/library.md`.
 kit-publish skips quietly what isn't there. The schemas are in `schema/`, one per type.

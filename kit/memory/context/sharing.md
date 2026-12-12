@@ -23,8 +23,11 @@ Kit id and turn on at least one record type below. Record formats are in
   record's id.
 - **Owner role:** not set. Your role, not your name, for example `solutions architect`.
 - **Publish:** none. Any of: status-snapshot, decision, lesson, artifact-pointer, demand-rollup,
-  handoff-pointer, expertise. Expertise publishes the topics you list in `expertise.md` (your role,
-  each topic's self-declared level, and evidence links); leave it out to share none.
+  handoff-pointer, expertise, pulse. Expertise publishes the topics you list in `expertise.md` (your role,
+  each topic's self-declared level, and evidence links); leave it out to share none. Pulse publishes counts only
+  (replies owed, meeting actions, platforms and documents at risk, timeline findings, peer lessons waiting, open
+  questions, review readiness), so `kit-peers` on your peers' Kits can set yours beside theirs; leave it out to
+  share none.
 - **Overload threshold:** 8. Open demands, IAs, GDSs, and POCs per Kit at or above which the team
   load view (`kit-team load`, the team dashboard) flags a Kit as overloaded.
 - **Include projects:** all. Or a comma-separated list of project names.

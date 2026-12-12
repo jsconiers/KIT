@@ -719,9 +719,11 @@ function Complete-Run {
 # The rest day (REST_DAY, 1.8.18; kit-restday): a weekly review that starts during it waits for it to end, before
 # taking the run lock (WEEKLY_AFTER_REST, on by default; a test run doesn't wait), and every run sends what was held
 # during it as one text once it's over (a Mac's Messages only; on Windows they stay listed in kit-restday list).
+# Quiet hours (QUIET_HOURS, 1.8.23) hold texts the same way.
 $kitRestday = Join-Path $KitHome ".install\shared\bin\kit-restday"
-if ((Cfg "REST_DAY" "") -ne "" -and (Test-Path -LiteralPath $kitRestday) -and $Mode -ne "replay") {
-    if ($Mode -eq "weekly" -and $Test -eq "") {
+if (((Cfg "REST_DAY" "") -ne "" -or (Cfg "QUIET_HOURS" "") -ne "") -and (Test-Path -LiteralPath $kitRestday) -and
+    $Mode -ne "replay") {
+    if ($Mode -eq "weekly" -and $Test -eq "" -and (Cfg "REST_DAY" "") -ne "") {
         [void](Invoke-KitPy $kitRestday @("wait", "--max-hours", "8") 30000)
     }
     [void](Invoke-KitPy $kitRestday @("release") 120)
@@ -1109,6 +1111,64 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $wnrc = Invoke-KitPy $kitNew @("--month", "last", "--write", "--brief") 60 $wnTxt
         if ($wnrc -ne 0 -or -not (Test-NonEmpty $wnTxt)) { Remove-Item -LiteralPath $wnTxt -Force -ErrorAction SilentlyContinue }
     }
+    # Replies you owe (REPLIES_OWED_WEEKLY, default on; 1.8.23): on the weekly review, kit-heatmap lists who you owe a
+    # reply, by person and how long: your approved meeting actions still open, and, when MAIL_INBOX_FILE and
+    # MAIL_SENT_FILE name saved mail, messages that asked you something with no reply. Never texted, no model call,
+    # [work].
+    $mailIn = (Cfg "MAIL_INBOX_FILE" "") -replace '^~', $HOME
+    $mailOut = (Cfg "MAIL_SENT_FILE" "") -replace '^~', $HOME
+    $kitHeat = Join-Path $binDir "kit-heatmap"
+    if ($Mode -eq "weekly" -and (Cfg "REPLIES_OWED_WEEKLY" "on") -ne "off" -and (Test-Path -LiteralPath $kitHeat)) {
+        $hmTxt = Join-Path $briefsDir "extra-replies-owed.txt"
+        $hmArgs = @()
+        if ($mailIn -ne "" -and $mailOut -ne "") { $hmArgs = @("--inbox", $mailIn, "--sent", $mailOut) }
+        $env:HEATMAP_HOT_DAYS = Cfg "HEATMAP_HOT_DAYS" "7"
+        $hmrc = Invoke-KitPy $kitHeat ($hmArgs + @("--write", "--brief")) 120 $hmTxt
+        if ($hmrc -ne 0 -or -not (Test-NonEmpty $hmTxt)) { Remove-Item -LiteralPath $hmTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Meeting actions done or open (MEETING_CLOSURE_WEEKLY, default on; 1.8.23): kit-closure marks each approved
+    # meeting action likely done or still open from the saved mail and the project's documents. Nothing is ticked.
+    $kitClose = Join-Path $binDir "kit-closure"
+    $actLog = Join-Path $KitHome ".install\actions\log.jsonl"
+    if ($Mode -eq "weekly" -and (Cfg "MEETING_CLOSURE_WEEKLY" "on") -ne "off" -and (Test-NonEmpty $actLog) -and
+        (Test-Path -LiteralPath $kitClose)) {
+        $mcTxt = Join-Path $briefsDir "extra-meeting-closure.txt"
+        $mcArgs = @("list")
+        if ($mailOut -ne "") { $mcArgs += @("--sent", $mailOut) }
+        if ($mailIn -ne "") { $mcArgs += @("--inbox", $mailIn) }
+        $mcrc = Invoke-KitPy $kitClose ($mcArgs + @("--write", "--brief")) 180 $mcTxt
+        if ($mcrc -ne 0 -or -not (Test-NonEmpty $mcTxt)) { Remove-Item -LiteralPath $mcTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Dependency radar (DEPENDENCY_RADAR_BRIEF, default on; 1.8.23): the IAs and GDSs that depend on a platform
+    # kit-lifecycle flags. Read-only, no model call, [work].
+    $kitRadar = Join-Path $binDir "kit-depradar"
+    if ($Mode -eq "weekly" -and (Cfg "DEPENDENCY_RADAR_BRIEF" "on") -ne "off" -and (Test-Path -LiteralPath $kitRadar)) {
+        $drTxt = Join-Path $briefsDir "extra-dependency-radar.txt"
+        $drrc = Invoke-KitPy $kitRadar @("--write", "--brief") 300 $drTxt
+        if ($drrc -ne 0 -or -not (Test-NonEmpty $drTxt)) { Remove-Item -LiteralPath $drTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Peer lessons (PEER_LESSONS_BRIEF, default on; 1.8.23): how many lessons other Kits share wait for your yes or no.
+    $kitPeerL = Join-Path $binDir "kit-peer-lessons"
+    $teamDb = Join-Path $KitHome ".install\cache\team.db"
+    if ($Mode -eq "weekly" -and (Cfg "PEER_LESSONS_BRIEF" "on") -ne "off" -and (Test-Path -LiteralPath $teamDb) -and
+        (Test-Path -LiteralPath $kitPeerL)) {
+        $plTxt = Join-Path $briefsDir "extra-peer-lessons.txt"
+        $plrc = Invoke-KitPy $kitPeerL @("brief") 60 $plTxt
+        if ($plrc -ne 0 -or -not (Test-NonEmpty $plTxt)) { Remove-Item -LiteralPath $plTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Health trend (HEALTH_TREND_WEEKLY, default on; 1.8.23): the health score over the last 30 days and what moved it.
+    $doctorPy = Join-Path $KitHome ".install\shared\doctor.py"
+    if ($Mode -eq "weekly" -and (Cfg "HEALTH_TREND_WEEKLY" "on") -ne "off" -and (Test-Path -LiteralPath $doctorPy)) {
+        $htTxt = Join-Path $briefsDir "extra-health-trend.txt"
+        $htrc = Invoke-KitPy $doctorPy @("--trend", "--brief") 60 $htTxt
+        if ($htrc -ne 0 -or -not (Test-NonEmpty $htTxt)) { Remove-Item -LiteralPath $htTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Personal-life page (LIFE_DASHBOARD, default off; 1.8.23): the morning and weekly runs rebuild life.html (kit-life).
+    $kitLife = Join-Path $binDir "kit-life"
+    if ((Cfg "LIFE_DASHBOARD" "off") -eq "on" -and (Test-Path -LiteralPath $kitLife)) {
+        $lrc = Invoke-KitPy $kitLife @() 300
+        if ($lrc -ne 0) { Write-Log "== $(Get-Date) kit-life failed (exit $lrc)" }
+    }
     foreach ($f in @($datesTxt, $renewTxt, $missingTxt)) {
         if (-not (Test-NonEmpty $f)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
@@ -1156,6 +1216,21 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     }
     if ($ConnectLine -ne "") {
         $promptText += "`n`nConnector check before this run (kit-connect test): put this line, as written, at the top of the brief (below the Audit issue section, if there is one), and if any server says FAIL, add `"Connectors: `" plus the failing server names to the health problems at the top of the text: $ConnectLine"
+    }
+}
+# The quiet-day brief (QUIET_DAY, 1.8.23; kit-quietday): when nothing changed in Kit's files since the last morning
+# brief, ask for the short form (the model still writes the usual brief when its own steps find something new). A
+# test run doesn't keep today's state. No model call.
+$kitQuietday = Join-Path $KitHome ".install\shared\bin\kit-quietday"
+$quietTxt = Join-Path $KitHome "briefs\quiet-day.txt"
+if ($Mode -eq "morning" -and (Cfg "QUIET_DAY" "off") -eq "on" -and (Test-Path -LiteralPath $kitQuietday)) {
+    $qdArgs = @("check", "--write")
+    if ($Test -ne "") { $qdArgs += "--no-save" }
+    if ((Invoke-KitPy $kitQuietday $qdArgs 60) -ne 0) {
+        Remove-Item -LiteralPath $quietTxt -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-NonEmpty $quietTxt) {
+        $promptText += "`n`n" + ((Get-Content -LiteralPath $quietTxt -Raw -Encoding UTF8).Trim())
     }
 }
 # Usage-limit early warning (USAGE_LIMIT_MONTHLY_USD): kit-cost prints one line when this month's spend

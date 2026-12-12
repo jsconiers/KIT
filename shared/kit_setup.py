@@ -74,12 +74,17 @@ ASK = [
 # Kit's own commands: what Claude Code runs without asking in a session (ALLOW), and what asks every time (ASK),
 # each command with its reason.
 ALLOW += [
+    # kit-heatmap: It reads the mail files you give it and Kit's own files, and writes only Kit's briefs.
+    "Bash(kit-heatmap)", "Bash(kit-heatmap *)",
     # kit-commitments: sweep reads session journals and, with --write, saves only Kit's own commitments list;
     # mark changes only that list.
     "Bash(kit-commitments sweep)", "Bash(kit-commitments sweep *)", "Bash(kit-commitments mark *)",
     # kit-actions: Proposing, listing, showing, and the log change nothing but Kit's own proposals.
     "Bash(kit-actions)", "Bash(kit-actions list)", "Bash(kit-actions list *)", "Bash(kit-actions show *)",
     "Bash(kit-actions log)", "Bash(kit-actions brief)", "Bash(kit-actions propose *)",
+    # kit-closure: Listing and showing only read the actions, the queue, the mail files, and the project's
+    # documents; list --write saves only Kit's briefs.
+    "Bash(kit-closure)", "Bash(kit-closure list)", "Bash(kit-closure list *)", "Bash(kit-closure show *)",
     # kit-feedback: Kit's own private feedback log; it is never shared or texted.
     "Bash(kit-feedback *)",
     # kit-decision-journal: Its reading commands; add and review change the journal only with --write, so Claude
@@ -214,6 +219,12 @@ ALLOW += [
     "Bash(kit-questions sync *)", "Bash(kit-questions register)", "Bash(kit-questions register *)",
     # kit-templatecheck: The template version scan only reads drafts and templates.
     "Bash(kit-templatecheck scan)", "Bash(kit-templatecheck scan *)",
+    # kit-depradar: It reads kit-lifecycle's flags and the library's documents; --write saves only its report in
+    # the radar folder.
+    "Bash(kit-depradar)", "Bash(kit-depradar *)",
+    # kit-timeline: It only reads the document and the setup; --write saves only its report in the project's
+    # reviews/ folder.
+    "Bash(kit-timeline)", "Bash(kit-timeline *)",
     # kit-techdebt: Only the reading commands: add, set, accept, and close change the team's register in the
     # library with --write, so Claude Code asks first, as for kit-facts set.
     "Bash(kit-techdebt)", "Bash(kit-techdebt list)", "Bash(kit-techdebt list *)", "Bash(kit-techdebt show *)",
@@ -222,6 +233,13 @@ ALLOW += [
     # kit-teammap: The team coverage map reads Kit's registers (and PPM Express, read only) and writes only
     # Kit's own files (the coverage file, briefs/teammap-*).
     "Bash(kit-teammap)", "Bash(kit-teammap *)",
+    # kit-peer-lessons: Listing, showing, the brief line, and the states only read the team cache and your
+    # decisions.
+    "Bash(kit-peer-lessons)", "Bash(kit-peer-lessons list)", "Bash(kit-peer-lessons list *)",
+    "Bash(kit-peer-lessons show *)", "Bash(kit-peer-lessons brief)", "Bash(kit-peer-lessons states)",
+    "Bash(kit-peer-lessons states *)",
+    # kit-peers: It reads Kit's own files and the team cache, and writes only peers.html in Kit's folder.
+    "Bash(kit-peers)", "Bash(kit-peers *)",
     # kit-brieflint: Checking a brief, listing the rules, and reading the log only read.
     "Bash(kit-brieflint check *)", "Bash(kit-brieflint rules)", "Bash(kit-brieflint log)",
     "Bash(kit-brieflint log *)",
@@ -238,8 +256,13 @@ ALLOW += [
     # kit-restday: Status, sunset, and the list only read.
     "Bash(kit-restday)", "Bash(kit-restday status)", "Bash(kit-restday status *)", "Bash(kit-restday sunset)",
     "Bash(kit-restday sunset *)", "Bash(kit-restday list)",
+    # kit-quietday: It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt,
+    # and its state.
+    "Bash(kit-quietday)", "Bash(kit-quietday *)",
     # kit-whatsnew: It reads the release notes; --write saves only Kit's own briefs.
     "Bash(kit-whatsnew)", "Bash(kit-whatsnew *)",
+    # kit-life: It reads your personal tools' output and writes only life.html in Kit's folder.
+    "Bash(kit-life)", "Bash(kit-life *)",
     # kit-wrap: The end-of-day wrap reads Kit's files and writes only its own wrap file.
     "Bash(kit-wrap)", "Bash(kit-wrap *)",
     # kit-sessions: It reads the transcripts and writes only its own file in briefs/.
@@ -266,6 +289,10 @@ ASK += [
     # kit-actions: Approving a meeting action puts it in the queue, and dropping one decides it: each asks,
     # every time.
     "Bash(kit-actions approve *)", "Bash(kit-actions drop *)",
+    # kit-closure: close ticks to-dos in the queue, so it asks every time.
+    "Bash(kit-closure close *)", "Bash(kit-closure *--yes*)",
+    # kit-author: Taking a reader off the team deletes their record, so it asks.
+    "Bash(*kit-author readers remove*)",
     # kit-library: Changing what the library catalogs (collections, tags, rules, exclusions) asks first; copying
     # to the phone mirror (iCloud) and staging a file to text both send files off the Mac, so they ask too.
     "Bash(kit-library add *)", "Bash(kit-library remove *)", "Bash(kit-library about *)", "Bash(kit-library tag *)",
@@ -295,6 +322,9 @@ ASK += [
     "Bash(kit-second-opinion run *)", "Bash(kit-second-opinion check *)", "Bash(kit-second-opinion set *)",
     # kit-rehearse: A rehearsal runs Claude on a document (a paid run), so it asks first.
     "Bash(kit-rehearse *)",
+    # kit-peer-lessons: Accepting adds another person's lesson to the ones every session loads, and declining
+    # decides it: each asks.
+    "Bash(kit-peer-lessons accept *)", "Bash(kit-peer-lessons decline *)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.

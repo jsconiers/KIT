@@ -10,6 +10,11 @@ Settings, in Kit's config (shared/morning/config):
   REST_DAY_MARGIN     minutes after sunset before the day counts as over (default 10)
   REST_DAY_HOLD_TEXTS on (the default): Kit's own texts wait until the day ends and go as one text then
   WEEKLY_AFTER_REST   on (the default): a weekly review that starts during the day waits for it to end
+  QUIET_HOURS         your quiet hours, every day (1.8.23): "22:00-07:00", "10pm-7am", or empty (the default, none).
+                      Kit's non-urgent texts that would go out inside them wait and go as one text after they end,
+                      like the rest day's; urgent ones (kit-text --urgent) and replies to your texts never wait
+  QUIET_HOURS_WAIT    minutes (default 90): when the brief's text comes this close to the end of quiet hours, it
+                      waits for the end and goes then, instead of waiting for the next run
 
 Sunset is NOAA's general solar position method (refraction included, 90.833 degrees from the zenith), good to a
 minute or two away from the poles; no network. Times are the computer's own local time.
@@ -100,6 +105,39 @@ class Settings:
             self.margin = 10
         self.hold_texts = setting(cfg, "REST_DAY_HOLD_TEXTS", "on").lower() != "off"
         self.weekly_wait = setting(cfg, "WEEKLY_AFTER_REST", "on").lower() != "off"
+        self.quiet, self.quiet_problem = parse_quiet(setting(cfg, "QUIET_HOURS"))
+        try:
+            self.quiet_wait = max(0, min(int(setting(cfg, "QUIET_HOURS_WAIT", "90")), 600))
+        except ValueError:
+            self.quiet_wait = 90
+
+    def quiet_window(self, at=None):
+        """(start, end) when AT (default now) is inside quiet hours, else None. Aware datetimes."""
+        if not self.quiet:
+            return None
+        at = (at or now()).astimezone()
+        (sh, sm), (eh, em) = self.quiet
+        day = at.date()
+        for d in (day - dt.timedelta(days=1), day):
+            start = dt.datetime.combine(d, dt.time(sh, sm)).astimezone()
+            end_day = d + dt.timedelta(days=1) if (eh, em) <= (sh, sm) else d
+            end = dt.datetime.combine(end_day, dt.time(eh, em)).astimezone()
+            if start <= at < end:
+                return start, end
+        return None
+
+    def hold_window(self, at=None):
+        """(start, end, kind) when Kit's non-urgent texts wait now: the rest day's (REST_DAY_HOLD_TEXTS) or quiet
+        hours'; None otherwise. When both hold, the later end."""
+        at = at or now()
+        found = []
+        w = self.current(at) if self.hold_texts else None
+        if w:
+            found.append((w[0], w[1], "rest day"))
+        q = self.quiet_window(at)
+        if q:
+            found.append((q[0], q[1], "quiet hours"))
+        return max(found, key=lambda x: x[1]) if found else None
 
     def problem(self):
         """Why the rest day can't be worked out, or None (also None when there's no rest day)."""
@@ -155,23 +193,62 @@ class Settings:
         return None
 
 
+def parse_quiet(value):
+    """((start hour, minute), (end hour, minute)) from "22:00-07:00" or "10pm-7am", and a problem or None."""
+    v = (value or "").strip().lower()
+    if not v or v in ("off", "none"):
+        return None, None
+    parts = re.split(r"\s*(?:-|–|to)\s*", v)
+    if len(parts) != 2:
+        return None, f"QUIET_HOURS {value!r} isn't a range like 22:00-07:00"
+    out = []
+    for p in parts:
+        m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", p.replace(".", ""))
+        if not m:
+            return None, f"QUIET_HOURS {value!r}: {p!r} isn't a time"
+        h, mi = int(m.group(1)), int(m.group(2) or 0)
+        if m.group(3):
+            if not 1 <= h <= 12:
+                return None, f"QUIET_HOURS {value!r}: {p!r} isn't a time"
+            h = h % 12 + (12 if m.group(3) == "pm" else 0)
+        if h > 23 or mi > 59:
+            return None, f"QUIET_HOURS {value!r}: {p!r} isn't a time"
+        out.append((h, mi))
+    if out[0] == out[1]:
+        return None, f"QUIET_HOURS {value!r} starts and ends at the same time"
+    return (out[0], out[1]), None
+
+
 def holding(cfg=None, at=None):
-    """True when Kit's non-urgent texts should wait: inside the rest day, with REST_DAY_HOLD_TEXTS on."""
+    """True when Kit's non-urgent texts should wait: inside the rest day (REST_DAY_HOLD_TEXTS on) or quiet hours."""
+    return bool(Settings(cfg).hold_window(at))
+
+
+def brief_decision(cfg=None, at=None):
+    """For the brief's text: ("send", None), ("hold", end), or ("wait", seconds) when quiet hours end within
+    QUIET_HOURS_WAIT minutes (and the rest day isn't holding it)."""
     s = Settings(cfg)
-    return bool(s.hold_texts and s.current(at))
+    at = at or now()
+    w = s.hold_window(at)
+    if not w:
+        return "send", None
+    if w[2] == "quiet hours" and (w[1] - at).total_seconds() <= s.quiet_wait * 60:
+        return "wait", max(0.0, (w[1] - at).total_seconds())
+    return "hold", w[1]
 
 
 def hold(text, source="", cfg=None, at=None):
-    """Keep TEXT for the end of the rest day. True when held, False when it's not the rest day (send it now)."""
+    """Keep TEXT for the end of the rest day or of quiet hours. True when held, False when neither is holding texts
+    (send it now)."""
     s = Settings(cfg)
-    w = s.current(at) if s.hold_texts else None
+    w = s.hold_window(at)
     if not w:
         return False
     HELD.parent.mkdir(parents=True, exist_ok=True)
     new = not HELD.exists()
     with open(HELD, "a", encoding="utf-8") as f:
         f.write(json.dumps({"held": (at or now()).isoformat(timespec="seconds"), "until": w[1].isoformat(
-            timespec="seconds"), "source": source, "text": text}) + "\n")
+            timespec="seconds"), "kind": w[2], "source": source, "text": text}) + "\n")
     if new and os.name != "nt":
         os.chmod(HELD, 0o600)
     return True
@@ -196,7 +273,9 @@ def combined(recs, limit=1500):
     """One text for everything held: each one numbered, cut to fit."""
     if not recs:
         return ""
-    head = f"Held during the rest day ({len(recs)}):"
+    kinds = {r.get("kind") or "rest day" for r in recs}
+    head = (f"Held during the rest day ({len(recs)}):" if kinds == {"rest day"} else
+            f"Held during quiet hours ({len(recs)}):" if kinds == {"quiet hours"} else f"Held for you ({len(recs)}):")
     body = []
     room = limit - len(head) - 2
     each = max(80, room // len(recs) - 6)

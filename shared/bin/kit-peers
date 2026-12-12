@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""kit-peers: you beside your peers: your numbers next to the counts the team's Kits share.
+
+  kit-peers [--json] [--write] [--open] [--cache PATH]
+
+Your numbers come from what your desks last wrote (shared/kit_pulse.py: replies you owe, meeting actions open and
+likely done, the flagged platforms your documents depend on, timeline findings, peer lessons waiting, open questions,
+and review readiness). Your peers' come from their Kits' pulse records in the team cache: kit-team sync brings them
+in, and a Kit shares one only when its owner puts pulse in Publish in sharing.md. Each line gives the measure, you,
+the team's median (your peers' numbers, not yours), and each Kit by its id and role; a Kit whose numbers are more
+than 14 days old is marked stale. Counts only: nobody's names, titles, subjects, or projects are on it.
+
+--write saves peers.html in Kit's folder, readable only by you and never shared; --open opens it. Other Kits'
+numbers are their own report: shown, not checked. Read-only otherwise. Work content: it stays out of texts.
+"""
+import argparse
+import datetime as dt
+import html
+import json
+import os
+import pathlib
+import statistics
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_pulse  # noqa: E402
+import kit_transport as kt  # noqa: E402
+
+PROG = "kit-peers"
+STALE_DAYS = 14
+HIGHER_BETTER = {"actions_likely_done", "reviews_ready"}
+e = html.escape
+
+
+def peers(cache_path, me):
+    path = pathlib.Path(cache_path) if cache_path else kt.DEFAULT_DB
+    if not path.exists():
+        return []
+    cache = kt.Cache(str(path))
+    try:
+        recs = cache.records(type="pulse")
+    finally:
+        cache.close()
+    latest = {}
+    for r in recs:
+        if r.get("kit_id") == me or not isinstance((r.get("body") or {}).get("counts"), dict):
+            continue
+        if r["kit_id"] not in latest or str(r.get("updated")) > str(latest[r["kit_id"]].get("updated")):
+            latest[r["kit_id"]] = r
+    out = []
+    for kid in sorted(latest):
+        r = latest[kid]
+        try:
+            age = (kit_pulse.today() - dt.date.fromisoformat(r["body"]["as_of"])).days
+        except (KeyError, TypeError, ValueError):
+            age = None
+        counts = {k: v for k, v in r["body"]["counts"].items()
+                  if k in kit_pulse.NAMES and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+        out.append({"kit_id": kid, "role": str(r.get("owner_role") or "")[:60], "as_of": r["body"].get("as_of"),
+                    "age": age, "stale": age is None or age > STALE_DAYS, "counts": counts})
+    return out
+
+
+def table(mine, others):
+    rows = []
+    for k in kit_pulse.NAMES:
+        theirs = [p["counts"][k] for p in others if k in p["counts"] and not p["stale"]]
+        if k not in mine["counts"] and not theirs:
+            continue
+        med = statistics.median(theirs) if theirs else None
+        you = mine["counts"].get(k)
+        lean = ""
+        if you is not None and med is not None and you != med:
+            better = (you > med) == (k in HIGHER_BETTER)
+            lean = "better than the median" if better else "worse than the median"
+        rows.append({"measure": k, "label": kit_pulse.LABELS[k], "you": you, "median": med, "lean": lean,
+                     "kits": {p["kit_id"]: p["counts"].get(k) for p in others}})
+    return rows
+
+
+def num(v):
+    if v is None:
+        return "–"
+    return str(int(v)) if float(v).is_integer() else f"{v:.1f}"
+
+
+def text(mine, others, rows):
+    if not rows:
+        return (f"{PROG}: no numbers yet: your desks haven't written theirs (kit-heatmap, kit-closure, kit-depradar, "
+                "kit-timeline with --write), and no peer shares a pulse (kit-team sync brings them in)")
+    heads = ["Measure", "You", "Median"] + [p["kit_id"] + (" (stale)" if p["stale"] else "") for p in others]
+    body = [[r["label"], num(r["you"]), num(r["median"])] + [num(r["kits"][p["kit_id"]]) for p in others] for r in rows]
+    widths = [max(len(str(x[i])) for x in [heads] + body) for i in range(len(heads))]
+    line = lambda cells: "  ".join(str(c).ljust(w) for c, w in zip(cells, widths)).rstrip()  # noqa: E731
+    out = [f"You beside your peers, {mine['as_of']} (counts only)", "", line(heads), line(["-" * w for w in widths])]
+    out += [line(b) for b in body]
+    if others:
+        out += [""] + [f"{p['kit_id']}: {p['role'] or 'role not given'}, numbers of {p['as_of'] or '?'}"
+                       + (" (stale: left out of the median)" if p["stale"] else "") for p in others]
+    else:
+        out += ["", "No peer shares a pulse yet: a Kit shares one when its owner puts pulse in Publish (sharing.md)."]
+    return "\n".join(out)
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>You beside your peers</title>
+<style>body{{font:15px/1.5 system-ui,Arial,sans-serif;margin:1.5rem;max-width:72rem;color:#1d1d1f}}
+table{{border-collapse:collapse;margin-top:1rem}}
+th,td{{border-bottom:1px solid #ddd;padding:.35rem .7rem;text-align:right}}
+th:first-child,td:first-child{{text-align:left}}td.you{{font-weight:600}}.better{{color:#1b5e20}}.worse{{color:#8a1c1c}}
+.meta{{color:#555}}.stale{{color:#999}}</style></head><body>
+<h1>You beside your peers</h1><p class="meta">{as_of}. Counts only: nobody's names, titles, or projects. The median is
+your peers' numbers, not yours; a Kit's numbers more than {stale} days old are marked stale and left out of it. Other
+Kits' numbers are their own report. This page is yours alone (kit-peers).</p>
+<table><thead><tr><th scope="col">Measure</th><th scope="col">You</th><th scope="col">Median</th>{heads}</tr></thead>
+<tbody>{rows}</tbody></table>{kits}</body></html>
+"""
+
+
+def page(mine, others, rows):
+    heads = "".join(f'<th scope="col" class="{"stale" if p["stale"] else ""}">{e(p["kit_id"])}<br>'
+                    f'<span class="meta">{e(p["role"])}</span></th>' for p in others)
+    body = ""
+    for r in rows:
+        cls = "better" if r["lean"].startswith("better") else "worse" if r["lean"].startswith("worse") else ""
+        body += (f'<tr><th scope="row">{e(r["label"])}</th><td class="you {cls}" title="{e(r["lean"])}">{num(r["you"])}'
+                 f'</td><td>{num(r["median"])}</td>'
+                 + "".join(f'<td class="{"stale" if p["stale"] else ""}">{num(r["kits"][p["kit_id"]])}</td>'
+                           for p in others) + "</tr>")
+    kits = "".join(f'<li>{e(p["kit_id"])}: {e(p["role"] or "role not given")}, numbers of {e(str(p["as_of"]))}'
+                   f'{" (stale)" if p["stale"] else ""}</li>' for p in others)
+    kits = f'<ul class="meta">{kits}</ul>' if kits else \
+        '<p class="meta">No peer shares a pulse yet: a Kit shares one when its owner puts pulse in Publish.</p>'
+    return PAGE.format(as_of=e(mine["as_of"]), stale=STALE_DAYS, heads=heads, rows=body, kits=kits)
+
+
+def main(argv):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true", help="save peers.html in Kit's folder")
+    ap.add_argument("--open", action="store_true", help="save and open peers.html")
+    ap.add_argument("--cache", help="the team cache (default: .install/cache/team.db)")
+    a = ap.parse_args(argv)
+    kit = kt.KIT
+    mine = kit_pulse.compute(kit)
+    me = kt.sharing_settings(kit).get("kit_id") or ""
+    others = peers(a.cache, me)
+    rows = table(mine, others)
+    if a.json:
+        print(json.dumps({"you": mine, "peers": others, "rows": rows}, indent=1))
+    else:
+        print(text(mine, others, rows))
+    if a.write or a.open:
+        out = kit / "peers.html"
+        tmp = out.with_name(out.name + ".tmp")
+        tmp.write_text(page(mine, others, rows), encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, out)
+        print(f"{PROG}: wrote {out}")
+        if a.open:
+            if os.name == "nt":
+                os.startfile(str(out))  # noqa: S606  (Windows-only)
+            else:
+                subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(out)], check=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

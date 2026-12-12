@@ -176,3 +176,32 @@ def experts(records, topic, today=None, per_kit=5):
         out.append(k)
     # Evidence first; a Kit with only a self-declared level comes after Kits with records.
     return sorted(out, key=lambda k: (-k["score"], -LEVEL_POINTS.get(k["declared"] or "", 0), k["kit_id"]))
+
+
+# ---------------------------------------------------------------- peer lessons (1.8.23)
+def lesson_digest(rec):
+    """A lesson's fingerprint: a change to its title, rule, why, or how to apply makes a new one."""
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps(rec.get("body") or {}, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def lesson_states(kit, recs, me=""):
+    """{record id: "yours" | "accepted" | "declined" | "changed" | "waiting"} for the lesson records, from your
+    decisions in .install/state/peer-lessons.json (kit-peer-lessons)."""
+    import json
+    try:
+        decided = json.loads((kit / ".install/state/peer-lessons.json").read_text(encoding="utf-8")).get("decisions") or {}
+    except (OSError, ValueError, AttributeError):
+        decided = {}
+    out = {}
+    for r in recs:
+        if r.get("schema") != "lesson":
+            continue
+        if me and r.get("kit_id") == me:
+            out[r["id"]] = "yours"
+            continue
+        d = decided.get(r["id"])
+        out[r["id"]] = "waiting" if not d else d.get("decision", "waiting") if d.get("digest") == lesson_digest(r) \
+            else "changed"
+    return out

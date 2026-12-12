@@ -12,7 +12,7 @@
 Settings are in <kit>/memory/context/sharing.md: outbox, Kit id, owner role, which record types
 to publish (none until you turn them on), projects to include or exclude, and classification.
 It reads STATUS.md, the waiting items in QUEUE.md, lessons tagged share: team, decision notes in
-memory/decisions/, and, when they exist at the library root named in library.md, the catalog,
+memory/decisions/, the pulse's counts (kit_pulse.py: what Kit's desks last wrote, counts only), and, when they exist at the library root named in library.md, the catalog,
 decision records (ADRs), the knowledge base's decisions, the demand register, status reports, and
 handoff briefs. It never reads memory/personal/, and it blocks any record holding credential-shaped text.
 
@@ -496,6 +496,16 @@ def from_expertise(kit, cfg):
         yield "expertise", "profile", cfg["default_project"], "kit:memory/context/expertise.md", body, {}
 
 
+def from_pulse(kit, cfg):
+    """One pulse record: this Kit's counts from what its desks last wrote (shared/kit_pulse.py), only when the owner
+    turned on pulse in Publish. Counts only: no names, titles, subjects, or projects."""
+    import kit_pulse
+    p = kit_pulse.compute(kit)
+    if p["counts"]:
+        yield "pulse", "kit", cfg["default_project"], "kit:briefs/pulse", {"as_of": p["as_of"],
+                                                                           "counts": p["counts"]}, {}
+
+
 def from_handoffs(lib):
     for f in sorted(lib.glob("artifacts/*/handoff/handoff-*.md")):
         if personal(f, lib):
@@ -546,6 +556,8 @@ def collect(kit, cfg, types, notes):
         yield from from_handoffs(lib)
     if "expertise" in types:
         yield from from_expertise(kit, cfg)
+    if "pulse" in types:
+        yield from from_pulse(kit, cfg)
 
 
 CLASSES = ("internal", "confidential")       # the envelope schema's values, and the only ones Kit accepts

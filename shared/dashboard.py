@@ -46,7 +46,7 @@ FALLBACK = """<!doctype html>
 $audit_banner<div>$hero</div>$lane_you $lane_kit $lane_wait
 <section><h2>Today</h2>$schedule</section><section><h2>Briefs</h2>$briefs</section>
 <section><h2>Health</h2>$health_score<ul>$health_checks</ul><table><thead><tr><th></th>$runs_head</tr></thead><tbody>$runs_rows</tbody></table></section>
-<section><h2>Sprint</h2>$sprint</section><section><h2>Reviews</h2>$reviews</section><section><h2>Reliability</h2>$reliability</section><section><h2>Audit</h2>$audit</section><section><h2>Kit's staff</h2><ul>$staff</ul></section>
+<section><h2>Sprint</h2>$sprint</section><section><h2>Reviews</h2>$reviews</section><section><h2>Desks</h2>$desks</section><section><h2>Reliability</h2>$reliability</section><section><h2>Audit</h2>$audit</section><section><h2>Kit's staff</h2><ul>$staff</ul></section>
 <section id="settings"><h2>Settings</h2>$settings</section>
 </body></html>
 """
@@ -543,10 +543,13 @@ def sprint_panel():
 
 
 def health_score():
-    """(badge, Health panel lines, score dict): the one-number health score (shared/kit_health.py)."""
+    """(badge, Health panel lines, score dict): the one-number health score (shared/kit_health.py), kept as today's
+    point on the trend, with the last 30 days drawn under it (1.8.23)."""
     try:
         res = kit_health.score(KIT, TODAY)
-        return kit_health.badge(res), kit_health.panel(res), res
+        kit_health.record(res, KIT, TODAY)
+        trend = kit_health.trend_html(kit_health.trend(KIT, 30, TODAY))
+        return kit_health.badge(res), kit_health.panel(res) + trend, res
     except Exception as ex:  # noqa: BLE001  (the score must never stop the page)
         return "", f'<p class="empty">Health score couldn\'t be worked out: {e(str(ex)[:120])}</p>', None
 
@@ -588,6 +591,74 @@ def reviews_panel():
                  + (f'<ul class="detail"><li>{links}</li></ul>' if links else "") + "</li>")
     return (f'<ul class="strips">{rows}</ul><p class="meta">Run the loop in one click from <code>kit-settings ui</code> '
             '(Review loop); <code>kit-review-loop score PROJECT</code> explains a score.</p>')
+
+
+def desks_panel():
+    """The Desks panel (1.8.23): replies you owe (kit-heatmap), meeting actions likely done or open (kit-closure),
+    flagged platforms and the documents on them (kit-depradar), timeline checks (kit-timeline), peer lessons waiting
+    (kit-peer-lessons), and how the last brief without a model went (kit-degraded and the local model). Each from the
+    file its tool last wrote; nothing is run here."""
+    try:
+        import kit_pulse
+        d = kit_pulse.details(KIT)
+    except Exception as ex:  # noqa: BLE001  (the panel must never stop the page)
+        return f'<p class="empty">The desks couldn\'t be read: {e(str(ex)[:120])}</p>'
+    items = []
+
+    def strip(title, tag, meta, detail="", cls=""):
+        items.append(f'<li class="strip"><p class="strip-title">{e(title)}</p><div class="meta">'
+                     + (f'<span class="tag{cls}">{e(tag)}</span>' if tag else "")
+                     + f'<span class="added">{e(meta)}</span></div>'
+                     + (f'<ul class="detail">{detail}</ul>' if detail else "") + "</li>")
+
+    h = d.get("heatmap")
+    if isinstance(h, dict):
+        rows = h.get("rows") or []
+        detail = "".join(f'<li>{e(r.get("who", ""))}: {int(r.get("owed", 0))} owed, oldest {int(r.get("oldest", 0))} '
+                         f'day(s) ({e(r.get("heat", ""))})</li>' for r in rows[:4])
+        strip("Replies you owe", f'{int(h.get("owed", 0))} to {int(h.get("people", 0))}',
+              f'as of {h.get("as_of", "")}; kit-heatmap', detail, " late" if int(h.get("hot", 0) or 0) else "")
+    c = d.get("closure")
+    if isinstance(c, dict):
+        cc = c.get("counts") or {}
+        likely = [r for r in c.get("rows") or [] if r.get("status") == "likely done"]
+        detail = "".join(f'<li>{e(r.get("id", ""))} {e(str(r.get("title", ""))[:70])}: likely done, to tick</li>'
+                         for r in likely[:3])
+        strip("Meeting actions", ", ".join(f"{int(v)} {k}" for k, v in cc.items()) or "none open",
+              f'as of {c.get("as_of", "")}; kit-closure show ID, then close ID', detail,
+              " soon" if likely else (" late" if int(c.get("overdue", 0) or 0) else ""))
+    r = d.get("radar")
+    if isinstance(r, dict):
+        hit = [p for p in r.get("platforms") or [] if p.get("documents")]
+        detail = "".join(f'<li>{e(p.get("product", ""))} {e(str(p.get("version", "")))} ({e(p.get("flag", ""))}): '
+                         f'{len(p["documents"])} document(s)</li>' for p in hit[:4])
+        strip("Dependency radar", f'{len(hit)} platform(s), {int(r.get("documents_at_risk", 0))} document(s)',
+              f'as of {r.get("generated", "")}; kit-depradar', detail, " late" if hit else "")
+    t = d.get("timeline")
+    if isinstance(t, dict) and isinstance(t.get("checks"), dict) and t["checks"]:
+        recent = sorted(t["checks"].items(), key=lambda kv: kv[1].get("date", ""), reverse=True)[:4]
+        fails = sum(int(v.get("fail", 0)) for v in t["checks"].values())
+        detail = "".join(f'<li>{e(k)}: FAIL {int(v.get("fail", 0))}, RISK {int(v.get("risk", 0))} '
+                         f'({e(v.get("date", ""))})</li>' for k, v in recent)
+        strip("Timeline checks", f"{fails} FAIL", "kit-timeline PROJECT", detail, " late" if fails else "")
+    les = d.get("lessons")
+    if isinstance(les, dict) and any(les.values()):
+        strip("Peer lessons", f'{int(les.get("waiting", 0))} waiting',
+              f'{int(les.get("accepted", 0))} accepted, {int(les.get("declined", 0))} declined; kit-peer-lessons list',
+              cls=" soon" if les.get("waiting") else "")
+    g = d.get("degraded")
+    if isinstance(g, dict):
+        loc = g.get("local") or {}
+        how = (f'summary by your local model ({loc.get("model", "")})' if loc.get("used")
+               else f'no summary: {loc.get("why", "")}' if loc.get("why") and loc.get("why") != "LOCAL_FALLBACK is off"
+               else "written from Kit's files alone")
+        strip("Brief without a model", g.get("date", ""), f'{g.get("reason", "")}; {how}',
+              cls=" soon" if g.get("date") == TODAY.isoformat() else "")
+    if not items:
+        return ('<p class="empty">Nothing from the desks yet. kit-heatmap, kit-closure, kit-depradar, and kit-timeline '
+                'show here once they run with --write (the weekly review runs the first three).</p>')
+    return (f'<ul class="strips">{"".join(items)}</ul><p class="meta">You beside your peers: <code>kit-peers</code>. '
+            'Your personal side: <code>kit-life --open</code>.</p>')
 
 
 def add_settings(page, panel):
@@ -646,7 +717,7 @@ def main(argv):
         "schedule": schedule(), "briefs": brief_text(), "health_checks": health_html,
         "runs_head": head, "runs_rows": rows, "audit": audit_html, "staff": staff(),
         "sprint": sprint_panel(), "reliability": reliability_panel(),
-        "health_badge": badge, "health_score": score_html, "reviews": reviews_panel(),
+        "health_badge": badge, "health_score": score_html, "reviews": reviews_panel(), "desks": desks_panel(),
     }
     tpl = kit_template.find("dashboard.html", template_arg, "KIT_DASHBOARD_TEMPLATE")
     text = tpl.read_text(encoding="utf-8") if tpl else FALLBACK
@@ -654,7 +725,7 @@ def main(argv):
     if re.search(r"\$\{?settings\b", text):
         values["settings"] = settings
     # Sections added after a template was copied: put them in anyway, so an owner's copy still shows them.
-    late = {k: values.pop(k) for k in ("health_badge", "health_score", "reviews")
+    late = {k: values.pop(k) for k in ("health_badge", "health_score", "reviews", "desks")
             if not re.search(r"\$\{?" + k + r"\b", text)}
     if "health_score" in late and _score:
         values["health_checks"] = "".join(
@@ -668,6 +739,8 @@ def main(argv):
         page = add_badge(page, late["health_badge"])
     if "reviews" in late:
         page = add_panel(page, "reviews", "Reviews", late["reviews"])
+    if "desks" in late:
+        page = add_panel(page, "desks", "Desks", late["desks"])
     OUT.write_text(page)
     if "--open" in argv:
         if os.name == "nt":

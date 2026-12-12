@@ -153,9 +153,10 @@ fi
 
 # The rest day (REST_DAY, 1.8.18; kit-restday): a weekly review that starts during it waits for it to end, before
 # taking the run lock (WEEKLY_AFTER_REST, on by default; a test run doesn't wait), and every run sends what was held
-# during it as one text once it's over. No model call.
-if [ -n "${REST_DAY:-}" ] && [ -f "$KIT/.install/shared/bin/kit-restday" ] && [ "$MODE" != "replay" ]; then
-  if [ "$MODE" = "weekly" ] && [ -z "$TEST" ]; then
+# during it as one text once it's over. Quiet hours (QUIET_HOURS, 1.8.23) hold texts the same way. No model call.
+if { [ -n "${REST_DAY:-}" ] || [ -n "${QUIET_HOURS:-}" ]; } && [ -f "$KIT/.install/shared/bin/kit-restday" ] \
+   && [ "$MODE" != "replay" ]; then
+  if [ "$MODE" = "weekly" ] && [ -z "$TEST" ] && [ -n "${REST_DAY:-}" ]; then
     python3 "$KIT/.install/shared/bin/kit-restday" wait --max-hours 8 >> "$LOG" 2>&1 || true
   fi
   perl -e 'alarm shift; exec @ARGV' 120 python3 "$KIT/.install/shared/bin/kit-restday" release >> "$LOG" 2>&1 || true
@@ -794,6 +795,61 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
       > briefs/extra-whatsnew.txt 2>> "$LOG" || rm -f briefs/extra-whatsnew.txt
     [ -s briefs/extra-whatsnew.txt ] || rm -f briefs/extra-whatsnew.txt
   fi
+  # Replies you owe (REPLIES_OWED_WEEKLY, default on; 1.8.23): on the weekly review, kit-heatmap lists who you owe a
+  # reply, by person and how long: your approved meeting actions still open, and, when MAIL_INBOX_FILE and
+  # MAIL_SENT_FILE name saved mail, messages that asked you something with no reply from you. Names stay in the brief;
+  # never texted, no model call, [work].
+  if [ "$MODE" = "weekly" ] && [ "${REPLIES_OWED_WEEKLY:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-heatmap" ]; then
+    HM=()
+    if [ -n "${MAIL_INBOX_FILE:-}" ] && [ -n "${MAIL_SENT_FILE:-}" ]; then
+      HM=(--inbox "${MAIL_INBOX_FILE/#\~/$HOME}" --sent "${MAIL_SENT_FILE/#\~/$HOME}")
+    fi
+    HEATMAP_HOT_DAYS="${HEATMAP_HOT_DAYS:-7}" perl -e 'alarm shift; exec @ARGV' 120 python3 \
+      "$KIT/.install/shared/bin/kit-heatmap" "${HM[@]}" --write --brief > briefs/extra-replies-owed.txt 2>> "$LOG" \
+      || rm -f briefs/extra-replies-owed.txt
+    [ -s briefs/extra-replies-owed.txt ] || rm -f briefs/extra-replies-owed.txt
+  fi
+  # Meeting actions done or open (MEETING_CLOSURE_WEEKLY, default on; 1.8.23): on the weekly review, kit-closure marks
+  # each approved meeting action likely done or still open, from the saved mail (MAIL_SENT_FILE, MAIL_INBOX_FILE) and
+  # the project's documents changed since. Nothing is ticked. No model call, [work].
+  if [ "$MODE" = "weekly" ] && [ "${MEETING_CLOSURE_WEEKLY:-on}" != "off" ] && [ -s "$KIT/.install/actions/log.jsonl" ] \
+     && [ -f "$KIT/.install/shared/bin/kit-closure" ]; then
+    CM=()
+    [ -n "${MAIL_SENT_FILE:-}" ] && CM+=(--sent "${MAIL_SENT_FILE/#\~/$HOME}")
+    [ -n "${MAIL_INBOX_FILE:-}" ] && CM+=(--inbox "${MAIL_INBOX_FILE/#\~/$HOME}")
+    perl -e 'alarm shift; exec @ARGV' 180 python3 "$KIT/.install/shared/bin/kit-closure" list "${CM[@]}" --write --brief \
+      > briefs/extra-meeting-closure.txt 2>> "$LOG" || rm -f briefs/extra-meeting-closure.txt
+    [ -s briefs/extra-meeting-closure.txt ] || rm -f briefs/extra-meeting-closure.txt
+  fi
+  # Dependency radar (DEPENDENCY_RADAR_BRIEF, default on; 1.8.23): on the weekly review, kit-depradar lists the IAs and
+  # GDSs that depend on a platform kit-lifecycle flags. Nothing when none do, or with no lifecycle data. Read-only, no
+  # model call, [work].
+  if [ "$MODE" = "weekly" ] && [ "${DEPENDENCY_RADAR_BRIEF:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-depradar" ]; then
+    perl -e 'alarm shift; exec @ARGV' 300 python3 "$KIT/.install/shared/bin/kit-depradar" --write --brief \
+      > briefs/extra-dependency-radar.txt 2>> "$LOG" || rm -f briefs/extra-dependency-radar.txt
+    [ -s briefs/extra-dependency-radar.txt ] || rm -f briefs/extra-dependency-radar.txt
+  fi
+  # Peer lessons (PEER_LESSONS_BRIEF, default on; 1.8.23): on the weekly review, how many lessons other Kits share wait
+  # for your yes or no (kit-peer-lessons brief). Accepting is yours alone, in a session. No model call, [work].
+  if [ "$MODE" = "weekly" ] && [ "${PEER_LESSONS_BRIEF:-on}" != "off" ] && [ -f "$KIT/.install/cache/team.db" ] \
+     && [ -f "$KIT/.install/shared/bin/kit-peer-lessons" ]; then
+    perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-peer-lessons" brief \
+      > briefs/extra-peer-lessons.txt 2>> "$LOG" || rm -f briefs/extra-peer-lessons.txt
+    [ -s briefs/extra-peer-lessons.txt ] || rm -f briefs/extra-peer-lessons.txt
+  fi
+  # Health trend (HEALTH_TREND_WEEKLY, default on; 1.8.23): on the weekly review, the health score over the last 30
+  # days and what moved it (doctor.py --trend --brief). Nothing when no score has been kept yet. No model call.
+  if [ "$MODE" = "weekly" ] && [ "${HEALTH_TREND_WEEKLY:-on}" != "off" ] && [ -f "$KIT/.install/shared/doctor.py" ]; then
+    perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/doctor.py" --trend --brief \
+      > briefs/extra-health-trend.txt 2>> "$LOG" || rm -f briefs/extra-health-trend.txt
+    [ -s briefs/extra-health-trend.txt ] || rm -f briefs/extra-health-trend.txt
+  fi
+  # Personal-life page (LIFE_DASHBOARD, default off; 1.8.23): the morning and weekly runs rebuild life.html, your private
+  # page of personal to-dos, dates, renewals, and your own desks (kit-life). It's never sent anywhere.
+  if [ "${LIFE_DASHBOARD:-off}" = "on" ] && [ -f "$KIT/.install/shared/bin/kit-life" ]; then
+    perl -e 'alarm shift; exec @ARGV' 300 python3 "$KIT/.install/shared/bin/kit-life" >> "$LOG" 2>&1 \
+      || echo "== $(date) kit-life failed" >> "$LOG"
+  fi
   for f in briefs/dates.txt briefs/renewals.txt briefs/renewals-missing.txt; do [ -s "$f" ] || rm -f "$f"; done
 fi
 if [ "$MODE" = "replay" ]; then
@@ -843,6 +899,15 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   fi
   [ -n "$ALERT_LINES" ] && PROMPT_TEXT+=$'\n\n'"Open alerts (kit-alerts): put each of these lines, as written, near the top of the brief (below the connector line, if there is one), and add \"Alerts: \" plus the number open to the health problems at the top of the text:"$'\n'"$ALERT_LINES"
   [ -n "$CONNECT_LINE" ] && PROMPT_TEXT+=$'\n\n'"Connector check before this run (kit-connect test): put this line, as written, at the top of the brief (below the Audit issue section, if there is one), and if any server says FAIL, add \"Connectors: \" plus the failing server names to the health problems at the top of the text: $CONNECT_LINE"
+fi
+# The quiet-day brief (QUIET_DAY, 1.8.23; kit-quietday): when nothing changed in Kit's files since the last morning
+# brief, ask for the short form (the model still writes the usual brief when its own steps find something new). A
+# test run doesn't keep today's state. No model call.
+if [ "$MODE" = "morning" ] && [ "${QUIET_DAY:-off}" = "on" ] && [ -f "$KIT/.install/shared/bin/kit-quietday" ]; then
+  QD_SAVE=(); [ -n "$TEST" ] && QD_SAVE=(--no-save)
+  perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-quietday" check --write "${QD_SAVE[@]}" \
+    >> "$LOG" 2>&1 || rm -f briefs/quiet-day.txt
+  [ -s briefs/quiet-day.txt ] && PROMPT_TEXT+=$'\n\n'"$(cat briefs/quiet-day.txt)"
 fi
 # Usage-limit early warning (USAGE_LIMIT_MONTHLY_USD): kit-cost prints one line when this month's spend
 # or its projection nears the per-user API limit.

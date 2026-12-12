@@ -683,6 +683,32 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Your week and Kit's month:** the weekly review proposes loose ends from your Claude Code sessions
   (`kit-commitments sweep`), and in the first week of each month notes what Kit learned to do (`kit-whatsnew`). With
   a rest day set (`REST_DAY`), texts wait for its end and the weekly review runs after it.
+- **Replies and meeting actions:** `kit-heatmap --inbox IN.txt --sent SENT.txt` lists who you owe a reply, by
+  person and how long (meeting actions of yours still open count too); `kit-closure list --sent SENT.txt` marks each
+  approved meeting action likely done or still open, and `kit-closure close A3 --yes` ticks one after you've checked.
+  Set MAIL_INBOX_FILE and MAIL_SENT_FILE in Kit's config to have the weekly review read saved mail.
+- **Platforms and timelines:** `kit-depradar` lists the IAs and GDSs that depend on each platform kit-lifecycle
+  flags; `kit-timeline PROJECT` tests a draft's dates and durations against working days, holidays, the boards,
+  freezes, and your leave (set them up in `memory/context/timeline.md`; `kit-timeline holidays 2027` lists the days off).
+- **Peers:** `kit-peer-lessons list` shows the lessons other Kits share (after `kit-team sync`); `accept N --yes` makes
+  one yours. `kit-peers --open` sets your numbers beside the team's (a Kit shares its numbers only with pulse in
+  Publish, in sharing.md).
+- **Your personal side:** `kit-life --open` builds a private page of your personal to-dos, dates, renewals, and your
+  own desks (hooks in `.install/life.d/`); LIFE_DASHBOARD="on" rebuilds it with each run.
+- **A model on your own hardware:** with LOCAL_FALLBACK="on", when the usage limit or the budget stops the morning run,
+  the profile LOCAL_FALLBACK_PROFILE in models.json (a model served on this computer or your network: Ollama, LM
+  Studio, vLLM, a llama.cpp server) writes the degraded brief's summary. models.json needs enabled_phase 2 and
+  org_profile.non_claude_max_data_class "internal" for it; [work] lines stay out unless LOCAL_FALLBACK_WORK="on".
+- **Quieter days and nights:** QUIET_HOURS="22:00-07:00" holds Kit's non-urgent texts overnight and sends them as one
+  text after (`kit-restday status` shows the hours); QUIET_DAY="on" has the morning run ask for a short brief when
+  nothing changed since the last one (`kit-quietday` says why a day is or isn't quiet).
+- **Health over time:** `doctor.py --trend` shows the health score over the last 30 days and what moved it; the
+  dashboard draws the line, and the weekly review says how it moved.
+- **Your reader team:** `kit-author readers add "NAME" --contact EMAIL` (or `readers import FILE.csv`), `readers
+  sent "BOOK" all` when advance copies go out, `readers reviewed "BOOK" NAME` as reviews come in, and `readers ask
+  "BOOK"` for drafted review requests (never sent).
+- **Publishing a release (maintainers):** `kit-release VERSION --publish` cuts, scans, pushes the branch, and only
+  then the tag and the GitHub release; RELEASE_SCAN_CMD and RELEASE_PUSH_CMD use your own scan and push.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.

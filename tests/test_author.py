@@ -272,6 +272,61 @@ check(rc == 0 and "Royalties: none imported yet" in o and "Milestones" in o, "da
 rc, o, e = run2("brief", "weekly")
 check("dashboard" not in o.lower() and "forecast" not in o.lower(), "the brief stays as it was (the dashboard is never in a text)", o)
 
+# ---------------------------------------------------------------- the advance reader team (1.8.23)
+rc, o, e = run("readers")
+check(rc == 0 and o.startswith("No reader team yet"), "readers: none yet", o + e)
+rc, o, e = run("readers", "add", "Avery Stone", "--contact", "avery@example.com")
+check(rc == 0 and "Added Avery Stone to the reader team (1 now)." in o, "readers add", o + e)
+rc, o, e = run("readers", "add", "avery stone")
+check(rc == 1 and "already on the team" in e, "no reader twice", e)
+csvf = tmp / "signups.csv"
+csvf.write_text("Name,Email\nBlair Fox,blair@example.com\nCasey Lin,casey@example.com\nAvery Stone,x@example.com\n")
+rc, o, e = run("readers", "import", str(csvf))
+check(rc == 0 and "Imported 2 reader(s); the team has 3." in o, "readers import skips one already there", o + e)
+team = kit / "author/readers/team.json"
+check(oct(team.stat().st_mode & 0o777) == "0o600" and oct(team.parent.stat().st_mode & 0o777) == "0o700"
+      and (team.parent / ".gitignore").read_text() == "*\n", "the team is owner-only and out of Kit's history")
+rc, o, e = run("readers", "sent", "The Lamp and the Road", "all", "--format", "paperback")
+check(rc == 0 and "3 reader(s) marked sent The Lamp and the Road (paperback)." in o, "readers sent all", o + e)
+rc, o, e = run("readers", "reviewed", "The Lamp and the Road", "Blair", "--where", "goodreads")
+check(rc == 0 and "1 reader(s) marked reviewed The Lamp and the Road on goodreads." in o, "readers reviewed", o + e)
+rc, o, e = run("readers", "reviewed", "The Lamp and the Road", "Blair", "--where", "myspace")
+check(rc == 1 and "--where is one of" in e, "an unknown review site is refused", e)
+rc, o, e = run("readers", "status", "The Lamp and the Road")
+check("3 copies out, 1 review(s) in" in o and "Blair Fox: reviewed Thu 10-Dec-2026 on goodreads" in o
+      and "Casey Lin: sent Thu 10-Dec-2026" in o, "readers status", o + e)
+rc, o, e = run("brief", "morning")
+check("Reader team" not in o, "before launch day, no reader lines in the morning brief", o)
+rc, o, e = run("brief", "weekly")
+check("Reader team, The Lamp and the Road: 3 copies out, 1 review(s) in" in o and "Avery" not in o
+      and "example.com" not in o, "the weekly brief: counts only", o)
+rc, o, e = run("brief", "morning", KIT_TODAY="2027-01-22")
+check("Reader team, The Lamp and the Road: 2 to ask for a review (1 of 3 in)." in o and "Casey" not in o,
+      "after launch: who to ask, counted", o)
+rc, o, e = run("readers", "ask", "The Lamp and the Road", "--link", "https://example.com/lamp", "--where", "amazon",
+               KIT_TODAY="2027-01-22", AUTHOR_NAME="Jordan Writer")
+req = kit / "author/readers/requests/the-lamp-and-the-road-2027-01-22.md"
+body = req.read_text() if req.exists() else ""
+check(rc == 0 and "Drafted 2 review request(s)" in o and "never sent" in o, "readers ask drafts", o + e)
+check("Drafts only: Kit never sends these." in body and "## To Avery Stone <avery@example.com>" in body
+      and "Hi Casey," in body and "on Amazon" in body and "https://example.com/lamp" in body
+      and "Jordan Writer" in body and "Blair" not in body, "the drafts: one per reader who hasn't reviewed", body[:900])
+check(oct(req.stat().st_mode & 0o777) == "0o600", "the drafts are owner-only")
+rc, o, e = run("readers", "ask", "The Lamp and the Road", KIT_TODAY="2027-01-25")
+check(rc == 0 and o.startswith("Nobody to ask"), "nobody asked twice within READER_NUDGE_DAYS", o + e)
+rc, o, e = run("brief", "morning", KIT_TODAY="2027-01-25")
+check("Reader team" not in o, "the brief stays quiet while they were just asked", o)
+rc, o, e = run("readers", "ask", "The Lamp and the Road", KIT_TODAY="2027-02-01")
+check(rc == 0 and "Drafted 2 review request(s)" in o, "a week later they can be asked again", o + e)
+rc, o, e = run("readers", "pause", "Casey")
+check(rc == 0 and "paused" in o, "readers pause", o + e)
+rc, o, e = run("readers", "remove", "Avery")
+check(rc == 1 and "Add --yes" in o, "remove asks for --yes", o + e)
+rc, o, e = run("readers", "remove", "Avery", "--yes")
+check(rc == 0 and "Removed Avery Stone." in o and "Avery" not in team.read_text(), "remove --yes", o + e)
+rc, o, e = run("readers", "reviewed", "The Lamp and the Road", "Nobody")
+check(rc == 1 and "no reader 'Nobody'" in e, "an unknown reader", e)
+
 shutil.rmtree(tmp)
 print(f"\n{'FAILED' if fails else 'passed'}: kit-author, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

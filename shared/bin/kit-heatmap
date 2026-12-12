@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""kit-heatmap: who you owe a reply, by person and how long, from mail and meeting minutes.
+
+  kit-heatmap [--inbox FILE] [--sent FILE] [--me ADDRESS,...] [--hot N] [--json] [--write] [--brief]
+
+The other direction from kit-awaiting, which lists who owes you a reply. Two sources:
+
+  mail      --inbox takes messages you received (`kitmail read` output, or messages you saved yourself: headers,
+            a dashed line, the body; several separated by "=== message" lines). --sent takes the messages you sent
+            (the file kit-awaiting and kit-edits read). A received message is owed a reply when the sender's own
+            text (quoted replies and signatures left out) asks you something (a question mark, or "can you",
+            "please confirm", "let me know", ...), and nothing you sent with the same subject (Re:, Fwd:, and
+            [External] prefixes ignored) went out after it. With --me (your addresses, commas), a message that only
+            copies you isn't counted, and your own messages are skipped; without it, messages from OWNER_NAME are.
+            No-reply senders, notifications, calendar responses, and automatic replies are left out. Without
+            --sent, mail isn't read at all: there would be no way to see your replies.
+  minutes   meeting actions you approved as yours (kit-actions approve) whose to-do is still open in QUEUE.md: the
+            meeting is waiting on you. They're grouped under the notes file they came from.
+
+Each person (their name as the message shows it; addresses are never kept) or meeting gets how many you owe, the
+oldest in days, and a heat: hot when the oldest is HOT days or more (--hot, or HEATMAP_HOT_DAYS in Kit's config,
+default 7) or three or more are owed; warm at 3 days or more; else mild.
+
+--write saves briefs/heatmap-<date>.md and briefs/heatmap-latest.json (for the dashboard and the pulse);
+--brief prints the brief's lines; --json prints the result. It never sends, drafts, or moves mail. Work content:
+every brief line is [work], and it stays out of texts.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_queue as kq  # noqa: E402
+
+WORK = "[work]"
+ASK = re.compile(r"\b(can you|could you|would you|will you|are you able|can we|could we|please (send|confirm|review|"
+                 r"share|provide|advise|approve|let me know|get back|reply|respond|check|update|sign)|let me know|"
+                 r"any update|when can|what do you think|your thoughts|do you have|did you|have you|thoughts\?)\b",
+                 re.I)
+NOT_ASK = re.compile(r"let me know if (you )?(have|need) (any )?(questions|anything)|"
+                     r"let me know if (there'?s|there is) anything|(happy|glad) to (help|answer)|feel free to", re.I)
+AUTOMATED = re.compile(r"no-?reply|do-?not-?reply|donotreply|notifications?@|notify@|mailer-daemon|postmaster@|"
+                       r"bounce|calendar-notification|@.*\bnoreply\b", re.I)
+AUTO_SUBJECT = re.compile(r"^\s*(accepted|declined|tentative|tentatively accepted|canceled|cancelled|invitation|"
+                          r"updated invitation|automatic reply|auto(matic)?[- ]?reply|out of (the )?office|"
+                          r"undeliverable|delivery status notification|read:)\b", re.I)
+LATEST = kd.BRIEFS / "heatmap-latest.json"
+
+
+def setting(name, default):
+    m = re.search(rf'^{name}="([^"]*)"', kd.read(kd.CONFIG), re.M)
+    return m.group(1).strip() if m and m.group(1).strip() else default
+
+
+def asks(body):
+    own = NOT_ASK.sub("", kd.own_text(body))
+    for s in re.split(r"(?<=[.?!])\s+|\n+", own):
+        s = s.strip()
+        if s and ("?" in s or ASK.search(s)):
+            return " ".join(s.split())
+    return ""
+
+
+def addresses(text):
+    return {a.lower() for a in kd.EMAIL.findall(text or "")}
+
+
+def name_of(sender_header):
+    """The sender's name as the message shows it, without any address."""
+    name = re.sub(r"\s*<[^>]*>", "", sender_header or "").strip().strip('"').strip()
+    name = kd.mask(name).replace("[address]", "").strip(" ,;")
+    return name or "(no name)"
+
+
+def mine(m, me, owner):
+    frm = m["head"].get("from", "") if m.get("head") else m.get("sender", "")
+    if me and addresses(frm) & me:
+        return True
+    return bool(owner) and name_of(frm).lower() == owner.lower()
+
+
+def mail_owed(inbox, sent, me, owner, base):
+    """[{who, kind, subject, ask, when, age}] for received mail that asks you something and has no reply."""
+    sent_after = {}
+    for s in sent:
+        if s.get("when"):
+            k = kd.norm_subject(s["subject"])
+            sent_after[k] = max(sent_after.get(k, s["when"]), s["when"])
+    out = []
+    for m in inbox:
+        head = m.get("head") or {}
+        frm = head.get("from", m.get("sender", ""))
+        if not m.get("when") or not m.get("body") or AUTOMATED.search(frm) or AUTO_SUBJECT.match(m["subject"] or ""):
+            continue
+        if mine(m, me, owner):
+            continue
+        if me and head.get("to") is not None and not (addresses(head.get("to", "")) & me) \
+                and addresses(head.get("cc", "")) & me:
+            continue                                         # only copied
+        ask = asks(m["body"])
+        if not ask:
+            continue
+        k = kd.norm_subject(m["subject"])
+        if k in sent_after and sent_after[k] > m["when"]:
+            continue                                         # you replied after it
+        age = (base - m["when"].date()).days
+        out.append({"who": name_of(frm), "kind": "mail", "subject": kd.clip(m["subject"] or "(no subject)", 70),
+                    "ask": kd.clip(ask, 90), "when": m["when"].date().isoformat(), "age": max(age, 0)})
+    # one entry per thread: the newest unanswered message in it, aged from the oldest
+    threads = {}
+    for r in sorted(out, key=lambda r: r["when"]):
+        key = (r["who"].lower(), kd.norm_subject(r["subject"]))
+        if key in threads:
+            threads[key].update({"ask": r["ask"], "subject": r["subject"]})
+        else:
+            threads[key] = r
+    return list(threads.values())
+
+
+def log_entries(path):
+    out = []
+    for line in kd.read(path).splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            out.append(e)
+    return out
+
+
+def open_titles(lines):
+    """Lowercased titles of the open items in the owner's section."""
+    owner = kq.owner_section(lines, kq.configured_owner(kd.read(kd.CONFIG)))
+    if not owner:
+        return set(), owner
+    return {it["title"].lower() for it in kd.items(lines, owner) if not it["done"] and not it["sub"]}, owner
+
+
+def minutes_owed(base):
+    """[{who, kind, subject, when, age, due}] for approved meeting actions of yours still open in the queue."""
+    entries = log_entries(kd.KIT / ".install/actions/log.jsonl")
+    latest = {}
+    for e in entries:
+        if e.get("id"):
+            latest[e["id"]] = e
+    titles, _ = open_titles(kd.queue_lines())
+    out = []
+    for e in latest.values():
+        if e.get("decision") != "approved" or e.get("owner") != "owner":
+            continue
+        title = (e.get("action") or "").replace("**", "").strip()
+        if not title or title.lower() not in titles:
+            continue
+        try:
+            when = dt.datetime.fromisoformat(e["when"]).date()
+        except (KeyError, ValueError):
+            continue
+        src = pathlib.Path(e.get("file") or "").name or "meeting notes"
+        due = kd.parse_date(e.get("due") or "")
+        out.append({"who": f"meeting: {src}", "kind": "minutes", "subject": kd.clip(title, 70), "ask": "",
+                    "when": when.isoformat(), "age": max((base - when).days, 0),
+                    "due": due.isoformat() if due else "", "id": e["id"]})
+    return out
+
+
+def heat(rows, hot_days):
+    oldest = max(r["age"] for r in rows)
+    if oldest >= hot_days or len(rows) >= 3:
+        return "hot"
+    return "warm" if oldest >= 3 else "mild"
+
+
+def build(items, hot_days, base, mail_read):
+    people = {}
+    for r in items:
+        people.setdefault(r["who"], []).append(r)
+    rows = []
+    for who, rs in people.items():
+        rs.sort(key=lambda r: -r["age"])
+        rows.append({"who": who, "kind": rs[0]["kind"], "owed": len(rs), "oldest": rs[0]["age"],
+                     "heat": heat(rs, hot_days), "items": rs})
+    order = {"hot": 0, "warm": 1, "mild": 2}
+    rows.sort(key=lambda r: (order[r["heat"]], -r["oldest"], -r["owed"], r["who"].lower()))
+    return {"as_of": base.isoformat(), "hot_days": hot_days, "mail_read": mail_read,
+            "owed": sum(r["owed"] for r in rows), "people": len(rows),
+            "oldest": max((r["oldest"] for r in rows), default=0),
+            "hot": sum(1 for r in rows if r["heat"] == "hot"), "rows": rows}
+
+
+def bar(row, hot_days):
+    n = min(5, 1 + row["oldest"] * 4 // max(hot_days, 1)) if row["oldest"] else 1
+    return "■" * n + "□" * (5 - n)
+
+
+def cell(s):
+    return str(s).replace("|", "/")
+
+
+def report(res):
+    base = dt.date.fromisoformat(res["as_of"])
+    out = [f"# Replies you owe, {kd.fmt(base)} {WORK}", "",
+           "Who is waiting on a reply from you: mail that asked you something and has no reply from you, and "
+           "meeting actions of yours still open. Kit drafts and sends nothing here.", ""]
+    if not res["mail_read"]:
+        out += ["Mail wasn't read (no --sent file, so your replies couldn't be seen); only meetings are counted.", ""]
+    if not res["rows"]:
+        return "\n".join(out + ["Nothing owed.", ""])
+    out += [f"{res['owed']} owed to {res['people']} ({res['hot']} hot); the oldest is {res['oldest']} day(s).", "",
+            "| Who | Owed | Oldest | Heat | |", "|---|---|---|---|---|"]
+    out += [f"| {cell(r['who'])} | {r['owed']} | {r['oldest']} day(s) | {r['heat']} | {bar(r, res['hot_days'])} |"
+            for r in res["rows"]]
+    out += ["", "## What each is waiting on", ""]
+    for r in res["rows"]:
+        out.append(f"- **{r['who']}** ({r['heat']})")
+        for it in r["items"]:
+            extra = f"; asked: \"{it['ask']}\"" if it.get("ask") else ""
+            due = kd.parse_date(it.get("due") or "")
+            if due:
+                extra += f"; due {kd.fmt(due)}" + (" (overdue)" if due < base else "")
+            out.append(f"  - {it['subject']}: {it['age']} day(s), since "
+                       f"{kd.fmt(dt.date.fromisoformat(it['when']))}{extra}")
+    return "\n".join(out + [""])
+
+
+def brief(res, path=None):
+    if not res["rows"]:
+        return ""
+    hot = [r for r in res["rows"] if r["heat"] == "hot"][:3]
+    lines = ["Replies you owe",
+             f"{WORK} {res['owed']} owed to {res['people']}; the oldest is {res['oldest']} day(s)"
+             + (". Hot: " + ", ".join(f"{r['who']} ({r['owed']}, {r['oldest']} days)" for r in hot) if hot else "")
+             + "."]
+    if path:
+        lines.append(f"{WORK} The list: briefs/{path.name} (kit-heatmap)")
+    return "\n".join(lines)
+
+
+def main(argv):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(prog="kit-heatmap", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--inbox", help="messages you received (kitmail read output, or saved messages); - for stdin")
+    ap.add_argument("--sent", help="messages you sent (the file kit-awaiting reads); - for stdin")
+    ap.add_argument("--me", default="", help="your addresses, commas")
+    ap.add_argument("--hot", type=int, help="days at which the oldest owed makes a person hot (default 7)")
+    ap.add_argument("--no-minutes", action="store_true", help="leave the meeting actions out")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true", help="save the report and heatmap-latest.json in briefs/")
+    ap.add_argument("--brief", action="store_true", help="print the brief's lines")
+    a = ap.parse_args(argv)
+    if a.inbox == "-" and a.sent == "-":
+        ap.error("only one of --inbox and --sent can read standard input")
+    try:
+        hot_days = a.hot if a.hot is not None else int(setting("HEATMAP_HOT_DAYS", "7"))
+    except ValueError:
+        hot_days = 7
+    base = kd.today()
+    rd = lambda s: sys.stdin.read() if s == "-" else kd.read(s)  # noqa: E731
+    items, mail_read = [], False
+    if a.inbox and a.sent:
+        inbox = kd.parse_messages(rd(a.inbox))
+        sent = kd.parse_messages(rd(a.sent))
+        me = {x.strip().lower() for x in a.me.split(",") if x.strip()}
+        items += mail_owed(inbox, sent, me, kd.owner() if not me else "", base)
+        mail_read = True
+    elif a.inbox and not a.brief:
+        print("kit-heatmap: no --sent file, so your replies can't be seen; mail is left out", file=sys.stderr)
+    if not a.no_minutes:
+        items += minutes_owed(base)
+    res = build(items, hot_days, base, mail_read)
+    path = None
+    if a.write:
+        path = kd.write(kd.BRIEFS / f"heatmap-{base.isoformat()}.md", report(res))
+        latest = {k: v for k, v in res.items() if k != "rows"}
+        latest["rows"] = [{k: r[k] for k in ("who", "kind", "owed", "oldest", "heat")} for r in res["rows"]]
+        kd.write(LATEST, json.dumps(latest, indent=1, ensure_ascii=False) + "\n")
+        if os.name != "nt":
+            for p in (path, LATEST):
+                os.chmod(p, 0o600)
+    if a.json:
+        print(json.dumps(res, indent=1, ensure_ascii=False))
+    elif a.brief:
+        text = brief(res, path)
+        if text:
+            print(text)
+    elif not a.write:
+        print(report(res))
+    else:
+        print(f"kit-heatmap: {res['owed']} owed to {res['people']} ({res['hot']} hot); wrote {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

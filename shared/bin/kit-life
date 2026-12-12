@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""kit-life: your personal-life dashboard, one private page (life.html in Kit's folder, readable only by you):
+personal to-dos, important dates, keep in touch, renewals, home upkeep, books, decisions to look back at, and your
+own desks' panels (.install/life.d/). Work items never appear. `kit-life --open` builds and opens it; `--print`
+prints it instead. See shared/life_dashboard.py."""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import life_dashboard  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(life_dashboard.main(sys.argv[1:]))

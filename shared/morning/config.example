@@ -74,6 +74,18 @@ REST_DAY_LON=""
 REST_DAY_MARGIN="10"
 REST_DAY_HOLD_TEXTS="on"
 WEEKLY_AFTER_REST="on"
+# Quiet hours (kit-restday, every day): Kit's non-urgent texts that would go out inside them ("22:00-07:00",
+# "10pm-7am"; empty means none) wait and go as one text after they end, like the rest day's; urgent ones and replies
+# to your texts never wait. When the brief's text comes within QUIET_HOURS_WAIT minutes of their end, it waits for the
+# end and goes then.
+QUIET_HOURS=""
+QUIET_HOURS_WAIT="90"
+# The quiet-day brief (kit-quietday): "on" has the morning run compare Kit's files with the last brief and, when
+# nothing changed, ask for the short form (at most QUIET_DAY_MAX lines on what still matters; still the full brief
+# when mail or a calendar with more than QUIET_DAY_MEETINGS meetings has news).
+QUIET_DAY="off"
+QUIET_DAY_MAX="3"
+QUIET_DAY_MEETINGS="2"
 # Tools the unattended runs may never call, space-separated.
 BLOCK_TOOLS=""
 # Extra tools the unattended runs may use, as Claude Code permission rules separated by semicolons
@@ -394,6 +406,48 @@ LOOSE_ENDS_SKIP=""
 # new things by name. No model call.
 WHATSNEW_MONTHLY="on"
 
+# Replies you owe (kit-heatmap): "on" has the weekly review list who you owe a reply, by person and how long: your
+# approved meeting actions still open, and, when MAIL_INBOX_FILE and MAIL_SENT_FILE name files of saved messages (the
+# ones kit-awaiting reads), mail that asked you something with no reply from you. Someone is hot after HEATMAP_HOT_DAYS
+# days, or with three or more owed. Names stay in the brief; never texted, no model call; [work].
+REPLIES_OWED_WEEKLY="on"
+HEATMAP_HOT_DAYS="7"
+MAIL_INBOX_FILE=""
+MAIL_SENT_FILE=""
+
+# Meeting actions done or open (kit-closure): "on" has the weekly review mark each approved meeting action likely done
+# or still open, from the mail files above and the project's documents changed since. Nothing is ticked: you do that
+# with kit-closure close in a session. No model call; [work].
+MEETING_CLOSURE_WEEKLY="on"
+
+# Dependency radar (kit-depradar): "on" has the weekly review list the IAs and GDSs that depend on a platform
+# kit-lifecycle flags (past end of support, in extended support, 12 or 24 months left). Nothing when none do, or with no
+# lifecycle data. Read-only, no model call; [work].
+DEPENDENCY_RADAR_BRIEF="on"
+
+# Peer lessons (kit-peer-lessons): "on" has the weekly review say how many lessons other Kits share wait for your yes
+# or no. Accepting is yours alone, in a session. No model call; [work].
+PEER_LESSONS_BRIEF="on"
+
+# Personal-life page (kit-life): "on" has the morning and weekly runs rebuild life.html, your private page of personal
+# to-dos, dates, renewals, and your own desks (.install/life.d/). It's never sent anywhere.
+LIFE_DASHBOARD="off"
+
+# Health trend (doctor.py --trend): "on" has the weekly review say how the health score moved over the last 30 days
+# and what moved it. The dashboard draws the line either way.
+HEALTH_TREND_WEEKLY="on"
+
+# Local model fallback (kit-degraded): "on" has a model on your own hardware write the summary at the top of the brief
+# Kit writes without a model (a usage limit, the budget's stop, a failed run). LOCAL_FALLBACK_PROFILE names its profile
+# in models.json; that needs enabled_phase 2 and org_profile.non_claude_max_data_class "internal" there, and an address
+# on this computer or your network (LOCAL_FALLBACK_ANY_HOST="on" lifts that). The model never sees [work] lines unless
+# LOCAL_FALLBACK_WORK="on", gets LOCAL_FALLBACK_TIMEOUT seconds, and its words never go into a text.
+LOCAL_FALLBACK="off"
+LOCAL_FALLBACK_PROFILE="local"
+LOCAL_FALLBACK_WORK="off"
+LOCAL_FALLBACK_TIMEOUT="120"
+LOCAL_FALLBACK_ANY_HOST="off"
+
 # Team coverage map (kit-teammap): more than TEAMMAP_MAX_LOAD percent allocated is over the limit, or, when PPM
 # Express gives no allocation, more than TEAMMAP_MAX_ITEMS open projects and tasks. TEAMMAP_COVERAGE names another
 # coverage file (empty: briefs/team/coverage.json in Kit's folder).
@@ -411,6 +465,18 @@ RECOGNIZE_EVERY_DAYS="30"
 # consistency check should never count as a name it doesn't know (separated by spaces or commas). Your own launch
 # checklist, if you want one, is author/launch-checklist.json in Kit's folder. The brief's author lines are personal.
 AUTHOR_COMMON_WORDS=""
+# The advance reader team (kit-author readers): a reader who got a book and hasn't reviewed it is asked again after
+# READER_NUDGE_DAYS; AUTHOR_NAME signs the drafted requests (empty: OWNER_NAME). Drafts only: Kit never sends them.
+READER_NUDGE_DAYS="7"
+AUTHOR_NAME=""
+
+# For maintainers (kit-release --publish, from a clone): RELEASE_SCAN_CMD is your own scan of the outgoing commits
+# (exit 0 means clean; it gets RELEASE_VERSION, RELEASE_RANGE, and RELEASE_REMOTE), else the built-in secret patterns
+# and a file of your own patterns (RELEASE_SCAN_PATTERNS, one "label<TAB>regex" a line); RELEASE_PUSH_CMD pushes the
+# branch your way (else git push). The tag and the GitHub release follow only when both pass.
+RELEASE_SCAN_CMD=""
+RELEASE_SCAN_PATTERNS=""
+RELEASE_PUSH_CMD=""
 
 # Phone and remote access, phase 1 (shared/kit_inbox.py). PHONE_APPROVALS adds a single-use code to
 # each delivered work list and brief for approving it from Kit Inbox (low-tier actions only).

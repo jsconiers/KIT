@@ -1,0 +1,581 @@
+#!/usr/bin/env python3
+"""kit-timeline: a document's dates and stated durations tested against working days, holidays, the review and
+change boards, freezes, and your leave.
+
+  kit-timeline PROJECT [DOC] [--calendar-json FILE] [--strict] [--json] [--write]
+  kit-timeline FILE [--calendar-json FILE] [--strict] [--json] [--write]
+  kit-timeline holidays [YEAR]        the days it doesn't count as working days, and why
+
+DOC defaults to the project's newest draft in drafts/ (.docx, .md, .txt, .pdf with pdftotext); a FILE can be any of
+those or a deck (.pptx). The document is read block by block (paragraphs, list items, table rows), and every check
+cites its section and words:
+
+  durations      a range ("from 04-Jan-2027 to 12-Feb-2027", "04-Jan-2027 - 12-Feb-2027", a table row with start and
+                 end columns) with a stated duration beside it ("6 weeks", "30 working days", "3 months", "2
+                 sprints"): FAIL when they disagree. Working and business days leave out weekends and the
+                 non-working days below; weeks, months, and sprints go by the calendar, within half a unit.
+  order          a range that ends before it starts: FAIL
+  freezes        a go-live, deployment, cutover, release, migration, or other change dated inside a change freeze:
+                 FAIL
+  non-working    a future date on a weekend or a holiday: RISK, with the holiday's name
+  review board   a future date tied to the review board (ARB, architecture or design review) that isn't one of the
+                 board's dates: RISK, with the board dates either side
+  change board   a future change date with no change board meeting between today and the lead time before it: RISK
+  leave          a future date that falls in your leave: RISK for board, approval, and go-live dates, NOTE otherwise
+  passed         a date already past in a sentence that speaks of it as ahead ("will", "planned", "target"): RISK
+
+Sections about the document itself (history, versions, approvals, sign-offs, references) aren't checked.
+
+Setup is memory/context/timeline.md: the built-in holiday calendars to use (us-federal, the default; us-market,
+the US stock market's; or none), your organization's other days off, the review board's and the change board's
+dates or cadence ("every other Thursday from 07-Jan-2027", "first Tuesday", or dates), the change board's lead
+time, freezes, leave, and the sprint length. --calendar-json adds leave from a calendar file (`kitmail calendar
+--json` format: all-day events titled PTO, out of office, vacation, leave, ...).
+
+Exit 1 when there's a FAIL (--strict: a RISK too). --write saves the report in the project's reviews/ folder and
+updates briefs/timeline-latest.json (counts for the dashboard and the pulse). Read-only otherwise; local files only.
+Work content: [work], never texted.
+"""
+import argparse
+import datetime as dt
+import json
+import math
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_doctext as kdt  # noqa: E402
+
+PROG = "kit-timeline"
+WORK = "[work]"
+SETUP = kd.CONTEXT / "timeline.md"
+LATEST = kd.BRIEFS / "timeline-latest.json"
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+       "eleven": 11, "twelve": 12}
+DURATION = re.compile(r"\b(?P<n>\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+                      r"[\s-]*(?P<qual>working|business|calendar)?[\s-]*(?P<unit>days?|weeks?|wks?|months?|sprints?)\b",
+                      re.I)
+JOIN = re.compile(r"^\s*(?:to|through|thru|until|till|and|-|–|—|->)\s*$", re.I)
+SKIP_SECTION = re.compile(r"history|revision|version|change log|changelog|approv|sign-?off|references|glossary|"
+                          r"document control|distribution|acronym|appendix", re.I)
+CHANGE = re.compile(r"\b(go[- ]?live|cut-?over|deploy\w*|release\w*|launch\w*|migrat\w*|implement\w*|roll-?out|"
+                    r"upgrade\w*|install\w*|switch[- ]?over|patch\w*|change window|decommission\w*)\b", re.I)
+BOARD = re.compile(r"\b(arb|architecture review|review board|design review|design authority|tda|"
+                   r"architecture board)\b", re.I)
+APPROVAL = re.compile(r"\b(approv\w*|sign-?off|go[- ]?live|cut-?over)\b", re.I)
+AHEAD = re.compile(r"\b(will|planned|plan to|target\w*|scheduled|expected|to be|forecast|estimated)\b", re.I)
+SCHEDULE = re.compile(r"\b(milestones?|go[- ]?live|cut-?over|deploy\w*|release\w*|launch\w*|start\w*|begin\w*|"
+                      r"kick-?off|ends?|ending|finish\w*|complet\w*|deliver\w*|due|deadline|phase|sprint|uat|sit|"
+                      r"test\w*|approv\w*|arb|cab|review\w*|board|freeze|migrat\w*|decommission\w*|handover|"
+                      r"implement\w*|schedul\w*|timeline|plan\w*|target\w*|window|stage|wave|pilot)\b", re.I)
+LEAVE_WORDS = re.compile(r"\b(pto|ooo|out of (?:the )?office|vacation|annual leave|leave|time off|days? off)\b", re.I)
+
+
+class Stop(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- calendars
+def nth_weekday(year, month, weekday, n):
+    """The nth (1-based; -1 for the last) weekday (0 Monday) of a month."""
+    if n > 0:
+        d = dt.date(year, month, 1)
+        d += dt.timedelta(days=(weekday - d.weekday()) % 7)
+        return d + dt.timedelta(weeks=n - 1)
+    nxt = dt.date(year + (month == 12), month % 12 + 1, 1)
+    d = nxt - dt.timedelta(days=1)
+    return d - dt.timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def easter(year):
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    m = (32 + 2 * e + 2 * i - h - k) % 7
+    n = (a + 11 * h + 22 * m) // 451
+    month = (h + m - 7 * n + 114) // 31
+    day = (h + m - 7 * n + 114) % 31 + 1
+    return dt.date(year, month, day)
+
+
+def observed(d, saturday_back=True):
+    if d.weekday() == 5:
+        return d - dt.timedelta(days=1) if saturday_back else None
+    if d.weekday() == 6:
+        return d + dt.timedelta(days=1)
+    return d
+
+
+def us_federal(year):
+    out = {}
+    for y in (year, year + 1):                         # New Year's Day on a Saturday is observed on 31-Dec before
+        d = observed(dt.date(y, 1, 1))
+        if d.year == year:
+            out[d] = "New Year's Day"
+    out[nth_weekday(year, 1, 0, 3)] = "Martin Luther King Jr. Day"
+    out[nth_weekday(year, 2, 0, 3)] = "Washington's Birthday"
+    out[nth_weekday(year, 5, 0, -1)] = "Memorial Day"
+    if year >= 2021:
+        out[observed(dt.date(year, 6, 19))] = "Juneteenth"
+    out[observed(dt.date(year, 7, 4))] = "Independence Day"
+    out[nth_weekday(year, 9, 0, 1)] = "Labor Day"
+    out[nth_weekday(year, 10, 0, 2)] = "Columbus Day"
+    out[observed(dt.date(year, 11, 11))] = "Veterans Day"
+    out[nth_weekday(year, 11, 3, 4)] = "Thanksgiving Day"
+    out[observed(dt.date(year, 12, 25))] = "Christmas Day"
+    return out
+
+
+def us_market(year):
+    """The US stock market's full-day closures (no Saturday make-up for New Year's Day)."""
+    out = {}
+    d = observed(dt.date(year, 1, 1), saturday_back=False)
+    if d:
+        out[d] = "New Year's Day"
+    out[nth_weekday(year, 1, 0, 3)] = "Martin Luther King Jr. Day"
+    out[nth_weekday(year, 2, 0, 3)] = "Washington's Birthday"
+    out[easter(year) - dt.timedelta(days=2)] = "Good Friday"
+    out[nth_weekday(year, 5, 0, -1)] = "Memorial Day"
+    if year >= 2022:
+        out[observed(dt.date(year, 6, 19))] = "Juneteenth"
+    out[observed(dt.date(year, 7, 4))] = "Independence Day"
+    out[nth_weekday(year, 9, 0, 1)] = "Labor Day"
+    out[nth_weekday(year, 11, 3, 4)] = "Thanksgiving Day"
+    out[observed(dt.date(year, 12, 25))] = "Christmas Day"
+    return out
+
+
+CALENDARS = {"us-federal": us_federal, "us-market": us_market}
+
+
+# ---------------------------------------------------------------- setup
+def one_date(text):
+    d = kd.parse_date(text)
+    if d:
+        return d
+    for key, _, _ in kdt.dates(text or ""):
+        if len(key) == 10:
+            return dt.date.fromisoformat(key)
+    return None
+
+
+def all_dates(text):
+    out = []
+    for part in re.split(r"[,;]", text or ""):
+        d = one_date(part)
+        if d:
+            out.append(d)
+    return out
+
+
+def ranges(text):
+    out = []
+    for part in re.split(r";", text or ""):
+        bits = re.split(r"\s+(?:to|through|until|-|–|—)\s+", part.strip(), maxsplit=1)
+        if len(bits) == 2:
+            a, b = one_date(bits[0]), one_date(bits[1])
+            if a and b:
+                out.append((min(a, b), max(a, b), part.strip()))
+        else:
+            d = one_date(part)
+            if d:
+                out.append((d, d, part.strip()))
+    return out
+
+
+def unset(v):
+    return not v or v.lower().startswith(("not set", "none", "n/a"))
+
+
+def cadence(text, start, end):
+    """The meeting dates between start and end from dates or a cadence: "every Thursday", "every other Thursday from
+    07-Jan-2027", "first Tuesday", "1st and 3rd Tuesday", "last Friday"."""
+    if unset(text):
+        return None
+    t = text.lower()
+    found = set(d for d in all_dates(text) if start <= d <= end)
+    wd = next((i for i, w in enumerate(WEEKDAYS) if w in t or w[:3] + " " in t + " "), None)
+    if wd is None:
+        return sorted(found)
+    m = re.search(r"every (other|second|2nd|third|3rd|fourth|4th)?\s*" + WEEKDAYS[wd][:3], t)
+    if m:
+        step = {"other": 2, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4}.get(m.group(1) or "", 1)
+        frm = re.search(r"(?:from|starting|beginning)\s+(.+)$", text, re.I)
+        anchor = one_date(frm.group(1)) if frm else None
+        d = anchor or start
+        d += dt.timedelta(days=(wd - d.weekday()) % 7)
+        if anchor and d > start:                         # walk back to before the window, keeping the rhythm
+            d -= dt.timedelta(weeks=step * math.ceil((d - start).days / (7 * step)))
+        while d <= end:
+            if d >= start and (not anchor or d >= anchor):
+                found.add(d)
+            d += dt.timedelta(weeks=step)
+        return sorted(found)
+    nths = [{"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
+             "last": -1}[x] for x in re.findall(r"\b(first|1st|second|2nd|third|3rd|fourth|4th|last)\b", t)]
+    if nths:
+        y, mth = start.year, start.month
+        while dt.date(y, mth, 1) <= end:
+            for n in nths:
+                d = nth_weekday(y, mth, wd, n)
+                if start <= d <= end:
+                    found.add(d)
+            y, mth = (y + 1, 1) if mth == 12 else (y, mth + 1)
+    return sorted(found)
+
+
+def setup(lo, hi, calendar_json=None):
+    text = kd.read(SETUP)
+    get = lambda f: re.split(r"\.\s+(?=[A-Z(])", kd.setting(text, f), maxsplit=1)[0].rstrip(".").strip()  # noqa: E731
+    cals = get("Holiday calendars") or "us-federal"
+    names = [] if unset(cals) else [c.strip().lower() for c in re.split(r"[,\s]+", cals) if c.strip()]
+    holidays = {}
+    for y in range(lo.year - 1, hi.year + 2):
+        for name in names:
+            if name in CALENDARS:
+                for d, why in CALENDARS[name](y).items():
+                    holidays.setdefault(d, why)
+    other = get("Other days off")
+    for d in ([] if unset(other) else all_dates(other)):
+        holidays.setdefault(d, "a day off (timeline.md)")
+    leave = [] if unset(get("Leave")) else [(a, b, "your leave (timeline.md)") for a, b, _ in ranges(get("Leave"))]
+    if calendar_json:
+        try:
+            events = json.loads(kd.read(calendar_json) or "[]")
+        except ValueError:
+            events = []
+        for e in events if isinstance(events, list) else []:
+            title = str(e.get("title") or e.get("subject") or "")
+            if not (e.get("all_day") and LEAVE_WORDS.search(title)) or re.search(r"holiday|birthday",
+                                                                                  str(e.get("calendar") or ""), re.I):
+                continue
+            a, b = kd.parse_date(str(e.get("start") or "")), kd.parse_date(str(e.get("end") or ""))
+            if a:
+                b = b or a
+                if b > a and str(e.get("end") or "")[11:16] in ("", "00:00"):
+                    b -= dt.timedelta(days=1)            # an all-day event ends at the next day's midnight
+                leave.append((a, max(a, b), "your leave (calendar)"))
+    lead = re.search(r"\d+", get("Change board lead time") or "")
+    sprint = re.search(r"(\d+)\s*(week|day)", (get("Sprint length") or "2 weeks").lower())
+    return {"calendars": [n for n in names if n in CALENDARS], "holidays": holidays,
+            "review": cadence(get("Review board"), lo - dt.timedelta(days=60), hi + dt.timedelta(days=60)),
+            "review_text": "" if unset(get("Review board")) else get("Review board"),
+            "change": cadence(get("Change board"), lo - dt.timedelta(days=60), hi + dt.timedelta(days=60)),
+            "change_text": "" if unset(get("Change board")) else get("Change board"),
+            "lead": int(lead.group(0)) if lead else 5,
+            "freezes": [] if unset(get("Freezes")) else ranges(get("Freezes")),
+            "leave": leave,
+            "sprint_days": (int(sprint.group(1)) * (7 if sprint.group(2) == "week" else 1)) if sprint else 14}
+
+
+def working(d, cfg):
+    return d.weekday() < 5 and d not in cfg["holidays"]
+
+
+def working_days(a, b, cfg):
+    """Working days from a to b, both counted."""
+    n, d = 0, a
+    while d <= b:
+        n += working(d, cfg)
+        d += dt.timedelta(days=1)
+    return n
+
+
+def back_working(d, n, cfg):
+    while n > 0:
+        d -= dt.timedelta(days=1)
+        n -= working(d, cfg)
+    return d
+
+
+# ---------------------------------------------------------------- reading the document
+def full_dates(text):
+    """[(date, start, end)] for each full date (with a day) in the text."""
+    out = []
+    for key, raw, start in kdt.dates(text or ""):
+        if len(key) == 10:
+            out.append((dt.date.fromisoformat(key), start, start + len(raw)))
+    return out
+
+
+def durations(text):
+    out = []
+    for m in DURATION.finditer(text or ""):
+        n = m.group("n").lower()
+        out.append({"n": float(NUM.get(n, n)), "qual": (m.group("qual") or "").lower(),
+                    "unit": m.group("unit").lower().rstrip("s").replace("wk", "week"), "text": m.group(0),
+                    "pos": m.start()})
+    return out
+
+
+def text_ranges(text):
+    """[(start date, end date, position)] for "X to Y", "X - Y", "between X and Y" in the text."""
+    ds = full_dates(text)
+    out = []
+    for (a, as_, ae), (b, bs, _) in zip(ds, ds[1:]):
+        between = text[ae:bs].strip().lower()
+        if between == "and":
+            if re.search(r"between\s*$", text[:as_], re.I):
+                out.append((a, b, ae))
+        elif JOIN.match(text[ae:bs]):
+            out.append((a, b, ae))
+    return out
+
+
+def tables(blocks):
+    """[(header cells, [row blocks])] for each table: a run of rows, a new one starting at row 1."""
+    out, cur = [], []
+    for b in blocks:
+        if b.kind == "row" and b.cells:
+            m = re.search(r"table row (\d+)$", b.where or "")
+            if cur and m and m.group(1) == "1":
+                out.append(cur)
+                cur = []
+            cur.append(b)
+        elif cur:
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return [(t[0].cells, t[1:]) for t in out if len(t) > 1]
+
+
+def col(header, *words):
+    for i, h in enumerate(header):
+        if re.search(r"\b(" + "|".join(words) + r")\b", h, re.I):
+            return i
+    return None
+
+
+# ---------------------------------------------------------------- the checks
+def expected(dur, a, b, cfg):
+    """(stated, actual, unit word, agrees) for a duration and the range it describes."""
+    span = (b - a).days + 1
+    n, unit, qual = dur["n"], dur["unit"], dur["qual"]
+    if unit == "day" and qual in ("working", "business"):
+        act = working_days(a, b, cfg)
+        return n, act, "working days", abs(act - n) <= 1
+    if unit == "day":
+        return n, span, "days", abs(span - n) <= 1
+    if unit == "week":
+        act = round(span / 7, 1)
+        return n, act, "weeks", abs(span / 7 - n) <= 0.5
+    if unit == "month":
+        act = round(span / 30.44, 1)
+        return n, act, "months", abs(span / 30.44 - n) <= 0.5
+    act = round(span / cfg["sprint_days"], 1)
+    return n, act, f"sprints of {cfg['sprint_days']} days", abs(span / cfg["sprint_days"] - n) <= 0.5
+
+
+def num(x):
+    return int(x) if float(x).is_integer() else x
+
+
+def check(blocks, cfg, today):
+    out = []
+    seen = set()
+
+    def add(level, what, b, say):
+        key = (level, what, b.where, say)
+        if key not in seen:
+            seen.add(key)
+            out.append({"level": level, "check": what, "where": b.where, "section": b.section,
+                        "words": kd.clip(b.text, 160), "say": say})
+
+    def range_check(b, a, z, dur):
+        if z < a:
+            add("FAIL", "order", b, f"it ends ({kd.fmt(z)}) before it starts ({kd.fmt(a)})")
+            return
+        if dur:
+            n, act, unit, agree = expected(dur, a, z, cfg)
+            if not agree:
+                add("FAIL", "duration", b, f"{kd.fmt(a)} to {kd.fmt(z)} is {num(act)} {unit}, not {num(n)} "
+                                           f"(\"{dur['text']}\")")
+
+    rows_done = set()
+    for header, rows in tables(blocks):
+        cs, ce, cd = col(header, "start", "from", "begin"), col(header, "end", "finish", "to", "until", "due"), \
+            col(header, "duration", "length", "effort", "weeks", "days")
+        if cs is None or ce is None or cs == ce:
+            continue
+        for b in rows:
+            if SKIP_SECTION.search(b.section or ""):
+                continue
+            cells = b.cells + [""] * len(header)
+            a, z = one_date(cells[cs]), one_date(cells[ce])
+            if not (a and z):
+                continue
+            ds = durations(cells[cd]) if cd is not None else []
+            if cd is not None and not ds and re.fullmatch(r"\d+(?:\.\d+)?", cells[cd].strip()):
+                unit = "week" if "week" in header[cd].lower() else "day"
+                qual = "working" if re.search(r"working|business", header[cd], re.I) else ""
+                ds = [{"n": float(cells[cd]), "qual": qual, "unit": unit, "text": f"{cells[cd]} ({header[cd]})"}]
+            range_check(b, a, z, ds[0] if ds else None)
+            rows_done.add(id(b))
+    for b in blocks:
+        if SKIP_SECTION.search(b.section or "") or b.kind == "heading":
+            continue
+        text = b.text
+        if id(b) not in rows_done:
+            durs = durations(text)
+            for a, z, pos in text_ranges(text):
+                near = min(durs, key=lambda d: abs(d["pos"] - pos)) if durs else None
+                range_check(b, a, z, near)
+        schedule = id(b) in rows_done or SCHEDULE.search(text) or SCHEDULE.search(b.section or "")
+        if not schedule:
+            continue
+        for d, ds, de in full_dates(text):
+            if d < today:
+                near = text[max(0, ds - 80):de + 20]
+                if AHEAD.search(near) and not re.search(r"\b(was|were|completed|done|finished|happened)\b", near, re.I):
+                    add("RISK", "passed", b, f"{kd.fmt(d)} has passed, and the text speaks of it as ahead")
+                continue
+            if d.weekday() >= 5:
+                add("RISK", "non-working", b, f"{kd.fmt(d)} is a {WEEKDAYS[d.weekday()].capitalize()}")
+            elif d in cfg["holidays"]:
+                add("RISK", "non-working", b, f"{kd.fmt(d)} is {cfg['holidays'][d]}")
+            if CHANGE.search(text):
+                for fa, fz, label in cfg["freezes"]:
+                    if fa <= d <= fz:
+                        add("FAIL", "freeze", b, f"{kd.fmt(d)} is inside the change freeze {label}")
+                if cfg["change"] is not None:
+                    latest = back_working(d, cfg["lead"], cfg)
+                    fits = [c for c in cfg["change"] if today <= c <= latest]
+                    if not fits:
+                        before = [c for c in cfg["change"] if c <= d]
+                        add("RISK", "change board", b,
+                            f"no change board meets between today and {kd.fmt(latest)} ({cfg['lead']} working days "
+                            f"before {kd.fmt(d)})"
+                            + (f"; the last before it is {kd.fmt(before[-1])}" if before else ""))
+            if BOARD.search(text) and cfg["review"] is not None and d not in cfg["review"]:
+                before = [c for c in cfg["review"] if c < d]
+                after = [c for c in cfg["review"] if c > d]
+                near = "; ".join(x for x in (f"before it: {kd.fmt(before[-1])}" if before else "",
+                                             f"after it: {kd.fmt(after[0])}" if after else "") if x)
+                add("RISK", "review board", b,
+                    f"the review board doesn't meet on {kd.fmt(d)}" + (f" ({near})" if near else ""))
+            for la, lz, label in cfg["leave"]:
+                if la <= d <= lz:
+                    lvl = "RISK" if (BOARD.search(text) or APPROVAL.search(text)) else "NOTE"
+                    add(lvl, "leave", b, f"{kd.fmt(d)} falls in {label}, {kd.fmt(la)} to {kd.fmt(lz)}")
+    order = {"FAIL": 0, "RISK": 1, "NOTE": 2}
+    out.sort(key=lambda f: order[f["level"]])
+    return out
+
+
+# ---------------------------------------------------------------- picking the document
+def pick(target, doc):
+    p = pathlib.Path(os.path.expanduser(target))
+    if p.is_file() and not doc:
+        proj = kdt.project_of(p)
+        return proj, p.resolve()
+    proj = kdt.project_dir(target)
+    if doc:
+        return proj, kdt.find_doc(proj, doc)
+    drafts = kdt.drafts(proj)
+    if not drafts:
+        raise Stop(f"no drafts in {proj}/drafts; name the document")
+    return proj, max(drafts, key=lambda f: f.stat().st_mtime)
+
+
+def report(path, findings, cfg, today, n_dates, n_durs):
+    c = {k: sum(1 for f in findings if f["level"] == k) for k in ("FAIL", "RISK", "NOTE")}
+    cal = ", ".join(cfg["calendars"]) or "no built-in calendar"
+    own = sum(1 for why in cfg["holidays"].values() if "timeline.md" in why)
+    out = [f"# Timeline check: {path.name}, {kd.fmt(today)} {WORK}", "",
+           f"Checked {n_dates} date(s) and {n_durs} stated duration(s). Non-working days: weekends, {cal}"
+           + (f", and {own} of your own" if own else "") + ". "
+           + (f"Review board: {cfg['review_text']}. " if cfg["review_text"] else "Review board: not set. ")
+           + (f"Change board: {cfg['change_text']} ({cfg['lead']} working days' lead). " if cfg["change_text"]
+              else "Change board: not set. ")
+           + f"{len(cfg['freezes'])} freeze(s), {len(cfg['leave'])} leave period(s). "
+           + "Setup: memory/context/timeline.md.",
+           "", f"FAIL {c['FAIL']}, RISK {c['RISK']}, NOTE {c['NOTE']}.", ""]
+    for level in ("FAIL", "RISK", "NOTE"):
+        rows = [f for f in findings if f["level"] == level]
+        if not rows:
+            continue
+        out += [f"## {level}", ""]
+        out += [f"- {f['where']}: {f['say']}. \"{f['words']}\"" for f in rows]
+        out.append("")
+    if not findings:
+        out.append("Nothing found: every date and duration holds up against the setup above.")
+    return "\n".join(out) + "\n"
+
+
+def cmd_holidays(year):
+    cfg = setup(dt.date(year, 1, 1), dt.date(year, 12, 31))
+    days = sorted((d, w) for d, w in cfg["holidays"].items() if d.year == year)
+    print(f"Non-working days in {year} besides weekends ({', '.join(cfg['calendars']) or 'no built-in calendar'}; "
+          "setup: memory/context/timeline.md):")
+    for d, why in days:
+        print(f"  {kd.fmt(d)}  {WEEKDAYS[d.weekday()][:3].capitalize()}  {why}")
+    return 0
+
+
+def main(argv):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    if argv and argv[0] == "holidays":
+        try:
+            year = int(argv[1]) if len(argv) > 1 else kd.today().year
+        except ValueError:
+            print(f"{PROG}: holidays takes a year", file=sys.stderr)
+            return 2
+        return cmd_holidays(year)
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("target", help="a project (folder name under artifacts/, or its path) or a document")
+    ap.add_argument("doc", nargs="?", help="a document in the project (default: its newest draft)")
+    ap.add_argument("--calendar-json", help="a calendar file whose all-day leave events count as your leave")
+    ap.add_argument("--strict", action="store_true", help="exit 1 on a RISK too")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true", help="save the report in the project's reviews/ folder")
+    a = ap.parse_args(argv)
+    try:
+        proj, path = pick(a.target, a.doc)
+        blocks = kdt.blocks(path)
+    except (Stop, kdt.Stop) as ex:
+        print(f"{PROG}: {ex}", file=sys.stderr)
+        return 2
+    today = kd.today()
+    dates = [d for b in blocks for d, _, _ in full_dates(b.text)]
+    lo, hi = min(dates + [today]), max(dates + [today])
+    cfg = setup(lo, hi, a.calendar_json)
+    findings = check(blocks, cfg, today)
+    n_durs = sum(len(durations(b.text)) for b in blocks)
+    text = report(path, findings, cfg, today, len(dates), n_durs)
+    c = {k: sum(1 for f in findings if f["level"] == k) for k in ("FAIL", "RISK", "NOTE")}
+    if a.write:
+        if not proj:
+            print(f"{PROG}: {path.name} isn't in a project folder, so there's no reviews/ folder to save in; "
+                  "printing instead", file=sys.stderr)
+        else:
+            saved = kdt.save_report(proj, path.stem, "timeline", text)
+            try:
+                latest = json.loads(kd.read(LATEST) or "{}")
+            except ValueError:
+                latest = {}
+            checks = latest.get("checks") if isinstance(latest.get("checks"), dict) else {}
+            checks[f"{proj.name}/{path.name}"] = {"date": today.isoformat(), "fail": c["FAIL"], "risk": c["RISK"],
+                                                  "note": c["NOTE"], "report": str(saved)}
+            kd.write(LATEST, json.dumps({"as_of": today.isoformat(), "checks": checks}, indent=1) + "\n")
+            print(f"{PROG}: FAIL {c['FAIL']}, RISK {c['RISK']}, NOTE {c['NOTE']}; wrote {saved}")
+    if a.json:
+        print(json.dumps({"document": str(path), "counts": c, "findings": findings}, indent=1, ensure_ascii=False))
+    elif not a.write or not proj:
+        print(text, end="")
+    return 1 if c["FAIL"] or (a.strict and c["RISK"]) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

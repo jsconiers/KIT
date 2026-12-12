@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kit shared record: pulse",
+  "description": "This Kit's counts only (replies owed, meeting actions, platforms and documents at risk, timeline findings, peer lessons waiting, open questions, review readiness), for kit-peers to set beside the team's. No names, titles, or projects. Published only when the owner turns on pulse in sharing.md.",
+  "x-kit-version": "1.0",
+  "allOf": [
+    {
+      "$ref": "envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "schema": {
+      "const": "pulse"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "as_of",
+        "counts"
+      ],
+      "properties": {
+        "as_of": {
+          "type": "string",
+          "format": "date"
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "replies_owed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "replies_owed_oldest_days": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "people_owed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "actions_open": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "actions_likely_done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "actions_overdue": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "platforms_at_risk": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "documents_at_risk": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "timeline_fails": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "timeline_risks": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "peer_lessons_waiting": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "questions_open": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "questions_oldest_days": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reviews_ready": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reviews_not_ready": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}

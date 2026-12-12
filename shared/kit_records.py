@@ -18,7 +18,7 @@ import re
 
 SCHEMA_DIR = pathlib.Path(__file__).resolve().parent / "records" / "schema"
 TYPES = ("status-snapshot", "decision", "lesson", "artifact-pointer", "demand-rollup", "handoff-pointer",
-         "expertise")
+         "expertise", "pulse")
 # Record types kit-publish produces are TYPES; message records are written only by kit-team send.
 MESSAGE_TYPES = ("message",)
 ALL_TYPES = TYPES + MESSAGE_TYPES

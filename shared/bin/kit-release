@@ -16,8 +16,22 @@ In one go, from the clone this tool sits in (or --repo DIR):
      comment, checks it has one top-level folder with VERSION, kit/, shared/, and the installers, and
   6. prints its SHA-256 and writes it beside the zip (KIT-VERSION-<commit>.zip.sha256), to publish with it
 
---dry-run shows every change and builds nothing. It never pushes: push the commit and the tag yourself (git push
---follow-tags). If a step after the edits fails, the edits are put back. The Word and PDF copies of docs/*.md
+--dry-run shows every change and builds nothing. Without --publish it never pushes: push the commit and the tag
+yourself (git push --follow-tags).
+
+One-step publishing (1.8.23): --publish does the rest after the cut, in this order, stopping at the first failure:
+  1. the scan: the commits going out (REMOTE/BRANCH..vVERSION, after a fetch) are scanned for credential-shaped text
+     and for the patterns in RELEASE_SCAN_PATTERNS (a file, one regular expression per line, for names and words
+     that must never be public); or, when RELEASE_SCAN_CMD is set, that command decides (exit 0 to go on). Nothing is
+     pushed when it finds something
+  2. the branch: RELEASE_PUSH_CMD when it's set (your exporter's push step, say), else `git push REMOTE BRANCH`
+  3. the tag, only once the branch is pushed: `git push REMOTE vVERSION`
+  4. the GitHub release: `gh release create vVERSION` with the zip, its .sha256, and the release's CHANGELOG
+     section as the notes (written to notes-VERSION.md beside the zip)
+--publish-only publishes a release already cut (its tag, and its zip in the out folder, rebuilt from the tag when
+it's missing). RELEASE_SCAN_CMD, RELEASE_PUSH_CMD, and RELEASE_SCAN_PATTERNS come from the environment, else Kit's
+config (KIT_DIR, default ~/Claude/Agents/kit); --remote names the remote (default origin). With --dry-run it scans
+and shows the commands, and pushes nothing. It needs gh, signed in. If a step after the edits fails, the edits are put back. The Word and PDF copies of docs/*.md
 aren't rebuilt here unless --build-docs gives a command that does it: it runs in the clone after the edits, and
 whatever it changes in docs/ goes in the release commit. Otherwise it says when they still describe the old
 version. --trailer adds a line to the end of the commit message (repeatable). Standard library and git only;
@@ -26,8 +40,10 @@ macOS, Linux, and Windows.
 import argparse
 import datetime as dt
 import hashlib
+import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -131,6 +147,148 @@ def check_zip(path, version, commit):
     return problems
 
 
+# ---------------------------------------------------------------- one-step publishing (1.8.23)
+FALLBACK_SECRETS = [  # used only when shared/kit_records.py isn't beside this tool
+    (r"\bgh[pousr]_[A-Za-z0-9]{20,}", "GitHub token"), (r"\bgithub_pat_[A-Za-z0-9_]{20,}", "GitHub token"),
+    (r"\bsk-[A-Za-z0-9_-]{20,}", "API key"), (r"\bAKIA[0-9A-Z]{16}\b", "AWS key"),
+    (r"-----BEGIN [A-Z ]*PRIVATE KEY-----", "private key"),
+    (r"(?i)\b(pass(word|wd|phrase)?|pwd|secret|api[_ -]?key|access[_ -]?key|client[_ -]?secret|token)\s*[:=]\s*\S{4,}",
+     "credential assignment")]
+
+
+def setting(name):
+    """A publishing setting: the environment's, else Kit's config file's."""
+    if os.environ.get(name):
+        return os.environ[name].strip()
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    try:
+        text = (kit / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    m = re.search(rf"^{name}=(?:\"([^\"]*)\"|'([^']*)'|(\S*))\s*$", text, re.M)
+    return next((g for g in m.groups() if g is not None), "").strip() if m else ""
+
+
+def secret_patterns():
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_records
+        return list(kit_records.SECRET_PATTERNS)
+    except Exception:  # noqa: BLE001 - a copy of this tool on its own still scans
+        return list(FALLBACK_SECRETS)
+
+
+def release_notes(repo, version):
+    text = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
+    m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n", text, re.M)
+    if not m:
+        raise Stop(f"CHANGELOG.md has no {version} section for the release notes")
+    nxt = re.search(r"^## \[", text[m.end():], re.M)
+    body = text[m.end():m.end() + nxt.start() if nxt else len(text)].strip("\n")
+    return body + "\n"
+
+
+def outgoing(repo, remote, branch, version):
+    """[(commit, message, added text)] for the commits the remote's branch doesn't have, up to the tag."""
+    git(repo, "fetch", "-q", remote, check=False)
+    base = f"{remote}/{branch}"
+    have = git(repo, "rev-parse", "--verify", "-q", base, check=False)
+    rng = f"{base}..v{version}" if have else f"v{version}"
+    out = []
+    for c in git(repo, "rev-list", rng).split():
+        msg = git(repo, "log", "-1", "--format=%B", c)
+        diff = git(repo, "show", "--format=", "-U0", "--no-color", c)
+        added = "\n".join(ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
+        out.append((c, msg, added))
+    return rng, out
+
+
+def scan(repo, remote, branch, version):
+    """(ok, report). RELEASE_SCAN_CMD decides when set; else credential shapes and RELEASE_SCAN_PATTERNS."""
+    rng, commits = outgoing(repo, remote, branch, version)
+    cmd = setting("RELEASE_SCAN_CMD")
+    if cmd:
+        r = subprocess.run(cmd, shell=True, cwd=str(repo), capture_output=True, text=True,
+                           env=dict(os.environ, RELEASE_VERSION=version, RELEASE_RANGE=rng, RELEASE_REMOTE=remote))
+        said = (r.stdout + r.stderr).strip()
+        return r.returncode == 0, f"RELEASE_SCAN_CMD (exit {r.returncode}) over {len(commits)} commit(s)" + \
+            (f": {said[-400:]}" if said else "")
+    pats = [(p, what) for p, what in secret_patterns()]
+    extra = setting("RELEASE_SCAN_PATTERNS")
+    if extra:
+        try:
+            for ln in pathlib.Path(os.path.expanduser(extra)).read_text(encoding="utf-8").splitlines():
+                if ln.strip() and not ln.lstrip().startswith("#"):
+                    pats.append((ln.strip(), "a pattern in RELEASE_SCAN_PATTERNS"))
+        except OSError as ex:
+            return False, f"RELEASE_SCAN_PATTERNS can't be read ({ex.strerror or ex}); nothing pushed"
+    hits = []
+    for c, msg, added in commits:
+        for pat, what in pats:
+            try:
+                if re.search(pat, msg) or re.search(pat, added):
+                    hits.append(f"{c[:7]}: {what}")
+            except re.error:
+                return False, f"RELEASE_SCAN_PATTERNS has a pattern that isn't a regular expression: {pat!r}"
+    if hits:
+        return False, f"{len(hits)} hit(s) in {len(commits)} commit(s): " + "; ".join(sorted(set(hits))[:12])
+    return True, f"{len(commits)} commit(s) scanned ({rng}), nothing found"
+
+
+def zip_for(repo, version, out_dir):
+    """The release zip for the tag, built from it when it isn't in out_dir yet; and its .sha256."""
+    commit = git(repo, "rev-parse", f"v{version}^{{commit}}")
+    zpath = out_dir / f"KIT-{version}-{commit[:7]}.zip"
+    if not zpath.exists():
+        out_dir.mkdir(parents=True, exist_ok=True)
+        git(repo, "archive", "--format=zip", f"--prefix=KIT-{version}/", "-o", str(zpath), f"v{version}^{{commit}}")
+        with zipfile.ZipFile(zpath, "a") as z:
+            z.comment = commit.encode("ascii")
+        problems = check_zip(zpath, version, commit)
+        if problems:
+            raise Stop("the zip doesn't look right: " + "; ".join(problems))
+    sha = out_dir / f"{zpath.name}.sha256"
+    if not sha.exists():
+        sha.write_text(f"{sha256(zpath)}  {zpath.name}\n", encoding="utf-8")
+    return zpath, sha
+
+
+def publish(repo, version, branch, out_dir, remote, dry):
+    if not git(repo, "tag", "--list", f"v{version}"):
+        raise Stop(f"there's no tag v{version} to publish")
+    gh = shutil.which("gh")
+    if not gh:
+        raise Stop("gh (GitHub's command line tool) isn't installed; nothing pushed")
+    zpath, sha = zip_for(repo, version, out_dir)
+    notes = out_dir / f"notes-{version}.md"
+    notes.write_text(release_notes(repo, version), encoding="utf-8")
+    ok, report = scan(repo, remote, branch, version)
+    print(f"kit-release: scan: {report}")
+    if not ok:
+        raise Stop("the scan stopped it: nothing was pushed")
+    push_cmd = setting("RELEASE_PUSH_CMD")
+    steps = [("the branch", push_cmd if push_cmd else ["git", "-C", str(repo), "push", "-q", remote, branch]),
+             ("the tag", ["git", "-C", str(repo), "push", "-q", remote, f"v{version}"]),
+             ("the release", [gh, "release", "create", f"v{version}", str(zpath), str(sha), "--title",
+                              f"Kit {version}", "--notes-file", str(notes), "--verify-tag"])]
+    for what, cmd in steps:
+        shown = cmd if isinstance(cmd, str) else " ".join(cmd)
+        if dry:
+            print(f"  would push {what}: {shown}" if what != "the release" else f"  would create {what}: {shown}")
+            continue
+        r = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=str(repo), capture_output=True, text=True,
+                           env=dict(os.environ, RELEASE_VERSION=version))
+        if r.returncode != 0:
+            done = {"the branch": "nothing was pushed", "the tag": "the branch is pushed; the tag and the release "
+                    "aren't", "the release": "the branch and the tag are pushed; make the release with gh release "
+                    "create"}[what]
+            raise Stop(f"{what} failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-300:]}; {done}")
+        url = r.stdout.strip().splitlines()[-1] if what == "the release" and r.stdout.strip() else ""
+        print(f"kit-release: pushed {what}" if what != "the release" else f"kit-release: released {url or 'v' + version}")
+    if dry:
+        print("kit-release: dry run; nothing was pushed")
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -150,7 +308,12 @@ def main(argv):
     ap.add_argument("--repo", help="the clone (default: the one this tool is in)")
     ap.add_argument("--trailer", action="append", default=[], help="a line for the end of the commit message")
     ap.add_argument("--build-docs", help="a command that rebuilds docs/'s Word and PDF copies (run after the edits)")
+    ap.add_argument("--publish", action="store_true", help="after the cut: scan, push the branch, the tag, the release")
+    ap.add_argument("--publish-only", action="store_true", help="publish a release already cut (its tag exists)")
+    ap.add_argument("--remote", default="origin", help="the remote to publish to (default origin)")
     a = ap.parse_args(argv)
+    if a.publish_only:
+        return publish_only(a)
     try:
         version = a.version.lstrip("v")
         version_tuple(version)
@@ -186,7 +349,9 @@ def main(argv):
         print(f"  edit {f}")
     if a.dry_run:
         print("\nCommit message:\n" + "\n".join("  " + ln for ln in msg.splitlines()))
-        print(f"\nThen: tag v{version}" + ("" if a.no_zip else f", and build {out_dir}/KIT-{version}-<commit>.zip"))
+        print(f"\nThen: tag v{version}" + ("" if a.no_zip else f", and build {out_dir}/KIT-{version}-<commit>.zip")
+              + (": then scan the commits going out, push the branch, the tag, and make the GitHub release"
+                 if a.publish else ""))
         print("kit-release: dry run; nothing changed")
         return 0
 
@@ -251,7 +416,33 @@ def main(argv):
     if stale_docs:
         print("kit-release: rebuild the Word and PDF copies of " + ", ".join(p.name for p in stale_docs)
               + f" (they still describe the version before {version}), then commit them")
-    print(f"kit-release: nothing was pushed. When you're ready: git push --follow-tags")
+    if a.publish:
+        try:
+            publish(repo, version, branch, out_dir, a.remote, False)
+        except Stop as ex:
+            print(f"kit-release: {ex}", file=sys.stderr)
+            return 1
+        return 0
+    print("kit-release: nothing was pushed. When you're ready: git push --follow-tags")
+    return 0
+
+
+def publish_only(a):
+    try:
+        version = a.version.lstrip("v")
+        version_tuple(version)
+        repo = pathlib.Path(a.repo).expanduser().resolve() if a.repo else pathlib.Path(__file__).resolve().parents[2]
+        if not (repo / ".git").exists():
+            raise Stop(f"{repo} isn't a git clone")
+        branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+        if branch == "HEAD":
+            raise Stop("not on a branch (detached HEAD): check out the branch to publish")
+        out_dir = pathlib.Path(a.out).expanduser().resolve() if a.out else repo / "dist"
+        print(f"kit-release: publishing v{version} from {branch} to {a.remote}")
+        publish(repo, version, branch, out_dir, a.remote, a.dry_run)
+    except (Stop, ValueError, OSError) as ex:
+        print(f"kit-release: {ex}", file=sys.stderr)
+        return 1
     return 0
 
 

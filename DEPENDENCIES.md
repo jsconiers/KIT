@@ -149,11 +149,19 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-notecoach` | Python 3.8 (standard library only); `shared/kit_doctext.py` to read the deck | Same code | Read the notes against the slides and time a run-through |
 | `kit-reportcard` | Python 3.8; Claude Code's transcripts (`~/.claude/projects`, or CLAUDE_CONFIG_DIR), kit-run's log, kit-cost's ledger, the library's review decisions | Same code | No report cards; judge each agent from its runs by hand |
 | `kit-restday` | Python 3.8 (standard library only); sunset worked out on this computer (NOAA's formula, no network); kit-text or Messages to send what was held (macOS) | Same code; the Windows runner waits and releases too | No rest day: the weekly review runs at its hour and texts go out when sent |
+| `kit-quietday` | Python 3.8 (standard library only); QUEUE.md, Kit's briefs folder, and the saved calendar (kit-calcache) when there is one | Same code | Read yesterday's brief and today's queue yourself |
 | `kit-airegister` | Python 3.8 (standard library only); `shared/kit_airmf.py` (the AI RMF Core) and `shared/kit_compliance.py` beside it; the library root in library.md | Same code | Keep the AI register as a table by hand |
 | `kit-recovery` | Python 3.8; the project's GDS and IA (Word, Markdown, text; pdftotext only for a PDF); kit-trace and `shared/kit_conform.py` beside it | Same code | Test the targets against the design by hand, or in a recovery test |
 | `kit-bundle` | Python 3.8; kit-inplace beside it for every write; kit-render to make the PDF (Word, PowerPoint, or LibreOffice), or `--pdf FILE`; pdftotext (poppler) to read a PDF's version | Same code | Update each copy with kit-inplace, one at a time |
 | `kit-answers` | Python 3.8 (standard library only); kit-questions beside it; tesseract only for a screenshot | Same code | Record each answer with kit-questions answer |
 | `kit-whatsnew` | Python 3.8 (standard library only); the installed CHANGELOG.md | Same code | Read the CHANGELOG |
+| `kit-heatmap` | Python 3.8 (standard library only); mail files you save (or `kitmail read` output) for the mail part; kit-actions' log and QUEUE.md for meetings | Same code | Go through the inbox for unanswered asks by hand |
+| `kit-closure` | Python 3.8; kit-actions' log and QUEUE.md; the mail files kit-awaiting reads; the library's project folders (Word through `shared/kit_doctext.py`; pdftotext only for a PDF) | Same code | Check each meeting action against your sent mail and the project's documents by hand |
+| `kit-depradar` | Python 3.8; kit-lifecycle beside it (its inventory and eol.json); the library's IAs and GDSs (Word through `shared/kit_doctext.py`; pdftotext only for a PDF) | Same code | Search the documents for each flagged platform by hand |
+| `kit-timeline` | Python 3.8 (standard library only); `shared/kit_doctext.py` to read the document; holidays worked out on this computer (no network) | Same code | Count the working days and check the boards' dates by hand |
+| `kit-peer-lessons` | Python 3.8 (standard library only); the team cache kit-team sync fills | Same code | Read peers' lessons with kit-team search and copy the ones you want by hand |
+| `kit-peers` | Python 3.8 (standard library only); `shared/kit_pulse.py`; the team cache, with peers' pulse records | Same code | Compare numbers by hand |
+| `kit-life` | Python 3.8 (standard library only); the personal tools beside it (kit-dates, kit-touch, kit-expiry, kit-upkeep, kit-author, kit-decision-journal); hooks in `.install/life.d/` | Same code (a hook can be .py, .cmd, .bat, or .ps1 on Windows) | Read each personal tool on its own |
 | `preflight.sh`, `preflight.ps1` | Claude Code; `claude mcp` for the connectors in `PREFLIGHT_CONNECTORS`; `deliver.py` | macOS (launchd `preflight` job); Windows ("Kit Login Check" task, not yet run on a real machine) | Sign-in lapses show up only when a run fails |
 
 ### macOS

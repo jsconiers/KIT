@@ -214,17 +214,32 @@ def decisions(recs):
     return f'<ul class="strips">{"".join(out)}</ul>' if out else '<p class="empty">No shared decisions yet.</p>'
 
 
+STATE_TAG = {"accepted": ("ok", "In your lessons"), "declined": ("muted", "You declined it"),
+             "changed": ("soon", "Changed since you decided"), "waiting": ("soon", "Waiting for your yes or no")}
+
+
 def lessons(recs):
     out = []
+    try:
+        me = kt.sharing_settings(KIT).get("kit_id") or ""
+    except Exception:  # noqa: BLE001 - the page must render without sharing settings
+        me = ""
+    states = tv.lesson_states(KIT, recs, me)
     for r in sorted((r for r in recs if r["schema"] == "lesson"), key=lambda r: r["updated"], reverse=True):
         b = r["body"]
+        css, label = STATE_TAG.get(states.get(r["id"]), ("", ""))
+        tag = f'<span class="tag {css}">{label}</span>' if label else ""
         out.append(f'<li class="strip" {attrs(r)}><p class="strip-title">{e(b["title"])}</p>'
-                   f'<div class="meta">{chips(r)}<span class="added">{e(r["owner_role"])}</span></div>'
+                   f'<div class="meta">{chips(r)}{tag}<span class="added">{e(r["owner_role"])}</span></div>'
                    f'<p>{e(b["rule"])}</p>'
                    + (f'<p><b>Why:</b> {e(b["why"])}</p>' if b.get("why") else "")
                    + (f'<p><b>How to apply:</b> {e(b["how_to_apply"])}</p>' if b.get("how_to_apply") else "")
                    + "</li>")
-    return f'<ul class="strips">{"".join(out)}</ul>' if out else '<p class="empty">No shared lessons yet.</p>'
+    waiting = sum(1 for v in states.values() if v in ("waiting", "changed"))
+    note = (f'<p class="meta">{waiting} wait for your yes or no: <code>kit-peer-lessons list</code>, then accept or '
+            'decline.</p>') if waiting else ""
+    return (f'{note}<ul class="strips">{"".join(out)}</ul>' if out
+            else '<p class="empty">No shared lessons yet.</p>')
 
 
 def artifacts(recs):

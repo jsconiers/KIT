@@ -263,10 +263,11 @@ def summarize(inventory, eol, today, meta=None):
         item = {**{k: v for k, v in g.items() if k not in ("systems", "environments", "owners")},
                 "systems": sorted(g["systems"]), "environments": sorted(g["environments"]),
                 "owners": sorted(g["owners"]), "eol": None, "extended": None, "months_left": None,
-                "source": "", "checked": None, "flag": "unknown",
+                "source": "", "checked": None, "flag": "unknown", "cycle": None,
                 "extended_months_left": None, "extended_urgency": None}
         if e:
             item.update(eol=kr.fmt(e["eol"]), extended=kr.fmt(e["extended"]) or None, source=e["source"],
+                        cycle=e["cycle"].strip() or None,
                         checked=kr.fmt(e["checked"]) or None, flag=flag(e["eol"], today, e["extended"]))
             if e["eol"]:
                 item["months_left"] = round((e["eol"] - today).days / 30.44, 1)

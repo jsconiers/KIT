@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""kit-depradar: when a platform nears or passes end of support, every IA and GDS that depends on it.
+
+  kit-depradar [--levels past,extended,urgent,warning] [--project P] [--all-docs] [--root DIR]
+               [--json] [--write] [--brief] [--today YYYY-MM-DD]
+
+kit-lifecycle warns about the platform itself (from the inventory and eol.json in the radar folder); this finds the
+documents that depend on it. It takes kit-lifecycle's flags (it runs `kit-lifecycle --json`, which writes nothing)
+and reads every project's IAs and GDSs under <library root>/artifacts/ (the drafts/ folders included; .md, .txt,
+.docx, and .pdf when pdftotext is installed): a file named like an IA ("IA", "impact assessment") or a GDS ("GDS",
+"design specification", "solution design"); --all-docs reads the projects' other documents too.
+
+A document depends on a flagged platform when it names the product (or one of its other names: "PostgreSQL" for
+Postgres, "RHEL" for Red Hat Linux, "JDK" for Java, ...; add your own in the radar folder's aliases.json, {"Product":
+["other name", ...]}) with the flagged version: the EOL cycle kit-lifecycle matched ("12" takes 12, 12.4, v12), or
+the inventory's major version when there's no cycle. A mention with no version at all is listed apart, to check;
+one with another version (Postgres 16 when 12 is flagged) isn't counted. Each finding gives the file, the section,
+and the words.
+
+Levels: past (end of support passed), extended (inside paid extended support), urgent (12 months or less), warning
+(24 months or less); --levels picks them (default all four).
+
+--write saves dependency-radar.md and dependency-radar.json in the radar folder's lifecycle/ folder (beside
+kit-lifecycle's summary); --brief prints the weekly review's lines. Read-only otherwise. Local files only; nothing
+outside this computer is called. Work content: [work], never texted.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_radar as kr  # noqa: E402
+
+PROG = "kit-depradar"
+WORK = "[work]"
+LEVELS = ("past", "extended", "urgent", "warning")
+LABEL = {"past": "past end of support", "extended": "in paid extended support", "urgent": "12 months or less",
+         "warning": "24 months or less"}
+READ = {".md", ".txt", ".docx", ".pdf"}
+SKIP_DIRS = {"meetings", "reviews", "archive", "old", "evidence", "sign-offs", "signoffs", "approvals"}
+IA_NAME = re.compile(r"(?:^|[^a-z])(?:ia|impact[-_ ]?assessment)(?:[^a-z]|$)", re.I)
+GDS_NAME = re.compile(r"(?:^|[^a-z])(?:gds|design[-_ ]?spec\w*|solution[-_ ]?design)(?:[^a-z]|$)", re.I)
+MAX_READ = 8 * 1024 * 1024
+# Other names documents use. The radar folder's aliases.json adds to these (and kit-lifecycle's os-aliases.json,
+# which maps names in exports to products, is read the other way round).
+ALIASES = {
+    "red hat linux": ["Red Hat Enterprise Linux", "RHEL", "Red Hat Linux", "RedHat"],
+    "oracle enterprise linux": ["Oracle Linux", "OEL", "Oracle Enterprise Linux"],
+    "postgres": ["PostgreSQL", "Postgres", "PGSQL"],
+    "postgresql": ["PostgreSQL", "Postgres"],
+    "java": ["Java", "JDK", "JRE", "OpenJDK"],
+    "windows server": ["Windows Server", "Win Server"],
+    "sql server": ["SQL Server", "MSSQL", "MS SQL"],
+    "oracle database": ["Oracle Database", "Oracle DB", "Oracle RDBMS"],
+    "kubernetes": ["Kubernetes", "K8s"],
+    "openshift": ["OpenShift", "OCP"],
+    "node.js": ["Node.js", "NodeJS"],
+    ".net framework": [".NET Framework", ".NET"],
+    "kafka": ["Kafka", "Apache Kafka"],
+    "tomcat": ["Tomcat", "Apache Tomcat"],
+    "ubuntu": ["Ubuntu"],
+    "centos": ["CentOS"],
+    "mysql": ["MySQL"],
+    "mongodb": ["MongoDB", "Mongo"],
+    "redis": ["Redis"],
+    "elasticsearch": ["Elasticsearch", "Elastic Search"],
+    "python": ["Python"],
+    "iis": ["IIS", "Internet Information Services"],
+}
+
+
+class Stop(Exception):
+    pass
+
+
+def lifecycle(root, today=None):
+    tool = pathlib.Path(__file__).resolve().parent / "kit-lifecycle"
+    args = [sys.executable, str(tool), "--json"] + (["--root", str(root)] if root else []) + \
+        (["--today", today] if today else [])
+    r = subprocess.run(args, capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        raise Stop((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip()
+                   else "kit-lifecycle failed")
+    return json.loads(r.stdout)
+
+
+def names_for(product, radar):
+    names = {product}
+    names.update(ALIASES.get(product.lower(), []))
+    try:
+        extra = json.loads((radar / "aliases.json").read_text(encoding="utf-8"))
+        for k, v in (extra or {}).items():
+            if k.lower() == product.lower() and isinstance(v, list):
+                names.update(str(x) for x in v if str(x).strip())
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        osal = json.loads((radar / "os-aliases.json").read_text(encoding="utf-8"))
+        names.update(k for k, v in (osal or {}).items() if str(v).lower() == product.lower())
+    except (OSError, ValueError, AttributeError):
+        pass
+    return sorted({n.strip() for n in names if n and n.strip()}, key=lambda n: -len(n))
+
+
+def version_key(item):
+    """The version to look for: kit-lifecycle's EOL cycle, else the inventory version's major number."""
+    c = (item.get("cycle") or "").strip()
+    if c:
+        return c
+    m = re.match(r"\d+", str(item.get("version") or ""))
+    return m.group(0) if m else ""
+
+
+def norm_ver(v):
+    m = re.match(r"\d+(?:\.\d+)*", v or "")
+    return m.group(0) if m else ""
+
+
+def same_cycle(found, want):
+    f = norm_ver(found)
+    return bool(f) and (f == want or f.startswith(want + "."))
+
+
+def patterns(names):
+    """Regexes for a product's names, each with an optional version after it. Names of five letters or more match
+    in any case ("postgres"); shorter ones (RHEL, JDK, Java) only as written, so "java" in a sentence or "node" in
+    "each node" isn't taken for a product."""
+    out = []
+    for group, flags in (([n for n in names if len(n) >= 5], re.I), ([n for n in names if len(n) < 5], 0)):
+        if not group:
+            continue
+        alts = "|".join(re.escape(n) for n in group)
+        out.append(re.compile(rf"(?<![A-Za-z0-9.])(?:{alts})(?![A-Za-z])(?:[\s-]*(?:v(?:er(?:sion)?)?\.?\s*)?"
+                              rf"(?P<ver>\d+(?:[.u]\d+)*[a-z]?)\b)?", flags))
+    return out
+
+
+def kind_of(name):
+    if IA_NAME.search(name):
+        return "IA"
+    if GDS_NAME.search(name):
+        return "GDS"
+    return ""
+
+
+def documents(root, project=None, all_docs=False):
+    arts = root / "artifacts"
+    if not arts.is_dir():
+        return []
+    out = []
+    for proj in sorted(p for p in arts.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        if project and proj.name != project:
+            continue
+        for f in sorted(proj.rglob("*")):
+            if not f.is_file() or f.suffix.lower() not in READ or f.name.startswith((".", "~$")):
+                continue
+            rel = f.relative_to(proj)
+            if any(p.lower() in SKIP_DIRS for p in rel.parts[:-1]):
+                continue
+            kind = kind_of(f.stem)
+            if not kind and not all_docs:
+                continue
+            out.append((proj.name, rel.as_posix(), kind or "document", f))
+    return out
+
+
+def blocks(path):
+    """[(section, text)] of a document."""
+    try:
+        if path.stat().st_size > MAX_READ:
+            return []
+        if path.suffix.lower() in (".docx", ".pdf"):
+            import kit_doctext as kdt
+            return [(b.section or "", b.text) for b in kdt.blocks(path)]
+        out, section = [], ""
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line)
+            if m:
+                section = m.group(1)
+            if line.strip():
+                out.append((section, line))
+        return out
+    except Exception:  # noqa: BLE001 - a document that can't be read is reported, not fatal
+        return None
+
+
+def clip(s, n=120):
+    s = " ".join((s or "").split())
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def scan(life, root, radar, levels, project=None, all_docs=False):
+    at_risk = [i for i in life.get("items", []) if i.get("flag") in levels]
+    docs = documents(root, project, all_docs)
+    unread = []
+    texts = {}
+    for proj, rel, kind, f in docs:
+        b = blocks(f)
+        if b is None:
+            unread.append(f"{proj}/{rel}")
+        texts[(proj, rel, kind)] = b or []
+    platforms = []
+    for item in at_risk:
+        want = version_key(item)
+        rxs = patterns(names_for(item["product"], radar))
+        hits, unversioned = [], []
+        for (proj, rel, kind), bl in texts.items():
+            strong = weak = None
+            for section, text in bl:
+                for m in (m for rx in rxs for m in rx.finditer(text)):
+                    ver = m.group("ver")
+                    if ver and want and same_cycle(ver, want):
+                        strong = strong or {"section": section, "words": clip(text)}
+                    elif not ver:
+                        weak = weak or {"section": section, "words": clip(text)}
+                if strong:
+                    break
+            if strong:
+                hits.append({"project": proj, "file": rel, "kind": kind, **strong})
+            elif weak:
+                unversioned.append({"project": proj, "file": rel, "kind": kind, **weak})
+        platforms.append({"product": item["product"], "version": want or str(item.get("version") or ""),
+                          "flag": item["flag"], "eol": item.get("eol"), "extended": item.get("extended"),
+                          "months_left": item.get("months_left"), "instances": item.get("instances"),
+                          "documents": hits, "unversioned": unversioned})
+    order = {k: n for n, k in enumerate(LEVELS)}
+    platforms.sort(key=lambda p: (order.get(p["flag"], 9), -len(p["documents"]), p["product"].lower()))
+    return {"generated": life.get("generated") or dt.date.today().isoformat(), "levels": list(levels),
+            "documents_read": len(docs), "unread": unread, "platforms": platforms,
+            "documents_at_risk": len({(d["project"], d["file"]) for p in platforms for d in p["documents"]})}
+
+
+def fmt_date(iso):
+    try:
+        d = dt.date.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return iso or ""
+    return f"{d.day:02d}-{'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[d.month - 1]}-{d.year}"
+
+
+def report(res):
+    out = [f"# Dependency radar, {fmt_date(res['generated'])} {WORK}", "",
+           "The IAs and GDSs that depend on a platform kit-lifecycle flags ("
+           + ", ".join(LABEL[x] for x in res["levels"])
+           + f"). {res['documents_read']} document(s) read. Read-only: nothing was changed.", ""]
+    if res["unread"]:
+        out += ["Couldn't be read: " + ", ".join(res["unread"][:10]) + ".", ""]
+    if not res["platforms"]:
+        return "\n".join(out + ["No platform is flagged at these levels.", ""])
+    out += ["| Platform | Flag | End of support | Documents | Version not stated |", "|---|---|---|---|---|"]
+    for p in res["platforms"]:
+        out.append(f"| {p['product']} {p['version']} | {LABEL[p['flag']]} | {fmt_date(p['eol']) if p['eol'] else ''} | "
+                   f"{len(p['documents'])} | {len(p['unversioned'])} |")
+    for p in res["platforms"]:
+        if not (p["documents"] or p["unversioned"]):
+            continue
+        out += ["", f"## {p['product']} {p['version']} ({LABEL[p['flag']]})", ""]
+        for d in p["documents"]:
+            out.append(f"- **{d['project']}** {d['kind']} `{d['file']}`" + (f", {d['section']}" if d["section"] else "")
+                       + f": \"{d['words']}\"")
+        if p["unversioned"]:
+            out += ["", "Names it without a version (check which one it means):", ""]
+            out += [f"- **{d['project']}** {d['kind']} `{d['file']}`" + (f", {d['section']}" if d["section"] else "")
+                    for d in p["unversioned"]]
+    return "\n".join(out + [""])
+
+
+def brief(res, path=None):
+    hit = [p for p in res["platforms"] if p["documents"]]
+    if not hit:
+        return ""
+    lines = ["Dependency radar",
+             f"{WORK} {len(hit)} flagged platform(s) reach {res['documents_at_risk']} IA and GDS document(s): "
+             + "; ".join(f"{p['product']} {p['version']} ({LABEL[p['flag']]}, {len(p['documents'])})" for p in hit[:4])
+             + (" and more" if len(hit) > 4 else "") + "."]
+    unv = sum(len(p["unversioned"]) for p in res["platforms"])
+    if unv:
+        lines.append(f"{WORK} {unv} more name a flagged product without its version. (kit-depradar)")
+    if path:
+        lines.append(f"{WORK} The list: {path}")
+    return "\n".join(lines)
+
+
+def main(argv):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--levels", default=",".join(LEVELS))
+    ap.add_argument("--project")
+    ap.add_argument("--all-docs", action="store_true", help="read every document, not only IAs and GDSs")
+    ap.add_argument("--root", help="a library root other than the one in library.md")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true", help="save the radar beside kit-lifecycle's summary")
+    ap.add_argument("--brief", action="store_true")
+    ap.add_argument("--today", help="pretend it's another day (YYYY-MM-DD; for checks and tests)")
+    a = ap.parse_args(argv)
+    levels = tuple(x.strip() for x in a.levels.split(",") if x.strip())
+    bad = [x for x in levels if x not in LEVELS]
+    if bad or not levels:
+        ap.error(f"--levels takes {', '.join(LEVELS)}")
+    root = kr.expand(a.root) if a.root else kr.library_root()
+    if not root:
+        if a.brief:
+            return 0
+        print(f"{PROG}: no library root set in memory/context/library.md (or use --root)", file=sys.stderr)
+        return 2
+    try:
+        life = lifecycle(root, a.today or os.environ.get("KIT_TODAY"))
+    except (Stop, ValueError, OSError, subprocess.TimeoutExpired) as ex:
+        if a.brief:
+            return 0
+        print(f"{PROG}: no lifecycle data: {ex}", file=sys.stderr)
+        return 2
+    res = scan(life, root, kr.radar_dir(root), levels, a.project, a.all_docs)
+    path = None
+    if a.write:
+        out = kr.radar_dir(root) / "lifecycle"
+        out.mkdir(parents=True, exist_ok=True)
+        path = out / "dependency-radar.md"
+        path.write_text(report(res), encoding="utf-8")
+        (out / "dependency-radar.json").write_text(json.dumps(res, indent=1, ensure_ascii=False) + "\n",
+                                                   encoding="utf-8")
+        if os.name != "nt":
+            for p in (path, out / "dependency-radar.json"):
+                os.chmod(p, 0o600)
+    if a.json:
+        print(json.dumps(res, indent=1, ensure_ascii=False))
+    elif a.brief:
+        text = brief(res, path)
+        if text:
+            print(text)
+    elif a.write:
+        print(f"{PROG}: {sum(1 for p in res['platforms'] if p['documents'])} platform(s) reach "
+              f"{res['documents_at_risk']} document(s); wrote {path}")
+    else:
+        print(report(res))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

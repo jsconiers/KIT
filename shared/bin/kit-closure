@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""kit-closure: meeting actions matched to later mail and documents, each marked likely done or still open.
+
+  kit-closure [list] [--sent FILE] [--inbox FILE] [--project P] [--all] [--json] [--write] [--brief]
+  kit-closure show A3 [--sent FILE] [--inbox FILE]
+                                     one action: its to-do, and every piece of evidence found for it
+  kit-closure close A3 [A4...] [--sent FILE] [--inbox FILE] [--yes]
+                                     tick the to-do done in QUEUE.md (moved to Done with the evidence); without
+                                     --yes it says what it would do and changes nothing
+
+It reads the approvals kit-actions logged (.install/actions/log.jsonl) and finds each approved action's item in
+QUEUE.md: your to-dos, and Waiting on others for someone else's. For each one still open it looks for evidence,
+dated on or after the day you approved it, that it got done:
+
+  mail you sent (--sent)        your own text (quoted replies left out) shares the action's key words and says it's
+                                done or here: "attached", "sent", "done", "shared", "updated", "completed", "here is",
+                                "please find", "uploaded", "submitted", ...
+  mail you received (--inbox)   for someone else's action: a message that shares its key words and says it's done
+  documents                     a file in the action's project folder (<library root>/artifacts/<project>/) changed
+                                since the approval, whose name shares the action's key words (likely done), or
+                                whose text has them all (maybe done)
+
+The key words are the action's words less the common ones ("send", "review", "update", ...); at least two must
+match, and most of them. Each action comes out done (already ticked), likely done (with the evidence: the date, and
+the subject or file), maybe done, or still open (days since approval, and overdue past its due date). The files
+--sent and --inbox take are the ones kit-awaiting reads (`kitmail read` output, or messages you saved).
+
+Evidence is a hint, not proof: close ticks a to-do only when you say so, in a session (Claude Code asks first), and
+scheduled runs can't. --write saves briefs/closure-<date>.md and briefs/closure-latest.json; --brief prints the
+brief's lines. The words actions came from (kit-actions' quotes) never appear here. Local files only; it never sends
+anything. Work content: [work], never texted.
+"""
+import argparse
+import datetime as dt
+import json
+import math
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_queue as kq  # noqa: E402
+
+PROG = "kit-closure"
+WORK = "[work]"
+LOG = kd.KIT / ".install/actions/log.jsonl"
+LATEST = kd.BRIEFS / "closure-latest.json"
+READ_SUFFIXES = {".md", ".txt", ".docx", ".pdf", ".pptx"}
+MAX_READ = 5 * 1024 * 1024
+DONE_CUE = re.compile(r"\b(attached|attaching|sent|done|completed?|finished|shared|updated|uploaded|submitted|"
+                      r"published|posted|here is|here's|here are|please find|find (it )?(attached|below)|resolved|"
+                      r"closed|approved|signed|merged|deployed|delivered|booked|scheduled|filed|raised|created)\b",
+                      re.I)
+GENERIC = set("""send sent share shared update updated review reviewed check confirm confirmed provide get make
+follow followup follow-up up ask create draft prepare circulate schedule book set look work workout discuss
+team next week item items action actions please needs need take takes add the and for with from about into
+their his her its this that these those will would should could can our your all any some one""".split())
+
+
+class Stop(Exception):
+    pass
+
+
+def key_words(text):
+    """The words that identify an action: acronyms of two letters or more, other words of three or more, less the
+    common verbs and fillers."""
+    out = set()
+    for w in re.findall(r"[A-Za-z0-9]+", text or ""):
+        lw = w.lower()
+        if lw in GENERIC or lw in kd.STOP:
+            continue
+        if (len(w) >= 2 and w.isupper()) or len(lw) >= 3:
+            out.add(lw)
+    return out
+
+
+def words_in(text):
+    return {w.lower() for w in re.findall(r"[A-Za-z0-9]+", text or "")}
+
+
+def matches(keys, text, need_all=False):
+    """(matched, how many of the key words) for TEXT."""
+    if len(keys) < 2:
+        return False, 0
+    hit = len(keys & words_in(text))
+    if need_all:
+        return hit == len(keys), hit
+    return hit >= max(2, math.ceil(0.6 * len(keys))), hit
+
+
+# ---------------------------------------------------------------- the actions and their to-dos
+def approvals():
+    latest = {}
+    for line in kd.read(LOG).splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and e.get("id"):
+            latest[e["id"]] = e
+    out = []
+    for e in latest.values():
+        if e.get("decision") != "approved":
+            continue
+        try:
+            when = dt.datetime.fromisoformat(e["when"])
+        except (KeyError, ValueError):
+            continue
+        title = (e.get("action") or "").replace("**", "").strip()
+        if title:
+            out.append({"id": e["id"], "title": title, "owner": e.get("owner") or "", "due": e.get("due") or "",
+                        "project": e.get("project") or "", "approved": when, "section": e.get("section") or "",
+                        "file": pathlib.Path(e.get("file") or "").name})
+    out.sort(key=lambda a: (a["approved"], int(re.sub(r"\D", "", a["id"]) or 0)))
+    return out
+
+
+def find_item(lines, title):
+    """('open', section, item) or ('done', 'Done', None) or (None, None, None) for an action's to-do."""
+    t = title.lower()
+    for it in kq.open_items(lines):
+        if not it["parent"] and it["title"].strip().lower() == t:
+            return "open", it["section"], it
+    for name in kq.heads(lines):
+        for (i, _) in kq.blocks(lines, name, checked=True):
+            if kq.split_item(lines[i])[0].strip().lower() == t:
+                return "done", name, None
+    return None, None, None
+
+
+# ---------------------------------------------------------------- evidence
+def mail_evidence(a, msgs, kind, keys):
+    out = []
+    since = a["approved"].date()
+    for m in msgs:
+        if not m.get("when") or m["when"].date() < since:
+            continue
+        own = kd.own_text(m.get("body") or "")
+        text = f"{m.get('subject') or ''}\n{own}"
+        hit, n = matches(keys, text)
+        if not hit or not DONE_CUE.search(own):
+            continue
+        out.append({"kind": kind, "strength": "likely", "date": m["when"].date().isoformat(),
+                    "what": kd.clip(m.get("subject") or "(no subject)", 70), "words": n})
+    return out
+
+
+def doc_text(path):
+    try:
+        if path.stat().st_size > MAX_READ:
+            return ""
+        if path.suffix.lower() in (".docx", ".pdf", ".pptx"):
+            import kit_doctext as kdt
+            return "\n".join(b.text for b in kdt.blocks(path))
+        return path.read_text(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 - a document that can't be read is skipped, not fatal
+        return ""
+
+
+def doc_evidence(a, keys, root):
+    if not root or not a["project"]:
+        return []
+    proj = root / "artifacts" / a["project"]
+    if not proj.is_dir():
+        return []
+    since = a["approved"].timestamp()
+    out = []
+    for f in sorted(proj.rglob("*")):
+        if not f.is_file() or f.name.startswith((".", "~$")) or f.name.endswith(".tmp"):
+            continue
+        if "meetings" in f.relative_to(proj).parts[:-1] or f.name.startswith(("closure-", "links-")):
+            continue                               # the minutes themselves, and Kit's own reports, don't count
+        try:
+            mtime = f.stat().st_mtime
+        except OSError:
+            continue
+        if mtime < since:
+            continue
+        date = dt.date.fromtimestamp(mtime).isoformat()
+        rel = f.relative_to(proj).as_posix()
+        hit, n = matches(keys, re.sub(r"[_.]", " ", f.stem))
+        if hit:
+            out.append({"kind": "document", "strength": "likely", "date": date, "what": rel, "words": n})
+            continue
+        if f.suffix.lower() not in READ_SUFFIXES:
+            continue                               # a spreadsheet, deck, or diagram: matched by its name only
+        hit, n = matches(keys, doc_text(f), need_all=True)
+        if hit:
+            out.append({"kind": "document", "strength": "maybe", "date": date, "what": rel, "words": n})
+    return out
+
+
+def judge(a, lines, sent, inbox, root, base):
+    keys = key_words(a["title"])
+    state, section, it = find_item(lines, a["title"])
+    row = {"id": a["id"], "title": a["title"], "owner": a["owner"], "project": a["project"],
+           "approved": a["approved"].date().isoformat(), "due": "", "section": section or "",
+           "days": (base - a["approved"].date()).days, "evidence": [], "status": "", "keys": sorted(keys)}
+    due = kd.parse_date(a["due"])
+    row["due"] = due.isoformat() if due else ""
+    if state is None:
+        row["status"] = "not in the queue"
+        return row
+    if state == "done":
+        row["status"] = "done"
+        return row
+    ev = []
+    if a["owner"] == "owner":
+        ev += mail_evidence(a, sent, "mail you sent", keys)
+    else:
+        ev += mail_evidence(a, inbox, "mail you received", keys)
+    ev += doc_evidence(a, keys, root)
+    ev.sort(key=lambda e: (e["strength"] != "likely", e["date"]))
+    row["evidence"] = ev
+    if any(e["strength"] == "likely" for e in ev):
+        row["status"] = "likely done"
+    elif ev:
+        row["status"] = "maybe done"
+    else:
+        row["status"] = "still open"
+    if len(keys) < 2 and not ev:
+        row["note"] = "too few distinctive words to match"
+    return row
+
+
+def gather(a):
+    sent = kd.parse_messages(kd.read(a.sent)) if a.sent else []
+    inbox = kd.parse_messages(kd.read(a.inbox)) if a.inbox else []
+    try:
+        lines = kq.load()
+    except OSError:
+        raise Stop(f"can't read {kq.QUEUE}")
+    root = kd.library_root()
+    base = kd.today()
+    rows = [judge(x, lines, sent, inbox, root, base) for x in approvals()
+            if not a.project or x["project"] == a.project]
+    return rows, bool(a.sent), bool(a.inbox)
+
+
+# ---------------------------------------------------------------- output
+ORDER = {"likely done": 0, "maybe done": 1, "still open": 2, "not in the queue": 3, "done": 4}
+
+
+def ev_text(e):
+    return f"{e['kind']} {kd.fmt(dt.date.fromisoformat(e['date']))}: {e['what']}"
+
+
+def describe(r, base):
+    who = "yours" if r["owner"] == "owner" else f"waiting on {r['owner']}"
+    bits = [who, f"approved {kd.fmt(dt.date.fromisoformat(r['approved']))}"]
+    if r["due"]:
+        due = dt.date.fromisoformat(r["due"])
+        bits.append(f"due {kd.fmt(due)}" + (" (overdue)" if due < base and r["status"] != "done" else ""))
+    if r["project"]:
+        bits.append(f"project {r['project']}")
+    return "; ".join(bits)
+
+
+def counts(rows):
+    c = {}
+    for r in rows:
+        c[r["status"]] = c.get(r["status"], 0) + 1
+    return c
+
+
+def report(rows, base, sent_read, inbox_read, show_all):
+    out = [f"# Meeting actions: done or still open, {kd.fmt(base)} {WORK}", "",
+           "Each approved meeting action still on the list, with what suggests it got done. Evidence is a hint: tick a "
+           "to-do with `kit-closure close A3` in a session, after you've checked.", ""]
+    miss = [x for x, read in (("mail you sent (--sent)", sent_read), ("mail you received (--inbox)", inbox_read))
+            if not read]
+    if miss:
+        out += ["Not read this time: " + " and ".join(miss) + ".", ""]
+    shown = [r for r in rows if show_all or r["status"] not in ("done", "not in the queue")]
+    if not shown:
+        return "\n".join(out + ["No approved meeting actions are open.", ""])
+    c = counts(shown)
+    out += [", ".join(f"{c[k]} {k}" for k in sorted(c, key=ORDER.get)) + ".", ""]
+    for status in sorted({r["status"] for r in shown}, key=ORDER.get):
+        out += [f"## {status.capitalize()}", ""]
+        for r in sorted((r for r in shown if r["status"] == status), key=lambda r: -r["days"]):
+            out.append(f"- **{r['id']} {r['title']}** ({describe(r, base)})")
+            out += [f"  - {ev_text(e)}" + (" (the text mentions it)" if e["strength"] == "maybe" else "")
+                    for e in r["evidence"][:4]]
+            if r.get("note"):
+                out.append(f"  - {r['note']}")
+        out.append("")
+    return "\n".join(out)
+
+
+def brief(rows, base, path=None):
+    live = [r for r in rows if r["status"] in ("likely done", "maybe done", "still open")]
+    if not live:
+        return ""
+    c = counts(live)
+    late = [r for r in live if r["status"] == "still open" and r["due"] and dt.date.fromisoformat(r["due"]) < base]
+    lines = ["Meeting actions",
+             f"{WORK} " + ", ".join(f"{c[k]} {k}" for k in sorted(c, key=ORDER.get))
+             + (f"; {len(late)} open past their due date" if late else "") + "."]
+    likely = [r for r in live if r["status"] == "likely done"][:3]
+    if likely:
+        lines.append(f"{WORK} Likely done, to tick: " + "; ".join(f"{r['id']} {kd.clip(r['title'], 50)}"
+                                                                  for r in likely)
+                     + " (kit-closure show ID)")
+    if path:
+        lines.append(f"{WORK} The list: briefs/{path.name}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- commands
+def pick(rows, ident):
+    ident = ident.upper()
+    for r in rows:
+        if r["id"].upper() == ident:
+            return r
+    raise Stop(f"no approved action {ident} (kit-actions log lists them)")
+
+
+def cmd_show(a):
+    rows, _, _ = gather(a)
+    r = pick(rows, a.ids[0])
+    base = kd.today()
+    print(f"{r['id']} {r['title']}\n  {describe(r, base)}\n  status: {r['status']}"
+          + (f" (in {r['section']})" if r["section"] else ""))
+    print("  key words: " + (", ".join(r["keys"]) or "(none)"))
+    if r["evidence"]:
+        print("  evidence:")
+        for e in r["evidence"]:
+            print(f"    - {ev_text(e)} ({e['strength']}, {e['words']} key words)")
+    elif r["status"] in ("still open",):
+        print("  no evidence yet" + (f" ({r['note']})" if r.get("note") else ""))
+    return 0
+
+
+def cmd_close(a):
+    rows, _, _ = gather(a)
+    lines = kq.load()
+    base = kd.today()
+    changed = 0
+    for ident in a.ids:
+        r = pick(rows, ident)
+        state, section, it = find_item(lines, r["title"])
+        if state != "open":
+            print(f"  {r['id']}: {'already done' if state == 'done' else 'not in the queue'}; nothing to do")
+            continue
+        why = ev_text(r["evidence"][0]) if r["evidence"] else "closed by hand"
+        if not a.yes:
+            print(f"  {r['id']}: would tick \"{r['title']}\" in {section} ({r['status']}; {why})")
+            continue
+        i, j = it["line"], it["end"]
+        block = lines[i:j]
+        rest = kq.split_item(block[0])[1]
+        added = re.search(r"added (" + kq.DATE + ")", rest)
+        tag = f" {WORK}" if WORK in rest else ""
+        first = (f"- [x] **{r['title']}**{tag}: {section}, done {kd.fmt(base)}"
+                 + (f" (added {added.group(1)})" if added else ""))
+        del lines[i:j]
+        h = kq.heads(lines)
+        if "Done" not in h:
+            lines += ["", "## Done"]
+            h = kq.heads(lines)
+        at = h["Done"] + 1
+        lines[at:at] = [first] + block[1:] + [f"  - Closed {kd.fmt(base)} with kit-closure ({r['id']}): {why}"]
+        changed += 1
+        print(f"  {r['id']}: ticked \"{r['title']}\" ({why})")
+    if not a.yes:
+        print(f"{PROG}: nothing changed; add --yes to tick them")
+        return 0
+    if changed:
+        kq.write(lines)
+    print(f"{PROG}: {changed} ticked")
+    return 0
+
+
+def main(argv):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("command", nargs="?", default="list", choices=["list", "show", "close"])
+    ap.add_argument("ids", nargs="*")
+    ap.add_argument("--sent", help="mail you sent (the file kit-awaiting reads)")
+    ap.add_argument("--inbox", help="mail you received")
+    ap.add_argument("--project", help="only this project's actions")
+    ap.add_argument("--all", action="store_true", help="list: done ones too")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true", help="save the report and closure-latest.json in briefs/")
+    ap.add_argument("--brief", action="store_true", help="print the brief's lines")
+    ap.add_argument("--yes", action="store_true", help="close: tick them")
+    a = ap.parse_args(argv)
+    try:
+        if a.command == "show":
+            if len(a.ids) != 1:
+                ap.error("show takes one action id")
+            return cmd_show(a)
+        if a.command == "close":
+            if not a.ids:
+                ap.error("close takes action ids (A3 A4)")
+            return cmd_close(a)
+        rows, sent_read, inbox_read = gather(a)
+    except Stop as ex:
+        print(f"{PROG}: {ex}", file=sys.stderr)
+        return 2
+    base = kd.today()
+    path = None
+    if a.write:
+        path = kd.write(kd.BRIEFS / f"closure-{base.isoformat()}.md", report(rows, base, sent_read, inbox_read, False))
+        live = [r for r in rows if r["status"] not in ("done", "not in the queue")]
+        latest = {"as_of": base.isoformat(), "counts": counts(live),
+                  "overdue": sum(1 for r in live if r["status"] == "still open" and r["due"]
+                                 and dt.date.fromisoformat(r["due"]) < base),
+                  "rows": [{k: r[k] for k in ("id", "title", "status", "days", "due", "owner")} for r in live]}
+        kd.write(LATEST, json.dumps(latest, indent=1, ensure_ascii=False) + "\n")
+    if a.json:
+        print(json.dumps(rows, indent=1, ensure_ascii=False, default=str))
+    elif a.brief:
+        text = brief(rows, base, path)
+        if text:
+            print(text)
+    elif a.write:
+        c = counts([r for r in rows if r["status"] not in ("done", "not in the queue")])
+        print(f"{PROG}: " + (", ".join(f"{c[k]} {k}" for k in sorted(c, key=ORDER.get)) or "nothing open")
+              + f"; wrote {path}")
+    else:
+        print(report(rows, base, sent_read, inbox_read, a.all))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

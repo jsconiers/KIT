@@ -255,3 +255,129 @@ def panel(res):
         + "</span></li>" for p in res["parts"])
     return (f'<p class="meta">Health score {res["score"]}/100, {e(res["band"])} '
             f'(<code>doctor.py --score</code> explains it)</p><ul class="checks hparts">{rows}</ul>')
+
+
+# ---------------------------------------------------------------- the trend (1.8.23)
+HISTORY = ".install/logs/health-history.jsonl"
+KEEP_DAYS = 400
+
+
+def history(kit=None):
+    """Each day's score, oldest first: {"date", "score", "parts": {name: score}, "problems": {name: [...]}}."""
+    out = {}
+    try:
+        lines = (_kit(kit) / HISTORY).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        try:
+            rec = json.loads(line)
+            dt.date.fromisoformat(rec["date"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        out[rec["date"]] = rec
+    return [out[d] for d in sorted(out)]
+
+
+def record(res, kit=None, today=None):
+    """Keep RES as today's score: one line a day (the day's latest wins), the last KEEP_DAYS days. Best effort."""
+    kit = _kit(kit)
+    day = (today or dt.date.today()).isoformat()
+    rec = {"date": day, "score": res["score"], "parts": {p["name"]: p["score"] for p in res["parts"]},
+           "problems": {p["name"]: [str(x)[:160] for x in p["problems"][:6]] for p in res["parts"]}}
+    keep = [r for r in history(kit) if r["date"] != day and
+            (dt.date.fromisoformat(day) - dt.date.fromisoformat(r["date"])).days < KEEP_DAYS] + [rec]
+    path = kit / HISTORY
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text("".join(json.dumps(r) + "\n" for r in sorted(keep, key=lambda r: r["date"])), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return rec
+
+
+def trend(kit=None, days=30, today=None):
+    """The score over the last DAYS days and what moved it: each change of 2 points or more in a part, with the
+    problems that came (a drop) or went (a rise) between the two days."""
+    today = today or dt.date.today()
+    since = today - dt.timedelta(days=days - 1)
+    recs = [r for r in history(kit) if since <= dt.date.fromisoformat(r["date"]) <= today]
+    moves = []
+    for a, b in zip(recs, recs[1:]):
+        for name, now in b.get("parts", {}).items():
+            before = a.get("parts", {}).get(name)
+            if before is None or abs(now - before) < 2:
+                continue
+            pa, pb = set(a.get("problems", {}).get(name, [])), set(b.get("problems", {}).get(name, []))
+            why = sorted(pb - pa) if now < before else sorted(pa - pb)
+            moves.append({"date": b["date"], "part": name, "delta": round(now - before, 1), "from": before,
+                          "to": now, "why": why[:3]})
+    pts = [(r["date"], r["score"]) for r in recs]
+    out = {"days": days, "recorded": len(recs), "points": pts, "moves": moves}
+    if pts:
+        low = min(pts, key=lambda p: p[1])
+        high = max(pts, key=lambda p: p[1])
+        out.update(first=pts[0][1], last=pts[-1][1], low=low, high=high)
+    return out
+
+
+SPARK = "▁▂▃▄▅▆▇█"
+
+
+def spark(values):
+    if not values:
+        return ""
+    lo, hi = min(values), max(values)
+    return "".join(SPARK[0 if hi == lo else int((v - lo) * (len(SPARK) - 1) / (hi - lo))] for v in values)
+
+
+def _day(iso):
+    d = dt.date.fromisoformat(iso)
+    return f"{d.day:02d}-{d:%b}"
+
+
+def render_trend(t, brief=False):
+    if not t["points"]:
+        return "" if brief else "No health scores recorded yet: the dashboard and doctor.py --score record one a day."
+    change = t["last"] - t["first"]
+    head = (f"Health trend: {t['last']}/100, " + (f"down {-change}" if change < 0 else f"up {change}" if change > 0
+                                                 else "no change") + f" over {t['days']} days")
+    big = sorted(t["moves"], key=lambda m: -abs(m["delta"]))
+    if brief:
+        lines = ["Health trend", head + (". Moved by: " + "; ".join(
+            f"{m['part']} {m['delta']:+g} on {_day(m['date'])}" + (f" ({m['why'][0]})" if m["why"] else "")
+            for m in big[:3]) if big else ". Nothing moved it by 2 points or more.")]
+        return "\n".join(lines)
+    out = [head + f" ({t['recorded']} day(s) recorded; low {t['low'][1]} on {_day(t['low'][0])}, high "
+           f"{t['high'][1]} on {_day(t['high'][0])})", "  " + spark([p[1] for p in t["points"]])]
+    if big:
+        out.append("What moved it:")
+        for m in sorted(t["moves"], key=lambda m: m["date"]):
+            out.append(f"  {_day(m['date'])}  {m['part']:<11} {m['delta']:+g} ({m['from']:g} to {m['to']:g})"
+                       + (": " + "; ".join(m["why"]) if m["why"] else ""))
+    else:
+        out.append("Nothing moved it by 2 points or more.")
+    return "\n".join(out)
+
+
+def trend_html(t):
+    """A small line chart and the biggest moves, for the dashboard's Health panel."""
+    import html
+    e = html.escape
+    pts = t["points"]
+    if len(pts) < 2:
+        return ""
+    w, h = 240, 48
+    xs = [i * (w - 4) / (len(pts) - 1) + 2 for i in range(len(pts))]
+    ys = [h - 2 - (p[1] / 100) * (h - 4) for p in pts]
+    path = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys))
+    change = t["last"] - t["first"]
+    big = sorted(t["moves"], key=lambda m: -abs(m["delta"]))[:3]
+    moves = "; ".join(f"{m['part']} {m['delta']:+g} on {_day(m['date'])}" for m in big)
+    return (f'<div class="htrend"><svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" '
+            f'aria-label="Health over {t["days"]} days: {pts[0][1]} to {pts[-1][1]}"><polyline fill="none" '
+            f'stroke="currentColor" stroke-width="2" points="{path}"/></svg><p class="meta">{t["days"]} days: '
+            f'{pts[0][1]} to {pts[-1][1]} ({change:+d})' + (f"; moved by {e(moves)}" if moves else "")
+            + ' (<code>doctor.py --trend</code>)</p></div>')

@@ -259,6 +259,68 @@
         "edit": true
       }
     },
+    "QUIET_HOURS": {
+      "type": "string",
+      "description": "Quiet hours every day, like 22:00-07:00: Kit's non-urgent texts wait for their end.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Quiet hours"
+      }
+    },
+    "QUIET_HOURS_WAIT": {
+      "type": "string",
+      "description": "Minutes before quiet hours end within which the brief's text waits for the end.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Quiet hours: wait (min)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 600
+        },
+        "edit": true
+      }
+    },
+    "QUIET_DAY": {
+      "type": "string",
+      "description": "When nothing changed since the last brief, the morning run asks for the short form.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Quiet-day brief",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "QUIET_DAY_MAX": {
+      "type": "string",
+      "description": "Lines in the quiet-day brief's short form.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Quiet day: lines",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 10
+        },
+        "edit": true
+      }
+    },
+    "QUIET_DAY_MEETINGS": {
+      "type": "string",
+      "description": "More meetings than this today and it isn't a quiet day.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Quiet day: most meetings",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 20
+        },
+        "edit": true
+      }
+    },
     "WRAP_WORKDAYS": {
       "type": "string",
       "description": "Weekdays the end-of-day wrap runs.",
@@ -648,6 +710,178 @@
         "edit": true
       }
     },
+    "REPLIES_OWED_WEEKLY": {
+      "type": "string",
+      "description": "The weekly review lists who you owe a reply, by person and how long (kit-heatmap).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Replies you owe in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "HEATMAP_HOT_DAYS": {
+      "type": "string",
+      "description": "Days after which someone you owe a reply is hot.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Replies you owe: hot after (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 90
+        },
+        "edit": true
+      }
+    },
+    "MEETING_CLOSURE_WEEKLY": {
+      "type": "string",
+      "description": "The weekly review marks each approved meeting action likely done or still open (kit-closure).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Meeting actions done or open in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "MAIL_INBOX_FILE": {
+      "type": "string",
+      "description": "Messages you received, saved as text, for the replies-owed list and meeting-action closure.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Saved inbox for the review",
+        "value": {
+          "kind": "path"
+        },
+        "edit": true
+      }
+    },
+    "MAIL_SENT_FILE": {
+      "type": "string",
+      "description": "Messages you sent, saved as text, for the replies-owed list and meeting-action closure.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Saved sent mail for the review",
+        "value": {
+          "kind": "path"
+        },
+        "edit": true
+      }
+    },
+    "DEPENDENCY_RADAR_BRIEF": {
+      "type": "string",
+      "description": "The weekly review lists the IAs and GDSs that depend on a platform nearing or past end of support (kit-depradar).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Dependency radar in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "PEER_LESSONS_BRIEF": {
+      "type": "string",
+      "description": "The weekly review says how many lessons from peers' Kits wait for your yes or no (kit-peer-lessons).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Peer lessons in the review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "LIFE_DASHBOARD": {
+      "type": "string",
+      "description": "The morning and weekly runs rebuild your private personal-life page (kit-life).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Personal-life page",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "HEALTH_TREND_WEEKLY": {
+      "type": "string",
+      "description": "The weekly review says how the health score moved over 30 days, and why.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Health trend in the weekly review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "LOCAL_FALLBACK": {
+      "type": "string",
+      "description": "When the model can't run, a model on your own hardware writes the brief's summary.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Local model for the brief without the model",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "LOCAL_FALLBACK_PROFILE": {
+      "type": "string",
+      "description": "The profile in models.json for that model (on this computer or your network).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Local model profile",
+        "value": {
+          "kind": "profile"
+        },
+        "edit": true
+      }
+    },
+    "LOCAL_FALLBACK_WORK": {
+      "type": "string",
+      "description": "Let the local model see the brief's [work] lines too.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Local model sees work lines",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "LOCAL_FALLBACK_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds the local model has to answer.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Local model: seconds to answer",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 900
+        },
+        "edit": true
+      }
+    },
+    "LOCAL_FALLBACK_ANY_HOST": {
+      "type": "string",
+      "description": "Allow a local-fallback profile whose address isn't on this computer or your network.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Local model: any host",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "TEMPLATE_CHECK_TIMEOUT": {
       "type": "string",
       "description": "Seconds the weekly template version scan may take.",
@@ -668,6 +902,52 @@
       "x-kit": {
         "group": "documents",
         "label": "Author: words that aren't names"
+      }
+    },
+    "READER_NUDGE_DAYS": {
+      "type": "string",
+      "description": "Days before a reader who hasn't reviewed a book is asked again.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Author: days between review requests",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 90
+        },
+        "edit": true
+      }
+    },
+    "AUTHOR_NAME": {
+      "type": "string",
+      "description": "The name that signs the advance reader team's review requests (empty: OWNER_NAME).",
+      "x-kit": {
+        "group": "documents",
+        "label": "Author: name on requests"
+      }
+    },
+    "RELEASE_SCAN_CMD": {
+      "type": "string",
+      "description": "Maintainers: your own scan of a release's outgoing commits (exit 0 is clean).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: scan command"
+      }
+    },
+    "RELEASE_SCAN_PATTERNS": {
+      "type": "string",
+      "description": "Maintainers: a file of extra secret patterns for kit-release --publish.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: scan patterns file"
+      }
+    },
+    "RELEASE_PUSH_CMD": {
+      "type": "string",
+      "description": "Maintainers: how kit-release --publish pushes the branch (empty: git push).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: push command"
       }
     },
     "MONTH_REPORT_MODES": {

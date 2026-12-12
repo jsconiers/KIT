@@ -878,7 +878,8 @@
                 "artifact-pointer",
                 "demand-rollup",
                 "handoff-pointer",
-                "expertise"
+                "expertise",
+                "pulse"
               ],
               "none": "none"
             }

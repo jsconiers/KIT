@@ -2,7 +2,7 @@
 <!-- Kit dashboard template (default). Copy it to ~/Claude/Agents/kit/templates/dashboard.html to
      change the look; your copy wins and survives reinstalls. Placeholders: $$now_iso $$now_text
      $$audit_banner $$hero $$lane_you $$lane_kit $$lane_wait $$schedule $$briefs $$health_checks $$runs_head
-     $$runs_rows $$sprint $$reliability $$audit $$staff $$settings $$health_badge $$health_score $$reviews. Write a literal dollar sign as $$$$. Keep it self-contained: no
+     $$runs_rows $$sprint $$reliability $$audit $$staff $$settings $$health_badge $$health_score $$reviews $$desks. Write a literal dollar sign as $$$$. Keep it self-contained: no
      outside fonts, scripts, or images. -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -84,6 +84,7 @@ code { font-size: .9em; }
 .hnum { font: 700 1.5rem/1 var(--cond); } .hlabel { font-size: .95rem; text-transform: uppercase; letter-spacing: .05em; }
 .hbadge:focus-visible { outline: 3px solid var(--you); outline-offset: 2px; }
 .hparts { margin-bottom: .9rem; padding-bottom: .9rem; border-bottom: 1px solid var(--line); }
+.htrend { margin: -.4rem 0 .9rem; } .htrend svg { display: block; opacity: .8; }
 .hparts .check.ok .cdetail { display: block; }
 @media (max-width: 900px) { .lanes, .panels { grid-template-columns: 1fr; }
   header, .hero, main { padding-left: 1rem; padding-right: 1rem; } }
@@ -110,6 +111,7 @@ $health_score
 </div>
 <section class="panel" aria-labelledby="p-sprint"><h2 id="p-sprint">Sprint</h2>$sprint</section>
 <section class="panel" id="reviews" aria-labelledby="p-reviews"><h2 id="p-reviews">Reviews</h2>$reviews</section>
+<section class="panel" id="desks" aria-labelledby="p-desks"><h2 id="p-desks">Desks</h2>$desks</section>
 <section class="panel" aria-labelledby="p-rel"><h2 id="p-rel">Reliability</h2>$reliability</section>
 <section class="panel" aria-labelledby="p-audit"><h2 id="p-audit">Audit</h2>$audit</section>
 <section class="panel" aria-labelledby="p-staff"><h2 id="p-staff">Kit's staff</h2><ul class="staff">$staff</ul></section>

@@ -21,6 +21,12 @@ recurring meetings from it, labelled as likely only; --no-calendar-cache turns t
 texts (briefs/latest-text.txt, -work.txt, -personal.txt) only if the run didn't write them. The
 privacy rules match the model brief's short texts: personal to-dos are counted, never named, and
 nothing comes from memory/personal/. It never sends anything; delivery is run.sh's job.
+
+Local model (1.8.23): with LOCAL_FALLBACK="on" in Kit's config, a model on your own hardware (the models.json profile
+LOCAL_FALLBACK_PROFILE, default "local") writes a short summary at the top of the brief; [work] lines are left out of
+what it sees unless LOCAL_FALLBACK_WORK="on". If it isn't allowed or doesn't answer, the brief says why and stays as
+it was. --no-local skips it. The short texts never carry its words. See shared/kit_localsum.py. The run's outcome
+(the reason, and whether the local model wrote the summary) goes in briefs/degraded-latest.json for the dashboard.
 """
 import argparse
 import json
@@ -246,6 +252,31 @@ def build(args):
     return "\n".join(md), {k: "\n".join(v)[:599] + "\n" for k, v in texts.items()}
 
 
+def local_summary(brief, texts, args):
+    """(brief, texts, info): the local model's summary at the top of the brief, when LOCAL_FALLBACK is on and it
+    answers; otherwise the brief says why (only when it's on)."""
+    if args.no_local:
+        return brief, texts, {"used": False, "why": "--no-local"}
+    try:
+        import kit_localsum as kls
+        lines, info = kls.summarize(brief, kd.read(kd.CONFIG), kd.KIT)
+    except Exception as ex:  # noqa: BLE001 - the local model must never stop the brief
+        return brief, texts, {"used": False, "why": f"error: {str(ex)[:160]}"}
+    if lines:
+        brief = kls.insert(brief, lines, info)
+        texts = {k: v.replace("Degraded brief (no model)", "Degraded brief (local model summary)")
+                 for k, v in texts.items()}
+    elif info.get("why") and info["why"] != "LOCAL_FALLBACK is off":
+        note = f"> Your local model wrote no summary: {info['why']}."
+        out = brief.splitlines()
+        for i, line in enumerate(out):
+            if line.startswith("> **Degraded brief"):
+                out[i + 1:i + 1] = [">", note]
+                break
+        brief = "\n".join(out)
+    return brief, texts, info
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-degraded", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -255,11 +286,15 @@ def main(argv):
     ap.add_argument("--no-calendar-cache", dest="calendar_cache", action="store_false",
                     help="don't fall back to the saved calendar (kit-calcache) when the calendar is out")
     ap.add_argument("--print", action="store_true", help="print the brief; write nothing")
+    ap.add_argument("--no-local", action="store_true", help="don't ask the local model for a summary")
     args = ap.parse_args(argv)
     brief, texts = build(args)
+    brief, texts, local = local_summary(brief, texts, args)
     if args.print:
         print(brief)
         return 0
+    kd.write(kd.BRIEFS / "degraded-latest.json",
+             json.dumps({"date": kd.today().isoformat(), "reason": args.reason, "local": local}, indent=1) + "\n")
     path = kd.BRIEFS / f"{kd.today().isoformat()}.md"
     if path.exists() and path.stat().st_size > 0:
         print(f"kit-degraded: {path.name} already exists; left it alone")

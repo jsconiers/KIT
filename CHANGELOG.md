@@ -5,6 +5,65 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- Replies you owe, `kit-heatmap`: who you owe a reply, by person and how long, from mail that asked you something
+  with no reply from you (`--inbox` and `--sent`, the files kit-awaiting reads) and your approved meeting actions
+  still open, each person hot, warm, or mild (`HEATMAP_HOT_DAYS`); the weekly review lists it
+  (`REPLIES_OWED_WEEKLY`, with `MAIL_INBOX_FILE` and `MAIL_SENT_FILE` for saved mail). Never sends or drafts.
+- Meeting-to-action closure, `kit-closure`: each approved meeting action matched to later mail you sent or received
+  and to documents changed in its project since, marked likely done (with the evidence), maybe done, or still open,
+  overdue past its due date; `show A3`, and `close A3 --yes` to tick the to-do after you've checked (Claude Code
+  asks; scheduled runs can't). The weekly review lists them (`MEETING_CLOSURE_WEEKLY`).
+- The dependency radar, `kit-depradar`: for each platform kit-lifecycle flags, every IA and GDS that names it at that
+  version, with the section and words, and the ones that name it without a version; other names in the radar
+  folder's `aliases.json`. In the weekly review (`DEPENDENCY_RADAR_BRIEF`).
+- The timeline check, `kit-timeline PROJECT [DOC]`: a document's ranges and stated durations tested against the
+  calendar, weekends and holidays (us-federal, us-market, your own days off), the review board's and change board's
+  dates or cadence, change freezes, and your leave, each finding FAIL, RISK, or NOTE; `holidays YEAR`; set up in
+  `memory/context/timeline.md`.
+- Peer lessons, `kit-peer-lessons`: other Kits' shared lessons wait for your yes or no; `accept N --yes` makes one
+  yours (in `lessons/` and `INDEX.md`, with @ imports, tags, and links made harmless, never re-shared), `decline N`
+  says no, and a lesson changed after you decided comes back. The team dashboard shows each lesson's state, and the
+  weekly review how many wait (`PEER_LESSONS_BRIEF`).
+- You beside your peers, `kit-peers`: your counts next to the team's median and each Kit's, from a new shared record,
+  `pulse` (counts only, published only when you put `pulse` in Publish in sharing.md); `--write` saves `peers.html`,
+  yours alone.
+- Your personal-life page, `kit-life`: one private page (`life.html`) with your personal to-dos, important dates,
+  keep in touch, renewals, home upkeep, books, and decisions to look back at, plus a panel for each of your own desks'
+  hooks in `.install/life.d/`; no [work] line ever. The runs rebuild it with `LIFE_DASHBOARD="on"`.
+- A model on your own hardware for the brief without a model: with `LOCAL_FALLBACK="on"`, when the usage limit, the
+  budget, or a failed run leaves the morning brief to kit-degraded, the models.json profile
+  `LOCAL_FALLBACK_PROFILE` (Ollama, LM Studio, vLLM, a llama.cpp server) writes its summary. Only an address on this
+  computer or your network, only within models.json's own rules, [work] lines left out unless
+  `LOCAL_FALLBACK_WORK="on"`, and never in a text.
+- One-step publishing: `kit-release VERSION --publish` cuts the release, scans the outgoing commits for secrets
+  (your own scan with `RELEASE_SCAN_CMD`, or the built-in patterns plus `RELEASE_SCAN_PATTERNS`), pushes the branch
+  (`RELEASE_PUSH_CMD`, or git push), and only then pushes the tag and makes the GitHub release with the zip and its
+  notes; `--publish-only` publishes a release already cut. A hit stops it before anything is pushed, by commit and
+  label only.
+- The health trend, `doctor.py --trend`: the health score over the last 30 days (`--days N`) and what moved it, each
+  part's changes of 2 points or more with the problems that came or went. Each run keeps the day's score; the
+  dashboard draws the line under the health badge, and the weekly review says how it moved (`HEALTH_TREND_WEEKLY`).
+- The quiet-day brief, `kit-quietday`: when nothing changed in Kit's files since the last morning brief (to-dos added,
+  finished, or come due; alerts; new health problems; proposals; a desk's section with a new line; more than
+  `QUIET_DAY_MEETINGS` meetings on the saved calendar), the morning run asks for the short form, at most
+  `QUIET_DAY_MAX` lines (`QUIET_DAY="on"`). The model still writes the usual brief when mail or the calendar has news.
+- Quiet hours for nudges: `QUIET_HOURS="22:00-07:00"` holds Kit's non-urgent texts every night like the rest day,
+  sent as one text by the first run after they end; urgent texts and replies to yours never wait, and the brief's
+  text waits for the end when it's within `QUIET_HOURS_WAIT` minutes. `kit-restday status` shows them.
+- The advance reader team, `kit-author readers`: who's on it (`add`, `import FILE.csv`, `pause`, `remove --yes`),
+  who got which book (`sent`), whose review is up (`reviewed`), and `ask` drafts a review request for each reader who
+  got the book, hasn't reviewed it, and wasn't asked in `READER_NUDGE_DAYS` (never sent). Owner-only and out of Kit's
+  history; briefs carry counts only, and once a book is out, the morning brief says how many to ask.
+
+### Changed
+- The dashboard has a Desks panel: replies you owe, meeting actions likely done or open, the dependency radar,
+  timeline checks, peer lessons waiting, and how the last brief without a model went. An owner's template from
+  before gets it too.
+- kit-lifecycle's summary records the EOL cycle each version matched.
+
 ## [1.8.22] - 2026-12-11
 
 ### Fixed

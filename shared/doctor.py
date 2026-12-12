@@ -10,7 +10,11 @@
                                      the Kit folder). Read-only.
   python3 ~/Claude/Agents/kit/.install/shared/doctor.py --score [--json]
                                      the one-number health score on the dashboard's badge (0 to 100:
-                                     connectors, runs, audit, setup) and where it lost points. Read-only.
+                                     connectors, runs, audit, setup) and where it lost points; it keeps
+                                     today's score for the trend (--no-record: it doesn't)
+  python3 ~/Claude/Agents/kit/.install/shared/doctor.py --trend [--days 30] [--json] [--brief]
+                                     the score over the last 30 days and what moved it: each part's changes of
+                                     2 points or more, with the problems that came or went (1.8.23)
 
 Exits 1 when anything fails. Warnings don't fail the check.
 """
@@ -1194,7 +1198,26 @@ def main(argv):
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
         import kit_health
         res = kit_health.score(os.environ.get("KIT_DIR") or KIT)
+        if "--no-record" not in argv:
+            kit_health.record(res, os.environ.get("KIT_DIR") or KIT)       # today's point on the trend (1.8.23)
         print(json.dumps(res, indent=1) if "--json" in argv else kit_health.render(res))
+        return 0
+    if "--trend" in argv:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        import kit_health
+        days = 30
+        if "--days" in argv and argv.index("--days") + 1 < len(argv):
+            try:
+                days = max(2, min(400, int(argv[argv.index("--days") + 1])))
+            except ValueError:
+                pass
+        t = kit_health.trend(os.environ.get("KIT_DIR") or KIT, days)
+        if "--json" in argv:
+            print(json.dumps(t, indent=1))
+        else:
+            text = kit_health.render_trend(t, brief="--brief" in argv)
+            if text:
+                print(text)
         return 0
     if "--readiness" in argv:
         r = readiness()
