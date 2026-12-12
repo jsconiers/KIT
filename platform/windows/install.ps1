@@ -241,8 +241,8 @@ try {
                      "kit-connect", "kit-mcp-env", "kit-ppmx", "kit-backup", "kit-audit-export", "kit-restday",
                      "kit-quietday", "kit-retention", "kit-calcache", "kit-degraded", "kit-whatsnew", "kit-life",
                      "kit-wrap", "kit-sessions", "kit-reliability", "kit-replay", "kit-cost", "kit-expiry",
-                     "kit-tickets", "kit-mcp-watch", "kit-metrics", "kit-update", "kit-version", "kit-schema",
-                     "kit-commands", "kit-audit")
+                     "kit-tickets", "kit-mcp-watch", "kit-toolwatch", "kit-metrics", "kit-update", "kit-version",
+                     "kit-schema", "kit-commands", "kit-audit")
     # <<< kit-commands
     $sharedBin = Join-Path $kitHome ".install\shared\bin"
     foreach ($tool in $kitCommands) {

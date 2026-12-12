@@ -148,7 +148,7 @@ def cmd_explain(job, show_all, as_json):
     for e in s["report"]:
         by.setdefault((e["tier"], e["status"]), []).append(e)
     print(f"The deny list ({len(s['deny'])} rules), passed as --disallowedTools:")
-    for tier in ("never", "protected", "blocked"):
+    for tier in ("never", "protected", "blocked", "held"):
         rows = by.get((tier, "denied"), [])
         if not rows:
             continue

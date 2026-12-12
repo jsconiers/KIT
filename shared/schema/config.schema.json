@@ -1488,6 +1488,65 @@
         "edit": true
       }
     },
+    "TOOLWATCH_SCAN": {
+      "type": "string",
+      "description": "When the new-tool alarm lists each MCP server's tools: weekly (the weekly review's run), daily (each morning's run too), or off.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "New-tool alarm: when to list the tools",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "weekly",
+            "daily",
+            "off"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "TOOLWATCH_HOLD": {
+      "type": "string",
+      "description": "Which new connector tools every unattended run is denied until you approve them: writes (those that write, send, trade, or can't be told apart), all, or none (report only).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "New-tool alarm: new tools to hold",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "writes",
+            "all",
+            "none"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "TOOLWATCH_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds an MCP server gets to start and list its tools for the new-tool alarm.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "New-tool alarm: seconds a server gets",
+        "value": {
+          "kind": "int",
+          "min": 3,
+          "max": 300
+        },
+        "edit": true
+      }
+    },
+    "TOOLWATCH_SKIP": {
+      "type": "string",
+      "description": "MCP servers the new-tool alarm leaves out, separated by spaces or commas.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "New-tool alarm: servers to leave out",
+        "value": {
+          "kind": "names"
+        }
+      }
+    },
     "DOCSITE_DIR": {
       "type": "string",
       "description": "Folder of your how-to site (kit-docsite).",

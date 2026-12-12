@@ -18,7 +18,10 @@ Spec: modelcontextprotocol.io/specification/2025-06-18 (basic/transports, basic/
 
 Servers come only from kit-run's own config (kit-run.json in the Kit folder), never from Claude
 Code's settings. Environment values and HTTP header values are named there by environment
-variable, read at launch, and never logged, printed, or put in an error message.
+variable, read at launch, and never logged, printed, or put in an error message. connect()'s
+extra_env and extra_headers take values a caller already holds (kit-toolwatch passes the ones in
+Claude Code's own settings, to list a server's tools); they go to the server only, under the same
+rule.
 
   {"mcp": {"require_guard": true,
            "servers": {"jira": {"type": "stdio", "command": "node", "args": ["server.js"],
@@ -97,13 +100,15 @@ class _Base:
 
 
 class StdioServer(_Base):
-    def __init__(self, name, spec, timeout=60):
+    def __init__(self, name, spec, timeout=60, extra_env=None):
         super().__init__(name, spec, timeout)
         cmd = [spec["command"], *[str(a) for a in spec.get("args") or []]]
         env = dict(os.environ)
         for target, source in (spec.get("env_from") or {}).items():
             if source in os.environ:
                 env[target] = os.environ[source]
+        for target, value in (extra_env or {}).items():
+            env[str(target)] = str(value)
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.PIPE, env=env, cwd=spec.get("cwd") or None,
@@ -190,7 +195,7 @@ class StdioServer(_Base):
 
 
 class HttpServer(_Base):
-    def __init__(self, name, spec, timeout=60):
+    def __init__(self, name, spec, timeout=60, extra_headers=None):
         super().__init__(name, spec, timeout)
         url = spec.get("url") or ""
         local = url.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]"))
@@ -202,6 +207,8 @@ class HttpServer(_Base):
         for header, env_name in (spec.get("headers_env") or {}).items():
             if env_name in os.environ:
                 self.headers[header] = os.environ[env_name]
+        for header, value in (extra_headers or {}).items():
+            self.headers[str(header)] = str(value)
 
     def _post(self, msg, expect_response):
         hdrs = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
@@ -268,15 +275,15 @@ class HttpServer(_Base):
             pass                                 # 405 and network errors: nothing to do
 
 
-def connect(name, spec, timeout=60):
+def connect(name, spec, timeout=60, extra_env=None, extra_headers=None):
     """Start (stdio) or reach (http) a server and run the initialize handshake."""
     kind = spec.get("type") or ("http" if spec.get("url") else "stdio")
     if kind == "stdio":
         if not spec.get("command"):
             raise McpError(f"{name}: a stdio server needs a command")
-        srv = StdioServer(name, spec, timeout)
+        srv = StdioServer(name, spec, timeout, extra_env)
     elif kind == "http":
-        srv = HttpServer(name, spec, timeout)
+        srv = HttpServer(name, spec, timeout, extra_headers)
     else:
         raise McpError(f"{name}: unknown server type {kind!r} (stdio or http)")
     try:

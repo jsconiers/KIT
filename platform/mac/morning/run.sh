@@ -844,6 +844,20 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
       > briefs/extra-health-trend.txt 2>> "$LOG" || rm -f briefs/extra-health-trend.txt
     [ -s briefs/extra-health-trend.txt ] || rm -f briefs/extra-health-trend.txt
   fi
+  # New-tool alarm (TOOLWATCH_SCAN, default weekly; 1.8.24): the weekly run (each morning's too with "daily") has
+  # kit-toolwatch start each MCP server in your Claude Code settings, list its tools (it never calls one), and stop it.
+  # A new tool that writes, sends, trades, or can't be told apart is held: the permission list below denies it to this
+  # run and every later one until you approve it (kit-toolwatch approve). The brief says what came, changed, or went,
+  # and how many are held. No model call.
+  if [ "${TOOLWATCH_SCAN:-weekly}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-toolwatch" ]; then
+    if [ "$MODE" = "weekly" ] || [ "${TOOLWATCH_SCAN:-weekly}" = "daily" ]; then
+      perl -e 'alarm shift; exec @ARGV' 300 python3 "$KIT/.install/shared/bin/kit-toolwatch" scan --quiet >> "$LOG" 2>&1 \
+        || echo "== $(date) kit-toolwatch scan failed" >> "$LOG"
+    fi
+    perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-toolwatch" brief "$MODE" \
+      > briefs/extra-toolwatch.txt 2>> "$LOG" || rm -f briefs/extra-toolwatch.txt
+    [ -s briefs/extra-toolwatch.txt ] || rm -f briefs/extra-toolwatch.txt
+  fi
   # Personal-life page (LIFE_DASHBOARD, default off; 1.8.23): the morning and weekly runs rebuild life.html, your private
   # page of personal to-dos, dates, renewals, and your own desks (kit-life). It's never sent anywhere.
   if [ "${LIFE_DASHBOARD:-off}" = "on" ] && [ -f "$KIT/.install/shared/bin/kit-life" ]; then

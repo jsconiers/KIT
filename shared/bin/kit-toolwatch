@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""kit-toolwatch: the new-tool alarm. The weekly run (TOOLWATCH_SCAN) starts each MCP server in your Claude Code
+settings, asks for its list of tools, and stops it: it never calls a tool. A tool a server didn't offer before is in
+the brief, and one that writes, sends, trades, or can't be told apart is held: every unattended run's deny list
+carries it (kit_permissions.py reads the held list), so no scheduled run can use it until you approve it.
+
+  kit-toolwatch                         each server: how many tools read, write, or can't be told, when it was last
+                                        listed, and the tools held
+  kit-toolwatch show SERVER             the server's tools, each with what it does and its state (watched since the
+                                        first scan, new, held, approved, changed, gone)
+  kit-toolwatch held                    the held tools, as the deny rules the runs get
+  kit-toolwatch scan [SERVER...] [--quiet] [--json]
+                                        lists the servers' tools now and records what's new, changed, or gone
+  kit-toolwatch approve SERVER TOOL... --yes | approve SERVER --all --yes
+                                        lets the runs use held tools again (still within your own allow rules and
+                                        Kit's deny list); without --yes it says what it would approve
+  kit-toolwatch hold SERVER TOOL...     holds a tool yourself
+  kit-toolwatch brief [morning|weekly]  the brief's section: the tools that came, changed, or went in the last day
+                                        (a week for the weekly review), and how many are held
+
+Where the servers come from: ~/.claude.json (your user servers, and the local ones for Kit's folder) and Kit's
+.mcp.json, the way Claude Code reads them, with ${VAR} and ${VAR:-default} filled in from the environment. A server
+named in TOOLWATCH_SKIP is left out. The environment values and headers those settings carry go to the server only:
+they're never printed, logged, or saved, and a server's own error output is never shown. A server that needs a
+sign-in Kit can't make (an HTTP server with OAuth) or speaks the older SSE transport is reported as one Kit can't
+list; its tools stay as they were last seen.
+
+What counts as a writing tool: its name's first verb changes something (place, cancel, create, update, delete, send,
+post, submit, execute, transfer, trade, buy, sell, close, set, start, ...), or the server marks it destructive or
+not read-only; a tool whose first verb reads (get, list, search, read, fetch, find, preview, ...) or that's marked
+read-only reads; with no verb, a name about orders, trades, transfers, payments, or messages writes, and the rest
+can't be told and are held like writing tools. The server's marks are hints: a writing verb wins over a read-only
+mark. The very first scan is the baseline: every tool already there is watched, not new. After that, a server
+listed for the first time is new, tool by tool (approve SERVER --all --yes takes it in at once). A tool that read
+before and now looks like it writes, after its description or inputs changed, is held again.
+
+Settings (shared/morning/config): TOOLWATCH_SCAN (weekly: the weekly review's run scans; daily: each morning's run
+too; off), TOOLWATCH_HOLD (writes: hold new writing and unknown tools; all: every new tool; none: report only),
+TOOLWATCH_TIMEOUT (seconds a server gets to start and answer, default 20), TOOLWATCH_SKIP (servers to leave out,
+separated by spaces or commas). The record is .install/state/toolwatch.json (owner-only): server and tool names,
+what each does, a digest of its description and inputs, and dates; never a tool's result, a setting, or a value.
+KIT_DIR sets Kit's folder, CLAUDE_JSON the settings file, and KIT_TODAY the day (for tests). Standard library only;
+works the same on macOS and Windows.
+"""
+import concurrent.futures as cf
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_mcp_client as mc  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+STATE = KIT / ".install/state/toolwatch.json"
+CONFIG = KIT / ".install/shared/morning/config"
+CLAUDE_JSON = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_JSON", "~/.claude.json")))
+KEEP_EVENTS = 400
+CONFIG_LINE = re.compile(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$')
+VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+WRITE_VERBS = set("""place cancel create update delete remove send post submit execute exec run transfer trade buy sell
+close modify replace write set add edit move rename upload publish share invite approve decline reject exercise
+enable disable reset rebalance liquidate pay refund book schedule fill apply commit push merge kill terminate start
+stop restart deploy install uninstall drop insert patch put archive unarchive trash restore mark label unlabel
+assign unassign follow unfollow subscribe unsubscribe reply forward draft sign deposit withdraw open grant revoke
+revert import sync clear purge wipe""".split())
+READ_VERBS = set("""get list search read fetch find query show view describe lookup look check preview review analyze
+analyse estimate calculate compare scan screen status health quote history count summarize summarise explain inspect
+detect diagnose suggest recommend validate verify download export render convert extract resolve discover browse
+watch monitor ping test""".split())
+RISKY = {"order", "orders", "trade", "trades", "transfer", "transfers", "withdraw", "withdrawal", "payment",
+         "payments", "wire", "deposit", "email", "message", "messages", "sms", "imessage", "tweet", "post"}
+STATES = ("watched", "new", "held", "approved", "gone")
+
+
+class Fail(Exception):
+    pass
+
+
+def today():
+    t = os.environ.get("KIT_TODAY")
+    return dt.date.fromisoformat(t) if t else dt.date.today()
+
+
+def setting(key, default=""):
+    try:
+        text = CONFIG.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return default
+    val = default
+    for line in text.splitlines():
+        m = CONFIG_LINE.match(line)
+        if m and m.group(1) == key and not line.lstrip().startswith("#"):
+            v = m.group(2).strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            val = v
+    return val
+
+
+def norm(s):
+    """A name as Claude Code writes it in a tool's permission name."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", str(s))
+
+
+def rule(server, tool):
+    return f"mcp__{norm(server)}__{norm(tool)}"
+
+
+def words(name):
+    parts = re.split(r"[_\-\s.:/]+|(?<=[a-z0-9])(?=[A-Z])", str(name))
+    return [p.lower() for p in parts if p]
+
+
+def classify(name, annotations=None):
+    """read, write, or unknown, by the tool's name and the server's marks (which are only hints)."""
+    a = annotations if isinstance(annotations, dict) else {}
+    ws = words(name)
+    verb = next((w for w in ws if w in WRITE_VERBS or w in READ_VERBS), None)
+    if verb in WRITE_VERBS:
+        return "write"
+    if a.get("destructiveHint") is True or a.get("readOnlyHint") is False:
+        return "write"
+    if verb in READ_VERBS or a.get("readOnlyHint") is True:
+        return "read"
+    if any(w in RISKY for w in ws):
+        return "write"
+    return "unknown"
+
+
+def holds(cls, policy):
+    return policy == "all" or (policy == "writes" and cls in ("write", "unknown"))
+
+
+def digest(tool):
+    keep = {k: tool.get(k) for k in ("description", "inputSchema", "annotations")}
+    return hashlib.sha256(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def expand(v):
+    if isinstance(v, str):
+        return VAR.sub(lambda m: os.environ.get(m.group(1), m.group(2) if m.group(2) is not None else ""), v)
+    if isinstance(v, list):
+        return [expand(x) for x in v]
+    if isinstance(v, dict):
+        return {k: expand(x) for k, x in v.items()}
+    return v
+
+
+def _json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+
+
+def servers():
+    """{name: (scope, spec)} the way Claude Code reads them: local over project over user."""
+    out = {}
+    data = _json(CLAUDE_JSON)
+    for name, spec in (data.get("mcpServers") or {}).items():
+        if isinstance(spec, dict):
+            out[name] = ("user", spec)
+    for name, spec in (_json(KIT / ".mcp.json").get("mcpServers") or {}).items():
+        if isinstance(spec, dict):
+            out[name] = ("project", spec)
+    projects = data.get("projects") or {}
+    keys = {str(KIT), KIT.as_posix()}
+    try:
+        keys |= {str(KIT.resolve()), KIT.resolve().as_posix()}
+    except OSError:
+        pass
+    for key in keys:
+        for name, spec in ((projects.get(key) or {}).get("mcpServers") or {}).items():
+            if isinstance(spec, dict):
+                out[name] = ("local", spec)
+    return out
+
+
+SECRETISH = re.compile(r"(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}|"
+                       r"(token|key|secret|password|authorization|cookie)([\"']?\s*[:=]\s*[\"']?)[^\s\"',}]{6,}")
+
+
+def scrub(msg):
+    return SECRETISH.sub("[hidden]", str(msg)).replace("\n", " ")[:160]
+
+
+def list_server(name, spec, timeout):
+    """{"status": "ok", "tools": [...]} or {"status": "can't list: ..."}. Never calls a tool."""
+    spec = expand(spec)
+    kind = spec.get("type") or ("http" if spec.get("url") else "stdio")
+    if kind == "sse":
+        return {"status": "can't list: it uses the older SSE transport"}
+    if kind not in ("stdio", "http"):
+        return {"status": f"can't list: Kit doesn't know the {scrub(kind)} type"}
+    cspec, env, headers = {"type": kind}, None, None
+    if kind == "stdio":
+        cspec.update(command=spec.get("command"), args=spec.get("args") or [],
+                     cwd=str(KIT) if KIT.is_dir() else None)
+        env = spec.get("env") if isinstance(spec.get("env"), dict) else None
+    else:
+        cspec["url"] = spec.get("url") or ""
+        headers = spec.get("headers") if isinstance(spec.get("headers"), dict) else None
+    srv = None
+    try:
+        srv = mc.connect(name, cspec, timeout, extra_env=env, extra_headers=headers)
+        tools = srv.list_tools()
+    except mc.McpError as e:
+        if re.search(r"HTTP 40[13]\b", str(e)):
+            return {"status": "can't list: it needs a sign-in Kit can't make"}
+        return {"status": "can't list: " + scrub(str(e).replace(f"{name}: ", "", 1))}
+    except Exception as e:                          # a server that misbehaves mustn't stop the others
+        return {"status": f"can't list: {type(e).__name__}"}
+    finally:
+        if srv is not None:
+            srv.close()
+    return {"status": "ok", "tools": [t for t in tools if isinstance(t, dict) and isinstance(t.get("name"), str)]}
+
+
+def load():
+    d = _json(STATE)
+    d.setdefault("servers", {})
+    d.setdefault("events", [])
+    d.setdefault("held", [])
+    return d
+
+
+def save(d):
+    d["held"] = sorted(rule(s, t) for s, srv in d["servers"].items() for t, r in srv.get("tools", {}).items()
+                       if r.get("state") == "held")
+    d["events"] = d["events"][-KEEP_EVENTS:]
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_name(STATE.name + ".tmp")
+    tmp.write_text(json.dumps(d, indent=1, sort_keys=True), encoding="utf-8")
+    if os.name == "posix":
+        os.chmod(tmp, 0o600)
+    os.replace(tmp, STATE)
+
+
+def event(d, what, server, tool, cls=None, state=None):
+    d["events"].append({"date": today().isoformat(), "what": what, "server": server, "tool": tool,
+                        **({"class": cls} if cls else {}), **({"state": state} if state else {})})
+
+
+def scan(names=(), quiet=False, as_json=False):
+    d = load()
+    first = not d.get("scanned")
+    policy = setting("TOOLWATCH_HOLD", "writes") or "writes"
+    if policy not in ("writes", "all", "none"):
+        policy = "writes"
+    try:
+        timeout = max(3, min(300, int(setting("TOOLWATCH_TIMEOUT", "20") or 20)))
+    except ValueError:
+        timeout = 20
+    skip = set(re.split(r"[\s,]+", setting("TOOLWATCH_SKIP", "").strip())) - {""}
+    found = servers()
+    unknown = [n for n in names if n not in found]
+    if unknown:
+        raise Fail(f"no server called {', '.join(unknown)} in Claude Code's settings")
+    todo = {n: v for n, v in found.items() if n not in skip and (not names or n in names)}
+    with cf.ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {pool.submit(list_server, n, spec, timeout): n for n, (_, spec) in todo.items()}
+        results = {futs[f]: f.result() for f in cf.as_completed(futs)}
+    now = today().isoformat()
+    report = {"baseline": first, "servers": {}}
+    for name in sorted(results):
+        res = results[name]
+        srv = d["servers"].setdefault(name, {"tools": {}})
+        srv["scope"], srv["last_scan"], srv["status"] = todo[name][0], now, res["status"]
+        rep = report["servers"][name] = {"status": res["status"], "new": [], "changed": [], "gone": [], "back": []}
+        if res["status"] != "ok":
+            continue
+        baseline = first and not srv.get("first_listed")
+        srv["first_listed"] = srv.get("first_listed") or now
+        srv["last_ok"] = now
+        seen = set()
+        for t in res["tools"]:
+            tn = t["name"]
+            seen.add(tn)
+            cls, dig = classify(tn, t.get("annotations")), digest(t)
+            rec = srv["tools"].get(tn)
+            if rec is None:
+                state = "watched" if baseline else ("held" if holds(cls, policy) else "new")
+                srv["tools"][tn] = {"class": cls, "digest": dig, "first_seen": now, "state": state}
+                if not baseline:
+                    event(d, "new", name, tn, cls, state)
+                    rep["new"].append({"tool": tn, "class": cls, "state": state})
+                continue
+            if rec.get("state") == "gone":
+                rec["state"] = rec.pop("before_gone", "watched")
+                rec.pop("gone", None)
+                event(d, "back", name, tn, cls, rec["state"])
+                rep["back"].append(tn)
+            if rec.get("digest") != dig:
+                was = rec.get("class")
+                rec.update(digest=dig, changed=now)
+                rec["class"] = cls
+                if was == "read" and cls != "read" and holds(cls, policy) and rec.get("state") != "held":
+                    rec["state"] = "held"
+                event(d, "changed", name, tn, cls, rec["state"])
+                rep["changed"].append({"tool": tn, "class": cls, "state": rec["state"], "was": was})
+        for tn, rec in srv["tools"].items():
+            if tn not in seen and rec.get("state") != "gone":
+                rec["before_gone"], rec["state"], rec["gone"] = rec.get("state", "watched"), "gone", now
+                event(d, "gone", name, tn, rec.get("class"))
+                rep["gone"].append(tn)
+    d["scanned"] = now
+    save(d)
+    if as_json:
+        print(json.dumps(report, indent=2))
+        return 0
+    if quiet and not any(r["new"] or r["changed"] or r["gone"] for r in report["servers"].values()):
+        ok = sum(1 for r in report["servers"].values() if r["status"] == "ok")
+        print(f"kit-toolwatch: {ok} of {len(report['servers'])} servers listed; nothing new")
+        return 0
+    if first:
+        print("The first scan: every tool listed now is the baseline, watched from here on.")
+    for name, r in report["servers"].items():
+        if r["status"] != "ok":
+            print(f"{name}: {r['status']}")
+            continue
+        n = sum(1 for x in d["servers"][name]["tools"].values() if x.get("state") != "gone")
+        bits = [f"{len(r['new'])} new" if r["new"] else "", f"{len(r['changed'])} changed" if r["changed"] else "",
+                f"{len(r['gone'])} gone" if r["gone"] else ""]
+        print(f"{name}: {n} tools" + (f" ({', '.join(b for b in bits if b)})" if any(bits) else ""))
+        for x in r["new"]:
+            print(f"  new: {x['tool']} ({what(x['class'])}){held_note(x['state'], name, x['tool'])}")
+        for x in r["changed"]:
+            print(f"  changed: {x['tool']} ({what(x['class'])}){held_note(x['state'], name, x['tool'])}")
+        for t in r["gone"]:
+            print(f"  gone: {t}")
+    return 0
+
+
+def what(cls):
+    return {"read": "reads", "write": "writes", "unknown": "can't tell"}.get(cls, cls or "?")
+
+
+def held_note(state, server, tool):
+    return f"; held: kit-toolwatch approve {server} {tool} --yes" if state == "held" else ""
+
+
+def cmd_status(argv):
+    d = load()
+    if not d["servers"]:
+        print("No scan yet. kit-toolwatch scan lists each MCP server's tools (the weekly run does it too).")
+        return 0
+    print(f"Last scan: {d.get('scanned', 'never')}")
+    for name, srv in sorted(d["servers"].items()):
+        live = [r for r in srv.get("tools", {}).values() if r.get("state") != "gone"]
+        c = {k: sum(1 for r in live if r.get("class") == k) for k in ("read", "write", "unknown")}
+        held = sum(1 for r in live if r.get("state") == "held")
+        if not live and srv.get("status") != "ok":
+            print(f"  {name}: {srv.get('status')}")
+            continue
+        st = "" if srv.get("status") == "ok" else f"; last scan: {srv.get('status')}"
+        print(f"  {name}: {len(live)} tools ({c['read']} read, {c['write']} write, {c['unknown']} can't tell)"
+              + (f", {held} held" if held else "") + (f"; listed {srv['last_ok']}" if srv.get("last_ok") else "") + st)
+    if d["held"]:
+        print(f"Held from every unattended run ({len(d['held'])}): kit-toolwatch held")
+    return 0
+
+
+def find_server(d, name):
+    if name in d["servers"]:
+        return name
+    for n in d["servers"]:
+        if norm(n) == name or n.lower() == name.lower():
+            return n
+    raise Fail(f"no server called {name} in the tool watch (kit-toolwatch lists them)")
+
+
+def cmd_show(argv):
+    if not argv:
+        raise Fail("show SERVER")
+    d = load()
+    name = find_server(d, argv[0])
+    srv = d["servers"][name]
+    print(f"{name} ({srv.get('scope', '?')}): last scan {srv.get('last_scan', '?')}, {srv.get('status', '?')}")
+    order = {"held": 0, "new": 1, "approved": 2, "watched": 3, "gone": 4}
+    for tn, r in sorted(srv.get("tools", {}).items(), key=lambda kv: (order.get(kv[1].get("state"), 5), kv[0])):
+        extra = f", since {r['first_seen']}" if r.get("state") in ("new", "held", "approved") else ""
+        extra += f", changed {r['changed']}" if r.get("changed") else ""
+        extra += f", gone {r['gone']}" if r.get("gone") else ""
+        print(f"  {tn}: {what(r.get('class'))}, {r.get('state')}{extra}")
+    return 0
+
+
+def cmd_held(argv):
+    d = load()
+    if not d["held"]:
+        print("No tools are held.")
+        return 0
+    print("Held from every unattended run until you approve them (kit-toolwatch approve SERVER TOOL --yes):")
+    for r in d["held"]:
+        print(f"  {r}")
+    return 0
+
+
+def cmd_approve(argv, hold=False):
+    argv = list(argv)
+    yes, every = "--yes" in argv, "--all" in argv
+    args = [a for a in argv if not a.startswith("--")]
+    if len(args) == 1 and args[0].startswith("mcp__") and "__" in args[0][5:]:
+        args = list(args[0][5:].split("__", 1))          # the rule's spelling: mcp__SERVER__TOOL
+    if not args or (len(args) == 1 and not every):
+        raise Fail(("hold SERVER TOOL..." if hold else "approve SERVER TOOL... --yes | approve SERVER --all --yes"))
+    d = load()
+    name = find_server(d, args[0])
+    tools = d["servers"][name].get("tools", {})
+    if hold:
+        picks = args[1:]
+    else:
+        picks = sorted(t for t, r in tools.items() if r.get("state") == "held") if every else args[1:]
+    missing = [t for t in picks if t not in tools]
+    if missing:
+        raise Fail(f"{name} has no tool called {', '.join(missing)} (kit-toolwatch show {name})")
+    if hold:
+        for t in picks:
+            if tools[t].get("state") != "held":
+                tools[t]["state"] = "held"
+                event(d, "held", name, t, tools[t].get("class"), "held")
+        save(d)
+        print(f"Held from every unattended run: {', '.join(rule(name, t) for t in picks)}")
+        return 0
+    picks = [t for t in picks if tools[t].get("state") == "held"]
+    if not picks:
+        print(f"Nothing of {name}'s is held.")
+        return 0
+    if not yes:
+        print(f"Would let unattended runs use {len(picks)} of {name}'s tools again (your own allow rules and Kit's "
+              f"deny list still apply): {', '.join(picks)}. Add --yes to approve.")
+        return 0
+    for t in picks:
+        tools[t]["state"], tools[t]["approved"] = "approved", today().isoformat()
+        event(d, "approved", name, t, tools[t].get("class"), "approved")
+    save(d)
+    print(f"Approved {len(picks)}: {', '.join(picks)}. The next run's deny list leaves them out.")
+    return 0
+
+
+def cmd_brief(argv):
+    mode = argv[0] if argv and argv[0] in ("morning", "weekly") else "morning"
+    d = load()
+    since = (today() - dt.timedelta(days=7 if mode == "weekly" else 1)).isoformat()
+    ev = [e for e in d["events"] if e["date"] >= since and e["what"] in ("new", "changed", "gone")]
+    lines = []
+    by = {}
+    for e in ev:
+        by.setdefault(e["server"], []).append(e)
+    for server, es in sorted(by.items()):
+        new = [e for e in es if e["what"] == "new"]
+        held = [e for e in new if e.get("state") == "held"]
+        if len(new) > 6:
+            lines.append(f"{server}: {len(new)} new tools, {len(held)} held (kit-toolwatch show {server})")
+        else:
+            for e in new:
+                lines.append(f"{server}: new tool {e['tool']} ({what(e.get('class'))})"
+                             + ("; held from unattended runs until you approve it" if e.get("state") == "held" else ""))
+        for e in es:
+            if e["what"] == "changed":
+                lines.append(f"{server}: {e['tool']} changed ({what(e.get('class'))})"
+                             + ("; held again until you approve it" if e.get("state") == "held" else ""))
+        gone = [e["tool"] for e in es if e["what"] == "gone"]
+        if gone:
+            lines.append(f"{server}: no longer offers {', '.join(gone[:6])}{', ...' if len(gone) > 6 else ''}")
+    if d["held"]:
+        lines.append(f"{len(d['held'])} tool{'s' if len(d['held']) != 1 else ''} held from every unattended run: "
+                     "kit-toolwatch held, then kit-toolwatch approve SERVER TOOL --yes for each you trust")
+    if mode == "weekly":
+        bad = sorted(n for n, s in d["servers"].items() if s.get("status", "ok") != "ok"
+                     and s.get("last_scan", "") >= since)
+        if bad:
+            lines.append(f"Couldn't list {len(bad)} server{'s' if len(bad) != 1 else ''}' tools: {', '.join(bad[:8])} "
+                         "(kit-toolwatch says why)")
+    if not lines:
+        return 0
+    print("New connector tools")
+    print("\n".join(lines))
+    newly = sum(1 for e in ev if e["what"] in ("new", "changed") and e.get("state") == "held")
+    if newly:
+        print(f"Text: New connector tools: {newly} held from unattended runs until you approve them")
+    return 0
+
+
+def main(argv):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    try:
+        if not argv:
+            return cmd_status([])
+        cmd, rest = argv[0], list(argv[1:])
+        if cmd in ("-h", "--help", "help"):
+            print(__doc__)
+            return 0
+        if cmd == "scan":
+            names = [a for a in rest if not a.startswith("--")]
+            return scan(names, quiet="--quiet" in rest, as_json="--json" in rest)
+        fn = {"show": cmd_show, "held": cmd_held, "approve": cmd_approve, "brief": cmd_brief,
+              "status": cmd_status, "hold": lambda a: cmd_approve(a, hold=True)}.get(cmd)
+        if not fn:
+            print(__doc__.split("\n\n")[1])
+            return 2
+        return fn(rest) or 0
+    except Fail as e:
+        print(f"kit-toolwatch: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

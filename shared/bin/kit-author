@@ -42,6 +42,15 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                                       drafts a review request for each reader who got the book, hasn't reviewed it,
                                       and wasn't asked in the last READER_NUDGE_DAYS days (default 7; --all asks
                                       again), in author/readers/requests/; Kit never sends them
+  kit-author printcheck FILE.pdf [--trim 6x9] [--paper white|cream|groundwood|standard-color|premium-color]
+                  [--for kdp|ingramspark|both] [--hardcover] [--cover COVER.pdf] [--json] [--write]
+                                      the print PDF checked against KDP's and IngramSpark's rules before you upload
+                                      (1.8.24): the trim size and bleed, the margins for the page count (measured
+                                      from the text on every page), every font embedded, images at 300 ppi, the page
+                                      count for the trim and paper, a locked file, and the spine width and full cover
+                                      size KDP's template will ask for; --cover checks the cover PDF against that
+                                      size; --write saves the report in author/print/. Exits 1 when something must be
+                                      fixed. Needs Poppler (pdfinfo, pdffonts, pdfimages, pdftotext)
   kit-author brief [morning|weekly]   launch tasks due in the next three days or overdue, and readers to ask for
                                       a review once a book is out; the weekly review adds launches in the next 60
                                       days, last month's royalties, and each book's copies out and reviews in
@@ -90,6 +99,7 @@ CHECKLIST = DIR / "launch-checklist.json"
 READERS = DIR / "readers"
 TEAM = READERS / "team.json"
 REQUESTS = READERS / "requests"
+PRINT = DIR / "print"
 FORMATS = ("ebook", "paperback", "hardcover", "audio", "pdf")
 WHERE = ("amazon", "goodreads", "bookbub", "barnes-noble", "apple", "kobo", "blog", "other")
 SHARED = KIT / ".install" / "shared"
@@ -1372,6 +1382,32 @@ def cmd_overview(argv):
     return 0
 
 
+def cmd_printcheck(argv):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_printcheck as pc
+    argv = list(argv)
+    as_json, save, hard = "--json" in argv, "--write" in argv, "--hardcover" in argv
+    trim, paper = opt(argv, "--trim"), opt(argv, "--paper", "white")
+    target, cover = opt(argv, "--for", "both"), opt(argv, "--cover")
+    files = [a for a in argv if not a.startswith("--")]
+    if len(files) != 1:
+        raise Fail("printcheck FILE.pdf [--trim 6x9] [--paper white|cream|groundwood|standard-color|premium-color] "
+                   "[--for kdp|ingramspark|both] [--hardcover] [--cover COVER.pdf] [--json] [--write]")
+    try:
+        rep = pc.check(os.path.expanduser(files[0]), trim=trim, paper=paper, target=target, hardcover=hard,
+                       cover=os.path.expanduser(cover) if cover else None)
+    except pc.Fail as e:
+        raise Fail(str(e))
+    print(pc.as_json(rep) if as_json else pc.render(rep))
+    if save:
+        name = f"{slug(pathlib.Path(files[0]).stem)}-{today().isoformat()}.md"
+        out = PRINT / name
+        write(out, f"# Print check: {rep['file']}\n\n" + pc.render(rep) + "\n")
+        if not as_json:
+            print(f"Saved: {out}")
+    return 1 if rep["fails"] else 0
+
+
 def cmd_brief(argv):
     mode = argv[0] if argv and argv[0] in ("morning", "weekly") else "morning"
     d = books()
@@ -1418,7 +1454,7 @@ def main(argv):
         except (AttributeError, ValueError):
             pass
     cmds = {"book": cmd_book, "books": cmd_books, "launch": cmd_launch, "bible": cmd_bible, "royalties": cmd_royalties,
-            "dashboard": cmd_dashboard, "brief": cmd_brief, "readers": cmd_readers}
+            "dashboard": cmd_dashboard, "brief": cmd_brief, "readers": cmd_readers, "printcheck": cmd_printcheck}
     try:
         if not argv:
             return cmd_overview([])

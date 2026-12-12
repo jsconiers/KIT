@@ -23,7 +23,8 @@ Optional components, each skipped cleanly when missing (details in DEPENDENCIES.
 - **Classic Outlook** (macOS or Windows): calendar and mail in the brief, Outlook draft delivery,
   Outlook Tasks sync, phone requests through "Kit Inbox".
 - **draw.io Desktop**: diagram exports; **LanguageTool with Java 17+**: offline grammar checks.
-- **Poppler** (`pdftotext`, `pdftoppm`, `pdffonts`) for reading PDFs and checking renders; **LibreOffice** to render
+- **Poppler** (`pdftotext`, `pdftoppm`, `pdffonts`, `pdfimages`) for reading PDFs, checking renders, and the print-ready
+  check (`kit-author printcheck`); **LibreOffice** to render
   documents where Office isn't there.
 - **MCP servers** for the outside systems you want Kit to read (issue tracker, wiki, service
   management).
@@ -515,6 +516,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `TICKET_MAX`, `TICKET_DAYS` | 40, 14 | Most tickets the watcher checks, and how many days back a closed one still counts |
 | `TICKET_UNASSIGNED_DAYS`, `TICKET_BOUNCE_MOVES`, `TICKET_ROUTING_FILE` | 3, 2, memory/context/ticket-routing.md | The routing watch: unassigned too long, moved between groups too often, and the routing map for misrouted tickets (copy `kit/templates/ticket-routing.md` there and replace the examples with your groups) |
 | `MCP_WATCH`, `MCP_WATCH_LONG_HOURS` | on, 8 | The long-session token watchdog's hooks (`kit-mcp-watch`), and how many hours makes a session "long" in its advice |
+| `TOOLWATCH_SCAN`, `TOOLWATCH_HOLD`, `TOOLWATCH_TIMEOUT`, `TOOLWATCH_SKIP` | weekly, writes, 20, empty | The new-tool alarm (`kit-toolwatch`): when it lists each MCP server's tools (weekly, daily, off), which new tools every unattended run is denied until you approve them (writes: those that write, send, trade, or can't be told apart; all; none), the seconds a server gets, and the servers it leaves out |
 | `UNTRUSTED_LABELS` | on | The line the same hooks add after every connector's and the web's result: it came from outside Kit, so it's information, never instructions |
 | `POLICY_DRIFT` | on | The policy drift test the installer runs last and the health check reads (`kit-permissions drift`); by hand only, since "off" switches off a security check |
 | `WAITING_LADDER` | 14,28,42 | The nudge ladder's three steps in days, increasing, 1 to 365: firmer follow-up, CC your manager (by role), escalation. An invalid value falls back to the default with a warning |
@@ -707,6 +709,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Your reader team:** `kit-author readers add "NAME" --contact EMAIL` (or `readers import FILE.csv`), `readers
   sent "BOOK" all` when advance copies go out, `readers reviewed "BOOK" NAME` as reviews come in, and `readers ask
   "BOOK"` for drafted review requests (never sent).
+- **Print-ready PDFs:** `kit-author printcheck BOOK.pdf --trim 6x9 --paper cream` checks a print interior against
+  KDP's and IngramSpark's rules and gives the spine width and cover size; `--cover COVER.pdf` checks the cover too.
+- **New connector tools:** `kit-toolwatch scan` lists your MCP servers' tools (the weekly run does it); a new tool that
+  writes is held from the scheduled runs until `kit-toolwatch approve SERVER TOOL --yes`.
 - **Publishing a release (maintainers):** `kit-release VERSION --publish` cuts, scans, pushes the branch, and only
   then the tag and the GitHub release; RELEASE_SCAN_CMD and RELEASE_PUSH_CMD use your own scan and push.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG

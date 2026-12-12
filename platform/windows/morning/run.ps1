@@ -1163,6 +1163,20 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $htrc = Invoke-KitPy $doctorPy @("--trend", "--brief") 60 $htTxt
         if ($htrc -ne 0 -or -not (Test-NonEmpty $htTxt)) { Remove-Item -LiteralPath $htTxt -Force -ErrorAction SilentlyContinue }
     }
+    # New-tool alarm (TOOLWATCH_SCAN, default weekly; 1.8.24): kit-toolwatch lists each MCP server's tools (never calling
+    # one); a new tool that writes, sends, trades, or can't be told apart is held from every unattended run until you
+    # approve it (kit-toolwatch approve). The permission list below reads the held tools. No model call.
+    $kitTw = Join-Path $binDir "kit-toolwatch"
+    $twScan = Cfg "TOOLWATCH_SCAN" "weekly"
+    if ($twScan -ne "off" -and (Test-Path -LiteralPath $kitTw)) {
+        if ($Mode -eq "weekly" -or $twScan -eq "daily") {
+            $twrc = Invoke-KitPy $kitTw @("scan", "--quiet") 300
+            if ($twrc -ne 0) { Write-Log "== $(Get-Date) kit-toolwatch scan failed (exit $twrc)" }
+        }
+        $twTxt = Join-Path $briefsDir "extra-toolwatch.txt"
+        $twbrc = Invoke-KitPy $kitTw @("brief", $Mode) 60 $twTxt
+        if ($twbrc -ne 0 -or -not (Test-NonEmpty $twTxt)) { Remove-Item -LiteralPath $twTxt -Force -ErrorAction SilentlyContinue }
+    }
     # Personal-life page (LIFE_DASHBOARD, default off; 1.8.23): the morning and weekly runs rebuild life.html (kit-life).
     $kitLife = Join-Path $binDir "kit-life"
     if ((Cfg "LIFE_DASHBOARD" "off") -eq "on" -and (Test-Path -LiteralPath $kitLife)) {

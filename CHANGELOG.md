@@ -5,6 +5,31 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- The print-ready check, `kit-author printcheck FILE.pdf`: a book's print PDF checked against KDP's and
+  IngramSpark's rules before you upload: the trim size and bleed, the margins for the page count (measured from the
+  text on every page, right- and left-hand pages each with the inside on its own side), every font embedded, images
+  at 300 ppi (and color images in a black-and-white interior), the page count for the trim and paper, a locked file,
+  PDF/X, and IngramSpark's barcode page; then the spine width and the full cover KDP's template will ask for, and
+  `--cover COVER.pdf` checks the cover against that size. FAIL for what a platform enforces, WARN for what prints
+  badly or a platform only recommends; `--trim`, `--paper`, `--for kdp|ingramspark|both`, `--hardcover`, `--json`,
+  `--write` (author/print/). Needs Poppler.
+- The new-tool alarm, `kit-toolwatch`: the weekly run (`TOOLWATCH_SCAN`) starts each MCP server in your Claude Code
+  settings, lists its tools, and stops it, never calling one. A tool a server didn't offer before is in the brief,
+  and one that writes, sends, trades, or can't be told apart is held (`TOOLWATCH_HOLD`): every unattended run's deny
+  list carries it until you approve it in a session (`kit-toolwatch approve SERVER TOOL --yes`, which asks). A reading
+  tool that changes to look like a writing one is held again. `show SERVER`, `held`, `hold`; a server Kit can't list
+  (one that needs a sign-in, or speaks the older SSE transport) is named in the weekly review. The first scan is the
+  baseline; the settings' environment values and headers go to the server only, never printed or kept.
+
+### Changed
+- The unattended runs' deny list has a fourth tier, the tools the new-tool alarm holds; `kit-permissions explain`
+  lists them.
+- kit_mcp_client takes environment and header values from its caller for one connection (kit-toolwatch passes the
+  ones in Claude Code's settings); kit-run's own config still names them by environment variable.
+
 ## [1.8.23] - 2026-12-11
 
 ### Added

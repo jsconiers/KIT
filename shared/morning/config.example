@@ -150,6 +150,15 @@ QUEUE_DUP_THRESHOLD="0.8"
 # them. MCP_WATCH="off" turns the watchdog off. A session open MCP_WATCH_LONG_HOURS or more is called long.
 MCP_WATCH="on"
 MCP_WATCH_LONG_HOURS="8"
+# The new-tool alarm (kit-toolwatch): TOOLWATCH_SCAN="weekly" has the weekly review's run list each MCP server's tools
+# (it never calls one); "daily" adds each morning's run; "off" stops it. A tool a server didn't offer before is in the
+# brief, and TOOLWATCH_HOLD decides which new ones every unattended run is denied until you approve them (kit-toolwatch
+# approve): "writes" (those that write, send, trade, or can't be told apart), "all", or "none" (report only).
+# TOOLWATCH_TIMEOUT is the seconds a server gets to answer; TOOLWATCH_SKIP names servers to leave out.
+TOOLWATCH_SCAN="weekly"
+TOOLWATCH_HOLD="writes"
+TOOLWATCH_TIMEOUT="20"
+TOOLWATCH_SKIP=""
 # Your how-to site (kit-docsite): DOCSITE_DIR is its folder (start one with kit-docsite init DIR). DOCSITE_REFRESH="on"
 # rebuilds it in each morning run (no model call); the brief gets a line only when the build fails or the check finds
 # something. DOCSITE_VENV is where the build tool lives (zensical, else mkdocs; Kit never installs it), DOCSITE_TOOL

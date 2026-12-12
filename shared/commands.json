@@ -149,7 +149,7 @@
     {
       "name": "kit-author",
       "area": "day",
-      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); personal, never tagged work",
+      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); personal, never tagged work",
       "session": {
         "allow": ["", "*"],
         "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.",
@@ -1019,6 +1019,22 @@
       "session": {
         "allow": ["status", "status *"],
         "allow_why": "The watchdog's report only reads Kit's own logs."
+      }
+    },
+    {
+      "name": "kit-toolwatch",
+      "area": "ops",
+      "help": "The new-tool alarm: the weekly run lists each MCP server's tools from your Claude Code settings (it never calls one); a tool a server didn't offer before is in the brief, and one that writes, sends, trades, or can't be told apart is held from every unattended run's permissions until you approve it (`approve SERVER TOOL --yes`, `approve SERVER --all --yes`); `show SERVER`, `held`, `hold SERVER TOOL`, `scan`; TOOLWATCH_SCAN, TOOLWATCH_HOLD",
+      "changes": {
+        "scan": "the tool watch's record and the tools it holds",
+        "approve": "the tools the tool watch holds",
+        "hold": "the tools the tool watch holds"
+      },
+      "session": {
+        "allow": ["", "status", "show *", "held", "brief", "brief *", "scan", "scan *", "hold *"],
+        "allow_why": "Listing reads the tool watch's own record; a scan starts each server only to list its tools (it never calls one); holding a tool only takes it away from the unattended runs.",
+        "ask": ["approve *"],
+        "ask_why": "Approving lets every unattended run use a new tool that may write, send, or trade, so it asks."
       }
     },
     {

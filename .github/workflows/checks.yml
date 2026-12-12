@@ -209,6 +209,11 @@ jobs:
           python3 tests/test_health_trend.py
           python3 tests/test_quietday.py
           python3 tests/test_quiet_hours.py
+      - name: Print-ready check and new-tool alarm tests
+        run: |
+          sudo apt-get install -y -qq poppler-utils
+          python3 tests/test_printcheck.py
+          python3 tests/test_toolwatch.py
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

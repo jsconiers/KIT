@@ -21,6 +21,9 @@ so every unattended run gets a deny list that takes back what its job doesn't ne
              morning brief declares STATUS.md, which it refreshes; no run declares QUEUE.md, because the runs
              propose queue changes in what they write and Kit makes them in a session with the owner.
   blocked    BLOCK_TOOLS from the config, always.
+  held       the connector tools the new-tool alarm holds (kit-toolwatch: a tool a server didn't offer before that
+             writes, sends, trades, or can't be told apart), always, until the owner approves each in a session. The
+             list is .install/state/toolwatch.json's "held"; only names of the form mcp__SERVER__TOOL count.
 
 Edit rules cover every tool that edits a file, and Bash's file commands and redirections as well; they don't cover a
 program that opens files itself, which is why Kit's own commands are listed too. Reading is never limited here.
@@ -81,11 +84,15 @@ RECORD_COMMANDS = [
     ("kit-pause", "Kit's schedule"), ("kit-restday release", "texts held for the end of the rest day"),
     ("kit-quietday check", "Kit's briefs (quiet-day.json and .txt) and its own state, with --write"),
     ("kit-replay", "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"),
-    ("kit-expiry", "the renewals list")
+    ("kit-expiry", "the renewals list"), ("kit-toolwatch scan", "the tool watch's record and the tools it holds"),
+    ("kit-toolwatch approve", "the tools the tool watch holds"),
+    ("kit-toolwatch hold", "the tools the tool watch holds")
 ]
 # <<< kit-commands
 TIERS = {"never": "never, in any unattended run", "protected": "protected unless the run declares it",
-         "blocked": "BLOCK_TOOLS"}
+         "blocked": "BLOCK_TOOLS", "held": "held by the new-tool alarm until you approve them (kit-toolwatch)"}
+TOOLWATCH_REL = ".install/state/toolwatch.json"
+HELD_RULE = re.compile(r"^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$")
 CONFIG_LINE = re.compile(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$')
 GLOB = re.compile(r"[*?\[]")
 
@@ -327,6 +334,16 @@ def _is_dir(p, written):
     return written.endswith("/") or (p.suffix == "" and not p.name.startswith(".")) or p.name in (".install", ".git")
 
 
+def held_tools(kit=None):
+    """The connector tools kit-toolwatch holds: [mcp__SERVER__TOOL], from its record (nothing when there's none)."""
+    try:
+        d = json.loads((pathlib.Path(kit or KIT) / TOOLWATCH_REL).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    held = d.get("held") if isinstance(d, dict) else None
+    return [r for r in held if isinstance(r, str) and HELD_RULE.match(r)] if isinstance(held, list) else []
+
+
 def protections(kit=None, protect="", block_tools=""):
     """[(rule, tier, why)] before a run's own list is taken into account."""
     kit = pathlib.Path(kit or KIT)
@@ -371,6 +388,8 @@ def protections(kit=None, protect="", block_tools=""):
         add(f"Bash({cmd} *)", "protected", f"a Kit command that changes {what}")
     for r in split_list(block_tools, sep=None):
         add(r, "blocked", "BLOCK_TOOLS in the config")
+    for r in held_tools(kit):
+        add(r, "held", "a new connector tool, held until you approve it (kit-toolwatch approve)")
     return out
 
 

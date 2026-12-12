@@ -275,6 +275,11 @@ ALLOW += [
     "Bash(kit-tickets show)", "Bash(kit-tickets show *)",
     # kit-mcp-watch: The watchdog's report only reads Kit's own logs.
     "Bash(kit-mcp-watch status)", "Bash(kit-mcp-watch status *)",
+    # kit-toolwatch: Listing reads the tool watch's own record; a scan starts each server only to list its tools
+    # (it never calls one); holding a tool only takes it away from the unattended runs.
+    "Bash(kit-toolwatch)", "Bash(kit-toolwatch status)", "Bash(kit-toolwatch show *)", "Bash(kit-toolwatch held)",
+    "Bash(kit-toolwatch brief)", "Bash(kit-toolwatch brief *)", "Bash(kit-toolwatch scan)",
+    "Bash(kit-toolwatch scan *)", "Bash(kit-toolwatch hold *)",
     # kit-schema: It only reads the configuration files and the schemas.
     "Bash(kit-schema)", "Bash(kit-schema *)",
     # kit-commands: Listing, showing, checking, and the usage report only read the registry, the files written
@@ -334,6 +339,9 @@ ASK += [
     # kit-replay: A replay reruns steps and a model run, at a cost, and a resend delivers a brief again: each
     # asks, every time, separately.
     "Bash(*kit-replay*--yes*)", "Bash(*kit-replay*--resend*)",
+    # kit-toolwatch: Approving lets every unattended run use a new tool that may write, send, or trade, so it
+    # asks.
+    "Bash(kit-toolwatch approve *)",
 ]
 # Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
 # record shows Kit added them (an owner's own rule of the same text stays).
