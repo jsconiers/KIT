@@ -10,6 +10,8 @@ versions follow [semantic versioning](https://semver.org).
 ### Fixed
 - The new-tool alarm's weekly review names a server it can't list (one that needs a sign-in, say) in the week that
   starts, not every week, and says "1 server's tools" for one.
+- The new-tool alarm's weekly review no longer lists again what the review a week before listed (a Saturday's scan
+  is in that Saturday's review only).
 
 ## [1.8.24] - 2026-12-11
 

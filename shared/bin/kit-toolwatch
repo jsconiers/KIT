@@ -456,8 +456,10 @@ def couldnt_list(names):
 def cmd_brief(argv):
     mode = argv[0] if argv and argv[0] in ("morning", "weekly") else "morning"
     d = load()
+    # The last day (a week for the weekly review), not counting the day a week ago: a Saturday's scan is in that
+    # Saturday's review and not the next one's.
     since = (today() - dt.timedelta(days=7 if mode == "weekly" else 1)).isoformat()
-    ev = [e for e in d["events"] if e["date"] >= since and e["what"] in ("new", "changed", "gone")]
+    ev = [e for e in d["events"] if e["date"] > since and e["what"] in ("new", "changed", "gone")]
     lines = []
     by = {}
     for e in ev:
@@ -483,7 +485,7 @@ def cmd_brief(argv):
                      "kit-toolwatch held, then kit-toolwatch approve SERVER TOOL --yes for each you trust")
     if mode == "weekly":
         bad = sorted(n for n, s in d["servers"].items() if s.get("status", "ok") != "ok"
-                     and s.get("status_since", s.get("last_scan", "")) >= since)
+                     and s.get("status_since", s.get("last_scan", "")) > since)
         if bad:
             lines.append(couldnt_list(bad))
     if not lines:

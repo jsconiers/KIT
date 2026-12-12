@@ -166,6 +166,9 @@ def main():
        and "2 tools held from every unattended run" in r.stdout
        and "Text: New connector tools: 2 held from unattended runs until you approve them" in r.stdout,
        "the brief lists the new tools and how many are held, and the text has counts only", r.stdout)
+    r = run("brief", "weekly", day="2026-12-21")
+    ok("new tool" not in r.stdout and "2 tools held" in r.stdout,
+       "a week later the weekly review doesn't list the same new tools again", r.stdout)
     r = run("brief", "morning", day="2026-12-17")
     ok("2 tools held" in r.stdout and "new tool" not in r.stdout and "Text:" not in r.stdout,
        "days later the morning brief keeps only the held count", r.stdout)
