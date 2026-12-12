@@ -65,7 +65,8 @@ v = verdict("2026-12-11")
 ok(v.get("quiet") is False and v["reasons"] == ["no earlier brief to compare with"], "the first run isn't quiet", v)
 ok(not (B / "quiet-day.txt").exists(), "no instruction on a day that isn't quiet")
 state = KIT / ".install/state/quiet-day.json"
-ok(state.exists() and oct(state.stat().st_mode & 0o777) == "0o600", "the state is kept, owner-only")
+ok(state.exists() and (oct(state.stat().st_mode & 0o777) == "0o600" if os.name == "posix" else True),
+   "the state is kept, owner-only")
 raw = state.read_text()
 ok("plumber" not in raw and "garden" not in raw.lower().replace('"garden"', ""), "the state holds digests, not names",
    raw[:300])
@@ -76,7 +77,8 @@ ok(v.get("quiet") is True and v["since"] == "2026-12-11", "nothing new: quiet", 
 txt = (B / "quiet-day.txt").read_text()
 ok("since the last brief (Fri 11-Dec)" in txt and "at most 2 lines" in txt and "that Sam needs today" in txt
    and "Quiet day: nothing new since Fri 11-Dec" in txt, "the instruction", txt)
-ok(oct((B / "quiet-day.txt").stat().st_mode & 0o777) == "0o600", "the instruction file is owner-only")
+ok(oct((B / "quiet-day.txt").stat().st_mode & 0o777) == "0o600" if os.name == "posix" else True,
+   "the instruction file is owner-only")
 data = json.loads((B / "quiet-day.json").read_text())
 ok(data["quiet"] is True and "plumber" not in json.dumps(data).lower(), "quiet-day.json: counts only")
 

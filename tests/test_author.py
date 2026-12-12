@@ -284,7 +284,8 @@ csvf.write_text("Name,Email\nBlair Fox,blair@example.com\nCasey Lin,casey@exampl
 rc, o, e = run("readers", "import", str(csvf))
 check(rc == 0 and "Imported 2 reader(s); the team has 3." in o, "readers import skips one already there", o + e)
 team = kit / "author/readers/team.json"
-check(oct(team.stat().st_mode & 0o777) == "0o600" and oct(team.parent.stat().st_mode & 0o777) == "0o700"
+check(((oct(team.stat().st_mode & 0o777) == "0o600" and oct(team.parent.stat().st_mode & 0o777) == "0o700")
+       if os.name == "posix" else True)
       and (team.parent / ".gitignore").read_text() == "*\n", "the team is owner-only and out of Kit's history")
 rc, o, e = run("readers", "sent", "The Lamp and the Road", "all", "--format", "paperback")
 check(rc == 0 and "3 reader(s) marked sent The Lamp and the Road (paperback)." in o, "readers sent all", o + e)
@@ -311,7 +312,7 @@ check(rc == 0 and "Drafted 2 review request(s)" in o and "never sent" in o, "rea
 check("Drafts only: Kit never sends these." in body and "## To Avery Stone <avery@example.com>" in body
       and "Hi Casey," in body and "on Amazon" in body and "https://example.com/lamp" in body
       and "Jordan Writer" in body and "Blair" not in body, "the drafts: one per reader who hasn't reviewed", body[:900])
-check(oct(req.stat().st_mode & 0o777) == "0o600", "the drafts are owner-only")
+check((oct(req.stat().st_mode & 0o777) == "0o600") if os.name == "posix" else True, "the drafts are owner-only")
 rc, o, e = run("readers", "ask", "The Lamp and the Road", KIT_TODAY="2027-01-25")
 check(rc == 0 and o.startswith("Nobody to ask"), "nobody asked twice within READER_NUDGE_DAYS", o + e)
 rc, o, e = run("brief", "morning", KIT_TODAY="2027-01-25")
