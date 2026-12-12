@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.24] - 2026-12-11
 
 ### Added
 - The print-ready check, `kit-author printcheck FILE.pdf`: a book's print PDF checked against KDP's and
