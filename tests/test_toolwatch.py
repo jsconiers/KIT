@@ -224,6 +224,12 @@ def main():
     r = run("brief", "weekly", day="2026-12-28")
     ok("Couldn't list 3 servers' tools: missing, old-sse, web" in r.stdout and "Notes App: new tool" in r.stdout,
        "the weekly brief says which servers couldn't be listed", r.stdout)
+    run("scan", day="2027-01-04")
+    r = run("brief", "weekly", day="2027-01-11")
+    ok("Couldn't list" not in r.stdout, "a server that still can't be listed isn't named again the weeks after",
+       r.stdout)
+    ok(spec["couldnt_list"](["web"]) == "Couldn't list 1 server's tools: web (kit-toolwatch says why)",
+       "one server's tools, three servers' tools")
     httpd.shutdown()
 
     # TOOLWATCH_HOLD=none reports only.

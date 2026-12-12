@@ -5,6 +5,12 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- The new-tool alarm's weekly review names a server it can't list (one that needs a sign-in, say) in the week that
+  starts, not every week, and says "1 server's tools" for one.
+
 ## [1.8.24] - 2026-12-11
 
 ### Added

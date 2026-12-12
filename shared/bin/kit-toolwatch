@@ -16,7 +16,8 @@ carries it (kit_permissions.py reads the held list), so no scheduled run can use
                                         Kit's deny list); without --yes it says what it would approve
   kit-toolwatch hold SERVER TOOL...     holds a tool yourself
   kit-toolwatch brief [morning|weekly]  the brief's section: the tools that came, changed, or went in the last day
-                                        (a week for the weekly review), and how many are held
+                                        (a week for the weekly review), and how many are held; the weekly review
+                                        names a server Kit can't list in the week that starts, not every week
 
 Where the servers come from: ~/.claude.json (your user servers, and the local ones for Kit's folder) and Kit's
 .mcp.json, the way Claude Code reads them, with ${VAR} and ${VAR:-default} filled in from the environment. A server
@@ -270,6 +271,8 @@ def scan(names=(), quiet=False, as_json=False):
     for name in sorted(results):
         res = results[name]
         srv = d["servers"].setdefault(name, {"tools": {}})
+        if srv.get("status") != res["status"] or "status_since" not in srv:
+            srv["status_since"] = now                   # the weekly review names a server Kit can't list once
         srv["scope"], srv["last_scan"], srv["status"] = todo[name][0], now, res["status"]
         rep = report["servers"][name] = {"status": res["status"], "new": [], "changed": [], "gone": [], "back": []}
         if res["status"] != "ok":
@@ -443,6 +446,13 @@ def cmd_approve(argv, hold=False):
     return 0
 
 
+def couldnt_list(names):
+    """The weekly review's line for servers Kit couldn't list: once, the week that starts."""
+    whose = "1 server's" if len(names) == 1 else f"{len(names)} servers'"
+    more = ", ..." if len(names) > 8 else ""
+    return f"Couldn't list {whose} tools: {', '.join(names[:8])}{more} (kit-toolwatch says why)"
+
+
 def cmd_brief(argv):
     mode = argv[0] if argv and argv[0] in ("morning", "weekly") else "morning"
     d = load()
@@ -473,10 +483,9 @@ def cmd_brief(argv):
                      "kit-toolwatch held, then kit-toolwatch approve SERVER TOOL --yes for each you trust")
     if mode == "weekly":
         bad = sorted(n for n, s in d["servers"].items() if s.get("status", "ok") != "ok"
-                     and s.get("last_scan", "") >= since)
+                     and s.get("status_since", s.get("last_scan", "")) >= since)
         if bad:
-            lines.append(f"Couldn't list {len(bad)} server{'s' if len(bad) != 1 else ''}' tools: {', '.join(bad[:8])} "
-                         "(kit-toolwatch says why)")
+            lines.append(couldnt_list(bad))
     if not lines:
         return 0
     print("New connector tools")
