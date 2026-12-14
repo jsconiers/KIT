@@ -17,6 +17,10 @@ import sys
 import tempfile
 import types as pytypes
 
+# Before kit-publish or kit_transport is imported: kit_transport fixes its default Kit folder (and so the organization
+# profile the transports check) at import, and it must be a throwaway one, never the live Kit's sharing-policy.json.
+os.environ["KIT_DIR"] = tempfile.mkdtemp(prefix="kit-publish-labels-kit-")
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 PUBLISH = REPO / "shared/bin/kit-publish"
 FIXTURE = REPO / "tests/fixtures/publish-kit"

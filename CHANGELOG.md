@@ -5,6 +5,13 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `test_publish_labels.py` and `test_team_chain_empty.py` on a machine with Kit installed: they set `KIT_DIR` to a
+  throwaway folder before kit_transport is imported, as the other transport tests do, instead of checking against
+  the live Kit's organization profile (`sharing-policy.json`), which refused their temporary shared root.
+
 ## [1.8.27] - 2026-12-14
 
 ### Fixed

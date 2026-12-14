@@ -9,10 +9,15 @@ Covered: empty to empty, empty to a first record, beside a populated peer whose 
 Throwaway folders only.
 """
 import json
+import os
 import pathlib
 import shutil
 import sys
 import tempfile
+
+# Before kit_transport is imported: its default Kit folder (and so the organization profile publish checks) is fixed
+# at import, and must be a throwaway one, never the live Kit's sharing-policy.json.
+os.environ["KIT_DIR"] = tempfile.mkdtemp(prefix="kit-chain-empty-kit-")
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "shared"))
