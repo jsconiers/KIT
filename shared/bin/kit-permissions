@@ -67,7 +67,11 @@ def jobs():
 def build(job, cfg):
     own = kp.declared(job, platform(), cfg.get("ALLOW_TOOLS", ""), cfg.get(kp.mode_tools_key(job), ""))
     allowed = [r for r, _ in own]
-    deny, report = kp.decide(allowed, kp.KIT, cfg.get("UNATTENDED_PROTECT", ""), cfg.get("BLOCK_TOOLS", ""))
+    try:
+        deny, report = kp.decide(allowed, kp.KIT, cfg.get("UNATTENDED_PROTECT", ""), cfg.get("BLOCK_TOOLS", ""))
+    except kp.HoldsUnreadable as e:
+        raise SystemExit(f"kit-permissions: the tool watch's holds can't be read: {e}. Unattended runs don't start "
+                         "until they can.")
     return own, deny, report
 
 

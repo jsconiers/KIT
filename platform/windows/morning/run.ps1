@@ -21,7 +21,9 @@
 # Before the morning brief and the weekly review, run.ps1 writes briefs\dates.txt (kit-dates),
 # briefs\renewals.txt (kit-expiry brief) and, for the review, briefs\renewals-missing.txt, with no
 # model call; the morning run also adds a to-do for each date or renewal that needs one. Each hook in
-# .install\brief.d\ (.ps1, .py, .cmd, .bat, or .exe) prints a section to briefs\extra-<hook>.txt. With
+# .install\brief.d\ (.ps1, .py, .cmd, .bat, or .exe) prints a section to briefs\extra-<hook>.txt, and says who
+# it's for in a comment near its top (# kit-audience: work, mixed, personal, church, or care; REM in a .cmd); one
+# that doesn't say is left out of what's published for the phone while PUBLISH_PERSONAL is off (1.8.25). With
 # PPMX_PULSE="on", PPMX_PULSE_DAY's morning brief gets the PPM Express pulse (kit-ppmx pulse); with
 # ARCH_DIGEST="on", the first weekly review of each month drafts last month's architecture digest (kit-digest).
 #

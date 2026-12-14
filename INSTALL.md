@@ -477,7 +477,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `TEAMMAP_MAX_LOAD`, `TEAMMAP_MAX_ITEMS` | 100, 8 | kit-teammap's limits: more than this percent allocated, or more than this many open projects and tasks when PPM Express gives no allocation, is over |
 | `PHONE_APPROVALS` | on | Single-use daily approval code in delivered work lists and briefs |
 | `ONEDRIVE_PUBLISH_DIR` | empty | Folder inside your OneDrive where briefs are published for your phone; empty is off |
-| `PUBLISH_PERSONAL` | off | Include personal items when publishing |
+| `PUBLISH_PERSONAL` | off | Include personal items when publishing. Off, only what's known to be work is published: the sections Kit builds as work, brief hooks that declare `# kit-audience: work`, and elsewhere only lines tagged [work] |
 | `BACKUP_DIR`, `BACKUP_KEEP` | next to Kit, 14 | Where `kit-backup` writes (any local folder, network share, or synced folder), and how many to keep |
 | `SNAPSHOT_KEEP` | 30 | How many `kit-config` snapshots to keep. The installer takes one before it changes anything (once kit-config is installed), so `kit-config restore ID` undoes an install's settings changes |
 | `QUEUE_DUP_THRESHOLD` | 0.8 | How alike two open to-dos must be (0.5 to 1) for `todo` to call them duplicates |

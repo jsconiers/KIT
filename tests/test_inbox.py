@@ -40,8 +40,10 @@ def main():
             shutil.copy(SHARED / f, kit / ".install/shared/" / f)
     (kit / "QUEUE.md").write_text(
         "# Queue\n\n## Alex\n\n- [ ] **Existing work item** [work] (added 01-Oct-2026)\n"
-        "- [ ] **Personal errand** (added 01-Oct-2026)\n\n## Kit\n\n- [ ] **Kit thing** (added 01-Oct-2026)\n\n"
-        "## Waiting on others\n\n- [ ] **Ticket** (added 01-Oct-2026)\n\n## Done\n")
+        "- [ ] **Personal errand** (added 01-Oct-2026)\n\n## Kit\n\n- [ ] **Kit thing** (added 01-Oct-2026)\n"
+        "- [ ] **Kit work thing** [work] (added 01-Oct-2026)\n\n"
+        "## Waiting on others\n\n- [ ] **Ticket** (added 01-Oct-2026)\n- [ ] **Vendor quote** [work] (added 01-Oct-2026)\n\n"
+        "## Done\n")
     os.environ["KIT_DIR"] = str(kit)
     os.environ["HOME"] = str(home)
     sys.path.insert(0, str(SHARED))
@@ -142,16 +144,20 @@ def main():
 
     brief = kit / "briefs/2026-10-19.md"
     brief.write_text("# Brief\n\n## To-dos\n\n- Review GDS [work]\n- Dentist (personal)\n\n## Pastoral care\n\n"
-                     "- Visit someone\n\n## Trading read\n\nRegime calm.\n\n## Calendar\n\n- 09:00 standup\n")
+                     "- Visit someone\n\n## Trading read\n\nRegime calm.\n\n## Calendar\n\n- 09:00 standup [work]\n"
+                     "- 18:00 choir rehearsal\n")
     (kit / "dashboard.html").write_text("<html>full dashboard with Personal errand</html>")
     okp, msg = ki.publish(brief, "morning", cfg)
     out = (od / "Kit/latest-morning.html").read_text()
     ok(okp and "Review GDS" in out and "standup" in out, "brief published as HTML", msg)
     ok("Dentist" not in out and "Visit someone" not in out and "Regime" not in out,
        "personal lines and sections (pastoral, trading) left out by default")
+    ok("choir" not in out, "a line that isn't tagged [work] is left out of a mixed section (1.8.25)")
     idx = (od / "Kit/index.html").read_text()
-    ok("Existing work item" in idx and "Personal errand" not in idx and "Kit thing" in idx,
-       "summary page has work items, Kit's items, no personal to-dos")
+    ok("Existing work item" in idx and "Personal errand" not in idx and "Kit work thing" in idx
+       and "Vendor quote" in idx, "summary page has work items, Kit's and waiting [work] items, no personal to-dos")
+    ok("Kit thing" not in idx and "Ticket" not in idx,
+       "Kit's and waiting items not tagged [work] stay off the summary page (1.8.25)")
     ok(not (od / "Kit/dashboard.html").exists(), "full dashboard not published without PUBLISH_PERSONAL")
     ok(oct((od / "Kit/latest-morning.html").stat().st_mode)[-3:] == "600"
        and oct((od / "Kit").stat().st_mode)[-3:] == "700", "published files and folder are owner-only")

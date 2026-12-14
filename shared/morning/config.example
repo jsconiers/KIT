@@ -491,7 +491,9 @@ RELEASE_PUSH_CMD=""
 # each delivered work list and brief for approving it from Kit Inbox (low-tier actions only).
 # ONEDRIVE_PUBLISH_DIR publishes the brief and a work summary page to a folder inside your
 # OneDrive for reading on the phone (empty = off); ONEDRIVE_ALLOWED_PREFIX allows another root.
-# PUBLISH_PERSONAL="on" includes personal items and a copy of the full dashboard.
+# PUBLISH_PERSONAL="on" includes personal items and a copy of the full dashboard. Off, only what's known to be
+# work is published (1.8.25): the sections Kit builds as work, brief hooks that say they're work
+# (# kit-audience: work), and elsewhere only the lines tagged [work]; any other section is left out.
 PHONE_APPROVALS="on"
 ONEDRIVE_PUBLISH_DIR=""
 ONEDRIVE_ALLOWED_PREFIX=""

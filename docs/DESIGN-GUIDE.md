@@ -532,7 +532,7 @@ The CI workflow has four jobs:
 | A template | Write `kit/templates/<name>-template.md` with a field table, a Classification row, DD-Mmm-YYYY dates, and roles not names; index it in `kit/templates/README.md`; run `tests/test_templates.sh`. |
 | A connector | Add the MCP server to Claude Code; list it in `connector-guard.json` (`allowed_servers`, `allow_tools`, `deny_tools`, optional `credential_env` and `probe_tools`) and `connectors.md`; use it only from guarded agents; run `kit-connect test`; add a row to the connectivity matrix. |
 | A scheduled run | Write `shared/morning/prompt-<mode>.md`, add the mode to `run.sh` and `run.ps1`, add a launchd template and a Task Scheduler entry, allow the tools it needs, and add a test in `tests/test_runsh.sh`. For a run of your own, a prompt in `.install/prompts/` and `ALLOW_TOOLS_<NAME>` are enough. |
-| A brief or wrap section | Drop an executable in `.install/brief.d/` (brief) or `.install/wrap.d/` (wrap). |
+| A brief or wrap section | Drop an executable in `.install/brief.d/` (brief) or `.install/wrap.d/` (wrap). A brief hook says who its section is for in a comment near its top (`# kit-audience: work`, `mixed`, `personal`, `church`, or `care`); without one, its section stays out of what's published for the phone (`shared/kit_audience.py`). |
 | A CI step | Add it to the right job in `.github/workflows/checks.yml` and describe it in the comment at the top. |
 
 ## 13. Known limits

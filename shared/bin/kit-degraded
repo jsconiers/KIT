@@ -74,13 +74,14 @@ def todo_counts(lines):
 
 
 def waiting(lines):
+    """[(title, who, since, work)]: a waiting item keeps its [work] tag, so the local model's filter can see it."""
     rows = []
     for it in kd.items(lines, "Waiting on others"):
         if it["done"] or it["sub"]:
             continue
         m = re.search(r":\s*([^,(]+?),?\s*since (\d{1,2}-[A-Z][a-z]{2}-\d{4})", it["line"])
         who, since = (m.group(1).strip(), m.group(2)) if m else ("", "")
-        rows.append((it["title"], who, since))
+        rows.append((it["title"], who, since, WORK in it["line"].lower()))
     return rows
 
 
@@ -215,8 +216,8 @@ def build(args):
     else:
         md += [f"- {when}  {title}" for when, title in cal]
     md += ["", "## Waiting on others", ""]
-    md += [f"- {title}" + (f": {who}" if who else "") + (f", since {since}" if since else "")
-           for title, who, since in wait] or ["- Nothing waiting."]
+    md += [f"- {title}" + (f": {who}" if who else "") + (f", since {since}" if since else "") + (f" {WORK}" if work else "")
+           for title, who, since, work in wait] or ["- Nothing waiting."]
     if spr:
         md += ["", "## Sprint", "", f"- {spr}"]
     if any(pend.values()):

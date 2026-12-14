@@ -40,8 +40,11 @@ too; off), TOOLWATCH_HOLD (writes: hold new writing and unknown tools; all: ever
 TOOLWATCH_TIMEOUT (seconds a server gets to start and answer, default 20), TOOLWATCH_SKIP (servers to leave out,
 separated by spaces or commas). The record is .install/state/toolwatch.json (owner-only): server and tool names,
 what each does, a digest of its description and inputs, and dates; never a tool's result, a setting, or a value.
-KIT_DIR sets Kit's folder, CLAUDE_JSON the settings file, and KIT_TODAY the day (for tests). Standard library only;
-works the same on macOS and Windows.
+Each save keeps the record before as toolwatch.json.prev and the held list alone in toolwatch-held.json. A record
+that's there but can't be read stops the scan (it's never taken for a first scan and saved over), and a run's
+permission list then holds what toolwatch-held.json holds, or the run doesn't start (1.8.25). KIT_DIR sets Kit's
+folder, CLAUDE_JSON the settings file, and KIT_TODAY the day (for tests). Standard library only; works the same on
+macOS and Windows.
 """
 import concurrent.futures as cf
 import datetime as dt
@@ -55,9 +58,11 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_mcp_client as mc  # noqa: E402
+import kit_ledger  # noqa: E402  (1.8.25: a record Kit can't read stops the scan; it's never taken for a first scan)
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 STATE = KIT / ".install/state/toolwatch.json"
+HELD_COPY = KIT / ".install/state/toolwatch-held.json"   # the held list alone, for runs when STATE can't be read
 CONFIG = KIT / ".install/shared/morning/config"
 CLAUDE_JSON = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_JSON", "~/.claude.json")))
 KEEP_EVENTS = 400
@@ -223,7 +228,8 @@ def list_server(name, spec, timeout):
 
 
 def load():
-    d = _json(STATE)
+    """The record. Missing: the first scan. There but unreadable: LedgerError, so nothing is re-baselined over it."""
+    d = kit_ledger.load(STATE, {}, desk="kit-toolwatch")
     d.setdefault("servers", {})
     d.setdefault("events", [])
     d.setdefault("held", [])
@@ -234,12 +240,11 @@ def save(d):
     d["held"] = sorted(rule(s, t) for s, srv in d["servers"].items() for t, r in srv.get("tools", {}).items()
                        if r.get("state") == "held")
     d["events"] = d["events"][-KEEP_EVENTS:]
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_name(STATE.name + ".tmp")
-    tmp.write_text(json.dumps(d, indent=1, sort_keys=True), encoding="utf-8")
-    if os.name == "posix":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, STATE)
+    # 1.8.25: the record before is kept as toolwatch.json.prev, and the held list alone goes to toolwatch-held.json,
+    # which a run's permission list reads when this record can't be read (kit_permissions.held_tools).
+    kit_ledger.save(STATE, d, indent=1, ensure_ascii=True, sort_keys=True, desk="kit-toolwatch",
+                    trailing_newline=False)
+    kit_ledger.write_text(HELD_COPY, json.dumps({"held": d["held"]}, indent=1) + "\n", keep_previous=False)
 
 
 def event(d, what, server, tool, cls=None, state=None):

@@ -258,6 +258,61 @@ def main():
        r.stdout)
     ok(run("--help").stdout.count("kit-toolwatch approve") >= 1, "the help explains approving")
 
+    # A record that's there but can't be read (1.8.25): the holds stay, the scan stops, and nothing is re-baselined.
+    rec = KIT / ".install/state/toolwatch.json"
+    held_copy = KIT / ".install/state/toolwatch-held.json"
+    ok(json.loads(held_copy.read_text())["held"] == state()["held"] and "mcp__broker__get_quote" in state()["held"],
+       "each save writes the held list alone to toolwatch-held.json", held_copy.read_text()[:200])
+    ok((KIT / ".install/state/toolwatch.json.prev").is_file(), "and keeps the record before as toolwatch.json.prev")
+    good = rec.read_bytes()
+
+    def runner():
+        return subprocess.run([sys.executable, str(REPO / "shared/kit_permissions.py"), "runner", "--mode", "morning",
+                               "--kit", str(KIT), "--home", str(TMP)], capture_output=True, text=True)
+    broken = good[: len(good) // 2]
+    rec.write_bytes(broken)
+    import contextlib
+    import io
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        deny = perms()[0]
+    ok("mcp__broker__get_quote" in deny and "toolwatch-held.json" in said.getvalue(),
+       "a broken record: the deny list still holds the held tool (its copy), and says so")
+    r = runner()
+    ok(r.returncode == 0 and "deny\tmcp__broker__get_quote" in r.stdout and "toolwatch-held.json" in r.stderr,
+       "the runner holds it too, and says why", r.stderr[-300:])
+    r = run("scan", day="2026-12-30")
+    ok(r.returncode == 1 and "toolwatch.json isn't valid JSON" in r.stderr and "Traceback" not in r.stderr,
+       "the scan stops on a broken record", (r.stderr + r.stdout)[-300:])
+    ok(rec.read_bytes() == broken, "and doesn't take it for a first scan and save a new baseline over it")
+    ok(run("brief", "weekly", day="2026-12-30").returncode == 1, "the brief stops too, rather than saying all's well")
+    sys.path.insert(0, str(REPO / "shared"))
+    import kit_ledger
+    probs = kit_ledger.problems(KIT)
+    ok(any(p["path"] == ".install/state/toolwatch.json" for p in probs), "doctor.py's health lines name it", str(probs))
+    held_copy.write_text("{")
+    r = runner()
+    ok(r.returncode != 0 and "allow\t" not in r.stdout and "deny\t" not in r.stdout
+       and "doesn't start without them" in r.stderr,
+       "the record and its copy both broken: no permission list, so the run doesn't start", r.stderr[-300:])
+    held_copy.unlink()
+    r = runner()
+    ok(r.returncode != 0 and "isn't there" in r.stderr, "a broken record with no copy: the run doesn't start either",
+       r.stderr[-200:])
+    # Fixed by putting the copy before back: the scan goes on from it.
+    shutil.copy(KIT / ".install/state/toolwatch.json.prev", rec)
+    r = run("scan", day="2026-12-30")
+    ok(r.returncode == 0 and "baseline" not in r.stdout and held_copy.is_file(),
+       "put back from toolwatch.json.prev, the scan goes on (no new baseline)", (r.stdout + r.stderr)[-300:])
+    # No record at all is a first install: nothing held, unless the copy of the holds is still there.
+    rec.unlink()
+    with contextlib.redirect_stderr(io.StringIO()):
+        deny = perms()[0]
+    ok("mcp__broker__get_quote" in deny or "mcp__broker__get_quote" not in json.loads(held_copy.read_text())["held"],
+       "a record taken away: the copy of the holds still holds what it holds")
+    held_copy.unlink()
+    ok(not [r for r in perms()[0] if r.startswith("mcp__broker__")], "no record and no copy: nothing held")
+
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{P} passed, {F} failed")
     return 1 if F else 0

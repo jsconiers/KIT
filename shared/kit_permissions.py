@@ -23,7 +23,9 @@ so every unattended run gets a deny list that takes back what its job doesn't ne
   blocked    BLOCK_TOOLS from the config, always.
   held       the connector tools the new-tool alarm holds (kit-toolwatch: a tool a server didn't offer before that
              writes, sends, trades, or can't be told apart), always, until the owner approves each in a session. The
-             list is .install/state/toolwatch.json's "held"; only names of the form mcp__SERVER__TOOL count.
+             list is .install/state/toolwatch.json's "held"; only names of the form mcp__SERVER__TOOL count. When
+             that record is there but can't be read, the list comes from the copy of it kit-toolwatch keeps
+             (toolwatch-held.json); when that can't be read either, the run doesn't start (1.8.25).
 
 Edit rules cover every tool that edits a file, and Bash's file commands and redirections as well; they don't cover a
 program that opens files itself, which is why Kit's own commands are listed too. Reading is never limited here.
@@ -92,6 +94,7 @@ RECORD_COMMANDS = [
 TIERS = {"never": "never, in any unattended run", "protected": "protected unless the run declares it",
          "blocked": "BLOCK_TOOLS", "held": "held by the new-tool alarm until you approve them (kit-toolwatch)"}
 TOOLWATCH_REL = ".install/state/toolwatch.json"
+TOOLWATCH_HELD_REL = ".install/state/toolwatch-held.json"   # kit-toolwatch's copy of the held list alone (1.8.25)
 HELD_RULE = re.compile(r"^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$")
 CONFIG_LINE = re.compile(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$')
 GLOB = re.compile(r"[*?\[]")
@@ -334,14 +337,57 @@ def _is_dir(p, written):
     return written.endswith("/") or (p.suffix == "" and not p.name.startswith(".")) or p.name in (".install", ".git")
 
 
-def held_tools(kit=None):
-    """The connector tools kit-toolwatch holds: [mcp__SERVER__TOOL], from its record (nothing when there's none)."""
+class HoldsUnreadable(Exception):
+    """kit-toolwatch's record is there but can't be read, and neither can its copy of the held list (1.8.25)."""
+
+
+def _held_list(path):
+    """The held list in one tool-watch record; None when the file isn't there; a string saying why it can't be read."""
     try:
-        d = json.loads((pathlib.Path(kit or KIT) / TOOLWATCH_REL).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    held = d.get("held") if isinstance(d, dict) else None
-    return [r for r in held if isinstance(r, str) and HELD_RULE.match(r)] if isinstance(held, list) else []
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        return f"can't be read ({e.strerror or type(e).__name__})"
+    try:
+        d = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return "isn't valid JSON"
+    if not isinstance(d, dict):
+        return "isn't a tool-watch record"
+    held = d.get("held", [])
+    if not isinstance(held, list):
+        return "has a held list that isn't a list"
+    return [r for r in held if isinstance(r, str) and HELD_RULE.match(r)]
+
+
+def held_tools(kit=None):
+    """The connector tools kit-toolwatch holds: [mcp__SERVER__TOOL], from its record (nothing when there's none).
+
+    A record that's there but can't be read no longer counts as none (1.8.25): the list comes from the copy of the
+    held list kit-toolwatch writes at each save (toolwatch-held.json), and doctor.py names the problem. When that
+    copy is missing or can't be read too, HoldsUnreadable: the run doesn't start, since it never runs without its
+    holds. (The record's copy before, toolwatch.json.prev, can be a save behind, so it isn't used for holds.)"""
+    kit = pathlib.Path(kit or KIT)
+    path = kit / TOOLWATCH_REL
+    got = _held_list(path)
+    if isinstance(got, list):
+        return got
+    copy = _held_list(kit / TOOLWATCH_HELD_REL)
+    if got is None:   # no record yet (or taken away): nothing held, unless the copy of the holds says otherwise
+        return copy if isinstance(copy, list) else []
+    try:   # for doctor.py's health lines (never the file's contents)
+        import kit_ledger
+        kit_ledger.note(path, got, "kit-toolwatch", kit=kit)
+    except Exception:  # noqa: BLE001  (the note is a convenience; the holds below are what matter)
+        pass
+    if isinstance(copy, list):
+        print(f"kit_permissions: {TOOLWATCH_REL} {got}; holding what its copy of the held list holds "
+              f"({TOOLWATCH_HELD_REL}) until it's fixed", file=sys.stderr)
+        return copy
+    raise HoldsUnreadable(f"{TOOLWATCH_REL} {got}, and its copy of the held list " +
+                          ("isn't there" if copy is None else copy) + "; fix the record, or put back its .prev copy "
+                          "and run kit-toolwatch scan")
 
 
 def protections(kit=None, protect="", block_tools=""):
@@ -486,7 +532,12 @@ def runner(argv):
     if a.kit:
         KIT = pathlib.Path(a.kit)
     allowed = [r for r, _ in declared(a.mode, a.platform, a.allow_tools, a.mode_tools, a.extra)]
-    deny, report = decide(allowed, KIT, a.protect, a.block_tools)
+    try:
+        deny, report = decide(allowed, KIT, a.protect, a.block_tools)
+    except HoldsUnreadable as e:   # no lists at all: the run doesn't start (1.8.25)
+        print(f"kit_permissions: {a.mode}: the tool watch's holds can't be read: {e}. The run doesn't start "
+              "without them.", file=sys.stderr)
+        return 3
     for e in overridden(report):
         print(f"kit_permissions: {a.mode}: {', '.join(e['declared_by'])} can't be given to an unattended run "
               f"({e['why']}), so {e['rule']} stays denied", file=sys.stderr)

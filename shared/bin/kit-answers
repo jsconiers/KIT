@@ -47,6 +47,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_arch as ka  # noqa: E402
 import kit_compliance as kcomp  # noqa: E402
+import kit_ledger  # noqa: E402  (1.8.25: a pending list Kit can't read stops the command instead of being saved over)
 
 PROG = "kit-answers"
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -303,10 +304,22 @@ def _iso(s):
 # ---------- the pending proposals ----------
 
 def load():
+    """The pending proposals. A missing file is an empty list; one that can't be read stops the command (1.8.25)."""
+    data = kit_ledger.load(STORE, {"next": 1, "proposals": []}, desk=PROG)
+    data.setdefault("proposals", [])
+    # Numbers only go up, past every proposal already numbered, so a number is never given twice.
+    after = []
+    for p in data["proposals"]:
+        try:
+            after.append(int(p.get("n")) + 1)
+        except (TypeError, ValueError, AttributeError):
+            pass
     try:
-        return json.loads(STORE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"next": 1, "proposals": []}
+        stored = int(data.get("next") or 1)
+    except (TypeError, ValueError):
+        stored = 1
+    data["next"] = max([stored] + after)
+    return data
 
 
 def save(data):
@@ -315,11 +328,7 @@ def save(data):
         os.chmod(STORE.parent, 0o700)
     except OSError:
         pass
-    tmp = STORE.with_suffix(".tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(str(tmp), str(STORE))
+    kit_ledger.save(STORE, data, indent=2, ensure_ascii=True, desk=PROG, trailing_newline=False)
 
 
 def add(found, source, by):

@@ -7,7 +7,41 @@ versions follow [semantic versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- `shared/kit_ledger.py`, one strict way to read and save a desk's JSON ledger: a missing file is a new ledger, and
+  one Kit can't read (bad JSON, empty, the wrong kind of value, or unreadable) stops the command with one message
+  naming the file and the copy to go back to, and is never saved over. Each save goes through a unique temporary
+  file and keeps the copy before as NAME.prev (a folder with no .gitignore of its own gets one for `*.prev`); IDs
+  come from a counter that never goes down; `python3 kit_ledger.py check FILE...` says which files read. doctor.py
+  names a ledger that can't be read in the brief's health lines until it reads again.
+- `shared/kit_audience.py`: who each section of the brief is for. A brief hook says so in a comment near its top
+  (`# kit-audience: work`, `mixed`, `personal`, `church`, or `care`); Kit's own extra sections are listed in it.
+
 ### Fixed
+- Publishing for the phone with `PUBLISH_PERSONAL` off publishes only what's known to be work: the sections Kit
+  builds as work (meeting actions, commitments, meetings today, the approval code), extra sections whose hook says
+  they're work, and elsewhere only the lines tagged [work]. Any other section, a new one included, is left out; it
+  used to be left out only when its heading had a word on a short list, so a new private section went out. The
+  summary page lists Kit's items and the waiting ones only when they're tagged [work].
+- With work and personal items going different ways, the personal channels never get a run's whole text in place
+  of a personal text it should have written (the morning brief, the weekly review, the end of day, the work list):
+  they get a short notice that names the brief. A failure notice, or a run with one text only, still goes as it is.
+  `kit-replay --resend` reads a run's kept personal text the same way.
+- The degraded brief keeps the [work] tag on waiting items, and with `LOCAL_FALLBACK_WORK` off the local model sees
+  neither the calendar nor the sprint, which can hold work without a tag on each line.
+- An encrypted backup's plain archive is made in a private temporary folder on this computer, never in the backup
+  folder, which can be a synced one: only the encrypted file reaches it.
+- The new-tool alarm: a record that's there but can't be read stops the scan (it's never taken for a first scan and
+  saved over); a run's permission list then holds what `toolwatch-held.json`, the copy of the held list each save
+  writes, holds, and when that can't be read either the run doesn't start. Each save keeps the record before as
+  `toolwatch.json.prev`.
+- `kit-answers` stops on a pending list it can't read instead of starting again at proposal 1.
+- `kit-release --publish`: what's scanned is what's pushed. The tag's commit is resolved once, the scan covers the
+  commits up to it and the release notes, and the branch goes up to exactly that commit: when it has moved past
+  the tag only the tag's commit is pushed, and with `RELEASE_PUSH_CMD` publishing stops. A fetch that fails stops
+  it. The notes come from the tag's CHANGELOG.md, never the working tree, and `release-VERSION.json` beside the zip
+  binds the commit, the zip, its SHA-256, and the notes, checked again just before the release is made. The scan
+  and push commands get `RELEASE_COMMIT` and `RELEASE_NOTES`.
 - The new-tool alarm's weekly review names a server it can't list (one that needs a sign-in, say) in the week that
   starts, not every week, and says "1 server's tools" for one.
 - The new-tool alarm's weekly review no longer lists again what the review a week before listed (a Saturday's scan

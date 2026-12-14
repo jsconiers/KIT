@@ -29,7 +29,14 @@ One-step publishing (1.8.23): --publish does the rest after the cut, in this ord
   4. the GitHub release: `gh release create vVERSION` with the zip, its .sha256, and the release's CHANGELOG
      section as the notes (written to notes-VERSION.md beside the zip)
 --publish-only publishes a release already cut (its tag, and its zip in the out folder, rebuilt from the tag when
-it's missing). RELEASE_SCAN_CMD, RELEASE_PUSH_CMD, and RELEASE_SCAN_PATTERNS come from the environment, else Kit's
+it's missing). What's scanned is what's pushed (1.8.25): the tag's commit is resolved once, the scan covers the
+commits up to it and the notes, and the branch goes up to exactly that commit. When the branch has moved past the
+tag, only the tag's commit is pushed (git push REMOTE COMMIT:BRANCH); with RELEASE_PUSH_CMD, which pushes the branch
+as it is, publishing stops instead. The notes come from the tag's CHANGELOG.md, never the working tree, and the
+commit, the zip, its SHA-256, and the notes are recorded together in release-VERSION.json beside the zip and checked
+again just before the release is made. RELEASE_SCAN_CMD and RELEASE_PUSH_CMD get RELEASE_VERSION, RELEASE_COMMIT,
+RELEASE_RANGE, and RELEASE_NOTES (the notes file) in their environment. RELEASE_SCAN_CMD, RELEASE_PUSH_CMD, and
+RELEASE_SCAN_PATTERNS come from the environment, else Kit's
 config (KIT_DIR, default ~/Claude/Agents/kit); --remote names the remote (default origin). With --dry-run it scans
 and shows the commands, and pushes nothing. It needs gh, signed in. If a step after the edits fails, the edits are put back. The Word and PDF copies of docs/*.md
 aren't rebuilt here unless --build-docs gives a command that does it: it runs in the clone after the edits, and
@@ -40,6 +47,7 @@ macOS, Linux, and Windows.
 import argparse
 import datetime as dt
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -179,7 +187,9 @@ def secret_patterns():
 
 
 def release_notes(repo, version):
-    text = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
+    """The release's CHANGELOG section, from the tag itself (1.8.25): an edit to the working tree after the tag, which
+    no scan saw, never becomes public release text."""
+    text = git(repo, "show", f"v{version}:CHANGELOG.md") + "\n"
     m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n", text, re.M)
     if not m:
         raise Stop(f"CHANGELOG.md has no {version} section for the release notes")
@@ -188,14 +198,16 @@ def release_notes(repo, version):
     return body + "\n"
 
 
-def outgoing(repo, remote, branch, version):
-    """[(commit, message, added text)] for the commits the remote's branch doesn't have, up to the tag."""
-    git(repo, "fetch", "-q", remote, check=False)
+def outgoing(repo, remote, branch, version, commit=None):
+    """(range, [(commit, message, added text)]) for the commits the remote's branch doesn't have, up to the tag's
+    commit, exactly what the push sends. A fetch that fails stops it: what the remote has can't be told (1.8.25)."""
+    git(repo, "fetch", "-q", remote)
+    commit = commit or git(repo, "rev-parse", f"v{version}^{{commit}}")
     base = f"{remote}/{branch}"
     have = git(repo, "rev-parse", "--verify", "-q", base, check=False)
     rng = f"{base}..v{version}" if have else f"v{version}"
     out = []
-    for c in git(repo, "rev-list", rng).split():
+    for c in git(repo, "rev-list", f"{base}..{commit}" if have else commit).split():
         msg = git(repo, "log", "-1", "--format=%B", c)
         diff = git(repo, "show", "--format=", "-U0", "--no-color", c)
         added = "\n".join(ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
@@ -203,13 +215,15 @@ def outgoing(repo, remote, branch, version):
     return rng, out
 
 
-def scan(repo, remote, branch, version):
-    """(ok, report). RELEASE_SCAN_CMD decides when set; else credential shapes and RELEASE_SCAN_PATTERNS."""
-    rng, commits = outgoing(repo, remote, branch, version)
+def scan(repo, remote, branch, version, commit=None, notes=None):
+    """(ok, report). RELEASE_SCAN_CMD decides when set; else credential shapes and RELEASE_SCAN_PATTERNS, over the
+    commits going out and the release notes (NOTES, the file the release will use)."""
+    rng, commits = outgoing(repo, remote, branch, version, commit)
     cmd = setting("RELEASE_SCAN_CMD")
     if cmd:
         r = subprocess.run(cmd, shell=True, cwd=str(repo), capture_output=True, text=True,
-                           env=dict(os.environ, RELEASE_VERSION=version, RELEASE_RANGE=rng, RELEASE_REMOTE=remote))
+                           env=dict(os.environ, RELEASE_VERSION=version, RELEASE_RANGE=rng, RELEASE_REMOTE=remote,
+                                    RELEASE_COMMIT=commit or "", RELEASE_NOTES=str(notes or "")))
         said = (r.stdout + r.stderr).strip()
         return r.returncode == 0, f"RELEASE_SCAN_CMD (exit {r.returncode}) over {len(commits)} commit(s)" + \
             (f": {said[-400:]}" if said else "")
@@ -223,11 +237,14 @@ def scan(repo, remote, branch, version):
         except OSError as ex:
             return False, f"RELEASE_SCAN_PATTERNS can't be read ({ex.strerror or ex}); nothing pushed"
     hits = []
-    for c, msg, added in commits:
+    texts = [(c[:7], msg + "\n" + added) for c, msg, added in commits]
+    if notes:
+        texts.append(("the release notes", pathlib.Path(notes).read_text(encoding="utf-8")))
+    for where, text in texts:
         for pat, what in pats:
             try:
-                if re.search(pat, msg) or re.search(pat, added):
-                    hits.append(f"{c[:7]}: {what}")
+                if re.search(pat, text):
+                    hits.append(f"{where}: {what}")
             except re.error:
                 return False, f"RELEASE_SCAN_PATTERNS has a pattern that isn't a regular expression: {pat!r}"
     if hits:
@@ -259,15 +276,29 @@ def publish(repo, version, branch, out_dir, remote, dry):
     gh = shutil.which("gh")
     if not gh:
         raise Stop("gh (GitHub's command line tool) isn't installed; nothing pushed")
+    commit = git(repo, "rev-parse", f"v{version}^{{commit}}")      # resolved once: what's scanned is what's pushed
+    tip = git(repo, "rev-parse", branch)
+    push_cmd = setting("RELEASE_PUSH_CMD")
+    if tip != commit:
+        if not is_ancestor(repo, commit, tip):
+            raise Stop(f"v{version} isn't on {branch}; nothing pushed")
+        later = git(repo, "rev-list", "--count", f"{commit}..{tip}")
+        if push_cmd:
+            raise Stop(f"{branch} has {later} commit(s) after v{version}, and RELEASE_PUSH_CMD pushes the branch as "
+                       "it is, past what the release scans; nothing pushed. Publish them first, or tag the tip")
+        print(f"kit-release: {branch} has {later} commit(s) after v{version}; only the tag's commit is pushed")
     zpath, sha = zip_for(repo, version, out_dir)
     notes = out_dir / f"notes-{version}.md"
     notes.write_text(release_notes(repo, version), encoding="utf-8")
-    ok, report = scan(repo, remote, branch, version)
+    ok, report = scan(repo, remote, branch, version, commit, notes)
     print(f"kit-release: scan: {report}")
     if not ok:
         raise Stop("the scan stopped it: nothing was pushed")
-    push_cmd = setting("RELEASE_PUSH_CMD")
-    steps = [("the branch", push_cmd if push_cmd else ["git", "-C", str(repo), "push", "-q", remote, branch]),
+    manifest = write_manifest(out_dir, version, commit, zpath, sha, notes, report)
+    env = dict(os.environ, RELEASE_VERSION=version, RELEASE_COMMIT=commit, RELEASE_NOTES=str(notes),
+               RELEASE_RANGE=f"{remote}/{branch}..{commit}", RELEASE_REMOTE=remote)
+    steps = [("the branch", push_cmd if push_cmd else ["git", "-C", str(repo), "push", "-q", remote,
+                                                       f"{commit}:refs/heads/{branch}"]),
              ("the tag", ["git", "-C", str(repo), "push", "-q", remote, f"v{version}"]),
              ("the release", [gh, "release", "create", f"v{version}", str(zpath), str(sha), "--title",
                               f"Kit {version}", "--notes-file", str(notes), "--verify-tag"])]
@@ -276,8 +307,9 @@ def publish(repo, version, branch, out_dir, remote, dry):
         if dry:
             print(f"  would push {what}: {shown}" if what != "the release" else f"  would create {what}: {shown}")
             continue
-        r = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=str(repo), capture_output=True, text=True,
-                           env=dict(os.environ, RELEASE_VERSION=version))
+        if what == "the release":   # the zip and the notes are still the ones recorded, and the tag hasn't moved
+            check_manifest(repo, manifest)
+        r = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=str(repo), capture_output=True, text=True, env=env)
         if r.returncode != 0:
             done = {"the branch": "nothing was pushed", "the tag": "the branch is pushed; the tag and the release "
                     "aren't", "the release": "the branch and the tag are pushed; make the release with gh release "
@@ -287,6 +319,37 @@ def publish(repo, version, branch, out_dir, remote, dry):
         print(f"kit-release: pushed {what}" if what != "the release" else f"kit-release: released {url or 'v' + version}")
     if dry:
         print("kit-release: dry run; nothing was pushed")
+
+
+def is_ancestor(repo, a, b):
+    return subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", a, b],
+                          capture_output=True).returncode == 0
+
+
+def write_manifest(out_dir, version, commit, zpath, sha, notes, report):
+    """release-VERSION.json: the commit, the zip and its SHA-256, and the notes, together (1.8.25)."""
+    problems = check_zip(zpath, version, commit)
+    if problems:
+        raise Stop(f"{zpath.name} isn't the tag's zip: " + "; ".join(problems) + "; nothing pushed")
+    digest = sha256(zpath)
+    if sha.read_text(encoding="utf-8").split()[:1] != [digest]:
+        raise Stop(f"{sha.name} doesn't match {zpath.name}; nothing pushed")
+    m = {"version": version, "tag": f"v{version}", "commit": commit, "zip": zpath.name, "zip_sha256": digest,
+         "notes": notes.name, "notes_sha256": sha256(notes), "notes_from": f"v{version}:CHANGELOG.md", "scan": report,
+         "made": dt.datetime.now().astimezone().isoformat(timespec="seconds")}
+    path = out_dir / f"release-{version}.json"
+    path.write_text(json.dumps(m, indent=1) + "\n", encoding="utf-8")
+    return path
+
+
+def check_manifest(repo, manifest):
+    m = json.loads(manifest.read_text(encoding="utf-8"))
+    out_dir = manifest.parent
+    for key, name in (("zip_sha256", m["zip"]), ("notes_sha256", m["notes"])):
+        if sha256(out_dir / name) != m[key]:
+            raise Stop(f"{name} changed after the scan; the branch and the tag are pushed, the release isn't made")
+    if git(repo, "rev-parse", f"v{m['version']}^{{commit}}") != m["commit"]:
+        raise Stop(f"v{m['version']} moved after the scan; the release isn't made")
 
 
 def sha256(path):

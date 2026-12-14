@@ -584,6 +584,19 @@ def check_paused():
         add("warn", "Kit paused", f"{why}; scheduled runs and connector calls are stopped (kit-pause resume)")
 
 
+def check_ledgers():
+    """Desk ledgers Kit couldn't read (kit_ledger notes them; 1.8.25): the desk stops until the file is fixed
+    or its copy from the save before (NAME.prev) is put back, so it's named here and in the brief's health lines."""
+    try:
+        import kit_ledger
+    except Exception:  # noqa: BLE001  (an older install without it: nothing to report)
+        return
+    for p in kit_ledger.problems(os.environ.get("KIT_DIR") or KIT):
+        desk = f"{p['desk']} " if p.get("desk") else ""
+        add("warn", "Ledger", f"{p['path']} {p['why']}; {desk}stops until it's fixed or its .prev copy is put back"
+            + (f" (since {p['since']})" if p.get("since") else ""))
+
+
 def check_outlook():
     """The result of the last Outlook check a run made (kit-outlook writes briefs/outlook.txt)."""
     f = KIT / "briefs/outlook.txt"
@@ -1225,7 +1238,7 @@ def main(argv):
         return 0
     for fn in (check_import, check_settings, check_policy_drift, check_index, check_setup_paths, check_config_files, check_jobs, check_lock_guard, check_runs, check_tokens, check_expiry, check_offsite, check_textback, check_library, check_feedback, check_mail_index,
                check_secrets, check_permissions, check_agents, check_connector_hooks, check_git, check_calendar, check_mail,
-               check_guard, check_grammar, check_delivery, check_paused, check_outlook, check_holds,
+               check_guard, check_grammar, check_delivery, check_paused, check_outlook, check_holds, check_ledgers,
                check_cost, check_version, check_models, check_direct_models, check_sharing_policy,
                check_connectors_quick, check_mcp_launch, check_phone, check_reliability, check_readiness):
         try:

@@ -22,9 +22,12 @@ publishing). Three parts:
 
 3. Publishing for the phone. With ONEDRIVE_PUBLISH_DIR set to a folder inside your OneDrive (or
    under ONEDRIVE_ALLOWED_PREFIX), each delivered brief is written there as simple HTML, plus a
-   work summary page (index.html). Files are owner-only. Personal items are left out unless
-   PUBLISH_PERSONAL="on"; nothing from memory/personal/ is ever published, and the full dashboard
-   copy (which lists personal to-dos) is published only with PUBLISH_PERSONAL="on".
+   work summary page (index.html). Files are owner-only. Unless PUBLISH_PERSONAL="on", only what's
+   known to be work is published (1.8.25, kit_audience.work_only): the sections that are work by how
+   Kit builds them, extra sections whose producer declares them work, and elsewhere only the lines
+   tagged [work]; anything else, a new section included, is left out. Nothing from memory/personal/
+   is ever published, and the full dashboard copy (which lists personal to-dos) is published only
+   with PUBLISH_PERSONAL="on".
 """
 import datetime as dt
 import hashlib
@@ -35,6 +38,10 @@ import os
 import pathlib
 import re
 import secrets
+import sys
+
+if str(pathlib.Path(__file__).resolve().parent) not in sys.path:   # kit_audience, beside this file
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.environ.get("KIT_DIR", HOME / "Claude/Agents/kit")).expanduser()
@@ -296,8 +303,9 @@ def _md_to_html(md):
         return "<pre>" + html.escape(md) + "</pre>"
 
 
-def work_summary(queue_text):
-    """The owner's [work] to-dos, Kit's items, and Waiting on others, from QUEUE.md."""
+def work_summary(queue_text, personal=False):
+    """The owner's [work] to-dos, Kit's items, and Waiting on others, from QUEUE.md. Unless personal, Kit's items and
+    the waiting ones are only those tagged [work] (1.8.25)."""
     sections, cur = {}, None
     for line in queue_text.splitlines():
         h = re.match(r"^## (.+)", line)
@@ -312,8 +320,9 @@ def work_summary(queue_text):
     if owner:
         work = [l for l in sections.get(owner, []) if "[work]" in l.lower()]
         parts.append(("Your work items", work))
-    parts.append(("Kit's items", sections.get("Kit", [])))
-    parts.append(("Waiting on others", sections.get("Waiting on others", [])))
+    for title, key in (("Kit's items", "Kit"), ("Waiting on others", "Waiting on others")):
+        items = sections.get(key, [])
+        parts.append((title, items if personal else [l for l in items if "[work]" in l.lower()]))
     body = []
     for title, items in parts:
         body.append(f"<h2>{html.escape(title)}</h2>")
@@ -343,8 +352,9 @@ def publish(brief_path, mode, cfg, kit=None, keep=14):
         if (k / "memory/personal").resolve() in rb.parents:
             return False, "refused: nothing from memory/personal is published"
         md = brief.read_text(encoding="utf-8", errors="replace")
-        if not personal:
-            md = strip_personal(md)
+        if not personal:   # only what's known to be work (1.8.25; strip_personal's word list missed new sections)
+            import kit_audience
+            md = kit_audience.work_only(md, kit_audience.extra_sections(k))
         page = _page(f"Kit {mode} {brief.stem}", f"<p class=\"meta\">Kit {html.escape(mode)}, "
                      f"published {_now():%d-%b-%Y %H:%M}</p>" + _md_to_html(md))
         bdir = target / "briefs"
@@ -356,7 +366,7 @@ def publish(brief_path, mode, cfg, kit=None, keep=14):
         for p in old:
             p.unlink()
     queue = k / "QUEUE.md"
-    summary = work_summary(queue.read_text(encoding="utf-8")) if queue.exists() else "<p>No queue.</p>"
+    summary = work_summary(queue.read_text(encoding="utf-8"), personal) if queue.exists() else "<p>No queue.</p>"
     links = "".join(f"<li><a href=\"latest-{m}.html\">Latest {m}</a></li>"
                     for m in ("morning", "worklist", "weekly", "eod") if (target / f"latest-{m}.html").exists())
     _private_write(target / "index.html", _page("Kit", f"<h1>Kit</h1><p class=\"meta\">Updated {_now():%d-%b-%Y %H:%M}. "

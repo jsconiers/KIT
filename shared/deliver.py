@@ -22,8 +22,10 @@ the agent has written its files. The channels come from DELIVERY in the shared c
 Work and personal items can go different ways: set DELIVERY_PERSONAL and DELIVERY_WORK (the
 `kit-settings delivery personal|work ...` command does this) and the run's personal-only text
 (<text>-personal.txt) goes to the personal channels, its work-only text (<text>-work.txt) to the
-work channels. Work channels never get the full brief, so personal details stay out of work mail;
-if a split text is missing, that side gets the main text (counts and pointers only).
+work channels. Work channels never get the full brief, so personal details stay out of work mail,
+and personal channels never get the main text in place of a personal text a run should have
+written (1.8.25): they get a short notice that names the brief. A run with one text only (a
+failure notice, the open read) still sends that text to the personal side.
 
 Kit never sends mail: the Outlook channels only ever save or open a draft. Outlook must already
 be running; this script never launches it. Each channel's result goes to stdout. Exit 0 if at
@@ -47,6 +49,10 @@ try:
     import kit_inbox  # phone approval codes and OneDrive publishing (phone and remote, phase 1)
 except ImportError:
     kit_inbox = None
+try:
+    import kit_audience  # whose text goes where under split delivery, shared with kit-replay (1.8.25)
+except ImportError:      # an install without it still delivers, holding a missing personal text the same way
+    kit_audience = None
 
 HOME = pathlib.Path.home()
 KIT = HOME / "Claude/Agents/kit"
@@ -413,6 +419,31 @@ def split_text(text_path, side):
     return p.with_name(f"{p.stem}-{side}{p.suffix}")
 
 
+def side_text(path):
+    """(text, state) for one side's own text: kit_audience.side_text, or the same reading when it isn't installed."""
+    if kit_audience is not None:
+        return kit_audience.side_text(path)
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace").strip() if path else None
+    except OSError:
+        text = None
+    return ("", "missing") if text is None else ("", "empty") if not text else ("", "nothing") \
+        if text == "NO TEXT" else (text, "ok")
+
+
+def writes_both(text_path, work_state):
+    if kit_audience is not None:
+        return kit_audience.writes_both(text_path, work_state)
+    return True   # without the list, a missing personal text is held: the safe side
+
+
+def held_notice(ctx, a):
+    """What the personal channels get when a run's personal text is missing: no item from it, only where to look."""
+    brief = f"briefs/{pathlib.Path(a.brief).name}" if a.brief else "the brief"
+    return (f"Kit · {ctx['mode']} {ctx['date']}\nIts personal text wasn't written, so the whole text isn't sent here "
+            f"(it has work items in it).\nFull brief: {brief}")
+
+
 def deliver_group(names, ctx, label=""):
     """Run each channel once; an Outlook channel that fails falls back to local."""
     results, fallback = {}, False
@@ -480,13 +511,22 @@ def main(argv=None):
         results = deliver_group(wanted, ctx)
     else:
         results = {}
+        work_text, work_state = side_text(split_text(a.text, "work"))
+        both = writes_both(a.text, work_state)
         for side in ("personal", "work"):
             names = (cfg.get(f"DELIVERY_{side.upper()}", "") or "local").lower().split()
-            text = slurp(split_text(a.text, side)).strip()
-            # Only the personal side falls back to the combined text; work gets only its own work-only
-            # text, since the combined one has personal items in it.
-            if not text and side == "personal":
-                text = ctx["text"]
+            text, state = (work_text, work_state) if side == "work" else side_text(split_text(a.text, side))
+            # The work side gets only its own work-only text: the main one has personal items in it. The personal
+            # side gets the main text only when the run writes no versions at all (a failure notice, a run with one
+            # text). A run that writes both and left the personal one missing or empty: the main text has work items
+            # in it, so a short notice goes instead (1.8.25).
+            if side == "personal" and state in ("missing", "empty"):
+                if both:
+                    say(f"personal: the run's personal text is {state}, so its whole text (it has work items in it) "
+                        "isn't sent; a short notice that names the brief goes instead")
+                    text = held_notice(ctx, a)
+                else:
+                    text = ctx["text"]
             if not text or text == "NO TEXT":    # the run had nothing for this side
                 say(f"{side}: nothing to send")
                 continue

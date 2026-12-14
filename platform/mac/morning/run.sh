@@ -29,7 +29,9 @@
 # Before the morning brief and the weekly review, run.sh writes briefs/dates.txt (kit-dates),
 # briefs/renewals.txt (kit-expiry brief) and, for the review, briefs/renewals-missing.txt, with no
 # model call; the morning run also adds a to-do for each date or renewal that needs one. Each
-# executable in .install/brief.d/ (your own hooks) prints a section to briefs/extra-<hook>.txt.
+# executable in .install/brief.d/ (your own hooks) prints a section to briefs/extra-<hook>.txt. A hook says who
+# its section is for in a comment near its top (# kit-audience: work, mixed, personal, church, or care); one that
+# doesn't say is left out of what's published for the phone while PUBLISH_PERSONAL is off (kit_audience, 1.8.25).
 # To test a run without using up that day's run:
 #   touch ~/Claude/Agents/kit/.install/platform/mac/morning/test-run
 #   launchctl kickstart gui/$(id -u)/com.$USER.kit.morning      (or .open, .weekly)

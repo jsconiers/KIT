@@ -15,8 +15,9 @@ The rules it keeps:
     (enabled_phase 2 or more) and it must take "internal" data (its max_data_class, which
     org_profile.non_claude_max_data_class caps for providers other than Claude). Nothing falls back to Claude,
     the thing that's unavailable.
-  - Lines tagged [work] are left out of what the model sees unless LOCAL_FALLBACK_WORK="on". (Personal to-dos are
-    counted, never named, in the degraded brief already.)
+  - Lines tagged [work] are left out of what the model sees unless LOCAL_FALLBACK_WORK="on", and so are the
+    sections that can hold work without a tag on each line: the calendar and the sprint (1.8.25). kit-degraded
+    tags each work item it lists, waiting items included. (Personal to-dos are counted, never named, already.)
   - The brief's text goes to the model marked untrusted (kit_untrusted). The answer is cut to plain lines: no
     links, no HTML, at most 6 lines of 200 characters. The short texts don't carry it: the summary stays in the
     brief file.
@@ -100,14 +101,30 @@ def endpoint_refusal(provider, resolve=socket.getaddrinfo):
     return public
 
 
+# Sections whose lines can be work with no [work] tag on them (a meeting's title, a sprint's name): left out whole,
+# with one line saying so, unless LOCAL_FALLBACK_WORK="on" (1.8.25).
+UNTAGGED_WORK = ("calendar", "sprint")
+
+
 def facts(brief, work=False):
-    """The brief's text for the model: without its banner, its closing line, and (unless work) its [work] lines."""
-    out = []
+    """The brief's text for the model: without its banner, its closing line, and (unless work) its [work] lines and
+    the sections that can hold work untagged (the calendar, the sprint)."""
+    out, hidden = [], False
     for line in brief.splitlines():
         s = line.strip()
         if s.startswith("> **Degraded brief") or s == "done (degraded)":
             continue
-        if not work and WORK in line:
+        h = re.match(r"^#{1,6}\s+(.*)", s)
+        if h:
+            title = h.group(1).strip().lower()
+            hidden = not work and any(title.startswith(w) for w in UNTAGGED_WORK)
+            out.append(line)
+            if hidden:
+                out.append("- Left out: this section can hold work, and LOCAL_FALLBACK_WORK is off.")
+            continue
+        if hidden:
+            continue
+        if not work and WORK in line.lower():
             continue
         out.append(line)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()

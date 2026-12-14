@@ -23,6 +23,9 @@ REAL=$(command -v openssl)
 cat > "$S/wrap/openssl" <<EOF
 #!/bin/bash
 printf '%s\n' "\$*" >> "$S/openssl-args.txt"
+# What's in the destination while openssl runs (1.8.25: never a plain archive), and a stop part way (STOP_OPENSSL).
+[ -n "\${SNAP_DIR:-}" ] && ls -a "\$SNAP_DIR" >> "$S/snap.txt"
+[ -n "\${STOP_OPENSSL:-}" ] && exit 1
 exec "$REAL" "\$@"
 EOF
 chmod +x "$S/wrap/openssl"
@@ -46,6 +49,16 @@ diff -q "$KIT_DIR/QUEUE.md" "$S/restored/QUEUE.md" >/dev/null && [ -f "$S/restor
   && [ "$(git -C "$S/restored" log --oneline | wc -l | tr -d ' ')" = 1 ] \
   && ok "restore decrypts files and history" || bad "restore"
 BK list | grep -q ".tar.gz.enc" && ok "list shows encrypted backups" || bad "list"
+
+# ---- the plain archive never reaches the destination (1.8.25): not while it's encrypted, not when that stops --------
+rm -f "$S/snap.txt"
+SNAP_DIR="$HOME/bk" BK >/dev/null 2>&1
+[ -s "$S/snap.txt" ] && ! grep -q '\.tar\.gz\.part$' "$S/snap.txt" \
+  && ok "while it's being encrypted, the destination has no plain archive" || bad "plain .part in the destination"
+r=$(STOP_OPENSSL=1 BK 2>&1)
+ls -a "$HOME/bk" | grep -q '\.part$' && bad "a stopped encryption left a file in the destination" \
+  || ok "a stopped encryption leaves nothing in the destination"
+echo "$r" | grep -q "nothing was written" && ok "and says nothing was written" || bad "stopped: $r"
 
 # ---- secrecy: passphrase never on a command line or in output ---------------------------------------
 grep -q -- "-pass stdin" "$S/openssl-args.txt" && ! grep -q "fd:" "$S/openssl-args.txt" \

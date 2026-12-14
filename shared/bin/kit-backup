@@ -353,7 +353,9 @@ def make(encrypt=None, allow_plain=False):
             manifest["git"] = {"head": git("rev-parse", "HEAD", cwd=KIT),
                                "branch": git("symbolic-ref", "--short", "-q", "HEAD", cwd=KIT, check=False) or None,
                                "bundle_sha256": sha256(bundle)}
-        part = dest / (name + ".part")
+        # An encrypted backup's plain archive is made in this private temporary folder on this computer, never in
+        # the destination, which can be a synced folder: only the encrypted file ever reaches it (1.8.25).
+        part = (pathlib.Path(tmp) if encrypt else dest) / (name + ".part")
         old = os.umask(0o077)
         try:
             with tarfile.open(part, "w:gz") as tar:

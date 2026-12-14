@@ -26,7 +26,7 @@ def ok(c, n, detail=""):
         print("ok  ", n)
     else:
         F += 1
-        print("FAIL", n, str(detail)[:900])
+        print("FAIL", n, str(detail)[:2500])
 
 
 ENV = dict(os.environ, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="kit-test", GIT_COMMITTER_NAME="Test",
@@ -67,6 +67,10 @@ TOOL = R / "shared/bin/kit-release"
 
 def remote_has(ref):
     return sh("git", "--git-dir", REMOTE, "rev-parse", "-q", "--verify", ref, cwd=TMP).returncode == 0
+
+
+def remote_has_commit(sha):
+    return sh("git", "--git-dir", REMOTE, "cat-file", "-e", f"{sha}^{{commit}}", cwd=TMP).returncode == 0
 
 
 def run(*args, env=None):
@@ -158,6 +162,59 @@ r = run("1.0.3", "--publish-only")
 ok(r.returncode == 1 and "the branch failed (exit 9)" in r.stderr, "the settings can come from Kit's config", r.stderr)
 r = run("9.9.9", "--publish-only")
 ok(r.returncode == 1 and "there's no tag v9.9.9" in r.stderr, "no tag: says so")
+
+# 1.8.25: what's scanned is what's pushed; the notes come from the tag; the files are bound in release-VERSION.json.
+(TMP / "nokit/.install/shared/morning/config").unlink()
+r = run("1.0.3", "--publish-only")
+ok(r.returncode == 0 and remote_has("refs/tags/v1.0.3"), "1.0.3 published", r.stdout + r.stderr)
+r = cut("1.0.4", "fourth change")
+(R / "kit/later.md").write_text(f"api_key = {FAKE}\n")       # a commit after the tag, which no scan of v1.0.4 sees
+sh("git", "add", "-A")
+sh("git", "commit", "-q", "-m", "after the tag")
+later = sh("git", "rev-parse", "HEAD").stdout.strip()
+tagged = sh("git", "rev-parse", "v1.0.4^{commit}").stdout.strip()
+env = dict(ENV, RELEASE_PUSH_CMD="git push -q origin main")
+r = run("1.0.4", "--publish-only", env=env)
+ok(r.returncode == 1 and "1 commit(s) after v1.0.4" in r.stderr and "nothing pushed" in r.stderr
+   and not remote_has("refs/tags/v1.0.4") and not remote_has_commit(later),
+   "the branch moved past the tag and RELEASE_PUSH_CMD pushes the branch: it stops, nothing pushed",
+   f"rc={r.returncode} tag={remote_has('refs/tags/v1.0.4')} later={remote_has_commit(later)} " + r.stderr)
+r = run("1.0.4", "--publish-only")
+remote_main = sh("git", "--git-dir", REMOTE, "rev-parse", "main", cwd=TMP).stdout.strip()
+ok(r.returncode == 0 and remote_main == tagged and not remote_has_commit(later) and "only the tag's commit is pushed" in r.stdout,
+   "without it, exactly the tag's commit goes: the later commit stays here",
+   f"rc={r.returncode} main={remote_main} tagged={tagged} later={remote_has_commit(later)} " + r.stdout + r.stderr)
+sh("git", "reset", "-q", "--hard", "v1.0.4")
+r = cut("1.0.5", "fifth change")
+log = (R / "CHANGELOG.md").read_text()
+(R / "CHANGELOG.md").write_text(log.replace("- fifth change", "- fifth change\n- PRIVATEWORD added after the tag", 1))
+env = dict(ENV, RELEASE_SCAN_CMD='echo "notes: $(head -c 300 "$RELEASE_NOTES" | tr "\n" " ") commit: $(printf %.7s "$RELEASE_COMMIT")"')
+r = run("1.0.5", "--publish-only", env=env)
+notes = (R / "dist/notes-1.0.5.md").read_text()
+ok(r.returncode == 0 and "PRIVATEWORD" not in notes and "fifth change" in notes,
+   "the notes come from the tag, not an edit to the working tree after it", notes)
+ok("notes: - fifth change" in r.stdout and "commit: " + sh("git", "rev-parse", "--short=7", "v1.0.5^{commit}").stdout.strip()
+   in r.stdout, "RELEASE_SCAN_CMD gets the notes file and the commit to scan", r.stdout)
+import json  # noqa: E402
+m = json.loads((R / "dist/release-1.0.5.json").read_text())
+z = R / "dist" / m["zip"]
+import hashlib  # noqa: E402
+ok(m["commit"] == sh("git", "rev-parse", "v1.0.5^{commit}").stdout.strip() and m["notes_from"] == "v1.0.5:CHANGELOG.md"
+   and hashlib.sha256(z.read_bytes()).hexdigest() == m["zip_sha256"]
+   and hashlib.sha256((R / "dist/notes-1.0.5.md").read_bytes()).hexdigest() == m["notes_sha256"],
+   "release-1.0.5.json binds the commit, the zip, its SHA-256, and the notes", m)
+sh("git", "checkout", "-q", "--", "CHANGELOG.md")
+words.write_text("\\bfifthword\\b\n")
+r = cut("1.0.6", "sixth change")
+sh("git", "push", "-q", "origin", "main")              # the commit is already out; only the notes are new to scan
+log = (R / "CHANGELOG.md").read_text()
+r = run("1.0.6", "--publish-only", env=dict(ENV, RELEASE_SCAN_PATTERNS=str(words)))
+ok(r.returncode == 0 and "the release notes" not in r.stdout, "notes with nothing in them go", r.stdout + r.stderr)
+sh("git", "remote", "set-url", "origin", str(TMP / "nowhere.git"))
+r = cut("1.0.7", "seventh change")
+r = run("1.0.7", "--publish-only")
+ok(r.returncode == 1 and "fetch" in r.stderr and "failed" in r.stderr, "a fetch that fails stops it", r.stderr)
+sh("git", "remote", "set-url", "origin", str(REMOTE))
 shutil.rmtree(TMP)
 print(f"\nkit-release publishing tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

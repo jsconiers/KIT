@@ -149,6 +149,37 @@ try:
     run()
     ok("WORKSECRET" in json.dumps(requests()[0]["body"]), "LOCAL_FALLBACK_WORK=on sends the [work] lines too")
 
+    # 1.8.25: work in a waiting item, the calendar, and the sprint stays out too (the waiting item keeps its tag;
+    # the calendar and the sprint can't be told apart line by line, so they're left out whole).
+    (KIT / "QUEUE.md").write_text(
+        QUEUE.replace("## Waiting on others\n\n",
+                      "## Sprint\n\nSprint WORKSPRINT cut-over (07-Dec-2026 to 18-Dec-2026)\n- [ ] **WORKSPRINT step**\n\n"
+                      "## Waiting on others\n\n- [ ] **WORKWAIT vendor quote** [work]: Pat Example, since 01-Dec-2026 "
+                      "(added 01-Dec-2026)\n- [ ] **Roof estimate**: Lee Example, since 02-Dec-2026 (added 02-Dec-2026)\n"))
+    (TMP / "cal.json").write_text(json.dumps([{"start": "2026-12-11T09:00", "title": "WORKMEET design review"},
+                                              {"start": "2026-12-11T18:00", "title": "Choir practice"}]))
+
+    def run_cal():
+        return subprocess.run([sys.executable, str(TOOL), "--reason", "the usage limit was reached", "--calendar-json",
+                               str(TMP / "cal.json")], capture_output=True, text=True, env=ENV)
+    config()
+    fresh()
+    r = run_cal()
+    sent = json.dumps(requests()[0]["body"]) if requests() else ""
+    brief = (KIT / "briefs/2026-12-11.md").read_text()
+    ok(sent and not any(w in sent for w in ("WORKSECRET", "WORKWAIT", "WORKSPRINT", "WORKMEET")),
+       "work in to-dos, waiting items, the calendar, and the sprint never reaches the model", sent[:600])
+    ok("Roof estimate" in sent and "LOCAL_FALLBACK_WORK is off" in sent,
+       "personal waiting items still go, and the left-out sections say why", sent[:600])
+    ok("WORKWAIT vendor quote: Pat Example, since 01-Dec-2026 [work]" in brief and "WORKMEET design review" in brief
+       and "WORKSPRINT" in brief, "the brief itself still lists them, the waiting item tagged [work]", brief[:900])
+    config(LOCAL_FALLBACK_WORK="on")
+    fresh()
+    run_cal()
+    sent = json.dumps(requests()[0]["body"])
+    ok(all(w in sent for w in ("WORKWAIT", "WORKSPRINT", "WORKMEET")), "LOCAL_FALLBACK_WORK=on sends them all")
+    (KIT / "QUEUE.md").write_text(QUEUE)
+
     config()
     models(phase=1)
     fresh()

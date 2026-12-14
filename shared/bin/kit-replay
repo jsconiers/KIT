@@ -64,6 +64,7 @@ import sys
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_steps as ks  # noqa: E402
+import kit_audience as kat  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -259,7 +260,7 @@ def start_runner(kit, cfg, env_extra):
 
 def split_delivery(cfg):
     """Whether work and personal items go different ways (DELIVERY_PERSONAL or DELIVERY_WORK set). deliver.py then
-    gives each side its own text, and falls back to the whole text for the personal side when its own is missing."""
+    gives each side its own text, and never the whole text to the personal side in place of its own (1.8.25)."""
     return any((cfg.get(k) or "").strip() for k in ("DELIVERY_PERSONAL", "DELIVERY_WORK"))
 
 
@@ -269,11 +270,9 @@ def resend_refusal(kit, cfg, run):
     if not split_delivery(cfg):
         return None
     p = kit / "briefs" / f"unsent-{run}-personal.txt"
-    try:
-        if p.read_text(encoding="utf-8", errors="replace").strip():
-            return None
-    except OSError:
-        pass
+    _text, state = kat.side_text(p)   # the same reading deliver.py makes of a run's personal text (1.8.25)
+    if state in ("ok", "nothing"):
+        return None
     return (f"briefs/unsent-{run}.txt has no personal version beside it (briefs/{p.name}: the run didn't write one, "
             "or the text was kept before Kit 1.8.10), and work and personal items go different ways here "
             "(DELIVERY_PERSONAL, DELIVERY_WORK), so a resend would send the whole text, work items and all, to the "

@@ -111,6 +111,11 @@ You forget everything between sessions unless it's written down, so write it dow
 this lives in `~/Claude/Agents/kit`. Write dates as DD-Mmm-YYYY, for example 02-Oct-2026, and
 name files in lowercase with hyphens.
 
+A desk that stops because its ledger can't be read ("... isn't valid JSON. Nothing was changed.") has kept
+the file as it was on purpose: never delete it, empty it, or start it over. Show {{OWNER}} the message, and with
+his yes fix the file or put back the copy from the save before (`NAME.prev`); `python3
+~/Claude/Agents/kit/.install/shared/kit_ledger.py check FILE` says whether a file reads.
+
 **Queue (`QUEUE.md`).** The running to-do list for {{OWNER}} and you, highest priority first in each
 section: {{OWNER}}'s items, your items, and items waiting on someone else, whether a person or an
 agent. Add an item for {{OWNER}} when he commits to something, mentions something he has to do, or
