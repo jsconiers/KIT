@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.26] - 2026-12-14
 
 ### Fixed
 - QUEUE.md has one writer at a time. `todo`, the phone sync, `kit-actions approve`, `kit-closure close`,
