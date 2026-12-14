@@ -171,6 +171,11 @@ def apply(args):
         sys.exit("kit-queue: no saved hygiene list (briefs/hygiene.json); run: kit-queue hygiene --json")
     entries = {e["id"]: e for e in saved.get("entries", [])}
     verdicts = parse_verdicts(" ".join(args.verdicts))
+    with q.locked():   # from the read to the write, so another writer's edit isn't lost
+        return _apply(args, saved, entries, verdicts)
+
+
+def _apply(args, saved, entries, verdicts):
     lines = q.load()
     before = list(lines)
     log, ign = [], ignored()

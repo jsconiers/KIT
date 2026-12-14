@@ -153,9 +153,9 @@ def cmd_release(a, s):
         print(f"{len(recs)} held; {'the rest day' if w[2] == 'rest day' else 'quiet hours'} "
               f"{'isn' if w[2] == 'rest day' else 'aren'}'t over yet.")
         return 0
-    text = kr.combined(recs)
+    texts = kr.batches(recs)
     if a.dry_run:
-        print(text)
+        print("\n\n".join(t for t, _ in texts))
         return 0
     import deliver   # shared/deliver.py: the same iMessage path and record of what Kit sent
     cfg = kr.read_config()
@@ -164,15 +164,24 @@ def cmd_release(a, s):
         print(f"{PROG}: {len(recs)} held, but there's no IMESSAGE_TO on this Mac to send them to; kept",
               file=sys.stderr)
         return 1
-    for to in targets:
-        rc, _, err = deliver.run(["/usr/bin/osascript", "-", to, text], timeout=60, stdin=deliver.MAC_IMESSAGE)
-        if rc == 0:
-            deliver.record_sent(text)
-            kr.clear(recs)
-            print(f"released {len(recs)} held text{'s' if len(recs) != 1 else ''}")
-            return 0
-    print(f"{PROG}: couldn't send the held texts ({err[:160]}); kept for the next run", file=sys.stderr)
-    return 1
+    released = 0
+    for text, batch in texts:   # whole entries, a text at a time; each batch is cleared once it's sent
+        err = ""
+        for to in targets:
+            rc, _, err = deliver.run(["/usr/bin/osascript", "-", to, text], timeout=60, stdin=deliver.MAC_IMESSAGE)
+            if rc == 0:
+                deliver.record_sent(text)
+                kr.clear(batch)
+                released += len(batch)
+                break
+        else:
+            left = len(recs) - released
+            print(f"{PROG}: " + (f"released {released}, then " if released else "") +
+                  f"couldn't send the held texts ({err[:160]}); {left} kept for the next run", file=sys.stderr)
+            return 1
+    print(f"released {released} held text{'s' if released != 1 else ''}"
+          + (f" in {len(texts)} texts" if len(texts) > 1 else ""))
+    return 0
 
 
 def main(argv):

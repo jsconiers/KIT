@@ -5,11 +5,16 @@ Used by `todo`, `kit-queue`, and the dashboard. Standard library only.
 Item lines look like `- [ ] **Title**: due DD-Mmm-YYYY (added DD-Mmm-YYYY, updated DD-Mmm-YYYY)`,
 with detail and sub-items in lines indented two spaces. Sub-items are `  - [ ] text`.
 """
+import contextlib
 import datetime as dt
+import hashlib
 import math
 import os
 import pathlib
 import re
+import stat
+import tempfile
+import time
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 QUEUE = KIT / "QUEUE.md"
@@ -157,14 +162,134 @@ def open_items(lines, skip=("Done", "Sprint", "Someday")):
 
 
 def load(path=None):
-    return (path or QUEUE).read_text().splitlines()
+    path = pathlib.Path(path or QUEUE)
+    try:
+        return path.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:  # a queue an older Kit wrote in the system's own encoding (Windows)
+        return path.read_text().splitlines()
+
+
+# ---------------------------------------------------------------- one writer at a time
+# Every program that changes QUEUE.md (todo, the phone sync, kit-actions, kit-closure, kit-queue, the connector
+# check) holds its lock from the read to the write, so two of them can't each save an edit made to the same old
+# copy and lose one. The lock lives in the Kit folder's .install/tmp/locks, kept out of history. A process can
+# take it again while it holds it (todo's functions save inside a command that already holds it); it must not
+# hold it while it waits on another program that writes the queue (connector_health runs `todo` between locks).
+_held = {}      # lock key -> depth, in this process
+_after = []     # things to do once no lock is held (todo's dashboard refresh)
+LOCK_WAIT = 60  # seconds a Windows writer waits for another before giving up
+
+
+def _lock_key(path):
+    path = pathlib.Path(path or QUEUE)
+    try:
+        return str(path.resolve())
+    except OSError:
+        return str(path.absolute())
+
+
+def _lock_file(key):
+    # Beside the queue's own Kit folder, not KIT_DIR's: a program started with another KIT_DIR (connector_health
+    # runs `todo` with the folder it was given) still meets the same lock.
+    locks = pathlib.Path(key).parent / ".install" / "tmp" / "locks"
+    try:
+        locks.mkdir(parents=True, exist_ok=True)
+        return open(locks / ("queue-" + hashlib.sha1(key.encode()).hexdigest()[:16] + ".lock"), "a+")
+    except OSError:
+        return None  # no lock folder (a read-only Kit folder): the write still goes through its own temp file
+
+
+def _acquire(f):
+    if os.name == "nt":
+        import msvcrt
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                return
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise OSError(f"QUEUE.md has been locked by another Kit program for {LOCK_WAIT}s")
+                time.sleep(0.1)
+    import fcntl
+    fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+
+def holding(path=None):
+    """True while this process holds the queue's lock."""
+    return bool(_held.get(_lock_key(path)))
+
+
+@contextlib.contextmanager
+def locked(path=None):
+    """Hold QUEUE.md's lock from a read to its write: `with kit_queue.locked(): lines = load(); ...; write(lines)`."""
+    key = _lock_key(path)
+    if _held.get(key):
+        _held[key] += 1
+        try:
+            yield
+        finally:
+            _held[key] -= 1
+        return
+    f = _lock_file(key)
+    try:
+        if f is not None:
+            _acquire(f)
+        _held[key] = 1
+        try:
+            yield
+        finally:
+            _held[key] = 0
+    finally:
+        if f is not None:
+            f.close()  # closing releases the lock on both
+        if not any(_held.values()):
+            todo, _after[:] = list(_after), []
+            for fn in todo:
+                with contextlib.suppress(Exception):
+                    fn()
+
+
+def after_unlock(fn):
+    """Run fn once no queue lock is held: now, or when the outermost lock is released."""
+    if any(_held.values()):
+        if fn not in _after:
+            _after.append(fn)
+    else:
+        fn()
 
 
 def write(lines, path=None):
-    path = path or QUEUE
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text("\n".join(lines).rstrip("\n") + "\n")
-    os.replace(tmp, path)
+    """Replace QUEUE.md through a temporary file of its own (two writers never share one), keeping its mode."""
+    path = pathlib.Path(path or QUEUE)
+    with locked(path):
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write("\n".join(lines).rstrip("\n") + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            try:
+                os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+            except OSError:
+                os.chmod(tmp, 0o644)
+            os.replace(tmp, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+
+
+def queue_edit(change, path=None):
+    """Lock QUEUE.md, read it again, apply change(lines), and write what it returns (None changes nothing).
+    Returns what change returned."""
+    path = pathlib.Path(path or QUEUE)
+    with locked(path):
+        new = change(load(path))
+        if new is not None:
+            write(new, path)
+        return new
 
 
 # ---------------------------------------------------------------- hygiene

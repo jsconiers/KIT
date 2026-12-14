@@ -65,8 +65,10 @@ if [ -n "\${FAKE_FLAKY:-}" ]; then
   n=\$(cat "$S/flaky-count" 2>/dev/null || echo 0); n=\$((n+1)); echo \$n > "$S/flaky-count"
   if [ "\$n" -le "\$FAKE_FLAKY" ]; then echo "\${FAKE_ERRMSG:-API Error: 529 Overloaded}" >&2; exit 1; fi
 fi
-echo "Kit test" > "$KIT/briefs/latest-text.txt"
-echo "Kit test" > "$KIT/briefs/worklist-text.txt"
+if [ -z "\${FAKE_TEXT_EARLY:-}" ]; then   # FAKE_TEXT_EARLY: the text was written early (by FAKE_EXEC), not here
+  echo "Kit test" > "$KIT/briefs/latest-text.txt"
+  echo "Kit test" > "$KIT/briefs/worklist-text.txt"
+fi
 echo "a warning on stderr" >&2
 echo '{"type":"result","result":"done","total_cost_usd":0.02,"usage":{},"modelUsage":{"claude-sonnet-5-5":{"costUSD":0.02,"inputTokens":5,"outputTokens":3}}}'
 EOF
@@ -162,6 +164,41 @@ mkdir -p "$KIT/.install/logs/.run.lock"; echo 999999 > "$KIT/.install/logs/.run.
 fresh; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
 [ "$took" -lt 12 ] && ! grep -q "waiting for another run" "$LOG" && ok "lock: a dead run's lock is cleared at once" || bad "stale lock ($took s)"
 [ ! -d "$KIT/.install/logs/.run.lock" ] && ok "lock: released when the run ends" || bad "lock not released"
+
+# A second morning run started while the first is going (1.8.26): it clears no texts before it has the lock, and once
+# it has it, it sees the first one finished and does nothing. Before, it deleted the first run's text as it started.
+printf 'DELIVERY="local"\nRUN_LOCK_WAIT="60"\n' > "$M/config"
+fresh; rm -f "$S/calls" "$KIT/.install/logs/failure-morning.txt"
+(FAKE_TEXT_EARLY=1 FAKE_SLEEP=8 FAKE_EXEC="echo x >> '$S/calls'; echo 'NO TEXT' > '$KIT/briefs/latest-text.txt'" \
+  USERPROFILE="$S/home" KIT_DIR="$KIT" PATH="$S/bin:$PATH" \
+  pwsh -NoProfile -File "$HERE/platform/windows/morning/run.ps1" morning >/dev/null 2>&1 &)
+sleep 4
+FAKE_TEXT_EARLY=1 FAKE_EXEC="echo x >> '$S/calls'; echo 'NO TEXT' > '$KIT/briefs/latest-text.txt'" run morning
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -d "$KIT/.install/logs/.run.lock" ] || break; sleep 1; done
+grep -q "NO TEXT" "$LOG" && [ ! -f "$KIT/.install/logs/failure-morning.txt" ] \
+  && ok "a second morning run leaves the first one's text alone while it waits" || bad "the first run lost its text"
+grep -q "another morning run finished while this one waited for the lock; nothing to do" "$LOG" \
+  && [ "$(wc -l < "$S/calls" 2>/dev/null | tr -d ' ')" = "1" ] && [ ! -d "$KIT/.install/logs/.run.lock" ] \
+  && ok "once it has the lock it sees the first one finished, runs nothing, and lets the lock go" \
+  || bad "the second run ran again ($(wc -l < "$S/calls" 2>/dev/null) model calls)"
+printf 'DELIVERY="local"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
+
+# A delivery where one side went and the other didn't (deliver.py exit 3, 1.8.26): the run is done, and the text and
+# its receipt are kept for kit-replay --resend, with no file fallback for the whole text.
+cat > "$KIT/.install/shared/deliver.py" <<'PYEOF'
+import json, sys
+a = sys.argv
+r = a[a.index("--receipt") + 1] if "--receipt" in a else None
+if r:
+    open(r, "w").write(json.dumps({"sides": {"work": {"state": "sent"}, "personal": {"state": "failed"}}}))
+sys.exit(3)
+PYEOF
+fresh; rm -f "$KIT/briefs/unsent-morning"*; run morning
+[ -f "$KIT/.install/logs/$(date +%Y-%m-%d).done" ] && grep -q "delivered in part" "$LOG" \
+  && ok "delivered in part: the run is done, so the side that went never goes twice" || bad "part delivery not done"
+[ -s "$KIT/briefs/unsent-morning.txt" ] && grep -q '"personal": {"state": "failed"}' "$KIT/briefs/unsent-morning.receipt.json" 2>/dev/null \
+  && ok "and the text is kept with its receipt for kit-replay --resend" || bad "part delivery: nothing kept"
+rm -f "$KIT/.install/shared/deliver.py" "$KIT/briefs/unsent-morning"*
 
 # The guard (1.8.5): taking, clearing, and releasing the lock happen with .run.lock.guard held open alone.
 L="$KIT/.install/logs/.run.lock"; G="$KIT/.install/logs/.run.lock.guard"

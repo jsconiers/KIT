@@ -461,6 +461,11 @@ def queue_entry(e, owner, due, s):
 
 
 def cmd_approve(ids, owner_arg, due_arg, dry):
+    with kq.locked():   # from the read to the write, so another writer's edit isn't lost
+        return _approve(ids, owner_arg, due_arg, dry)
+
+
+def _approve(ids, owner_arg, due_arg, dry):
     pend = Pending()
     try:
         lines = kq.load()

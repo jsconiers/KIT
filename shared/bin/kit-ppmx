@@ -590,8 +590,8 @@ def project_map():
 def show_proposals(f, data):
     print(f"Proposals from {data.get('from', '?')} ({data.get('made', '')[:16].replace('T', ' ')}), in {f.name}:")
     for p in data["proposals"]:
-        mark = {"applied": "done: ", "failed": "FAILED: ", "unconfirmed": "NOT CONFIRMED (check PPM Express): "}.get(
-            p.get("status"), "")
+        mark = {"applied": "done: ", "failed": "FAILED: ", "unconfirmed": "NOT CONFIRMED (check PPM Express): ",
+                "sending": "NOT CONFIRMED, a run stopped while sending it (check PPM Express): "}.get(p.get("status"), "")
         print(f"  {p['n']}. {mark}{p['says']}" + (f" [{p.get('error')}]" if p.get("status") in ("failed", "unconfirmed")
                                                   else ""))
     todo = [p["n"] for p in data["proposals"] if p.get("status") == "proposed" and p["kind"] in ("create", "update")]
@@ -659,13 +659,13 @@ def cmd_actions(env, argv):
         before = json.loads(out.read_text(encoding="utf-8")).get("proposals", []) if out.is_file() else []
     except (OSError, ValueError):
         before = []
-    made = {p["action"]: p for p in before if p.get("status") in ("applied", "unconfirmed")}
+    made = {p["action"]: p for p in before if p.get("status") in ("applied", "unconfirmed", "sending")}
     for p in props:                                    # what was made (or may have been) stays made
         o = made.get(p["action"])
         if not o or (p.get("project") or {}).get("id") != (o.get("project") or {}).get("id"):
             continue                                   # another project (--project): a different change
         if p["kind"] == "create" or (p["kind"] == o.get("kind") and p.get("args") == o.get("args")):
-            for k in ("status", "result_id", "applied", "error", "kind", "tool", "args", "says"):
+            for k in ("status", "result_id", "applied", "error", "kind", "tool", "args", "says", "attempt", "sending"):
                 if k in o:
                     p[k] = o[k]
     data = {"from": str(src), "made": datetime.datetime.now().isoformat(timespec="seconds"), "proposals": props}
@@ -702,14 +702,37 @@ def apply_proposal(env, n, name=None, again=False):
     if p.get("status") == "applied":
         print(f"kit-ppmx: proposal {n} was made already ({p.get('result_id') or 'see PPM Express'})", file=sys.stderr)
         return 2
-    if p.get("status") == "unconfirmed" and not again:
-        print(f"kit-ppmx: PPM Express may already have proposal {n} (it didn't confirm last time). Check there; if "
-              f"it isn't, kit-ppmx actions apply {n} --again", file=sys.stderr)
+    maybe = p.get("status") in ("unconfirmed", "sending")
+    if maybe and not again:
+        why = ("a run stopped while it was sending it" if p["status"] == "sending" else
+               "it didn't confirm last time")
+        print(f"kit-ppmx: PPM Express may already have proposal {n} ({why}). Check there; if it isn't, "
+              f"kit-ppmx actions apply {n} --again", file=sys.stderr)
         return 2
     got = ready(env)
     if not got:
         return 2
     settings, token = got
+    if maybe and p["kind"] == "create":   # it may be there already: look before a second create
+        try:
+            found = made_task(settings, token, args)
+        except PPMXError as e:
+            print(f"kit-ppmx: couldn't check PPM Express for proposal {n} ({e}), so nothing was sent", file=sys.stderr)
+            return 1
+        if found:
+            p.update(status="applied", result_id=found, applied=datetime.datetime.now().isoformat(timespec="seconds"),
+                     error="found in PPM Express after a send that wasn't confirmed; not sent again")
+            private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
+            print(f"kit-ppmx: PPM Express already has it (ID {found}); marked made, and nothing was sent")
+            return 0
+    # Before anything is sent, the proposal says it's being sent: a run that stops after PPM Express takes the change
+    # (and before the result is saved) leaves "sending", which the next apply treats as unconfirmed.
+    p.update(status="sending", attempt=os.urandom(6).hex(), sending=datetime.datetime.now().isoformat(timespec="seconds"))
+    try:
+        private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
+    except OSError as e:
+        print(f"kit-ppmx: couldn't note that proposal {n} is being sent ({e}), so nothing was sent", file=sys.stderr)
+        return 1
     print(f"kit-ppmx: making {n} from {f.name}: {p['says']}")
     good, text = call(settings, token, tool, args, tables_for(settings), via="kit-ppmx actions apply")
     if good:
@@ -725,6 +748,17 @@ def apply_proposal(env, n, name=None, again=False):
         print(f"kit-ppmx: PPM Express didn't make it: {text}", file=sys.stderr)
     private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
     return 0 if good else 1
+
+
+def made_task(settings, token, args):
+    """The ID of an open task in the proposal's project with exactly the name a create would give it, or None."""
+    ctx = Context(Client(settings), settings, tables_for(settings), token, owner=True)
+    want = str(args.get("name") or "").strip().lower()
+    for t in ctx.rows("tasks", id=str(args.get("project_id"))):
+        if t.get("id") and actions_mod.is_done(t) is not True \
+                and actions_mod.text_of(actions_mod.pick(t, "name")[1]).strip().lower() == want:
+            return str(t["id"])
+    return None
 
 
 def map_project(env, slug, project):

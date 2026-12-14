@@ -116,15 +116,43 @@ def approvals():
     return out
 
 
-def find_item(lines, title):
-    """('open', section, item) or ('done', 'Done', None) or (None, None, None) for an action's to-do."""
-    t = title.lower()
+FROM_LINE = re.compile(r"\s*- From (.+?)(?: \(line \d+\))?, approved ")
+
+
+def _fits(a, block, section):
+    """Whether an item found only by its title can be this action's: no other action's ID on it, filed in the
+    section the action was (when the log names one), and from the same notes file (when the item names one)."""
+    if any("(kit-actions " in ln for ln in block[1:]):
+        return False
+    if section is not None and a.get("section") and section != a["section"]:
+        return False
+    src = next((m.group(1) for m in (FROM_LINE.match(ln) for ln in block[1:]) if m), None)
+    return not (src and a.get("file") and src != a["file"])
+
+
+def find_item(lines, a):
+    """('open', section, item), ('done', section, None), ('unclear', None, [items]), or (None, None, None) for an
+    approved action's to-do. kit-actions files each to-do with the action's ID on its From line ("(kit-actions A3)"),
+    and the ID decides it. A to-do without one (filed by hand, or before IDs) is matched by its title only when a
+    single open item fits (_fits); two that fit are unclear, and close leaves them alone."""
+    tag = f"(kit-actions {a['id']})"
     for it in kq.open_items(lines):
-        if not it["parent"] and it["title"].strip().lower() == t:
+        if not it["parent"] and any(tag in ln for ln in lines[it["line"]:it["end"]]):
             return "open", it["section"], it
     for name in kq.heads(lines):
-        for (i, _) in kq.blocks(lines, name, checked=True):
-            if kq.split_item(lines[i])[0].strip().lower() == t:
+        for (i, j) in kq.blocks(lines, name, checked=True):
+            if any(tag in ln for ln in lines[i:j]):
+                return "done", name, None
+    t = a["title"].lower()
+    fit = [it for it in kq.open_items(lines) if not it["parent"] and it["title"].strip().lower() == t
+           and _fits(a, lines[it["line"]:it["end"]], it["section"])]
+    if len(fit) > 1:
+        return "unclear", None, fit
+    if fit:
+        return "open", fit[0]["section"], fit[0]
+    for name in kq.heads(lines):
+        for (i, j) in kq.blocks(lines, name, checked=True):
+            if kq.split_item(lines[i])[0].strip().lower() == t and _fits(a, lines[i:j], None):
                 return "done", name, None
     return None, None, None
 
@@ -193,7 +221,7 @@ def doc_evidence(a, keys, root):
 
 def judge(a, lines, sent, inbox, root, base):
     keys = key_words(a["title"])
-    state, section, it = find_item(lines, a["title"])
+    state, section, it = find_item(lines, a)
     row = {"id": a["id"], "title": a["title"], "owner": a["owner"], "project": a["project"],
            "approved": a["approved"].date().isoformat(), "due": "", "section": section or "",
            "days": (base - a["approved"].date()).days, "evidence": [], "status": "", "keys": sorted(keys)}
@@ -201,6 +229,11 @@ def judge(a, lines, sent, inbox, root, base):
     row["due"] = due.isoformat() if due else ""
     if state is None:
         row["status"] = "not in the queue"
+        return row
+    if state == "unclear":
+        row["status"] = "unclear"
+        row["note"] = (f"{len(it)} open to-dos have this title ({', '.join(sorted({x['section'] for x in it}))}) "
+                       "and none carries this action's ID; tick the right one with todo")
         return row
     if state == "done":
         row["status"] = "done"
@@ -239,7 +272,7 @@ def gather(a):
 
 
 # ---------------------------------------------------------------- output
-ORDER = {"likely done": 0, "maybe done": 1, "still open": 2, "not in the queue": 3, "done": 4}
+ORDER = {"likely done": 0, "maybe done": 1, "still open": 2, "unclear": 3, "not in the queue": 4, "done": 5}
 
 
 def ev_text(e):
@@ -335,12 +368,23 @@ def cmd_show(a):
 
 def cmd_close(a):
     rows, _, _ = gather(a)
+    with kq.locked():   # from the read to the write, so another writer's edit isn't lost
+        return _close(a, rows)
+
+
+def _close(a, rows):
     lines = kq.load()
     base = kd.today()
     changed = 0
+    approved = {x["id"]: x for x in approvals()}
     for ident in a.ids:
         r = pick(rows, ident)
-        state, section, it = find_item(lines, r["title"])
+        state, section, it = find_item(lines, approved.get(r["id"], r))
+        if state == "unclear":
+            print(f"  {r['id']}: {len(it)} open to-dos are named \"{r['title']}\" "
+                  f"({', '.join(sorted({x['section'] for x in it}))}) and none carries {r['id']}; "
+                  "not ticked: tick the right one with todo")
+            continue
         if state != "open":
             print(f"  {r['id']}: {'already done' if state == 'done' else 'not in the queue'}; nothing to do")
             continue
@@ -353,7 +397,7 @@ def cmd_close(a):
         rest = kq.split_item(block[0])[1]
         added = re.search(r"added (" + kq.DATE + ")", rest)
         tag = f" {WORK}" if WORK in rest else ""
-        first = (f"- [x] **{r['title']}**{tag}: {section}, done {kd.fmt(base)}"
+        first = (f"- [x] **{it['title']}**{tag}: {section}, done {kd.fmt(base)}"   # the to-do's own wording
                  + (f" (added {added.group(1)})" if added else ""))
         del lines[i:j]
         h = kq.heads(lines)

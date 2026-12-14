@@ -34,6 +34,9 @@ What a replay reruns, and how:
                             versions beside it (briefs/unsent-MODE-work.txt and -personal.txt, since 1.8.10),
                             and each side gets its own text again; without the personal version the resend is
                             refused, so the whole text, work items and all, never goes to the personal channels.
+                            When one side went and the other didn't, the run keeps a receipt beside the text
+                            (briefs/unsent-MODE.receipt.json, 1.8.26), and the resend sends only the side that
+                            didn't go.
 
 It runs through the scheduled runner (run.sh replay, or run.ps1 replay on Windows), so a replay gets what a
 scheduled run gets: the run lock (a replay doesn't wait; when a run holds the lock, it's skipped and reported), the
@@ -264,11 +267,25 @@ def split_delivery(cfg):
     return any((cfg.get(k) or "").strip() for k in ("DELIVERY_PERSONAL", "DELIVERY_WORK"))
 
 
+def failed_sides(kit, run):
+    """The sides the kept receipt (briefs/unsent-RUN.receipt.json, 1.8.26) says didn't go, or None without one: a
+    resend sends only those, and the side that went never goes twice."""
+    try:
+        data = json.loads((kit / "briefs" / f"unsent-{run}.receipt.json").read_text(encoding="utf-8"))
+        sides = data.get("sides") or {}
+        return {k for k, v in sides.items() if isinstance(v, dict) and v.get("state") == "failed"}
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def resend_refusal(kit, cfg, run):
     """Why a resend of RUN's saved text must not go, or None. With split delivery the personal channels may get
     only the personal version, which the run keeps beside the text since 1.8.10."""
     if not split_delivery(cfg):
         return None
+    sides = failed_sides(kit, run)
+    if sides is not None and "personal" not in sides:
+        return None          # the personal side went the first time: it isn't sent again
     p = kit / "briefs" / f"unsent-{run}-personal.txt"
     _text, state = kat.side_text(p)   # the same reading deliver.py makes of a run's personal text (1.8.25)
     if state in ("ok", "nothing"):
@@ -304,7 +321,10 @@ def resend(kit, cfg, day, run, records, today, as_json):
         print(f"kit-replay: not resent: {refusal}. Nothing was sent; deliver it yourself from briefs/{u.name}, or "
               "leave it.", file=sys.stderr)
         return 2
-    print(f"kit-replay: resending the {run} run of {fmt(day)} from briefs/{u.name} (drafts and notifications "
+    sides = failed_sides(kit, run)
+    only = (f" (only the {' and '.join(sorted(sides))} side{'s' if len(sides) > 1 else ''}: the other went at the "
+            "time)") if sides and split_delivery(cfg) else ""
+    print(f"kit-replay: resending the {run} run of {fmt(day)} from briefs/{u.name}{only} (drafts and notifications "
           "only; nothing is sent as mail) ...", flush=True)
     rc, start = start_runner(kit, cfg, {"KIT_REPLAY_DATE": date, "KIT_REPLAY_RUN": run, "KIT_REPLAY_SHELL": "",
                                         "KIT_REPLAY_MODEL": "", "KIT_REPLAY_RESEND": "1",

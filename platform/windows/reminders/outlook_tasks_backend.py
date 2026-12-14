@@ -6,7 +6,8 @@ Apple Reminders on macOS). It exposes exactly the operations the shared reconcil
 needs, so the reconciliation logic itself does not care which OS it runs on:
 
     ensure_list(name)           -> a Tasks subfolder scoped to one Kit "list"
-    pull_open(list_name)        -> [{"name", "due"}] for open items, and marks them complete
+    pull_open(list_name)        -> [{"id", "name", "due"}] for open items, left open
+    complete(list_name, ids)    -> marks those items complete, once Kit has filed them
     mirror(desired_items, list) -> creates missing, updates due dates, removes items no longer
                                     desired, and returns the titles completed on the device
 
@@ -105,8 +106,8 @@ class OutlookTasksBackend:
     # -- operations the reconciliation calls --------------------------------------------
 
     def pull_open(self, list_name):
-        """Return [{"name", "due"}] for every open item in `list_name`, and mark each complete
-        so it is consumed and not pulled again. Mirrors JS_INBOX on macOS."""
+        """Return [{"id", "name", "due"}] for every open item in `list_name`, leaving them open: the sync
+        marks them complete (complete()) only once it has filed them. Mirrors JS_INBOX on macOS."""
         folder = self.ensure_list(list_name)
         out = []
         for item in self._snapshot(folder):
@@ -115,14 +116,27 @@ class OutlookTasksBackend:
                     continue
                 due = _to_date(item.DueDate)
                 out.append({
+                    "id": item.EntryID,
                     "name": item.Subject or "",
                     "due": due.isoformat() if due else None,
                 })
-                item.Complete = True  # Outlook sets Status/PercentComplete/DateCompleted
-                item.Save()
             except Exception:  # noqa: BLE001 - skip any item that misbehaves, keep syncing
                 continue
         return out
+
+    def complete(self, list_name, ids):
+        """Mark the open items with these EntryIDs complete; returns the IDs marked."""
+        want = set(ids)
+        done = []
+        for item in self._snapshot(self.ensure_list(list_name)):
+            try:
+                if item.EntryID in want and not item.Complete:
+                    item.Complete = True  # Outlook sets Status/PercentComplete/DateCompleted
+                    item.Save()
+                    done.append(item.EntryID)
+            except Exception:  # noqa: BLE001 - one item that misbehaves stays open; the next sync skips it as filed
+                continue
+        return done
 
     def mirror(self, desired_items, list_name):
         """Reconcile `list_name` to match `desired_items` and report device-side completions.

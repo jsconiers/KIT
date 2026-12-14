@@ -199,33 +199,43 @@ def queue_add(kit, todo, title, reason, today, detail=None, who="connector_healt
     if not os.path.exists(q):
         print(f"{who}: no QUEUE.md, so no queue item", file=sys.stderr)
         return False
-    lines = kq.load(pathlib.Path(q))
-    if any(it["title"] == title and it["parent"] is None for it in kq.open_items(lines)):
-        return True
-    near = _near(kq, kit, lines, title)
-    if near:   # the same problem again under a new date ("failing since ..."): note it on the open item
-        it, score, how = near
-        lines = kq.note_seen_again(lines, it, today, who)
-        lines.insert(it["end"], f"  {detail}" if detail else
-                     f"  Last check {fmt(today)}: {short(reason, 100)}. Kit clears its alert when the check passes again.")
-        kq.write(lines, pathlib.Path(q))
-        kq.log_dup(kit, f"{who}: merged into {it['section']} {it['n']} ({how}, {score:.2f}): "
-                        f"{title!r} -> {it['title']!r}")
-        return True
-    env = dict(os.environ, KIT_DIR=kit)
+    with _locked(kq, q):   # the read and the write together, so another writer's edit isn't lost
+        lines = kq.load(pathlib.Path(q))
+        if any(it["title"] == title and it["parent"] is None for it in kq.open_items(lines)):
+            return True
+        near = _near(kq, kit, lines, title)
+        if near:   # the same problem again under a new date ("failing since ..."): note it on the open item
+            it, score, how = near
+            lines = kq.note_seen_again(lines, it, today, who)
+            lines.insert(it["end"], f"  {detail}" if detail else
+                         f"  Last check {fmt(today)}: {short(reason, 100)}. Kit clears its alert when the check passes again.")
+            kq.write(lines, pathlib.Path(q))
+            kq.log_dup(kit, f"{who}: merged into {it['section']} {it['n']} ({how}, {score:.2f}): "
+                            f"{title!r} -> {it['title']!r}")
+            return True
+    env = dict(os.environ, KIT_DIR=kit)   # todo takes the queue's lock itself, so it isn't held here
     r = subprocess.run([sys.executable, todo, "work", title], capture_output=True, text=True, env=env,
                        stdin=subprocess.DEVNULL, timeout=120)
     if r.returncode != 0:
         print(f"{who}: todo failed: {short(r.stderr or r.stdout)}", file=sys.stderr)
         return False
-    lines = kq.load(pathlib.Path(q))
-    for it in kq.open_items(lines):
-        if it["title"] == title and it["parent"] is None:
-            lines.insert(it["end"], f"  {detail}" if detail else
-                         f"  Last check {fmt(today)}: {short(reason, 100)}. Kit clears its alert when the check passes again.")
-            kq.write(lines, pathlib.Path(q))
-            break
+    with _locked(kq, q):
+        lines = kq.load(pathlib.Path(q))
+        for it in kq.open_items(lines):
+            if it["title"] == title and it["parent"] is None:
+                lines.insert(it["end"], f"  {detail}" if detail else
+                             f"  Last check {fmt(today)}: {short(reason, 100)}. Kit clears its alert when the check passes again.")
+                kq.write(lines, pathlib.Path(q))
+                break
     return True
+
+
+def _locked(kq, q):
+    """kit_queue's lock on the queue at q (an older kit_queue without one: no lock, as before)."""
+    if hasattr(kq, "locked"):
+        return kq.locked(pathlib.Path(q))
+    import contextlib
+    return contextlib.nullcontext()
 
 
 def _owner(kq, kit, lines):
@@ -251,16 +261,17 @@ def queue_note(kit, title, note, today):
     q = pathlib.Path(os.path.join(kit, "QUEUE.md"))
     if not q.exists():
         return False
-    lines = kq.load(q)
-    hit = next((it for it in kq.open_items(lines) if it["title"] == title and it["parent"] is None), None)
-    if hit is None:   # the alert was merged into an older item with another date
-        near = _near(kq, kit, lines, title)
-        hit = near[0] if near else None
-    if hit:
-        lines.insert(hit["end"], f"  {note}")
-        lines[hit["line"]] = kq.stamp(lines[hit["line"]], today)
-        kq.write(lines, q)
-        return True
+    with _locked(kq, q):
+        lines = kq.load(q)
+        hit = next((it for it in kq.open_items(lines) if it["title"] == title and it["parent"] is None), None)
+        if hit is None:   # the alert was merged into an older item with another date
+            near = _near(kq, kit, lines, title)
+            hit = near[0] if near else None
+        if hit:
+            lines.insert(hit["end"], f"  {note}")
+            lines[hit["line"]] = kq.stamp(lines[hit["line"]], today)
+            kq.write(lines, q)
+            return True
     return False
 
 

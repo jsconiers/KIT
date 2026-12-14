@@ -66,10 +66,25 @@ function run(argv) {
   var out = [];
   list.reminders.whose({completed: false})().forEach(function (r) {
     var d = r.dueDate();
-    out.push({name: r.name(), due: d ? ymd(d) : null});
-    r.completed = true;
+    out.push({id: r.id(), name: r.name(), due: d ? ymd(d) : null});
   });
   return JSON.stringify(out);
+}
+"""
+
+# Marks inbox items done once Kit has filed them (argv: list name, JSON list of IDs); returns the IDs it marked.
+JS_COMPLETE = JS_COMMON + r"""
+function run(argv) {
+  var app = Application("Reminders");
+  var list = ensure(app, argv[0]);
+  var want = {};
+  JSON.parse(argv[1]).forEach(function (i) { want[i] = true; });
+  var done = [];
+  list.reminders.whose({completed: false})().forEach(function (r) {
+    var i = r.id();
+    if (want[i]) { r.completed = true; done.push(i); }
+  });
+  return JSON.stringify(done);
 }
 """
 
@@ -116,11 +131,14 @@ def log(msg):
 
 
 class AppleRemindersBackend:
-    """Apple Reminders through JXA: the same pull_open / mirror operations as the Outlook
+    """Apple Reminders through JXA: the same pull_open / complete / mirror operations as the Outlook
     backends (platform/mac/reminders, platform/windows/reminders)."""
 
     def pull_open(self, list_name):
         return jxa(JS_INBOX, list_name)
+
+    def complete(self, list_name, ids):
+        return jxa(JS_COMPLETE, list_name, json.dumps(list(ids)))
 
     def mirror(self, desired_items, list_name):
         return jxa(JS_MIRROR, json.dumps(desired_items), list_name)

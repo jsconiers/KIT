@@ -128,6 +128,50 @@ ok(j.get("rc") == 0 and len(j.get("sent", [])) == 1 and "Held during the rest da
 sent_ledger = (KIT / ".install/textback/sent.jsonl")
 ok(sent_ledger.exists(), "recorded as Kit's own text, so text-back never takes it for a command")
 
+# Three texts' worth (1.8.26): every entry goes whole, a text at a time, and a send that fails part way keeps the
+# rest. Before, one text was cut at 1,500 characters and every entry was cleared.
+STUB2 = f'''
+import importlib.machinery, importlib.util, json, sys
+sys.path.insert(0, {str(REPO / "shared")!r})
+import deliver
+sent, works = [], int(sys.argv[1])
+deliver.IS_MAC = True
+def fake(cmd, timeout=60, env=None, stdin=None):
+    sent.append(cmd[-1])
+    return (0, "", "") if len(sent) <= works else (1, "", "busy")
+deliver.run = fake
+loader = importlib.machinery.SourceFileLoader("kr_cli2", {str(TOOL)!r})
+spec = importlib.util.spec_from_loader("kr_cli2", loader); m = importlib.util.module_from_spec(spec); loader.exec_module(m)
+rc = m.main(["release"])
+print(json.dumps({{"rc": rc, "sent": sent[:works]}}))
+'''
+entries = [f"Entry {i:02d}: the letters desk filed a reply for the clerk about the December board minutes and "
+           f"the deacons' schedule." for i in range(1, 31)]
+for i, e in enumerate(entries):
+    run("hold", e, "--source", "test", now=f"2026-12-12T09:{i:02d}:00")
+rc, out, _ = run("release", "--dry-run", now="2026-12-12T18:30:00")
+texts = out.strip().split("\n\n")
+ok(len(texts) >= 3 and all(len(t) <= 1500 for t in texts), "30 held entries make three or more texts, none over 1,500",
+   [len(t) for t in texts])
+ok(texts[0].startswith("Held during the rest day (1-") and " of 30):" in texts[0].split(")", 1)[0] + "):",
+   "each text says which of the 30 it carries", texts[0][:60])
+ok(all(sum(t.count(e) for t in texts) == 1 for e in entries), "every entry appears whole, once")
+r = subprocess.run([sys.executable, "-c", STUB2, "1"], capture_output=True, text=True, timeout=60,
+                   env=dict(ENV, KIT_NOW="2026-12-12T18:30:00"))
+j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+first = j.get("sent", [""])[0] if j.get("sent") else ""
+in_first = [e for e in entries if e in first]
+left = [json.loads(x)["text"] for x in held.read_text().splitlines()] if held.exists() else []
+ok(j.get("rc") == 1 and in_first and left == entries[len(in_first):],
+   "a send that fails after the first text: that text's entries are cleared, the rest kept in order",
+   (len(in_first), len(left), r.stderr[-200:]))
+r = subprocess.run([sys.executable, "-c", STUB2, "99"], capture_output=True, text=True, timeout=60,
+                   env=dict(ENV, KIT_NOW="2026-12-12T18:30:00"))
+j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+later = j.get("sent", [])
+ok(j.get("rc") == 0 and not held.exists() and all(sum(t.count(e) for t in [first] + later) == 1 for e in entries),
+   "the next release sends the rest: all 30 arrive, each once", (j.get("rc"), len(later), r.stderr[-200:]))
+
 # The morning delivery holds its text during the rest day.
 DELIVER = f'''
 import sys, json

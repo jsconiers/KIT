@@ -220,10 +220,19 @@ def git(*args, cwd=None, check=True):
     return r.stdout.strip()
 
 
+class Unreadable(Exception):
+    """A folder or file in Kit that couldn't be read, so the backup would be missing it (1.8.26)."""
+
+
 def walk(root, skip_under=None):
-    """Kit's files to back up, as paths relative to root."""
+    """Kit's files to back up, as paths relative to root. A folder that can't be listed raises Unreadable: a backup
+    without it would check out against its own list and then retire the last backup that had it (1.8.26). Folders
+    left out on purpose (SKIP_DIRS, the backup folder) are never opened, so they're never the cause."""
     out = []
-    for dirpath, dirnames, filenames in os.walk(root):
+
+    def failed(err):
+        raise Unreadable(f"{pathlib.Path(err.filename or root)}: {err.strerror or type(err).__name__}")
+    for dirpath, dirnames, filenames in os.walk(root, onerror=failed):
         rel_dir = pathlib.Path(dirpath).relative_to(root)
         keep = []
         for d in dirnames:
@@ -343,9 +352,13 @@ def make(encrypt=None, allow_plain=False):
         os.chmod(dest, 0o700)
     stamp = datetime.datetime.now()
     name = f"kit-backup-{stamp:%Y%m%d-%H%M%S}.tar.gz"
-    files = walk(KIT, skip_under=dest.resolve())
-    manifest = {"made": stamp.astimezone().isoformat(timespec="seconds"), "kit": str(KIT),
-                "files": {f: sha256(KIT / f) for f in files}, "git": None}
+    try:
+        files = walk(KIT, skip_under=dest.resolve())
+        manifest = {"made": stamp.astimezone().isoformat(timespec="seconds"), "kit": str(KIT),
+                    "files": {f: sha256(KIT / f) for f in files}, "git": None}
+    except (Unreadable, OSError) as e:
+        sys.exit(f"kit-backup: part of Kit's folder couldn't be read ({e}), so this backup would be missing it. "
+                 "Nothing was written, and the older backups were kept.")
     with tempfile.TemporaryDirectory() as tmp:
         bundle = pathlib.Path(tmp, "repo.bundle")
         if (KIT / ".git").exists() and git("rev-parse", "--verify", "-q", "HEAD", cwd=KIT, check=False):

@@ -79,6 +79,47 @@ rc, got = deliver_run(name="failure-morning.txt", personal=None, work=None)
 check(got.get("personal") == WHOLE and "work" not in got,
       "a text with no versions at all (a failure notice) still goes to the personal side as it is")
 
+# One side goes and the other doesn't (1.8.26): exit 3, a receipt per side and channel, and a resend of that side only.
+def badstub(ctx):
+    sent.append((ctx.get("side"), "FAILED:" + ctx["text"]))
+    return False
+
+
+deliver.CHANNELS["badstub"] = badstub
+import json  # noqa: E402
+cfg2 = tmp / "config2"
+cfg2.write_text('DELIVERY_PERSONAL="badstub"\nDELIVERY_WORK="stub"\nPHONE_APPROVALS="off"\n')
+receipt = tmp / "receipt.json"
+
+
+def deliver_part(conf, *extra):
+    sent.clear()
+    return deliver.main(["--mode", "morning", "--text", str(briefs / "latest-text.txt"), "--config", str(conf),
+                         "--receipt", str(receipt), *extra])
+
+
+deliver_run(personal="Kit · Mon 14-Dec\nPERSONALMARK call the roofer\nFull brief")
+rc = deliver_part(cfg2)
+r = json.loads(receipt.read_text()) if receipt.exists() else {}
+check(rc == 3, "work goes, personal fails: exit 3 (in part), not 0", rc)
+check(r.get("sides", {}).get("work", {}).get("state") == "sent"
+      and r.get("sides", {}).get("personal", {}).get("state") == "failed"
+      and r["sides"]["personal"]["channels"] == {"badstub": False} and r["sides"]["work"]["channels"] == {"stub": True},
+      "the receipt has each side and each channel", r)
+check("WORKMARK" not in receipt.read_text() and "PERSONALMARK" not in receipt.read_text(), "the receipt holds no text")
+rc = deliver_part(cfg, "--only-failed", str(receipt))
+got = dict(sent)
+check(rc == 0 and "work" not in got and got.get("personal", "").startswith("Kit · Mon 14-Dec\nPERSONALMARK"),
+      "a resend with the receipt sends only the personal side", (rc, got))
+r2 = json.loads(receipt.read_text())
+check(r2["sides"]["work"]["state"] == "sent before" and r2["sides"]["personal"]["state"] == "sent",
+      "and its own receipt says the work side went before", r2)
+cfg3 = tmp / "config3"
+cfg3.write_text('DELIVERY_PERSONAL="badstub"\nDELIVERY_WORK="badstub"\nPHONE_APPROVALS="off"\n')
+check(deliver_part(cfg3) == 1, "nothing goes: exit 1")
+check(deliver.main(["--mode", "morning", "--text", str(briefs / "latest-text.txt"), "--channels", "badstub stub",
+                    "--config", str(cfg)]) == 0, "one audience, one of two channels works: exit 0, as before")
+
 # kit-replay reads a run's kept personal text the same way.
 import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
@@ -96,6 +137,15 @@ check(kr.resend_refusal(kit, split_cfg, "morning") is not None, "replay: an empt
 check(kr.resend_refusal(kit, split_cfg, "morning") is None, "replay: NO TEXT is a text (nothing goes, as at first)")
 (kit / "briefs/unsent-morning-personal.txt").write_text("Kit · personal")
 check(kr.resend_refusal(kit, split_cfg, "morning") is None, "replay: a kept personal text can be resent")
+(kit / "briefs/unsent-morning-personal.txt").unlink()
+(kit / "briefs/unsent-morning.receipt.json").write_text(json.dumps(
+    {"sides": {"personal": {"state": "sent"}, "work": {"state": "failed"}}}))
+check(kr.failed_sides(kit, "morning") == {"work"} and kr.resend_refusal(kit, split_cfg, "morning") is None,
+      "replay: when the personal side went, only the work side is resent, with no personal version needed")
+(kit / "briefs/unsent-morning.receipt.json").write_text(json.dumps(
+    {"sides": {"personal": {"state": "failed"}, "work": {"state": "sent"}}}))
+check(kr.resend_refusal(kit, split_cfg, "morning") is not None,
+      "replay: when the personal side is the one to resend, its version is still required")
 
 print()
 print("split delivery tests: " + ("all passed" if not fails else f"{len(fails)} FAILED"))

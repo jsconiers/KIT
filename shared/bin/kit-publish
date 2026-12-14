@@ -705,7 +705,10 @@ def main(argv):
                 counts["blocked"] += 1
                 print(f"  blocked  {rec['id']}: {ex}")
 
-    stale = sorted(p for p in transport.own_record_files() if p not in produced and p not in withdrawn)
+    # Sent team messages aren't publishing's to prune (kit-team sent them, and they keep their own retention), as
+    # the SQL transport's prune already skips them.
+    stale = sorted(p for p in transport.own_record_files() if p not in produced and p not in withdrawn
+                   and p.relative_to(home).parts[:1] != ("message",))
     for p in stale:
         verb = "would prune" if a.dry_run and a.prune else "pruned" if a.prune else "stale"
         print(f"  {verb:<8} {p.relative_to(outbox)}")

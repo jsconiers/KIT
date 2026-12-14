@@ -77,6 +77,20 @@ MESSAGE_FILE = re.compile(r"^([a-z0-9][a-z0-9-]{2,39})--message--([a-z0-9][a-z0-
 GENESIS = "0" * 64
 
 
+def chain_rewritten(known, seq, hashes):
+    """True when a Kit's chain no longer extends the one stored at the last sync. known is (seq, head) from the
+    last sync, or None; seq and hashes describe the chain now. A stored chain of length 0 is compared with the
+    genesis head (an empty Kit that has since published its first record extends it)."""
+    if not known:
+        return False
+    old_seq, old_head = known
+    if old_seq > seq:
+        return True
+    if old_seq == 0:
+        return old_head != GENESIS
+    return hashes[old_seq - 1] != old_head
+
+
 class TransportError(Exception):
     pass
 
@@ -816,7 +830,7 @@ class Cache:
                 for kit, (seq, head, hashes) in (t.chain_heads().items() if hasattr(t, "chain_heads") else []):
                     known = self.db.execute("SELECT seq, head FROM chain_heads WHERE origin = ? AND kit_id = ?",
                                             (t.origin, kit)).fetchone()
-                    if known and (known[0] > seq or hashes[known[0] - 1] != known[1]):
+                    if chain_rewritten(known, seq, hashes):
                         all_warnings.append(("history", kit, f"hash chain was rewritten since the last sync "
                                              f"(had {known[0]} entries, head {known[1][:12]}; now {seq}): "
                                              "its history was replaced"))

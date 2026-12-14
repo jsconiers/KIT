@@ -289,8 +289,21 @@ function Send-Brief([string]$textFile, [bool]$withBrief = $true) {
         }
     }
     if ($Test -ne "") { $dargs += "--test" }
+    $script:DeliveredInPart = $false
+    $receipt = Join-Path $LogDir "delivery-$Mode.json"   # what went where, by side: this delivery's own
+    if ($withBrief) {
+        Remove-Item -LiteralPath $receipt -Force -ErrorAction SilentlyContinue
+        $dargs += @("--receipt", $receipt)
+    }
     & $py.Exe @($py.Args + $dargs) 2>&1 | ForEach-Object { Write-Log "   $_" }
     if ($LASTEXITCODE -eq 0) { return $true }
+    if ($LASTEXITCODE -eq 3) {
+        # One side went and another didn't (1.8.26): no file fallback for the whole text; the caller keeps the side
+        # that didn't go for kit-replay --resend, and the run counts as done so the side that went never goes twice.
+        $script:DeliveredInPart = $true
+        Write-Log "== delivered in part; the side that didn't go is kept for kit-replay --resend"
+        return $false
+    }
     Write-Log "== delivery: deliver.py found no working channel (exit $LASTEXITCODE)"
     return (Invoke-FileFallback "$Test$message" "channels '$Delivery' unavailable")
 }
@@ -306,19 +319,31 @@ function Save-Unsent([string]$textFile) {
         if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $dest -Force -ErrorAction SilentlyContinue }
         else { Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue }
     }
+    # The receipt goes with it (1.8.26): which side went, so kit-replay --resend sends only the one that didn't.
+    $receipt = Join-Path $LogDir "delivery-$Mode.json"
+    $keptReceipt = Join-Path $KitHome "briefs\unsent-$Mode.receipt.json"
+    if (Test-Path -LiteralPath $receipt) { Copy-Item -LiteralPath $receipt -Destination $keptReceipt -Force -ErrorAction SilentlyContinue }
+    else { Remove-Item -LiteralPath $keptReceipt -Force -ErrorAction SilentlyContinue }
+    # Delivered in part: the run is done, so the side that went never goes twice.
+    if ($script:DeliveredInPart -and $Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
 }
 
 function Clear-Unsent {
-    foreach ($name in @("unsent-$Mode.txt", "unsent-$Mode-work.txt", "unsent-$Mode-personal.txt")) {
+    foreach ($name in @("unsent-$Mode.txt", "unsent-$Mode-work.txt", "unsent-$Mode-personal.txt", "unsent-$Mode.receipt.json")) {
         Remove-Item -LiteralPath (Join-Path $KitHome "briefs\$name") -Force -ErrorAction SilentlyContinue
     }
 }
 
 # --- The run ---------------------------------------------------------------------------------
 Set-Location -LiteralPath $KitHome
-Remove-Item -LiteralPath $Text -Force -ErrorAction SilentlyContinue
-foreach ($side in @("work", "personal")) {   # the split texts, so an old one is never resent
-    Remove-Item -LiteralPath ($Text -replace '\.txt$', "-$side.txt") -Force -ErrorAction SilentlyContinue
+# Never resend an old text: a run clears its texts (and the split ones) only once it may write them (holding the run
+# lock, or as the morning's degraded brief while another kind of run holds it), never before it waits for the lock,
+# so a second run of the same kind can't delete the texts of the one still going (1.8.26).
+function Clear-Text {
+    Remove-Item -LiteralPath $Text -Force -ErrorAction SilentlyContinue
+    foreach ($side in @("work", "personal")) {
+        Remove-Item -LiteralPath ($Text -replace '\.txt$', "-$side.txt") -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # Run and cost alerts (run_alerts.py): from kit-reliability's run outcomes and kit-cost's ledger, a
@@ -503,6 +528,7 @@ function Save-History {
 $kitWrap = Join-Path $KitHome ".install\shared\bin\kit-wrap"
 if ($Mode -eq "eod" -and (Cfg "EOD_MODEL" "off") -ne "on" -and (Test-Path -LiteralPath $kitWrap)) {
     Write-Log "== $(Get-Date) start eod (kit-wrap, no model) $Test"
+    Clear-Text
     $rc = Invoke-KitPy $kitWrap @("--write") ([int](Cfg "RUN_TIMEOUT_EOD" "300"))
     if ($rc -eq 0 -and (Test-NonEmpty $Text)) {
         if (Send-Brief $Text) {
@@ -821,13 +847,25 @@ while ($true) {
     $waited += 15
 }
 if ($OwnLock) {
-    # Enter-RunLock filled in the lock (token, process id, mode, start) under the guard.
+    # Enter-RunLock filled in the lock (token, process id, mode, start) under the guard. While this run waited,
+    # another of its kind may have finished: then there's nothing to do, and its texts stay.
+    if ($Test -eq "" -and $Mode -ne "replay" -and (Test-Path -LiteralPath $Done)) {
+        Write-Log "== $(Get-Date) ${Mode}: another $Mode run finished while this one waited for the lock; nothing to do"
+        $null = Invoke-LockGuarded { Exit-RunLock }
+        exit 0
+    }
+    Clear-Text
 } elseif ($Mode -eq "replay") {
     Write-Log "== $(Get-Date) replay skipped: $LockReason (Kit never runs two at once)"
     Add-Step "replay" "skipped" $LockReason
     exit 0
 } elseif ($Mode -eq "morning" -and $HolderMode -ne "morning" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
     # The other run's lock is left alone. The brief still comes, from Kit's files.
+    if ($Test -eq "" -and (Test-Path -LiteralPath $Done)) {
+        Write-Log "== $(Get-Date) ${Mode}: another $Mode run finished while this one waited; nothing to do"
+        exit 0
+    }
+    Clear-Text
     Write-Log "== $(Get-Date) start $Mode $Test"
     Write-Log "== $(Get-Date) ${Mode}: $LockReason; it never runs alongside another"
     $DegradedReason = $LockReason; $rc = 0; $TimedOut = $false; $Timeout = 0; $TimeoutKey = "RUN_TIMEOUT"
@@ -859,20 +897,26 @@ if ($Resend) {
         Add-Step "delivery" "failed" "resend: no saved text in briefs\unsent-$RR.txt"
     } else {
         $ok = $false
+        $part = $false
         $py = Resolve-Python
         $deliver = Join-Path $KitHome ".install\shared\deliver.py"
         if ($null -ne $py -and (Test-Path -LiteralPath $deliver)) {
             $dargs = @($deliver, "--mode", $RR, "--text", $u)
             if ((Cfg "DELIVERY_PERSONAL" "") -eq "" -and (Cfg "DELIVERY_WORK" "") -eq "") { $dargs += @("--channels", $Delivery) }
             if (Test-Path -LiteralPath $rb) { $dargs += @("--brief", $rb) }
+            # Only the side that didn't go, when the run kept a receipt (1.8.26); the one that went never goes twice.
+            $keptReceipt = Join-Path $KitHome "briefs\unsent-$RR.receipt.json"
+            if (Test-Path -LiteralPath $keptReceipt) { $dargs += @("--only-failed", $keptReceipt) }
             & $py.Exe @($py.Args + $dargs) 2>&1 | ForEach-Object { Write-Log "   $_" }
             $ok = ($LASTEXITCODE -eq 0)
+            $part = ($LASTEXITCODE -eq 3)
         }
-        if (-not $ok) {
+        if (-not $ok -and -not $part) {
             $message = Get-Content -LiteralPath $u -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
             $ok = Invoke-FileFallback "$message" "resend: channels '$Delivery' unavailable"
         }
         if ($ok) {
+            Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$RR.receipt.json") -Force -ErrorAction SilentlyContinue
             Move-Item -LiteralPath $u -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD.txt") -Force
             foreach ($side in @("work", "personal")) {
                 $su = Join-Path $KitHome "briefs\unsent-$RR-$side.txt"

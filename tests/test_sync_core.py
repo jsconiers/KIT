@@ -190,8 +190,12 @@ def main():
 
     # ---- 3. Windows entry: the real OutlookTasksBackend over a fake COM layer
     class Item:
+        made = 0
+
         def __init__(self, folder, subject="", due=None, complete=False):
             self.folder, self.Subject, self.Complete = folder, subject, complete
+            Item.made += 1
+            self.EntryID = f"00000000ENTRY{Item.made:04d}"   # Outlook's stable item ID
             self.DueDate = due if due else dt.datetime(4501, 1, 1)
             self.Categories, self.ReminderSet, self.ReminderTime = "", False, None
 

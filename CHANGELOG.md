@@ -5,6 +5,42 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- QUEUE.md has one writer at a time. `todo`, the phone sync, `kit-actions approve`, `kit-closure close`,
+  `kit-queue apply`, and the connector check each hold the queue's lock (in `.install/tmp/locks`) from their read to
+  their write, and every write goes through a temporary file of its own, so two of them at once can't lose an edit.
+  `kit_queue.queue_edit()` does a locked read, change, and write in one step.
+- The phone inbox (Kit Inbox, on Apple Reminders, Outlook for Mac, or Outlook on Windows) is read without marking
+  anything done; each item is filed first (to QUEUE.md, or as a request or an approval), its device ID noted in
+  `.install/state/inbox-seen.json`, and only then is it marked done on the device. A sync that stops part way loses
+  nothing and files nothing twice, and an item with nowhere to go (QUEUE.md has no section for it) stays in the
+  inbox and is named in the sync log, where it used to be marked done and dropped.
+- A backup stops, and keeps every older backup, when part of Kit's folder can't be read, instead of leaving that
+  part out of the archive and its check.
+- `kit-publish --prune` leaves the team messages this Kit sent, as the SQL transport already did; they keep their
+  own retention.
+- A PPM Express create is marked "sending" (with an attempt ID) before it's sent. A run that stops after PPM Express
+  took it, before the result was saved, leaves it unconfirmed rather than ready to send again, and `--again` looks
+  for the task in its project before it creates another.
+- A second run of the same kind (two morning runs, say) clears no texts until it holds the run lock, and once it has
+  it, it stops if the first one finished meanwhile. It used to delete the first run's text as it started.
+- A team sync with a Kit that had published nothing compares that empty history with the starting point instead of
+  failing (or, once that Kit published, warning that its history was replaced).
+- A text-back reply that doesn't send is kept and sent again at the next polls for up to 12 hours, without running
+  its command again, and only replies that went count toward `TEXTBACK_MAX_PER_HOUR`.
+- After the rest day or quiet hours, held texts go out whole, packed into texts of up to 1,500 characters ("Held
+  during the rest day (1-9 of 30): ..."), and each text's entries are cleared only once it's sent. Before, one text
+  was cut at 1,500 characters, the entries past it were lost, and all of them were cleared.
+- With work and personal items going different ways, a delivery where one side went and the other didn't exits 3,
+  not 0: the run counts as done (so the side that went never goes twice), its text and a receipt of what went where
+  (`briefs/unsent-MODE.receipt.json`, sides and channels only) are kept, and `kit-replay --resend` sends only the side
+  that didn't go. `deliver.py --receipt FILE` writes the receipt; `--only-failed RECEIPT` resends from one.
+- `kit-closure close` finds an action's to-do by the action's ID on its From line, so another to-do with the same
+  title, in another project or section, is never ticked in its place. A to-do with no ID is matched by its title only
+  when one open item fits; when two do, close leaves them alone and says so.
+
 ## [1.8.25] - 2026-12-14
 
 ### Added

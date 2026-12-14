@@ -5,7 +5,8 @@ The macOS twin of platform/windows/reminders/outlook_tasks_backend.py (Outlook C
 AppleScript instead. Same operations, same two-list model, same data:
 
     ensure_list(name)           -> a task folder scoped to one Kit "list"
-    pull_open(list_name)        -> [{"name", "due"}] for open items, and marks them complete
+    pull_open(list_name)        -> [{"id", "name", "due"}] for open items, left open
+    complete(list_name, ids)    -> marks those items complete, once Kit has filed them
     mirror(desired_items, list) -> creates missing, updates due dates, removes items no longer
                                    desired, and returns the titles completed in Outlook
 
@@ -206,19 +207,25 @@ class OutlookTasksMacBackend:
         return name
 
     def pull_open(self, list_name):
-        """Return [{"name", "due"}] for every open task in `list_name`, and mark each complete
-        so it isn't pulled again. Mirrors JS_INBOX (Apple) and the Windows backend."""
-        out = []
-        for t in self.list_tasks(list_name):
-            if t["done"]:
-                continue
+        """Return [{"id", "name", "due"}] for every open task in `list_name`, leaving them open: the sync marks
+        them complete (complete()) only once it has filed them. Mirrors JS_INBOX (Apple) and the Windows
+        backend."""
+        return [{"id": t["id"], "name": t["name"], "due": t["due"].isoformat() if t["due"] else None}
+                for t in self.list_tasks(list_name) if not t["done"]]
+
+    def complete(self, list_name, ids):
+        """Mark the tasks with these IDs complete. Tries them all, then raises if any failed (they stay open, and
+        the next sync skips them as filed and tries again)."""
+        done, failed = [], []
+        for task_id in ids:
             try:
-                self.complete_task(list_name, t["id"])
-            except RuntimeError:
-                continue  # skip a task that misbehaves; keep syncing
-            out.append({"name": t["name"],
-                        "due": t["due"].isoformat() if t["due"] else None})
-        return out
+                self.complete_task(list_name, task_id)
+                done.append(task_id)
+            except RuntimeError as ex:
+                failed.append(str(ex))
+        if failed:
+            raise RuntimeError(f"{len(failed)} of {len(ids)} inbox task(s) not marked complete: {failed[0]}")
+        return done
 
     def mirror(self, desired_items, list_name):
         """Reconcile `list_name` to `desired_items` ([{"title", "due": ISO date or None}]) and

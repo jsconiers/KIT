@@ -215,6 +215,44 @@ else:
     ok(rc == 0 and (out / "restore-here" / "notes\\..\\..\\b.md").exists() and not (out / "b.md").exists(),
        "Mac and Linux: a backslash is part of the name, and it stays inside the folder", o)
 
+# ---- a folder that can't be read (1.8.26): the backup stops and the older ones stay -----------------------------
+# The walk itself: a listing error raises, while folders left out on purpose are never opened.
+real_walk = kb.os.walk
+
+
+def failing_walk(root, onerror=None, **kw):
+    for dirpath, dirnames, filenames in real_walk(root, **kw):
+        if pathlib.Path(dirpath).name == "deep":
+            err = PermissionError(13, "Permission denied", str(pathlib.Path(dirpath, "er")))
+            if onerror:
+                onerror(err)
+            dirnames[:] = [d for d in dirnames if d != "er"]
+        yield dirpath, dirnames, filenames
+
+
+kb.os.walk = failing_walk
+try:
+    kb.walk(kit)
+    ok(False, "a folder that can't be listed stops the walk")
+except kb.Unreadable as e:
+    ok("er" in str(e) and "Permission denied" in str(e), "a folder that can't be listed stops the walk", e)
+kb.os.walk = real_walk
+(kit / ".install/logs").mkdir(parents=True, exist_ok=True)
+(kit / ".install/logs/x.log").write_text("log\n")
+ok("memory/deep/er/b.md" in kb.walk(kit) and not any(f.startswith(".install/logs") for f in kb.walk(kit)),
+   "a folder left out on purpose is skipped, not an error")
+if not WINDOWS and os.geteuid() != 0:
+    before = sorted(p.name for p in (home / "bk").glob("kit-backup-*"))
+    locked = kit / "memory/deep"
+    os.chmod(locked, 0)
+    try:
+        rc, o = bk(BACKUP_ENCRYPT="off")
+    finally:
+        os.chmod(locked, 0o755)
+    after = sorted(p.name for p in (home / "bk").glob("kit-backup-*"))
+    ok(rc != 0 and "couldn't be read" in o and "older backups were kept" in o and after == before,
+       "an unreadable folder: no backup is written and none is removed", o)
+
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nbackup and restore tests: {'passed' if not fails else 'FAILED'}, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

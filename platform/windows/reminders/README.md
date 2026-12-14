@@ -9,7 +9,7 @@ model as macOS; only the device layer (Apple Reminders → Outlook Tasks) is swa
 
 ## Files
 
-- `outlook_tasks_backend.py` — device layer: `ensure_list`, `pull_open`, `mirror`, built on
+- `outlook_tasks_backend.py` — device layer: `ensure_list`, `pull_open`, `complete`, `mirror`, built on
   `win32com.client` and `olTaskItem` tasks in dedicated Tasks subfolders, tagged with the
   `Kit` category.
 - `reminders_sync_win.py` — the entry point. Loads `todo`, runs the reconciliation, logs to

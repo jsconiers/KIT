@@ -229,6 +229,44 @@ def main():
         kp.publish_sql(pytypes.SimpleNamespace(dry_run=True, prune=False), kit, cfg, ["lesson"], "kit-fixture",
                        "solutions architect", fake)
         check("sql: --dry-run removes nothing", fake.removed == [], fake.removed)
+
+        # --prune leaves the team messages this Kit sent (1.8.26): publishing never made them, and they keep
+        # their own retention. Both transports.
+        sys.path.insert(0, str(REPO / "shared"))
+        import kit_records as kr
+        import kit_transport as kt
+        kit = new_kit(tmp, "msgs")
+        shared = tmp / "shared-msgs"
+        stamp = kr.now_iso()
+        msg = {"schema": "message", "schema_version": "1.0", "id": "kit-fixture:message:review-moved",
+               "kit_id": "kit-fixture", "owner_role": "solutions architect", "project": "general",
+               "created": stamp, "updated": stamp, "classification": "internal", "source": "kit:messages/review-moved",
+               "body": {"from_kit": "kit-fixture", "to": ["kit-bravo"], "subject": "Review moved",
+                        "text": "The review moved to Thursday.", "kind": "info", "expires": "2099-01-01T00:00:00Z"}}
+        kt.FolderTransport(shared, "kit-fixture", "shared").send_message(msg, kr.load_schemas())
+        sent = shared / "kits/kit-fixture/records/message/review-moved.json"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("KIT_")}
+        env.update(KIT_DIR=str(kit), PYTHONUTF8="1")
+        run = [sys.executable, str(PUBLISH), "--kit-dir", str(kit), "--shared-root", str(shared)]
+        r = subprocess.run(run, capture_output=True, text=True, env=env, encoding="utf-8")
+        published = shared / "kits/kit-fixture/records/lesson/check-dates-first.json"
+        check("messages: the sent message and the published lesson are both there", sent.exists()
+              and published.exists(), (r.stdout + r.stderr)[-600:])
+        check("messages: a run without --prune doesn't call the message stale", "message" not in r.stdout,
+              r.stdout[-600:])
+        (kit / "lessons/check-dates-first.md").unlink()
+        r = subprocess.run(run + ["--prune"], capture_output=True, text=True, env=env, encoding="utf-8")
+        check("messages: --prune removes the lesson that's no longer published",
+              not published.exists() and "pruned" in r.stdout, (r.stdout + r.stderr)[-600:])
+        check("messages: --prune keeps the sent message", sent.exists() and "message" not in r.stdout,
+              (r.stdout + r.stderr)[-600:])
+        check("messages: the recipient's copy still matches the sender's manifest",
+              (shared / "kits/kit-bravo/inbox/kit-fixture--message--review-moved.json").exists()
+              and kt.FolderTransport(shared, "kit-bravo", "shared").read_path(sent) is not None)
+        fake = FakeSQL({"kit-fixture/message/review-moved": msg})
+        kp.publish_sql(pytypes.SimpleNamespace(dry_run=False, prune=True), kit, cfg, ["lesson"], "kit-fixture",
+                       "solutions architect", fake)
+        check("messages: sql --prune keeps the sent message too", fake.removed == [], fake.removed)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"publish label tests: {PASS} passed, {FAIL} failed")

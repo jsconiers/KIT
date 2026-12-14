@@ -167,7 +167,57 @@ def save_state(st):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = STATE.with_suffix(".tmp")
     tmp.write_text(json.dumps(st, indent=2))
+    try:
+        os.chmod(tmp, 0o600)              # replies waiting to be resent are kept here: owner-only
+    except OSError:
+        pass
     tmp.replace(STATE)
+
+
+RESEND_EVERY = 300          # seconds between tries of a reply that didn't send
+RESEND_FOR = 12 * 3600      # how long such a reply keeps being tried
+
+
+def answered_this_hour(st):
+    return [t for t in st.get("answered", []) if time.time() - t < 3600]
+
+
+def deliver(reply, st, cfg):
+    """Send a finished reply. Only a delivered one counts toward TEXTBACK_MAX_PER_HOUR."""
+    sent = send(reply, cfg)
+    if sent:
+        st["answered"] = answered_this_hour(st) + [time.time()]
+    return sent
+
+
+def resend_unsent(st, cfg):
+    """Try again the replies that didn't send (st["unsent"]), oldest first, at most every RESEND_EVERY seconds
+    each and for RESEND_FOR. The command that made a reply isn't run again: its finished text is sent."""
+    waiting = st.get("unsent") or []
+    if not waiting:
+        return
+    now, keep = time.time(), []
+    for u in waiting:
+        if now - u.get("first", now) > RESEND_FOR:
+            log(f"gave up resending a reply after {RESEND_FOR // 3600} hours: {u.get('text', '')!r}")
+            continue
+        if PAUSED.exists() or now - u.get("last", 0) < RESEND_EVERY \
+                or len(answered_this_hour(st)) >= max_per_hour(cfg):
+            keep.append(u)
+            continue
+        u["last"], u["tries"] = now, u.get("tries", 1) + 1
+        reply = u["reply"]
+        if now - u.get("asked", now) > 600 and not reply.startswith("(Your text from"):
+            reply = f"(Your text from {dt.datetime.fromtimestamp(u['asked']):%H:%M}) " + reply
+        sent = deliver(reply, st, cfg)
+        if sent:
+            st["last_answer"] = {"time": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "text": u.get("text", ""),
+                                 "reply": sent[:120], "sent": True}
+            log(f"resent after {u['tries']} tries: {u.get('text', '')!r}")
+        else:
+            keep.append(u)
+    st["unsent"] = keep
+    save_state(st)
 
 
 def digest(text):
@@ -1203,6 +1253,7 @@ def check(st, cfg, ctx, wait=50):
     if st.get("access_problem"):
         log("Messages database readable again")
         st.pop("access_problem", None)
+    resend_unsent(st, cfg)                    # replies that didn't send go first, as they were written
     mine = sent_hashes()
     ctx["state"] = st                         # commands that remember something (kit find more) keep it here
     seen = st.setdefault("recent", [])        # [hash, unix time] of texts already handled
@@ -1236,7 +1287,7 @@ def check(st, cfg, ctx, wait=50):
 
 
 def answer(text, m, st, cfg, ctx):
-    hour = [t for t in st.get("answered", []) if time.time() - t < 3600]
+    hour = answered_this_hour(st)
     limit = max_per_hour(cfg)
     if PAUSED.exists():
         if time.time() - st.get("paused_note", 0) > 3600:
@@ -1260,12 +1311,15 @@ def answer(text, m, st, cfg, ctx):
         return
     if late > 600:
         reply = f"(Your text from {dt.datetime.fromtimestamp(m['date']):%H:%M}) " + reply
-    sent = send(reply, cfg)
-    hour.append(time.time())
-    st["answered"] = hour
+    sent = deliver(reply, st, cfg)
+    if not sent:   # kept, finished, for the next polls to send; its command isn't run again
+        st.setdefault("unsent", []).append({"reply": reply, "text": text[:80], "asked": m.get("date", time.time()),
+                                            "first": time.time(), "last": time.time(), "tries": 1})
     st["last_answer"] = {"time": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "text": text[:80],
                          "reply": (sent or reply)[:120], "sent": bool(sent)}
-    log(f"{'answered' if sent else 'COULD NOT SEND'}: {text[:80]!r} -> {reply[:100]!r}")
+    if not sent:
+        save_state(st)
+    log(f"{'answered' if sent else 'COULD NOT SEND (will try again)'}: {text[:80]!r} -> {reply[:100]!r}")
 
 
 def note_error(st, cfg, err):
@@ -1317,6 +1371,9 @@ def cmd_status():
     if st.get("last_answer"):
         a = st["last_answer"]
         print(f"Last answer: {a['time']}: {a['text']!r} -> {a['reply']!r}" + ("" if a.get("sent") else " (not sent)"))
+    if st.get("unsent"):
+        print(f"Replies waiting to be sent again: {len(st['unsent'])} (tried every {RESEND_EVERY // 60} minutes "
+              f"for {RESEND_FOR // 3600} hours)")
     return 0
 
 

@@ -295,6 +295,64 @@ ok(rc == 0 and len(fake.writes) == n1 + 1 and fake.writes[-1][2] == f"projects/{
 rc, o, e = kp("actions", str(minutes2), PPMX_TODAY="2026-11-04")
 ok('1. already in PPM Express as the task "Set up the beta feedback form"' in o, "and then it's found there", o)
 
+# ---- a run that stops after PPM Express took a create, before the result was saved (1.8.26) ---------------------
+minutes3 = tmp / "2026-11-05-optics.md"
+minutes3.write_text("## Actions\n- [action] Order spare optics | owner: owner | due: no date | project: network-refresh"
+                    " | source: [Eng]\n")
+rc, o, e = kp("actions", str(minutes3), PPMX_TODAY="2026-11-05")
+ok(rc == 0 and '1. create the task "Order spare optics" in Network refresh' in o, "a create to stop part way", o + e)
+P3 = WORK / "actions-2026-11-05-optics.json"
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+before_env = dict(os.environ)
+os.environ.update(ENV)
+loader = importlib.machinery.SourceFileLoader("kit_ppmx_under_test", str(SHARED / "bin/kit-ppmx"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+kpm = importlib.util.module_from_spec(spec)
+loader.exec_module(kpm)
+real_write, saves = kpm.private_write, []
+
+
+def failing_after_send(path, text):
+    saves.append(path)
+    if len(fake.writes) > n2:                # PPM Express has taken the create: this save fails
+        raise OSError("disk full")
+    return real_write(path, text)
+
+
+kpm.private_write = failing_after_send
+n2 = len(fake.writes)
+try:
+    kpm.cmd_actions(kpm.kit_env(), ["apply", "1", "--file", str(P3)])
+    stopped = False
+except OSError:
+    stopped = True
+os.environ.clear()
+os.environ.update(before_env)
+
+
+def optics():
+    return [t for rows in fake.data["tasks"].values() for t in rows
+            if (t.get("attributes") or {}).get("Name") == "Order spare optics"]
+
+
+ok(stopped and len(fake.writes) == n2 + 1 and len(optics()) == 1,
+   "the create was taken, then saving the result failed", str(fake.writes[-1:]))
+p3 = json.loads(P3.read_text())["proposals"][0]
+ok(p3["status"] == "sending" and len(p3.get("attempt", "")) == 12,
+   "the proposal says it was being sent, with an attempt ID", str(p3))
+rc, o, e = kp("actions", "apply", "1", "--file", str(P3))
+ok(rc == 2 and "a run stopped while it was sending it" in e and "--again" in e and len(fake.writes) == n2 + 1,
+   "a proposal left sending isn't sent again on its own", e)
+rc, o, e = kp("actions", "show", "--file", str(P3))
+ok("1. NOT CONFIRMED, a run stopped while sending it" in o, "show flags it", o)
+rc, o, e = kp("actions", "apply", "1", "--file", str(P3), "--again")
+p3 = json.loads(P3.read_text())["proposals"][0]
+ok(rc == 0 and "already has it" in o and len(fake.writes) == n2 + 1 and len(optics()) == 1,
+   "--again looks first, finds the task that was made, and sends nothing", o + e)
+ok(p3["status"] == "applied" and p3.get("result_id") == str(optics()[0]["id"]),
+   "and the proposal is marked made with that task's ID", str(p3))
+
 rc, o, e = kp("actions", "map", "x", "No such project")
 ok(rc == 1 and "no project" in e, "mapping to a project that doesn't exist is refused")
 (tmp / "empty.md").write_text("# Minutes\n\nNo actions.\n")

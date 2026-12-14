@@ -28,14 +28,18 @@ written (1.8.25): they get a short notice that names the brief. A run with one t
 failure notice, the open read) still sends that text to the personal side.
 
 Kit never sends mail: the Outlook channels only ever save or open a draft. Outlook must already
-be running; this script never launches it. Each channel's result goes to stdout. Exit 0 if at
-least one channel worked, 1 otherwise. --test prefixes "[Test]" to the notification and
-"Kit TEST" to the draft subject. --channels overrides DELIVERY and --config reads another
-settings file (both for testing).
+be running; this script never launches it. Each channel's result goes to stdout, and --receipt FILE
+records it (each side, each channel, whether it went; no text). Exit 0 when every side with something
+to send went (one channel of a side is enough), 3 when one side went and another didn't (1.8.26: the
+runner keeps the one that didn't for kit-replay --resend, and --only-failed RECEIPT sends only that
+side), and 1 when nothing went. --test prefixes "[Test]" to the notification and "Kit TEST" to the
+draft subject. --channels overrides DELIVERY and --config reads another settings file (both for
+testing).
 """
 import argparse
 import datetime as dt
 import html
+import json
 import os
 import pathlib
 import re
@@ -475,6 +479,9 @@ def main(argv=None):
     ap.add_argument("--test", action="store_true", help="mark the delivery as a test")
     ap.add_argument("--channels", help="override DELIVERY (space-separated)")
     ap.add_argument("--config", help="read settings from this file instead (for testing)")
+    ap.add_argument("--receipt", help="write what went where (each side, each channel) to this JSON file")
+    ap.add_argument("--only-failed", metavar="RECEIPT",
+                    help="a resend: send only the sides this earlier receipt says didn't go (kit-replay --resend)")
     a = ap.parse_args(argv)
 
     def slurp(p):
@@ -503,17 +510,26 @@ def main(argv=None):
             say(f"phone approval code skipped: {ex}")
 
     split = not a.channels and ("DELIVERY_PERSONAL" in cfg or "DELIVERY_WORK" in cfg)
+    went_before = sides_that_went(a.only_failed)
+    sides = {}                               # side -> {"state": sent|failed|nothing|sent before, "channels": {...}}
     if ctx["text"] == "NO TEXT":             # the run ran fine and had nothing to send, on either path
         say("nothing to send (NO TEXT)")
         results = {}
+        sides["all"] = {"state": "nothing", "channels": {}}
     elif not split:
         wanted = (a.channels or cfg.get("DELIVERY", "") or "local").lower().split()
         results = deliver_group(wanted, ctx)
+        sides["all"] = {"state": "sent" if any(results.values()) else "failed" if results else "nothing",
+                        "channels": dict(results)}
     else:
         results = {}
         work_text, work_state = side_text(split_text(a.text, "work"))
         both = writes_both(a.text, work_state)
         for side in ("personal", "work"):
+            if side in went_before:          # a resend: this side went the first time; it never goes twice
+                say(f"{side}: went already, so it isn't sent again")
+                sides[side] = {"state": "sent before", "channels": {}}
+                continue
             names = (cfg.get(f"DELIVERY_{side.upper()}", "") or "local").lower().split()
             text, state = (work_text, work_state) if side == "work" else side_text(split_text(a.text, side))
             # The work side gets only its own work-only text: the main one has personal items in it. The personal
@@ -529,11 +545,15 @@ def main(argv=None):
                     text = ctx["text"]
             if not text or text == "NO TEXT":    # the run had nothing for this side
                 say(f"{side}: nothing to send")
+                sides[side] = {"state": "nothing", "channels": {}}
                 continue
             # Work channels never carry the full brief, which has personal sections.
             side_ctx = dict(ctx, text=text, brief="" if side == "work" else ctx["brief"],
                             side=side)
-            results.update(deliver_group(names, side_ctx, label=f"{side}/"))
+            got = deliver_group(names, side_ctx, label=f"{side}/")
+            results.update(got)
+            sides[side] = {"state": "sent" if any(got.values()) else "failed",
+                           "channels": {k.split("/", 1)[1]: v for k, v in got.items()}}
 
     # Publish for the phone (ONEDRIVE_PUBLISH_DIR); a failure here never fails the delivery.
     if kit_inbox and not a.test and (cfg.get("ONEDRIVE_PUBLISH_DIR") or "").strip():
@@ -545,7 +565,40 @@ def main(argv=None):
 
     for name, ok in results.items():
         say(f"result {name}: {'ok' if ok else 'FAILED'}")
-    return 0 if any(results.values()) or not results else 1
+    failed = sorted(k for k, v in sides.items() if v["state"] == "failed")
+    went = sorted(k for k, v in sides.items() if v["state"] in ("sent", "sent before"))
+    if a.receipt:
+        write_receipt(a.receipt, {"mode": a.mode, "date": dt.date.today().isoformat(),
+                                  "time": dt.datetime.now().isoformat(timespec="seconds"), "split": split,
+                                  "test": a.test, "sides": sides})
+    if failed and went:
+        say(f"delivered in part: {', '.join(failed)} didn't go ({', '.join(went)} did)")
+        return 3
+    return 1 if failed else 0
+
+
+def sides_that_went(receipt):
+    """The sides an earlier receipt (--only-failed) says went, so a resend leaves them out."""
+    if not receipt:
+        return set()
+    try:
+        data = json.loads(pathlib.Path(receipt).read_text(encoding="utf-8"))
+        return {k for k, v in (data.get("sides") or {}).items()
+                if isinstance(v, dict) and v.get("state") in ("sent", "sent before")}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+def write_receipt(path, data):
+    """What went where, for the runner and kit-replay: no text, only sides, channels, and whether each went."""
+    try:
+        p = pathlib.Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        os.replace(tmp, p)
+    except OSError as ex:
+        say(f"receipt not written: {ex}")
 
 
 if __name__ == "__main__":

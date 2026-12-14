@@ -149,6 +149,49 @@ r = run("close", "A99", "--yes")
 ok(r.returncode == 2 and "no approved action A99" in r.stderr, "an unknown id says so")
 r = run("list", "--project", "nothere", "--json")
 ok(json.loads(r.stdout) == [], "--project filters")
+
+# Same titles in different projects and sections (1.8.26): the action's ID decides, and an older match by title
+# alone is refused when more than one open to-do fits.
+QUEUE2 = ("# Queue\n\n## Owner Person\n\n"
+          "- [ ] **Send the deck** [work] (added 01-Dec-2026)\n"
+          "  - From alpha.md (line 3), approved 01-Dec-2026 (kit-actions B1)\n"
+          "- [ ] **Send the deck** [work] (added 02-Dec-2026)\n\n"
+          "## Waiting on others\n\n"
+          "- [ ] **Send the deck** [work]: waiting on Dana since 02-Dec-2026 (added 02-Dec-2026)\n"
+          "  - From beta.md (line 7), approved 02-Dec-2026 (kit-actions B2)\n"
+          "- [ ] **Review the budget** [work] (added 01-Dec-2026)\n"
+          "- [ ] **Review the budget** [work] (added 03-Dec-2026)\n\n"
+          "## Done\n")
+(KIT / "QUEUE.md").write_text(QUEUE2)
+log2 = [{"when": when, "id": "B1", "decision": "approved", "action": "Send the deck", "owner": "owner",
+         "project": "alpha", "file": "/x/alpha.md", "section": "Owner Person"},
+        {"when": when, "id": "B2", "decision": "approved", "action": "Send the deck", "owner": "Dana",
+         "project": "beta", "file": "/x/beta.md", "section": "Waiting on others"},
+        {"when": when, "id": "B3", "decision": "approved", "action": "Review the budget", "owner": "Dana",
+         "project": "beta"},
+        {"when": when, "id": "B4", "decision": "approved", "action": "Send the deck", "owner": "owner",
+         "project": "gamma", "file": "/x/gamma.md", "section": "Owner Person"}]
+(KIT / ".install/actions/log.jsonl").write_text("\n".join(json.dumps(e) for e in log2) + "\n")
+r = run("list", "--json", "--all")
+rows = {x["id"]: x for x in json.loads(r.stdout or "[]")}
+ok(rows.get("B2", {}).get("section") == "Waiting on others", "same title: B2's to-do is found by its ID, in its own section",
+   rows.get("B2"))
+ok(rows.get("B3", {}).get("status") == "unclear" and "2 open to-dos" in rows["B3"].get("note", ""),
+   "two hand-filed to-dos with the action's title: unclear", rows.get("B3"))
+r = run("close", "B2", "--yes")
+q = (KIT / "QUEUE.md").read_text()
+done = q.split("## Done", 1)[1]
+ok("(kit-actions B2)" in done and "(kit-actions B1)" in q.split("## Waiting on others")[0],
+   "close B2 ticks the Waiting on others to-do, not B1's with the same title", q)
+r = run("close", "B3", "--yes")
+q2 = (KIT / "QUEUE.md").read_text()
+ok("not ticked" in r.stdout and q2 == q, "close refuses an unclear match and changes nothing", r.stdout)
+r = run("close", "B4", "--yes")
+q3 = (KIT / "QUEUE.md").read_text()
+owner_part = q3.split("## Waiting on others")[0]
+ok("(kit-actions B1)" in owner_part and owner_part.count("**Send the deck**") == 1
+   and q3.split("## Done", 1)[1].count("**Send the deck**") == 2,
+   "a match by title skips a to-do that carries another action's ID", q3)
 shutil.rmtree(TMP)
 print(f"\nkit-closure tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

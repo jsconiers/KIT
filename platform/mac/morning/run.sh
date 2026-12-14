@@ -177,6 +177,9 @@ deliver() {
   local dargs=(--mode "$MODE" --text "$1")
   [ "${2:-}" != "nobrief" ] && [ -n "$brief" ] && [ -f "$brief" ] && dargs+=(--brief "$brief")
   [ -n "$TEST" ] && dargs+=(--test)
+  if [ "${2:-}" != "nobrief" ]; then          # what went where, by side: this delivery's own, never an older one
+    rm -f "$LOGDIR/delivery-$MODE.json"; dargs+=(--receipt "$LOGDIR/delivery-$MODE.json")
+  fi
   python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}"
 }
 # A text that didn't go is kept for kit-replay --resend with its work and personal versions beside it (1.8.10:
@@ -189,11 +192,25 @@ keep_unsent() {
     if [ -f "${1%.txt}-$side.txt" ]; then cp "${1%.txt}-$side.txt" "briefs/unsent-$MODE-$side.txt"
     else rm -f "briefs/unsent-$MODE-$side.txt"; fi
   done
+  # The receipt goes with it (1.8.26): which side went, so kit-replay --resend sends only the one that didn't.
+  if [ -f "$LOGDIR/delivery-$MODE.json" ]; then cp "$LOGDIR/delivery-$MODE.json" "briefs/unsent-$MODE.receipt.json"
+  else rm -f "briefs/unsent-$MODE.receipt.json"; fi
 }
-clear_unsent() { rm -f "briefs/unsent-$MODE.txt" "briefs/unsent-$MODE-work.txt" "briefs/unsent-$MODE-personal.txt"; }
+clear_unsent() { rm -f "briefs/unsent-$MODE.txt" "briefs/unsent-$MODE-work.txt" "briefs/unsent-$MODE-personal.txt" \
+                       "briefs/unsent-$MODE.receipt.json"; }
+# deliver.py's exit 3: one side went and another didn't. The run is done (running it again would send the side that
+# went a second time), and the side that didn't is kept for kit-replay --resend (1.8.26).
+part_delivered() {
+  [ -z "$TEST" ] && touch "$DONE"
+  keep_unsent "$1"
+  echo "== delivered in part; the side that didn't go is kept for kit-replay --resend" >> "$LOG"
+}
 
 cd "$KIT" || exit 1
-rm -f "$TEXT" "${TEXT%.txt}-work.txt" "${TEXT%.txt}-personal.txt"   # never resend an old text
+# Never resend an old text: a run clears its texts only once it may write them (holding the run lock, or as the
+# morning's degraded brief while another kind of run holds it), never before it waits for the lock, so a second run
+# of the same kind can't delete the texts of the one still going (1.8.26).
+clear_text() { rm -f "$TEXT" "${TEXT%.txt}-work.txt" "${TEXT%.txt}-personal.txt"; }
 
 # Run and cost alerts (run_alerts.py): from kit-reliability's run outcomes and kit-cost's ledger, a
 # run type failing RUN_FAIL_STREAK times running (default 2) or overdue past its RUN_WINDOW_<MODE>,
@@ -281,13 +298,17 @@ run_renewals() {
 # instead, as before.
 if [ "$MODE" = "eod" ] && [ "${EOD_MODEL:-off}" != "on" ] && [ -f "$KIT/.install/shared/bin/kit-wrap" ]; then
   echo "== $(date) start eod (kit-wrap, no model) ${TEST}" >> "$LOG"
+  clear_text
   perl -e 'alarm shift; exec @ARGV' "${RUN_TIMEOUT_EOD:-300}" python3 "$KIT/.install/shared/bin/kit-wrap" --write >> "$LOG" 2>&1
   rc=$?
   if [ "$rc" -eq 0 ] && [ -s "$TEXT" ]; then
-    if deliver "$TEXT" >> "$LOG" 2>&1; then
+    deliver "$TEXT" >> "$LOG" 2>&1; drc=$?
+    if [ "$drc" -eq 0 ]; then
       [ -z "$TEST" ] && touch "$DONE"
       clear_unsent
       echo "== delivered" >> "$LOG"
+    elif [ "$drc" -eq 3 ]; then
+      part_delivered "$TEXT"
     else
       keep_unsent "$TEXT"
       echo "== delivery failed" >> "$LOG"
@@ -442,11 +463,15 @@ finish() {
     step_rec delivery none "$QUIET"
     [ -z "$TEST" ] && touch "$DONE"
   elif [ -s "$TEXT" ]; then
-    if deliver "$TEXT" >> "$LOG" 2>&1; then
+    deliver "$TEXT" >> "$LOG" 2>&1; drc=$?
+    if [ "$drc" -eq 0 ]; then
       [ -z "$TEST" ] && touch "$DONE"
       clear_unsent
       echo "== delivered" >> "$LOG"
       step_rec delivery delivered
+    elif [ "$drc" -eq 3 ]; then
+      part_delivered "$TEXT"
+      step_rec delivery failed "delivered in part; the side that didn't go is kept in briefs/unsent-$MODE.txt"
     else
       keep_unsent "$TEXT"
       echo "== delivery failed" >> "$LOG"
@@ -554,9 +579,20 @@ if [ -z "$LOCK_GUARD_OK" ]; then
 fi
 if [ -n "$OWN_LOCK" ]; then
   trap 'guarded lock_release' EXIT
+  # While this run waited, another of its kind may have finished: then there's nothing to do, and its texts stay.
+  if [ -z "$TEST" ] && [ "$MODE" != "replay" ] && [ -f "$DONE" ]; then
+    echo "== $(date) $MODE: another $MODE run finished while this one waited for the lock; nothing to do" >> "$LOG"
+    exit 0
+  fi
+  clear_text
 elif [ "$MODE" = "morning" ] && [ "$HMODE" != "morning" ] && [ "${DEGRADED_MODE:-on}" != "off" ] \
      && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
   # The other run's lock is left alone. The brief still comes, from Kit's files.
+  if [ -z "$TEST" ] && [ -f "$DONE" ]; then
+    echo "== $(date) $MODE: another $MODE run finished while this one waited; nothing to do" >> "$LOG"
+    exit 0
+  fi
+  clear_text
   echo "== $(date) start $MODE ${TEST}" >> "$LOG"
   echo "== $(date) $MODE: $LOCK_REASON; it never runs alongside another" >> "$LOG"
   DEGRADED_REASON="$LOCK_REASON"; rc=0; TIMED_OUT=""
@@ -588,11 +624,14 @@ if [ -n "$RESEND" ]; then
     step_rec delivery failed "resend: no saved text in $U"
   else
     dargs=(--mode "$RR" --text "$U"); [ -f "$RB" ] && dargs+=(--brief "$RB")
+    # Only the side that didn't go, when the run kept a receipt (1.8.26); the one that went never goes twice.
+    [ -f "briefs/unsent-$RR.receipt.json" ] && dargs+=(--only-failed "briefs/unsent-$RR.receipt.json")
     if python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}" >> "$LOG" 2>&1; then
       mv -f "$U" "briefs/resent-$RR-$RD.txt"
       for side in work personal; do
         if [ -f "briefs/unsent-$RR-$side.txt" ]; then mv -f "briefs/unsent-$RR-$side.txt" "briefs/resent-$RR-$RD-$side.txt"; fi
       done
+      rm -f "briefs/unsent-$RR.receipt.json"
       step_rec delivery delivered "resent by kit-replay"
       echo "== resent" >> "$LOG"
     else

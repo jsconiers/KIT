@@ -269,23 +269,44 @@ def held():
     return out
 
 
-def combined(recs, limit=1500):
-    """One text for everything held: each one numbered, cut to fit."""
-    if not recs:
-        return ""
+def _label(recs):
     kinds = {r.get("kind") or "rest day" for r in recs}
-    head = (f"Held during the rest day ({len(recs)}):" if kinds == {"rest day"} else
-            f"Held during quiet hours ({len(recs)}):" if kinds == {"quiet hours"} else f"Held for you ({len(recs)}):")
-    body = []
-    room = limit - len(head) - 2
-    each = max(80, room // len(recs) - 6)
+    return ("Held during the rest day" if kinds == {"rest day"} else
+            "Held during quiet hours" if kinds == {"quiet hours"} else "Held for you")
+
+
+def batches(recs, limit=1500):
+    """Everything held, packed whole and in order into texts of up to `limit` characters: [(text, records), ...].
+    Each entry is numbered across the texts; a text that carries only some says which ("(1-9 of 30)"). Only an
+    entry too long for a text by itself is cut (to fill its own text)."""
+    if not recs:
+        return []
+    label, total = _label(recs), len(recs)
+    room = limit - len(f"{label} ({total}-{total} of {total}): ")
+    groups, cur, size = [], [], 0
     for i, r in enumerate(recs, 1):
-        t = " ".join(str(r["text"]).split())
-        if len(t) > each:
-            t = t[:each - 3].rstrip() + "..."
-        body.append(f"({i}) {t}")
-    text = head + " " + " ".join(body)
-    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
+        piece = f"({i}) " + " ".join(str(r["text"]).split())
+        if len(piece) > room:
+            piece = piece[:room - 3].rstrip() + "..."
+        if cur and size + 1 + len(piece) > room:
+            groups.append(cur)
+            cur, size = [], 0
+        size += len(piece) + (1 if cur else 0)
+        cur.append((i, r, piece))
+    groups.append(cur)
+    out = []
+    for g in groups:
+        first, last = g[0][0], g[-1][0]
+        head = (f"{label} ({total}):" if len(groups) == 1 else
+                f"{label} ({first} of {total}):" if first == last else f"{label} ({first}-{last} of {total}):")
+        out.append((head + " " + " ".join(piece for _, _, piece in g), [r for _, r, _ in g]))
+    return out
+
+
+def combined(recs, limit=1500):
+    """The first text of what's held (all of it, when it fits in one); batches() gives every text."""
+    b = batches(recs, limit)
+    return b[0][0] if b else ""
 
 
 def clear(recs):
