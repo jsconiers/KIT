@@ -5,8 +5,11 @@ morning brief, and when nothing changed, the morning run asks for the short form
   kit-quietday [check] [--json]     the verdict and why, read-only
   kit-quietday check --write        the morning run's call: writes briefs/quiet-day.json (the verdict, counts
                                     only), and briefs/quiet-day.txt (the instruction the run adds to the brief's
-                                    prompt) only when the day is quiet; keeps today's state for tomorrow's
-                                    comparison (--no-save: it doesn't, for a test run)
+                                    prompt) only when the day is quiet; keeps today's state as a candidate for
+                                    tomorrow's comparison (--no-save: it doesn't, for a test run)
+  kit-quietday promote              the morning run's call once its brief has gone: today's candidate becomes the
+                                    state the next brief is compared with. A run that fails or is canceled never
+                                    promotes it, so the next brief still compares with the last one that went (1.8.27)
 
 What counts as new since the last brief: a to-do added to or finished in QUEUE.md; a to-do that came due (due
 today, or due on a day since the last brief); an open alert (briefs/alerts.txt); a health problem that wasn't
@@ -151,6 +154,20 @@ def save_state(state):
     os.replace(tmp, path)
 
 
+def promote(today):
+    """Today's candidate (saved by check --write) becomes the state the next brief is compared with. Run once the
+    morning brief has gone; a run that fails or is canceled never calls it."""
+    state = load_state()
+    cand = state.get("candidate")
+    if not isinstance(cand, dict) or cand.get("date") != today.isoformat() or not isinstance(cand.get("snap"), dict):
+        print("Nothing to promote: no candidate from today's check.")
+        return 0
+    prior = state.get("prior") if state.get("date") == today.isoformat() else state.get("current")
+    save_state({"date": today.isoformat(), "current": cand["snap"], "prior": prior})
+    print("The quiet-day state now matches today's brief.")
+    return 0
+
+
 def label(iso):
     d = dt.date.fromisoformat(iso)
     return f"{WEEKDAYS[d.weekday()]} {d.day:02d}-{d:%b}"
@@ -216,12 +233,14 @@ def instruction(since, max_lines, max_meetings, meeting_count):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", nargs="?", default="check", choices=["check"])
+    ap.add_argument("cmd", nargs="?", default="check", choices=["check", "promote"])
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--write", action="store_true", help="write briefs/quiet-day.json and, when quiet, .txt")
     ap.add_argument("--no-save", dest="save", action="store_false", help="don't keep today's state")
     a = ap.parse_args(argv)
     today = kd.today()
+    if a.cmd == "promote":
+        return promote(today)
     max_lines = number("QUIET_DAY_MAX", 3, 1, 10)
     max_meetings = number("QUIET_DAY_MEETINGS", 2, 0, 20)
     state = load_state()
@@ -242,9 +261,8 @@ def main(argv):
             os.chmod(txt, 0o600)
         else:
             txt.unlink(missing_ok=True)
-        if a.save:
-            prior = state.get("prior") if state.get("date") == today.isoformat() else state.get("current")
-            save_state({"date": today.isoformat(), "current": now, "prior": prior})
+        if a.save:   # a candidate until the brief goes (promote); the state compared with is unchanged until then
+            save_state(dict(state, candidate={"date": today.isoformat(), "snap": now}))
     if a.json:
         print(json.dumps(out, indent=1))
     elif quiet:

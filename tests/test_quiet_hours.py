@@ -90,6 +90,41 @@ r = run("release", "--dry-run", now="2026-12-12T07:30")
 ok(r.stdout.startswith("Held during quiet hours (1):"), "after them, release sends it (dry run here)", r.stdout)
 r = run("hold", "Nudge", "--source", "test", now="2026-12-12T12:00")
 ok(r.returncode == 3, "hold outside quiet hours: exit 3, send it now")
+# A brief that waits for quiet hours to end checks every hold again when it wakes (1.8.27): quiet hours ending at 00:30,
+# a midnight-bounded rest day starting at 00:00 Saturday, and a Friday 23:45 brief. Before, it went out at 00:30.
+import deliver  # noqa: E402
+sent, slept = [], []
+deliver.IS_MAC = True
+deliver.run = lambda cmd, timeout=60, env=None, stdin=None: (sent.append(cmd[-1]) or (0, "", ""))
+
+
+def fake_sleep(seconds):
+    slept.append(seconds)
+    t = dt.datetime.fromisoformat(os.environ["KIT_NOW"]) + dt.timedelta(seconds=seconds)
+    os.environ["KIT_NOW"] = t.isoformat(timespec="seconds")
+
+
+deliver.time.sleep = fake_sleep
+cfg2 = {"QUIET_HOURS": "22:00-00:30", "QUIET_HOURS_WAIT": "90", "REST_DAY": "saturday", "REST_DAY_BOUNDS": "midnight",
+        "IMESSAGE_TO": "owner@example.com"}
+for f in KIT.glob(".install/state/restday-held.jsonl"):
+    f.unlink()
+os.environ["KIT_NOW"] = "2026-12-11T23:45:00"
+went = deliver.ch_imessage({"cfg": cfg2, "test": False, "text": "Morning: 3 things."})
+held_now = kr.held()
+ok(went and not sent and slept == [2700.0], "a Friday 23:45 brief waits for quiet hours' end (00:30) and sends nothing",
+   (sent, slept))
+ok(held_now and held_now[-1]["text"] == "Morning: 3 things." and held_now[-1]["kind"] == "rest day"
+   and held_now[-1]["until"].startswith("2026-12-13T00:00"),
+   "at 00:30 the rest day has begun, so it's held for the rest day's end", held_now[-1:])
+for f in KIT.glob(".install/state/restday-held.jsonl"):
+    f.unlink()
+sent.clear(); slept.clear()
+os.environ["KIT_NOW"] = "2026-12-08T23:45:00"
+went = deliver.ch_imessage({"cfg": cfg2, "test": False, "text": "Tuesday brief."})
+ok(went and sent == ["Tuesday brief."] and slept[:1] == [2700.0] and not kr.held(),
+   "a Tuesday 23:45 brief waits for 00:30 and then goes", (sent, slept))
+os.environ.pop("KIT_NOW", None)
 shutil.rmtree(TMP)
 print(f"\nquiet hours tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

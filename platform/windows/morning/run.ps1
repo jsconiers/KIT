@@ -737,6 +737,14 @@ function Complete-Run {
         Write-Log "== sent failure notice"
     }
 
+    # The quiet-day state moves only with a brief that went (1.8.27): kit-quietday check saved today's state as a
+    # candidate, and a run that failed or was canceled leaves the next brief comparing with the last one that went.
+    $kitQuietdayDone = Join-Path $KitHome ".install\shared\bin\kit-quietday"
+    if ($Mode -eq "morning" -and $Test -eq "" -and (Test-Path -LiteralPath $Done) -and
+        (Cfg "QUIET_DAY" "off") -eq "on" -and (Test-Path -LiteralPath $kitQuietdayDone)) {
+        [void](Invoke-KitPy $kitQuietdayDone @("promote") 60)
+    }
+
     # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
     Invoke-RunAlerts
 

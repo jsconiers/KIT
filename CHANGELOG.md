@@ -5,6 +5,26 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `kit-commitments mark` (your verdict on a proposed commitment) asks every time in a session, Kit's unattended runs
+  can't run it, and each verdict is logged with who gave it (`.install/commitments/log.jsonl`). The allow rule earlier
+  versions added for it is taken out on upgrade, only where Kit's install record shows Kit added it.
+- A calendar command that fails (exits non-zero, prints nothing, or prints something that isn't a list of events) is
+  never shown as a day with no meetings: the dashboard shows the saved calendar with its age, or says the calendar is
+  unavailable and why, and the degraded brief uses the saved copy (`kit_calcache.run_calendar`).
+- The health check's off-computer backup line goes by the newest copy's own date, so copies that stop getting newer
+  show even when the copying runs every day; it also warns when the copying stopped, or when no copy has been checked
+  against its original in two weeks.
+- Rerunning `kit-questions register --chase --write` the same day leaves a chase draft you've edited as it is and
+  writes a numbered new one beside it (`questions-chase-DATE-2.md`), saying so.
+- A brief that waits for quiet hours to end checks every hold again when it wakes: quiet hours that end as a
+  midnight-bounded rest day begins hold it for the rest day's end instead of sending it then.
+- The quiet-day check keeps today's state as a candidate, and only a morning brief that went makes it the state the
+  next brief is compared with (`kit-quietday promote`, which the runners call). A run that fails or is canceled no
+  longer moves it, so what changed before it is still news the next morning.
+
 ## [1.8.26] - 2026-12-14
 
 ### Fixed

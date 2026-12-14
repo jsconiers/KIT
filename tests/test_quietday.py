@@ -50,12 +50,16 @@ def run(day, *args):
     return r
 
 
-def verdict(day, *extra):
+def verdict(day, *extra, delivered=True):
+    """The morning run's two calls: check --write before the model, and promote once the brief has gone (1.8.27)."""
     r = run(day, "check", "--write", "--json", *extra)
     try:
-        return json.loads(r.stdout)
+        out = json.loads(r.stdout)
     except ValueError:
         return {"error": r.stdout + r.stderr}
+    if delivered:
+        run(day, "promote")
+    return out
 
 
 (KIT / "QUEUE.md").write_text(QUEUE)
@@ -143,6 +147,28 @@ ok(r.returncode == 0 and r.stdout.startswith(("Quiet:", "Not quiet:")), "the pla
 before = state.read_text()
 verdict("2026-12-30", "--no-save")
 ok(state.read_text() == before, "--no-save keeps the state as it was")
+
+# A canceled morning, then a normal one (1.8.27): the canceled run's check never moves the state, so the next brief
+# still compares with the last one that went, and what changed in between is still news.
+(cache / "calendar-2026-12-29.json").unlink()
+verdict("2027-01-04")                                     # a brief that went
+(KIT / "QUEUE.md").write_text(QUEUE.replace("- [ ] **Call the plumber**\n",
+                                            "- [ ] **Call the plumber**\n- [ ] **Order the filters**\n"))
+v = verdict("2027-01-05", delivered=False)                # the run was canceled after its check
+ok(v.get("quiet") is False and "1 to-do(s) added" in v["reasons"], "the canceled morning saw the new to-do", v)
+ok(json.loads(state.read_text()).get("date") == "2027-01-04", "and left the state at the last brief that went")
+v = verdict("2027-01-06")
+ok(v.get("quiet") is False and "1 to-do(s) added" in v["reasons"] and v.get("since") == "2027-01-04",
+   "the next morning still reports it, compared with the last brief that went", v)
+v = verdict("2027-01-07")
+ok(v.get("quiet") is True, "and once that brief went, it isn't news again", v)
+r = run("2027-01-07", "promote")
+ok(r.returncode == 0 and "Nothing to promote" in r.stdout, "promote with no candidate from today changes nothing",
+   r.stdout)
+for name in ("run.sh", "run.ps1"):
+    src = (REPO / ("platform/mac/morning/" if name == "run.sh" else "platform/windows/morning/") / name).read_text()
+    ok("kit-quietday" in src and ("promote" in src.split("kit-quietday", 2)[-1] or '"promote"' in src),
+       f"{name} promotes the state after a brief goes")
 shutil.rmtree(TMP)
 print(f"\nquiet-day tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

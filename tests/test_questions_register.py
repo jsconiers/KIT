@@ -96,6 +96,21 @@ ok((KIT / "briefs/questions-register.md").is_file() and (KIT / "briefs/questions
 ok(not list(LIB.rglob("questions-ask-*")) and "Q-001 | Which region" in (LIB / "artifacts/Orders/questions.md")
    .read_text(), "the trackers are untouched", "")
 
+# A same-day rerun after the owner edited the drafts (1.8.27): the edits stay, and a numbered new draft goes beside.
+chase = KIT / "briefs/questions-chase-2026-12-11.md"
+rc, out, _ = run("register", "--chase", "--write")
+ok(chase.is_file() and not (KIT / "briefs/questions-chase-2026-12-11-2.md").exists(),
+   "a rerun with no edits replaces Kit's own draft", out)
+chase.write_text(chase.read_text() + "\nMY EDIT: call Sam first.\n")
+rc, out, _ = run("register", "--chase", "--write")
+second = KIT / "briefs/questions-chase-2026-12-11-2.md"
+ok("MY EDIT: call Sam first." in chase.read_text() and second.is_file() and "MY EDIT" not in second.read_text()
+   and "was changed since Kit wrote it" in out and str(second) in out,
+   "a rerun after an edit keeps it, and writes a numbered new draft, saying so", out)
+rc, out, _ = run("register", "--chase", "--write")
+ok(not (KIT / "briefs/questions-chase-2026-12-11-3.md").exists() and "MY EDIT" in chase.read_text(),
+   "the next rerun replaces its own numbered draft, not the edited one", out)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-questions register tests: {'all passed' if not fails else f'{len(fails)} failed'}")
 sys.exit(1 if fails else 0)

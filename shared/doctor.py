@@ -424,21 +424,42 @@ def check_mail_index():
 
 
 def check_offsite():
-    """When off-computer backup copies are set up, the last good copy should be recent."""
+    """When off-computer backup copies are set up, the newest copy should be recent. Since 1.8.27 the check goes by
+    the newest copy's own date (newest_made, from its name), not by when the copying last ran, so copies that stop
+    getting newer show; and the weekly recheck of a copy against its original shouldn't be overdue."""
     import json as _json
     st = LOGS / "backup-offsite.json"
     if not st.exists():
         return
     try:
         data = _json.loads(st.read_text(encoding="utf-8-sig"))
-        last = dt.datetime.fromisoformat(data["last_ok"])
+        made = data.get("newest_made") or ""
+        newest = dt.datetime.fromisoformat(made) if made else dt.datetime.fromisoformat(data["last_ok"])
+        ran = dt.datetime.fromisoformat(data["last_ok"])
     except Exception:  # noqa: BLE001
         add("warn", "Off-computer backup", "its status file can't be read")
         return
-    age = (dt.datetime.now() - last).days
-    check(age <= 2, "Off-computer backup",
-          f"{data.get('copies', '?')} copies, newest {data.get('newest', '?')}",
-          f"no good copy for {age} days (see .install/logs/backup-offsite.log)", "warn")
+    now = dt.datetime.now()
+    age, idle = (now - newest).days, (now - ran).days
+    if idle > 2:
+        add("warn", "Off-computer backup", f"the copying hasn't worked for {idle} days (see .install/logs/backup-offsite.log)")
+        return
+    if age > 2:
+        add("warn", "Off-computer backup", f"the newest copy, {data.get('newest', '?')}, is {age} days old: no newer "
+            "backup has been made or copied (see .install/logs/backup-offsite.log)")
+        return
+    verified = data.get("verified")
+    if made and verified is not None:
+        try:
+            checked = dt.date.fromisoformat(verified) if verified else None
+        except ValueError:
+            checked = None
+        if checked is None or (now.date() - checked).days > 14:
+            add("warn", "Off-computer backup", "no copy has been checked against its original in two weeks "
+                "(see .install/logs/backup-offsite.log)")
+            return
+    add("ok", "Off-computer backup", f"{data.get('copies', '?')} copies, newest {data.get('newest', '?')}"
+        + (f"; {data['repaired']} was copied again after it stopped matching" if data.get("repaired") else ""))
 
 
 def check_secrets():

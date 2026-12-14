@@ -488,6 +488,13 @@ finish() {
     echo "== sent failure notice" >> "$LOG"
   fi
 
+  # The quiet-day state moves only with a brief that went (1.8.27): kit-quietday check saved today's state as a
+  # candidate, and a run that failed or was canceled leaves the next brief comparing with the last one that went.
+  if [ "$MODE" = "morning" ] && [ -z "$TEST" ] && [ -f "$DONE" ] && [ "${QUIET_DAY:-off}" = "on" ] \
+     && [ -f "$KIT/.install/shared/bin/kit-quietday" ]; then
+    python3 "$KIT/.install/shared/bin/kit-quietday" promote >> "$LOG" 2>&1
+  fi
+
   # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
   run_alerts
 

@@ -18,6 +18,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import subprocess
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 WEEKDAYS = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
@@ -25,6 +26,28 @@ WEEKDAYS = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
 
 def fmt(d):
     return f"{d.day:02d}-{MONTHS[d.month - 1]}-{d.year}"
+
+
+def run_calendar(cmd, timeout=120):
+    """One run of the calendar command: ("events", [events]), ("empty", []), or ("failed", why). A command that
+    exits non-zero, prints nothing, or prints something other than a JSON list has failed: it's never read as a
+    day with no meetings (1.8.27). The dashboard and kit-degraded both go by it."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, ValueError, subprocess.SubprocessError) as ex:
+        return "failed", f"the calendar command didn't answer ({type(ex).__name__})"
+    if r.returncode != 0:
+        return "failed", f"the calendar command failed (exit {r.returncode})"
+    out = (r.stdout or "").strip()
+    if not out:
+        return "failed", "the calendar command printed nothing"
+    try:
+        events = json.loads(out)
+    except ValueError:
+        return "failed", "the calendar output wasn't readable"
+    if not isinstance(events, list):
+        return "failed", "the calendar output wasn't a list of events"
+    return ("events" if events else "empty"), events
 
 
 def cache_dir(kit):

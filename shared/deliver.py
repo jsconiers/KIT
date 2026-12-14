@@ -357,8 +357,9 @@ def ch_imessage(ctx):
         return False
     msg = ("[Test] " if ctx["test"] else "") + ctx["text"]
     # The rest day (REST_DAY, 1.8.18) and quiet hours (QUIET_HOURS, 1.8.23): the text waits for them to end; the
-    # next run after sends what was held. When quiet hours end within QUIET_HOURS_WAIT minutes, it waits for the end
-    # and goes then.
+    # next run after sends what was held. When quiet hours end within QUIET_HOURS_WAIT minutes, it waits for the end,
+    # then checks every hold again before it goes (1.8.27): quiet hours that end as a midnight-bounded rest day begins
+    # hold it for the rest day's end instead. It never waits twice.
     if not ctx["test"]:
         try:
             import kit_restday
@@ -366,7 +367,10 @@ def ch_imessage(ctx):
             if what == "wait":
                 say(f"imessage: quiet hours end in {int(arg // 60)} min; sending then")
                 time.sleep(arg)
-            elif what == "hold" and kit_restday.hold(msg, "brief", cfg=cfg):
+                what, arg = kit_restday.brief_decision(cfg=cfg)
+                if what == "wait":            # still inside them after the wait: hold it rather than wait again
+                    what = "hold"
+            if what == "hold" and kit_restday.hold(msg, "brief", cfg=cfg):
                 say("imessage: held for the end of the rest day or quiet hours (kit-restday list)")
                 return True
         except Exception as e:  # noqa: BLE001 - the rest day never stops a delivery

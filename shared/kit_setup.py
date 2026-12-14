@@ -76,9 +76,8 @@ ASK = [
 ALLOW += [
     # kit-heatmap: It reads the mail files you give it and Kit's own files, and writes only Kit's briefs.
     "Bash(kit-heatmap)", "Bash(kit-heatmap *)",
-    # kit-commitments: sweep reads session journals and, with --write, saves only Kit's own commitments list;
-    # mark changes only that list.
-    "Bash(kit-commitments sweep)", "Bash(kit-commitments sweep *)", "Bash(kit-commitments mark *)",
+    # kit-commitments: sweep reads session journals and, with --write, saves only Kit's own commitments list.
+    "Bash(kit-commitments sweep)", "Bash(kit-commitments sweep *)",
     # kit-actions: Proposing, listing, showing, and the log change nothing but Kit's own proposals.
     "Bash(kit-actions)", "Bash(kit-actions list)", "Bash(kit-actions list *)", "Bash(kit-actions show *)",
     "Bash(kit-actions log)", "Bash(kit-actions brief)", "Bash(kit-actions propose *)",
@@ -291,6 +290,8 @@ ALLOW += [
     "Bash(kit-printpatch check *)",
 ]
 ASK += [
+    # kit-commitments: mark records your verdict on a proposed commitment, so it asks every time.
+    "Bash(kit-commitments mark *)",
     # kit-actions: Approving a meeting action puts it in the queue, and dropping one decides it: each asks,
     # every time.
     "Bash(kit-actions approve *)", "Bash(kit-actions drop *)",
@@ -345,7 +346,8 @@ ASK += [
 ]
 # Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
 # record shows Kit added them (an owner's own rule of the same text stays).
-RETIRED_ALLOW = ["Bash(kit-library mirror *)", "Bash(kit-library fetch *)", "Bash(kit-docsite *)"]
+RETIRED_ALLOW = ["Bash(kit-commitments mark *)", "Bash(kit-library mirror *)", "Bash(kit-library fetch *)",
+                 "Bash(kit-docsite *)"]
 # <<< kit-commands
 
 # Claude Code hooks Kit adds to settings.json: the long-session token watchdog (kit-mcp-watch) on every MCP call's

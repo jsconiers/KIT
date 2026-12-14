@@ -24,6 +24,10 @@ import kit_template  # noqa: E402  (shared/kit_template.py)
 import kit_queue  # noqa: E402  (shared/kit_queue.py)
 import kit_settings  # noqa: E402  (shared/kit_settings.py: the Settings panel)
 import kit_health  # noqa: E402  (shared/kit_health.py: the health score badge)
+try:
+    import kit_calcache as kcal  # noqa: E402  (the calendar command's result, and the saved calendar)
+except ImportError:  # an older install without it
+    kcal = None
 
 # strftime no-pad hour: glibc/BSD use %-I, the Windows CRT uses %#I.
 HOUR = "%#I" if os.name == "nt" else "%-I"
@@ -207,14 +211,32 @@ def when_of(stamp):
 
 
 def schedule():
+    """The Today panel. A calendar command that fails (exits non-zero, prints nothing, or prints something that
+    isn't a list) is never shown as an empty day: the saved copy (kit-calcache) is shown with its age, or the panel
+    says the calendar is unavailable and why (1.8.27)."""
+    label = ""
     try:
-        r = subprocess.run(calendar_cmd(), capture_output=True, text=True, timeout=90)
-        evs = json.loads(r.stdout or "[]")
-    except Exception:  # noqa: BLE001
-        return ('<p class="empty">Calendar unavailable. Check the calendar command (CALENDAR_JSON_CMD in '
-                'the run settings, or kitcal) and that the calendar app is running.</p>')
-    if not evs:
+        if kcal is not None:
+            state, got = kcal.run_calendar(calendar_cmd(), timeout=90)
+        else:   # an older install without kit_calcache: as before, but a failed command still isn't an empty day
+            r = subprocess.run(calendar_cmd(), capture_output=True, text=True, timeout=90)
+            got = json.loads(r.stdout) if r.returncode == 0 and (r.stdout or "").strip() else None
+            state = "failed" if not isinstance(got, list) else ("events" if got else "empty")
+            got = got if isinstance(got, list) else "the calendar command failed"
+    except Exception as ex:  # noqa: BLE001
+        state, got = "failed", f"the calendar command didn't run ({type(ex).__name__})"
+    if state == "failed":
+        why = got
+        evs, label, kind = kcal.lookup(KIT, dt.date.today()) if kcal is not None else ([], "", None)
+        if kind is None:
+            return (f'<p class="empty">Calendar unavailable: {e(why)}. Check the calendar command (CALENDAR_JSON_CMD '
+                    'in the run settings, or kitcal) and that the calendar app is running.</p>')
+        if not evs:
+            return f'<p class="empty">The calendar didn\'t answer: {e(label)}. Nothing on it today.</p>'
+        got = evs
+    elif state == "empty":
         return '<p class="empty">Nothing on the calendar today.</p>'
+    evs = got
     rows = []
     for ev in evs:
         if ev.get("all_day"):
@@ -224,7 +246,8 @@ def schedule():
             when = f"{a.strftime(HOUR + ':%M')}–{b.strftime(HOUR + ':%M %p')}"
         cal = ev.get("calendar", "").split("|")[0]
         rows.append(f'<li><time>{e(when)}</time> {e(ev.get("title") or ev.get("subject", ""))} <span class="cal">{e(cal)}</span></li>')
-    return '<ul class="sched">' + "".join(rows) + "</ul>"
+    note = f'<p class="empty">The calendar didn\'t answer: {e(label)}.</p>' if label else ""
+    return note + '<ul class="sched">' + "".join(rows) + "</ul>"
 
 
 def staff():

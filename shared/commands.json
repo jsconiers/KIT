@@ -48,10 +48,14 @@
     {
       "name": "kit-commitments",
       "area": "day",
-      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions; you confirm",
+      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions; you confirm with `mark` (it asks, and each verdict is logged with who gave it)",
+      "changes": {"mark": "your verdicts on proposed commitments"},
       "session": {
-        "allow": ["sweep", "sweep *", "mark *"],
-        "allow_why": "sweep reads session journals and, with --write, saves only Kit's own commitments list; mark changes only that list."
+        "allow": ["sweep", "sweep *"],
+        "allow_why": "sweep reads session journals and, with --write, saves only Kit's own commitments list.",
+        "ask": ["mark *"],
+        "ask_why": "mark records your verdict on a proposed commitment, so it asks every time.",
+        "retired_allow": ["mark *"]
       }
     },
     {

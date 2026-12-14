@@ -144,6 +144,60 @@ def main():
         ok("saved calendar, may be stale" in txt, "degraded: the short text says the meetings are from the saved copy",
            txt)
 
+        # A calendar command that fails is never an empty day (1.8.27): the adapter, kit-degraded, and the dashboard.
+        sys.path.insert(0, str(HERE / "shared"))
+        import kit_calcache as kcal
+        quiet_fail = tmp / "quietfail.sh"
+        quiet_fail.write_text("#!/bin/sh\nexit 1\n")
+        quiet_fail.chmod(0o755)
+        silent = tmp / "silent.sh"
+        silent.write_text("#!/bin/sh\nexit 0\n")
+        silent.chmod(0o755)
+        empty_day = tmp / "empty.sh"
+        empty_day.write_text("#!/bin/sh\necho '[]'\n")
+        empty_day.chmod(0o755)
+        if os.name != "nt":
+            st, why = kcal.run_calendar([str(quiet_fail)])
+            ok(st == "failed" and "exit 1" in why, "adapter: exit 1 with no output is a failure", (st, why))
+            ok(kcal.run_calendar([str(silent)])[0] == "failed", "adapter: no output at all is a failure too")
+            ok(kcal.run_calendar([str(empty_day)]) == ("empty", []), "adapter: [] is an empty day")
+            ok(kcal.run_calendar([str(fake)])[0] == "events", "adapter: a list of events")
+            ok(kcal.run_calendar([str(tmp / "no-such-command")])[0] == "failed", "adapter: a missing command fails")
+            (kit / ".install/shared/morning/config").write_text(f'CALENDAR_JSON_CMD="{quiet_fail}"\n')
+            r = run(DEG, kit, "--reason", "test", "--print", now="2026-11-17T07:45")
+            ok("Nothing on the calendar today" not in r.stdout and "AAP GDS True-Up" in r.stdout
+               and "may be stale" in r.stdout, "degraded: a command that fails with no output uses the saved copy",
+               r.stdout + r.stderr)
+            # The dashboard's Today panel, run in a throwaway home.
+            dhome = tmp / "dhome"
+            dk = dhome / "Claude/Agents/kit"
+            (dk / ".install/shared/morning").mkdir(parents=True)
+            (dk / ".install/shared/morning/config").write_text(f'CALENDAR_JSON_CMD="{quiet_fail}"\n')
+            probe = ("import sys, json; sys.path.insert(0, sys.argv[1]); import dashboard; "
+                     "print(json.dumps(dashboard.schedule()))")
+            denv = {**os.environ, "HOME": str(dhome), "USERPROFILE": str(dhome), "KIT_DIR": str(dk)}
+
+            def panel():
+                r = subprocess.run([sys.executable, "-c", probe, str(HERE / "shared")], capture_output=True,
+                                   text=True, env=denv, timeout=120)
+                return json.loads(r.stdout) if r.stdout.strip() else r.stderr
+            got = panel()
+            ok("Nothing on the calendar today" not in got and "Calendar unavailable" in got and "exit 1" in got,
+               "dashboard: a failed command with no saved copy says the calendar is unavailable, and why", got)
+            today = __import__("datetime").date.today()
+            sc = dk / ".install/cache"
+            sc.mkdir(parents=True)
+            (sc / f"calendar-{today.isoformat()}.json").write_text(json.dumps({
+                "saved": f"{today.isoformat()}T06:30", "covers_from": today.isoformat(), "covers_to": today.isoformat(),
+                "events": [{"start": f"{today.isoformat()} 10:00", "end": f"{today.isoformat()} 10:30",
+                            "title": "Saved standup"}]}))
+            got = panel()
+            ok("Saved standup" in got and "didn't answer" in got and "may be stale" in got,
+               "dashboard: with a saved copy, its meetings with its age", got)
+            (dk / ".install/shared/morning/config").write_text(f'CALENDAR_JSON_CMD="{empty_day}"\n')
+            got = panel()
+            ok("Nothing on the calendar today" in got, "dashboard: a real empty day is still an empty day", got)
+
         # run.sh: a hung Outlook hands the cached events to the model run; an ok Outlook saves a copy.
         if shutil.which("zsh") and os.name != "nt":
             home = tmp / "home"

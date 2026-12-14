@@ -11,6 +11,7 @@ email addresses are masked.
 """
 import datetime as dt
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -326,14 +327,29 @@ def loose_ends(messages):
     return found
 
 
-def mark(cid, status, kit=None):
+def decisions_path(kit=None):
+    return (pathlib.Path(kit) if kit else KIT) / ".install" / "commitments" / "log.jsonl"
+
+
+def mark(cid, status, kit=None, by="the owner, in a session"):
+    """Record a verdict on a proposed commitment, and log it with who gave it (.install/commitments/log.jsonl).
+    `kit-commitments mark` asks every time in a session, and Kit's unattended runs can't run it (1.8.27)."""
     if status not in ("confirmed", "dropped", "proposed"):
         raise ValueError("status is confirmed, dropped, or proposed")
     rows = read_pending(kit)
     for r in rows:
         if r["id"].upper() == cid.upper():
+            before = r["status"]
             r["status"] = status
             write_pending(rows, kit)
+            log = decisions_path(kit)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            new = not log.exists()
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"when": dt.datetime.now().isoformat(timespec="seconds"), "id": r["id"],
+                                    "decision": status, "was": before, "action": r["action"], "by": by}) + "\n")
+            if new and os.name != "nt":
+                os.chmod(log, 0o600)
             return r
     raise KeyError(cid)
 
