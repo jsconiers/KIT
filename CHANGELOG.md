@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.28] - 2026-12-14
 
 ### Fixed
 - `test_publish_labels.py` and `test_team_chain_empty.py` on a machine with Kit installed: they set `KIT_DIR` to a
