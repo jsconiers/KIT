@@ -5,6 +5,13 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- The 1.8.29 checks of each brief hook's outcome (`test_runsh.sh`, `test_runps1.sh`) on macOS: they matched tabs with
+  `grep -P`, which macOS's grep doesn't have, so they failed there though run.sh and run.ps1 record the outcomes
+  correctly. They match a literal tab now.
+
 ## [1.8.29] - 2026-12-15
 
 ### Added

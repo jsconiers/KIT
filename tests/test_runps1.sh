@@ -400,8 +400,10 @@ grep -qx "mode morning" "$KIT/briefs/extra-good.py.txt" 2>/dev/null && grep -qx 
 [ ! -f "$KIT/briefs/extra-broken.py.txt" ] && [ ! -f "$KIT/briefs/extra-quiet.py.txt" ] && [ ! -f "$KIT/briefs/extra-README.txt.txt" ] \
   && ok "brief.d: failing, silent, and non-program hooks leave nothing" || bad "hook cleanup"
 T="$KIT/briefs/sections-morning.tsv"
-grep -qP '^good\.py\tok\t' "$T" && grep -qP '^broken\.py\tfailed\texit 1$' "$T" && grep -qP '^quiet\.py\tempty\t' "$T" \
-  && grep -qP '^pshook\.ps1\tok\t' "$T" && grep -qP '^README\.txt\toff\t' "$T" \
+TAB=$(printf '\t')                     # a literal tab: macOS's grep has no -P
+grep -q "^good\.py${TAB}ok${TAB}" "$T" && grep -q "^broken\.py${TAB}failed${TAB}exit 1\$" "$T" \
+  && grep -q "^quiet\.py${TAB}empty${TAB}" "$T" \
+  && grep -q "^pshook\.ps1${TAB}ok${TAB}" "$T" && grep -q "^README\.txt${TAB}off${TAB}" "$T" \
   && ok "1.8.29: each hook's outcome is recorded (ok, failed, empty, off)" || { bad "hook outcomes"; cat "$T"; }
 grep -qx "kit-ppmx pulse --brief --save" "$KIT/briefs/extra-ppmx-pulse.txt" 2>/dev/null && ok "ppmx pulse: on its day, in the morning brief" || bad "pulse"
 [ ! -f "$KIT/briefs/extra-arch-digest.txt" ] && ok "digest: not in the morning brief" || bad "digest in morning"

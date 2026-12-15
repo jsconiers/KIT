@@ -584,8 +584,10 @@ printf 'import sys\nsys.exit(0)\n' > "$KIT/.install/shared/deliver.py"     # a d
 TD=$(date +%Y-%m-%d)
 fresh; FAKE_EXEC="printf '# Morning brief\\n\\n## Calendar\\n\\n- standup\\n' > '$KIT/briefs/$TD.md'" run morning
 T="$KIT/briefs/sections-morning.tsv"
-grep -qP '^10-good\tok\t' "$T" && grep -qP '^20-empty\tempty\t' "$T" && grep -qP '^30-broken\tfailed\texit 4$' "$T" \
-  && grep -qP '^40-off\toff\t' "$T" && ok "1.8.29: each hook's outcome is recorded (ok, empty, failed, off)" \
+TAB=$(printf '\t')                     # a literal tab: macOS's grep has no -P
+grep -q "^10-good${TAB}ok${TAB}" "$T" && grep -q "^20-empty${TAB}empty${TAB}" "$T" \
+  && grep -q "^30-broken${TAB}failed${TAB}exit 4\$" "$T" \
+  && grep -q "^40-off${TAB}off${TAB}" "$T" && ok "1.8.29: each hook's outcome is recorded (ok, empty, failed, off)" \
   || { bad "hook outcomes"; cat "$T"; }
 grep -q "Texts that didn't go" "$KIT/briefs/extra-unsent.txt" 2>/dev/null \
   && ok "1.8.29: before the model, Kit's own sections are written (texts that didn't go)" || bad "briefprep before"
