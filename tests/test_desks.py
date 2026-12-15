@@ -160,6 +160,44 @@ ok(r.returncode == 0 and 'id="desks"' in html and "Replies you owe" in html,
    "an owner's template from before 1.8.23 gets the Desks panel anyway", r.stderr[-400:])
 tpl.unlink()
 
+# ---- the Recovery points panel (1.8.31): made, checked, and off this computer
+import datetime as _dt  # noqa: E402
+logs = KIT / ".install/logs"
+logs.mkdir(parents=True, exist_ok=True)
+r = run(REPO / "shared/dashboard.py")
+html = (KIT / "dashboard.html").read_text()
+ok('id="recovery"' in html and "none noted yet" in html and "no copies set up" in html,
+   "Recovery points: nothing noted yet, and no copies off the computer, both marked", html[-300:])
+_now = _dt.datetime.now().replace(microsecond=0)
+made = _now - _dt.timedelta(hours=3)
+name = f"kit-backup-{made:%Y%m%d-%H%M%S}.tar.gz.enc"
+(logs / "backup-status.json").write_text(json.dumps({"newest": name, "made": made.isoformat(),
+                                                    "checked": (made + _dt.timedelta(minutes=2)).isoformat(),
+                                                    "ok": True, "problems": 0}))
+older = f"kit-backup-{made - _dt.timedelta(days=1):%Y%m%d-%H%M%S}.tar.gz.enc"
+(logs / "backup-offsite.json").write_text(json.dumps({
+    "last_ok": (_now - _dt.timedelta(hours=1)).isoformat(), "newest": older, "newest_made": "",
+    "newest_arrived": (_now - _dt.timedelta(days=1)).isoformat(), "label": "iCloud Drive", "copies": 3,
+    "verified": "2026-12-10"}))
+r = run(REPO / "shared/dashboard.py")
+html = (KIT / "dashboard.html").read_text()
+import html as _html  # noqa: E402
+seg = _html.unescape(html.split('id="recovery"')[1].split("</section>")[0]) if 'id="recovery"' in html else ""
+ok("Backup made" in seg and f"{made:%a %d-%b %H:%M}" in seg and name in seg, "the newest backup and when it was made",
+   seg)
+ok("Checked" in seg and "the history restores" in seg, "when it was checked, and that it checked out", seg)
+ok("Reached iCloud Drive" in seg and "the newest backup isn't there yet" in seg and 'tag late' in seg.split(
+   "Reached iCloud Drive")[1] and "last checked against its original on 2026-12-10" in seg,
+   "when the newest copy reached iCloud, marked when the newest backup isn't there yet", seg)
+own = (REPO / "shared/templates/dashboard.html").read_text()
+own = "\n".join(ln for ln in own.splitlines() if 'id="recovery"' not in ln).replace(" $$recovery", "")
+tpl.write_text(own)
+r = run(REPO / "shared/dashboard.py")
+html = (KIT / "dashboard.html").read_text()
+ok(r.returncode == 0 and 'id="recovery"' in html and "Reached iCloud Drive" in html,
+   "an owner's template from before 1.8.31 gets the Recovery points panel anyway", r.stderr[-400:])
+tpl.unlink()
+
 # ---- the personal-life page
 (KIT / "QUEUE.md").write_text("# Queue\n\n## Owner\n\n"
                               "- [ ] **Renew the passport**: due 01-Dec-2026 (added 01-Nov-2026)\n"

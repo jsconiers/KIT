@@ -11,6 +11,12 @@ stops the run.
       briefs/extra-text-audit.txt  the sent-text audit (weekly; kit-textaudit)
       briefs/extra-principles.txt  the principles waived most last quarter, in the first weekly review of a
                                  quarter (kit-principles; work)
+      briefs/extra-handoffs-work.txt, -church.txt, -personal.txt   what you've handed off that's due a check-in
+                                 (drafted as it comes due), and in the weekly review what's due in the next 7 days:
+                                 each side its own section (kit-handoffs; 1.8.31)
+      briefs/extra-revisit.txt   decisions whose revisit conditions fired (weekly; kit-revisit; work; 1.8.31)
+      briefs/extra-homelab.txt   the home lab: services down, driver updates, Kit's local model address out of date
+                                 (weekly, after a check of the lab's services; kit-homelab; personal; 1.8.31)
       (a test run keeps no state and marks nothing as shown)
   kit-briefprep after-model RUN BRIEF        after the model wrote the brief, before delivery: "Not in this brief"
                                              at its end (kit-sections) and the audience preview
@@ -63,9 +69,14 @@ def before(mode, test):
         run(["kit-tuning", "brief"] + (["--no-mark"] if test else []), out="extra-tuning.txt")
     run(["kit-unsent", "brief"], out="extra-unsent.txt")
     run(["kit-approvals", "brief"], out="extra-approvals.txt")
+    for side in ("work", "church", "personal"):
+        run(["kit-handoffs", "brief", mode, f"--{side}"] + (["--no-write"] if test else []),
+            out=f"extra-handoffs-{side}.txt")
     if mode == "weekly":
         run(["kit-textaudit", "brief"], out="extra-text-audit.txt")
         run(["kit-principles", "brief"], out="extra-principles.txt")
+        run(["kit-revisit", "brief"], out="extra-revisit.txt")
+        run(["kit-homelab", "brief", "weekly"] + (["--no-check"] if test else []), out="extra-homelab.txt")
     return 0
 
 

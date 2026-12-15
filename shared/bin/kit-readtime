@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""kit-readtime: each document's reading time and reading level, section by section (1.8.31), with an executive
+summary that runs past a page, or a section far denser than the rest, flagged. Words only: no model call.
+
+  kit-readtime FILE... [--wpm N] [--page N] [--dense N] [--json] [--write]
+        a Word, PowerPoint, PDF, Markdown, or text file: for the whole document and each section (each heading's
+        text up to the next heading), the words, the reading time, the grade level (Flesch-Kincaid), and the
+        reading ease (Flesch, 0 to 100, higher is easier); then the flags:
+          - the executive summary (a section headed executive summary, summary, overview, abstract, or "at a
+            glance") longer than a page
+          - a section far denser than the rest: at least --dense grades (default 4) above the median section's
+            grade, among sections of 80 words or more
+        --write saves the report as briefs/readtime/<date>-<name>.md; --json prints it as JSON.
+
+Settings (shared/morning/config): READTIME_WPM, words a minute (default 230), and READTIME_PAGE_WORDS, the words
+on a page (default 500). The level is worked out from sentence length and syllables a word, like Word's own
+readability statistics; tables count toward the reading time and are left out of the level, since their cells
+aren't sentences. Exit status: 0, 1 when something is flagged, 2 when a file can't be read. Read-only except
+--write. Works the same on macOS and Windows.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import statistics
+import sys
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_daily as kd  # noqa: E402
+
+PROG = "kit-readtime"
+OUT = kd.BRIEFS / "readtime"
+SUMMARY = re.compile(r"(?i)^\s*(?:\d+(?:\.\d+)*\.?\s+)?(executive summary|summary|overview|abstract|at a glance|"
+                     r"management summary)\b")
+MIN_WORDS = 80
+WORD = re.compile(r"[A-Za-z0-9À-ɏ]+(?:['’][A-Za-z]+)*")
+
+
+class Fail(Exception):
+    pass
+
+
+def setting(key, default):
+    if os.environ.get(key):
+        return os.environ[key]
+    m = re.search(rf'^{key}="?([^"\n]*)"?', kd.read(kd.CONFIG), re.M)
+    return m.group(1).strip() if m and m.group(1).strip() else default
+
+
+def syllables(word):
+    """A word's syllables, by the usual vowel-group rule (good enough for a grade level; a number counts as one)."""
+    w = word.lower().replace("’", "'").strip("'")
+    if not w:
+        return 0
+    if w.isdigit() or len(w) <= 3:
+        return 1
+    w = re.sub(r"(?:[^laeiouysxzcgh]es|[^laeiouytd]ed|[^laeiouy]e)$", lambda m: m.group(0)[0], w)
+    w = re.sub(r"^y", "", w)
+    return max(1, len(re.findall(r"[aeiouy]{1,2}", w)))
+
+
+def sentences(text):
+    parts = [p for p in re.split(r"(?<=[.!?])[\"')\]]*\s+(?=[A-Z0-9\"'(\[])", text.strip()) if WORD.search(p)]
+    return max(1, len(parts))
+
+
+def measure(blocks):
+    """{"words", "time_words", "sentences", "syllables"} for blocks; tables count toward the time only."""
+    words = sents = syl = table = 0
+    for b in blocks:
+        ws = WORD.findall(b.text)
+        if b.kind == "row":
+            table += len(ws)
+            continue
+        if not ws:
+            continue
+        words += len(ws)
+        sents += sentences(b.text)
+        syl += sum(syllables(w) for w in ws)
+    return {"words": words, "time_words": words + table, "sentences": sents, "syllables": syl}
+
+
+def level(m):
+    """(grade, ease) for a measure, or (None, None) when it has no prose."""
+    if not m["words"] or not m["sentences"]:
+        return None, None
+    wps, spw = m["words"] / m["sentences"], m["syllables"] / m["words"]
+    grade = max(0.0, 0.39 * wps + 11.8 * spw - 15.59)
+    ease = min(100, max(0, 206.835 - 1.015 * wps - 84.6 * spw))      # as Word shows them: 0 to 100, grade 0 up
+    return round(grade, 1), round(ease)
+
+
+def ease_label(e):
+    if e is None:
+        return ""
+    for floor, label in ((90, "very easy"), (80, "easy"), (70, "fairly easy"), (60, "plain"),
+                         (50, "fairly difficult"), (30, "difficult")):
+        if e >= floor:
+            return label
+    return "very difficult"
+
+
+def duration(words, wpm):
+    secs = round(words / wpm * 60)
+    if secs < 60:
+        return f"{secs}s"
+    m, s = divmod(secs, 60)
+    if m < 60:
+        return f"{m}m {s:02d}s"
+    h, m = divmod(m, 60)
+    return f"{h}h {m:02d}m"
+
+
+def analyse(path, wpm, page, dense):
+    import kit_doctext
+    p = pathlib.Path(os.path.expanduser(str(path)))
+    if not p.is_file():
+        raise Fail(f"{p} isn't there")
+    try:
+        blocks = kit_doctext.blocks(p)
+    except Exception as e:  # noqa: BLE001 - one file that can't be read is reported, never a crash
+        raise Fail(f"{p.name} can't be read: {type(e).__name__}: {str(e)[:120]}")
+    order, groups = [], {}
+    for b in blocks:
+        if b.kind == "heading":
+            continue
+        key = b.section or ""
+        if key not in groups:
+            order.append(key)
+            groups[key] = []
+        groups[key].append(b)
+    sections = []
+    for key in order:
+        m = measure(groups[key])
+        g, e = level(m)
+        sections.append({"section": key or "(before the first heading)", "words": m["time_words"],
+                         "prose_words": m["words"], "sentences": m["sentences"],
+                         "time": duration(m["time_words"], wpm), "grade": g, "ease": e,
+                         "words_per_sentence": round(m["words"] / m["sentences"], 1) if m["sentences"] and m["words"]
+                         else None})
+    whole = measure([b for b in blocks if b.kind != "heading"])
+    g, e = level(whole)
+    flags = []
+    summ = next((s for s in sections if SUMMARY.match(s["section"])), None)
+    if summ and summ["words"] > page:
+        name = SUMMARY.match(summ["section"]).group(1).lower()
+        flags.append({"kind": "summary", "section": summ["section"],
+                      "text": f"The {name} runs past a page: {summ['words']:,} words, about "
+                              f"{summ['words'] / page:.1f} pages (a page is {page} words)"})
+    graded = [s for s in sections if s["grade"] is not None and s["prose_words"] >= MIN_WORDS]
+    if len(graded) >= 3:
+        mid = statistics.median(s["grade"] for s in graded)
+        for s in graded:
+            if s["grade"] >= mid + dense:
+                why = f"grade {s['grade']:g} against {mid:g} for the typical section"
+                if s["words_per_sentence"]:
+                    why += f", {s['words_per_sentence']:g} words a sentence"
+                flags.append({"kind": "dense", "section": s["section"],
+                              "text": f"\"{s['section']}\" is far denser than the rest: {why}"})
+    return {"file": p.name, "path": str(p), "words": whole["time_words"], "time": duration(whole["time_words"], wpm),
+            "grade": g, "ease": e, "ease_label": ease_label(e), "wpm": wpm, "page_words": page,
+            "sections": sections, "flags": flags}
+
+
+def render(r):
+    head = (f"Reading time and level: {r['file']}\n"
+            f"  The whole document: {r['words']:,} words, about {r['time']} at {r['wpm']} words a minute"
+            + (f"; grade {r['grade']:g}, reading ease {r['ease']} ({r['ease_label']})" if r["grade"] is not None else
+               "") + "\n")
+    width = min(48, max([len(s["section"]) for s in r["sections"]] + [7]))
+    rows = [f"  {'Section':<{width}}  {'Words':>6}  {'Time':>7}  {'Grade':>5}  {'Ease':>4}"]
+    for s in r["sections"]:
+        name = s["section"] if len(s["section"]) <= width else s["section"][:width - 1] + "…"
+        rows.append(f"  {name:<{width}}  {s['words']:>6,}  {s['time']:>7}  "
+                    f"{(format(s['grade'], 'g') if s['grade'] is not None else '-'):>5}  "
+                    f"{(str(s['ease']) if s['ease'] is not None else '-'):>4}")
+    flags = ["  Flags:"] + [f"  - {f['text']}" for f in r["flags"]] if r["flags"] else ["  Nothing flagged."]
+    return head + "\n".join(rows) + "\n" + "\n".join(flags)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description="Reading time and level, by section.")
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--wpm", type=int)
+    ap.add_argument("--page", type=int)
+    ap.add_argument("--dense", type=float, default=4.0)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true")
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    a = ap.parse_args(argv)
+    if not a.files:
+        print(__doc__.split("\n\n")[1])
+        return 2
+    try:
+        wpm = a.wpm if a.wpm is not None else int(setting("READTIME_WPM", "230"))
+        page = a.page if a.page is not None else int(setting("READTIME_PAGE_WORDS", "500"))
+    except ValueError:
+        print(f"{PROG}: READTIME_WPM and READTIME_PAGE_WORDS are whole numbers", file=sys.stderr)
+        return 2
+    if wpm <= 0 or page <= 0 or a.dense <= 0:
+        print(f"{PROG}: --wpm, --page, and --dense are above zero", file=sys.stderr)
+        return 2
+    reports, bad = [], 0
+    for f in a.files:
+        try:
+            reports.append(analyse(f, wpm, page, a.dense))
+        except Fail as e:
+            print(f"{PROG}: {e}", file=sys.stderr)
+            bad += 1
+    if a.json:
+        print(json.dumps(reports, indent=1, ensure_ascii=False))
+    else:
+        print("\n\n".join(render(r) for r in reports))
+    if a.write:
+        for r in reports:
+            out = OUT / f"{kd.today().isoformat()}-{kd.slug(pathlib.Path(r['file']).stem)}.md"
+            kd.write(out, f"# {render(r).splitlines()[0]}\n\n```\n" + "\n".join(render(r).splitlines()[1:]) + "\n```\n")
+            if not a.json:
+                print(f"Saved: {out}")
+    if bad:
+        return 2
+    return 1 if any(r["flags"] for r in reports) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

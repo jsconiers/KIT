@@ -253,6 +253,23 @@ if not WINDOWS and os.geteuid() != 0:
     ok(rc != 0 and "couldn't be read" in o and "older backups were kept" in o and after == before,
        "an unreadable folder: no backup is written and none is removed", o)
 
+# ---- recovery points (1.8.31): the newest backup's made and checked dates, for the dashboard -------------------
+status = kit / ".install/logs/backup-status.json"
+rc, out = bk(BACKUP_DIR=str(home / "bk2"), BACKUP_ENCRYPT="off")
+only = sorted((home / "bk2").glob("kit-backup-*"))[-1]
+st = json.loads(status.read_text(encoding="utf-8")) if status.exists() else {}
+stamp = only.name[11:26]
+ok(rc == 0 and st.get("newest") == only.name and st.get("ok") is True and st.get("checked")
+   and st.get("made") == f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}T{stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}",
+   "a backup notes the newest archive, when it was made (from its name), and that it checked out", st)
+first_check = st.get("checked")
+rc, out = bk("verify", repacked, BACKUP_DIR=str(home / "bk2"))
+ok(json.loads(status.read_text(encoding="utf-8")).get("checked") == first_check,
+   "checking another archive leaves the newest's record as it was")
+rc, out = bk("verify", BACKUP_DIR=str(home / "bk2"))
+st = json.loads(status.read_text(encoding="utf-8"))
+ok(rc == 0 and st.get("newest") == only.name and st.get("ok") is True, "verify of the newest notes its check", st)
+
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nbackup and restore tests: {'passed' if not fails else 'FAILED'}, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

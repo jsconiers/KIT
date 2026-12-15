@@ -50,7 +50,7 @@ FALLBACK = """<!doctype html>
 $audit_banner<div>$hero</div>$lane_you $lane_kit $lane_wait
 <section><h2>Today</h2>$schedule</section><section><h2>Briefs</h2>$briefs</section>
 <section><h2>Health</h2>$health_score<ul>$health_checks</ul><table><thead><tr><th></th>$runs_head</tr></thead><tbody>$runs_rows</tbody></table></section>
-<section><h2>Sprint</h2>$sprint</section><section><h2>Reviews</h2>$reviews</section><section><h2>Desks</h2>$desks</section><section><h2>Reliability</h2>$reliability</section><section><h2>Audit</h2>$audit</section><section><h2>Kit's staff</h2><ul>$staff</ul></section>
+<section><h2>Sprint</h2>$sprint</section><section><h2>Reviews</h2>$reviews</section><section><h2>Desks</h2>$desks</section><section><h2>Reliability</h2>$reliability</section><section><h2>Recovery points</h2>$recovery</section><section><h2>Audit</h2>$audit</section><section><h2>Kit's staff</h2><ul>$staff</ul></section>
 <section id="settings"><h2>Settings</h2>$settings</section>
 </body></html>
 """
@@ -522,6 +522,84 @@ def reliability_panel():
             + (f'<p class="meta">Alerts:</p><ul>{alerts}</ul>' if alerts else '<p class="meta">No reliability alerts.</p>'))
 
 
+def _ago(when):
+    days = (NOW - when).days
+    if when.date() == TODAY:
+        return "today"
+    if days <= 1 and when.date() == TODAY - dt.timedelta(days=1):
+        return "yesterday"
+    return f"{max(days, 1)} days ago"
+
+
+def _stamp(s):
+    try:
+        return dt.datetime.fromisoformat(s) if s else None
+    except (TypeError, ValueError):
+        return None
+
+
+def recovery_panel():
+    """Recovery points (1.8.31): when the newest backup was made, when it was last checked, and when a copy of it
+    left this computer, from kit-backup's .install/logs/backup-status.json and the off-computer copier's
+    backup-offsite.json (read-only; never a file's contents). A date older than two days is marked late."""
+    def load(name):
+        try:
+            d = json.loads((LOGS / name).read_text(encoding="utf-8-sig"))
+            return d if isinstance(d, dict) else {}
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            return {"unreadable": True}
+
+    def strip(title, tag, detail, late=False):
+        return (f'<li class="strip"><p class="strip-title">{e(title)}</p><div class="meta">'
+                f'<span class="tag{" late" if late else ""}">{e(tag)}</span>'
+                + (f'<span class="tag">{e(detail)}</span>' if detail else "") + "</div></li>")
+
+    st, off = load("backup-status.json"), load("backup-offsite.json")
+    rows = []
+    if st is None:
+        rows.append(strip("Backup made", "none noted yet", "kit-backup makes one and notes it here", True))
+    elif st.get("unreadable"):
+        rows.append(strip("Backup made", "its status file can't be read", ".install/logs/backup-status.json", True))
+    else:
+        made = _stamp(st.get("made"))
+        rows.append(strip("Backup made", f"{made:%a %d-%b %H:%M}, {_ago(made)}" if made else "unknown",
+                          st.get("newest", ""), not made or (NOW - made).days > 2))
+        checked = _stamp(st.get("checked"))
+        if checked and st.get("ok"):
+            rows.append(strip("Checked", f"{checked:%a %d-%b %H:%M}, {_ago(checked)}", "every file's checksum, and "
+                              "the history restores", (NOW - checked).days > 2))
+        elif checked:
+            n = st.get("problems") or 0
+            rows.append(strip("Checked", f"{checked:%a %d-%b %H:%M}: {n} problem{'s' if n != 1 else ''}",
+                              "kit-backup verify for the detail", True))
+        else:
+            rows.append(strip("Checked", "not yet", "kit-backup verify", True))
+    if off is None:
+        rows.append(strip("Off this computer", "no copies set up", "a lost or broken computer takes the backups "
+                          "with it", True))
+    elif off.get("unreadable"):
+        rows.append(strip("Off this computer", "its status file can't be read", ".install/logs/backup-offsite.json",
+                          True))
+    else:
+        label = str(off.get("label") or "Off this computer")
+        title = f"Reached {label}" if off.get("label") else label
+        arrived, ran = _stamp(off.get("newest_arrived")), _stamp(off.get("last_ok"))
+        newest_local = (st or {}).get("newest") if isinstance(st, dict) else None
+        behind = bool(newest_local and off.get("newest") and off.get("newest") != newest_local)
+        when = arrived or ran
+        tag = (f"{when:%a %d-%b %H:%M}, {_ago(when)}" if arrived else
+               f"by {when:%a %d-%b %H:%M}, {_ago(when)}" if when else "unknown")
+        detail = (f"the newest backup isn't there yet; the newest copy is {off.get('newest')}" if behind
+                  else str(off.get("newest") or ""))
+        verified = off.get("verified")
+        if verified:
+            detail += f"; a copy was last checked against its original on {verified}"
+        rows.append(strip(title, tag, detail, behind or not when or (NOW - when).days > 2))
+    return f'<ul class="strips">{"".join(rows)}</ul>'
+
+
 def sprint_panel():
     """The Sprint panel; also saves today's points-left snapshot for the burndown."""
     path = KIT / "QUEUE.md"
@@ -741,6 +819,7 @@ def main(argv):
         "runs_head": head, "runs_rows": rows, "audit": audit_html, "staff": staff(),
         "sprint": sprint_panel(), "reliability": reliability_panel(),
         "health_badge": badge, "health_score": score_html, "reviews": reviews_panel(), "desks": desks_panel(),
+        "recovery": recovery_panel(),
     }
     tpl = kit_template.find("dashboard.html", template_arg, "KIT_DASHBOARD_TEMPLATE")
     text = tpl.read_text(encoding="utf-8") if tpl else FALLBACK
@@ -748,7 +827,7 @@ def main(argv):
     if re.search(r"\$\{?settings\b", text):
         values["settings"] = settings
     # Sections added after a template was copied: put them in anyway, so an owner's copy still shows them.
-    late = {k: values.pop(k) for k in ("health_badge", "health_score", "reviews", "desks")
+    late = {k: values.pop(k) for k in ("health_badge", "health_score", "reviews", "desks", "recovery")
             if not re.search(r"\$\{?" + k + r"\b", text)}
     if "health_score" in late and _score:
         values["health_checks"] = "".join(
@@ -764,6 +843,8 @@ def main(argv):
         page = add_panel(page, "reviews", "Reviews", late["reviews"])
     if "desks" in late:
         page = add_panel(page, "desks", "Desks", late["desks"])
+    if "recovery" in late:
+        page = add_panel(page, "recovery", "Recovery points", late["recovery"])
     OUT.write_text(page)
     if "--open" in argv:
         if os.name == "nt":

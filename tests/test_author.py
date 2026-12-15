@@ -328,6 +328,63 @@ check(rc == 0 and "Removed Avery Stone." in o and "Avery" not in team.read_text(
 rc, o, e = run("readers", "reviewed", "The Lamp and the Road", "Nobody")
 check(rc == 1 and "no reader 'Nobody'" in e, "an unknown reader", e)
 
+# ---------------------------------------------------------------- writing pace (1.8.31)
+shutil.copy(ROOT / "shared/kit_restday.py", kit / ".install/shared/kit_restday.py")
+(kit / ".install/shared/morning/config").write_text('REST_DAY="saturday"\n')
+ms = tmp / "manuscript"
+ms.mkdir()
+(ms / "ch01.md").write_text("# Chapter One\n\n" + "word " * 1000)
+(ms / "ch02.md").write_text("# Chapter Two\n\n" + "word " * 500)
+rc, o, e = run("pace", "Ruth Retold", "--target", "10,000", "--deadline", "2027-01-30", "--file", str(ms),
+               "--chapters", "10", KIT_TODAY="2027-01-01")
+check(rc == 0 and "Writing goal for Ruth Retold: 10,000 words by Sat 30-Jan-2027, 10 chapters." in o
+      and "1,504 of 10,000 words (15%); 2 of 10 chapters, 8 left; not enough days counted yet, 340 a day needed over 25 "
+      "writing days to make Sat 30-Jan-2027" in o, "a goal: counted from a folder of chapters, the rest day left out",
+      o + e)
+(ms / "ch03.md").write_text("Chapter Three\n\n" + "word " * 2000)
+rc, o, e = run("pace", KIT_TODAY="2027-01-08")
+check(rc == 0 and "Ruth Retold: 3,506 of 10,000 words (35%); 3 of 10 chapters, 7 left; lately 286 words a day, 342 a "
+      "day needed over 19 writing days to make Sat 30-Jan-2027 (behind); at the recent pace it's done about "
+      "Sun 31-Jan-2027" in o and "over 28" not in o, "a week on: the pace measured, behind, and when it would be done",
+      o + e)
+rc, o, e = run("brief", "weekly", KIT_TODAY="2027-01-08")
+check("Writing pace for Ruth Retold: 3,506 of 10,000 words (35%); 3 of 10 chapters, 7 left; lately 286 words a day, "
+      "342 a day needed over 19 writing days to make Sat 30-Jan-2027 (behind) (kit-author pace)" in o
+      and o.startswith("Author (personal)"), "the weekly review's pace line", o + e)
+(ms / "ch04.md").write_text("Chapter Four\n\n" + "word " * 3000)
+rc, o, e = run("brief", "morning", KIT_TODAY="2027-01-09")
+log = json.loads((kit / "author/pace.json").read_text())["goals"]["Ruth Retold"]["log"]
+check("Writing pace" not in o and log[-1] == {"on": "2027-01-09", "words": 6508},
+      "the morning brief keeps the day's count, quietly", (o, log))
+single = tmp / "book.md"
+single.write_text("# The Book\n\nChapter 1\n\n" + "a " * 300 + "\n\nChapter 2\n\n" + "b " * 300)
+rc, o, e = run("pace", "One File", "--target", "5000", "--deadline", "2027-02-01", "--file", str(single),
+               KIT_TODAY="2027-01-09")
+check(rc == 0 and "6" in o and "of 5,000 words" in o, "a single file counts", o + e)
+check(run("pace", "One File", KIT_TODAY="2027-01-09")[1].count("chapters") == 0, "no chapter goal: no chapter count")
+sys.path.insert(0, str(ROOT / "tests"))
+import docfixtures  # noqa: E402
+shutil.copy(ROOT / "shared/kit_daily.py", kit / ".install/shared/kit_daily.py")
+wd = tmp / "draft.docx"
+docfixtures.docx(wd, [("title", "The Draft"), ("h1", "The Call"), ("p", "one two three four five"),
+                      ("h1", "The Road"), ("p", "six seven eight")])
+rc, o, e = run("pace", "Word Draft", "--target", "1000", "--deadline", "2027-02-01", "--file", str(wd),
+               "--chapters", "12", KIT_TODAY="2027-01-09")
+check(rc == 0 and "14 of 1,000 words (1%); 2 of 12 chapters, 10 left" in o,
+      "a Word manuscript: its words, and its top headings as chapters", o + e)
+rc, o, e = run("pace", "Hand Count", "--target", "4000", "--deadline", "2027-02-01", "--words", "1000",
+               KIT_TODAY="2027-01-01")
+rc, o, e = run("pace", "Hand Count", "--words", "1600", KIT_TODAY="2027-01-04")
+check(rc == 0 and "1,600 of 4,000 words (40%); lately 200 words a day" in o, "a goal counted by hand (--words)", o + e)
+rc, o, e = run("pace", "Hand Count", KIT_TODAY="2027-02-03")
+check("the date (Mon 01-Feb-2027) has passed with 2,400 words to go" in o, "a date that's passed", o + e)
+rc, o, e = run("pace", "Ruth Retold", "--file", str(tmp / "nowhere"))
+check(rc == 1 and "isn't there" in e, "a manuscript that isn't there is refused", e)
+rc, o, e = run("pace", "Hand Count", "--clear")
+check(rc == 0 and "Removed the writing goal for Hand Count" in o, "--clear", o + e)
+rc, o, e = run("pace", "New One", "--target", "1000")
+check(rc == 1 and "needs --target and --deadline" in e, "a goal needs a date", e)
+
 shutil.rmtree(tmp)
 print(f"\n{'FAILED' if fails else 'passed'}: kit-author, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

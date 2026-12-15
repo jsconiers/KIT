@@ -115,7 +115,8 @@ ok(rc == 2 and "0 to 100" in err, "confidence is 0 to 100", err)
 
 for name in ("kit-textback", "kit-library"):
     src = (REPO / "shared/bin" / name).read_text()
-    ok('"decision-journal")' in src, f"{name} keeps the journal from texts")
+    closed = src.split("TEXT_CLOSED = (")[1].split(")")[0]
+    ok('"decision-journal"' in closed, f"{name} keeps the journal from texts")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-decision-journal tests: {P} passed, {F} failed")

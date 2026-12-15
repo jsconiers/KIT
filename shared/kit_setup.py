@@ -74,6 +74,9 @@ ASK = [
 # Kit's own commands: what Claude Code runs without asking in a session (ALLOW), and what asks every time (ASK),
 # each command with its reason.
 ALLOW += [
+    # kit-handoffs: Its reading commands; checkins --write saves only Kit's own drafts, never sent.
+    "Bash(kit-handoffs)", "Bash(kit-handoffs list)", "Bash(kit-handoffs list *)", "Bash(kit-handoffs checkins)",
+    "Bash(kit-handoffs checkins *)",
     # kit-heatmap: It reads the mail files you give it and Kit's own files, and writes only Kit's briefs.
     "Bash(kit-heatmap)", "Bash(kit-heatmap *)",
     # kit-commitments: sweep reads session journals and, with --write, saves only Kit's own commitments list.
@@ -190,6 +193,8 @@ ALLOW += [
     "Bash(kit-360 *)",
     # kit-iadrift: It only reads the IA and the GDS.
     "Bash(kit-iadrift *)",
+    # kit-readtime: It reads the files you give it and writes only Kit's briefs.
+    "Bash(kit-readtime)", "Bash(kit-readtime *)",
     # kit-patterns: Its reading commands; draft --write adds a card, so Claude Code asks.
     "Bash(kit-patterns list)", "Bash(kit-patterns list *)", "Bash(kit-patterns find *)", "Bash(kit-patterns check)",
     "Bash(kit-patterns check *)",
@@ -205,6 +210,8 @@ ALLOW += [
     # kit-principles: It reads the ADRs; tag writes only its ledger beside them and report --write only its
     # report.
     "Bash(kit-principles)", "Bash(kit-principles *)",
+    # kit-revisit: It reads the ADRs; its other commands write only its ledger beside them, and ack asks.
+    "Bash(kit-revisit)", "Bash(kit-revisit *)",
     # kit-links: The cross-reference graph reads the library and Kit's [work] queue items, and writes, only with
     # --write, a report in the project's reviews/.
     "Bash(kit-links)", "Bash(kit-links *)",
@@ -244,6 +251,9 @@ ALLOW += [
     "Bash(kit-peer-lessons states *)",
     # kit-peers: It reads Kit's own files and the team cache, and writes only peers.html in Kit's folder.
     "Bash(kit-peers)", "Bash(kit-peers *)",
+    # kit-homelab: It reads the lab list and asks your own services what they serve; check keeps their answers.
+    "Bash(kit-homelab)", "Bash(kit-homelab list)", "Bash(kit-homelab list *)", "Bash(kit-homelab check)",
+    "Bash(kit-homelab check *)", "Bash(kit-homelab drivers)", "Bash(kit-homelab kit-model)",
     # kit-brieflint: Checking a brief, listing the rules, and reading the log only read.
     "Bash(kit-brieflint check *)", "Bash(kit-brieflint rules)", "Bash(kit-brieflint log)",
     "Bash(kit-brieflint log *)",
@@ -349,9 +359,13 @@ ASK += [
     "Bash(kit-second-opinion run *)", "Bash(kit-second-opinion check *)", "Bash(kit-second-opinion set *)",
     # kit-rehearse: A rehearsal runs Claude on a document (a paid run), so it asks first.
     "Bash(kit-rehearse *)",
+    # kit-revisit: ack records that you've looked at a decision again, so it asks.
+    "Bash(*kit-revisit ack*)",
     # kit-peer-lessons: Accepting adds another person's lesson to the ones every session loads, and declining
     # decides it: each asks.
     "Bash(kit-peer-lessons accept *)", "Bash(kit-peer-lessons decline *)",
+    # kit-homelab: kit-model --apply changes models.json, so it asks.
+    "Bash(kit-homelab kit-model --apply)", "Bash(kit-homelab kit-model --apply *)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.

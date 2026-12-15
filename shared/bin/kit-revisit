@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""kit-revisit: ADR revisit triggers (1.8.31). Each decision can carry "revisit when" conditions (a date, a vendor
+release, a volume threshold), and the weekly review lists the ones that fired until you've revisited the decision.
+
+  kit-revisit [--all] [--json]         each ADR's conditions: fired (and why), waiting, or one only you can check
+                                       (--all: the acknowledged ones and ADRs with no conditions too)
+  kit-revisit add ADR-0012 "CONDITION" add a condition in the ledger (the ADR file itself is never changed)
+  kit-revisit drop ADR-0012 N          drop the ledger's condition N (as kit-revisit numbers it)
+  kit-revisit seen "PRODUCT VERSION" [--on DATE]
+                                       a vendor release is out (PostgreSQL 17); the radar's eol.json counts too
+  kit-revisit measure "METRIC" VALUE [--on DATE]
+                                       the latest measure of a volume (orders per day 52000; 1.2m and 50k work)
+  kit-revisit ack ADR-0012 [N] [--note TEXT]
+                                       you've revisited it: its fired conditions (or condition N) stop being listed.
+                                       A threshold that's acknowledged fires again only if the measure passes it
+                                       again after falling back
+  kit-revisit brief                    the weekly review's section (work): the conditions that fired and aren't
+                                       acknowledged, and nothing when none have
+
+Conditions, in the ADR under a "Revisit when" heading (one per bullet) or on a line "Revisit when: A; B; C":
+  a date                 "2027-06-30" or "on 30-Jun-2027": fires on the day
+  a vendor release       "PostgreSQL 17 is released", "when Kafka 4 ships", "release: Java 25": fires when you've
+                         recorded it (seen) or when the radar folder's eol.json lists that release or a later one
+                         (other names from kit-depradar's list and the radar's aliases.json count)
+  a threshold            "orders per day > 50000", "storage used >= 80", "p99 latency ms > 250": fires when the
+                         latest measure recorded passes it
+  anything else          listed for you to check; Kit never fires it
+
+The ledger is revisit-ledger.json in the decisions folder (memory/context/decisions.md's Folder line; default
+decisions/ in the library root). Work only. Read-only apart from add, drop, seen, measure, and ack.
+"""
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import re
+import sys
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_daily as kd  # noqa: E402
+import kit_ledger  # noqa: E402
+
+PROG = "kit-revisit"
+HEADING = re.compile(r"^\s*#{1,6}\s*revisit\s+(when|if|triggers?)\b", re.I)
+INLINE = re.compile(r"(?im)^\s*\**revisit\s+(?:when|if)\**\s*:\**\s*(.+)$")
+DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Z][a-z]{2}-\d{4})\b")
+THRESH = re.compile(r"^(?P<metric>[A-Za-z][\w %/().'-]*?)\s*(?P<op>>=|<=|≥|≤|>|<)\s*(?P<num>[\d,]*\.?\d+)\s*"
+                    r"(?P<suf>[kKmMbB])?\b\s*(?P<unit>[A-Za-z%/]*)\s*$")
+RELEASE = [re.compile(r"^(?:when\s+)?(?P<prod>[A-Za-z][\w .+#/-]*?)\s+v?(?P<ver>\d+(?:\.\d+)*)\s+"
+                      r"(?:is\s+)?(?:released|ships|shipped|is out|comes out|goes ga|is ga|ga)\b", re.I),
+           re.compile(r"^release\s*:\s*(?P<prod>[A-Za-z][\w .+#/-]*?)\s+v?(?P<ver>\d+(?:\.\d+)*)\s*$", re.I)]
+MULT = {"k": 1e3, "m": 1e6, "b": 1e9}
+
+
+class Fail(Exception):
+    pass
+
+
+def _load(name):
+    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), str(BIN / name))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+_PR = None
+
+
+def principles():
+    global _PR
+    if _PR is None:
+        _PR = _load("kit-principles")
+    return _PR
+
+
+def decisions_dir():
+    d = principles().decisions_dir()
+    if not d:
+        raise Fail("no decisions folder: set the library root (memory/context/library.md) or the Folder line in "
+                   "memory/context/decisions.md")
+    return d
+
+
+def ledger_path():
+    return decisions_dir() / "revisit-ledger.json"
+
+
+def load():
+    d = kit_ledger.load(ledger_path(), {}, desk=PROG)
+    for k, v in (("conditions", {}), ("seen", []), ("measures", {}), ("acks", {})):
+        d.setdefault(k, v)
+    return d
+
+
+def norm(s):
+    return " ".join(re.findall(r"[a-z0-9%]+", (s or "").lower()))
+
+
+def number(num, suf=""):
+    v = float(num.replace(",", ""))
+    return v * MULT.get((suf or "").lower(), 1)
+
+
+def vkey(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v)))
+
+
+def ge(a, b):
+    """Version a is b or later (17.1 >= 17; 17 >= 17.0)."""
+    ka, kb = vkey(a), vkey(b)
+    n = max(len(ka), len(kb))
+    return ka + (0,) * (n - len(ka)) >= kb + (0,) * (n - len(kb))
+
+
+def parse(text):
+    """A condition's kind and fields: {"kind": date|release|threshold|watch, ...}."""
+    t = " ".join(re.sub(r"^\s*[-*+]\s*|\s*\([^)]*\)\s*$", "", text or "").split()).strip().rstrip(".")
+    if not t:
+        return None
+    for rx in RELEASE:
+        m = rx.match(t)
+        if m:
+            return {"kind": "release", "text": t, "product": m.group("prod").strip(), "version": m.group("ver")}
+    m = THRESH.match(t)
+    if m:
+        op = {"≥": ">=", "≤": "<="}.get(m.group("op"), m.group("op"))
+        return {"kind": "threshold", "text": t, "metric": m.group("metric").strip(), "op": op,
+                "value": number(m.group("num"), m.group("suf")), "unit": m.group("unit") or ""}
+    m = DATE.search(t)
+    if m:
+        d = kd.parse_date(m.group(1))
+        if d:
+            return {"kind": "date", "text": t, "date": d.isoformat()}
+    return {"kind": "watch", "text": t}
+
+
+def from_adr(text):
+    """The conditions an ADR states: the bullets under a "Revisit when" heading, and a "Revisit when:" line."""
+    out = []
+    lines = (text or "").splitlines()
+    for i, ln in enumerate(lines):
+        if HEADING.match(ln):
+            for nxt in lines[i + 1:]:
+                if re.match(r"^\s*#{1,6}\s", nxt):
+                    break
+                if re.match(r"^\s*[-*+]\s+\S", nxt):
+                    out.append(nxt)
+    for m in INLINE.finditer(text or ""):
+        out += [x for x in re.split(r";", m.group(1)) if x.strip()]
+    return [c for c in (parse(x) for x in out) if c]
+
+
+def all_conditions(ddir, data):
+    """{adr: {"title", "file", "conds": [cond + {"n", "from"}]}} from the ADR files and the ledger."""
+    rows = {}
+    for aid, info in principles().adrs(ddir).items():
+        conds = from_adr(kd.read(ddir / info["file"]))
+        rows[aid] = {"title": info["title"], "file": info["file"], "conds": [dict(c, **{"from": "adr"}) for c in conds]}
+    for aid, extra in (data.get("conditions") or {}).items():
+        row = rows.setdefault(aid, {"title": "(no ADR file)", "file": "", "conds": []})
+        row["conds"] += [dict(parse(x) or {"kind": "watch", "text": x}, **{"from": "ledger"}) for x in extra]
+    for row in rows.values():
+        for i, c in enumerate(row["conds"], 1):
+            c["n"] = i
+    return rows
+
+
+def radar_releases():
+    """[(product, cycle)] from the radar folder's eol.json, and kit-depradar's names for each product."""
+    try:
+        import kit_radar as kr
+        root = kr.library_root()
+        radar = kr.radar_dir(root) if root else None
+    except Exception:  # noqa: BLE001 - no radar set up: no releases from it
+        return [], None
+    if not radar:
+        return [], None
+    try:
+        data = json.loads((radar / "eol.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return [], radar
+    entries = data.get("entries", data) if isinstance(data, dict) else data
+    out = []
+    for e in entries if isinstance(entries, list) else []:
+        if isinstance(e, dict) and e.get("product") and str(e.get("cycle", e.get("version", ""))).strip():
+            out.append((str(e["product"]), str(e.get("cycle", e.get("version")))))
+    return out, radar
+
+
+_NAMES = {}
+
+
+def names(product, radar):
+    key = product.lower()
+    if key not in _NAMES:
+        found = {product}
+        try:
+            dr = _load("kit-depradar")
+            for k, v in dr.ALIASES.items():
+                if norm(k) == norm(product) or any(norm(x) == norm(product) for x in v):
+                    found.update(v)
+                    found.add(k)
+            if radar:
+                for n in list(found):
+                    found.update(dr.names_for(n, radar))
+        except Exception:  # noqa: BLE001 - the radar's own names aren't needed to match the product's own name
+            pass
+        _NAMES[key] = {norm(n) for n in found if n}
+    return _NAMES[key]
+
+
+def check(c, data, today, rel):
+    """(fired, why) for one condition."""
+    k = c["kind"]
+    if k == "date":
+        d = dt.date.fromisoformat(c["date"])
+        return (d <= today, f"{kd.fmt(d)} has come" if d <= today else f"on {kd.fmt(d)}")
+    if k == "release":
+        releases, radar = rel
+        want = names(c["product"], radar)
+        for s in data.get("seen") or []:
+            if norm(s.get("product")) in want and ge(s.get("version"), c["version"]):
+                return True, f"{s['product']} {s['version']} is out, recorded {kd.fmt(kd.parse_date(s.get('on')))}"
+        for prod, cyc in releases:
+            if norm(prod) in want and ge(cyc, c["version"]):
+                return True, f"{prod} {cyc} is out, the radar's eol.json lists it"
+        return False, f"when {c['product']} {c['version']} is out"
+    if k == "threshold":
+        ms = [m for key, vals in (data.get("measures") or {}).items() if norm(key) == norm(c["metric"])
+              for m in vals]
+        if not ms:
+            return False, "no measure recorded yet (kit-revisit measure)"
+        last = max(ms, key=lambda m: m.get("on", ""))
+        v = float(last["value"])
+        hit = {">": v > c["value"], ">=": v >= c["value"], "<": v < c["value"], "<=": v <= c["value"]}[c["op"]]
+        shown = f"{v:,.0f}" if v == int(v) else f"{v:,}"
+        return hit, f"{c['metric']} was {shown} on {kd.fmt(kd.parse_date(last.get('on')))}"
+    return False, "for you to check"
+
+
+def acked(data, aid, c, why):
+    a = (data.get("acks") or {}).get(f"{aid}#{c['n']}")
+    if not a:
+        return False
+    if c["kind"] == "threshold":
+        # Acknowledged at a measure that had passed: it fires again only after a measure that hadn't.
+        ms = sorted([m for key, vals in (data.get("measures") or {}).items() if norm(key) == norm(c["metric"])
+                     for m in vals], key=lambda m: m.get("on", ""))
+        since = [m for m in ms if m.get("on", "") > a.get("on", "")]
+        fell = any(not {">": float(m["value"]) > c["value"], ">=": float(m["value"]) >= c["value"],
+                        "<": float(m["value"]) < c["value"], "<=": float(m["value"]) <= c["value"]}[c["op"]]
+                   for m in since)
+        return not fell
+    return True
+
+
+def evaluate(today=None):
+    today = today or kd.today()
+    ddir = decisions_dir()
+    data = load()
+    rel = radar_releases()
+    out = []
+    for aid, row in sorted(all_conditions(ddir, data).items()):
+        for c in row["conds"]:
+            fired, why = check(c, data, today, rel)
+            state = "fired" if fired else ("check" if c["kind"] == "watch" else "waiting")
+            if fired and acked(data, aid, c, why):
+                state = "acknowledged"
+            out.append({"adr": aid, "title": row["title"], "n": c["n"], "kind": c["kind"], "text": c["text"],
+                        "from": c["from"], "state": state, "why": why})
+    return out
+
+
+def cmd_list(a):
+    rows = evaluate()
+    shown = [r for r in rows if a.all or r["state"] != "acknowledged"]
+    if a.json:
+        print(json.dumps(shown, indent=1))
+        return 0
+    if not shown:
+        print("No revisit conditions yet. Add a \"Revisit when\" section to an ADR, or kit-revisit add.")
+        return 0
+    cur = None
+    for r in shown:
+        if r["adr"] != cur:
+            cur = r["adr"]
+            print(f"{r['adr']} {r['title']}")
+        mark = {"fired": "FIRED", "waiting": "waiting", "check": "you check", "acknowledged": "revisited"}[r["state"]]
+        print(f"  {r['n']}. {r['text']} [{mark}: {r['why']}]" + (" (ledger)" if r["from"] == "ledger" else ""))
+    return 0
+
+
+def edit_ledger():
+    return kit_ledger.edit(ledger_path(), {}, desk=PROG)
+
+
+def adr_id(s):
+    m = re.fullmatch(r"(?i)(?:adr-?)?(\d{1,5})", (s or "").strip())
+    if not m:
+        raise Fail(f"an ADR is ADR-0012 (or 12), not {s!r}")
+    return f"ADR-{int(m.group(1)):04d}"
+
+
+def cmd_add(a):
+    aid = adr_id(a.adr)
+    c = parse(a.condition)
+    if not c:
+        raise Fail("the condition is empty")
+    with edit_ledger() as d:
+        d.setdefault("conditions", {}).setdefault(aid, []).append(c["text"])
+    kind = {"date": "a date", "release": "a vendor release", "threshold": "a threshold",
+            "watch": "one for you to check (Kit can't fire it)"}[c["kind"]]
+    print(f"{aid}: added \"{c['text']}\" ({kind}).")
+    return 0
+
+
+def cmd_drop(a):
+    aid = adr_id(a.adr)
+    rows = all_conditions(decisions_dir(), load()).get(aid, {"conds": []})["conds"]
+    c = next((x for x in rows if x["n"] == a.n), None)
+    if not c:
+        raise Fail(f"{aid} has no condition {a.n} (kit-revisit --all)")
+    if c["from"] != "ledger":
+        raise Fail(f"{aid}'s condition {a.n} is in the ADR itself: change it there")
+    with edit_ledger() as d:
+        lst = d.setdefault("conditions", {}).get(aid) or []
+        if c["text"] in lst:
+            lst.remove(c["text"])
+        if not lst:
+            d["conditions"].pop(aid, None)
+    print(f"{aid}: dropped \"{c['text']}\".")
+    return 0
+
+
+def on_date(s):
+    if not s:
+        return kd.today()
+    d = kd.parse_date(s)
+    if not d:
+        raise Fail(f"--on is a date, not {s!r}")
+    return d
+
+
+def cmd_seen(a):
+    m = re.match(r"^\s*(?P<prod>.+?)\s+v?(?P<ver>\d+(?:\.\d+)*)\s*$", a.release or "")
+    if not m:
+        raise Fail('seen takes the product and its version: "PostgreSQL 17"')
+    on = on_date(a.on)
+    with edit_ledger() as d:
+        d.setdefault("seen", []).append({"product": m.group("prod"), "version": m.group("ver"), "on": on.isoformat()})
+    print(f"Recorded: {m.group('prod')} {m.group('ver')} is out ({kd.fmt(on)}).")
+    return 0
+
+
+def cmd_measure(a):
+    m = re.fullmatch(r"\s*([\d,]*\.?\d+)\s*([kKmMbB])?\s*", a.value or "")
+    if not m:
+        raise Fail(f"the value is a number (52000, 52,000, 52k), not {a.value!r}")
+    v = number(m.group(1), m.group(2))
+    on = on_date(a.on)
+    metric = " ".join(a.metric.split())
+    with edit_ledger() as d:
+        ms = d.setdefault("measures", {})
+        key = next((k for k in ms if norm(k) == norm(metric)), metric)
+        ms.setdefault(key, []).append({"value": v, "on": on.isoformat()})
+    print(f"Recorded: {metric} {v:,.0f} on {kd.fmt(on)}." if v == int(v) else f"Recorded: {metric} {v:,} on {kd.fmt(on)}.")
+    return 0
+
+
+def cmd_ack(a):
+    aid = adr_id(a.adr)
+    rows = [r for r in evaluate() if r["adr"] == aid]
+    pick = [r for r in rows if (a.n is None and r["state"] == "fired") or r["n"] == a.n]
+    if not pick:
+        raise Fail(f"{aid} has nothing fired to acknowledge" if a.n is None else f"{aid} has no condition {a.n}")
+    today = kd.today().isoformat()
+    with edit_ledger() as d:
+        for r in pick:
+            d.setdefault("acks", {})[f"{aid}#{r['n']}"] = {"on": today, "note": (a.note or "")[:300]}
+    print(f"{aid}: revisited ({', '.join(str(r['n']) for r in pick)}). It's no longer listed.")
+    return 0
+
+
+def cmd_brief(a):
+    try:
+        rows = [r for r in evaluate() if r["state"] == "fired"]
+    except Fail:
+        return 0
+    if not rows:
+        return 0
+    adrs = sorted({r["adr"] for r in rows})
+    out = ["Decisions to revisit",
+           f"[work] {len(rows)} revisit condition{'s' if len(rows) != 1 else ''} fired on {len(adrs)} "
+           f"decision{'s' if len(adrs) != 1 else ''} (kit-revisit; kit-revisit ack ADR when you've looked again):"]
+    for r in rows:
+        out.append(f"- [work] {r['adr']} {kd.clip(r['title'], 70)}: {kd.clip(r['text'], 70)} ({r['why']})")
+    print("\n".join(out))
+    return 0
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog=PROG, description="ADR revisit triggers.")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--json", action="store_true")
+    sub = p.add_subparsers(dest="cmd")
+    ad = sub.add_parser("add")
+    ad.add_argument("adr")
+    ad.add_argument("condition")
+    dr = sub.add_parser("drop")
+    dr.add_argument("adr")
+    dr.add_argument("n", type=int)
+    se = sub.add_parser("seen")
+    se.add_argument("release")
+    se.add_argument("--on")
+    me = sub.add_parser("measure")
+    me.add_argument("metric")
+    me.add_argument("value")
+    me.add_argument("--on")
+    ak = sub.add_parser("ack")
+    ak.add_argument("adr")
+    ak.add_argument("n", type=int, nargs="?")
+    ak.add_argument("--note")
+    sub.add_parser("brief")
+    try:
+        if argv and argv[0] in ("-h", "--help", "help"):
+            print(__doc__)
+            return 0
+        a = p.parse_args(argv)
+        fn = {"add": cmd_add, "drop": cmd_drop, "seen": cmd_seen, "measure": cmd_measure, "ack": cmd_ack,
+              "brief": cmd_brief}.get(a.cmd, cmd_list)
+        return fn(a)
+    except Fail as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

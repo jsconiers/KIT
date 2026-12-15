@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""kit-handoffs: what you've handed to whom, and by when, with a check-in drafted when it's due (1.8.31). Work, church,
+and personal handoffs are kept apart: each side has its own file, its own IDs (W1, C1, P1), its own section of the
+brief, and its own check-in drafts.
+
+  kit-handoffs add "WHAT" --to WHO --by DATE --work|--church|--personal [--check DATE] [--note TEXT] [--as-is]
+        WHO is a role for work ("release manager", "the DBA team"), never a person's name or an address; for church
+        and personal, a first name or a role ("Elder Grace", "the head deacon"). The check-in date defaults to two
+        days before --by (a weekday for work, never on the rest day), and never before today. A work WHO that reads
+        like a person's name is refused; --as-is keeps it.
+  kit-handoffs [list] [--work|--church|--personal] [--all]
+        the open handoffs (--all: done and dropped too), soonest first, with the ones due a check-in marked
+  kit-handoffs ID done [--note TEXT]        it's done (or handed back)
+  kit-handoffs ID drop [--note TEXT]        it's no longer needed
+  kit-handoffs ID push DATE [--check DATE]  a new by-date (agreed with them); the check-in moves with it
+  kit-handoffs ID checked [--next DATE]     you've checked in; the next check-in (default: the by-date, or 3 days on
+                                            once that's passed)
+  kit-handoffs checkins [--work|--church|--personal] [--write] [--force]
+        the handoffs due a check-in (the check-in date has come, or the by-date has passed): a short note for each,
+        saved with --write as handoffs/drafts/ID-checkin.md (an existing draft is kept unless --force). Kit never
+        sends anything: you send it, or not, and then mark it checked.
+  kit-handoffs brief morning|weekly --work|--church|--personal [--no-write]
+        the brief's section for one side, and nothing when there's nothing to say: the check-ins due (drafted as they
+        come due, unless --no-write), and in the weekly review what's due in the next 7 days. Work lines are tagged
+        [work]; the church and personal sections are titled so and never carry work.
+
+The files are handoffs/work.json, handoffs/church.json, and handoffs/personal.json in Kit's folder (readable only by
+you, kept out of git by the folder's own .gitignore, in the encrypted backup, and never read by text-back).
+"""
+import argparse
+import contextlib
+import datetime as dt
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_daily as kd  # noqa: E402
+import kit_ledger  # noqa: E402
+
+PROG = "kit-handoffs"
+FOLDER = kd.KIT / "handoffs"
+DRAFTS = FOLDER / "drafts"
+SIDES = {"work": "W", "church": "C", "personal": "P"}
+BY_PREFIX = {v: k for k, v in SIDES.items()}
+ROLE_WORDS = set("""manager lead leads team architect architects engineer engineers director owner owners analyst admin
+administrator developer developers dba sponsor vendor contractor pm po scrum master support desk office officer chair
+head group squad crew board committee counsel legal security ops operations finance procurement hr qa tester testers
+specialist consultant coordinator clerk treasurer elder elders deacon deacons deaconess deaconesses pastor secretary
+leader leaders member members department dept partner partners staff assistant planner""".split())
+TITLES = ("elder", "deacon", "deaconess", "sister", "brother", "pastor", "mr", "mrs", "ms", "dr", "sis", "bro")
+
+
+class Stop(Exception):
+    pass
+
+
+def ledger(side):
+    return FOLDER / f"{side}.json"
+
+
+def prepare():
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(FOLDER, 0o700)
+    gi = FOLDER / ".gitignore"
+    if not gi.exists():
+        gi.write_text("*\n")
+
+
+def load(side):
+    return kit_ledger.load(ledger(side), {"last_id": 0, "handoffs": []}, desk=PROG)
+
+
+@contextlib.contextmanager
+def editing(side):
+    prepare()
+    with kit_ledger.edit(ledger(side), {"last_id": 0, "handoffs": []}, desk=PROG) as d:
+        d.setdefault("handoffs", [])
+        yield d
+
+
+def rest_day():
+    try:
+        import kit_restday
+        return kit_restday.Settings().day
+    except Exception:  # noqa: BLE001 - no rest day setting: none
+        return ""
+
+
+def allowed(day, side, rest):
+    if rest and day.strftime("%A").lower() == rest:
+        return False
+    return not (side == "work" and day.weekday() >= 5)
+
+
+def default_check(by, side):
+    """Two days before the by-date, on a day that suits the side (a weekday for work, never the rest day), and never
+    before today. A by-date that's today or already past: today."""
+    t = kd.today()
+    rest = rest_day()
+    day = by - dt.timedelta(days=2)
+    for _ in range(7):
+        if allowed(day, side, rest):
+            break
+        day -= dt.timedelta(days=1)
+    return max(day, t) if by > t else t
+
+
+def parse_day(s, what):
+    d = kd.parse_date(s or "")
+    if not d:
+        raise Stop(f"{what} is a date (2027-01-15 or 15-Jan-2027), not {s!r}")
+    return d
+
+
+def looks_like_name(who):
+    """Two or three capitalised words with no role word among them: a person's name, which a work handoff doesn't
+    keep."""
+    words = who.split()
+    if not 2 <= len(words) <= 3 or not all(re.fullmatch(r"[A-Z][a-z'’-]+\.?", w) for w in words):
+        return False
+    return not any(w.lower().strip(".") in ROLE_WORDS for w in words)
+
+
+def side_of(a):
+    picked = [s for s in SIDES if getattr(a, s, False)]
+    if len(picked) > 1:
+        raise Stop("one side at a time: --work, --church, or --personal")
+    return picked[0] if picked else ""
+
+
+def find(ident):
+    key = (ident or "").strip().upper()
+    if not re.fullmatch(r"[WCP]\d+", key):
+        raise Stop(f"a handoff's ID is W, C, or P and a number (W3), not {ident!r}")
+    side = BY_PREFIX[key[0]]
+    return side, key
+
+
+def state(h, t=None):
+    """open, due (a check-in is due), late (the by-date has passed), done, or dropped."""
+    t = t or kd.today()
+    if h.get("status") in ("done", "dropped"):
+        return h["status"]
+    by = dt.date.fromisoformat(h["by"])
+    if by < t:
+        return "late"
+    if dt.date.fromisoformat(h["check"]) <= t:
+        return "due"
+    return "open"
+
+
+def greeting(who):
+    """"Hi Grace," for a first name (a title kept: "Elder Grace"), "Hi," for a role."""
+    w = who.strip()
+    low = w.lower()
+    if low.startswith(("the ", "our ", "my ", "a ")) or any(x in ROLE_WORDS for x in re.findall(r"[a-z]+", low)
+                                                          if x not in TITLES):
+        return "Hi,"
+    return f"Hi {w},"
+
+
+def checkin_text(h, side):
+    by = dt.date.fromisoformat(h["by"])
+    t = kd.today()
+    late = by < t
+    when = kd.fmt(by)
+    if late:
+        ask = (f"I wanted to check in on \"{h['what']}\", which we had down for {when}. Where does it stand, and "
+               "is anything in the way? If it needs a new date, tell me what works and I'll note it.")
+    else:
+        ask = (f"Just checking in on \"{h['what']}\" (due {when}). How is it going, and is there anything you need "
+               "from me to get it there?")
+    sign = kd.owner()
+    head = [f"# Check-in for {h['id']} (draft, not sent)", "",
+            f"- **To:** {h['to']}", f"- **About:** {h['what']}", f"- **By:** {when}" + (" (passed)" if late else ""),
+            f"- **Side:** {side}", "", "Kit never sends this. Send it yourself, or not; then run "
+            f"`kit-handoffs {h['id']} checked`.", "", "---", ""]
+    subject = f"Subject: Checking in: {kd.clip(h['what'], 60)}"
+    body = [greeting(h["to"]), "", ask, "", "Thanks,", sign, ""]
+    return "\n".join(head + ([subject, ""] if side == "work" else []) + body)
+
+
+def write_checkins(side, rows, force=False):
+    made = []
+    for h in rows:
+        p = DRAFTS / f"{h['id']}-checkin.md"
+        if p.exists() and not force:
+            continue
+        prepare()
+        DRAFTS.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            os.chmod(DRAFTS, 0o700)
+        kd.write(p, checkin_text(h, side))
+        made.append(p)
+    return made
+
+
+def due_rows(side, t=None):
+    t = t or kd.today()
+    return [h for h in load(side)["handoffs"] if state(h, t) in ("due", "late")]
+
+
+def line(h, t=None, work=False):
+    t = t or kd.today()
+    by = dt.date.fromisoformat(h["by"])
+    st = state(h, t)
+    late = (t - by).days
+    when = (f"due {kd.fmt(by)}, {late} day{'s' if late != 1 else ''} late" if st == "late"
+            else f"due {kd.fmt(by)}")
+    who = kd.clip(h["to"], 40)
+    return (("[work] " if work else "") + f"{h['id']} {kd.clip(h['what'], 80)}, to {who}, {when}"
+            + (f"; check in from {kd.fmt(dt.date.fromisoformat(h['check']))}" if st == "open" else ""))
+
+
+# ---------- commands ----------
+def cmd_add(a):
+    side = side_of(a)
+    if not side:
+        raise Stop("say which side: --work, --church, or --personal (they're kept apart)")
+    who = " ".join((a.to or "").split())
+    if not who:
+        raise Stop("--to: who you handed it to (a role for work)")
+    if "@" in who or kd.EMAIL.search(who):
+        raise Stop("--to takes a role or a first name, never an address")
+    if side == "work" and looks_like_name(who) and not a.as_is:
+        raise Stop(f"work handoffs keep a role (the release manager, the DBA team), not a person's name: {who!r}. "
+                   "--as-is keeps it as typed")
+    by = parse_day(a.by, "--by")
+    check = parse_day(a.check, "--check") if a.check else default_check(by, side)
+    if check > by:
+        raise Stop("--check comes on or before --by")
+    what = " ".join(a.what.split())
+    if not what:
+        raise Stop("what you handed off, in a few words")
+    with editing(side) as d:
+        hid = kit_ledger.next_id(d, SIDES[side], "handoffs")
+        h = {"id": hid, "what": what[:200], "to": who[:60], "given": kd.today().isoformat(), "by": by.isoformat(),
+             "check": check.isoformat(), "status": "open", "checked": [], "note": (a.note or "")[:300]}
+        d["handoffs"].append(h)
+    print(f"{hid} ({side}): {what}, to {who}, by {kd.fmt(by)}; a check-in comes due {kd.fmt(check)}.")
+    return 0
+
+
+def cmd_list(a):
+    sides = [side_of(a)] if side_of(a) else list(SIDES)
+    t = kd.today()
+    shown = 0
+    for side in sides:
+        rows = [h for h in load(side)["handoffs"] if a.all or h.get("status") not in ("done", "dropped")]
+        if not rows:
+            continue
+        rows.sort(key=lambda h: (h.get("status") in ("done", "dropped"), h["by"]))
+        print(f"{side.capitalize()}:")
+        for h in rows:
+            st = state(h, t)
+            mark = {"due": "check in", "late": "late"}.get(st, st if st in ("done", "dropped") else "")
+            print(f"  {line(h, t)}" + (f"  [{mark}]" if mark else ""))
+            shown += 1
+    if not shown:
+        print("No handoffs" + (f" on the {sides[0]} side" if len(sides) == 1 else "") + ". kit-handoffs add records one.")
+    return 0
+
+
+def change(ident, fn):
+    side, key = find(ident)
+    with editing(side) as d:
+        h = next((x for x in d["handoffs"] if x["id"] == key), None)
+        if not h:
+            raise Stop(f"no handoff {key} (kit-handoffs list --all)")
+        msg = fn(h)
+    return msg
+
+
+def cmd_done(a, status):
+    def fn(h):
+        h["status"] = status
+        h["closed"] = kd.today().isoformat()
+        if a.note:
+            h["note"] = (h.get("note", "") + ("; " if h.get("note") else "") + a.note)[:300]
+        return f"{h['id']}: {'done' if status == 'done' else 'dropped'}."
+    print(change(a.id, fn))
+    _clear_draft(a.id)
+    return 0
+
+
+def _clear_draft(ident):
+    with contextlib.suppress(OSError):
+        (DRAFTS / f"{ident.upper()}-checkin.md").unlink()
+
+
+def cmd_push(a):
+    by = parse_day(a.date, "the new date")
+    if by < kd.today():
+        raise Stop("the new date is today or later")
+
+    def fn(h):
+        side = BY_PREFIX[h["id"][0]]
+        check = parse_day(a.check, "--check") if a.check else default_check(by, side)
+        if check > by:
+            raise Stop("--check comes on or before the new date")
+        h.setdefault("pushed", []).append({"from": h["by"], "on": kd.today().isoformat()})
+        h["by"], h["check"] = by.isoformat(), check.isoformat()
+        if h.get("status") not in ("done", "dropped"):
+            h["status"] = "open"
+        return f"{h['id']}: now by {kd.fmt(by)}; a check-in comes due {kd.fmt(check)}."
+    print(change(a.id, fn))
+    _clear_draft(a.id)
+    return 0
+
+
+def cmd_checked(a):
+    t = kd.today()
+
+    def fn(h):
+        if h.get("status") in ("done", "dropped"):
+            raise Stop(f"{h['id']} is {h['status']}")
+        by = dt.date.fromisoformat(h["by"])
+        if a.next:
+            nxt = parse_day(a.next, "--next")
+        elif by > t:
+            nxt = by
+        else:
+            nxt = t + dt.timedelta(days=3)
+        if nxt <= t:
+            raise Stop("--next is after today")
+        h.setdefault("checked", []).append(t.isoformat())
+        h["check"] = nxt.isoformat()
+        return f"{h['id']}: checked in {kd.fmt(t)}; the next check-in comes due {kd.fmt(nxt)}."
+    print(change(a.id, fn))
+    _clear_draft(a.id)
+    return 0
+
+
+def cmd_checkins(a):
+    sides = [side_of(a)] if side_of(a) else list(SIDES)
+    any_due = False
+    for side in sides:
+        rows = due_rows(side)
+        if not rows:
+            continue
+        any_due = True
+        print(f"{side.capitalize()}: {len(rows)} check-in{'s' if len(rows) != 1 else ''} due")
+        for h in rows:
+            print(f"  {line(h)}")
+        if a.write:
+            made = write_checkins(side, rows, force=a.force)
+            kept = len(rows) - len(made)
+            print(f"  drafted {len(made)} in handoffs/drafts/" + (f" ({kept} already drafted; --force redrafts)"
+                                                                 if kept else "") + ". Kit never sends them.")
+    if not any_due:
+        print("No check-ins due.")
+    return 0
+
+
+def cmd_brief(a):
+    side = side_of(a)
+    if not side:
+        raise Stop("brief needs --work, --church, or --personal (each side is its own section)")
+    if not ledger(side).exists():
+        return 0
+    t = kd.today()
+    data = load(side)
+    open_rows = [h for h in data["handoffs"] if h.get("status") not in ("done", "dropped")]
+    due = [h for h in open_rows if state(h, t) in ("due", "late")]
+    soon = []
+    if a.run == "weekly":
+        soon = [h for h in open_rows if h not in due and dt.date.fromisoformat(h["by"]) <= t + dt.timedelta(days=7)]
+    if not due and not soon:
+        return 0
+    if due and not a.no_write:
+        write_checkins(side, due)
+    work = side == "work"
+    title = {"work": "Handoffs", "church": "Handoffs (church)", "personal": "Handoffs (personal)"}[side]
+    out = [title]
+    if due:
+        late = sum(1 for h in due if state(h, t) == "late")
+        out.append(("[work] " if work else "") + f"{len(due)} check-in{'s' if len(due) != 1 else ''} due"
+                   + (f" ({late} past the date)" if late else "")
+                   + ("" if a.no_write else "; drafted in handoffs/drafts, never sent")
+                   + f" (kit-handoffs checkins --{side}):")
+        out += [f"- {line(h, t, work)}" for h in sorted(due, key=lambda h: h["by"])]
+    if soon:
+        out.append(("[work] " if work else "") + f"Due in the next 7 days: {len(soon)}")
+        out += [f"- {line(h, t, work)}" for h in sorted(soon, key=lambda h: h["by"])]
+    if a.run == "weekly":
+        out.append(("[work] " if work else "") + f"Open in all: {len(open_rows)} (kit-handoffs list --{side})")
+    print("\n".join(out))
+    return 0
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog=PROG, description="What you've handed to whom, and by when.")
+    sub = p.add_subparsers(dest="cmd")
+
+    def sides(sp):
+        for s in SIDES:
+            sp.add_argument(f"--{s}", action="store_true")
+
+    ad = sub.add_parser("add")
+    ad.add_argument("what")
+    ad.add_argument("--to", required=True)
+    ad.add_argument("--by", required=True)
+    ad.add_argument("--check")
+    ad.add_argument("--note")
+    ad.add_argument("--as-is", action="store_true")
+    sides(ad)
+    ls = sub.add_parser("list")
+    ls.add_argument("--all", action="store_true")
+    sides(ls)
+    ci = sub.add_parser("checkins")
+    ci.add_argument("--write", action="store_true")
+    ci.add_argument("--force", action="store_true")
+    sides(ci)
+    br = sub.add_parser("brief")
+    br.add_argument("run", choices=("morning", "weekly"))
+    br.add_argument("--no-write", action="store_true")
+    sides(br)
+    argv = list(argv)
+    try:
+        if argv and argv[0] in ("-h", "--help", "help"):
+            print(__doc__)
+            return 0
+        if argv and re.fullmatch(r"[WCPwcp]\d+", argv[0]):
+            ident, rest = argv[0], argv[1:]
+            if not rest:
+                raise Stop(f"{ident} done | drop | push DATE | checked")
+            act = rest[0]
+            ip = argparse.ArgumentParser(prog=f"{PROG} {ident} {act}")
+            if act in ("done", "drop"):
+                ip.add_argument("--note")
+                a = ip.parse_args(rest[1:])
+                a.id = ident
+                return cmd_done(a, "done" if act == "done" else "dropped")
+            if act == "push":
+                ip.add_argument("date")
+                ip.add_argument("--check")
+                a = ip.parse_args(rest[1:])
+                a.id = ident
+                return cmd_push(a)
+            if act == "checked":
+                ip.add_argument("--next")
+                a = ip.parse_args(rest[1:])
+                a.id = ident
+                return cmd_checked(a)
+            raise Stop(f"{ident} done | drop | push DATE | checked, not {act!r}")
+        if not argv or argv[0].startswith("--"):
+            argv = ["list"] + argv
+        a = p.parse_args(argv)
+        return {"add": cmd_add, "list": cmd_list, "checkins": cmd_checkins, "brief": cmd_brief}[a.cmd](a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

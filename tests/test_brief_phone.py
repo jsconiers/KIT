@@ -376,6 +376,16 @@ ok(rc == 0 and (kit / "briefs/extra-unsent.txt").exists() and (kit / "briefs/ext
 rc, out, err = cmd(kit, "kit-briefprep", "before", "weekly")
 ok((kit / "briefs/extra-text-audit.txt").exists() is False and rc == 0, "before weekly: no texts, no audit section",
    out + err)
+# 1.8.31: a handoff due a check-in is its side's section; a test run drafts nothing
+(kit / "handoffs").mkdir()
+(kit / "handoffs/work.json").write_text(json.dumps({"last_id": 1, "handoffs": [{
+    "id": "W1", "what": "Send the runbook", "to": "release manager", "given": "2026-01-01", "by": "2026-01-02",
+    "check": "2026-01-01", "status": "open", "checked": []}]}))
+rc, out, err = cmd(kit, "kit-briefprep", "before", "morning", "--test")
+hw = kit / "briefs/extra-handoffs-work.txt"
+ok(rc == 0 and hw.exists() and hw.read_text().startswith("Handoffs\n") and "[work] W1 Send the runbook" in hw.read_text()
+   and not (kit / "handoffs/drafts").exists() and not (kit / "briefs/extra-handoffs-church.txt").exists(),
+   "before: the work handoffs section, and a test run drafts nothing", out + err + (hw.read_text() if hw.exists() else ""))
 (kit / f"briefs/{today}.md").write_text("# Morning brief\n")
 rc, out, err = cmd(kit, "kit-briefprep", "after-model", "morning", str(kit / f"briefs/{today}.md"))
 ok(rc == 0 and (kit / "briefs/preview-morning.md").exists(), "after-model: the preview is written", out + err)

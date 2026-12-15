@@ -112,7 +112,7 @@ APP_COMMANDS = {"index", "flush", "mirror", "fetch", "--check"}
 # kit-textback closes the same folders to its file tools.
 WORK_CLASSES = {"work", "confidential"}
 TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
-               "decision-journal")
+               "decision-journal", "handoffs", "homelab")
 TEXT_CLOSED_KINDS = ("letters", "receipts")
 SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
 NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material

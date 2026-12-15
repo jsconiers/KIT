@@ -18,7 +18,11 @@
 
 Each pack goes to briefs/meetprep/<date>-<HHMM>-<slug>.md: the title and time, who's there by role
 (the organizer, invited attendees, and the roles in a matching project's stakeholder map; never
-names or addresses), related queue items, pending meeting actions and commitments, related library
+names or addresses), related queue items, pending meeting actions and commitments, who's waiting on
+whom (1.8.31: the replies you owe the people invited, counted from kit-heatmap's saved result; the
+related actions by owner, yours or a role's; your related commitments; what you've handed off to a role
+(kit-handoffs, work side); the related sent mail still waiting for a reply, from kit-awaiting's latest
+report; names are matched, never printed), related library
 documents (kit-precedent), the pre-read for a design or architecture review (kit-preread, or how to
 make one), the review readiness when it's a review of a project's document, and what to decide. All-day
 events, events you declined, and events with no attendees are skipped. A pure script: no Claude run, no
@@ -369,6 +373,99 @@ def prereads(title):
     return out[:2]
 
 
+MINE = {"owner", "me", "i", "you", "myself", "mine", "self"}
+
+
+def attendee_keys(e):
+    """Each invitee's name words (the invite's attendee list, or its organizer), for matching only: never printed."""
+    raw = e.get("attendees") if isinstance(e.get("attendees"), list) else []
+    names = [(a.get("name") or a.get("email") or "") if isinstance(a, dict) else str(a) for a in raw]
+    names.append(str(e.get("organizer") or ""))
+    out = []
+    for n in names:
+        n = re.sub(r"<[^>]*>", "", n).strip().strip('"')
+        n = n.split("@")[0].replace(".", " ") if "@" in n else n
+        words = set(re.findall(r"[a-z]+", n.lower()))
+        if words:
+            out.append(words)
+    return out
+
+
+def table_cells(ln):
+    return [c.strip() for c in ln.strip().strip("|").split("|")] if ln.strip().startswith("|") else []
+
+
+def waiting(e, title):
+    """(on you, on them) for the meeting (1.8.31): replies you owe the people invited (counted from kit-heatmap's
+    saved result, never named), the related actions split by owner (yours, or a role's), the related commitments you
+    made (by the counterpart's role), and the sent mail related to it still waiting for a reply (kit-awaiting's
+    latest report, by role)."""
+    tw = kd.words(title)
+    on_you, on_them = [], []
+    try:
+        heat = json.loads(kd.read(kd.BRIEFS / "heatmap-latest.json") or "{}")
+    except ValueError:
+        heat = {}
+    keys = attendee_keys(e)
+    owed = [r for r in heat.get("rows", []) if r.get("kind") != "minutes"
+            and any(k <= set(re.findall(r"[a-z]+", str(r.get("who", "")).lower())) or
+                    set(re.findall(r"[a-z]+", str(r.get("who", "")).lower())) <= k for k in keys)
+            and re.findall(r"[a-z]+", str(r.get("who", "")).lower())]
+    if owed:
+        msgs = sum(int(r.get("owed") or 0) for r in owed)
+        old = max(int(r.get("oldest") or 0) for r in owed)
+        hot = sum(1 for r in owed if r.get("heat") == "hot")
+        on_you.append(f"replies you owe {len(owed)} of the people invited: {msgs} message{'s' if msgs != 1 else ''}, "
+                      f"the oldest {old} day{'s' if old != 1 else ''}" + (f" ({hot} hot)" if hot else "")
+                      + " (who: kit-heatmap's report)")
+    for ln in kd.read(kd.BRIEFS / "pending-actions.md").splitlines():
+        st = kd.proposal_status(ln)
+        low = ln.lower()
+        if st in ("dropped", "confirmed") or (not st and ("dropped" in low or "confirmed" in low)) \
+                or not (kd.words(ln) & tw):
+            continue
+        cells = table_cells(ln)
+        if len(cells) >= 3 and not re.fullmatch(r":?-+:?", cells[0]):
+            what, owner, due = cells[1], cells[2], cells[3] if len(cells) > 3 else ""
+        elif ln.strip().startswith("- "):
+            body = re.sub(r"^\s*-\s*(\[action\]\s*)?", "", ln)
+            parts = [x.strip() for x in body.split("|")]
+            fields = dict((k.strip().lower(), v.strip()) for k, _, v in (x.partition(":") for x in parts[1:]) if _)
+            what, owner, due = parts[0], fields.get("owner", ""), fields.get("due", "")
+        else:
+            continue
+        due = "" if due.lower() in ("", "no date") else f" (due {due})"
+        if owner.strip().lower() in MINE:
+            on_you.append(f"{kd.clip(what, 110)}{due}")
+        elif owner and owner.lower() != "to be confirmed":
+            on_them.append(f"{kd.clip(owner, 40)}: {kd.clip(what, 100)}{due}")
+    for ln in kd.read(kd.BRIEFS / "pending-commitments.md").splitlines():
+        cells = table_cells(ln)
+        if len(cells) < 5 or cells[0].lower() == "id" or re.fullmatch(r":?-+:?", cells[0]) \
+                or cells[1].lower() in ("dropped", "confirmed") or not (kd.words(cells[2]) & tw):
+            continue
+        to = cells[3] if cells[3].lower() not in ("", "self") else ""
+        on_you.append(f"your commitment: {kd.clip(cells[2], 100)}" + (f" (to: {kd.clip(to, 40)})" if to else "")
+                      + (f" (due {cells[4]})" if cells[4] else ""))
+    try:
+        handed = json.loads(kd.read(kd.KIT / "handoffs/work.json") or "{}").get("handoffs") or []
+    except (ValueError, AttributeError):
+        handed = []
+    for h in handed:
+        if not isinstance(h, dict) or h.get("status") in ("done", "dropped") or not (kd.words(h.get("what", "")) & tw):
+            continue
+        by = kd.parse_date(h.get("by", ""))
+        on_them.append(f"{kd.clip(h.get('to', ''), 40)}: {kd.clip(h.get('what', ''), 100)} (handed off"
+                       + (f", due {kd.fmt(by)})" if by else ")"))
+    aw = sorted(kd.BRIEFS.glob("awaiting-*.md")) if kd.BRIEFS.is_dir() else []
+    for ln in kd.read(aw[-1]).splitlines() if aw else []:
+        cells = table_cells(ln)
+        if len(cells) < 5 or not cells[1].isdigit() or not (kd.words(cells[3]) & tw):
+            continue
+        on_them.append(f"{kd.clip(cells[2], 40)}: a reply on \"{kd.clip(cells[3], 70)}\", asked {cells[1]} day(s) ago")
+    return on_you, on_them
+
+
 def pack(e):
     title = title_of(e)
     resp = str(e.get("my_response") or "").lower()
@@ -387,6 +484,12 @@ def pack(e):
     out += [f"- {t} ({n})" for n, t in queue] or ["- none found"]
     out += ["", "## Pending actions and commitments", ""]
     out += [f"- {a}" for a in actions + commits] or ["- none"]
+    on_you, on_them = waiting(e, title)
+    if on_you or on_them:
+        out += ["", "## Waiting on whom", ""]
+        out += ["Waiting on you:"] + [f"- {x}" for x in on_you] if on_you else []
+        out += ([""] if on_you and on_them else []) + (["You're waiting on:"] + [f"- {x}" for x in on_them]
+                                                         if on_them else [])
     out += ["", "## Related documents", ""]
     out += [f"- {d}" for d in docs] or ["- none found in the library's indexes"]
     pre = prereads(title)

@@ -578,3 +578,11 @@ CONNECTION_WAIT="300"
 
 # Configuration snapshots kept by kit-config (default 30).
 #SNAPSHOT_KEEP="30"
+
+# Reading time and level (kit-readtime, 1.8.31): words a minute for the reading times, and the words on a page for
+# the executive summary check.
+#READTIME_WPM="230"
+#READTIME_PAGE_WORDS="500"
+# The home lab desk (kit-homelab, 1.8.31) asks only services at your own addresses (loopback or private); "on" lets
+# it ask a public address too.
+#HOMELAB_ANY_HOST="off"

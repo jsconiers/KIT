@@ -2738,6 +2738,192 @@
           "kind": "names"
         }
       }
+    },
+    "CHANGES": {
+      "type": "string",
+      "description": "The morning brief's \"Changed since the last brief\" section (new deadlines, moved meetings, new blockers).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Changed since the last brief",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "CHURCH_HANDOUTS": {
+      "type": "string",
+      "description": "Folders in Kit's folder, separated by commas, whose files are handouts for church (the audience preview shows them).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Church handout folders"
+      }
+    },
+    "FOCUS_AVOID": {
+      "type": "string",
+      "description": "Hours focus blocks stay out of, separated by commas, like 09:30-11:30 (trading hours, say).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Focus time: hours to avoid"
+      }
+    },
+    "FOCUS_HOURS": {
+      "type": "string",
+      "description": "Hours of focus time for each of the week's priorities.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Focus time: hours a priority",
+        "value": {
+          "kind": "float",
+          "min": 0.5,
+          "max": 8
+        },
+        "edit": true
+      }
+    },
+    "MEETLOAD_BUFFER_MIN": {
+      "type": "string",
+      "description": "Minutes between meetings that count as a buffer in the meeting load check.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Meeting load: buffer (min)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 60
+        },
+        "edit": true
+      }
+    },
+    "MEETLOAD_FOCUS_MIN": {
+      "type": "string",
+      "description": "The shortest gap between meetings, in minutes, that counts as focus time.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Meeting load: focus block (min)",
+        "value": {
+          "kind": "int",
+          "min": 15,
+          "max": 480
+        },
+        "edit": true
+      }
+    },
+    "PRAYER_CHURCHES": {
+      "type": "string",
+      "description": "The churches a prayer request from the phone can name, separated by commas.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Phone shortcuts: prayer churches"
+      }
+    },
+    "RECEIPTS_INBOX": {
+      "type": "string",
+      "description": "Where the receipt photo shortcut saves, as the shortcut's recipe names it.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Phone shortcuts: receipts folder"
+      }
+    },
+    "SENT_TEXTS_DAYS": {
+      "type": "string",
+      "description": "Days Kit keeps its owner-only copies of the texts it sent, for the weekly text audit.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Copies of sent texts (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 90
+        },
+        "edit": true
+      }
+    },
+    "SHORTCUT_TAGS": {
+      "type": "string",
+      "description": "The tags the to-do shortcut offers, separated by commas (#work tags an item [work]).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Phone shortcuts: to-do tags"
+      }
+    },
+    "TEXT_AUDIT_AMOUNT_SOURCES": {
+      "type": "string",
+      "description": "Text sources, separated by commas, where an amount is allowed (the trading alerts).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Text audit: sources that may give amounts"
+      }
+    },
+    "TEXT_AUDIT_NAMES": {
+      "type": "string",
+      "description": "Files in Kit's folder, separated by commas, whose names a text may give by first name only.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Text audit: files of names"
+      }
+    },
+    "TUNING_MIN": {
+      "type": "string",
+      "description": "How many skip, less, or more replies about a section before the brief proposes a change.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Brief tuning: replies before a proposal",
+        "value": {
+          "kind": "int",
+          "min": 2,
+          "max": 50
+        },
+        "edit": true
+      }
+    },
+    "WORK_TERMS": {
+      "type": "string",
+      "description": "Words, separated by commas, that mark a text as work content for the text audit.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Text audit: words that mean work"
+      }
+    },
+    "READTIME_WPM": {
+      "type": "string",
+      "description": "Words a minute for kit-readtime's reading times.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Reading time: words a minute",
+        "value": {
+          "kind": "int",
+          "min": 100,
+          "max": 600
+        },
+        "edit": true
+      }
+    },
+    "READTIME_PAGE_WORDS": {
+      "type": "string",
+      "description": "Words on a page, for kit-readtime's executive summary check.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Reading time: words on a page",
+        "value": {
+          "kind": "int",
+          "min": 100,
+          "max": 2000
+        },
+        "edit": true
+      }
+    },
+    "HOMELAB_ANY_HOST": {
+      "type": "string",
+      "description": "kit-homelab may ask a service at a public address, not only your own network's.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Home lab: any address",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
     }
   },
   "patternProperties": {

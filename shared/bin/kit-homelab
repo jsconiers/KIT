@@ -1,0 +1,625 @@
+#!/usr/bin/env python3
+"""kit-homelab: the home lab desk (1.8.31): the machines in your lab, their GPUs and drivers, the models installed,
+and what each serves at which address, with driver updates flagged and Kit's local model address kept current.
+
+  kit-homelab [list] [--json]            each machine: what it is, its GPUs and drivers, the models installed, and
+                                         each service's address, models, and how its last check went
+  kit-homelab add NAME [--host ADDR] [--role TEXT] [--cpu TEXT] [--gpu TEXT]... [--driver NAME=VERSION]...
+                  [--os TEXT] [--status running|planned|retired] [--note TEXT]
+  kit-homelab set NAME [the same]        change what's given (--gpu replaces the list; --driver NAME=VERSION sets one,
+                                         NAME= removes it)
+  kit-homelab remove NAME --yes
+  kit-homelab models NAME [--add A,B] [--remove A] [--set A,B]
+                                         the models installed (on disk), whether or not a service has them loaded
+  kit-homelab serve NAME SERVICE --url URL [--kind openai|ollama|llamacpp|vllm|lmstudio]
+                                         a service on the machine: an OpenAI-compatible base URL (.../v1) or Ollama's
+  kit-homelab unserve NAME SERVICE
+  kit-homelab check [NAME] [--timeout 5] ask each service what it serves now (GET /v1/models, or Ollama's /api/tags):
+                                         up or down, and its models, kept with the time of the check
+  kit-homelab drivers [latest NAME VERSION [--source URL] | refresh]
+                                         the drivers in use against the newest known (homelab/drivers.json): a machine
+                                         behind is flagged. latest records a version you looked up; refresh asks
+                                         GitHub for ROCm's newest release (the only one Kit can look up itself)
+  kit-homelab kit-model [--apply]        Kit's local model address: each profile in models.json on a provider at a lab
+                                         address, checked against the last check (is the service up, does it serve
+                                         the model); when another service serves it, the change to the provider's
+                                         base_url is shown, and --apply makes it (models.json backed up first)
+  kit-homelab brief [weekly]             the weekly review (personal): it checks the services first, then lists the
+                                         ones down, the driver updates, and a local model address that's out of date
+
+Everything is in homelab/ in Kit's folder (lab.json and drivers.json): readable only by you, kept out of git by
+its own .gitignore, in the encrypted backup, and never read by text-back. Kit never logs in to a machine, installs
+anything, or changes a driver: it only asks each service what it serves, and only at your own addresses (loopback
+or private: 10.x, 172.16-31.x, 192.168.x, 100.64-127.x, .local names); HOMELAB_ANY_HOST="on" lifts that.
+"""
+import argparse
+import datetime as dt
+import ipaddress
+import json
+import os
+import pathlib
+import re
+import shutil
+import socket
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_daily as kd  # noqa: E402
+import kit_ledger  # noqa: E402
+
+PROG = "kit-homelab"
+FOLDER = kd.KIT / "homelab"
+LAB = FOLDER / "lab.json"
+DRIVERS = FOLDER / "drivers.json"
+KINDS = ("openai", "ollama", "llamacpp", "vllm", "lmstudio")
+STATUSES = ("running", "planned", "retired")
+ROCM_RELEASES = "https://api.github.com/repos/ROCm/ROCm/releases/latest"
+
+
+class Fail(Exception):
+    pass
+
+
+def setting(key, default=""):
+    if os.environ.get(key):
+        return os.environ[key]
+    m = re.search(rf'^{key}="?([^"\n]*)"?', kd.read(kd.CONFIG), re.M)
+    return m.group(1).strip() if m and m.group(1).strip() else default
+
+
+def prepare():
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(FOLDER, 0o700)
+    gi = FOLDER / ".gitignore"
+    if not gi.exists():
+        gi.write_text("*\n")
+
+
+def load():
+    d = kit_ledger.load(LAB, {"machines": []}, desk=PROG)
+    d.setdefault("machines", [])
+    return d
+
+
+def save(d):
+    prepare()
+    kit_ledger.save(LAB, d)
+
+
+def drivers_known():
+    d = kit_ledger.load(DRIVERS, {"latest": {}}, desk=PROG)
+    d.setdefault("latest", {})
+    return d
+
+
+def find(d, name):
+    key = (name or "").strip().lower()
+    hits = [m for m in d["machines"] if m["name"].lower() == key] or \
+           [m for m in d["machines"] if m["name"].lower().startswith(key)]
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        raise Fail(f"{name!r} fits more than one machine: " + ", ".join(m["name"] for m in hits))
+    raise Fail(f"no machine {name!r} (kit-homelab list)")
+
+
+def vkey(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or "")))
+
+
+def older(a, b):
+    """Version a is before version b."""
+    ka, kb = vkey(a), vkey(b)
+    if not ka or not kb:
+        return False
+    n = max(len(ka), len(kb))
+    return ka + (0,) * (n - len(ka)) < kb + (0,) * (n - len(kb))
+
+
+def norm_url(u):
+    p = urllib.parse.urlparse((u or "").strip())
+    port = p.port or {"http": 80, "https": 443}.get(p.scheme, 0)
+    return f"{p.scheme}://{(p.hostname or '').lower()}:{port}{p.path.rstrip('/')}"
+
+
+def local_host(host):
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".local"):
+        return True
+    try:
+        return not ipaddress.ip_address(host.split("%")[0]).is_global
+    except ValueError:
+        pass
+    try:
+        addrs = {i[4][0] for i in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return False
+    return bool(addrs) and all(not ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
+
+
+def apply_fields(m, a, adding=False):
+    if a.host is not None:
+        m["host"] = a.host.strip()
+    for key in ("role", "cpu", "os", "note"):
+        v = getattr(a, key)
+        if v is not None:
+            m[key] = v.strip()[:200]
+    if a.status is not None:
+        if a.status not in STATUSES:
+            raise Fail(f"--status is one of: {', '.join(STATUSES)}")
+        m["status"] = a.status
+    if a.gpu:
+        m["gpus"] = [g.strip()[:120] for g in a.gpu if g.strip()]
+    for spec in a.driver or []:
+        k, sep, v = spec.partition("=")
+        k = k.strip().lower()
+        if not sep or not k:
+            raise Fail(f"--driver is NAME=VERSION (rocm=7.0.2), not {spec!r}")
+        if v.strip():
+            m.setdefault("drivers", {})[k] = v.strip()
+        else:
+            m.setdefault("drivers", {}).pop(k, None)
+    if adding:
+        m.setdefault("status", "running")
+
+
+def fetch_json(url, timeout, direct=False):
+    """GET url as JSON. direct: straight to the address, never through a proxy (the lab's own services)."""
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "kit-homelab"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if direct else urllib.request.build_opener()
+    with opener.open(req, timeout=timeout) as r:
+        return json.loads(r.read(2_000_000).decode("utf-8", "replace"))
+
+
+def probe(svc, timeout):
+    """(up, models, why) for a service."""
+    base = svc["url"].rstrip("/")
+    host = urllib.parse.urlparse(base).hostname
+    if setting("HOMELAB_ANY_HOST", "off") != "on" and not local_host(host):
+        return False, [], f"{host} isn't one of your own addresses (HOMELAB_ANY_HOST=\"on\" allows it)"
+    tries = []
+    if svc.get("kind") == "ollama":
+        root = re.sub(r"/v1$", "", base)
+        tries.append(("tags", root + "/api/tags"))
+    tries.append(("models", (base if base.endswith("/v1") else base + "/v1") + "/models"))
+    why = ""
+    for kind, url in tries:
+        try:
+            data = fetch_json(url, timeout, direct=True)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            why = f"{type(e).__name__}: {str(getattr(e, 'reason', e))[:100]}"
+            continue
+        if kind == "tags":
+            models = [x.get("name") or x.get("model") for x in (data.get("models") or []) if isinstance(x, dict)]
+        else:
+            models = [x.get("id") for x in (data.get("data") or []) if isinstance(x, dict)]
+        return True, sorted(m for m in models if m), ""
+    return False, [], why or "no answer"
+
+
+def check(d, only=None, timeout=5):
+    now = dt.datetime.now().isoformat(timespec="seconds")
+    out = []
+    for m in d["machines"]:
+        if only and m is not only:
+            continue
+        if m.get("status") in ("planned", "retired"):
+            continue
+        for svc in m.get("services") or []:
+            up, models, why = probe(svc, timeout)
+            was = svc.get("up")
+            svc.update({"checked": now, "up": up, "why": why})
+            if up:
+                svc["models"] = models
+                svc.pop("down_since", None)
+            elif was is not False or not svc.get("down_since"):
+                svc["down_since"] = now                  # down since this check, unless it was down already
+            out.append((m, svc))
+    return out
+
+
+def models_cfg():
+    try:
+        import kit_models
+        return kit_models.load(kd.KIT)
+    except Exception as e:  # noqa: BLE001 - no models.json, or one that can't be read: nothing to keep current
+        return {"_error": str(e)[:160]}
+
+
+def lab_services(d):
+    return [(m, s) for m in d["machines"] if m.get("status") != "retired" for s in m.get("services") or []]
+
+
+def model_matches(want, have):
+    w = (want or "").lower()
+    return any(h.lower() == w or h.lower().split("/")[-1] == w or h.lower() == w + ":latest" for h in have)
+
+
+def address_plan(d):
+    """[(provider, base_url, [profiles], state, proposal)] for the providers models.json reaches at a lab address.
+    state: ok, down, missing (the service doesn't list the model), unknown (not checked yet); proposal: a service URL
+    that's up and serves every model the provider's profiles ask for, or ""."""
+    cfg = models_cfg()
+    if "_error" in cfg:
+        return []
+    services = lab_services(d)
+    hosts = {(m.get("host") or "").lower() for m in d["machines"] if m.get("host")}
+    by_url = {norm_url(s["url"]): (m, s) for m, s in services}
+    out = []
+    for pname, prov in (cfg.get("providers") or {}).items():
+        base = prov.get("base_url") if isinstance(prov, dict) else None
+        if not base:
+            continue
+        host = (urllib.parse.urlparse(base).hostname or "").lower()
+        hit = by_url.get(norm_url(base))
+        if not hit and host not in hosts:
+            continue                                 # not a lab address: someone else's to keep
+        wants = sorted({p.get("model") for p in (cfg.get("profiles") or {}).values()
+                        if isinstance(p, dict) and p.get("provider") == pname and p.get("model")})
+        profs = sorted(n for n, p in (cfg.get("profiles") or {}).items() if isinstance(p, dict) and p.get("provider") == pname)
+        if not wants:
+            continue
+        if not hit:
+            state = "unknown"
+        elif hit[1].get("up") is None:
+            state = "unknown"
+        elif not hit[1].get("up"):
+            state = "down"
+        elif all(model_matches(w, hit[1].get("models") or []) for w in wants):
+            state = "ok"
+        else:
+            state = "missing"
+        proposal = ""
+        if state in ("down", "missing") or (state == "unknown" and not hit):
+            for m, s in services:
+                if s.get("up") and all(model_matches(w, s.get("models") or []) for w in wants) and \
+                        norm_url(s["url"]) != norm_url(base):
+                    url = s["url"].rstrip("/")
+                    if s.get("kind") == "ollama" and not url.endswith("/v1"):
+                        url += "/v1"
+                    proposal = url
+                    break
+        out.append((pname, base, profs, wants, state, proposal, hit))
+    return out
+
+
+def driver_updates(d):
+    latest = drivers_known()["latest"]
+    out = []
+    for m in d["machines"]:
+        if m.get("status") in ("planned", "retired"):
+            continue
+        for name, ver in (m.get("drivers") or {}).items():
+            new = (latest.get(name) or {}).get("version")
+            if new and older(ver, new):
+                out.append((m, name, ver, new))
+    return out
+
+
+# ---------- commands ----------
+def cmd_list(a):
+    d = load()
+    if a.json:
+        print(json.dumps(d, indent=1, ensure_ascii=False))
+        return 0
+    if not d["machines"]:
+        print('No machines yet: kit-homelab add "R9700 box" --host 192.168.1.50 --gpu "3x Radeon AI PRO R9700" '
+              "--driver rocm=7.0.2")
+        return 0
+    updates = {(id(m), n): new for m, n, _, new in driver_updates(d)}
+    for m in d["machines"]:
+        head = m["name"] + (f" ({m['host']})" if m.get("host") else "") + \
+            (f": {m['status']}" if m.get("status") and m["status"] != "running" else "")
+        print(head)
+        for label, key in (("Role", "role"), ("CPU", "cpu"), ("OS", "os")):
+            if m.get(key):
+                print(f"  {label}: {m[key]}")
+        if m.get("gpus"):
+            print("  GPUs: " + "; ".join(m["gpus"]))
+        if m.get("drivers"):
+            print("  Drivers: " + ", ".join(f"{k} {v}" + (f" (newer: {updates[(id(m), k)]})" if (id(m), k) in updates
+                                                         else "") for k, v in sorted(m["drivers"].items())))
+        if m.get("models"):
+            print(f"  Models installed: {', '.join(m['models'])}")
+        for s in m.get("services") or []:
+            state = ("up" if s.get("up") else f"down ({s.get('why') or 'no answer'})") if s.get("checked") else \
+                "not checked yet"
+            print(f"  Serves {s['name']} at {s['url']} [{s.get('kind', 'openai')}]: {state}"
+                  + (f", checked {s['checked'].replace('T', ' ')[:16]}" if s.get("checked") else "")
+                  + (f"; models: {', '.join(s['models'])}" if s.get("models") else ""))
+        if m.get("note"):
+            print(f"  Note: {m['note']}")
+    return 0
+
+
+def cmd_add(a):
+    d = load()
+    name = " ".join(a.name.split())
+    if not name:
+        raise Fail("a machine needs a name")
+    if any(m["name"].lower() == name.lower() for m in d["machines"]):
+        raise Fail(f"{name} is already on the list (kit-homelab set)")
+    m = {"name": name[:80], "gpus": [], "drivers": {}, "models": [], "services": []}
+    apply_fields(m, a, adding=True)
+    d["machines"].append(m)
+    save(d)
+    print(f"Added {m['name']}" + (f" at {m['host']}" if m.get("host") else "") + ".")
+    return 0
+
+
+def cmd_set(a):
+    d = load()
+    m = find(d, a.name)
+    apply_fields(m, a)
+    save(d)
+    print(f"{m['name']}: updated.")
+    return 0
+
+
+def cmd_remove(a):
+    d = load()
+    m = find(d, a.name)
+    if not a.yes:
+        print(f"This removes {m['name']} and its services from the lab. Add --yes to go ahead.")
+        return 1
+    d["machines"].remove(m)
+    save(d)
+    print(f"Removed {m['name']}.")
+    return 0
+
+
+def split(s):
+    return [x.strip() for x in (s or "").split(",") if x.strip()]
+
+
+def cmd_models(a):
+    d = load()
+    m = find(d, a.name)
+    have = list(m.get("models") or [])
+    if a.set is not None:
+        have = split(a.set)
+    for x in split(a.add):
+        if x not in have:
+            have.append(x)
+    gone = set(split(a.remove))
+    have = [x for x in have if x not in gone]
+    if a.set is not None or a.add or a.remove:
+        m["models"] = have
+        save(d)
+    print(f"{m['name']}: " + (", ".join(have) if have else "no models listed"))
+    return 0
+
+
+def cmd_serve(a):
+    d = load()
+    m = find(d, a.name)
+    u = urllib.parse.urlparse(a.url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise Fail("--url is an http(s) address: http://192.168.1.50:8080/v1")
+    if a.kind not in KINDS:
+        raise Fail(f"--kind is one of: {', '.join(KINDS)}")
+    svcs = [s for s in m.setdefault("services", []) if s["name"].lower() != a.service.lower()]
+    svcs.append({"name": a.service[:60], "url": a.url.rstrip("/"), "kind": a.kind})
+    m["services"] = svcs
+    save(d)
+    print(f"{m['name']} serves {a.service} at {a.url.rstrip('/')} ({a.kind}). kit-homelab check asks it what it serves.")
+    return 0
+
+
+def cmd_unserve(a):
+    d = load()
+    m = find(d, a.name)
+    before = len(m.get("services") or [])
+    m["services"] = [s for s in m.get("services") or [] if s["name"].lower() != a.service.lower()]
+    if len(m["services"]) == before:
+        raise Fail(f"{m['name']} has no service {a.service!r}")
+    save(d)
+    print(f"{m['name']}: {a.service} removed.")
+    return 0
+
+
+def cmd_check(a):
+    d = load()
+    only = find(d, a.name) if a.name else None
+    rows = check(d, only, a.timeout)
+    save(d)
+    if not rows:
+        print("No services to check: kit-homelab serve NAME SERVICE --url URL")
+        return 0
+    for m, s in rows:
+        print(f"{m['name']} {s['name']} ({s['url']}): " + (f"up, {len(s.get('models') or [])} model(s)"
+                                                           + (f": {', '.join(s['models'])}" if s.get("models") else "")
+                                                           if s["up"] else f"down: {s['why']}"))
+    return 0 if all(s["up"] for _, s in rows) else 1
+
+
+def cmd_drivers(a):
+    if a.action == "latest":
+        if not a.name or not a.version:
+            raise Fail("drivers latest NAME VERSION [--source URL]")
+        prepare()
+        with kit_ledger.edit(DRIVERS, {"latest": {}}, desk=PROG) as dd:
+            dd.setdefault("latest", {})[a.name.lower()] = {"version": a.version, "checked": kd.today().isoformat(),
+                                                           "source": a.source or "entered by hand"}
+        print(f"Newest known {a.name.lower()}: {a.version}.")
+        return 0
+    if a.action == "refresh":
+        try:
+            data = fetch_json(ROCM_RELEASES, 15)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise Fail(f"GitHub didn't answer ({type(e).__name__}); nothing changed")
+        tag = str(data.get("tag_name") or "")
+        m = re.search(r"(\d+(?:\.\d+)+)", tag)
+        if not m:
+            raise Fail(f"GitHub's newest ROCm release has no version in its tag ({tag!r}); nothing changed")
+        prepare()
+        with kit_ledger.edit(DRIVERS, {"latest": {}}, desk=PROG) as dd:
+            dd.setdefault("latest", {})["rocm"] = {"version": m.group(1), "checked": kd.today().isoformat(),
+                                                   "source": data.get("html_url") or ROCM_RELEASES}
+        print(f"Newest ROCm release: {m.group(1)} (from GitHub).")
+        return 0
+    d = load()
+    latest = drivers_known()["latest"]
+    if latest:
+        print("Newest known: " + ", ".join(f"{k} {v.get('version')} (checked {v.get('checked', '?')})"
+                                           for k, v in sorted(latest.items())))
+    else:
+        print("No newest versions recorded yet: kit-homelab drivers latest rocm 7.1.0 (or drivers refresh for ROCm)")
+    ups = driver_updates(d)
+    for m, name, ver, new in ups:
+        print(f"Update: {m['name']} runs {name} {ver}; {new} is out")
+    if latest and not ups:
+        print("Every machine is on the newest known driver.")
+    return 1 if ups else 0
+
+
+def backup_models():
+    src = kd.KIT / "models.json"
+    dest = kd.KIT / ".install/backups" / f"models.json.{dt.datetime.now():%Y%m%d-%H%M%S}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dest)
+    return dest
+
+
+def cmd_kit_model(a):
+    d = load()
+    plan = address_plan(d)
+    if not plan:
+        print("models.json reaches no lab address (no provider's base_url is a lab machine's address or service).")
+        return 0
+    changes = []
+    for pname, base, profs, wants, state, proposal, hit in plan:
+        where = f"{hit[0]['name']} {hit[1]['name']}" if hit else "an address the lab doesn't list a service at"
+        say = {"ok": f"up and serves {', '.join(wants)}", "down": "down at the last check",
+               "missing": f"up, but doesn't list {', '.join(w for w in wants if not model_matches(w, hit[1].get('models') or []))}",
+               "unknown": "not checked yet (kit-homelab check)"}[state]
+        print(f"{pname} ({', '.join(profs)}): {base}, {where}: {say}")
+        if proposal:
+            print(f"  change: base_url {base} -> {proposal} (serves {', '.join(wants)})")
+            changes.append((pname, proposal))
+        elif state in ("down", "missing"):
+            print("  no other lab service is up with " + ", ".join(wants))
+    if not changes:
+        return 0 if all(p[4] == "ok" for p in plan) else 1
+    if not a.apply:
+        print("kit-homelab kit-model --apply makes the change (models.json backed up first).")
+        return 1
+    path = kd.KIT / "models.json"
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise Fail(f"models.json can't be read: {e}")
+    saved = backup_models()
+    for pname, url in changes:
+        cfg["providers"][pname]["base_url"] = url
+    tmp = path.with_name("models.json.tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    print(f"Changed {len(changes)} address{'es' if len(changes) != 1 else ''} in models.json (the old one is "
+          f"{saved.relative_to(kd.KIT)}).")
+    return 0
+
+
+def cmd_brief(a):
+    if a.run != "weekly" or not LAB.exists():
+        return 0
+    d = load()
+    if a.check:
+        check(d, timeout=5)
+        save(d)
+    lines = []
+    down = [(m, s) for m, s in lab_services(d) if s.get("checked") and not s.get("up")
+            and m.get("status") not in ("planned", "retired")]
+    if down:
+        lines.append("Down at the last check: " + "; ".join(
+            f"{s['name']} on {m['name']}" + (f" (since {s['down_since'][:10]})" if s.get("down_since") else "")
+            for m, s in down))
+    ups = driver_updates(d)
+    if ups:
+        lines.append("Driver updates: " + "; ".join(f"{m['name']} {n} {v} -> {new}" for m, n, v, new in ups)
+                     + " (kit-homelab drivers)")
+    stale = [p for p in address_plan(d) if p[4] in ("down", "missing")]
+    for pname, base, profs, wants, state, proposal, hit in stale:
+        lines.append(f"Kit's local model ({', '.join(profs)}) points at {base}, "
+                     + ("down" if state == "down" else f"which doesn't list {', '.join(wants)}")
+                     + (f"; {proposal} serves it (kit-homelab kit-model --apply)" if proposal else
+                        "; no other lab service is up with it"))
+    if lines:
+        print("Home lab (personal)")
+        print("\n".join(lines))
+    return 0
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog=PROG, description="The home lab desk.")
+    p.add_argument("--json", action="store_true")
+    sub = p.add_subparsers(dest="cmd")
+
+    def fields(sp):
+        sp.add_argument("--host")
+        sp.add_argument("--role")
+        sp.add_argument("--cpu")
+        sp.add_argument("--os")
+        sp.add_argument("--note")
+        sp.add_argument("--status")
+        sp.add_argument("--gpu", action="append")
+        sp.add_argument("--driver", action="append")
+    ls = sub.add_parser("list")
+    ls.add_argument("--json", action="store_true", dest="json")
+    ad = sub.add_parser("add")
+    ad.add_argument("name")
+    fields(ad)
+    st = sub.add_parser("set")
+    st.add_argument("name")
+    fields(st)
+    rm = sub.add_parser("remove")
+    rm.add_argument("name")
+    rm.add_argument("--yes", action="store_true")
+    mo = sub.add_parser("models")
+    mo.add_argument("name")
+    mo.add_argument("--add")
+    mo.add_argument("--remove")
+    mo.add_argument("--set")
+    se = sub.add_parser("serve")
+    se.add_argument("name")
+    se.add_argument("service")
+    se.add_argument("--url", required=True)
+    se.add_argument("--kind", default="openai")
+    us = sub.add_parser("unserve")
+    us.add_argument("name")
+    us.add_argument("service")
+    ck = sub.add_parser("check")
+    ck.add_argument("name", nargs="?")
+    ck.add_argument("--timeout", type=float, default=5)
+    dr = sub.add_parser("drivers")
+    dr.add_argument("action", nargs="?", choices=("latest", "refresh"))
+    dr.add_argument("name", nargs="?")
+    dr.add_argument("version", nargs="?")
+    dr.add_argument("--source")
+    km = sub.add_parser("kit-model")
+    km.add_argument("--apply", action="store_true")
+    br = sub.add_parser("brief")
+    br.add_argument("run", nargs="?", default="morning")
+    br.add_argument("--no-check", action="store_false", dest="check")
+    try:
+        if argv and argv[0] in ("-h", "--help", "help"):
+            print(__doc__)
+            return 0
+        a = p.parse_args(argv)
+        fn = {"add": cmd_add, "set": cmd_set, "remove": cmd_remove, "models": cmd_models, "serve": cmd_serve,
+              "unserve": cmd_unserve, "check": cmd_check, "drivers": cmd_drivers, "kit-model": cmd_kit_model,
+              "brief": cmd_brief}.get(a.cmd, cmd_list)
+        return fn(a)
+    except Fail as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

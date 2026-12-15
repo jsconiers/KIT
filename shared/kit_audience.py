@@ -46,6 +46,8 @@ BUILTIN_EXTRAS = {
     "mcp-watch": "kit", "docsite": "kit", "upkeep": "kit", "whatsnew": "kit", "health-trend": "kit", "toolwatch": "kit",
     "changes": "mixed", "unsent": "kit", "approvals": "kit", "tuning": "kit", "text-audit": "kit",   # 1.8.29
     "principles": "work",
+    "handoffs-work": "work", "handoffs-church": "church", "handoffs-personal": "personal", "revisit": "work",  # 1.8.31
+    "homelab": "personal",
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.

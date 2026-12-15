@@ -24,7 +24,7 @@
     {
       "name": "kit-meetprep",
       "area": "day",
-      "help": "A prep pack per upcoming meeting: roles, related items, documents, what to decide, and a design review's pre-read; `--reviews` checks each design or architecture review in the next two weeks for readiness (the draft's score, its sign-offs, its cover), and the morning brief names the ones that aren't ready (REVIEW_READINESS_BRIEF)"
+      "help": "A prep pack per upcoming meeting: roles, related items, documents, what to decide, who's waiting on whom (the replies you owe the people invited, counted, never named; actions, commitments, and handoffs by owner; sent mail still waiting), and a design review's pre-read; `--reviews` checks each design or architecture review in the next two weeks for readiness (the draft's score, its sign-offs, its cover), and the morning brief names the ones that aren't ready (REVIEW_READINESS_BRIEF)"
     },
     {
       "name": "kit-triage",
@@ -35,6 +35,16 @@
       "name": "kit-awaiting",
       "area": "day",
       "help": "Sent mail that asked for something and got no reply after N days, with draft nudges (needs a mail tool with sent-items commands)"
+    },
+    {
+      "name": "kit-handoffs",
+      "area": "day",
+      "help": "Delegation tracker: what you've handed to whom (a role for work, a first name or a role for church and personal) and by when, each side in its own file with its own IDs (W1, C1, P1) and its own section of the brief; a check-in drafted when one comes due (never sent); `list`, `checkins`, and `ID done`, `drop`, `push DATE`, `checked`. Work handoffs keep a role, never a name or an address; kept out of git and never texted",
+      "changes": "your handoffs and their check-in drafts",
+      "session": {
+        "allow": ["", "list", "list *", "checkins", "checkins *"],
+        "allow_why": "Its reading commands; checkins --write saves only Kit's own drafts, never sent."
+      }
     },
     {
       "name": "kit-heatmap",
@@ -157,7 +167,7 @@
     {
       "name": "kit-author",
       "area": "day",
-      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); personal, never tagged work",
+      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); personal, never tagged work",
       "session": {
         "allow": ["", "*"],
         "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.",
@@ -563,6 +573,15 @@
       "help": "One-page executive summary of an IA or GDS (Markdown, .docx, or PDF), every line cited, \"not stated\" where the document is silent; Markdown, JSON, or Word"
     },
     {
+      "name": "kit-readtime",
+      "area": "arch",
+      "help": "Reading time and level for a document, section by section (words, minutes, grade level, reading ease), with an executive summary past a page, or a section far denser than the rest, flagged; Word, PowerPoint, PDF, Markdown, or text; `--json`, and `--write` saves the report in Kit's briefs",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads the files you give it and writes only Kit's briefs."
+      }
+    },
+    {
       "name": "kit-patterns",
       "area": "arch",
       "help": "Pattern cards: `draft DOC --write` turns a signed-off IA or GDS (kit-signoff says approved) into a one-page card in the library's patterns/: the problem, context, solution, key decisions, when to use it, risks, components, and the numbers it sets, every line cited; `list`, `find TEXT`, and `check` (a card whose source changed, went, or has a newer approved version)",
@@ -637,6 +656,24 @@
       "session": {
         "allow": ["", "*"],
         "allow_why": "It reads the ADRs; tag writes only its ledger beside them and report --write only its report."
+      }
+    },
+    {
+      "name": "kit-revisit",
+      "area": "arch",
+      "help": "ADR revisit triggers: each decision's \"Revisit when\" conditions (a date, a vendor release, a volume threshold), from the ADR or added in a ledger beside the ADRs (the ADR never changes), fired by the date, a release you record (`seen`) or the radar's eol.json lists, or the latest measure you record (`measure`); the weekly review lists the ones that fired until you `ack` them",
+      "changes": {
+        "add": "the revisit ledger in the decisions folder",
+        "drop": "the revisit ledger",
+        "seen": "the revisit ledger",
+        "measure": "the revisit ledger",
+        "ack": "the revisit ledger"
+      },
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads the ADRs; its other commands write only its ledger beside them, and ack asks.",
+        "ask": ["ack *"],
+        "ask_why": "ack records that you've looked at a decision again, so it asks."
       }
     },
     {
@@ -826,6 +863,28 @@
       "area": "models",
       "help": "Which model each agent and run uses, from `models.json`; `apply` writes them",
       "changes": "Kit's model choices"
+    },
+    {
+      "name": "kit-homelab",
+      "area": "models",
+      "help": "The home lab desk: each machine's GPUs, drivers, the models installed, and what it serves at which address; `check` asks each service what it serves (your own addresses only), `drivers` flags a driver behind the newest known (`drivers refresh` looks up ROCm's), and `kit-model` checks Kit's local model address in models.json against the lab, with `--apply` to change it (backed up first); the weekly review lists services down, driver updates, and an address out of date. Personal; kept out of git, never texted",
+      "changes": {
+        "add": "the lab list",
+        "set": "the lab list",
+        "remove": "the lab list",
+        "models": "the lab list",
+        "serve": "the lab list",
+        "unserve": "the lab list",
+        "check": "the lab list's last check",
+        "drivers": "the newest known drivers",
+        "kit-model": "models.json (a provider's address)"
+      },
+      "session": {
+        "allow": ["", "list", "list *", "check", "check *", "drivers", "kit-model"],
+        "allow_why": "It reads the lab list and asks your own services what they serve; check keeps their answers.",
+        "ask": ["kit-model --apply", "kit-model --apply *"],
+        "ask_why": "kit-model --apply changes models.json, so it asks."
+      }
     },
     {
       "name": "kit-delegate",

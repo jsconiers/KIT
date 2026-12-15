@@ -15,6 +15,10 @@ Each backup is kit-backup-YYYYMMDD-HHMMSS.tar.gz, readable only by you, holding:
   repo.bundle     Kit's private git history, all branches, as a git bundle
   MANIFEST.json   when it was made, the commit it was at, and a SHA-256 for every file
 
+Recovery points (1.8.31): each backup made or checked is noted in .install/logs/backup-status.json (the newest
+archive's name, when it was made, and when it was last checked and how that went; never its contents), which the
+dashboard's Recovery points panel shows beside the off-computer copy's dates.
+
 Where backups go: BACKUP_DIR in .install/shared/morning/config, else ~/Claude/Agents/kit-backups.
 Point BACKUP_DIR at a location your organization approves for this data (Kit's folder holds your
 notes, briefs, and queue); a folder on the same disk only protects against mistakes, not a lost or
@@ -258,6 +262,44 @@ def archives():
                   key=lambda p: p.name.replace(".enc", ""), reverse=True) if d.is_dir() else []
 
 
+STATUS = KIT / ".install/logs/backup-status.json"
+
+
+def made_at(name):
+    """When an archive was made, from its name (kit-backup-YYYYMMDD-HHMMSS...), or None."""
+    m = re.match(r"^kit-backup-(\d{8})-(\d{6})", name or "")
+    if not m:
+        return None
+    try:
+        return datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+
+
+def note_status(archive, ok, problems=0):
+    """Note the newest archive and when it was checked (1.8.31). Best effort: a failure here never fails a backup."""
+    try:
+        try:
+            data = json.loads(STATUS.read_text(encoding="utf-8"))
+            data = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            data = {}
+        name = pathlib.Path(archive).name
+        newest = (archives() or [None])[0]
+        if newest is not None and newest.name != name:
+            return                                   # an older archive was checked: the newest's record stands
+        made = made_at(name)
+        data.update({"newest": name, "made": made.isoformat(timespec="seconds") if made else "",
+                     "checked": datetime.datetime.now().isoformat(timespec="seconds"), "ok": bool(ok),
+                     "problems": int(problems), "encrypted": name.endswith(".enc")})
+        STATUS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = STATUS.with_name(STATUS.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        os.replace(tmp, STATUS)
+    except OSError:
+        pass
+
+
 def unsafe_path(rel):
     """Why rel can't name a file inside a backup or a restore, or "" when it's a plain relative path: parts
     separated by "/", none empty, "." or "..", and not absolute. On Windows also no backslash, colon (a drive, or
@@ -399,6 +441,7 @@ def make(encrypt=None, allow_plain=False):
     if os.name != "nt":
         os.chmod(archive, 0o600)
     problems = check(archive)
+    note_status(archive, not problems, len(problems))
     if problems:
         print(f"kit-backup: made {archive}, but it didn't check out:")
         for p in problems:
@@ -469,6 +512,7 @@ def verify(arg):
     if not archive or not archive.exists():
         sys.exit("kit-backup: no backup to check")
     problems = check(archive)
+    note_status(archive, not problems, len(problems))
     if problems:
         print(f"kit-backup: {archive} has problems:")
         for p in problems:

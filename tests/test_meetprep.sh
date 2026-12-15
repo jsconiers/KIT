@@ -79,6 +79,41 @@ t = (kit / "briefs/meetprep/2026-10-19-1030-architecture-review-board.md").read_
 ok("## Pre-read" in t and 'kit-preread FILE --meeting "Architecture review board"' in t, "a review with no pre-read says how to make one")
 t = (kit / "briefs/meetprep/2026-10-19-1000-payments-upgrade-review.md").read_text()
 ok("## Pre-read" not in t, "an ordinary review gets no pre-read section")
+# 1.8.31: who's waiting on whom: replies owed to the people invited (counted, never named), actions by owner,
+# your commitments, and sent mail still waiting for a reply (by role)
+(kit / "briefs/heatmap-latest.json").write_text(json.dumps({"rows": [
+    {"who": "Pat Doe", "kind": "person", "owed": 2, "oldest": 6, "heat": "hot"},
+    {"who": "Sam Roe", "kind": "person", "owed": 1, "oldest": 3, "heat": "warm"}]}))
+(kit / "briefs/pending-actions.md").write_text(
+    "- [action] Send payments upgrade runbook | owner: owner | due: 21-Oct | project: payments | source: x | id: A1\n"
+    "- [action] Confirm payments upgrade rollback test | owner: release manager | due: 23-Oct | project: payments | source: x | id: A2\n"
+    "- [action] Old payments upgrade item | owner: pm | due: no date | project: payments | source: x | id: A3 | dropped\n")
+(kit / "briefs/pending-commitments.md").write_text(
+    "# Pending commitments\n\n| Id | Status | Action | Counterpart | Due | Source | Found |\n|---|---|---|---|---|---|---|\n"
+    "| C1 | proposed | review the payments upgrade cutover plan | project manager | 20-Oct-2026 | mail | 15-Oct-2026 |\n"
+    "| C2 | dropped | old payments upgrade thing | pm | | mail | 15-Oct-2026 |\n")
+(kit / "briefs/awaiting-2026-10-19.md").write_text(
+    "| Sent | Days | To (role) | Subject | Asked |\n|---|---|---|---|---|\n"
+    "| 12-Oct | 7 | security architect | Payments upgrade firewall rules | yes |\n"
+    "| 12-Oct | 7 | vendor | Unrelated invoice | yes |\n")
+(kit / "handoffs").mkdir()
+(kit / "handoffs/work.json").write_text(json.dumps({"last_id": 2, "handoffs": [
+    {"id": "W1", "what": "Load test the payments upgrade", "to": "performance team", "by": "2026-10-23", "check": "2026-10-21", "status": "open"},
+    {"id": "W2", "what": "Payments upgrade old ask", "to": "dba", "by": "2026-10-01", "check": "2026-09-29", "status": "done"}]}))
+cal3 = [dict(cal[0], attendees=[{"name": "Pat Doe", "email": "pat@example.com"}, "Lee Poe <lee@example.com>"])]
+(tmp / "cal3.json").write_text(json.dumps(cal3))
+r = run("--json", str(tmp / "cal3.json"), "--force")
+t = (kit / "briefs/meetprep/2026-10-19-1000-payments-upgrade-review.md").read_text()
+w = t.split("## Waiting on whom")[1] if "## Waiting on whom" in t else ""
+ok("replies you owe 1 of the people invited: 2 messages, the oldest 6 days (1 hot)" in w, "replies owed to the people invited, counted")
+ok("Pat" not in t and "Sam" not in t and "Lee" not in t and "@" not in t, "no invitee named, no address")
+ok("Waiting on you:" in w and "- Send payments upgrade runbook (due 21-Oct)" in w, "your own action is on you")
+ok("your commitment: review the payments upgrade cutover plan (to: project manager) (due 20-Oct-2026)" in w, "your commitment, by role")
+ok("You're waiting on:" in w and "- release manager: Confirm payments upgrade rollback test (due 23-Oct)" in w, "a role's action is on them")
+ok('security architect: a reply on "Payments upgrade firewall rules", asked 7 day(s) ago' in w, "related sent mail still waiting, by role")
+ok("- performance team: Load test the payments upgrade (handed off, due 23-Oct-2026)" in w and "old ask" not in w,
+   "an open work handoff on the subject is waiting on them")
+ok("Old payments upgrade item" not in w and "old payments upgrade thing" not in w and "Unrelated invoice" not in w, "dropped and unrelated items left out")
 plist = repo / "platform/mac/morning/com.USER.kit.meetprep.plist.template"
 pt = plist.read_text()
 ok(pt.count("<dict><key>Weekday") == 115 and "kit-meetprep" in pt and "PAUSED" in pt, "launchd template: weekdays 07:00-18:00 every 30 min, honours pause")

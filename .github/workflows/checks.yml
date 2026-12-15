@@ -214,6 +214,15 @@ jobs:
           sudo apt-get install -y -qq poppler-utils
           python3 tests/test_printcheck.py
           python3 tests/test_toolwatch.py
+      - name: Handoffs, revisit triggers, reading time, the home lab, and the brief, meeting pack, and audience tests
+        run: |
+          python3 tests/test_handoffs.py
+          python3 tests/test_revisit.py
+          python3 tests/test_readtime.py
+          python3 tests/test_homelab.py
+          python3 tests/test_brief_phone.py
+          python3 tests/test_audience.py
+          bash tests/test_meetprep.sh
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -309,6 +318,12 @@ jobs:
         run: python tests/test_exclusions.py
       - name: Review rehearsal tests on Windows
         run: python tests/test_rehearse.py
+      - name: Handoffs, revisit triggers, reading time, and home lab tests on Windows
+        run: |
+          python tests/test_handoffs.py
+          python tests/test_revisit.py
+          python tests/test_readtime.py
+          python tests/test_homelab.py
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |

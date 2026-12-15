@@ -5,6 +5,49 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- Delegation tracker (`kit-handoffs`): what you've handed to whom and by when, work, church, and personal kept apart
+  (each side has its own file, its own IDs, W1, C1, P1, and its own section of the brief). A work handoff keeps a role,
+  never a person's name or an address. The check-in date defaults to two days before the by-date (a weekday for work,
+  never the rest day); when one comes due, the brief lists it and a check-in note is drafted in handoffs/drafts (never
+  sent). `ID done`, `drop`, `push DATE`, and `checked` close or move it; the weekly review adds what's due in the next
+  seven days.
+- Who's waiting on whom, in each meeting's prep pack (`kit-meetprep`): the replies you owe the people invited (counted
+  from kit-heatmap's saved result, never named), the related actions split into yours and a role's, your related
+  commitments, what you've handed off to a role, and the related sent mail still waiting for a reply.
+- ADR revisit triggers (`kit-revisit`): each decision's "Revisit when" conditions, a date, a vendor release, or a
+  volume threshold, from the ADR itself or added in a ledger beside the ADRs (the ADR never changes). A release fires
+  when you record it (`seen`) or the radar's eol.json lists it (under the dependency radar's other names too), a
+  threshold when the latest measure you record passes it; the weekly review lists the ones that fired until you `ack`
+  them, and an acknowledged threshold fires again only after falling back.
+- Recovery points on the dashboard: when the newest backup was made, when it was last checked, and when a copy of it
+  left the computer (from the off-computer copier's status), each marked late after two days. `kit-backup` notes the
+  newest archive and its check in .install/logs/backup-status.json.
+- Writing pace (`kit-author pace`): a manuscript's goal (words by a date, the chapters planned) and the count from the
+  manuscript itself (Word, Markdown, or text, or a folder of chapter files): words written, the words a day over the
+  last 7 and 28 days, the chapters done and left, the words a day needed over the writing days left (not the rest
+  day), and when it would be done at the recent pace. The morning brief keeps each day's count quietly; the weekly
+  review gives the pace.
+- Reading time and level (`kit-readtime`): a document's reading time and grade level, section by section, with an
+  executive summary that runs past a page (`READTIME_PAGE_WORDS`, 500) or a section far denser than the rest flagged.
+  Word, PowerPoint, PDF, Markdown, or text; no model call.
+- The home lab desk (`kit-homelab`): each machine's GPUs, drivers, the models installed, and what it serves at which
+  address. `check` asks each service what it serves (OpenAI-compatible or Ollama, at your own addresses only), driver
+  versions are compared with the newest known (`drivers latest`, or `drivers refresh` for ROCm), and `kit-model`
+  checks Kit's local model address in models.json against the lab, with `--apply` to change it (models.json backed up
+  first). The weekly review lists services down, driver updates, and an address out of date.
+
+### Changed
+- Text-back never reads handoffs/ or homelab/, like the other private folders.
+
+### Fixed
+- Settings that Kit's commands read but the configuration schema didn't list (`FOCUS_AVOID`, `FOCUS_HOURS`,
+  `MEETLOAD_BUFFER_MIN`, `MEETLOAD_FOCUS_MIN`, `SENT_TEXTS_DAYS`, `TUNING_MIN`, `WORK_TERMS`, `CHANGES`,
+  `CHURCH_HANDOUTS`, the phone shortcuts' and the text audit's settings, and 1.8.31's own) no longer show in the
+  health check as settings Kit doesn't know, and the settings page lists them.
+
 ## [1.8.30] - 2026-12-15
 
 ### Fixed
