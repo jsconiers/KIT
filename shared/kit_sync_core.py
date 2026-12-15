@@ -199,7 +199,25 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
             changed.append("request from phone: ask")
             filed(r)
             continue
+        if kind == "pray":      # a prayer request: kept for the prayer desk, owner-only, never a to-do (1.8.29)
+            inbox.keep_prayer(inbox.classify(title)[1])
+            changed.append("prayer request from phone: kept for the prayer desk")
+            filed(r)
+            continue
+        if kind == "trade":     # a trade note: into journal/phone-notes.md (1.8.29)
+            inbox.keep_trade_note(inbox.classify(title)[1])
+            changed.append("trade note from phone: added to journal/phone-notes.md")
+            filed(r)
+            continue
         request = None
+        tag_work = False
+        if kind == "todo" and inbox:   # "todo: ... #tag" (1.8.29): #work tags it [work], #kit makes it Kit's
+            title, tag_work, tag_kit = inbox.tags(inbox.classify(title)[1])
+            if tag_kit:
+                section = "Kit"
+            if not title:
+                filed(r)
+                continue
         if title.lower().startswith("kit:"):
             section, title = "Kit", title[4:].strip()
             request = title
@@ -222,7 +240,7 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
             else:
                 found = todo.items(lines, section)
                 at = found[-1][1] if found else h[section] + 1
-                entry = (f"- [ ] **{title}**" + (f" {WORK_TAG}" if side == "work" else "")
+                entry = (f"- [ ] **{title}**" + (f" {WORK_TAG}" if side == "work" or tag_work else "")
                          + (f": due {todo.fmt(due)}" if due else "")
                          + f" (added {todo.fmt(todo.TODAY)}, from phone)")
                 lines.insert(at, entry)

@@ -10,8 +10,12 @@ for it to end, and Kit's texts held until then (1.8.18).
   kit-restday hold TEXT [--source NAME]
                                      inside the rest day, keep TEXT to send when it ends (exit 0, "held"); outside
                                      it, exit 3 so the caller sends it now. An urgent text shouldn't come here
-  kit-restday release [--dry-run]    after the rest day, send everything held as one text to IMESSAGE_TO (every
-                                     scheduled run calls this; nothing to do is quiet)
+  kit-restday release [--dry-run] [--all]
+                                     after the rest day, send what was held to IMESSAGE_TO, whole entries in pages of
+                                     up to 1,500 characters: the first page, with how many are left (text Kit "more"
+                                     for the next; a page waiting more than a day goes with the next run), or every
+                                     page with --all or HELD_PAGES=off (every scheduled run calls this; nothing to do
+                                     is quiet)
   kit-restday list                   what's held
 
 Settings (Kit's config): REST_DAY (a day's name; empty means none), REST_DAY_BOUNDS (sunset or midnight),
@@ -153,7 +157,16 @@ def cmd_release(a, s):
         print(f"{len(recs)} held; {'the rest day' if w[2] == 'rest day' else 'quiet hours'} "
               f"{'isn' if w[2] == 'rest day' else 'aren'}'t over yet.")
         return 0
-    texts = kr.batches(recs)
+    paged = kr.pages_on() and not a.all
+    if paged and kr.waiting_for_more(recs):
+        print(f"{len(recs)} held, waiting for \"more\" (the next page goes when you text Kit more, or with a run "
+              "a day after the last page); kit-restday release --all sends them all")
+        return 0
+    if paged:
+        text, batch, remaining = kr.next_page(recs)
+        texts = [(text, batch)]
+    else:
+        texts = kr.batches(recs)
     if a.dry_run:
         print("\n\n".join(t for t, _ in texts))
         return 0
@@ -170,7 +183,7 @@ def cmd_release(a, s):
         for to in targets:
             rc, _, err = deliver.run(["/usr/bin/osascript", "-", to, text], timeout=60, stdin=deliver.MAC_IMESSAGE)
             if rc == 0:
-                deliver.record_sent(text)
+                deliver.record_sent(text, "held")
                 kr.clear(batch)
                 released += len(batch)
                 break
@@ -179,8 +192,14 @@ def cmd_release(a, s):
             print(f"{PROG}: " + (f"released {released}, then " if released else "") +
                   f"couldn't send the held texts ({err[:160]}); {left} kept for the next run", file=sys.stderr)
             return 1
+    left = len(recs) - released
+    if paged:
+        kr.set_pages_state(left)
+    elif kr.pages_state():
+        kr.set_pages_state(0)
     print(f"released {released} held text{'s' if released != 1 else ''}"
-          + (f" in {len(texts)} texts" if len(texts) > 1 else ""))
+          + (f" in {len(texts)} texts" if len(texts) > 1 else "")
+          + (f"; {left} more wait for \"more\"" if paged and left else ""))
     return 0
 
 
@@ -200,6 +219,7 @@ def main(argv):
     sub.add_parser("list")
     p = sub.add_parser("release")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--all", action="store_true", help="every page at once (HELD_PAGES=off does this every time)")
     argv = list(argv)
     if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
         argv = ["status"] + argv

@@ -5,6 +5,53 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- Texts that didn't go, in one place (`kit-unsent`): a run's text whose delivery failed, a text-back reply that didn't
+  go, and texts held for the rest day or quiet hours, oldest first with each one's age. `resend MODE --yes` sends a
+  run's kept text again (the morning and weekly runs through `kit-replay --resend`, which sends only the side that
+  didn't go). The brief has a "Texts that didn't go" line when anything is waiting.
+- Held alerts come back in pages: after the rest day or quiet hours, whole alerts in a text at a time with how many
+  remain, and a reply of "more" (text-back) sends the next page; `kit-restday release --all` sends the rest
+  (`HELD_PAGES`, on by default).
+- "Not in this brief": the brief ends with each section it had last time that's missing, and why: nothing to report,
+  turned off, a hook that failed or took too long, a connector that didn't answer, or a model step that was skipped
+  (`kit-sections`; the runners record each brief hook's outcome).
+- Decisions waiting, one page (`kit-approvals`, briefs/decisions-waiting.md): commitments to confirm, meeting
+  actions, tools the new-tool alarm holds, ledgers Kit can't read, texts held or not sent, text-back changes waiting
+  for a code, lessons, and brief tuning, each with the command that settles it; the brief gives the count.
+- Shortcuts for the phone (`kit-shortcuts`): Apple Shortcuts recipes that file a to-do with its tag, a prayer request,
+  a trade note, or a receipt photo into Kit Inbox. The phone sync reads "todo: TEXT #tag" (#work tags it [work], #kit
+  makes it Kit's), keeps "pray: ..." for a prayer desk (owner-only, never a to-do), and puts "trade: ..." in
+  journal/phone-notes.md with the time it arrived.
+- The sent-text audit (`kit-textaudit`): once a week, every text Kit sent is checked against Kit's rules for texts (no
+  work content, no account numbers or amounts outside the trading alerts, first names only for the care list and the
+  pipeline), each slip beside the rule that should have caught it, masked. Kit keeps owner-only copies of what it
+  sent for `SENT_TEXTS_DAYS` (14) days.
+- Changed since the last brief (`kit-changes`): new deadlines, moved meetings, and new blockers since the last morning
+  brief that went, each with where it came from; a brief that fails never moves the state it's measured from.
+- The audience preview (`kit-audience preview`): what the phone, the work channels, OneDrive, and church handouts get
+  from a run, each line traced to its section, with mixed and unlabeled lines flagged; the runner writes it before
+  delivery (briefs/preview-RUN.md). `kit-audience hooks` lists who each brief hook says its section is for.
+- Brief tuning from the phone (`kit-tuning`): reply skip, less, or more with a section's name; once a month the brief
+  proposes changes to its sections from the tally, and only `kit-tuning yes P1` makes one stick.
+- Focus time (`kit-meetload focus`): the week's three priorities (given, or the first three in the Sprint section)
+  become focus blocks around your meetings, the hours in `FOCUS_AVOID`, and the rest day, drafted as holds you open
+  and save.
+- Meeting series declutter (`kit-meetload declutter`): a recurring meeting you declined, skipped (the minutes' attendee
+  list doesn't name you), or sat through without a part three times running, with a note drafted to step out or take
+  it by mail (`--write`; nothing is sent).
+- The principles ledger (`kit-principles`): each ADR tagged with the architecture principles it applies or waives (the
+  ADR's own "Principles:" line, or `tag`, kept beside the ADRs), and each quarter's most-waived principles as evidence
+  when the principles are revised (`report --write`); the first weekly review of a quarter names them.
+- The setup library (`kit-tradeinsights setups`, `tag`, `conditions`): each trade's setup and each day's conditions,
+  results by setup, and with `--like` only in conditions like today's. The journal run adds a Conditions line and a
+  Setup column when trade notes from the phone name a setup.
+- Claude Code's rules on upgrade: each install records the rules it added, retired, or kept as they were, and the ones
+  left to your own allow list; `kit-permissions changes` and the release notes' "Claude Code's rules" section list
+  them, with the tools the new-tool alarm still holds.
+
 ## [1.8.28] - 2026-12-14
 
 ### Fixed

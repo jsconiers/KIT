@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""kit-changes: what changed since the last brief that went out (1.8.29). A short block for the morning brief: new
+deadlines (a to-do with a due date that wasn't there, or whose date moved), moved meetings (on the saved calendar,
+a meeting whose time changed), and new blockers (a to-do new in "Waiting on others", or one marked blocked), each
+with where it came from (QUEUE.md and its line, or the calendar).
+
+  kit-changes [--json]               the changes since the last brief that went (read-only)
+  kit-changes check --write          the morning run's call: writes briefs/extra-changes.txt (nothing when nothing
+                                     changed) and keeps today's state as a candidate (--no-save: a test run keeps none)
+  kit-changes promote                the runner's call once the brief went: the candidate becomes the state the next
+                                     brief compares with; a run that fails never moves it
+
+The first brief has nothing to compare with, so it says nothing. CHANGES (on by default; "off" stops it). A to-do
+tagged [work] keeps its tag, and a moved meeting is tagged [work] when the calendar is the work side
+(WRAP_CALENDAR_SIDE, work by default), so the work and personal texts split them as usual. The state
+(.install/state/brief-changes.json) is owner-only.
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_texts  # noqa: E402  (settings)
+try:
+    import kit_calcache as kc  # noqa: E402
+except ImportError:
+    kc = None
+
+PROG = "kit-changes"
+BLOCKED = re.compile(r"(?i)\bblock(?:ed|er|ing)\b")
+
+
+def state_path():
+    return kd.KIT / ".install/state/brief-changes.json"
+
+
+def load_state():
+    try:
+        d = json.loads(state_path().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(d):
+    p = state_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(d, indent=1) + "\n")
+    os.replace(tmp, p)
+
+
+def queue_snapshot():
+    lines = kd.queue_lines()
+    todos, blockers, where = {}, {}, {}
+    for i, ln in enumerate(lines):
+        where.setdefault(ln, i + 1)
+    for name in kd.sections(lines):
+        if name == "Done":
+            continue
+        for it in kd.items(lines, name):
+            if it["done"] or it["sub"]:
+                continue
+            title = it["title"].strip()
+            key = name + "\t" + title.lower()
+            line_no = where.get(it["line"])
+            due = kd.due_of(it["line"])
+            rec = {"title": title, "section": name, "line": line_no, "due": due.isoformat() if due else "",
+                   "work": bool(re.search(r"(?i)\[work\]", it["line"]))}
+            todos[key] = rec
+            if name == "Waiting on others" or BLOCKED.search(it["line"]):
+                blockers[key] = rec
+    return todos, blockers
+
+
+def calendar_snapshot():
+    """{key: {"title", "start", "end"}} for the timed meetings on the newest saved calendar, and the days it covers."""
+    if kc is None:
+        return {}, []
+    try:
+        got = kc.copies(kd.KIT)
+    except Exception:  # noqa: BLE001 - the saved calendar is a help, never a requirement
+        return {}, []
+    if not got:
+        return {}, []
+    _, doc = got[0]
+    try:
+        a = dt.date.fromisoformat(str(doc.get("covers_from")))
+        b = dt.date.fromisoformat(str(doc.get("covers_to") or doc.get("covers_from")))
+    except ValueError:
+        return {}, []
+    days = [(a + dt.timedelta(days=i)).isoformat() for i in range((b - a).days + 1)]
+    out = {}
+    for e in doc.get("events") or []:
+        if not isinstance(e, dict) or e.get("all_day") or str(e.get("my_response") or "").lower().startswith("decline"):
+            continue
+        title = " ".join(str(e.get("title") or e.get("subject") or "").split())
+        start = str(e.get("start") or "")
+        if not title or not start:
+            continue
+        key = str(e.get("uid") or e.get("id") or "") or title.lower()
+        out[key] = {"title": title, "start": start[:16], "end": str(e.get("end") or "")[:16]}
+    return out, days
+
+
+def snapshot():
+    todos, blockers = queue_snapshot()
+    cal, days = calendar_snapshot()
+    return {"date": kd.today().isoformat(), "todos": todos, "blockers": blockers, "calendar": cal, "days": days}
+
+
+def when(iso):
+    try:
+        v = dt.datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return f"{v:%a %d-%b %H:%M}"
+
+
+def compare(before, now):
+    """[(kind, line, work)] for what's new since `before`."""
+    out = []
+    if not before:
+        return out
+    side_work = kit_texts.setting("WRAP_CALENDAR_SIDE", "work").lower().startswith("w")
+    old_todos = before.get("todos", {})
+    for key, r in now["todos"].items():
+        if not r["due"]:
+            continue
+        was = old_todos.get(key)
+        if was is None or was.get("due") != r["due"]:
+            due = kd.fmt(dt.date.fromisoformat(r["due"]))
+            moved = f" (was {kd.fmt(dt.date.fromisoformat(was['due']))})" if was and was.get("due") else ""
+            src = f"QUEUE.md, {r['section']}" + (f", line {r['line']}" if r["line"] else "")
+            out.append(("deadline", f"New deadline: {r['title']}, due {due}{moved}{' [work]' if r['work'] else ''} "
+                                    f"({src})", r["work"]))
+    shared_days = set(before.get("days", [])) & set(now["days"])
+    for key, e in now["calendar"].items():
+        was = before.get("calendar", {}).get(key)
+        if not was or e["start"][:10] not in shared_days and was["start"][:10] not in shared_days:
+            continue
+        if was["start"] != e["start"] or (was.get("end") and e.get("end") and was["end"] != e["end"]):
+            out.append(("meeting", f"Moved: {e['title']}, now {when(e['start'])} (was {when(was['start'])})"
+                                   f"{' [work]' if side_work else ''} (the calendar)", side_work))
+    old_blockers = before.get("blockers", {})
+    for key, r in now["blockers"].items():
+        if key not in old_blockers:
+            src = f"QUEUE.md, {r['section']}" + (f", line {r['line']}" if r["line"] else "")
+            out.append(("blocker", f"New blocker: {r['title']}{' [work]' if r['work'] else ''} ({src})", r["work"]))
+    return out
+
+
+def block(rows):
+    if not rows:
+        return ""
+    return "Changed since the last brief\n" + "\n".join(f"- {line}" for _, line, _ in rows) + "\n"
+
+
+def main(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    st = load_state()
+    if argv and argv[0] == "promote":
+        cand = st.get("candidate")
+        if not cand:
+            print("Nothing to promote: no candidate from today's check.")
+            return 0
+        save_state({"baseline": cand})
+        print(f"{PROG}: today's state is now the one the next brief compares with")
+        return 0
+    if argv and argv[0] == "check":
+        if kit_texts.setting("CHANGES", "on").lower() == "off":
+            return 0
+        now = snapshot()
+        rows = compare(st.get("baseline"), now)
+        if "--write" in argv:
+            out = kd.BRIEFS / "extra-changes.txt"
+            text = block(rows)
+            if text:
+                kd.BRIEFS.mkdir(parents=True, exist_ok=True)
+                out.write_text(text, encoding="utf-8")
+            else:
+                try:
+                    out.unlink()
+                except OSError:
+                    pass
+            if "--no-save" not in argv:
+                st["candidate"] = now
+                save_state(st)
+        print(block(rows), end="") if rows else print("Nothing changed since the last brief that went."
+                                                       if st.get("baseline") else "No brief to compare with yet.")
+        return 0
+    now = snapshot()
+    rows = compare(st.get("baseline"), now)
+    if "--json" in argv:
+        print(json.dumps([{"kind": k, "line": l, "work": w} for k, l, w in rows], indent=1))
+        return 0
+    print(block(rows), end="") if rows else print("Nothing changed since the last brief that went."
+                                                   if st.get("baseline") else "No brief to compare with yet.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

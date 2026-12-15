@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""kit-tuning: brief tuning from the phone (1.8.29). Reply to the morning text with what you skipped or wanted more
+of ("Kit, skip upkeep", "less trading", "more calendar"); Kit keeps the tally, and once a month (the first morning
+brief of the month) proposes changes to the brief's sections for your yes. Nothing changes until you say yes here.
+
+  kit-tuning                         the last 30 days' tally, this month's proposals, and what you've said yes to
+  kit-tuning record skip|less|more SECTION
+                                     note one (text-back does this for your replies)
+  kit-tuning propose [--write]       the proposals now (--write keeps them, so yes can name one)
+  kit-tuning yes P1                  say yes to a proposal: from the next brief on, the brief's prompt carries it
+                                     (briefs/brief-tuning.txt)
+  kit-tuning drop SECTION            take back a change you said yes to
+  kit-tuning brief [--no-mark]       the proposals, with how to say yes, in the first morning brief of the
+                                     month that has any (--no-mark: a test run, which doesn't count)
+
+TUNING_MIN (3): how many replies about a section in 30 days make a proposal. Only section names and counts are
+kept (.install/state/brief-tuning.jsonl and .json, owner-only).
+"""
+import datetime as dt
+import pathlib
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_tuning as kt  # noqa: E402
+
+
+def show():
+    now = time.time()
+    tally = [r for r in kt.load_tally() if r["t"] >= now - 30 * 86400]
+    counts = {}
+    for r in tally:
+        counts.setdefault(r["section"], {"skip": 0, "less": 0, "more": 0})[r["verb"]] += 1
+    print("Brief tuning, the last 30 days: " + ("nothing yet (reply to the morning text: skip upkeep, less trading, "
+                                                 "more calendar)." if not counts else ""))
+    for s, c in sorted(counts.items()):
+        print(f"  {s}: " + ", ".join(f"{k} {v}" for k, v in c.items() if v))
+    props = kt.proposals(now, write=True)
+    if props:
+        print("Proposed:")
+        for p in props:
+            print(f"  {p['id']}: {p['change']} for {p['section']} ({p['why']}): kit-tuning yes {p['id']}")
+    acc = kt.load_state().get("accepted", [])
+    if acc:
+        print("Said yes to: " + "; ".join(f"{a['change']} for {a['section']} (since {a['since']})" for a in acc))
+    return 0
+
+
+def main(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    if not argv:
+        return show()
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "record" and len(rest) >= 2:
+        print(kt.record(rest[0], " ".join(rest[1:])))
+        return 0
+    if cmd == "propose":
+        props = kt.proposals(write="--write" in rest)
+        for p in props:
+            print(f"{p['id']}: {p['change']} for {p['section']} ({p['why']})")
+        if not props:
+            print("Nothing to propose.")
+        return 0
+    if cmd == "yes" and rest:
+        try:
+            p = kt.accept(rest[0])
+        except KeyError as e:
+            print(f"kit-tuning: {e.args[0]}", file=sys.stderr)
+            return 1
+        print(f"Yes: {p['change']} for {p['section']}, from the next brief on (briefs/brief-tuning.txt).")
+        return 0
+    if cmd == "drop" and rest:
+        gone, name = kt.drop(" ".join(rest))
+        print(f"Took back the change for {name}." if gone else f"Nothing to take back for {name}.")
+        return 0
+    if cmd == "brief":                 # once a month: the first morning brief of the month that has proposals
+        month = dt.date.today().strftime("%Y-%m")
+        if kt.load_state().get("shown") == month:
+            return 0
+        props = kt.proposals(write=True)
+        if props:
+            print("Brief tuning")
+            for p in props:
+                print(f"- {p['change'].capitalize()} for {p['section']} ({p['why']} in 30 days): kit-tuning yes {p['id']}")
+            if "--no-mark" not in rest:
+                st = kt.load_state()
+                st["shown"] = month
+                kt.save_state(st)
+        return 0
+    print(__doc__.split("\n\n")[1])
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -441,6 +441,14 @@ finish() {
     python3 "$STEPS_PY" import --kit "$KIT" --mode "$MODE" --date "$TODAY" --file "briefs/steps-$TODAY-$MODE.txt" \
       >/dev/null 2>> "$LOG"
   fi
+  # 1.8.29 (kit-briefprep after-model): "Not in this brief" at the brief's end, with why each missing section is
+  # missing, and the audience preview (briefs/preview-MODE.md): what each place is about to get.
+  BP_BRIEF=""
+  case "$MODE" in morning) BP_BRIEF="briefs/$TODAY.md" ;; weekly) BP_BRIEF="briefs/weekly-$TODAY.md" ;; esac
+  if [ -n "$BP_BRIEF" ] && [ -s "$BP_BRIEF" ] && [ -f "$KIT/.install/shared/bin/kit-briefprep" ]; then
+    perl -e 'alarm shift; exec @ARGV' 120 python3 "$KIT/.install/shared/bin/kit-briefprep" after-model "$MODE" \
+      "$BP_BRIEF" >> "$LOG" 2>&1 || true
+  fi
 
   # The audio brief (AUDIO_BRIEF="on"; off by default): kit-audio-brief reads today's personal text aloud (with
   # AUDIO_BRIEF_DETAIL="named", the personal to-dos, dates, and renewals by name too) into an audio file and, outside
@@ -493,6 +501,13 @@ finish() {
   if [ "$MODE" = "morning" ] && [ -z "$TEST" ] && [ -f "$DONE" ] && [ "${QUIET_DAY:-off}" = "on" ] \
      && [ -f "$KIT/.install/shared/bin/kit-quietday" ]; then
     python3 "$KIT/.install/shared/bin/kit-quietday" promote >> "$LOG" 2>&1
+  fi
+
+  # Once the brief went (1.8.29; kit-briefprep delivered): its sections are remembered for the next brief's "Not in
+  # this brief", and the morning's state becomes the one the next brief's changes are measured from.
+  if [[ "$MODE" = (morning|weekly) ]] && [ -z "$TEST" ] && [ -f "$DONE" ] \
+     && [ -f "$KIT/.install/shared/bin/kit-briefprep" ]; then
+    python3 "$KIT/.install/shared/bin/kit-briefprep" delivered "$MODE" >> "$LOG" 2>&1 || true
   fi
 
   # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
@@ -705,11 +720,18 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   run_renewals "${QUEUE_FLAG[@]}"
   [ "$MODE" = "weekly" ] && [ -f "$KIT/expiry.json" ] && [ -f "$KIT/.install/shared/bin/kit-expiry" ] \
     && python3 "$KIT/.install/shared/bin/kit-expiry" missing > briefs/renewals-missing.txt 2>> "$LOG"
+  # What each hook did goes to briefs/sections-MODE.tsv (1.8.29), so the brief can say why a section is missing.
+  : > "briefs/sections-$MODE.tsv"
   for hook in "$KIT"/.install/brief.d/*(N); do
-    [ -x "$hook" ] || continue
+    [ -f "$hook" ] || continue
+    if [ ! -x "$hook" ]; then printf '%s\toff\t\n' "${hook:t}" >> "briefs/sections-$MODE.tsv"; continue; fi
     out="briefs/extra-${hook:t}.txt"
-    perl -e 'alarm shift; exec @ARGV' 60 "$hook" "$MODE" > "$out" 2>> "$LOG" || rm -f "$out"
-    [ -s "$out" ] || rm -f "$out"
+    perl -e 'alarm shift; exec @ARGV' 60 "$hook" "$MODE" > "$out" 2>> "$LOG"
+    hrc=$?
+    if [ "$hrc" -eq 142 ]; then rm -f "$out"; printf '%s\ttimeout\t\n' "${hook:t}" >> "briefs/sections-$MODE.tsv"
+    elif [ "$hrc" -ne 0 ]; then rm -f "$out"; printf '%s\tfailed\texit %s\n' "${hook:t}" "$hrc" >> "briefs/sections-$MODE.tsv"
+    elif [ ! -s "$out" ]; then rm -f "$out"; printf '%s\tempty\t\n' "${hook:t}" >> "briefs/sections-$MODE.tsv"
+    else printf '%s\tok\t\n' "${hook:t}" >> "briefs/sections-$MODE.tsv"; fi
   done
   # Connector sessions (MCP_WATCH, default on): kit-mcp-watch brief lists connectors whose session went stale or
   # whose sign-in lapsed in your Claude Code sessions in the last day (its hooks log them), with how to reconnect.
@@ -961,6 +983,16 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   fi
   [ -n "$ALERT_LINES" ] && PROMPT_TEXT+=$'\n\n'"Open alerts (kit-alerts): put each of these lines, as written, near the top of the brief (below the connector line, if there is one), and add \"Alerts: \" plus the number open to the health problems at the top of the text:"$'\n'"$ALERT_LINES"
   [ -n "$CONNECT_LINE" ] && PROMPT_TEXT+=$'\n\n'"Connector check before this run (kit-connect test): put this line, as written, at the top of the brief (below the Audit issue section, if there is one), and if any server says FAIL, add \"Connectors: \" plus the failing server names to the health problems at the top of the text: $CONNECT_LINE"
+fi
+# Kit's own parts of the brief (1.8.29; kit-briefprep before): what changed since the last brief that went, texts
+# that didn't go, decisions waiting for your yes, brief tuning proposals (the first morning brief of the month that
+# has any), and on the weekly review the sent-text audit, each as a section; and what you said yes to in brief tuning
+# goes into the prompt (briefs/brief-tuning.txt). No model call.
+if [[ "$MODE" = (morning|weekly) ]] && [ -f "$KIT/.install/shared/bin/kit-briefprep" ]; then
+  BP_TEST=(); [ -n "$TEST" ] && BP_TEST=(--test)
+  perl -e 'alarm shift; exec @ARGV' 240 python3 "$KIT/.install/shared/bin/kit-briefprep" before "$MODE" "${BP_TEST[@]}" \
+    >> "$LOG" 2>&1 || true
+  [ -s briefs/brief-tuning.txt ] && PROMPT_TEXT+=$'\n\n'"$(cat briefs/brief-tuning.txt)"
 fi
 # The quiet-day brief (QUIET_DAY, 1.8.23; kit-quietday): when nothing changed in Kit's files since the last morning
 # brief, ask for the short form (the model still writes the usual brief when its own steps find something new). A

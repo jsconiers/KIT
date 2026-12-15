@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""kit-principles: the principles ledger (1.8.29). Each ADR tagged with the architecture principles it applies or
+waives, and a quarterly view of the principles waived most, as evidence when the principles are revised.
+
+  kit-principles [--quarter 2026Q4] [--json]
+                                     the quarter (this one by default): each principle's applies and waivers, the
+                                     ones waived most first with the ADRs that waived them and why, and the ADRs
+                                     not tagged yet
+  kit-principles tag ADR-0012 [--applies P1,P4] [--waives P7] [--why "TEXT"]
+                                     tag an ADR in the ledger (decisions folder, principles-ledger.json); the ADR
+                                     file itself is never changed
+  kit-principles show ADR-0012       an ADR's tags
+  kit-principles list                the principles (memory/context/principles.md: one per line, "P1 Name: ..."
+                                     or "- **P1** Name ...", or "## P1 Name")
+  kit-principles report [--quarter Q] [--write]
+                                     the quarter as a page; --write saves principles-YYYYQn.md in the decisions folder
+  kit-principles brief               the first weekly review of a quarter: the last quarter's most-waived principles
+
+An ADR can carry its own tags too, on a line of its own: "Principles: applies P1, P4; waives P7 (why)". The ledger
+adds to those; neither is guessed. An ADR's quarter goes by its Date: line, else its file's date. Work only: the
+brief's section is work. Read-only apart from tag and report --write.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import sys
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_daily as kd  # noqa: E402
+
+PROG = "kit-principles"
+ADR_NAME = re.compile(r"^ADR-(\d{3,5})", re.I)
+TAG_LINE = re.compile(r"(?im)^\s*\**principles\**:?\**\s*(.+)$")
+
+
+class Fail(Exception):
+    pass
+
+
+def decisions_dir():
+    setup = kd.read(kd.CONTEXT / "decisions.md")
+    val = kd.setting(setup, "Folder")
+    m = re.match(r"`([^`]+)`", val)
+    rel = m.group(1) if m else "decisions/"
+    p = pathlib.Path(os.path.expanduser(rel))
+    if p.is_absolute():
+        return p
+    root = kd.library_root()
+    return (root / p) if root else None
+
+
+def principles():
+    """[(id, name)] from memory/context/principles.md (or PRINCIPLES_FILE)."""
+    f = os.environ.get("PRINCIPLES_FILE") or str(kd.CONTEXT / "principles.md")
+    out = []
+    for line in kd.read(pathlib.Path(os.path.expanduser(f))).splitlines():
+        m = re.match(r"^\s*(?:#{1,4}\s*|[-*]\s*)?\**(P\d+)\**[.:)\s-]+\s*\**([^*:\n]+?)\**\s*(?::.*)?$", line)
+        if m:
+            out.append((m.group(1).upper(), m.group(2).strip()))
+    return out
+
+
+def parse_tags(text):
+    """{"applies": [...], "waives": [...], "why": ""} from a "Principles: applies P1, P4; waives P7 (why)" line."""
+    out = {"applies": [], "waives": [], "why": ""}
+    m = TAG_LINE.search(text or "")
+    if not m:
+        return out
+    body = m.group(1)
+    for part in re.split(r";", body):
+        p = part.strip()
+        kind = "waives" if re.match(r"(?i)waive", p) else "applies" if re.match(r"(?i)appl", p) else None
+        if not kind:
+            continue
+        out[kind] += [x.upper() for x in re.findall(r"(?i)\bP\d+\b", p)]
+        why = re.search(r"\(([^)]+)\)", p)
+        if kind == "waives" and why:
+            out["why"] = why.group(1).strip()
+    return out
+
+
+def adrs(ddir):
+    """{"ADR-0012": {"file", "title", "date", "tags"}} for the ADR files in the decisions folder."""
+    out = {}
+    if not ddir or not ddir.is_dir():
+        return out
+    for f in sorted(ddir.glob("ADR-*.md")):
+        m = ADR_NAME.match(f.name)
+        if not m:
+            continue
+        aid = f"ADR-{int(m.group(1)):04d}"
+        text = kd.read(f)
+        title = next((re.sub(r"^#+\s*", "", ln).strip() for ln in text.splitlines() if ln.startswith("#")), f.stem)
+        d = re.search(r"(?im)^\s*\**date\**:?\**\s*(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Za-z]{3}-\d{4})", text)
+        when = kd.parse_date(d.group(1)) if d else None
+        if not when:
+            when = dt.date.fromtimestamp(f.stat().st_mtime)
+        out[aid] = {"file": f.name, "title": title[:100], "date": when.isoformat(), "tags": parse_tags(text)}
+    return out
+
+
+def ledger_path(ddir):
+    return ddir / "principles-ledger.json"
+
+
+def load_ledger(ddir):
+    try:
+        d = json.loads(ledger_path(ddir).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def merged(ddir):
+    """Each ADR with its own tags and the ledger's, together."""
+    rows = adrs(ddir)
+    led = load_ledger(ddir).get("adrs", {})
+    for aid, r in rows.items():
+        extra = led.get(aid) or {}
+        for k in ("applies", "waives"):
+            r["tags"][k] = sorted(set(r["tags"][k]) | set(extra.get(k, [])), key=lambda x: int(x[1:]))
+        if extra.get("why"):
+            r["tags"]["why"] = extra["why"]
+    return rows
+
+
+def quarter_of(d):
+    return f"{d.year}Q{(d.month - 1) // 3 + 1}"
+
+
+def parse_quarter(q):
+    m = re.fullmatch(r"(\d{4})Q([1-4])", (q or "").upper())
+    if not m:
+        raise Fail(f"--quarter is like 2026Q4, not {q!r}")
+    return q.upper()
+
+
+def view(ddir, quarter):
+    rows = {a: r for a, r in merged(ddir).items() if quarter_of(dt.date.fromisoformat(r["date"])) == quarter}
+    names = dict(principles())
+    stats = {}
+    for aid, r in rows.items():
+        for p in r["tags"]["applies"]:
+            stats.setdefault(p, {"applies": [], "waives": []})["applies"].append(aid)
+        for p in r["tags"]["waives"]:
+            stats.setdefault(p, {"applies": [], "waives": []})["waives"].append((aid, r["tags"].get("why", "")))
+    order = sorted(stats, key=lambda p: (-len(stats[p]["waives"]), -len(stats[p]["applies"]), int(p[1:])))
+    untagged = sorted(a for a, r in rows.items() if not r["tags"]["applies"] and not r["tags"]["waives"])
+    return {"quarter": quarter, "adrs": len(rows), "principles": [
+        {"id": p, "name": names.get(p, ""), "applies": len(stats[p]["applies"]), "waives": len(stats[p]["waives"]),
+         "waived_by": [{"adr": a, "why": w} for a, w in stats[p]["waives"]]} for p in order],
+        "untagged": untagged}
+
+
+def render(v):
+    lines = [f"# Principles, {v['quarter']}", "", f"{v['adrs']} ADR{'s' if v['adrs'] != 1 else ''} this quarter."]
+    waived = [p for p in v["principles"] if p["waives"]]
+    if waived:
+        lines += ["", "## Waived most", ""]
+        for p in waived:
+            lines.append(f"- {p['id']}{(' ' + p['name']) if p['name'] else ''}: waived {p['waives']} time"
+                         f"{'s' if p['waives'] != 1 else ''}, applied {p['applies']}: "
+                         + "; ".join(w["adr"] + (f" ({w['why']})" if w["why"] else "") for w in p["waived_by"]))
+    applied = [p for p in v["principles"] if not p["waives"] and p["applies"]]
+    if applied:
+        lines += ["", "## Applied, never waived", ""] + [
+            f"- {p['id']}{(' ' + p['name']) if p['name'] else ''}: applied {p['applies']}" for p in applied]
+    if v["untagged"]:
+        lines += ["", "## Not tagged yet", "", "- " + ", ".join(v["untagged"])
+                  + " (kit-principles tag ADR-nnnn --applies P1 --waives P2 --why \"...\")"]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_tag(ddir, a):
+    m = ADR_NAME.match(a.adr.upper())
+    if not m:
+        raise Fail(f"an ADR is named like ADR-0012, not {a.adr!r}")
+    aid = f"ADR-{int(m.group(1)):04d}"
+    if aid not in adrs(ddir):
+        raise Fail(f"no {aid} in {ddir}")
+    split = lambda s: sorted({x.upper() for x in re.findall(r"(?i)\bP\d+\b", s or "")}, key=lambda x: int(x[1:]))  # noqa: E731
+    led = load_ledger(ddir)
+    rec = led.setdefault("adrs", {}).setdefault(aid, {})
+    if a.applies is not None:
+        rec["applies"] = split(a.applies)
+    if a.waives is not None:
+        rec["waives"] = split(a.waives)
+    if a.why is not None:
+        rec["why"] = " ".join(a.why.split())[:200]
+    known = {p for p, _ in principles()}
+    unknown = [p for p in rec.get("applies", []) + rec.get("waives", []) if known and p not in known]
+    rec["tagged"] = dt.date.today().isoformat()
+    ledger_path(ddir).write_text(json.dumps(led, indent=1) + "\n", encoding="utf-8")
+    print(f"{aid}: applies {', '.join(rec.get('applies', [])) or 'none'}; waives {', '.join(rec.get('waives', [])) or 'none'}"
+          + (f" ({rec['why']})" if rec.get("why") else "") + ".")
+    if unknown:
+        print(f"  Not in your principles list: {', '.join(unknown)} (kit-principles list)")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+    t = sub.add_parser("tag")
+    t.add_argument("adr")
+    t.add_argument("--applies")
+    t.add_argument("--waives")
+    t.add_argument("--why")
+    s = sub.add_parser("show")
+    s.add_argument("adr")
+    sub.add_parser("list")
+    r = sub.add_parser("report")
+    r.add_argument("--quarter")
+    r.add_argument("--write", action="store_true")
+    sub.add_parser("brief")
+    ap.add_argument("--quarter")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "list":
+            ps = principles()
+            print("\n".join(f"{p}: {n}" for p, n in ps) if ps else
+                  "No principles list (memory/context/principles.md: one per line, like \"P1 Name: ...\").")
+            return 0
+        ddir = decisions_dir()
+        if not ddir or not ddir.is_dir():
+            if a.cmd == "brief":
+                return 0              # no decisions folder on this computer: nothing for the weekly review, quietly
+            raise Fail("no decisions folder (memory/context/decisions.md's Folder, under the library root)")
+        if a.cmd == "tag":
+            return cmd_tag(ddir, a)
+        if a.cmd == "show":
+            m = ADR_NAME.match(a.adr.upper())
+            aid = f"ADR-{int(m.group(1)):04d}" if m else a.adr
+            r_ = merged(ddir).get(aid)
+            if not r_:
+                raise Fail(f"no {aid}")
+            tg = r_["tags"]
+            print(f"{aid} {r_['title']} ({r_['date']}): applies {', '.join(tg['applies']) or 'none'}; waives "
+                  f"{', '.join(tg['waives']) or 'none'}" + (f" ({tg['why']})" if tg.get("why") else ""))
+            return 0
+        if a.cmd == "brief":
+            today = kd.today()
+            first_month = (today.month - 1) % 3 == 0
+            if not (first_month and today.day <= 7):
+                return 0
+            last = today.replace(day=1) - dt.timedelta(days=1)
+            v = view(ddir, quarter_of(last))
+            waived = [p for p in v["principles"] if p["waives"]]
+            if waived:
+                print(f"Principles waived most last quarter ({v['quarter']})")
+                for p in waived[:3]:
+                    print(f"- {p['id']}{(' ' + p['name']) if p['name'] else ''}: waived {p['waives']} time"
+                          f"{'s' if p['waives'] != 1 else ''} ({', '.join(w['adr'] for w in p['waived_by'])}); "
+                          f"kit-principles report --quarter {v['quarter']} [work]")
+            return 0
+        q = parse_quarter(a.quarter) if a.quarter else quarter_of(kd.today())
+        v = view(ddir, q)
+        if a.cmd == "report":
+            text = render(v)
+            if a.write:
+                out = ddir / f"principles-{q}.md"
+                out.write_text(text, encoding="utf-8")
+                print(f"Wrote {out}")
+                return 0
+            print(text, end="")
+            return 0
+        if a.json:
+            print(json.dumps(v, indent=1))
+            return 0
+        print(render(v), end="")
+        return 0
+    except Fail as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

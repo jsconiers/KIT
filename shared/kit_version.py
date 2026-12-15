@@ -170,7 +170,32 @@ def release_notes(repo, prev, cur, before, after):
             lines.append(f"New {label}: " + ", ".join(f"`{a}`" for a in added))
         if gone:
             lines.append(f"Removed {label}: " + ", ".join(f"`{a}`" for a in gone))
+    lines += permission_lines(cur)
     return "\n".join(lines).rstrip() + "\n"
+
+
+def permission_lines(cur, kit_dir=None):
+    """The install's own record of what it did to Claude Code's rules (1.8.29, .install/state/permission-changes.json),
+    when it's this version's: the rules added, retired, and left out, and the tools the new-tool alarm still holds."""
+    kit_dir = Path(kit_dir) if kit_dir else Path.home() / "Claude/Agents/kit"
+    try:
+        rec = json.loads((kit_dir / ".install/state/permission-changes.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(rec, dict) or (rec.get("version") and rec.get("version") != cur.get("version")):
+        return []
+    out = ["", "## Claude Code's rules", ""]
+    if rec.get("added"):
+        out.append("Added: " + ", ".join(f"`{r}`" for r in rec["added"]))
+    if rec.get("retired"):
+        out.append("Retired: " + ", ".join(f"`{r}`" for r in rec["retired"]))
+    if rec.get("left_out"):
+        out.append("Left out (your allow list has them): " + ", ".join(f"`{r}`" for r in rec["left_out"]))
+    out.append(f"Kept as they were: {rec.get('kept', 0)}")
+    if rec.get("held"):
+        out.append("Still held from unattended runs by the new-tool alarm: " + ", ".join(f"`{r}`" for r in rec["held"])
+                   + " (kit-toolwatch approve SERVER TOOL --yes)")
+    return out
 
 
 def write_release_notes(kit_dir, repo, prev, cur, before, after):

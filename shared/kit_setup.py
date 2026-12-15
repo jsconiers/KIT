@@ -94,9 +94,11 @@ ALLOW += [
     # style, so Claude Code asks.
     "Bash(kit-edits record *)", "Bash(kit-edits learn *)", "Bash(kit-edits list)", "Bash(kit-edits list *)",
     "Bash(kit-edits compare *)",
-    # kit-meetload: The meeting load audit only reads the calendar.
+    # kit-meetload: It reads the calendar and the minutes; it writes only Kit's own files: the report with
+    # --write, holds to open with --holds and focus, and declutter's drafts with --write. Nothing reaches the
+    # calendar or anyone's mail.
     "Bash(kit-meetload *)",
-    # kit-tradeinsights: It reads the journals and writes, only with --write, into journal/.
+    # kit-tradeinsights: It reads the journals and writes into journal/ only with --write, tag, and conditions.
     "Bash(kit-tradeinsights)", "Bash(kit-tradeinsights *)",
     # kit-author: Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder
     # (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.
@@ -200,6 +202,9 @@ ALLOW += [
     "Bash(kit-second-opinion status)", "Bash(kit-second-opinion status *)", "Bash(kit-second-opinion import *)",
     # kit-notecoach: It only reads the deck.
     "Bash(kit-notecoach *)",
+    # kit-principles: It reads the ADRs; tag writes only its ledger beside them and report --write only its
+    # report.
+    "Bash(kit-principles)", "Bash(kit-principles *)",
     # kit-links: The cross-reference graph reads the library and Kit's [work] queue items, and writes, only with
     # --write, a report in the project's reviews/.
     "Bash(kit-links)", "Bash(kit-links *)",
@@ -255,9 +260,25 @@ ALLOW += [
     # kit-restday: Status, sunset, and the list only read.
     "Bash(kit-restday)", "Bash(kit-restday status)", "Bash(kit-restday status *)", "Bash(kit-restday sunset)",
     "Bash(kit-restday sunset *)", "Bash(kit-restday list)",
+    # kit-unsent: The list only reads.
+    "Bash(kit-unsent)", "Bash(kit-unsent --json)", "Bash(kit-unsent brief)",
+    # kit-textaudit: It only reads the copies Kit keeps of what it sent.
+    "Bash(kit-textaudit)", "Bash(kit-textaudit *)",
+    # kit-audience: It only reads; --write keeps the preview in briefs/.
+    "Bash(kit-audience)", "Bash(kit-audience *)",
     # kit-quietday: It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt,
     # and its state.
     "Bash(kit-quietday)", "Bash(kit-quietday *)",
+    # kit-changes: Without a subcommand it only reads.
+    "Bash(kit-changes)", "Bash(kit-changes --json)",
+    # kit-approvals: It reads the desks and writes only its own page in briefs/.
+    "Bash(kit-approvals)", "Bash(kit-approvals *)",
+    # kit-sections: Without a subcommand it only reads.
+    "Bash(kit-sections)", "Bash(kit-sections --run *)",
+    # kit-tuning: The tally and the proposals only read.
+    "Bash(kit-tuning)", "Bash(kit-tuning propose)",
+    # kit-shortcuts: It reads Kit's settings; write saves only its own page.
+    "Bash(kit-shortcuts)", "Bash(kit-shortcuts *)",
     # kit-whatsnew: It reads the release notes; --write saves only Kit's own briefs.
     "Bash(kit-whatsnew)", "Bash(kit-whatsnew *)",
     # kit-life: It reads your personal tools' output and writes only life.html in Kit's folder.
@@ -337,6 +358,17 @@ ASK += [
     "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(*kit-ppmx actions apply*)",
     # kit-restday: release sends texts, hold queues one, and wait sleeps for hours, so each asks.
     "Bash(kit-restday release *)", "Bash(kit-restday hold *)", "Bash(kit-restday wait *)",
+    # kit-unsent: resend sends a text, so it asks.
+    "Bash(kit-unsent resend *)",
+    # kit-changes: check --write and promote move the state the morning brief compares with, which is the
+    # runner's job, so each asks.
+    "Bash(kit-changes check *)", "Bash(kit-changes promote)", "Bash(kit-changes promote *)",
+    # kit-sections: append changes a brief and keep the state the next brief compares with: the runner's calls,
+    # so each asks.
+    "Bash(kit-sections append *)", "Bash(kit-sections keep *)",
+    # kit-tuning: yes and drop change what every brief is asked for, and record adds to the tally, so each asks.
+    "Bash(kit-tuning yes *)", "Bash(kit-tuning drop *)", "Bash(kit-tuning record *)",
+    "Bash(kit-tuning propose --write*)",
     # kit-replay: A replay reruns steps and a model run, at a cost, and a resend delivers a brief again: each
     # asks, every time, separately.
     "Bash(*kit-replay*--yes*)", "Bash(*kit-replay*--resend*)",
@@ -854,25 +886,64 @@ def cmd_skills(args):
     return 0
 
 
-def cmd_activate(args):
-    data, existed = load_settings()                 # validates before anything is written
-    claude_md_text = real(CLAUDE_MD).read_text(encoding="utf-8") if CLAUDE_MD.exists() else None
-    INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-    saved = backup("before-install")
-    man = read_manifest() or new_manifest()
-    s, c = man["settings"], man["claude_md"]
+PERMISSION_CHANGES = INSTALL_DIR / "state" / "permission-changes.json"
 
-    # settings.json
-    if not existed:
-        s["created_file"] = True
-    perms = data.get("permissions")
-    if perms is None:
-        perms = data["permissions"] = {}
-        s["created_permissions"] = True
+
+def held_tools():
+    """The tools the new-tool alarm holds from unattended runs (its held list alone), as their rules."""
+    try:
+        d = json.loads((INSTALL_DIR / "state" / "toolwatch-held.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    held = d.get("held", []) if isinstance(d, dict) else d if isinstance(d, list) else []
+    return [h if isinstance(h, str) else str(h.get("rule") or h.get("tool") or "") for h in held if h]
+
+
+def report_permission_changes(changes):
+    """Say what this install did to Claude Code's rules, and what the new-tool alarm still holds (1.8.29); keep it in
+    .install/state/permission-changes.json for kit-permissions changes and the release notes."""
+    held = held_tools()
+    rec = dict(changes, held=held, version=_version(), date=today())
+    try:
+        PERMISSION_CHANGES.parent.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(PERMISSION_CHANGES, json.dumps(rec, indent=1) + "\n")
+    except OSError:
+        pass
+    bits = []
+    if changes["added"]:
+        bits.append(f"added {len(changes['added'])} rule{'s' if len(changes['added']) != 1 else ''} ("
+                    + ", ".join(changes["added"][:6]) + (", ..." if len(changes["added"]) > 6 else "") + ")")
+    if changes["retired"]:
+        bits.append("retired " + ", ".join(changes["retired"]))
+    if changes["left_out"]:
+        bits.append("left out (your allow list has them) " + ", ".join(changes["left_out"]))
+    bits.append(f"kept {changes['kept']} as they were")
+    print("Claude Code's rules: " + "; ".join(bits) + ".")
+    if held:
+        print(f"The new-tool alarm still holds {len(held)} tool{'s' if len(held) != 1 else ''} from unattended runs: "
+              + ", ".join(held[:8]) + (", ..." if len(held) > 8 else "") + " (kit-toolwatch approve SERVER TOOL --yes)")
+
+
+def _version():
+    for p in (INSTALL_DIR / "VERSION", Path(__file__).resolve().parent.parent / "VERSION"):
+        try:
+            return p.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+    return ""
+
+
+def merge_rules(perms, s):
+    """Claude Code's rules for Kit (1.8.29, from cmd_activate): retire the allow rules Kit added that it no longer
+    wants, add ALLOW and ASK (an ask rule the owner moved to their own allow list is left out, and said so), and
+    return what changed: {"added", "retired", "kept", "left_out"} for report_permission_changes(). PERMS is
+    settings.json's "permissions" and S the install record's "settings"; both are changed in place."""
+    changes = {"added": [], "retired": [], "kept": 0, "left_out": []}
     for item in RETIRED_ALLOW:
         if item in s["added"]["allow"] and item in (perms.get("allow") or []):
             perms["allow"].remove(item)
             s["added"]["allow"].remove(item)
+            changes["retired"].append(f"allow {item}")
     # An ask rule the owner has moved to their own allow list (one Kit didn't add) is the owner's decision: an ask
     # rule beats an allow rule, so adding it back would undo that decision on every install. Leave it out, say so.
     owner_allowed = [r for r in ASK if r in (perms.get("allow") or []) and r not in s["added"]["allow"]]
@@ -890,10 +961,34 @@ def cmd_activate(args):
                 perms[key].append(item)
                 if item not in s["added"][key]:
                     s["added"][key].append(item)
+                if key != "additionalDirectories":
+                    changes["added"].append(f"{key} {item}")
+            elif key != "additionalDirectories":
+                changes["kept"] += 1
     left_out = [r for r in owner_allowed if r not in perms["ask"]]
+    changes["left_out"] = [f"ask {r}" for r in left_out]
     if left_out:
         print("Left out Kit's ask rule for " + ", ".join(left_out) + ": your allow list has it. Take it out "
               "of your allow list and rerun the installer to have Claude Code ask again.")
+    return changes
+
+
+def cmd_activate(args):
+    data, existed = load_settings()                 # validates before anything is written
+    claude_md_text = real(CLAUDE_MD).read_text(encoding="utf-8") if CLAUDE_MD.exists() else None
+    INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+    saved = backup("before-install")
+    man = read_manifest() or new_manifest()
+    s, c = man["settings"], man["claude_md"]
+
+    # settings.json
+    if not existed:
+        s["created_file"] = True
+    perms = data.get("permissions")
+    if perms is None:
+        perms = data["permissions"] = {}
+        s["created_permissions"] = True
+    changes = merge_rules(perms, s)
     add_hooks(data, s)
     auto = s["auto_memory"]
     if auto.get("changed"):   # an earlier version of this installer turned auto memory off: undo that
@@ -922,6 +1017,7 @@ def cmd_activate(args):
         c.update({"created_file": claude_md_text is None, "added_text": block, "added_newline": added_newline})
 
     write_text_atomic(MANIFEST, json.dumps(man, indent=2) + "\n")
+    report_permission_changes(changes)
     print("Kit is now loaded in every Claude Code session.")
     if saved:
         print(f"Backups of your Claude Code files: {saved}")

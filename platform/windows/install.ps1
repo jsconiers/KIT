@@ -232,17 +232,19 @@ try {
                      "kit-facts", "kit-drift", "kit-docs", "kit-selfeval", "kit-360", "kit-timeoff", "kit-trace",
                      "kit-iadrift", "kit-csf", "kit-sizing", "kit-diagram-diff", "kit-diaglint", "kit-onepager",
                      "kit-patterns", "kit-preread", "kit-review-loop", "kit-second-opinion", "kit-rehearse",
-                     "kit-notecoach", "kit-decisions", "kit-links", "kit-viewpoints", "kit-coverage", "kit-controls",
-                     "kit-exceptions", "kit-pbc", "kit-vendors", "kit-digest", "kit-questions", "kit-templatecheck",
-                     "kit-alerts", "kit-stakeholders", "kit-labcheck", "kit-lifecycle", "kit-depradar",
-                     "kit-timeline", "kit-roadmap", "kit-techdebt", "kit-project", "kit-quality", "kit-team",
-                     "kit-teammap", "kit-peer-lessons", "kit-peers", "kit-plugin", "kit-models", "kit-delegate",
-                     "kit-run", "kit-evals", "kit-brieflint", "kit-reportcard", "kit-pause", "kit-permissions",
-                     "kit-connect", "kit-mcp-env", "kit-ppmx", "kit-backup", "kit-audit-export", "kit-restday",
-                     "kit-quietday", "kit-retention", "kit-calcache", "kit-degraded", "kit-whatsnew", "kit-life",
-                     "kit-wrap", "kit-sessions", "kit-reliability", "kit-replay", "kit-cost", "kit-expiry",
-                     "kit-tickets", "kit-mcp-watch", "kit-toolwatch", "kit-metrics", "kit-update", "kit-version",
-                     "kit-schema", "kit-commands", "kit-audit")
+                     "kit-notecoach", "kit-decisions", "kit-principles", "kit-links", "kit-viewpoints",
+                     "kit-coverage", "kit-controls", "kit-exceptions", "kit-pbc", "kit-vendors", "kit-digest",
+                     "kit-questions", "kit-templatecheck", "kit-alerts", "kit-stakeholders", "kit-labcheck",
+                     "kit-lifecycle", "kit-depradar", "kit-timeline", "kit-roadmap", "kit-techdebt", "kit-project",
+                     "kit-quality", "kit-team", "kit-teammap", "kit-peer-lessons", "kit-peers", "kit-plugin",
+                     "kit-models", "kit-delegate", "kit-run", "kit-evals", "kit-brieflint", "kit-reportcard",
+                     "kit-pause", "kit-permissions", "kit-connect", "kit-mcp-env", "kit-ppmx", "kit-backup",
+                     "kit-audit-export", "kit-restday", "kit-unsent", "kit-textaudit", "kit-audience", "kit-quietday",
+                     "kit-changes", "kit-approvals", "kit-sections", "kit-tuning", "kit-shortcuts", "kit-retention",
+                     "kit-calcache", "kit-degraded", "kit-whatsnew", "kit-life", "kit-wrap", "kit-sessions",
+                     "kit-reliability", "kit-replay", "kit-cost", "kit-expiry", "kit-tickets", "kit-mcp-watch",
+                     "kit-toolwatch", "kit-metrics", "kit-update", "kit-version", "kit-schema", "kit-commands",
+                     "kit-audit")
     # <<< kit-commands
     $sharedBin = Join-Path $kitHome ".install\shared\bin"
     foreach ($tool in $kitCommands) {

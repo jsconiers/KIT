@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""kit-unsent: every text Kit wrote but couldn't send, in one place (1.8.29), oldest first, each with its age and
+how it goes: a run's text whose delivery failed (briefs/unsent-MODE.txt), a text-back reply that didn't go (text-back
+sends it again by itself every few minutes for 12 hours), and texts held for the end of the rest day or quiet hours
+(pages waiting for "more" among them).
+
+  kit-unsent [--json]                the list
+  kit-unsent brief                   one line for the brief when anything is waiting (nothing otherwise)
+  kit-unsent resend MODE [--yes]     send a run's kept text again: the morning and weekly runs through kit-replay
+                                     --resend (which sends only the side that didn't go); any other run straight
+                                     through deliver.py with its kept receipt. Without --yes it says what it would do.
+
+It only reads, except resend, which sends a text to you and never mail.
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+SHARED = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SHARED))
+import kit_texts  # noqa: E402
+
+PROG = "kit-unsent"
+
+
+def cmd_list(as_json):
+    rows = kit_texts.unsent()
+    if as_json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    if not rows:
+        print("Nothing waiting: every text Kit wrote went.")
+        return 0
+    for i, r in enumerate(rows, 1):
+        print(f"{i}. {r['what']}, {r['age']} ago: {r['how']}")
+    return 0
+
+
+def cmd_brief():
+    rows = kit_texts.unsent()
+    if not rows:
+        return 0
+    runs = sum(1 for r in rows if r["kind"] == "run")
+    bits = []
+    if runs:
+        bits.append(f"{runs} run text{'s' if runs != 1 else ''}")
+    if any(r["kind"] == "reply" for r in rows):
+        n = sum(1 for r in rows if r["kind"] == "reply")
+        bits.append(f"{n} text-back repl{'ies' if n != 1 else 'y'}")
+    held = next((r for r in rows if r["kind"] == "held"), None)
+    if held:
+        bits.append(held["what"])
+    oldest = rows[0]["age"]
+    print("Texts that didn't go")
+    print(f"- Waiting: {', '.join(bits)}; the oldest {oldest} old. kit-unsent lists them with how each goes.")
+    return 0
+
+
+def cmd_resend(mode, yes):
+    rows = [r for r in kit_texts.unsent() if r["kind"] == "run" and r["mode"] == mode]
+    if not rows:
+        print(f"{PROG}: no kept text for the {mode} run (briefs/unsent-{mode}.txt)", file=sys.stderr)
+        return 2
+    r = rows[0]
+    if mode in ("morning", "weekly"):
+        cmd = [sys.executable, str(SHARED / "bin" / "kit-replay"), r["how"].split()[1], "--resend"] + \
+              (["--run", mode] if mode != "morning" else [])
+    else:
+        receipt = KIT / "briefs" / f"unsent-{mode}.receipt.json"
+        cmd = [sys.executable, str(SHARED / "deliver.py"), "--mode", mode, "--text", r["path"]] + \
+              (["--only-failed", str(receipt)] if receipt.exists() else [])
+    if not yes:
+        print(f"Would send the {mode} run's kept text ({r['age']} old) again: " + " ".join(cmd[1:]).replace(
+            str(SHARED) + "/", "") + ". Add --yes to send it.")
+        return 0
+    rc = subprocess.run(cmd, cwd=str(KIT)).returncode
+    if rc == 0 and mode not in ("morning", "weekly"):
+        for name in (f"unsent-{mode}.txt", f"unsent-{mode}-work.txt", f"unsent-{mode}-personal.txt",
+                     f"unsent-{mode}.receipt.json"):
+            try:
+                (KIT / "briefs" / name).unlink()
+            except OSError:
+                pass
+    return rc
+
+
+def main(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    if not argv or argv[0] in ("--json", "list"):
+        return cmd_list("--json" in argv)
+    if argv[0] == "brief":
+        return cmd_brief()
+    if argv[0] == "resend" and len(argv) >= 2:
+        return cmd_resend(argv[1], "--yes" in argv)
+    print(__doc__.split("\n\n")[1])
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

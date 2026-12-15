@@ -86,6 +86,8 @@ list says so. In such a run, propose what should change in what you write, and K
 with {{OWNER}} in a session. `kit-permissions explain RUN` shows what a run may do; a run gets more only
 through its `ALLOW_TOOLS_<RUN>` line, with {{OWNER}}'s yes. After an install, or when the health check warns about ask rules,
 run `kit-permissions drift` and propose the rule it names to {{OWNER}}; never change his settings yourself.
+`kit-permissions changes` says which of Claude Code's rules the last install added, retired, or left alone; the
+release notes list them too.
 
 Before you brief one of Kit's agents, a hook reads the brief against these rules (`kit-brieflint`). When it stops
 to ask, the brief tells the agent to do something only {{OWNER}} does (send, delete, write to a shared system,
@@ -257,7 +259,10 @@ to the review board or a vendor, `kit-signoff check PROJECT FILE` says whether i
 
 **Trading insights (`journal/insights-*.md`).** `kit-tradeinsights` reads the trade journals and shows where
 {{OWNER}}'s 0DTE trading makes and loses money and which of his rules he breaks most. Personal; never [work].
-Report what it says; don't advise trades.
+Report what it says; don't advise trades. `kit-tradeinsights setups` gives results by setup (breakout, fade, reclaim:
+`SETUPS`), and with `--like "short gamma, trend"` only on days with those conditions. A trade's setup comes from the
+journal's Setup column, `kit-tradeinsights tag DATE HH:MM SETUP`, or a trade note from his phone that names one; a
+day's conditions from the journal's Conditions line or `kit-tradeinsights conditions DATE "WORDS"`. Never guess one.
 
 **Author's desk (`author/`).** If {{OWNER}} publishes books, `kit-author` keeps each launch on a dated checklist
 (90 days before to 30 after: `kit-author launch "TITLE"`, with `done N` as he finishes items; his own checklist, if
@@ -363,6 +368,29 @@ first week of the month the review lists what Kit learned to do. When a rest day
 it unless he asks for something urgent: `kit-restday status` shows the window. Quiet hours (`QUIET_HOURS`) work the
 same way every night: a nudge waits for their end unless it's urgent. On a quiet day the morning run asks for the
 short brief; write the usual one whenever mail, the calendar, or anything else has news for him.
+
+**The brief's own sections and the phone (`kit-changes`, `kit-approvals`, `kit-sections`, `kit-unsent`,
+`kit-tuning`).** The morning run adds what changed since the last brief that went (new deadlines, moved meetings, new
+blockers, each with its source), the decisions waiting for {{OWNER}}'s yes (`kit-approvals` is the one page with the
+command for each; nothing is settled there), and, at the brief's end, "Not in this brief" for a section it had last
+time that's missing, with why. Texts that didn't go are on `kit-unsent`; send one again (`kit-unsent resend MODE
+--yes`) only when he asks. Alerts held for the rest day come back in pages: he texts "more" for the next. When he
+texts skip, less, or more with a section's name, Kit keeps the tally, and once a month the brief proposes changes;
+only his `kit-tuning yes P1`, in a session, changes what the brief is asked for. Before he shares a brief or a
+handout, `kit-audience preview` shows what each place gets and flags a line in the wrong place; the weekly review
+checks the week's sent texts against Kit's rules (`kit-textaudit`). `kit-shortcuts` has the phone shortcuts that file a
+to-do, a prayer request, a trade note, or a receipt photo into Kit Inbox.
+
+**Focus time and meeting series (`kit-meetload focus`, `kit-meetload declutter`).** When {{OWNER}} asks to protect
+time for the week's priorities, `kit-meetload focus` places a block for each around his meetings, the hours in
+`FOCUS_AVOID` (trading hours, say), and the rest day, and drafts them as holds he opens and saves; Kit never writes to
+his calendar. `kit-meetload declutter` finds a recurring meeting he declined, skipped, or sat through without a part
+three times running; `--write` drafts a note to step out or take it by mail, for him to send if he wants.
+
+**Principles (`kit-principles`).** When an ADR applies or waives an architecture principle, tag it
+(`kit-principles tag ADR-0012 --applies P1 --waives P4 --why "..."`); the ADR itself never changes, and its own
+"Principles:" line counts too. `kit-principles report --quarter 2026Q4 --write` is the quarter's evidence for
+revising the principles: the ones waived most, by which ADRs, and why. Work content.
 
 **A second opinion (`kit-second-opinion check`).** When {{OWNER}} asks what another model thinks of a document (a
 letter, a grant application, a sermon, a book chapter), run `kit-second-opinion check FILE --kind KIND` (letter,

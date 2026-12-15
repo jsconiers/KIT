@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""kit-sections: why a section of the brief is missing (1.8.29). Each run records what your brief hooks did, and the
+step record has what the runner's steps and the model run did; the brief ends with "Not in this brief" when a
+section it had last time is missing, or a hook or step went wrong, with why: nothing to report today, turned off, a
+hook that failed or took too long, a connector that didn't answer, or a section the model run couldn't finish.
+
+  kit-sections [--run morning|weekly]   this run's hooks and steps, and what's missing and why
+  kit-sections append RUN BRIEF          add the block to the brief (the runner's call, after the model run)
+  kit-sections keep RUN                  remember the sections of a brief that went (the runner's call)
+
+It reads Kit's own files; append writes only the brief, keep only .install/state/sections-last-RUN.json.
+"""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_sections as ksec  # noqa: E402
+
+
+def main(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    if argv and argv[0] == "append" and len(argv) == 3:
+        n = ksec.append(argv[1], argv[2])
+        print(f"kit-sections: {n} missing section{'s' if n != 1 else ''} noted in the brief" if n else
+              "kit-sections: nothing missing")
+        return 0
+    if argv and argv[0] == "keep" and len(argv) == 2:
+        n = ksec.keep(argv[1])
+        print(f"kit-sections: {n} section{'s' if n != 1 else ''} kept for the next {argv[1]} brief's comparison")
+        return 0
+    mode = "morning"
+    if "--run" in argv:
+        i = argv.index("--run")
+        mode = argv[i + 1] if i + 1 < len(argv) else mode
+    run = ksec.read_run(mode)
+    if not run:
+        print(f"No hooks recorded for the {mode} run yet (briefs/sections-{mode}.tsv).")
+    for name, r in sorted(run.items()):
+        print(f"  {name}: {r['status']}" + (f" ({r['detail']})" if r["detail"] else "")
+              + (f": \"{r['title']}\"" if r["title"] else ""))
+    rows = ksec.missing(mode)
+    print("Missing from the brief: " + ("nothing." if not rows else ""))
+    for s, w in rows:
+        print(f"  - {s}: {w}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -23,6 +23,18 @@
   --holds             draft focus-time holds in next week's longest free stretches (kit-holds: .ics files
                       you open and accept; nothing reaches the calendar until you do)
 
+  kit-meetload focus [--priorities "A; B; C"] [--hours 2] [--profile P] [--json FILE | --ics FILE] [--dry-run]
+        the focus-time planner (1.8.29): the week's three priorities (given, or the first three open to-dos in
+        QUEUE.md's Sprint section) turned into focus blocks around your meetings, the church duties on your
+        calendar, the hours in FOCUS_AVOID (like trading hours, "Mon-Fri 09:30-11:30"), and the rest day
+        (REST_DAY), as calendar holds for you to save (kit-holds); --dry-run shows the plan only. It plans the rest
+        of this week (Monday to Thursday) or the next (Friday on)
+  kit-meetload declutter [--weeks 6] [--profile P] [--json FILE | --ics FILE] [--write]
+        meeting series declutter (1.8.29): a recurring meeting you declined, or sat through without a part (its
+        minutes give you no action, decision, or line), three times running, with a note drafted to step out of
+        the series or take it by mail (--write saves it to briefs/drafts/; nothing is ever sent). Minutes come from
+        the library's artifacts/*/meetings/ files dated the meeting's day that share its title's words
+
 Declined meetings, events marked free, and all-day events never count. Meeting titles stay on this
 computer: the report is a local file, and the brief lines give counts, not titles. Settings in
 memory/context/calendar.md; MEETLOAD_FOCUS_MIN (default 90) and MEETLOAD_BUFFER_MIN (default 5, the gap
@@ -560,6 +572,291 @@ def propose_holds(meetings, blocks, profile, wh, focus_min):
     return (r.stdout or r.stderr).strip() or f"kit-holds gave no answer; the plan is in {plan.name}."
 
 
+# ------------------------------------------------------------------ 1.8.29: the focus-time planner
+DAYS3 = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def avoid_windows(day):
+    """[(start, end)] datetimes FOCUS_AVOID keeps free of focus blocks on a day ("Mon-Fri 09:30-11:30, Sat 08-12")."""
+    out = []
+    for part in [x.strip() for x in setting("FOCUS_AVOID", "").split(",") if x.strip()]:
+        m = re.match(r"(?i)^([a-z]{3})(?:\s*-\s*([a-z]{3}))?\s+(\d{1,2}):?(\d{2})?\s*-\s*(\d{1,2}):?(\d{2})?$", part)
+        if not m or m.group(1).lower()[:3] not in DAYS3:
+            continue
+        a = DAYS3.index(m.group(1).lower()[:3])
+        b = DAYS3.index(m.group(2).lower()[:3]) if m.group(2) and m.group(2).lower()[:3] in DAYS3 else a
+        days = {(a + i) % 7 for i in range((b - a) % 7 + 1)}
+        if day.weekday() in days:
+            out.append((dt.datetime.combine(day, dt.time(int(m.group(3)), int(m.group(4) or 0))),
+                        dt.datetime.combine(day, dt.time(int(m.group(5)), int(m.group(6) or 0)))))
+    return out
+
+
+def rest_windows(start, end):
+    """The rest day's windows (REST_DAY) between two dates, as naive local datetimes."""
+    try:
+        import kit_restday
+        rs = kit_restday.Settings()
+        if not rs.day or rs.problem():
+            return []
+        out, at = [], kit_restday.midnight(start)
+        stop = kit_restday.midnight(end)
+        for _ in range(3):
+            w = rs.window(at)
+            if not w or w[0] is None or w[0] >= stop:
+                break
+            out.append((w[0].astimezone().replace(tzinfo=None), w[1].astimezone().replace(tzinfo=None)))
+            at = w[1] + dt.timedelta(minutes=1)
+        return out
+    except Exception:  # noqa: BLE001 - the plan still works without the rest day
+        return []
+
+
+def week_priorities(given):
+    if given:
+        return [p.strip() for p in re.split(r"[;\n]", given) if p.strip()][:3]
+    lines = kd.queue_lines()
+    names = [n for n in ("Sprint",) if n in kd.sections(lines)] + [kd.owner_section(lines) or ""]
+    for name in names:
+        got = [it["title"] for it in kd.items(lines, name) if not it["done"] and not it["sub"]] if name else []
+        if got:
+            return got[:3]
+    return []
+
+
+def plan_focus(priorities, meetings, blocks, days, profile, wh, minutes):
+    """[(start, minutes, title)]: for each priority in turn, the longest free stretch left (one block per day each)."""
+    busy = merged(meetings + blocks)
+    rest = rest_windows(days[0], days[-1] + DAY)
+    taken, plan = [], []
+    for round_ in range(len(days)):
+        placed = False
+        for pr in priorities:
+            if sum(1 for _, _, t in plan if t == pr) > round_:
+                continue
+            best = None
+            for d in days:
+                if any(t == pr and s.date() == d for s, _, t in plan):
+                    continue
+                blocked = [tuple(x) for x in busy if x[0].date() == d] + avoid_windows(d) + taken + [
+                    (max(a, dt.datetime.combine(d, dt.time())), min(b, dt.datetime.combine(d + DAY, dt.time())))
+                    for a, b in rest if a < dt.datetime.combine(d + DAY, dt.time()) and b > dt.datetime.combine(d, dt.time())]
+                spans = merged([{"s": a, "e": b} for a, b in blocked if b > a])
+                for gs, ge in gaps(d, spans, profile, wh, minutes):
+                    if best is None or (ge - gs) > (best[1] - best[0]):
+                        best = (gs, ge)
+            if best:
+                start = best[0]
+                plan.append((start, minutes, pr))
+                taken.append((start, start + dt.timedelta(minutes=minutes)))
+                placed = True
+        if len(plan) >= len(priorities) or not placed:
+            break
+    return sorted(plan)
+
+
+def cmd_focus(argv):
+    given, hours = opt(argv, "--priorities"), float(opt(argv, "--hours", setting("FOCUS_HOURS", "2")))
+    profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
+    js, ics, dry = opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--dry-run")
+    if argv:
+        raise Fail(f"unknown: {' '.join(argv)} (kit-meetload --help)")
+    prios = week_priorities(given)
+    if not prios:
+        raise Fail("no priorities: give --priorities \"A; B; C\", or put them first in QUEUE.md's Sprint section")
+    t = today()
+    if t.weekday() >= 4:
+        first = t + dt.timedelta(days=7 - t.weekday())
+    else:
+        first = t + DAY
+    days = [d for d in (first + dt.timedelta(days=i) for i in range(5)) if d.weekday() < 5 and
+            (d - first).days < 7 and d.isocalendar()[1] == first.isocalendar()[1]]
+    s_dt, e_dt = dt.datetime.combine(days[0], dt.time()), dt.datetime.combine(days[-1] + DAY, dt.time())
+    if js:
+        raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig"))
+    elif ics:
+        raw = from_ics(ics, s_dt, e_dt)
+    else:
+        raw = from_kitcal(days[0], days[-1] + DAY)
+    wh0, wh1, _ = working_hours()
+    meetings, blocks, _spans = normalize(raw, s_dt, e_dt, profile)
+    plan = plan_focus(prios, meetings, blocks, days, profile, (wh0, wh1), int(hours * 60))
+    if not plan:
+        print(f"No free stretch of {hours:g} hours between {days[0]:%a %d-%b} and {days[-1]:%a %d-%b}, around your "
+              "meetings, FOCUS_AVOID, and the rest day, so no holds.")
+        return 0
+    lines = [f"{s:%Y-%m-%d %H:%M} {m}m Focus: {title}" for s, m, title in plan]
+    print(f"Focus blocks for the week's priorities ({', '.join(prios)}):")
+    for s, m, title in plan:
+        print(f"  {s:%a %d-%b %H:%M} for {m // 60}h{m % 60:02d}: {title}")
+    missing = [p_ for p_ in prios if all(t_ != p_ for _, _, t_ in plan)]
+    if missing:
+        print("  No room left for: " + "; ".join(missing))
+    if dry:
+        return 0
+    planf = KIT / "briefs" / f"focus-plan-{t.isoformat()}.txt"
+    planf.parent.mkdir(parents=True, exist_ok=True)
+    planf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        r = subprocess.run([sys.executable, str(HERE / "kit-holds"), "propose", "--from-plan", str(planf), "--days", "12"],
+                           capture_output=True, text=True, timeout=300)
+        print((r.stdout or r.stderr).strip() or f"kit-holds gave no answer; the plan is in {planf.name}.")
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"Couldn't draft the holds ({type(e).__name__}); the plan is in {planf.name}.")
+    return 0
+
+
+# ------------------------------------------------------------------ 1.8.29: meeting series declutter
+def minutes_for(day, title):
+    """The text of minutes dated DAY that share at least two of the title's words (or all, for a short title)."""
+    root = kd.library_root()
+    if not root:
+        return []
+    want = {w for w in re.findall(r"[a-z]{3,}", title.lower())} - {"the", "and", "for", "with", "weekly", "meeting"}
+    out = []
+    for f in sorted(root.glob(f"artifacts/*/meetings/{day.isoformat()}*.md")):
+        text = kd.read(f)
+        have = set(re.findall(r"[a-z]{3,}", (f.stem + " " + text[:400]).lower()))
+        if want and len(want & have) >= min(2, len(want)):
+            out.append(text)
+    return out
+
+
+ATTEND_LINE = re.compile(r"(?i)^\s*[-*]?\s*#*\s*\**(attendees|present|participants|in attendance)\**\s*:?\**\s*(.*)$")
+NOT_THERE = re.compile(r"(?i)^\s*[-*]?\s*#*\s*\**(absent|regrets|apologies|invited)\b")
+
+
+def split_attendees(text):
+    """(the attendee list's text, the rest): a line "Attendees: A, B" or a heading with a bullet list under it."""
+    names, rest, on = [], [], False
+    for line in text.splitlines():
+        m = ATTEND_LINE.match(line)
+        if m:
+            names.append(m.group(2))
+            on = not m.group(2).strip()
+            continue
+        if on and not line.strip():
+            continue
+        if on and re.match(r"^\s*[-*]\s+", line):
+            names.append(line)
+            continue
+        on = False
+        if NOT_THERE.match(line):
+            continue
+        rest.append(line)
+    return "\n".join(names), "\n".join(rest)
+
+
+def first_name(owner):
+    return (owner or "").split()[0] if owner and owner != "Owner" else ""
+
+
+ROLE_WORDS = {"pm", "architect", "dba", "lead", "manager", "owner", "engineer", "developer", "analyst", "director",
+              "vp", "vendor", "team", "sre", "qa", "ops", "product", "security", "network", "infrastructure",
+              "business", "project", "program", "solution", "enterprise", "data", "cloud", "platform", "support",
+              "admin", "consultant", "sponsor", "stakeholder", "chair", "secretary", "facilitator", "scrum", "master"}
+
+
+def attended(text, owner):
+    """True when the minutes' attendee list has you (your first name, "owner", or the architect); False only when it
+    names at least two people and you aren't one of them; None when the minutes don't say (no list, or a list of
+    roles, as the meeting scribe often keeps it)."""
+    names, _ = split_attendees(text)
+    first = first_name(owner)
+    if not names.strip():
+        return None
+    low = names.lower()
+    if (first and re.search(rf"\b{re.escape(first.lower())}\b", low)) or re.search(r"\b(owner|architect|me)\b", low):
+        return True
+    entries = [e.strip(" -*\t") for e in re.split(r"[,;\n]", names) if e.strip(" -*\t")]
+    people = [e for e in entries if re.match(r"^[A-Z][a-z]+", e) and not set(re.findall(r"[a-z]+", e.lower())) & ROLE_WORDS]
+    return False if len(people) >= 2 else None
+
+
+def had_part(text, owner):
+    """Whether minutes give you a part: an action you own (the scribe's "owner: owner"), or a line naming you or the
+    architect (a decision, something you said), leaving out who was there and where a quote came from ([Architect])."""
+    first = first_name(owner)
+    for line in split_attendees(text)[1].splitlines():
+        if re.search(r"(?i)\|\s*owner:\s*owner\b", line):
+            return True
+        bare = re.sub(r"(?i)\[(?:architect|pm|transcript)\]", " ", line)
+        if (first and re.search(rf"\b{re.escape(first)}\b", bare)) or re.search(r"(?i)\bthe architect\b", bare):
+            return True
+    return False
+
+
+def cmd_declutter(argv):
+    weeks = int(opt(argv, "--weeks", "6"))
+    profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
+    js, ics, write = opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--write")
+    if argv:
+        raise Fail(f"unknown: {' '.join(argv)} (kit-meetload --help)")
+    end = today() + DAY
+    start = end - dt.timedelta(days=7 * weeks)
+    s_dt, e_dt = dt.datetime.combine(start, dt.time()), dt.datetime.combine(end, dt.time())
+    if js:
+        raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig"))
+    elif ics:
+        raw = from_ics(ics, s_dt, e_dt)
+    else:
+        raw = from_kitcal(start, end)
+    owner = kd.owner()
+    cutoff = kd.now() if kd.now().date() == today() else dt.datetime.combine(today(), dt.time(23, 59))
+    series = {}
+    for ev in raw if isinstance(raw, list) else []:
+        if ev.get("all_day") or not ev.get("recurring"):
+            continue
+        s = parse_when(ev.get("start"))
+        if not s or not (s_dt <= s < e_dt) or s > cutoff:
+            continue
+        title = (ev.get("title") or ev.get("subject") or "").strip()
+        if not title:
+            continue
+        declined = str(ev.get("my_response") or "").lower() in ("declined", "decline")
+        mins = [] if declined else minutes_for(s.date(), title)
+        if declined:
+            state = "declined"
+        elif not mins:
+            state = "unknown"
+        elif any(had_part(m, owner) for m in mins):
+            state = "part"
+        elif any(attended(m, owner) is False for m in mins) and not any(attended(m, owner) for m in mins):
+            state = "skipped"
+        else:
+            state = "no part"
+        series.setdefault(norm_title(title), {"title": title, "organizer": ev.get("organizer") or "",
+                                              "times": []})["times"].append((s, state))
+    found = []
+    for key, sr in series.items():
+        times = sorted(sr["times"])
+        last3 = [st for _, st in times[-3:]]
+        if len(last3) == 3 and all(st in ("declined", "skipped", "no part") for st in last3):
+            found.append((sr, last3))
+    if not found:
+        print(f"No recurring meeting you declined, skipped, or sat through without a part three times running in "
+              f"the last {weeks} weeks.")
+        return 0
+    for sr, last3 in found:
+        print(f"{sr['title']}: the last three, " + ", ".join(last3) + ". A note to step out or take it by mail"
+              + (" is drafted." if write else ": --write drafts it."))
+        if write:
+            slug = re.sub(r"[^a-z0-9]+", "-", sr["title"].lower()).strip("-")[:40] or "series"
+            d = KIT / "briefs/drafts" / f"declutter-{slug}.md"
+            d.parent.mkdir(parents=True, exist_ok=True)
+            to = sr["organizer"] or "the organizer"
+            why = ("I haven't made the last three" if all(st in ("declined", "skipped") for st in last3)
+                   else "I've had no part in the last three")
+            d.write_text(
+                f"To: {to}\nSubject: {sr['title']}: stepping out of the series\n\n"
+                f"Hi,\n\n{why} {sr['title']} meetings, so I'd like to step out of the series and keep up from the "
+                "notes instead. If something needs me, add it to the agenda or send it my way and I'll join for that "
+                "one, or answer by mail.\n\nThanks,\n" + first_name(owner)
+                + "\n\n(Drafted by Kit from the calendar and the minutes; nothing was sent.)\n", encoding="utf-8")
+            print(f"  Draft: {d}")
+    return 0
+
+
 def opt(argv, name, default=None):
     if name in argv:
         i = argv.index(name)
@@ -584,6 +881,10 @@ def main(argv):
         print(__doc__)
         return 0
     try:
+        if argv and argv[0] == "focus":
+            return cmd_focus(argv[1:])
+        if argv and argv[0] == "declutter":
+            return cmd_declutter(argv[1:])
         brief = bool(argv) and argv[0] == "brief"
         if brief:
             argv = argv[1:]

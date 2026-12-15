@@ -135,19 +135,23 @@
     {
       "name": "kit-meetload",
       "area": "day",
-      "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; reads the calendar, a JSON file, or an .ics export",
+      "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; `focus` turns the week's three priorities into focus blocks around your meetings, the hours in FOCUS_AVOID (trading hours, say), and the rest day, drafted as holds; `declutter` finds a recurring meeting you declined, skipped, or sat through without a part three times running and drafts a note to step out or take it by mail; reads the calendar, a JSON file, or an .ics export",
       "session": {
         "allow": ["*"],
-        "allow_why": "The meeting load audit only reads the calendar."
+        "allow_why": "It reads the calendar and the minutes; it writes only Kit's own files: the report with --write, holds to open with --holds and focus, and declutter's drafts with --write. Nothing reaches the calendar or anyone's mail."
       }
     },
     {
       "name": "kit-tradeinsights",
       "area": "day",
-      "help": "Patterns in your 0DTE trading from the daily journals: by time of day, weekday, calls and puts, and hold time; after a loss against after a win; rules kept and broken and what breaking the 13:00 stop cost; the biggest leaks; personal, never tagged work",
+      "help": "Patterns in your 0DTE trading from the daily journals: by time of day, weekday, calls and puts, and hold time; after a loss against after a win; rules kept and broken and what breaking the 13:00 stop cost; the biggest leaks; the setup library: `setups` (results by setup, and with --like in conditions like today's), `tag` and `conditions` when a journal doesn't say; personal, never tagged work",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "It reads the journals and writes, only with --write, into journal/."
+        "allow_why": "It reads the journals and writes into journal/ only with --write, tag, and conditions."
+      },
+      "changes": {
+        "tag": "the setup ledger (journal/setups.json)",
+        "conditions": "the setup ledger (journal/setups.json)"
       }
     },
     {
@@ -210,7 +214,7 @@
       "name": "kit-textback",
       "area": "day",
       "platforms": ["mac"],
-      "help": "macOS: text Kit from your phone (\"kit today\", \"kit find ...\"); changes come back with a code to confirm",
+      "help": "macOS: text Kit from your phone (\"kit today\", \"kit find ...\"); changes come back with a code to confirm; \"more\" sends the next page of held alerts, and \"skip SECTION\", \"less SECTION\", or \"more SECTION\" tunes the brief (kit-tuning)",
       "session": {
         "allow": ["status *", "log *"],
         "allow_why": "The status and the log only read Kit's own files.",
@@ -624,6 +628,18 @@
       "help": "Drafts proposed ADRs from architectural decisions in meeting minutes, with the classifying rule shown; never accepts anything"
     },
     {
+      "name": "kit-principles",
+      "area": "arch",
+      "help": "The principles ledger: each ADR tagged with the architecture principles it applies or waives (`tag`, kept beside the ADRs; the ADR itself never changes, and its own \"Principles:\" line counts too), and each quarter's most-waived principles as evidence when the principles are revised (`report --write`); the first weekly review of a quarter names them",
+      "changes": {
+        "tag": "the principles ledger in the decisions folder"
+      },
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads the ADRs; tag writes only its ledger beside them and report --write only its report."
+      }
+    },
+    {
       "name": "kit-links",
       "area": "arch",
       "help": "One graph of each project's decisions (ADRs), documents, minutes, evidence (reviews, sign-offs, test results, traces), and [work] tasks, linked by what the files say (ADR and requirement IDs, file names, the ADRs' own fields); `PROJECT` shows it, `--mermaid` draws it, `show ADR-0007` gives one item and everything linked to it, and `gaps` lists what's missing: accepted ADRs no evidence names, superseded ADRs still cited, ADRs named but missing, requirements in no evidence, actions of yours not in the queue; `--write` saves it in reviews/. Read-only",
@@ -854,7 +870,7 @@
     {
       "name": "kit-permissions",
       "area": "ops",
-      "help": "What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it; `drift` checks that every ask rule still fires when its command is chained or wrapped and that no allow rule lets one through (a model of Claude Code's matching; the installers run it last). Read only",
+      "help": "What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it; `drift` checks that every ask rule still fires when its command is chained or wrapped and that no allow rule lets one through (a model of Claude Code's matching; the installers run it last); `changes` lists the Claude Code rules the last install added, retired, or kept, and the tools the new-tool alarm holds. Read only",
       "session": {
         "allow": ["", "*"],
         "allow_why": "It only reads the config, Kit's folder, and these settings."
@@ -894,7 +910,7 @@
     {
       "name": "kit-restday",
       "area": "ops",
-      "help": "The rest day (REST_DAY, sunset to sunset at REST_DAY_LAT and REST_DAY_LON, or midnight to midnight): `status`, `sunset [DATE]`, `list` of texts held for its end; the weekly review waits for its end before it runs (WEEKLY_AFTER_REST), and texts that would go out during it wait (REST_DAY_HOLD_TEXTS); `release` sends what was held, as one text, once it's over; quiet hours (QUIET_HOURS, like 22:00-07:00) hold Kit's non-urgent texts every night the same way, and the brief's text waits for their end when it's within QUIET_HOURS_WAIT minutes",
+      "help": "The rest day (REST_DAY, sunset to sunset at REST_DAY_LAT and REST_DAY_LON, or midnight to midnight): `status`, `sunset [DATE]`, `list` of texts held for its end; the weekly review waits for its end before it runs (WEEKLY_AFTER_REST), and texts that would go out during it wait (REST_DAY_HOLD_TEXTS); `release` sends what was held once it's over, whole alerts in pages with how many remain (HELD_PAGES; text Kit \"more\" for the next, `release --all` for the rest); quiet hours (QUIET_HOURS, like 22:00-07:00) hold Kit's non-urgent texts every night the same way, and the brief's text waits for their end when it's within QUIET_HOURS_WAIT minutes",
       "changes": {
         "release": "texts held for the end of the rest day"
       },
@@ -903,6 +919,38 @@
         "allow_why": "Status, sunset, and the list only read.",
         "ask": ["release *", "hold *", "wait *"],
         "ask_why": "release sends texts, hold queues one, and wait sleeps for hours, so each asks."
+      }
+    },
+    {
+      "name": "kit-unsent",
+      "area": "ops",
+      "help": "Every text Kit wrote but couldn't send, in one place, oldest first with its age: a run's text whose delivery failed, a text-back reply that didn't go, and texts held for the rest day or quiet hours; `resend MODE --yes` sends a run's kept text again (through kit-replay --resend for the morning and weekly runs)",
+      "changes": {
+        "resend": "a text to you"
+      },
+      "session": {
+        "allow": ["", "--json", "brief"],
+        "allow_why": "The list only reads.",
+        "ask": ["resend *"],
+        "ask_why": "resend sends a text, so it asks."
+      }
+    },
+    {
+      "name": "kit-textaudit",
+      "area": "ops",
+      "help": "The sent-text audit: every text Kit sent in the last week checked against Kit's rules for texts (no work content, no account numbers or amounts, first names only for the care list and the pipeline), each slip beside the rule that should have caught it, masked; the weekly review's section",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It only reads the copies Kit keeps of what it sent."
+      }
+    },
+    {
+      "name": "kit-audience",
+      "area": "ops",
+      "help": "The audience preview: what the phone, the work channels, OneDrive, and church handouts get from a run, each line traced to the section it came from, mixed or unlabeled lines flagged (briefs/preview-RUN.md); `hooks` lists who each brief hook says its section is for",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It only reads; --write keeps the preview in briefs/."
       }
     },
     {
@@ -915,6 +963,70 @@
       "session": {
         "allow": ["", "*"],
         "allow_why": "It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt, and its state."
+      }
+    },
+    {
+      "name": "kit-changes",
+      "area": "day",
+      "help": "Changed since the last brief: new deadlines, moved meetings, and new blockers since the last brief that went, each with where it came from (QUEUE.md and its line, or the calendar); the morning brief gets it as a short block (CHANGES), [work] items tagged as usual",
+      "changes": {
+        "check": "the brief's changes block and its candidate state, with --write",
+        "promote": "the state the next brief's changes are measured from"
+      },
+      "session": {
+        "allow": ["", "--json"],
+        "allow_why": "Without a subcommand it only reads.",
+        "ask": ["check *", "promote", "promote *"],
+        "ask_why": "check --write and promote move the state the morning brief compares with, which is the runner's job, so each asks."
+      }
+    },
+    {
+      "name": "kit-approvals",
+      "area": "day",
+      "help": "Decisions waiting, one page: commitments to confirm, meeting actions, tools the new-tool alarm holds, ledgers Kit can't read, texts held or not sent, text-back changes waiting for a code, lessons, and brief tuning, each with the command that settles it (briefs/decisions-waiting.md); nothing is settled here",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads the desks and writes only its own page in briefs/."
+      }
+    },
+    {
+      "name": "kit-sections",
+      "area": "day",
+      "help": "Why a section is missing from the brief: no records today, turned off, a hook that failed or took too long, a connector that didn't answer, or a model step that was skipped; the brief ends with \"Not in this brief\"",
+      "changes": {
+        "append": "a brief's \"Not in this brief\" block",
+        "keep": "the sections the next brief compares with"
+      },
+      "session": {
+        "allow": ["", "--run *"],
+        "allow_why": "Without a subcommand it only reads.",
+        "ask": ["append *", "keep *"],
+        "ask_why": "append changes a brief and keep the state the next brief compares with: the runner's calls, so each asks."
+      }
+    },
+    {
+      "name": "kit-tuning",
+      "area": "day",
+      "help": "Brief tuning from the phone: reply skip, less, or more with a section's name; Kit keeps the tally and, once a month, proposes changes to the brief's sections; `yes P1` makes one stick (briefs/brief-tuning.txt), `drop SECTION` takes it back",
+      "changes": {
+        "yes": "the brief's standing instructions (briefs/brief-tuning.txt)",
+        "drop": "the brief's standing instructions (briefs/brief-tuning.txt)",
+        "record": "the brief tuning tally"
+      },
+      "session": {
+        "allow": ["", "propose"],
+        "allow_why": "The tally and the proposals only read.",
+        "ask": ["yes *", "drop *", "record *", "propose --write*"],
+        "ask_why": "yes and drop change what every brief is asked for, and record adds to the tally, so each asks."
+      }
+    },
+    {
+      "name": "kit-shortcuts",
+      "area": "day",
+      "help": "Apple Shortcuts for the phone that file into Kit Inbox: a to-do with its tag, a prayer request, a trade note, or a receipt photo; `write` saves the recipes, `check \"LINE\"` shows what the phone sync would do with a line",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads Kit's settings; write saves only its own page."
       }
     },
     {
@@ -1137,6 +1249,13 @@
       "name": "vsdx-finish",
       "area": "internal",
       "help": "Visio title blocks and legends"
+    },
+    {
+      "name": "kit-briefprep",
+      "area": "internal",
+      "path": false,
+      "help": "The runner's three calls for Kit's own parts of the brief: `before` (what changed, texts that didn't go, decisions waiting, brief tuning, the sent-text audit, the principles waived most), `after-model` (\"Not in this brief\" and the audience preview), and `delivered` (the state the next brief compares with)",
+      "changes": "the brief's extra sections and Kit's brief state"
     }
   ]
 }

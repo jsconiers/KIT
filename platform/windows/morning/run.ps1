@@ -689,6 +689,13 @@ function Complete-Run {
             & $spy.Exe @($spy.Args + @($StepsPy, "import", "--kit", $KitHome, "--mode", $Mode, "--date", $Today, "--file", $sfile)) *> $null
         }
     }
+    # 1.8.29 (kit-briefprep after-model): "Not in this brief" at the brief's end, with why each missing section is
+    # missing, and the audience preview (briefs\preview-MODE.md): what each place is about to get.
+    $bpBrief = switch ($Mode) { "morning" { Join-Path $KitHome "briefs\$Today.md" } "weekly" { Join-Path $KitHome "briefs\weekly-$Today.md" } default { "" } }
+    $kitBriefprepAfter = Join-Path $KitHome ".install\shared\bin\kit-briefprep"
+    if ($bpBrief -ne "" -and (Test-NonEmpty $bpBrief) -and (Test-Path -LiteralPath $kitBriefprepAfter)) {
+        [void](Invoke-KitPy $kitBriefprepAfter @("after-model", $Mode, $bpBrief) 120)
+    }
 
     # The audio brief (AUDIO_BRIEF="on"; off by default): kit-audio-brief reads today's personal text aloud (with
     # AUDIO_BRIEF_DETAIL="named", the personal to-dos, dates, and renewals by name too) into a .wav and, outside a
@@ -743,6 +750,14 @@ function Complete-Run {
     if ($Mode -eq "morning" -and $Test -eq "" -and (Test-Path -LiteralPath $Done) -and
         (Cfg "QUIET_DAY" "off") -eq "on" -and (Test-Path -LiteralPath $kitQuietdayDone)) {
         [void](Invoke-KitPy $kitQuietdayDone @("promote") 60)
+    }
+
+    # Once the brief went (1.8.29; kit-briefprep delivered): its sections are remembered for the next brief's "Not in
+    # this brief", and the morning's state becomes the one the next brief's changes are measured from.
+    $kitBriefprepDone = Join-Path $KitHome ".install\shared\bin\kit-briefprep"
+    if ($Mode -in @("morning", "weekly") -and $Test -eq "" -and (Test-Path -LiteralPath $Done) -and
+        (Test-Path -LiteralPath $kitBriefprepDone)) {
+        [void](Invoke-KitPy $kitBriefprepDone @("delivered", $Mode) 60)
     }
 
     # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
@@ -1006,6 +1021,9 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     $hookDir = Join-Path $KitHome ".install\brief.d"
     if (Test-Path -LiteralPath $hookDir) {
         $psHost = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        # What each hook did goes to briefs\sections-MODE.tsv (1.8.29), so the brief can say why a section is missing.
+        $secTsv = Join-Path $briefsDir "sections-$Mode.tsv"
+        Set-Content -LiteralPath $secTsv -Value "" -NoNewline -Encoding UTF8
         foreach ($hook in @(Get-ChildItem -LiteralPath $hookDir -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
             $out = Join-Path $briefsDir "extra-$($hook.Name).txt"
             $hrc = switch ($hook.Extension.ToLower()) {
@@ -1014,7 +1032,12 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
                 { $_ -in @(".cmd", ".bat", ".exe") } { Invoke-Timed $hook.FullName @($Mode) 60 $out }
                 default { $null }
             }
-            if ($null -eq $hrc) { continue }
+            if ($null -eq $hrc) { Add-Content -LiteralPath $secTsv -Value "$($hook.Name)`toff`t" -Encoding UTF8; continue }
+            if ($hrc -eq 124) { $st = "timeout`t" }
+            elseif ($hrc -ne 0) { $st = "failed`texit $hrc" }
+            elseif (-not (Test-NonEmpty $out)) { $st = "empty`t" }
+            else { $st = "ok`t" }
+            Add-Content -LiteralPath $secTsv -Value "$($hook.Name)`t$st" -Encoding UTF8
             if ($hrc -ne 0 -or -not (Test-NonEmpty $out)) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
         }
     }
@@ -1284,6 +1307,20 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     }
     if ($ConnectLine -ne "") {
         $promptText += "`n`nConnector check before this run (kit-connect test): put this line, as written, at the top of the brief (below the Audit issue section, if there is one), and if any server says FAIL, add `"Connectors: `" plus the failing server names to the health problems at the top of the text: $ConnectLine"
+    }
+}
+# Kit's own parts of the brief (1.8.29; kit-briefprep before): what changed since the last brief that went, texts
+# that didn't go, decisions waiting for your yes, brief tuning proposals (the first morning brief of the month that
+# has any), and on the weekly review the sent-text audit, each as a section; and what you said yes to in brief tuning
+# goes into the prompt (briefs\brief-tuning.txt). No model call.
+$kitBriefprep = Join-Path $KitHome ".install\shared\bin\kit-briefprep"
+if ($Mode -in @("morning", "weekly") -and (Test-Path -LiteralPath $kitBriefprep)) {
+    $bpArgs = @("before", $Mode)
+    if ($Test -ne "") { $bpArgs += "--test" }
+    [void](Invoke-KitPy $kitBriefprep $bpArgs 240)
+    $tuneTxt = Join-Path $KitHome "briefs\brief-tuning.txt"
+    if (Test-NonEmpty $tuneTxt) {
+        $promptText += "`n`n" + ((Get-Content -LiteralPath $tuneTxt -Raw -Encoding UTF8).Trim())
     }
 }
 # The quiet-day brief (QUIET_DAY, 1.8.23; kit-quietday): when nothing changed in Kit's files since the last morning

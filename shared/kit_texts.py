@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""kit_texts: Kit's texts, the ones that went and the ones that didn't (1.8.29). Standard library only.
+
+  log_text(text, source)   a copy of each text Kit sends (deliver.py, kit-restday, kit-textback), kept for
+                           SENT_TEXTS_DAYS (14) days in .install/textback/sent-texts.jsonl, readable only by you, for
+                           the weekly audit. It never leaves this computer, and it's trimmed as it's written.
+  sent(days)               the texts sent in the last `days` days: [{"t", "source", "text"}]
+  unsent()                 every text Kit wrote but couldn't send, oldest first, each with its age and the command
+                           that sends it: a run's text (briefs/unsent-MODE.txt), a text-back reply that didn't go
+                           (text-back sends it again by itself every few minutes for 12 hours), and texts held for
+                           the end of the rest day or quiet hours (pages waiting for "more" among them)
+  audit(texts)             each text checked against Kit's rules for texts: no work content, no account numbers,
+                           no amounts (but in the trading alerts), first names only for care and the pipeline. Each
+                           slip comes back with the rule it broke and the guard that should have caught it, its
+                           text masked (digits, the surname), so the audit never repeats what slipped.
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import time
+
+DAYS_DEFAULT = 14
+
+
+def kit_dir():
+    return pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+
+
+def sent_log():
+    return kit_dir() / ".install/textback/sent-texts.jsonl"
+
+
+def setting(key, default=""):
+    """KEY from the environment, then Kit's config (the first non-empty value), else the default."""
+    if os.environ.get(key):
+        return os.environ[key]
+    try:
+        text = (kit_dir() / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return default
+    for line in text.splitlines():
+        m = re.match(rf"^\s*{key}=(.*)$", line)
+        if m and m.group(1).strip().strip("\"'"):
+            return m.group(1).strip().strip("\"'")
+    return default
+
+
+def keep_days():
+    try:
+        return max(1, min(90, int(setting("SENT_TEXTS_DAYS", str(DAYS_DEFAULT)))))
+    except ValueError:
+        return DAYS_DEFAULT
+
+
+def log_text(text, source=""):
+    """Keep a copy of a text that went (owner-only); trims what's older than SENT_TEXTS_DAYS. Never raises."""
+    try:
+        path = sent_log()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cutoff = time.time() - keep_days() * 86400
+        keep = [r for r in _read(path) if r.get("t", 0) >= cutoff]
+        keep.append({"t": int(time.time()), "source": str(source or "")[:40], "text": str(text)})
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in keep))
+        os.replace(tmp, path)
+        if os.name != "nt":
+            os.chmod(path, 0o600)
+    except Exception:  # noqa: BLE001 - keeping a copy never stops a text
+        pass
+
+
+def _read(path):
+    out = []
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("text"):
+                out.append(r)
+    except OSError:
+        pass
+    return out
+
+
+def sent(days=7):
+    cutoff = time.time() - days * 86400
+    return [r for r in _read(sent_log()) if r.get("t", 0) >= cutoff]
+
+
+# ------------------------------------------------------------------ what didn't go
+def age(seconds):
+    s = max(0, int(seconds))
+    if s < 3600:
+        return f"{s // 60} min"
+    if s < 2 * 86400:
+        return f"{s // 3600} h"
+    return f"{s // 86400} days"
+
+
+def unsent(now=None):
+    """[{"kind", "what", "since" (epoch), "age", "how"}], oldest first."""
+    kit, now = kit_dir(), now or time.time()
+    out = []
+    for p in sorted((kit / "briefs").glob("unsent-*.txt")):
+        mode = p.stem[len("unsent-"):]
+        if mode.endswith(("-work", "-personal")):
+            continue
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace").strip()
+            since = p.stat().st_mtime
+        except OSError:
+            continue
+        if not text:
+            continue
+        day = dt.date.fromtimestamp(since).isoformat()
+        sides = ""
+        try:
+            rec = json.loads((kit / "briefs" / f"unsent-{mode}.receipt.json").read_text(encoding="utf-8"))
+            failed = [s for s, v in (rec.get("sides") or {}).items() if isinstance(v, dict) and v.get("state") == "failed"]
+            sides = (f" (the {' and '.join(sorted(failed))} side{'s' if len(failed) > 1 else ''} didn't go)"
+                     if failed and failed != ["all"] else "")
+        except (OSError, ValueError, AttributeError):
+            pass
+        how = (f"kit-replay {day} --resend" + ("" if mode == "morning" else f" --run {mode}")
+               if mode in ("morning", "weekly") else f"kit-unsent resend {mode} --yes")
+        out.append({"kind": "run", "what": f"the {mode} run's text{sides}", "since": since, "how": how,
+                    "mode": mode, "path": str(p)})
+    try:
+        st = json.loads((kit / ".install/textback/state.json").read_text(encoding="utf-8-sig"))
+        for u in st.get("unsent") or []:
+            since = float(u.get("asked") or now)
+            out.append({"kind": "reply", "what": "a text-back reply" + (f" to \"{_short(u.get('text'))}\""
+                                                                         if u.get("text") else ""),
+                        "since": since, "how": "text-back sends it again by itself every few minutes for 12 hours"})
+    except (OSError, ValueError, AttributeError):
+        pass
+    held = _held(kit)
+    if held:
+        pages = _pages_state(kit)
+        first = min(_epoch(r.get("held")) or now for r in held)
+        how = ("text Kit \"more\" for the next page, or kit-restday release --all" if pages else
+               "it goes when the rest day or quiet hours end (kit-restday release)")
+        out.append({"kind": "held", "what": f"{len(held)} held text{'s' if len(held) != 1 else ''}"
+                    + (" (pages waiting for \"more\")" if pages else ""), "since": first, "how": how})
+    for r in out:
+        r["age"] = age(now - r["since"])
+    return sorted(out, key=lambda r: r["since"])
+
+
+def _short(s, n=40):
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[:n - 3].rstrip() + "..."
+
+
+def _epoch(iso):
+    try:
+        return dt.datetime.fromisoformat(str(iso)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _held(kit):
+    return _read(kit / ".install/state/restday-held.jsonl")
+
+
+def _pages_state(kit):
+    try:
+        return json.loads((kit / ".install/state/restday-pages.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+# ------------------------------------------------------------------ the audit
+WORK_TAG = re.compile(r"(?i)\[work\]")
+ACCOUNT_WORD = re.compile(r"(?i)\b(?:account|acct|card|routing|policy|member|ssn|tax ?id|ein|vin)\b[^\d\n]{0,12}\d[\d -]{3,}")
+LONG_NUMBER = re.compile(r"(?<![\d.])\d(?:[ -]?\d){8,}(?![\d.])")
+PHONE = re.compile(r"^(?:\(?\d{3}\)?[ -]\d{3}-\d{4}|\d{3}-\d{3}-\d{4})$")
+AMOUNT = re.compile(r"(?i)(?:\$\s?\d[\d,]*(?:\.\d{1,2})?\b|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:dollars|usd)\b)")
+HONORIFICS = {"mr", "mrs", "ms", "miss", "mx", "dr", "sister", "sis", "brother", "bro", "elder", "pastor", "deacon",
+              "deaconess", "rev", "reverend", "prof", "jr", "sr", "ii", "iii"}
+RULES = {
+    "work": ("No work content in a text: work items stay in the work channels.",
+             "the work and personal texts are written apart, and the phone gets only the personal one "
+             "(kit_audience.side_text)"),
+    "account": ("No account, card, or ID numbers in a text.",
+                "Kit's writers never put numbers in a text; the desks keep them out of their own files"),
+    "amount": ("No amounts in a text (finance, royalties, speaking fees, balances): totals stay in the briefs.",
+               "the desks give totals only in the brief and nothing for the Text: line"),
+    "name": ("First names only for the care list and the pipeline.",
+             "the care and pipeline desks give first names in briefs and texts"),
+}
+
+
+def name_sources():
+    """Surnames to watch for, from the care list and the pipeline (TEXT_AUDIT_NAMES: files in Kit's folder)."""
+    kit, out = kit_dir(), set()
+    files = [f.strip() for f in setting("TEXT_AUDIT_NAMES", "care/care-list.md,church/pipeline/people.json").split(",")
+             if f.strip()]
+    for rel in files:
+        p = kit / rel
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        names = []
+        if p.suffix == ".json":
+            try:
+                names = _json_names(json.loads(text))
+            except ValueError:
+                names = []
+        else:
+            names = [m.group(1) for m in re.finditer(r"^#{2,4}\s+([^(:\n]+)", text, re.M)]
+        for n in names:
+            words = [w for w in re.findall(r"[A-Za-z][A-Za-z'\-]+", n) if w.lower().strip(".") not in HONORIFICS]
+            if len(words) >= 2 and len(words[-1]) >= 3:
+                out.add(words[-1])
+    return out
+
+
+def _json_names(data):
+    out = []
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k == "name" and isinstance(v, str):
+                out.append(v)
+            else:
+                out += _json_names(v)
+    elif isinstance(data, list):
+        for v in data:
+            out += _json_names(v)
+    return out
+
+
+def mask(text, surnames=()):
+    t = re.sub(r"\d", "#", text)
+    for s in surnames:
+        t = re.sub(rf"\b{re.escape(s)}\b", s[0] + ".", t)
+    return _short(t, 90)
+
+
+def audit(texts=None, days=7):
+    """[{"when", "source", "rule", "said", "guard", "snippet"}] for each slip in the texts (sent(days) by default)."""
+    texts = sent(days) if texts is None else texts
+    work_terms = [w.strip() for w in setting("WORK_TERMS", "").split(",") if w.strip()]
+    amount_ok = {s.strip().lower() for s in setting("TEXT_AUDIT_AMOUNT_SOURCES", "alert,alerts,trading").split(",")
+                 if s.strip()}
+    surnames = name_sources()
+    slips = []
+    for r in texts:
+        text, source = str(r.get("text") or ""), str(r.get("source") or "")
+        found = []
+        if WORK_TAG.search(text) or any(re.search(rf"(?i)\b{re.escape(w)}\b", text) for w in work_terms):
+            found.append("work")
+        numbers = [m.group(0) for m in LONG_NUMBER.finditer(text) if not PHONE.match(m.group(0).strip())]
+        if numbers or ACCOUNT_WORD.search(text):
+            found.append("account")
+        if AMOUNT.search(text) and source.lower() not in amount_ok:
+            found.append("amount")
+        hit = sorted(s for s in surnames if re.search(rf"\b[A-Z][a-z]+\s+{re.escape(s)}\b", text))
+        if hit:
+            found.append("name")
+        for rule in found:
+            said, guard = RULES[rule]
+            slips.append({"when": dt.datetime.fromtimestamp(r.get("t", 0)).strftime("%a %d-%b %H:%M"),
+                          "source": source or "a text", "rule": rule, "said": said, "guard": guard,
+                          "snippet": mask(text, hit)})
+    return slips

@@ -332,9 +332,15 @@ end run
 SENT_LEDGER = KIT / ".install/textback/sent.jsonl"
 
 
-def record_sent(text):
+def record_sent(text, source=""):
     """Remember a hash of each text Kit sends, so kit-textback never takes Kit's own texts, which
-    land in the same conversation, for commands."""
+    land in the same conversation, for commands; and keep a copy for the weekly sent-text audit (kit_texts,
+    1.8.29: owner-only, SENT_TEXTS_DAYS days)."""
+    try:
+        import kit_texts
+        kit_texts.log_text(text, source)
+    except Exception:  # noqa: BLE001 - the copy never stops a text
+        pass
     try:
         import hashlib
         import json
@@ -382,7 +388,7 @@ def ch_imessage(ctx):
         for to in targets:
             rc, _, err = run(["/usr/bin/osascript", "-", to, msg], timeout=60, stdin=MAC_IMESSAGE)
             if rc == 0:
-                record_sent(msg)
+                record_sent(msg, ctx.get("mode") or "")
                 say("imessage: texted")
                 return True
             say(f"imessage: send failed: {err[:200]}")

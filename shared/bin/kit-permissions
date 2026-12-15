@@ -15,6 +15,10 @@
                                                  briefs/policy-drift.json for the health score unless --no-write.
                                                  Exits 1 on drift. The installers run it last (--installer: the
                                                  short form, skipped when POLICY_DRIFT is "off", never fails).
+  kit-permissions changes [--json]               what the last install did to Claude Code's rules (1.8.29): the
+                                                 rules it added, retired, kept, and left out because your allow list
+                                                 has them, and the tools the new-tool alarm still holds from
+                                                 unattended runs (.install/state/permission-changes.json)
 
 JOB is a scheduled run: morning, open, weekly, worklist, eod, journal, or a run of your own (its prompt is
 .install/prompts/prompt-JOB.md). The lists come from the run config (ALLOW_TOOLS, ALLOW_TOOLS_<JOB> or
@@ -221,6 +225,28 @@ def cmd_list(as_json):
     return 0
 
 
+def cmd_changes(as_json):
+    """What the last install did to Claude Code's rules (kit_setup writes it; 1.8.29)."""
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    try:
+        rec = json.loads((kit / ".install/state/permission-changes.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print("No record of an install's rule changes yet (the installer writes one from 1.8.29 on).")
+        return 0
+    if as_json:
+        print(json.dumps(rec, indent=1))
+        return 0
+    print(f"The install of {rec.get('version') or 'Kit'} on {rec.get('date', '?')}:")
+    for key, label in (("added", "Added"), ("retired", "Retired"), ("left_out", "Left out (your allow list has them)")):
+        items = rec.get(key) or []
+        print(f"  {label}: " + (", ".join(items) if items else "none"))
+    print(f"  Kept as they were: {rec.get('kept', 0)}")
+    held = rec.get("held") or []
+    print("  Held by the new-tool alarm: " + (", ".join(held) + " (kit-toolwatch approve SERVER TOOL --yes)"
+                                               if held else "none"))
+    return 0
+
+
 def cmd_drift(files, show_all, as_json, write, installer=False):
     if installer:
         if kp.read_config().get("POLICY_DRIFT", "on").strip().lower() == "off":
@@ -265,7 +291,11 @@ def main(argv):
     dr.add_argument("--no-write", action="store_true")
     dr.add_argument("--installer", action="store_true",
                     help="the installers' short form: skipped when POLICY_DRIFT is off, always exits 0")
+    ch = sub.add_parser("changes")
+    ch.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "changes":
+        return cmd_changes(a.json)
     if a.cmd in ("explain", "deny") and not known(a.job):
         print(f"kit-permissions: no run named {a.job!r}. Kit's runs: {', '.join(jobs())}. (run.sh and run.ps1 run "
               "the morning brief for a name they don't know.)", file=sys.stderr)

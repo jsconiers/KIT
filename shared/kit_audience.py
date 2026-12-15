@@ -44,6 +44,8 @@ BUILTIN_EXTRAS = {
     "loose-ends": "mixed", "timeoff": "mixed",
     "decisions-personal": "personal", "author": "personal", "feedback": "private",
     "mcp-watch": "kit", "docsite": "kit", "upkeep": "kit", "whatsnew": "kit", "health-trend": "kit", "toolwatch": "kit",
+    "changes": "mixed", "unsent": "kit", "approvals": "kit", "tuning": "kit", "text-audit": "kit",   # 1.8.29
+    "principles": "work",
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.

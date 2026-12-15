@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""kit-audience: the audience preview (1.8.29). Before a run's texts go (or after, to check), exactly what each place
+gets: your phone, the work channels, OneDrive, and each church handout made today, each line traced to the desk it
+came from, with mixed and unlabeled lines flagged.
+
+  kit-audience preview [--run morning|weekly|eod|worklist] [--write]
+                                     the preview; --write keeps it in briefs/preview-RUN.md (owner-only; the
+                                     runner writes it just before delivery)
+  kit-audience hooks                 each brief hook and who it says its section is for (unlabeled ones flagged)
+
+How it reads: delivery's own rules (DELIVERY, or DELIVERY_PERSONAL and DELIVERY_WORK when work and personal go
+different ways, the personal text to the phone and the work text to the work channels), publishing's
+(ONEDRIVE_PUBLISH_DIR with PUBLISH_PERSONAL off publishes only what's known to be work: kit_audience.work_only), and
+the folders in CHURCH_HANDOUTS ("church/prayer/lists" by default) for the handouts. A section is traced by its
+heading to the hook or Kit step that wrote it; a line of a text by the section it shares the most words with ("looks
+like"). Flagged: a hook that doesn't say who its section is for; a [work] line in the phone's text; a line from a
+personal, church, care, or private section in the work text; and a handout line with an email address, a phone
+number, an amount, or a surname from the care list. It only reads (and --write writes the preview).
+"""
+import datetime as dt
+import os
+import pathlib
+import re
+import sys
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_audience as ka  # noqa: E402
+import kit_texts  # noqa: E402
+
+BRIEFS = KIT / "briefs"
+TEXTS = {"morning": "latest-text.txt", "weekly": "weekly-text.txt", "eod": "eod-text.txt",
+         "worklist": "worklist-text.txt"}
+
+
+def read(p):
+    try:
+        return pathlib.Path(p).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def brief_path(run, day):
+    d = day.isoformat()
+    return {"morning": BRIEFS / f"{d}.md", "weekly": BRIEFS / f"weekly-{d}.md",
+            "worklist": BRIEFS / f"worklist-{d}.md"}.get(run)
+
+
+def hooks():
+    """[(name, audience or "", title)] for the hooks in .install/brief.d and Kit's own extra sections."""
+    out, seen = [], set()
+    d = KIT / ".install/brief.d"
+    for p in sorted(d.iterdir()) if d.is_dir() else []:
+        if p.is_file():
+            out.append((p.name, ka.hook_audience(p), title_of(p.name)))
+            seen.add(p.name)
+    for p in sorted(BRIEFS.glob("extra-*.txt")):
+        name = p.stem[len("extra-"):]
+        if name not in seen:
+            out.append((name, ka.BUILTIN_EXTRAS.get(name, ""), title_of(name)))
+    return out
+
+
+def title_of(name):
+    first = read(BRIEFS / f"extra-{name}.txt").strip().splitlines()
+    return re.sub(r"^[#\s*]+|[:*\s]+$", "", first[0]).strip() if first else ""
+
+
+def sections(md, extras, sources):
+    """[(title, source, audience, [lines])] for the brief, a section per heading."""
+    out, cur = [], None
+    for line in md.splitlines():
+        h = ka.HEADING.match(line)
+        if h:
+            title = h.group(2)
+            key = ka.norm(title)
+            src = sources.get(key)
+            aud = {ka.norm(t): a for t, a in extras.items()}.get(key)
+            kind = ka.section_kind(title, extras)
+            cur = [title, src or "the model's brief", aud or ("work" if kind == "whole" else "mixed"
+                                                             if kind == "lines" else "personal"), []]
+            out.append(cur)
+        elif cur is not None and line.strip():
+            cur[3].append(line)
+    return out
+
+
+def words(s):
+    return {w for w in re.findall(r"[a-z]{4,}", s.lower())}
+
+
+def trace(line, secs):
+    """The section a text's line shares the most words with: (title, source, audience) or None."""
+    w = words(line)
+    best, score = None, 0
+    for title, src, aud, lines in secs:
+        sw = words(" ".join(lines) + " " + title)
+        n = len(w & sw)
+        if n > score:
+            best, score = (title, src, aud), n
+    return best if score >= 2 else None
+
+
+def handouts(day):
+    dirs = [d.strip() for d in kit_texts.setting("CHURCH_HANDOUTS", "church/prayer/lists").split(",") if d.strip()]
+    out = []
+    for rel in dirs:
+        d = KIT / rel
+        for p in sorted(d.glob("*")) if d.is_dir() else []:
+            if not p.is_file() or "pastor" in p.name or not (p.name.startswith(day.isoformat()) or
+                                                               dt.date.fromtimestamp(p.stat().st_mtime) == day):
+                continue
+            out.append(p)
+    return out
+
+
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+PHONE = re.compile(r"\(?\b\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b")
+
+
+def handout_flags(text):
+    surnames = kit_texts.name_sources()
+    out = []
+    for line in text.splitlines():
+        why = []
+        if EMAIL.search(line):
+            why.append("an email address")
+        if PHONE.search(line):
+            why.append("a phone number")
+        if kit_texts.AMOUNT.search(line):
+            why.append("an amount")
+        if any(re.search(rf"\b[A-Z][a-z]+\s+{re.escape(s)}\b", line) for s in surnames):
+            why.append("a surname from the care list or the pipeline")
+        if why:
+            out.append((kit_texts.mask(line, surnames), ", ".join(why)))
+    return out
+
+
+def preview(run, day):
+    cfg = {k: kit_texts.setting(k, "") for k in ("DELIVERY", "DELIVERY_PERSONAL", "DELIVERY_WORK",
+                                                 "ONEDRIVE_PUBLISH_DIR", "PUBLISH_PERSONAL")}
+    extras = ka.extra_sections(KIT)
+    hk = hooks()
+    sources = {ka.norm(t): (f"hook {n}" if (KIT / ".install/brief.d" / n).exists() else f"Kit's {n}")
+               for n, _, t in hk if t}
+    md = read(brief_path(run, day)) if brief_path(run, day) else ""
+    secs = sections(md, extras, sources)
+    lines, flags = [f"# What each place gets: the {run} run, {day:%a %d-%b-%Y}", ""], []
+    text_file = BRIEFS / TEXTS.get(run, f"{run}-text.txt")
+    main_text = read(text_file).strip()
+    split = bool(cfg["DELIVERY_PERSONAL"] or cfg["DELIVERY_WORK"])
+
+    def show_text(label, text, side):
+        lines.append(f"## {label}")
+        lines.append("")
+        if not text or text == "NO TEXT":
+            lines.extend(["(nothing)", ""])
+            return
+        for ln in [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])|\n", text) if x.strip()]:
+            t = trace(ln, secs)
+            src = f"looks like {t[1]} (\"{t[0]}\", {t[2]})" if t else "the model's summary"
+            lines.append(f"- {ln.strip()}  \n  _{src}_")
+            if side == "personal" and ka.WORK_TAG.search(ln):
+                flags.append(f"{label}: a [work] line in the phone's text: \"{ln.strip()[:80]}\"")
+            if side == "work" and t and t[2] in ("personal", "church", "care", "private"):
+                flags.append(f"{label}: a line that looks like it's from a {t[2]} section (\"{t[0]}\")")
+            if side == "work" and t and t[2] == "mixed" and not ka.WORK_TAG.search(ln):
+                flags.append(f"{label}: a line from a mixed section without a [work] tag (\"{t[0]}\")")
+        lines.append("")
+
+    if split:
+        p_text, p_state = ka.side_text(text_file.with_name(text_file.stem + "-personal.txt"))
+        w_text, _ = ka.side_text(text_file.with_name(text_file.stem + "-work.txt"))
+        if p_state in ("missing", "empty") and not ka.writes_both(text_file, "missing"):
+            p_text = main_text
+        show_text(f"Your phone (DELIVERY_PERSONAL: {cfg['DELIVERY_PERSONAL'] or 'local'})", p_text, "personal")
+        show_text(f"Work channels (DELIVERY_WORK: {cfg['DELIVERY_WORK'] or 'local'})", w_text, "work")
+    else:
+        show_text(f"Every channel (DELIVERY: {cfg['DELIVERY'] or 'local'})", main_text, "all")
+    if cfg["ONEDRIVE_PUBLISH_DIR"] and md:
+        full = cfg["PUBLISH_PERSONAL"].lower() == "on"
+        pub = md if full else ka.work_only(md, extras)
+        lines += [f"## OneDrive ({'the whole brief: PUBLISH_PERSONAL is on' if full else 'only what is known to be work'})",
+                  ""]
+        cur = ""
+        for ln in pub.splitlines():
+            h = ka.HEADING.match(ln)
+            if h:
+                cur = h.group(2)
+                src = sources.get(ka.norm(cur), "the model's brief")
+                lines.append(f"- **{cur}**  _{src}_")
+            elif ln.strip() and cur:
+                lines.append(f"  - {ln.strip()[:140]}")
+        lines.append("")
+    hs = handouts(day)
+    if hs:
+        lines += ["## Church handouts made today", ""]
+        for p in hs:
+            body = read(p)
+            lines.append(f"- {p.relative_to(KIT)}: {sum(1 for x in body.splitlines() if x.strip())} lines")
+            for masked, why in handout_flags(body):
+                flags.append(f"{p.name}: {why}: \"{masked}\"")
+        lines.append("")
+    for name, aud, title in hk:
+        if not aud and (KIT / ".install/brief.d" / name).exists():
+            flags.append(f"hook {name} doesn't say who its section is for (add '# kit-audience: personal' or "
+                         "another near its top); until it does, it's private and never goes to work channels")
+    lines += ["## Flagged", ""] + ([f"- {f}" for f in flags] or ["Nothing."]) + [""]
+    return "\n".join(lines), flags
+
+
+def main(argv):
+    argv = list(argv)
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    if argv[0] == "hooks":
+        for name, aud, title in hooks():
+            print(f"{name}: {aud or 'UNLABELED (private until it says)'}" + (f": \"{title}\"" if title else ""))
+        return 0
+    if argv[0] != "preview":
+        print(__doc__.split("\n\n")[1])
+        return 2
+    run = "morning"
+    if "--run" in argv:
+        i = argv.index("--run")
+        run = argv[i + 1] if i + 1 < len(argv) else run
+    day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    text, flags = preview(run, day)
+    if "--write" in argv:
+        p = BRIEFS / f"preview-{run}.md"
+        BRIEFS.mkdir(parents=True, exist_ok=True)
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"kit-audience: wrote briefs/{p.name}" + (f" ({len(flags)} flagged)" if flags else ""))
+        return 0
+    print(text, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

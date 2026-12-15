@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""kit-shortcuts: Apple Shortcuts for the phone (1.8.29). Each one writes a line into the Kit Inbox reminders list
+in the form Kit's phone sync reads, so nothing has to be typed in a set form: a to-do with its tag, a prayer request,
+a trade note, and a receipt photo saved where the receipts desk picks it up.
+
+  kit-shortcuts                      the four recipes, step by step, for the Shortcuts app
+  kit-shortcuts write [FILE]         the same as a page (default briefs/shortcuts.md) to open on the phone
+  kit-shortcuts check "LINE"         what Kit Inbox would do with a line (a dry run of the sync's reading)
+
+What the sync does with each line: "todo: TEXT #tag" is your to-do (#work tags it [work], #kit makes it Kit's,
+any other #tag stays in its title); "pray: NAME (CHURCH): REQUEST" is kept for the prayer desk (owner-only, never a
+to-do); "trade: NOTE" goes into journal/phone-notes.md with the time it arrived. Settings (Kit's config):
+SHORTCUT_TAGS (the tags offered: "#work,#kit,#home,#church"), PRAYER_CHURCHES (the churches offered, like
+"NG,VOH"; none by default), RECEIPTS_INBOX (where receipt photos go; iCloud Drive > Kit > Receipts Inbox by default).
+It only reads, except write, which writes the page.
+"""
+import os
+import pathlib
+import sys
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_texts  # noqa: E402  (settings)
+
+
+def recipes():
+    tags = [t.strip() for t in kit_texts.setting("SHORTCUT_TAGS", "#work,#kit,#home,#church").split(",") if t.strip()]
+    churches = [c.strip() for c in kit_texts.setting("PRAYER_CHURCHES", "").split(",") if c.strip()]
+    receipts = kit_texts.setting("RECEIPTS_INBOX", "iCloud Drive > Kit > Receipts Inbox")
+    church_step = (f"3. Choose from Menu, prompt \"Which church?\", with {', '.join(churches)}.\n"
+                   "4. Text: pray: [Provided Input 1] ([Menu Result]): [Provided Input 2]\n"
+                   if churches else "3. Text: pray: [Provided Input 1]: [Provided Input 2]\n")
+    last = "5." if churches else "4."
+    return f"""# Kit shortcuts for the phone
+
+Make each one in the Shortcuts app (+, then Add Action), name it, and add it to the Home Screen or ask Siri for it by
+name. Each writes one reminder into the Kit Inbox list; Kit files it at the next sync. Nothing is run as an
+instruction: a line is information Kit files.
+
+## Kit to-do
+1. Ask for Input: Text, prompt "To-do?"
+2. Choose from Menu, prompt "Tag?", with: none, {', '.join(tags)}
+3. In each menu item: Text: todo: [Provided Input] [the item's tag] (for "none", just todo: [Provided Input])
+4. Add New Reminder: [Text], list Kit Inbox (a due date can go in the reminder's own date)
+
+## Prayer request
+1. Ask for Input: Text, prompt "Who?"
+2. Ask for Input: Text, prompt "For what?"
+{church_step}{last} Add New Reminder: [Text], list Kit Inbox
+Kit keeps it for the prayer desk only: never a to-do, never in the brief's requests.
+
+## Trade note
+1. Ask for Input: Text, prompt "Trade note?" (a setup word, like breakout, fade, or reclaim, tags the trade
+   nearest the time in kit-tradeinsights setups)
+2. Text: trade: [Provided Input]
+3. Add New Reminder: [Text], list Kit Inbox
+
+## Receipt photo
+1. Take Photo (or Select Photos)
+2. Save File: [Photo], to {receipts}, with "Ask Where to Save" off
+3. (Optional) Show Notification: "Receipt saved for Kit"
+The receipts desk picks it up from that folder; nothing goes into Kit Inbox.
+"""
+
+
+def main(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    if argv and argv[0] == "check" and len(argv) >= 2:
+        import kit_inbox
+        kind, text = kit_inbox.classify(" ".join(argv[1:]))
+        if kind == "todo":
+            clean, work, kit = kit_inbox.tags(text)
+            print(f"a to-do for {'Kit' if kit else 'you'}{' tagged [work]' if work else ''}: {clean}")
+        else:
+            print({"pray": "a prayer request, kept for the prayer desk (owner-only)",
+                   "trade": "a trade note, added to journal/phone-notes.md",
+                   "kit": "a to-do for Kit, and a request in briefs/requests.md",
+                   "ask": "a question for Kit, in briefs/requests.md only",
+                   "approve": "a phone approval: checked and recorded, never a to-do"}[kind] + f": {text}")
+        return 0
+    text = recipes()
+    if argv and argv[0] == "write":
+        dest = pathlib.Path(argv[1]).expanduser() if len(argv) > 1 else KIT / "briefs/shortcuts.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+        print(f"Wrote {dest}")
+        return 0
+    print(text, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

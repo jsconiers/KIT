@@ -165,6 +165,47 @@ rc, out, _ = run("--month", "2026-10", "--write")
 ok(rc == 0 and (J / "insights-2026-10.md").is_file(), "--write saves journal/insights-<period>.md", out)
 ok(run("--month", "2026-13")[0] != 0, "a bad month is refused")
 
+# ---- the setup library (1.8.29): a Setup column, tags, phone notes, conditions, results by setup
+ok("## By setup" not in run("--month", "2026-10")[1], "no setups anywhere: no By setup table")
+for n, date in enumerate(["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09"]):
+    cond = "Conditions: trend, gap up, VIX under 15" if n % 2 == 0 else "- **Conditions:** range, flat open, VIX 15-20"
+    day(date, f"# Journal\n\n{cond}\n\n## Trades\n| Open | Close | Contract | P&L | Setup |\n|---|---|---|---|---|\n"
+              f"| 09:40 | 09:50 | SPXW 1C | +$30.00 | Breakout |\n| 10:10 | 10:20 | SPXW 1P | -$20.00 | fade |\n"
+              f"| 11:00 | 11:05 | SPXW 1C | +$10.00 |  |\n| 11:30 | 11:45 | SPXW 1P | {'+$15.00' if n % 2 else '-$15.00'} | - |\n")
+(J / "phone-notes.md").write_text("# Trade notes from your phone\n\n- 02-Nov-2026 11:20 that was a clean reclaim of VWAP\n"
+                                  "- 03-Nov-2026 15:00 reclaim again, late\n")
+ENV["KIT_TODAY"] = "2026-11-10"
+rc, out, err = run("tag", "2026-11-03", "11:00", "Reclaim")
+ok(rc == 0 and "Tagged 03-Nov-2026 11:00: reclaim." in out, "tag: by the trade's open time", out + err)
+rc, out, err = run("tag", "2026-11-03", "12:59", "fade")
+ok(rc == 1 and "closes: 09:50, 10:20, 11:05, 11:45" in err, "tag: no trade at that time says which there are", err)
+rc, out, err = run("conditions", "2026-11-09", "range, flat open")
+rc, out, err = run("setups", "--days", "10", "--json")
+r = json.loads(out) if rc == 0 else {}
+bs = r.get("by_setup", {})
+ok(bs.get("breakout", {}).get("trades") == 6 and bs["breakout"]["pnl"] == 180.0 and bs["fade"]["pnl"] == -120.0,
+   "the journal's Setup column, any case", (bs, err))
+ok(bs.get("reclaim", {}).get("trades") == 2 and r["sources"] == {"journal": 12, "phone note": 1, "tag": 1},
+   "a tag, and a phone note within 30 minutes (11:20 against an 11:30 open); a note hours off counts for nothing",
+   r.get("sources"))
+ok(bs.get("(untagged)", {}).get("trades") == 10, "the rest untagged, never guessed", bs.get("(untagged)"))
+ok(list(bs)[:2] == ["breakout", "reclaim"], "best first", list(bs))
+rc, out, err = run("setups", "--like", "trend, VIX under 15", "--json")
+r = json.loads(out)
+ok(r["days"] == 3 and r["by_setup"]["breakout"]["trades"] == 3, "--like: the days whose conditions have every word",
+   r)
+rc, out, err = run("setups", "--like", "trend", "--brief")
+ok(out == "Setups in conditions like today's (trend)\n- Too few to judge yet: breakout, reclaim, fade\n",
+   "--brief for the morning checklist: three days of a setup is too few to call it paid", out)
+rc, out, err = run("setups", "--brief")
+ok("- Paid: breakout, 6 trades, 100% wins, $+180.00" in out and "- Cost you: fade, 6 trades, 0% wins, $-120.00" in out
+   and "- Too few to judge yet: reclaim" in out and "[work]" not in out, "--brief: paid, cost you, too few", out)
+rc, out, err = run("setups", "--like", "range")
+ok("4 journal day(s)" not in out and "3 journal day(s)" in out, "a day's conditions from the ledger when the journal "
+   "has a line too: the journal wins", out)
+rc, out, err = run("--from", "2026-11-01", "--to", "2026-11-10")
+ok("## By setup" in out and "| breakout | 6 trades, 100% wins, $+180.00" in out, "the report's By setup table", out)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-tradeinsights tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

@@ -9,6 +9,7 @@ sense. Synthetic times and places.
 """
 import datetime as dt
 import json
+import re
 import os
 import pathlib
 import shutil
@@ -149,7 +150,7 @@ entries = [f"Entry {i:02d}: the letters desk filed a reply for the clerk about t
            f"the deacons' schedule." for i in range(1, 31)]
 for i, e in enumerate(entries):
     run("hold", e, "--source", "test", now=f"2026-12-12T09:{i:02d}:00")
-rc, out, _ = run("release", "--dry-run", now="2026-12-12T18:30:00")
+rc, out, _ = run("release", "--dry-run", now="2026-12-12T18:30:00", extra={"HELD_PAGES": "off"})
 texts = out.strip().split("\n\n")
 ok(len(texts) >= 3 and all(len(t) <= 1500 for t in texts), "30 held entries make three or more texts, none over 1,500",
    [len(t) for t in texts])
@@ -157,7 +158,7 @@ ok(texts[0].startswith("Held during the rest day (1-") and " of 30):" in texts[0
    "each text says which of the 30 it carries", texts[0][:60])
 ok(all(sum(t.count(e) for t in texts) == 1 for e in entries), "every entry appears whole, once")
 r = subprocess.run([sys.executable, "-c", STUB2, "1"], capture_output=True, text=True, timeout=60,
-                   env=dict(ENV, KIT_NOW="2026-12-12T18:30:00"))
+                   env=dict(ENV, KIT_NOW="2026-12-12T18:30:00", HELD_PAGES="off"))
 j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
 first = j.get("sent", [""])[0] if j.get("sent") else ""
 in_first = [e for e in entries if e in first]
@@ -166,11 +167,59 @@ ok(j.get("rc") == 1 and in_first and left == entries[len(in_first):],
    "a send that fails after the first text: that text's entries are cleared, the rest kept in order",
    (len(in_first), len(left), r.stderr[-200:]))
 r = subprocess.run([sys.executable, "-c", STUB2, "99"], capture_output=True, text=True, timeout=60,
-                   env=dict(ENV, KIT_NOW="2026-12-12T18:30:00"))
+                   env=dict(ENV, KIT_NOW="2026-12-12T18:30:00", HELD_PAGES="off"))
 j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
 later = j.get("sent", [])
 ok(j.get("rc") == 0 and not held.exists() and all(sum(t.count(e) for t in [first] + later) == 1 for e in entries),
    "the next release sends the rest: all 30 arrive, each once", (j.get("rc"), len(later), r.stderr[-200:]))
+
+# Held alerts in pages (1.8.29, HELD_PAGES on by default): after the rest day, the first page goes with how many
+# remain; the rest wait for "more" (text-back) or for a run a day later; --all sends them all.
+STUB3 = STUB2.replace('rc = m.main(["release"])', 'rc = m.main(sys.argv[2:] or ["release"])')
+for i, e in enumerate(entries):
+    run("hold", e, "--source", "test", now=f"2026-12-12T09:{i:02d}:00")
+pages_file = KIT / ".install/state/restday-pages.json"
+r = subprocess.run([sys.executable, "-c", STUB3, "99"], capture_output=True, text=True, timeout=60,
+                   env=dict(ENV, KIT_NOW="2026-12-12T18:30:00"))
+j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+page1 = (j.get("sent") or [""])[0]
+left1 = [json.loads(x)["text"] for x in held.read_text().splitlines()] if held.exists() else []
+m1 = re.search(r"\((\d+) more: text Kit more\)$", page1)
+ok(j.get("rc") == 0 and len(j.get("sent", [])) == 1 and m1 and int(m1.group(1)) == len(left1) > 0
+   and len(page1) <= 1500 and pages_file.exists(), "paged: one text goes, saying how many remain and to text more",
+   (j.get("rc"), len(j.get("sent", [])), page1[-60:]))
+r = subprocess.run([sys.executable, "-c", STUB3, "99"], capture_output=True, text=True, timeout=60,
+                   env=dict(ENV, KIT_NOW="2026-12-12T21:00:00"))
+j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+ok(j.get("rc") == 0 and not j.get("sent") and "waiting for" in r.stdout, "a run soon after sends nothing more",
+   r.stdout[-200:])
+MORE = f'''
+import importlib.machinery, importlib.util, sys
+sys.path.insert(0, {str(REPO / "shared")!r})
+loader = importlib.machinery.SourceFileLoader("tb", {str(REPO / "shared/bin/kit-textback")!r})
+spec = importlib.util.spec_from_loader("tb", loader); m = importlib.util.module_from_spec(spec); loader.exec_module(m)
+print(m.cmd_more([], {{}}))
+'''
+r = subprocess.run([sys.executable, "-c", MORE], capture_output=True, text=True, timeout=60,
+                   env=dict(ENV, KIT_NOW="2026-12-12T21:05:00"))
+left2 = [json.loads(x)["text"] for x in held.read_text().splitlines()] if held.exists() else []
+page2 = r.stdout.strip()
+ok(page2.startswith("Held during the rest day (") and len(left2) < len(left1)
+   and all(e in page2 for e in left1[:len(left1) - len(left2)]), "text-back's more: the next page, cleared once given",
+   (page2[:80], len(left1), len(left2), r.stderr[-300:]))
+r = subprocess.run([sys.executable, "-c", STUB3, "99"], capture_output=True, text=True, timeout=60,
+                   env=dict(ENV, KIT_NOW="2026-12-13T22:00:00"))
+j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+left3 = [json.loads(x)["text"] for x in held.read_text().splitlines()] if held.exists() else []
+ok(j.get("rc") == 0 and len(j.get("sent", [])) == 1 and len(left3) < len(left2),
+   "a run a day after the last page sends the next one", (len(j.get("sent", [])), len(left2), len(left3)))
+r = subprocess.run([sys.executable, "-c", STUB3, "99", "release", "--all"], capture_output=True, text=True,
+                   timeout=60, env=dict(ENV, KIT_NOW="2026-12-13T22:05:00"))
+j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+everything = [page1, page2] + [t for t in (j.get("sent") or [])]
+ok(j.get("rc") == 0 and not held.exists() and not pages_file.exists()
+   and all(sum(t.count(e) for t in everything) >= 1 for e in entries[len(entries) - len(left3):]),
+   "release --all sends the rest at once and forgets the pages", (j.get("rc"), held.exists(), pages_file.exists()))
 
 # The morning delivery holds its text during the rest day.
 DELIVER = f'''

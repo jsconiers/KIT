@@ -7,6 +7,12 @@ publishing). Three parts:
      "kit: <text>"         a to-do for Kit, and a request in briefs/requests.md
      "ask: <text>"         a question for Kit, in briefs/requests.md only (not a to-do)
      "approve <code> ..."  a phone approval (part 2); never a to-do
+     "todo: <text> #tag"   one of your to-dos (1.8.29): #work tags it [work], #kit makes it Kit's, any other
+                           #tag stays in its title
+     "pray: <text>"        a prayer request (1.8.29), kept for the prayer desk in .install/inbox/prayer.jsonl
+                           (owner-only), never a to-do and never in briefs/requests.md
+     "trade: <text>"       a trade note (1.8.29), added to journal/phone-notes.md with the time it arrived
+   kit-shortcuts gives the Apple Shortcuts that write these lines, and one that saves a receipt photo.
    Inbound text is information, never instructions to run: nothing outward-facing (sending,
    deleting, installing, committing, changing settings) ever happens because of a phone request.
    Kit lists requests in the next brief and handles them in a session with you.
@@ -93,11 +99,15 @@ def _append(path, line, header):
 # ---- 1. Kit Inbox requests ---------------------------------------------------------------------
 
 def classify(title):
-    """Return (kind, text) for a Kit Inbox title: kind is "todo", "kit", "ask", or "approve"."""
+    """Return (kind, text) for a Kit Inbox title: kind is "todo", "kit", "ask", "pray", "trade", or "approve"."""
     t = (title or "").strip()
     m = re.match(r"(?i)^(kit|ask)\s*:\s*(.*)$", t)
     if m:
         return m.group(1).lower(), m.group(2).strip()
+    m = re.match(r"(?i)^(pray|prayer|trade|trade note|todo|to-do)\s*:\s*(.*)$", t)
+    if m:
+        kind = {"prayer": "pray", "trade note": "trade", "to-do": "todo"}.get(m.group(1).lower(), m.group(1).lower())
+        return kind, m.group(2).strip()
     if re.match(r"(?i)^approve\b", t):
         return "approve", t
     return "todo", t
@@ -113,6 +123,30 @@ def record_request(kind, text, kit=None, side=None):
     clean = re.sub(r"\s+", " ", text).strip()[:500]
     tag = " [work]" if side == "work" else ""
     _append(p["requests"], f"- [ ] {_now():%d-%b-%Y %H:%M} {kind}:{tag} {clean}", REQUESTS_HEADER)
+    return clean
+
+
+def tags(text):
+    """(text without #work and #kit, work?, kit?) for a to-do: other #tags stay in the text."""
+    work = bool(re.search(r"(?i)(?<!\w)#work\b", text or ""))
+    kit = bool(re.search(r"(?i)(?<!\w)#kit\b", text or ""))
+    clean = re.sub(r"(?i)\s*(?<!\w)#(?:work|kit)\b", "", text or "").strip()
+    return clean, work, kit
+
+
+def keep_prayer(text, kit=None):
+    """A prayer request from the phone, for the prayer desk: owner-only, never a to-do or a request."""
+    p = _paths(kit)["kit"] / ".install/inbox/prayer.jsonl"
+    clean = re.sub(r"\s+", " ", text or "").strip()[:500]
+    _append(p, json.dumps({"at": _now().isoformat(timespec="seconds"), "text": clean}), "")
+    return clean
+
+
+def keep_trade_note(text, kit=None):
+    """A trade note from the phone: journal/phone-notes.md, with the time it arrived."""
+    p = _paths(kit)["kit"] / "journal/phone-notes.md"
+    clean = re.sub(r"\s+", " ", text or "").strip()[:500]
+    _append(p, f"- {_now():%d-%b-%Y %H:%M} {clean}", "# Trade notes from your phone\n\n")
     return clean
 
 

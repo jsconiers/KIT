@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""kit-approvals: everything across the desks that's waiting for your yes, on one page, with the command for each
+(1.8.29): commitments to confirm, meeting actions, tools the new-tool alarm holds, ledgers Kit can't read, texts
+held or not sent, changes text-back proposed that wait for a code, lessons to approve, and brief tuning.
+
+  kit-approvals [--json]             the page (also written to briefs/decisions-waiting.md, owner-only)
+  kit-approvals brief                one line for the brief with the count, when anything is waiting
+
+It only reads (and writes the page). Each item names the command that settles it; nothing is settled here.
+"""
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+SHARED = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SHARED))
+BRIEFS = KIT / "briefs"
+PAGE = BRIEFS / "decisions-waiting.md"
+
+
+def read(p):
+    try:
+        return pathlib.Path(p).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def commitments():
+    try:
+        import kit_commitments as kc
+        rows = kc.read_pending(KIT)
+    except Exception:  # noqa: BLE001 - a desk that can't be read is left out, never stops the page
+        return []
+    return [(f"{r['id']}: {r['action'][:90]}" + (f" (due {r['due']})" if r.get("due") and r["due"] != "-" else ""),
+             f"kit-commitments mark {r['id']} confirmed (or dropped)") for r in rows if r["status"] == "proposed"]
+
+
+def meeting_actions():
+    out = []
+    for ln in read(BRIEFS / "pending-actions.md").splitlines():
+        if not ln.lstrip().lower().startswith(("- [action]", "* [action]")):
+            continue
+        try:
+            import kit_daily as kd
+            if kd.proposal_status(ln) != "proposed":
+                continue
+        except Exception:  # noqa: BLE001
+            continue
+        m = re.search(r"\bid:\s*(A\d+)\b", ln)
+        aid = m.group(1) if m else "A?"
+        what = re.sub(r"^\s*[-*]\s*\[action\]\s*", "", ln).split(" | ")[0][:90]
+        out.append((f"{aid}: {what}", f"kit-actions approve {aid} (or kit-actions drop {aid})"))
+    return out
+
+
+def held_tools():
+    try:
+        d = json.loads(read(KIT / ".install/state/toolwatch-held.json") or "null")
+    except ValueError:
+        return [("the held-tools list can't be read", "kit-toolwatch held")]
+    held = d.get("held", []) if isinstance(d, dict) else d if isinstance(d, list) else []
+    out = []
+    for r in held:
+        rule = r if isinstance(r, str) else (r.get("rule") or r.get("tool") or "") if isinstance(r, dict) else ""
+        m = re.match(r"^mcp__([^_].*?)__(.+)$", rule or "")
+        if m:
+            out.append((f"{m.group(1)}: {m.group(2)}", f"kit-toolwatch approve {m.group(1)} {m.group(2)} --yes"))
+        elif rule:
+            out.append((rule, "kit-toolwatch held"))
+    return out
+
+
+def ledgers():
+    try:
+        import kit_ledger
+        probs = kit_ledger.problems(KIT)
+    except Exception:  # noqa: BLE001
+        return []
+    return [(f"{p['path']} {p['why']}" + (f" ({p['desk']} stops)" if p.get("desk") else ""),
+             f"fix it, or put back its copy from the save before: {p['path']}.prev") for p in probs]
+
+
+def texts():
+    try:
+        import kit_texts
+        rows = kit_texts.unsent()
+    except Exception:  # noqa: BLE001
+        return []
+    return [(f"{r['what']}, {r['age']} old", r["how"]) for r in rows]
+
+
+def textback_codes():
+    try:
+        d = json.loads(read(KIT / ".install/textback/pending.json") or "{}")
+    except ValueError:
+        return []
+    import time
+    out = []
+    for code, v in (d.items() if isinstance(d, dict) else []):
+        if isinstance(v, dict) and v.get("expires", 0) > time.time():
+            out.append((f"{v.get('summary') or v.get('kind') or 'a change'}", f"text Kit the code {code}"))
+    return out
+
+
+def lessons():
+    n = read(BRIEFS / "pending-lessons.md").count("<!-- kit-quality:")
+    return [(f"{n} proposed lesson{'s' if n != 1 else ''}", "read briefs/pending-lessons.md, then keep or drop each")] \
+        if n else []
+
+
+def tuning():
+    try:
+        import kit_tuning as kt
+        items = (kt.load_state().get("proposed") or {}).get("items") or []
+    except Exception:  # noqa: BLE001
+        return []
+    return [(f"{p['change']} for {p['section']}", f"kit-tuning yes {p['id']}") for p in items]
+
+
+GROUPS = [("Commitments to confirm", commitments), ("Meeting actions", meeting_actions),
+          ("Tools held from unattended runs", held_tools), ("Ledgers Kit can't read", ledgers),
+          ("Texts held or not sent", texts), ("Changes waiting for a text-back code", textback_codes),
+          ("Lessons to approve", lessons), ("Brief tuning", tuning)]
+
+
+def collect():
+    return [(title, fn()) for title, fn in GROUPS]
+
+
+def page(groups):
+    n = sum(len(items) for _, items in groups)
+    lines = ["# Decisions waiting", "", f"{n} thing{'s' if n != 1 else ''} waiting for your yes." if n else
+             "Nothing is waiting for your yes.", ""]
+    for title, items in groups:
+        if not items:
+            continue
+        lines += [f"## {title}", ""] + [f"- {what}: `{how}`" for what, how in items] + [""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def write_page(text):
+    BRIEFS.mkdir(parents=True, exist_ok=True)
+    fd = os.open(PAGE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def main(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    groups = collect()
+    if "--json" in argv:
+        print(json.dumps({t: [{"what": w, "how": h} for w, h in items] for t, items in groups}, indent=1))
+        return 0
+    text = page(groups)
+    try:
+        write_page(text)
+    except OSError:
+        pass
+    if argv and argv[0] == "brief":
+        counts = [(t, len(items)) for t, items in groups if items]
+        if counts:
+            total = sum(c for _, c in counts)
+            print("Decisions waiting")
+            print(f"- {total} waiting for your yes (" + "; ".join(f"{t.lower()}: {c}" for t, c in counts)
+                  + "): kit-approvals, or briefs/decisions-waiting.md")
+        return 0
+    print(text, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

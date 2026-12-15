@@ -567,5 +567,36 @@ grep -qx "https://api.anthropic.com" "$S/curl-args.txt" && ! grep -qx -- "--prox
   && ok "with neither set: api.anthropic.com, no proxy" || { bad "default probe"; cat "$S/curl-args.txt"; }
 rm -f "$S/home/.local/bin/curl"
 
+# ---- 1.8.29: what each brief hook did, and Kit's own parts of the brief (kit-briefprep) ------------------------------
+printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
+rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d" "$KIT/.install/shared/bin"
+for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience; do
+  cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
+for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
+         kit_ledger.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
+printf '#!/bin/sh\necho "Good hook"\necho "- a line"\n' > "$KIT/.install/brief.d/10-good"
+printf '#!/bin/sh\nexit 0\n' > "$KIT/.install/brief.d/20-empty"
+printf '#!/bin/sh\nexit 4\n' > "$KIT/.install/brief.d/30-broken"
+printf '#!/bin/sh\necho off\n' > "$KIT/.install/brief.d/40-off"
+chmod +x "$KIT/.install/brief.d/10-good" "$KIT/.install/brief.d/20-empty" "$KIT/.install/brief.d/30-broken"
+printf 'An evening text that failed\n' > "$KIT/briefs/unsent-eod.txt"
+printf 'import sys\nsys.exit(0)\n' > "$KIT/.install/shared/deliver.py"     # a delivery that goes
+TD=$(date +%Y-%m-%d)
+fresh; FAKE_EXEC="printf '# Morning brief\\n\\n## Calendar\\n\\n- standup\\n' > '$KIT/briefs/$TD.md'" run morning
+T="$KIT/briefs/sections-morning.tsv"
+grep -qP '^10-good\tok\t' "$T" && grep -qP '^20-empty\tempty\t' "$T" && grep -qP '^30-broken\tfailed\texit 4$' "$T" \
+  && grep -qP '^40-off\toff\t' "$T" && ok "1.8.29: each hook's outcome is recorded (ok, empty, failed, off)" \
+  || { bad "hook outcomes"; cat "$T"; }
+grep -q "Texts that didn't go" "$KIT/briefs/extra-unsent.txt" 2>/dev/null \
+  && ok "1.8.29: before the model, Kit's own sections are written (texts that didn't go)" || bad "briefprep before"
+grep -q "^## Not in this brief" "$KIT/briefs/$TD.md" && grep -q "30-broken: its hook failed (exit 4)" "$KIT/briefs/$TD.md" \
+  && ok "1.8.29: after the model, the brief says what's missing and why" || { bad "not in this brief"; cat "$KIT/briefs/$TD.md"; }
+[ -f "$KIT/briefs/preview-morning.md" ] && ok "1.8.29: the audience preview is written before delivery" || bad "preview"
+[ -f "$KIT/.install/state/sections-last-morning.json" ] && grep -q '"10-good"' "$KIT/.install/state/sections-last-morning.json" \
+  && ok "1.8.29: once the brief went, its sections are kept for the next one" || bad "sections kept"
+rm -rf "$KIT/.install/brief.d" "$KIT/briefs/unsent-eod.txt" "$KIT/.install/shared/deliver.py"
+for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience; do
+  rm -f "$KIT/.install/shared/bin/$f"; done
+
 echo "run.sh tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

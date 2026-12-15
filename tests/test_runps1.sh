@@ -399,6 +399,10 @@ grep -qx "mode morning" "$KIT/briefs/extra-good.py.txt" 2>/dev/null && grep -qx 
   && ok "brief.d: .py and .ps1 hooks write their sections" || bad "hooks"
 [ ! -f "$KIT/briefs/extra-broken.py.txt" ] && [ ! -f "$KIT/briefs/extra-quiet.py.txt" ] && [ ! -f "$KIT/briefs/extra-README.txt.txt" ] \
   && ok "brief.d: failing, silent, and non-program hooks leave nothing" || bad "hook cleanup"
+T="$KIT/briefs/sections-morning.tsv"
+grep -qP '^good\.py\tok\t' "$T" && grep -qP '^broken\.py\tfailed\texit 1$' "$T" && grep -qP '^quiet\.py\tempty\t' "$T" \
+  && grep -qP '^pshook\.ps1\tok\t' "$T" && grep -qP '^README\.txt\toff\t' "$T" \
+  && ok "1.8.29: each hook's outcome is recorded (ok, failed, empty, off)" || { bad "hook outcomes"; cat "$T"; }
 grep -qx "kit-ppmx pulse --brief --save" "$KIT/briefs/extra-ppmx-pulse.txt" 2>/dev/null && ok "ppmx pulse: on its day, in the morning brief" || bad "pulse"
 [ ! -f "$KIT/briefs/extra-arch-digest.txt" ] && ok "digest: not in the morning brief" || bad "digest in morning"
 touch "$KIT/.install/platform/windows/morning/test-run" 2>/dev/null || { mkdir -p "$KIT/.install/platform/windows/morning"; touch "$KIT/.install/platform/windows/morning/test-run"; }
@@ -572,6 +576,30 @@ tail -n +$((n_before + 1)) "$REC" | grep -q '"step": "delivery", "status": "fail
   && ok "resend: with no saved text it records a failure and delivers nothing" || bad "resend no text: $(tail -1 "$REC")"
 rm -f "$LEDGER" "$WREC" "$KIT/briefs/resent-morning-$TD.txt" "$KIT/briefs/resent-morning-$TD-work.txt" \
   "$KIT/briefs/resent-morning-$TD-personal.txt" "$KIT/dates.json" "$KIT/.install/shared/bin/kit-dates"
+
+# ---- 1.8.29: Kit's own parts of the brief (kit-briefprep) ------------------------------------------------------------
+printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\n' > "$M/config"
+rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d"
+for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience; do
+  cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
+for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
+         kit_ledger.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
+printf 'import sys\nsys.exit(4)\n' > "$KIT/.install/brief.d/broken.py"
+printf 'An evening text that failed\n' > "$KIT/briefs/unsent-eod.txt"
+printf 'import sys\nsys.exit(0)\n' > "$KIT/.install/shared/deliver.py"
+rm -f "$KIT/.install/platform/windows/morning/test-run"
+TD=$(date +%Y-%m-%d)
+fresh; FAKE_EXEC="printf '# Morning brief\\n\\n## Calendar\\n\\n- standup\\n' > '$KIT/briefs/$TD.md'" run morning
+grep -q "Texts that didn't go" "$KIT/briefs/extra-unsent.txt" 2>/dev/null \
+  && ok "1.8.29: before the model, Kit's own sections are written (texts that didn't go)" || bad "briefprep before"
+grep -q "^## Not in this brief" "$KIT/briefs/$TD.md" && grep -q "broken.py: its hook failed (exit 4)" "$KIT/briefs/$TD.md" \
+  && ok "1.8.29: after the model, the brief says what's missing and why" || { bad "not in this brief"; cat "$KIT/briefs/$TD.md"; }
+[ -f "$KIT/briefs/preview-morning.md" ] && ok "1.8.29: the audience preview is written before delivery" || bad "preview"
+[ -f "$KIT/.install/state/sections-last-morning.json" ] \
+  && ok "1.8.29: once the brief went, its sections are kept for the next one" || bad "sections kept"
+rm -rf "$KIT/.install/brief.d" "$KIT/briefs/unsent-eod.txt" "$KIT/.install/shared/deliver.py"
+for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience; do
+  rm -f "$KIT/.install/shared/bin/$f"; done
 
 echo "run.ps1 tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

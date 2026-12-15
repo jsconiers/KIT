@@ -303,6 +303,64 @@ def batches(recs, limit=1500):
     return out
 
 
+PAGES = KIT / ".install/state/restday-pages.json"
+PAGE_WAIT = 24 * 3600          # a page waiting for "more" longer than this goes with the next run anyway
+MORE_ROOM = 40                 # room kept in each page for " (21 more: text Kit more)"
+
+
+def pages_on(cfg=None):
+    """HELD_PAGES (on by default, 1.8.29): held texts go out a page at a time, the rest on "more"."""
+    if os.environ.get("HELD_PAGES"):
+        return os.environ["HELD_PAGES"].strip().lower() not in ("off", "no", "0", "false")
+    cfg = cfg if cfg is not None else read_config()
+    return str(cfg.get("HELD_PAGES", "on")).strip().lower() not in ("off", "no", "0", "false")
+
+
+def pages_state():
+    try:
+        return json.loads(PAGES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def set_pages_state(remaining):
+    """After a page went: remember that the rest wait for "more" (or forget it when none remain)."""
+    try:
+        if remaining:
+            PAGES.parent.mkdir(parents=True, exist_ok=True)
+            PAGES.write_text(json.dumps({"last_page": now().isoformat(timespec="seconds"), "remaining": remaining})
+                             + "\n", encoding="utf-8")
+        else:
+            PAGES.unlink()
+    except OSError:
+        pass
+
+
+def waiting_for_more(recs):
+    """Whether held texts are pages waiting for "more" (sent less than PAGE_WAIT ago), so a run sends nothing."""
+    st = pages_state()
+    if not st or not recs:
+        return False
+    try:
+        last = dt.datetime.fromisoformat(st["last_page"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (now() - last).total_seconds() < PAGE_WAIT
+
+
+def next_page(recs, limit=1500):
+    """(text, records, remaining) for the next page of what's held: the first batch, with how many are left and how
+    to get them. ("", [], 0) when nothing is held."""
+    pages = batches(recs, limit - MORE_ROOM)
+    if not pages:
+        return "", [], 0
+    text, batch = pages[0]
+    remaining = len(recs) - len(batch)
+    if remaining:
+        text += f" ({remaining} more: text Kit more)"
+    return text, batch, remaining
+
+
 def combined(recs, limit=1500):
     """The first text of what's held (all of it, when it fits in one); batches() gives every text."""
     b = batches(recs, limit)

@@ -224,10 +224,17 @@ def digest(text):
     return hashlib.sha256(" ".join((text or "").split()).encode()).hexdigest()
 
 
-def record_sent(text):
+def record_sent(text, source="reply"):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with open(LEDGER, "a", encoding="utf-8") as f:
         f.write(json.dumps({"t": int(time.time()), "h": digest(text)}) + "\n")
+    try:   # a copy for the weekly sent-text audit (1.8.29; owner-only, SENT_TEXTS_DAYS days)
+        if str(SHARED) not in sys.path:
+            sys.path.insert(0, str(SHARED))
+        import kit_texts
+        kit_texts.log_text(text, source)
+    except Exception:  # noqa: BLE001 - the copy never stops a reply
+        pass
 
 
 def sent_hashes(days=3):
@@ -420,7 +427,8 @@ def cmd_help(args, ctx):
     return ("Text me starting with Kit: today, tomorrow, week, todos, todo <item> [fri], done <n>, status, "
             "brief, mail, find <words> [in sermons], send <n>, sermons on <passage>, dates, date <name> <MM-DD> "
             "[birthday] [card], renewals, renew <name> <date>, renewed <name>, touch, talked to <name> "
-            "[yesterday], approve <code> <items>"
+            "[yesterday], approve <code> <items>, more (the next page of held texts), skip/less/more <section> "
+            "(brief tuning)"
             + (", " + ", ".join(extra) if extra else "") +
             ". Changes I confirm with a code first: event <what> <when>, move <event> to <when>, "
             "draft to <address> <about>. Or ask me anything, like \"Kit, when is the Comcast letter due?\"")
@@ -1068,6 +1076,41 @@ ACTIONS = {"calendar-add": do_calendar_add, "calendar-move": do_calendar_move, "
            "library-send": do_library_send}
 
 
+def cmd_more(args, ctx):
+    """more: the next page of texts held for the end of the rest day or quiet hours (1.8.29); "more SECTION" is
+    brief tuning."""
+    if args:
+        return cmd_tune("more", args, ctx)
+    if str(SHARED) not in sys.path:
+        sys.path.insert(0, str(SHARED))
+    try:
+        import kit_restday as kr
+    except ImportError:
+        return "Nothing held."
+    recs = kr.held()
+    if not recs:
+        return "Nothing held."
+    w = kr.Settings().hold_window()
+    if w:
+        return (f"{len(recs)} held; they go when " + ("the rest day ends." if w[2] == "rest day" else
+                                                      "quiet hours end."))
+    text, batch, remaining = kr.next_page(recs)
+    kr.clear(batch)
+    kr.set_pages_state(remaining)
+    return text
+
+
+def cmd_tune(verb, args, ctx):
+    """skip / less / more SECTION: brief tuning (1.8.29). Only the section's name and the count are kept; once a
+    month Kit proposes changes to the brief, and nothing changes until you say yes in a session (kit-tuning)."""
+    if not args:
+        return "Tell me the section, like: skip upkeep, less trading, more calendar."
+    if str(SHARED) not in sys.path:
+        sys.path.insert(0, str(SHARED))
+    import kit_tuning
+    return kit_tuning.record(verb, " ".join(args))
+
+
 COMMANDS = {"help": cmd_help, "?": cmd_help, "commands": cmd_help, "today": cmd_today,
             "agenda": cmd_today, "tomorrow": cmd_tomorrow, "todos": cmd_todos, "list": cmd_todos,
             "queue": cmd_todos, "todo": cmd_todo, "add": cmd_todo, "remind": cmd_todo,
@@ -1079,7 +1122,9 @@ COMMANDS = {"help": cmd_help, "?": cmd_help, "commands": cmd_help, "today": cmd_
             "move": cmd_move, "reschedule": cmd_move, "draft": cmd_draft, "yes": cmd_yes, "ok": cmd_yes,
             "confirm": cmd_yes, "no": cmd_no, "cancel": cmd_no, "touch": cmd_touch, "talked": cmd_talked,
             "spoke": cmd_talked, "called": lambda a, c: cmd_talked(a, dict(c, how="call")),
-            "texted": lambda a, c: cmd_talked(a, dict(c, how="text"))}
+            "texted": lambda a, c: cmd_talked(a, dict(c, how="text")), "more": cmd_more,
+            "skip": lambda a, c: cmd_tune("skip", a, c), "skipped": lambda a, c: cmd_tune("skip", a, c),
+            "less": lambda a, c: cmd_tune("less", a, c)}
 PHRASES = [(re.compile(r"^(what'?s|whats) (on )?(for )?today\b|^my day\b", re.I), "today"),
            (re.compile(r"^(what'?s|whats) (on )?(for )?tomorrow\b", re.I), "tomorrow"),
            (re.compile(r"^(what'?s|whats) (on )?(for )?(this|my) week\b|^my week\b", re.I), "week")]
@@ -1396,7 +1441,7 @@ def main(argv):
         print(send(reply, cfg, dry=True) if reply is not None else "(not for Kit: no reply)")
         return 0
     if cmd == "sent":
-        record_sent(" ".join(argv[1:]))
+        record_sent(" ".join(argv[1:]), "other")
         return 0
     if cmd == "propose":
         # kit-textback propose KIND 'JSON ARGS' 'SUMMARY': a change from one of Kit's own jobs for you to

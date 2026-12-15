@@ -15,6 +15,22 @@ and reports, from your own trades only:
     tilt), on which days, and what the trades after 13:00 made or lost
   - the leaks: the two or three things that cost the most, worked out from the above, never guessed
   - what it couldn't read: days whose journal had no trade table or no figures
+  - by setup (1.8.29), when your trades carry one: see the setup library below
+
+The setup library (1.8.29): each trade's setup (breakout, fade, reclaim, ...: SETUPS in Kit's config) and each
+day's conditions (short or long gamma, trend or range, the open, VIX), then results by setup, overall and in
+conditions like today's.
+
+  kit-tradeinsights setups [--like "trend, gap up"] [--days 90] [--brief]
+        results by setup; --like keeps the days whose conditions have every one of those words, so the morning
+        checklist can say which setups have paid in conditions like today's (--brief: a few lines for it)
+  kit-tradeinsights tag DATE HH:MM SETUP      the setup of that day's trade that opened (or closed) at HH:MM
+  kit-tradeinsights conditions DATE "WORDS"  that day's conditions, when its journal has no Conditions: line
+
+A trade's setup comes from its journal table's Setup column, else from tag (journal/setups.json), else from a trade
+note you sent from your phone (journal/phone-notes.md) naming a setup within 30 minutes of the trade's open or close.
+A day's conditions come from its journal's "Conditions:" line, else from conditions. Nothing is guessed: a trade
+with none of these is untagged.
 
 Trades come from each journal's table of your trades (a Close or Closed time, the contract, and its P&L). Tables
 under the trail guard, the paper scalper, the bot, or the agentic account are skipped. P&L per trade is gross (before
@@ -25,6 +41,7 @@ from --write, no model, broker, or connector call. KIT_DIR overrides the Kit fol
 import argparse
 import datetime as dt
 import json
+import os
 import pathlib
 import re
 import sys
@@ -46,6 +63,77 @@ RULES = [("13:00 ET hard stop", re.compile(r"13:00", re.I)),
          ("stop at target", re.compile(r"stop at (?:the )?target", re.I)),
          ("tilt", re.compile(r"^tilt", re.I))]
 RULE_SECTION = re.compile(r"discipline|rules|tilt", re.I)
+SETUPS_FILE = JOURNAL / "setups.json"
+PHONE_NOTES = JOURNAL / "phone-notes.md"
+CONDITIONS = re.compile(r"^\s*[-*]?\s*\**(?:conditions|market conditions|regime)\**\s*:\s*\**\s*(.+)$", re.I)
+NOTE_LINE = re.compile(r"^- (\d{1,2}-[A-Z][a-z]{2}-\d{4}) (\d{1,2}):(\d{2}) (.*)$")
+NEAR_MIN = 30
+
+
+def setup_names():
+    raw = ""
+    m = re.search(r'^\s*SETUPS="?([^"\n]*)"?', kd.read(kd.CONFIG), re.M)
+    if m:
+        raw = m.group(1)
+    raw = raw or os.environ.get("SETUPS", "") or "breakout, fade, reclaim, pullback, reversal, range, trend"
+    return [x.strip().lower() for x in raw.split(",") if x.strip()]
+
+
+def setup_in(text, names=None):
+    """The first setup named in TEXT ("broke out" counts as breakout), or ""."""
+    t = (text or "").lower().replace("break out", "breakout").replace("broke out", "breakout")
+    for n in names or setup_names():
+        if re.search(rf"\b{re.escape(n)}\w*", t):
+            return n
+    return ""
+
+
+def load_ledger():
+    try:
+        d = json.loads(SETUPS_FILE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def phone_notes():
+    """{date: [(minutes, setup)]} from your phone's trade notes that name a setup."""
+    out, names = {}, setup_names()
+    for line in kd.read(PHONE_NOTES).splitlines():
+        m = NOTE_LINE.match(line.strip())
+        if not m:
+            continue
+        d = kd.parse_date(m.group(1))
+        su = setup_in(m.group(4), names)
+        if d and su:
+            out.setdefault(d, []).append((int(m.group(2)) * 60 + int(m.group(3)), su))
+    return out
+
+
+def attach_setups(days):
+    """Each trade's setup and source, and each day's conditions, from the journal, the ledger, then phone notes."""
+    led, notes = load_ledger(), phone_notes()
+    for d in days:
+        iso = d["date"].isoformat()
+        if not d.get("conditions"):
+            d["conditions"] = (led.get("days") or {}).get(iso, "")
+        for t in d["trades"]:
+            if t.get("setup"):
+                t["setup_from"] = "journal"
+                continue
+            keys = [f"{iso} {x // 60:02d}:{x % 60:02d}" for x in (t.get("open"), t["close"]) if x is not None]
+            hit = next(((led.get("trades") or {}).get(k) for k in keys if (led.get("trades") or {}).get(k)), "")
+            if hit:
+                t["setup"], t["setup_from"] = hit.lower(), "tag"
+        # A phone note names the setup of the one trade nearest it (open or close), within NEAR_MIN minutes.
+        for at, su in notes.get(d["date"], []):
+            near = [(abs(at - x), k) for k, t in enumerate(d["trades"])
+                    for x in (t.get("open"), t["close"]) if x is not None and abs(at - x) <= NEAR_MIN]
+            if near:
+                t = d["trades"][min(near)[1]]
+                if not t.get("setup"):
+                    t["setup"], t["setup_from"] = su, "phone note"
+    return days
 
 
 def money(text):
@@ -69,7 +157,7 @@ def parse_day(path):
     """{date, trades: [{close, open, contract, side, pnl}], net, rules: {rule: status}, traded, readable, notes}."""
     text = kd.read(path)
     day = {"date": dt.date.fromisoformat(path.stem), "trades": [], "net": None, "rules": {}, "traded": None,
-           "readable": True, "notes": []}
+           "readable": True, "notes": [], "conditions": ""}
     lines = text.splitlines()
     section = ""
     i = 0
@@ -77,6 +165,9 @@ def parse_day(path):
         ln = lines[i]
         if ln.startswith("#"):
             section = ln.lstrip("#").strip()
+        cm = CONDITIONS.match(ln)
+        if cm and not day["conditions"]:
+            day["conditions"] = re.sub(r"[*_`]", "", cm.group(1)).strip().lower()
         if (ln.lstrip().startswith("|") and i + 1 < len(lines) and re.match(r"^\s*\|[\s:|-]+\|\s*$", lines[i + 1])):
             head = [h.lower() for h in split_row(ln)]
             j = i + 2
@@ -88,6 +179,7 @@ def parse_day(path):
             pi = next((k for k, h in enumerate(head) if re.search(r"p&l|pnl", h) and "cumul" not in h), None)
             oi = next((k for k, h in enumerate(head) if re.match(r"^(open|opened)\b", h)), None)
             ki = next((k for k, h in enumerate(head) if re.search(r"contract|option|symbol", h)), None)
+            si = next((k for k, h in enumerate(head) if re.match(r"^setup\b", h)), None)
             if ci is not None and pi is not None and not SKIP_SECTION.search(section):
                 for r in body:
                     if len(r) <= max(ci, pi):
@@ -97,8 +189,10 @@ def parse_day(path):
                         continue
                     contract = r[ki] if ki is not None and ki < len(r) else ""
                     side = "call" if re.search(r"\d\s*C\b", contract) else "put" if re.search(r"\d\s*P\b", contract) else ""
+                    setup = setup_in(r[si]) or r[si].strip().lower() if si is not None and si < len(r) else ""
                     day["trades"].append({"close": close, "open": minutes(r[oi]) if oi is not None and oi < len(r) else None,
-                                          "contract": contract, "side": side, "pnl": pnl})
+                                          "contract": contract, "side": side, "pnl": pnl,
+                                          "setup": "" if setup in ("", "-", "—", "n/a") else setup})
             # The day's fee-inclusive net, from its numbers table.
             for r in body:
                 if r and re.search(r"fee-inclusive|net p&l|net, fee|after fees", r[0], re.I) and len(r) > 1 \
@@ -169,7 +263,7 @@ def period(a):
     return start, end, f"{start.isoformat()}-to-{end.isoformat()}"
 
 
-def analyse(start, end):
+def read_days(start, end):
     days = []
     for p in sorted(JOURNAL.glob("????-??-??.md")):
         try:
@@ -178,6 +272,21 @@ def analyse(start, end):
             continue
         if start <= d <= end:
             days.append(parse_day(p))
+    return attach_setups(days)
+
+
+def by_setup(trades):
+    tagged = sorted({t["setup"] for t in trades if t.get("setup")})
+    out = {su: stats([t for t in trades if t.get("setup") == su]) for su in tagged}
+    out = dict(sorted(out.items(), key=lambda kv: -kv[1]["pnl"]))
+    untagged = [t for t in trades if not t.get("setup")]
+    if untagged:
+        out["(untagged)"] = stats(untagged)
+    return out
+
+
+def analyse(start, end):
+    days = read_days(start, end)
     trades = [dict(t, date=d["date"]) for d in days for t in d["trades"]]
     by_time = {name: stats([t for t in trades if lo <= t["close"] < hi]) for name, (lo, hi) in BUCKETS}
     by_day = {wd: stats([t for t in trades if t["date"].strftime("%A") == wd])
@@ -212,7 +321,8 @@ def analyse(start, end):
            "held_known": len(held), "first_trade": stats(first), "later_trades": stats(later),
            "after_loss": stats(after_loss), "after_win": stats(after_win), "rules": rules,
            "after_1300": stats(late), "without_after_1300": round(sum(t["pnl"] for t in trades) -
-                                                                   sum(t["pnl"] for t in late), 2)}
+                                                                   sum(t["pnl"] for t in late), 2),
+           "by_setup": by_setup(trades) if any(t.get("setup") for t in trades) else {}}
     res["leaks"] = leaks(res)
     return res
 
@@ -273,6 +383,9 @@ def render(r, label):
     out += [f"| {k} | {fmt_stats(v)} |" for k, v in r["by_weekday"].items()]
     out += ["", "## Calls and puts", "", "| Side | Result |", "|---|---|"]
     out += [f"| {k}s | {fmt_stats(v)} |" for k, v in r["by_side"].items()]
+    if r.get("by_setup"):
+        out += ["", "## By setup", "", "| Setup | Result |", "|---|---|"]
+        out += [f"| {k} | {fmt_stats(v)} |" for k, v in r["by_setup"].items()]
     if r["held_known"]:
         out += ["", f"## How long you held ({r['held_known']} trades with an open time)", "", "| Held | Result |", "|---|---|"]
         out += [f"| {k} | {fmt_stats(v)} |" for k, v in r["by_hold"].items()]
@@ -295,7 +408,116 @@ def render(r, label):
     return "\n".join(out) + "\n"
 
 
+# ------------------------------------------------------------------ the setup library (1.8.29)
+def like_words(text):
+    return [w.strip().lower() for w in re.split(r"[,;]", text or "") if w.strip()]
+
+
+def matches(conditions, words):
+    """Every word (or phrase) starts a word in the day's conditions: "trend" matches "trending"."""
+    c = (conditions or "").lower()
+    return bool(c) and all(re.search(rf"\b{re.escape(w)}", c) for w in words)
+
+
+def cmd_setups(argv):
+    ap = argparse.ArgumentParser(prog=f"{PROG} setups")
+    ap.add_argument("--like", default="")
+    ap.add_argument("--days", type=int, default=90)
+    ap.add_argument("--brief", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    end = kd.today()
+    start = end - dt.timedelta(days=a.days - 1)
+    days = read_days(start, end)
+    words = like_words(a.like)
+    pick = [d for d in days if not words or matches(d["conditions"], words)]
+    trades = [dict(t, date=d["date"]) for d in pick for t in d["trades"]]
+    res = by_setup(trades)
+    sources = {}
+    for t in trades:
+        if t.get("setup"):
+            sources[t["setup_from"]] = sources.get(t["setup_from"], 0) + 1
+    no_cond = sum(1 for d in days if d["traded"] and not d["conditions"])
+    if a.json:
+        print(json.dumps({"like": words, "days": len(pick), "by_setup": res, "sources": sources,
+                          "days_without_conditions": no_cond}, indent=2))
+        return 0
+    tagged = {k: v for k, v in res.items() if k != "(untagged)"}
+    label = f"in conditions like today's ({', '.join(words)})" if words else f"over the last {a.days} days"
+    if a.brief:
+        if not tagged:
+            return 0
+        print(f"Setups {label}")
+        paid = [(k, v) for k, v in tagged.items() if v["enough"] and v["pnl"] > 0]
+        lost = [(k, v) for k, v in tagged.items() if v["enough"] and v["pnl"] < 0]
+        few = [k for k, v in tagged.items() if not v["enough"]]
+        for k, v in paid[:3]:
+            print(f"- Paid: {k}, {v['trades']} trades, {v['win_rate']:g}% wins, ${v['pnl']:+,.2f}")
+        for k, v in sorted(lost, key=lambda kv: kv[1]["pnl"])[:2]:
+            print(f"- Cost you: {k}, {v['trades']} trades, {v['win_rate']:g}% wins, ${v['pnl']:+,.2f}")
+        if few:
+            print(f"- Too few to judge yet: {', '.join(few)}")
+        return 0
+    print(f"# Setups {label}\n")
+    print(f"{len(pick)} journal day(s), {len(trades)} trades; setups from "
+          + (", ".join(f"{n} {k}" for k, n in sorted(sources.items())) or "nothing yet") + ".")
+    if no_cond and words:
+        print(f"{no_cond} trading day(s) have no conditions recorded, so --like can't count them "
+              f"(kit-tradeinsights conditions DATE \"WORDS\").")
+    print("\n| Setup | Result |\n|---|---|")
+    for k, v in res.items():
+        print(f"| {k} | {fmt_stats(v)} |")
+    if not tagged:
+        print("\nNo trade has a setup yet: a Setup column in the journal's trade table, kit-tradeinsights tag, or a "
+              "trade note from your phone that names one.")
+    return 0
+
+
+def cmd_tag(argv):
+    if len(argv) != 3:
+        print(f"usage: {PROG} tag DATE HH:MM SETUP", file=sys.stderr)
+        return 2
+    d = kd.parse_date(argv[0])
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", argv[1])
+    if not d or not m:
+        print(f"{PROG}: tag DATE HH:MM SETUP (DATE like 2026-12-14, a 24-hour time)", file=sys.stderr)
+        return 2
+    days = read_days(d, d)
+    at = int(m.group(1)) * 60 + int(m.group(2))
+    trades = days[0]["trades"] if days else []
+    hit = [t for t in trades if at in (t.get("open"), t["close"])]
+    if not hit:
+        times = ", ".join(f"{t['close'] // 60:02d}:{t['close'] % 60:02d}" for t in trades) or "none"
+        print(f"{PROG}: no trade on {kd.fmt(d)} opened or closed at {argv[1]} (closes: {times})", file=sys.stderr)
+        return 1
+    setup = argv[2].strip().lower()
+    if setup not in setup_names():
+        print(f"(\"{setup}\" isn't in SETUPS: {', '.join(setup_names())}; kept as written)")
+    led = load_ledger()
+    led.setdefault("trades", {})[f"{d.isoformat()} {int(m.group(1)):02d}:{m.group(2)}"] = setup
+    kd.write(SETUPS_FILE, json.dumps(led, indent=1, sort_keys=True) + "\n")
+    print(f"Tagged {kd.fmt(d)} {argv[1]}: {setup}.")
+    return 0
+
+
+def cmd_conditions(argv):
+    if len(argv) != 2 or not kd.parse_date(argv[0]):
+        print(f"usage: {PROG} conditions DATE \"trend, gap up, vix under 15\"", file=sys.stderr)
+        return 2
+    d = kd.parse_date(argv[0])
+    led = load_ledger()
+    led.setdefault("days", {})[d.isoformat()] = ", ".join(like_words(argv[1]))
+    kd.write(SETUPS_FILE, json.dumps(led, indent=1, sort_keys=True) + "\n")
+    print(f"{kd.fmt(d)}: {led['days'][d.isoformat()]}.")
+    return 0
+
+
 def main(argv):
+    if argv and argv[0] in ("setups", "tag", "conditions"):
+        if not JOURNAL.is_dir():
+            print(f"{PROG}: no journal folder at {JOURNAL} (the trade journal run writes it)", file=sys.stderr)
+            return 1
+        return {"setups": cmd_setups, "tag": cmd_tag, "conditions": cmd_conditions}[argv[0]](argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("--month")
