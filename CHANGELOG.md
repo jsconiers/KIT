@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.29] - 2026-12-15
 
 ### Added
 - Texts that didn't go, in one place (`kit-unsent`): a run's text whose delivery failed, a text-back reply that didn't
