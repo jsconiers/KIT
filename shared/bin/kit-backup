@@ -9,6 +9,8 @@
   kit-backup restore ARCHIVE [--to DIR]
                                      restore into DIR (default ~/Claude/Agents/kit), which must be
                                      empty or not exist yet; it never overwrites anything
+  kit-backup offsite [--to DIR] [--check] [--allow-plain]
+                                     copy the newest backups to a folder off this computer (1.8.32), see below
 
 Each backup is kit-backup-YYYYMMDD-HHMMSS.tar.gz, readable only by you, holding:
   files/          every file in Kit's folder, committed or not (logs and caches left out)
@@ -39,6 +41,19 @@ The archive is encrypted with AES-256 (openssl, key from PBKDF2-SHA256), and an 
 whole file is checked before anything is decrypted, so a wrong passphrase or a changed file is caught
 and nothing is written. Because backups hold your notes, an unencrypted backup is refused outside your
 home folder or in a synced or cloud folder unless you pass --allow-plain.
+
+Off this computer (1.8.32): a backup on the same disk is lost with the computer. BACKUP_OFFSITE_DIR names a folder
+that isn't only on this computer: a synced cloud folder (OneDrive, iCloud Drive, Dropbox, Google Drive), a network
+share, or a disk you take away. `kit-backup offsite` copies the newest BACKUP_OFFSITE_KEEP (default 7) backups that
+aren't there yet, each as a .part file first, checks its SHA-256 against the original before giving it its name,
+removes older copies there (only Kit's own backup files, by their names), and every BACKUP_OFFSITE_VERIFY_DAYS (7)
+checks one copy already there against its original again, copying it afresh if it no longer matches. Only
+encrypted backups go, unless you pass --allow-plain (and even then not to a synced or shared folder, as above).
+The result goes in .install/logs/backup-offsite.json (when, the newest copy, when it arrived, the folder's label:
+BACKUP_OFFSITE_LABEL, else a name from the path), which the dashboard's Recovery points panel shows; a failure is
+noted there too, with the log in .install/logs/backup-offsite.log. --check reports what's there and changes
+nothing. With BACKUP_OFFSITE="on", every backup that checks out is copied this way right after it's made; a
+failed copy makes kit-backup exit 1, the backup itself kept.
 
 To restore on a new computer: install Kit's tools, run kit-backup restore ARCHIVE --to an empty
 folder (or move the old one aside first), then rerun the installer so Claude Code finds Kit again.
@@ -455,6 +470,11 @@ def make(encrypt=None, allow_plain=False):
     for old_archive in archives()[max(keep, 1):]:
         old_archive.unlink()
         print(f"kit-backup: removed the old backup {old_archive.name} (keeping {keep})")
+    if setting("BACKUP_OFFSITE", "off").lower() in ("on", "yes", "true", "1"):
+        rc = offsite()
+        if rc:
+            print("kit-backup: the backup itself checked out and was kept; only the off-computer copy didn't go")
+            return 1
     return 0
 
 
@@ -505,6 +525,210 @@ def check(archive):
                 except RuntimeError as e:
                     problems.append(f"history doesn't restore: {e}")
     return problems
+
+
+OFFSITE_STATUS = KIT / ".install/logs/backup-offsite.json"
+OFFSITE_LOG = KIT / ".install/logs/backup-offsite.log"
+LABELS = (("Mobile Documents", "iCloud Drive"), ("iCloud", "iCloud Drive"), ("OneDrive", "OneDrive"),
+          ("Dropbox", "Dropbox"), ("Google Drive", "Google Drive"), ("GoogleDrive", "Google Drive"),
+          ("Box Sync", "Box"), ("/Volumes/", "an external disk"))
+
+
+def offsite_label(dest):
+    lab = setting("BACKUP_OFFSITE_LABEL", "")
+    if lab:
+        return lab
+    full = str(dest)
+    hit = next((name for pat, name in LABELS if pat in full), None)
+    if hit:
+        return hit
+    if full.startswith(("\\\\", "//")):
+        return "a network share"
+    return dest.name or full
+
+
+def _offsite_log(msg):
+    try:
+        OFFSITE_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with OFFSITE_LOG.open("a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M} {msg}\n")
+    except OSError:
+        pass
+
+
+def _offsite_status(update=None):
+    try:
+        data = json.loads(OFFSITE_STATUS.read_text(encoding="utf-8-sig"))
+        data = data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        data = {}
+    if update is not None:
+        data.update(update)
+        try:
+            OFFSITE_STATUS.parent.mkdir(parents=True, exist_ok=True)
+            tmp = OFFSITE_STATUS.with_name(OFFSITE_STATUS.name + ".tmp")
+            tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+            os.replace(tmp, OFFSITE_STATUS)
+        except OSError:
+            pass
+    return data
+
+
+def _copy_checked(src, dest_dir):
+    """Copy src into dest_dir as NAME.part, check its SHA-256, then give it its name. Returns a problem or None."""
+    out = dest_dir / src.name
+    part = dest_dir / (src.name + ".part")
+    try:
+        with open(src, "rb") as fi, open(part, "wb") as fo:
+            shutil.copyfileobj(fi, fo, 1 << 20)
+            fo.flush()
+            os.fsync(fo.fileno())
+        if sha256(part) != sha256(src):
+            part.unlink(missing_ok=True)
+            return f"the copy of {src.name} didn't match the original"
+        os.replace(part, out)
+        if os.name != "nt":
+            os.chmod(out, 0o600)
+    except OSError as e:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return f"copying {src.name} didn't work ({e.strerror or type(e).__name__})"
+    return None
+
+
+def offsite(to=None, check_only=False, allow_plain=False):
+    """Copy the newest backups off this computer (BACKUP_OFFSITE_DIR); see the help. 0 ok, 1 a failure, 2 not set up."""
+    raw = to or setting("BACKUP_OFFSITE_DIR", "")
+    if not raw:
+        print("kit-backup: no off-computer folder set: set BACKUP_OFFSITE_DIR to a folder that isn't only on this "
+              "computer (a synced cloud folder, a network share, a disk you take away), or pass --to DIR")
+        return 2
+    # The run config is a shell file, so a value written for the shell ("$HOME/...") means what the shell makes of
+    # it; a folder that's still relative after that would land wherever this runs, so it's refused.
+    dest = pathlib.Path(os.path.expanduser(os.path.expandvars(raw)))
+    if not dest.is_absolute():
+        if not to:
+            print("kit-backup: BACKUP_OFFSITE_DIR must be a full path (or start with ~/ or $HOME/); nothing copied")
+            return 2
+        dest = dest.resolve()
+    src = backup_dir()
+    label = offsite_label(dest)
+    for base, what in ((src, "the backup folder"), (KIT, "Kit's folder")):
+        try:
+            r, b = dest.resolve(), base.resolve()
+        except OSError:
+            continue
+        if r == b or b in r.parents:
+            print(f"kit-backup: {dest} is {what}{'' if r == b else ' or inside it'}: a copy there doesn't leave this "
+                  "computer. Choose a folder elsewhere.")
+            return 2
+
+    def failed(msg):
+        _offsite_log("FAILED: " + msg)
+        _offsite_status({"failed_at": datetime.datetime.now().isoformat(timespec="seconds"), "last_error": msg,
+                         "label": label})
+        print(f"kit-backup: off-computer copy to {label} failed: {msg}")
+        return 1
+
+    local = [a for a in archives() if a.name.endswith(".enc") or allow_plain]
+    if not local:
+        return failed(f"no {'' if allow_plain else 'encrypted '}backups in {src} to copy"
+                      + ("" if allow_plain else " (only encrypted ones go off this computer; --allow-plain for others)"))
+    if allow_plain and any(not a.name.endswith(".enc") for a in local):
+        why = plain_refusal(dest)
+        if why:
+            return failed(f"{why}, and some backups aren't encrypted")
+    keep = max(1, int(setting("BACKUP_OFFSITE_KEEP", "7") or 7))
+    want = local[:keep]
+    if check_only:
+        have = sorted((p for p in dest.glob("kit-backup-*") if PATTERN.match(p.name)),
+                      key=lambda p: p.name.replace(".enc", ""), reverse=True) if dest.is_dir() else []
+        names = {p.name for p in have}
+        missing = [a.name for a in want if a.name not in names]
+        st = _offsite_status()
+        print(f"kit-backup: {label} ({dest}): {len(have)} cop{'ies' if len(have) != 1 else 'y'}"
+              + (f", newest {have[0].name}" if have else "")
+              + (f"; not there yet: {', '.join(missing)}" if missing else "; the newest backups are all there"))
+        if st.get("last_ok"):
+            print(f"  last copied {st['last_ok']}" + (f"; a copy last checked against its original {st['verified']}"
+                                                      if st.get("verified") else ""))
+        if st.get("last_error") and st.get("failed_at", "") > st.get("last_ok", ""):
+            print(f"  the last try failed {st['failed_at']}: {st['last_error']}")
+        return 0 if not missing else 1
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        os.listdir(dest)
+    except OSError as e:
+        return failed(f"can't reach {dest} ({e.strerror or type(e).__name__})")
+    try:
+        if os.stat(dest).st_dev == os.stat(src).st_dev and not any(p in str(dest.resolve()) for p in CLOUD_PATTERNS):
+            print(f"kit-backup: note: {dest} is on the same disk as the backups and doesn't look like a synced folder, "
+                  "so it won't survive losing this computer")
+    except OSError:
+        pass
+    prev = _offsite_status()
+    copied = []
+    for a in want:
+        out = dest / a.name
+        if out.is_file() and out.stat().st_size == a.stat().st_size:
+            continue
+        problem = _copy_checked(a, dest)
+        if problem:
+            return failed(problem)
+        copied.append(a.name)
+        _offsite_log(f"copied {a.name} (checksum matches)")
+    have = sorted((p for p in dest.glob("kit-backup-*") if PATTERN.match(p.name)),
+                  key=lambda p: p.name.replace(".enc", ""), reverse=True)
+    for old in have[keep:]:
+        try:
+            old.unlink()
+            _offsite_log(f"removed old copy {old.name}")
+        except OSError as e:
+            _offsite_log(f"couldn't remove old copy {old.name} ({e.strerror or type(e).__name__})")
+    have = have[:keep]
+    for stale in dest.glob("kit-backup-*.part"):
+        if PATTERN.match(stale.name[:-5]) and stale.name[:-5] not in copied:
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+    verified, verified_copy, repaired = prev.get("verified", ""), prev.get("verified_copy", ""), ""
+    every = max(1, int(setting("BACKUP_OFFSITE_VERIFY_DAYS", "7") or 7))
+    try:
+        due = not verified or (datetime.date.today() - datetime.date.fromisoformat(verified)).days >= every
+    except ValueError:
+        due = True
+    if due:
+        for c in reversed(have):                     # the oldest copy whose original is still here
+            orig = src / c.name
+            if not orig.is_file():
+                continue
+            if sha256(c) != sha256(orig):
+                _offsite_log(f"the copy of {c.name} no longer matches the original; copying it again")
+                problem = _copy_checked(orig, dest)
+                if problem:
+                    return failed(f"the copy of {c.name} no longer matches the original, and copying it again "
+                                  f"didn't fix it ({problem})")
+                repaired = c.name
+            verified, verified_copy = datetime.date.today().isoformat(), c.name
+            _offsite_log(f"checked {c.name} against its original: " + ("copied again, and it matches now" if repaired
+                                                                         else "it matches"))
+            break
+    newest = have[0].name if have else ""
+    made = made_at(newest)
+    arrived = (datetime.datetime.now().isoformat(timespec="seconds") if newest in copied
+               else prev.get("newest_arrived", "") if prev.get("newest") == newest else "")
+    _offsite_status({"last_ok": datetime.datetime.now().isoformat(timespec="seconds"), "newest": newest,
+                     "newest_made": made.isoformat(timespec="seconds") if made else "", "newest_arrived": arrived,
+                     "label": label, "copies": len(have), "copied_this_run": len(copied), "verified": verified,
+                     "verified_copy": verified_copy, "repaired": repaired, "last_error": "", "failed_at": ""})
+    _offsite_log(f"ok: {len(have)} copies in {label}, newest {newest}")
+    print(f"kit-backup: {label}: {len(have)} cop{'ies' if len(have) != 1 else 'y'}, newest {newest}"
+          + (f"; copied {len(copied)} now, each checked" if copied else "; nothing new to copy")
+          + (f"; {verified_copy} checked against its original" if due and verified_copy else ""))
+    return 0
 
 
 def verify(arg):
@@ -602,6 +826,9 @@ def main(argv):
         return 0
     if cmd == "verify":
         return verify(rest[0] if rest else None)
+    if cmd == "offsite":
+        to = rest[rest.index("--to") + 1] if "--to" in rest and rest.index("--to") + 1 < len(rest) else None
+        return offsite(to, check_only="--check" in rest, allow_plain=allow_plain)
     if cmd == "restore":
         if not rest:
             sys.exit("Usage: kit-backup restore ARCHIVE [--to DIR]")

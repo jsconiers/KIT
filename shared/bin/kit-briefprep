@@ -5,6 +5,8 @@ stops the run.
 
   kit-briefprep before RUN [--test]          after your brief hooks, before the model run (morning, weekly):
       briefs/extra-changes.txt   what changed since the last brief that went (morning; kit-changes)
+      briefs/extra-queue-auto.txt  queue items dropped by themselves: already shipped or recovered, and proposed
+                                 in the brief three days running with no answer (morning; kit-queue auto; 1.8.32)
       briefs/extra-unsent.txt    texts that didn't go, when any are waiting (kit-unsent)
       briefs/extra-approvals.txt decisions waiting for your yes, when any are (kit-approvals)
       briefs/extra-tuning.txt    brief tuning proposals, in the first morning brief of the month that has any
@@ -17,6 +19,10 @@ stops the run.
       briefs/extra-revisit.txt   decisions whose revisit conditions fired (weekly; kit-revisit; work; 1.8.31)
       briefs/extra-homelab.txt   the home lab: services down, driver updates, Kit's local model address out of date
                                  (weekly, after a check of the lab's services; kit-homelab; personal; 1.8.31)
+      briefs/extra-timemap.txt   last week's hours by project from the demand register, with TIMEMAP_BRIEF on
+                                 (weekly; kit-meetload timemap; work; 1.8.32)
+      briefs/extra-archradar.txt what needs attention on the architecture radar, and the next 30 days (weekly;
+                                 kit-archradar; work; ARCH_RADAR, on by default; 1.8.32)
       (a test run keeps no state and marks nothing as shown)
   kit-briefprep after-model RUN BRIEF        after the model wrote the brief, before delivery: "Not in this brief"
                                              at its end (kit-sections) and the audience preview
@@ -67,6 +73,7 @@ def before(mode, test):
     if mode == "morning":
         run(["kit-changes", "check", "--write"] + (["--no-save"] if test else []))
         run(["kit-tuning", "brief"] + (["--no-mark"] if test else []), out="extra-tuning.txt")
+        run(["kit-queue", "auto", "--brief"] + (["--dry-run"] if test else []), out="extra-queue-auto.txt")
     run(["kit-unsent", "brief"], out="extra-unsent.txt")
     run(["kit-approvals", "brief"], out="extra-approvals.txt")
     for side in ("work", "church", "personal"):
@@ -77,6 +84,8 @@ def before(mode, test):
         run(["kit-principles", "brief"], out="extra-principles.txt")
         run(["kit-revisit", "brief"], out="extra-revisit.txt")
         run(["kit-homelab", "brief", "weekly"] + (["--no-check"] if test else []), out="extra-homelab.txt")
+        run(["kit-meetload", "timemap", "brief", "--auto"], out="extra-timemap.txt", timeout=300)
+        run(["kit-archradar", "--brief"], out="extra-archradar.txt", timeout=300)
     return 0
 
 

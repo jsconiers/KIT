@@ -79,8 +79,10 @@ ALLOW += [
     "Bash(kit-handoffs checkins *)",
     # kit-heatmap: It reads the mail files you give it and Kit's own files, and writes only Kit's briefs.
     "Bash(kit-heatmap)", "Bash(kit-heatmap *)",
-    # kit-commitments: sweep reads session journals and, with --write, saves only Kit's own commitments list.
-    "Bash(kit-commitments sweep)", "Bash(kit-commitments sweep *)",
+    # kit-commitments: sweep and chat read session journals or a pasted chat and, with --write, save only Kit's
+    # own commitments list.
+    "Bash(kit-commitments sweep)", "Bash(kit-commitments sweep *)", "Bash(kit-commitments chat)",
+    "Bash(kit-commitments chat *)",
     # kit-actions: Proposing, listing, showing, and the log change nothing but Kit's own proposals.
     "Bash(kit-actions)", "Bash(kit-actions list)", "Bash(kit-actions list *)", "Bash(kit-actions show *)",
     "Bash(kit-actions log)", "Bash(kit-actions brief)", "Bash(kit-actions propose *)",
@@ -146,6 +148,12 @@ ALLOW += [
     # briefs); begin and write change a shared document, so Claude Code asks.
     "Bash(kit-inplace status *)", "Bash(kit-inplace check *)", "Bash(kit-inplace history-row *)",
     "Bash(kit-inplace diff *)",
+    # kit-spcheck: It reads the file and the sync client's record of it, and keeps only Kit's own note of the
+    # identity.
+    "Bash(kit-spcheck *)",
+    # kit-derive: plan and drift only read the master and its copies; build writes files and push changes shared
+    # documents, so Claude Code asks.
+    "Bash(kit-derive plan *)", "Bash(kit-derive drift *)",
     # kit-pdfdiff: It reads two documents and writes only its own report, page, or deck.
     "Bash(kit-pdfdiff *)",
     # kit-render: Listing the engines only reads; a render opens the document in Office or LibreOffice, so
@@ -222,6 +230,8 @@ ALLOW += [
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
     # (briefs/digest-*).
     "Bash(kit-digest)", "Bash(kit-digest *)",
+    # kit-archradar: The radar reads Kit's registers and writes only Kit's own files (briefs/archradar-*).
+    "Bash(kit-archradar)", "Bash(kit-archradar *)",
     # kit-questions: Its reading commands (map --write saves only Kit's own contact map; sync only reads;
     # register --write and --chase save only Kit's own briefs, drafts never sent); extract, ask, answer, and
     # status change the tracker only with --write, so Claude Code asks.
@@ -230,6 +240,11 @@ ALLOW += [
     "Bash(kit-questions sync *)", "Bash(kit-questions register)", "Bash(kit-questions register *)",
     # kit-templatecheck: The template version scan only reads drafts and templates.
     "Bash(kit-templatecheck scan)", "Bash(kit-templatecheck scan *)",
+    # kit-holes: It reads the project's drafts and writes only its own report in the project's reviews/.
+    "Bash(kit-holes *)",
+    # kit-precheck: It runs Kit's read-only document checks and writes only its own report in the project's
+    # reviews/.
+    "Bash(kit-precheck *)",
     # kit-depradar: It reads kit-lifecycle's flags and the library's documents; --write saves only its report in
     # the radar folder.
     "Bash(kit-depradar)", "Bash(kit-depradar *)",
@@ -317,6 +332,8 @@ ALLOW += [
     "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
     "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
     "Bash(kit-commands usage *)",
+    # kit-sign: verify and fingerprint only read; sign uses your key, so Claude Code asks.
+    "Bash(kit-sign verify *)", "Bash(kit-sign fingerprint *)",
     # kit-printpatch: check only reads; print and rebuild write files, so Claude Code asks.
     "Bash(kit-printpatch check *)",
 ]

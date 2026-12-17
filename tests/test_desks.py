@@ -189,12 +189,20 @@ ok("Checked" in seg and "the history restores" in seg, "when it was checked, and
 ok("Reached iCloud Drive" in seg and "the newest backup isn't there yet" in seg and 'tag late' in seg.split(
    "Reached iCloud Drive")[1] and "last checked against its original on 2026-12-10" in seg,
    "when the newest copy reached iCloud, marked when the newest backup isn't there yet", seg)
+(logs / "backup-offsite.json").write_text(json.dumps({
+    "last_ok": (_now - _dt.timedelta(days=1)).isoformat(), "newest": name, "newest_made": "",
+    "newest_arrived": (_now - _dt.timedelta(days=1)).isoformat(), "label": "OneDrive", "copies": 3,
+    "failed_at": (_now - _dt.timedelta(hours=1)).isoformat(), "last_error": "can't reach the folder"}))
+r = run(REPO / "shared/dashboard.py")
+seg = _html.unescape((KIT / "dashboard.html").read_text().split('id="recovery"')[1].split("</section>")[0])
+ok("the last try failed" in seg and "can't reach the folder" in seg and 'tag late' in seg.split("Reached OneDrive")[1],
+   "a failed off-computer copy after the last good one is shown, and marked (1.8.32)", seg)
 own = (REPO / "shared/templates/dashboard.html").read_text()
 own = "\n".join(ln for ln in own.splitlines() if 'id="recovery"' not in ln).replace(" $$recovery", "")
 tpl.write_text(own)
 r = run(REPO / "shared/dashboard.py")
 html = (KIT / "dashboard.html").read_text()
-ok(r.returncode == 0 and 'id="recovery"' in html and "Reached iCloud Drive" in html,
+ok(r.returncode == 0 and 'id="recovery"' in html and "Reached OneDrive" in html,
    "an owner's template from before 1.8.31 gets the Recovery points panel anyway", r.stderr[-400:])
 tpl.unlink()
 

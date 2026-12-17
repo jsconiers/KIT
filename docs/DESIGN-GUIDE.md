@@ -129,11 +129,11 @@ The tools in `shared/bin/` are standard-library Python with a usage docstring, l
 | Family | Examples | Model calls |
 |---|---|---|
 | Queue and day | `todo`, `kit-queue`, `kit-meetprep`, `kit-triage`, `kit-awaiting`, `kit-holds`, `kit-wrap`, `kit-dates`, `kit-touch`, `kit-feedback`, `kit-meetload`, `kit-expiry`, `kit-letter`, `kit-library`, `kit-tradeinsights`, `kit-author`, `kit-selfeval`, `kit-360` | None |
-| Architecture | `kit-refarch`, `kit-precedent`, `kit-sysprofile`, `kit-trace`, `kit-csf`, `kit-sizing`, `kit-diagram-diff`, `kit-diaglint`, `kit-onepager`, `kit-decisions`, `kit-viewpoints`, `kit-coverage`, `kit-controls`, `kit-lifecycle`, `kit-roadmap`, `kit-techdebt`, `kit-stakeholders`, `kit-vendors`, `kit-digest`, `kit-signoff`, `kit-diagtext`, `kit-dedupe`, `kit-facts`, `kit-drift` | None |
+| Architecture | `kit-refarch`, `kit-precedent`, `kit-sysprofile`, `kit-trace`, `kit-csf`, `kit-sizing`, `kit-diagram-diff`, `kit-diaglint`, `kit-onepager`, `kit-decisions`, `kit-viewpoints`, `kit-coverage`, `kit-controls`, `kit-lifecycle`, `kit-roadmap`, `kit-techdebt`, `kit-stakeholders`, `kit-vendors`, `kit-digest`, `kit-archradar`, `kit-signoff`, `kit-diagtext`, `kit-dedupe`, `kit-facts`, `kit-drift`, `kit-holes`, `kit-precheck`, `kit-spcheck`, `kit-derive` | None |
 | Closed reviews | `kit-preread`, `kit-rehearse`, `kit-review-loop`, `kit-timeoff --handoff` | One closed Claude run each, asked first; `kit-review-loop run` is four agent runs (reviewer, red team, threat modeler, standards checker), asked first (also from `kit-settings ui`'s Review loop section, with the cost shown), and its `plan`, `merge`, `feedback`, `score` (ready for ARB), and `status` make none |
 | Team | `kit-publish`, `kit-team`, `kit-teammap`, `kit-plugin` | None |
 | Models | `kit-models`, `kit-delegate`, `kit-run`, `kit-evals` | Only `kit-delegate`, `kit-run`, and `kit-evals --live` |
-| Safety and operations | `connector-guard`, `kit-audit`, `kit-pause`, `kit-permissions`, `kit-connect`, `kit-ppmx`, `kit-mcp-env`, `kit-backup`, `kit-audit-export`, `kit-retention`, `kit-alerts`, `kit-reliability`, `kit-cost`, `kit-update`, `kit-version`, `kit-release`, `kit-mcp-watch`, `kit-tickets` | Only `kit-connect test --read` (one guarded read per server); the ticket watcher's search is the morning run's, through the gateway |
+| Safety and operations | `connector-guard`, `kit-audit`, `kit-pause`, `kit-permissions`, `kit-connect`, `kit-ppmx`, `kit-mcp-env`, `kit-backup`, `kit-audit-export`, `kit-retention`, `kit-alerts`, `kit-reliability`, `kit-cost`, `kit-update`, `kit-version`, `kit-release`, `kit-sign`, `kit-mcp-watch`, `kit-tickets` | Only `kit-connect test --read` (one guarded read per server); the ticket watcher's search is the morning run's, through the gateway |
 
 Most tools read local files and write only into `briefs/` or the library, and only with `--write` where
 the output is a register. That keeps them cheap, predictable, and testable without a model.
@@ -145,7 +145,7 @@ the output is a register. That keeps them cheap, predictable, and testable witho
 | Install and privacy | `install.sh`; `chmod` owner-only | `install.ps1`; NTFS ACLs (inheritance removed, the owner only); doctor compares accounts by SID |
 | Scheduling | launchd templates (`com.USER.kit.<job>.plist.template`) | `register-tasks.ps1` (tasks under `\Kit\`) |
 | Runner | `run.sh` (zsh) | `run.ps1` (PowerShell 5.1 and 7) |
-| Mail | `kitmail` (Swift, Apple Mail; quick inbox through KitMessages.app) | `kitmail.py` (classic Outlook over COM) |
+| Mail | `kitmail` (Swift, Apple Mail; quick inbox through KitMessages.app), or `kitmail_outlook.py` for classic Outlook (`KITMAIL_APP="outlook"`, through its AppleScript) | `kitmail.py` (classic Outlook over COM) |
 | Calendar | `kitcal` (Swift, EventKit) | `kitcal.py` (classic Outlook over COM) |
 | To-do sync | Apple Reminders or Outlook Tasks over the shared `kit_sync_core.py` | Outlook Tasks over COM, same core |
 | Delivery | Notification, Outlook drafts, legacy Messages | Toast, Outlook drafts, legacy SMS stub |
@@ -322,7 +322,7 @@ sequenceDiagram
 | Plugins | `kit-plugin` builds in a temporary folder, won't replace files it didn't write without `--force`, checks the public denylist and credential patterns, and never publishes. |
 | Calendar and mail | Holds are .ics files the owner opens; triage and awaiting-reply lists are suggestions; addresses are masked and quotes kept short. |
 | Policy drift | `kit-permissions drift` probes each Bash ask rule chained and wrapped against a model of Claude Code's matching, and names any shape an allow rule lets through, with the rule that would close it. The installers run it last; the health check warns on drift. It never changes a setting. |
-| Edits in place | `kit-inplace` archives a shared document, then writes changes into the same file (same inode, same SharePoint Document ID), refusing a swapped file, a missing archive copy, or a lost Document ID. Kit's writers use it for shared libraries. |
+| Edits in place | `kit-inplace` archives a shared document, then writes changes into the same file (same inode, same SharePoint Document ID, and the same SharePoint item as the sync client reports it, `kit-spcheck`), refusing a swapped file, a different item, a missing archive copy, or a lost Document ID. Kit's writers use it for shared libraries, and `kit-derive` for the copies made from a master. |
 | Waiting items | The nudge ladder (`WAITING_LADDER`, 14, 28, 42 days) drafts a firmer follow-up, one copying the owner's manager by role, then an escalation; drafts only, never sent. |
 | Retention | Keep everything by default; disposal only moves files, with `--yes`; held projects are never eligible. |
 

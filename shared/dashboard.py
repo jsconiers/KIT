@@ -596,7 +596,12 @@ def recovery_panel():
         verified = off.get("verified")
         if verified:
             detail += f"; a copy was last checked against its original on {verified}"
-        rows.append(strip(title, tag, detail, behind or not when or (NOW - when).days > 2))
+        failed = _stamp(off.get("failed_at"))
+        if failed and off.get("last_error") and (not ran or failed > ran):   # 1.8.32: the last try failed
+            detail = f"the last try failed {failed:%a %d-%b %H:%M}: {off.get('last_error')}" + (
+                f"; {detail}" if detail else "")
+        rows.append(strip(title, tag, detail, behind or not when or (NOW - when).days > 2
+                          or bool(failed and off.get("last_error") and (not ran or failed > ran))))
     return f'<ul class="strips">{"".join(rows)}</ul>'
 
 

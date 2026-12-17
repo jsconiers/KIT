@@ -5,6 +5,65 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- The live filter check (`connector-guard`): when a search or list call's result shows its filter was ignored (a
+  total far past the limit asked for, more rows than the limit, or the same total as a different query a moment
+  before), Claude is told at once not to treat the rows as matches and to retry once, narrower; after a second time in
+  the session, to stop and report the connector instead. Each flag is in the audit log, and the thresholds are
+  `filter_check` in connector-guard.json.
+- First use of a connector tool (`kit-audit`): the daily audit warns when an allowed tool is called for the first
+  time, from the tools seen so far (it builds that list quietly at first), and reports whether the live filter check's
+  flags were followed by a narrower retry.
+- Settled queue items (`kit-queue auto`): hygiene proposes dropping an item whose notes say it shipped or recovered,
+  or whose Kit item a later release's changelog names. The morning run drops it itself once the brief has proposed it
+  for `QUEUE_AUTO_DAYS` days (3) with no answer and nobody has touched it, and the brief says from which day; the queue
+  is backed up first, each drop is logged with its evidence, and keeping an item once ends the proposal.
+  `QUEUE_AUTO="off"` leaves them as proposals.
+- SharePoint item identity (`kit-spcheck`): a synced document's item ID from the sync client (OneDrive on a Mac
+  through fileproviderctl, on Windows through the shell's properties), with the Document ID inside the file and the
+  file ID. `before` and `after` say whether a write kept the same SharePoint item; kit-inplace now makes the same
+  check at `begin` and around each `write` (instead of the file ID alone), and stops on a sync conflict or a newer
+  version in the cloud.
+- A copy off this computer (`kit-backup offsite`): with `BACKUP_OFFSITE="on"`, each backup that checks out is copied
+  to `BACKUP_OFFSITE_DIR` (a synced folder, a share, a disk you take away), checked by its SHA-256 on arrival, the
+  newest `BACKUP_OFFSITE_KEEP` kept and one re-checked every `BACKUP_OFFSITE_VERIFY_DAYS`. Only encrypted backups go
+  unless you ask for a plain one; the dashboard's recovery points show the last copy and a failed try.
+- Commitments in a pasted chat (`kit-commitments chat`): WhatsApp, Teams, Slack, or "Name: message" lines; what you
+  promised becomes a proposed to-do, and what others promised you a "Waiting on" row by role, never by name
+  (`CHAT_NAMES` says which names are yours).
+- Holes across a project's documents (`kit-holes`): TBDs, owners given as a person instead of a role, risks with no
+  owner, and which of them another document in the project already settles.
+- The writer's self-check (`kit-precheck`): the template, cover, acronym, fact sheet, page budget, holes, and IA drift
+  checks in one pass before a draft goes to review, fixes first. The GDS and IA writers run it and report the result.
+- The one-page manager status (`kit-oneonone status`): done, in progress, the next 7 days, risks and blockers, what
+  you need from your manager, and where the time went, from work items only, cut to `STATUS_PAGE_WORDS` (450).
+- The weekly time map (`kit-meetload timemap`): the week's meeting hours by project, matched to the demand register
+  by your own rules, the demand number, or the project's name; with `TIMEMAP_BRIEF="on"` the weekly review shows last
+  week's and saves it, and the manager status uses it.
+- The architecture decision radar (`kit-archradar`): decisions made, ADRs waiting on a decision, revisit dates,
+  reference architecture reviews, exceptions, and end of support, as what needs attention now, the last 30 days, what's
+  waiting, and the months ahead. The weekly review shows what needs attention (`ARCH_RADAR`, on).
+- Stakeholder meeting prep (`kit-stakeholders --prep ROLE`): the role's projects, what you owe them and they owe you,
+  open questions and decisions waiting on them, the last minutes, and talking points.
+- Signing with any certificate (`kit-sign`): a detached CMS signature from a PEM certificate and key, a .p12, a macOS
+  Keychain identity, or the Windows certificate store, with the password from an environment variable or a Keychain
+  item, never typed in. `kit-release --sign` signs the release zip and publishes the signature; `kit-update --zip`
+  checks it against the fingerprints you trust (`RELEASE_SIGNERS`) or a CA (`RELEASE_CA`), refuses one that doesn't
+  check out, and with `RELEASE_REQUIRE_SIGNATURE="on"` refuses an unsigned zip.
+- Master-first documents (`kit-derive`): one master Word file and the copies made from it, named in a manifest beside
+  the master with the sections each keeps. `plan`, `drift` (copies out of step, or edited directly), `build`, and
+  `push` (into the shared copies through kit-inplace, skipping one edited directly unless `--force`).
+- Classic Outlook for Mac in kitmail (`KITMAIL_APP="outlook"`): inbox, search, sent items, read, sent-dump, the
+  calendar, and drafts through Outlook's own AppleScript, with the same exclusion lists failing closed, text from
+  messages marked as someone else's, and drafts only ever opened, never sent.
+
+### Changed
+- `kit-connect` says why Claude Code doesn't list a server: the folder isn't trusted, the server is turned off, it's
+  waiting for your approval, or it isn't configured.
+- The gateway agent believes the live filter check: it retries once narrower and stops when told.
+
 ## [1.8.31] - 2026-12-15
 
 ### Added

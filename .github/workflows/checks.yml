@@ -223,6 +223,22 @@ jobs:
           python3 tests/test_brief_phone.py
           python3 tests/test_audience.py
           bash tests/test_meetprep.sh
+      - name: 1.8.32 tests (live filter check, first use, settled queue items, SharePoint identity, off-computer backups, pasted chats, holes, writer self-check, time map, radar, meeting prep, signing, master-first copies, Outlook kitmail)
+        run: |
+          python3 tests/test_guard_filter_live.py
+          python3 tests/test_audit_firstuse.py
+          python3 tests/test_queue_auto.py
+          python3 tests/test_spcheck.py
+          python3 tests/test_kit_backup_offsite.py
+          python3 tests/test_commitments_chat.py
+          python3 tests/test_holes.py
+          python3 tests/test_precheck.py
+          python3 tests/test_timemap.py
+          python3 tests/test_archradar.py
+          python3 tests/test_stakeholder_prep.py
+          python3 tests/test_sign.py
+          python3 tests/test_derive.py
+          python3 tests/test_kitmail_outlook.py
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -324,6 +340,14 @@ jobs:
           python tests/test_revisit.py
           python tests/test_readtime.py
           python tests/test_homelab.py
+      - name: Settled queue items, holes, pasted chats, radar, meeting prep, and master-first copies tests on Windows
+        run: |
+          python tests/test_queue_auto.py
+          python tests/test_holes.py
+          python tests/test_commitments_chat.py
+          python tests/test_archradar.py
+          python tests/test_stakeholder_prep.py
+          python tests/test_derive.py
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |

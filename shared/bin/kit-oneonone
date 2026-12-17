@@ -1,16 +1,29 @@
 #!/usr/bin/env python3
-"""kit-oneonone: a one-page prep for the owner's 1:1 with their manager.
+"""kit-oneonone: a one-page prep for the owner's 1:1 with their manager, and the one-page status to send them.
 
   kit-oneonone            write briefs/oneonone-<date>.md and print its path
   kit-oneonone --print    print it instead of writing it
   kit-oneonone --done     record today as the last 1:1 (memory/context/oneonone.md)
+  kit-oneonone status [--days 7] [--words 450] [--print]
+                          the one-page status for your manager (1.8.32): write briefs/manager-status-<date>.md
 
-It draws on the accomplishments log since the last 1:1 (kit-wins), STATUS.md's blockers, queue items
+The prep draws on the accomplishments log since the last 1:1 (kit-wins), STATUS.md's blockers, queue items
 waiting on a decision or on someone else, deadlines in the next 14 days, and the owner's own items
 that ask for something. The manager appears by role only. It never sends anything.
+
+The status (1.8.32) is the other direction: what you'd send your manager, not your notes for the meeting. The 1:1
+prep, the status reporter (a project's status from every source, through a model), and kit-wins month (what Kit did
+this month) cover the neighbours; this is the short weekly note. One headline line, then done in the last --days
+(the accomplishments log, and your [work] items closed then), in progress (the sprint's work items, and your work
+items touched in the period), the next 7 days' deadlines, risks and blockers (STATUS.md's, and work you've waited
+on 5 days or more), what you need from them (decisions and asks among your work items), and where the time went
+when kit-meetload timemap has saved last week's map. Work only: an item without the [work] tag stays out, and so
+do STATUS.md's personal lines. It's trimmed to --words (STATUS_PAGE_WORDS, 450), the longest sections first, and
+says how many lines it left out. A draft for you to edit and send yourself; nothing is sent.
 """
 import argparse
 import datetime as dt
+import os
 import pathlib
 import re
 import sys
@@ -85,6 +98,90 @@ def build():
     return "\n".join(out)
 
 
+def status_text(days=7, words=None):
+    """The one-page manager status (1.8.32)."""
+    import json
+    setup = kd.read(SETUP)
+    role = re.sub(r"\s*\bFor example\b.*$", "", kd.setting(setup, "Manager role")).strip(" .")
+    role = role if role and not role.lower().startswith("not set") else "manager"
+    t = kd.today()
+    since = t - dt.timedelta(days=days)
+    lines = kd.queue_lines()
+    me = kd.owner_section(lines)
+    work = lambda i: "[work]" in (i["title"] + " " + i["rest"])                       # noqa: E731
+    clean = lambda s: re.sub(r"\s*\[work\]\s*", " ", s).strip(" :")                # noqa: E731
+    mine = [i for i in kd.items(lines, me) if not i["done"] and not i["sub"]] if me else []
+    done = list(wins(since))
+    for i in kd.items(lines, "Done"):
+        m = re.search(r"\bdone (\d{2}-[A-Z][a-z]{2}-\d{4})", i["rest"])
+        d = kd.parse_date(m.group(1)) if m else None
+        if work(i) and d and d >= since and not any(clean(i["title"]).lower() in w.lower() for w in done):
+            done.append(clean(i["title"]))
+    import kit_queue
+    sp = kit_queue.sprint(lines) or {"items": []}
+    flight = [f"{clean(x['title'])} ({x['status']})" for x in sp["items"] if not x["done"]
+              and x["status"] != "open" and "[work]" in x["title"] + x["tail"]]
+    for i in mine:
+        upd = re.search(r"updated (\d{2}-[A-Z][a-z]{2}-\d{4})", i["rest"])
+        u = kd.parse_date(upd.group(1)) if upd else None
+        if work(i) and u and u >= since and clean(i["title"]) not in " ".join(flight):
+            flight.append(clean(i["title"]))
+    week = t + dt.timedelta(days=7)
+    nxt = sorted((kd.due_of(i["rest"] or i["title"]), clean(i["title"])) for i in mine
+                 if work(i) and kd.due_of(i["rest"] or i["title"]) and t <= kd.due_of(i["rest"] or i["title"]) <= week)
+    risks = [b for b in blockers() if not re.search(r"(?i)personal item|\(personal\)", b)]
+    for i in kd.items(lines, "Waiting on others"):
+        m = re.search(r"since (\d{2}-[A-Z][a-z]{2}-\d{4})", i["rest"])
+        d = kd.parse_date(m.group(1)) if m else None
+        if not i["done"] and not i["sub"] and work(i) and d and (t - d).days >= 5:
+            risks.append(f"Waiting {(t - d).days} days: {clean(i['title'])}")
+    need = [clean(i["title"]) for i in mine if work(i) and (DECIDE.search(i["title"]) or ASK.search(i["title"]))]
+    time_line = ""
+    maps = sorted(kd.BRIEFS.glob("timemap-*.json"))
+    if maps:
+        try:
+            tm = json.loads(maps[-1].read_text(encoding="utf-8"))
+            top = sorted(tm.get("projects", []), key=lambda x: -x.get("hours", 0))[:4]
+            if top:
+                time_line = (f"Week of {tm.get('week', '')}: " + ", ".join(f"{x['project']} {x['hours']:g}h" for x in top)
+                             + (f"; {tm['unassigned_hours']:g}h not tied to a project" if tm.get("unassigned_hours") else ""))
+        except (OSError, ValueError, KeyError, TypeError):
+            time_line = ""
+    sections = [["Done", done, "nothing logged (kit-wins collect)"],
+                ["In progress", flight, "no work item touched in the period"],
+                ["Next 7 days", [f"{kd.fmt(d)}: {x}" for d, x in nxt], "no work deadlines"],
+                ["Risks and blockers", risks, "none"],
+                ["What I need from you", need, "nothing this week"]]
+    if time_line:
+        sections.append(["Where the time went", [time_line], ""])
+    m = re.search(r'^STATUS_PAGE_WORDS="?(\d+)', kd.read(kd.CONFIG), re.M)
+    env = re.sub(r"\D", "", os.environ.get("STATUS_PAGE_WORDS", ""))
+    budget = words or int(env or (m.group(1) if m else 0) or 450)
+
+    def render(cut):
+        head = (f"{len(done)} done, {len(flight)} in progress, {len(nxt)} due in the next 7 days, "
+                f"{len(risks)} risk{'s' if len(risks) != 1 else ''} or blocker{'s' if len(risks) != 1 else ''}"
+                + (f", {len(need)} ask{'s' if len(need) != 1 else ''} for you" if need else ""))
+        out = [f"# Status for the {role}, week ending {kd.fmt(t)}", "", head, ""]
+        for title, rows, empty in sections:
+            if not rows and not empty:
+                continue
+            out += [f"## {title}", ""] + ([f"- {kd.clip(r, 140)}" for r in rows] if rows else [f"- {empty}"]) + [""]
+        if cut:
+            out += [f"({cut} line{'s' if cut != 1 else ''} left out to keep it to a page; see the queue and kit-wins.)", ""]
+        return "\n".join(out)
+    cut = 0
+    text = render(0)
+    while len(text.split()) > budget:
+        longest = max(sections, key=lambda x: len(x[1]))
+        if len(longest[1]) <= 1:
+            break
+        longest[1].pop()
+        cut += 1
+        text = render(cut)
+    return text
+
+
 def mark_done():
     text = kd.read(SETUP)
     if not text:
@@ -98,11 +195,22 @@ def mark_done():
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-oneonone", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("mode", nargs="?", choices=("prep", "status"), default="prep")
     ap.add_argument("--print", action="store_true", help="print instead of writing the file")
     ap.add_argument("--done", action="store_true", help="record today as the last 1:1")
+    ap.add_argument("--days", type=int, default=7, help="status: the days it covers (7)")
+    ap.add_argument("--words", type=int, help="status: the most words (STATUS_PAGE_WORDS, 450)")
     args = ap.parse_args(argv)
     if args.done:
         mark_done()
+        return 0
+    if args.mode == "status":
+        text = status_text(max(1, args.days), args.words)
+        if args.print:
+            print(text)
+            return 0
+        path = kd.write(kd.BRIEFS / f"manager-status-{kd.today().isoformat()}.md", text + "\n")
+        print(f"kit-oneonone: wrote {path}")
         return 0
     text = build()
     if args.print:

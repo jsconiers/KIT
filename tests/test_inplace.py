@@ -37,7 +37,8 @@ def ok(cond, name, detail=""):
 
 
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="kit-inplace-"))
-ENV = dict(os.environ, KIT_DIR=str(TMP / "kit"), KIT_INPLACE_STATE=str(TMP / "state"))
+ENV = dict(os.environ, KIT_DIR=str(TMP / "kit"), KIT_INPLACE_STATE=str(TMP / "state"),
+           KIT_SPID_SYNC_CMD="off")   # no sync client here: the file ID decides (tests/test_spcheck.py has the rest)
 LIB = TMP / "Shared Library" / "NTLM to Kerberos"
 LIB.mkdir(parents=True)
 

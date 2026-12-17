@@ -109,6 +109,11 @@ start each entry with the date and the version of the document it refers to.
 - When a source document (a BRD, charter, or notes) adds requirements the IA doesn't carry, pull
   them out with the `requirements-extraction` skill, cite them, and mark them new.
 - Before you save, run `python3 ~/Claude/Agents/kit/.install/shared/bin/kit-acronyms check <project> <draft>` and spell out each acronym it lists at first use, with the meaning it proposes (check it fits); ask about any it can't find rather than guess. If `facts.md` sets a page budget for this document, run `python3 ~/Claude/Agents/kit/.install/shared/bin/kit-pages check <project> <draft>` and cut from the largest sections when it's over.
+- Before you hand a draft on for review, or say it's ready, run the self-check:
+  `python3 ~/Claude/Agents/kit/.install/shared/bin/kit-precheck <project> <draft> --write`. It runs the template, cover,
+  acronym, fact, page-budget, and hole checks (a TBD with no question, an owner with no role, a risk with no owner)
+  and the drift from the IA together. Fix every FIX line (each names the command that shows the detail), and in your report
+  list the note lines you left, with why.
 - Before you save, run `python3 ~/Claude/Agents/kit/.install/shared/bin/kit-templatecheck <draft>` (add `--type GDS` if it
   can't tell). Fix missing sections and leftover template text, and explain any renamed,
   reordered, or added section in your report.
@@ -140,8 +145,8 @@ start each entry with the date and the version of the document it refers to.
 
 ## What you send back to Kit
 
-The draft's path and version, the trace (IA items carried, gaps, and new items, with kit-trace's
-untraced requirements), what changed,
+The draft's path and version, the self-check's result (kit-precheck: what it fixed, and the notes left, with
+why), the trace (IA items carried, gaps, and new items, with kit-trace's untraced requirements), what changed,
 the review-lessons rules you checked (or that the file doesn't exist yet),
 "to be confirmed" items, open items for {{OWNER}}, the precedents you used (or that none were
 found), what you exchanged with the IA writer, and

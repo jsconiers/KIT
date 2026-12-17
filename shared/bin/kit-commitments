@@ -18,6 +18,21 @@
                                     words that mean work). Reads Claude Code's transcripts on this computer; Kit's own
                                     scheduled runs and subagents are skipped
 
+  kit-commitments chat [--file FILE] [--me NAME ...] [--role ROLE] [--roles "NAME=ROLE; NAME=ROLE"]
+                       [--date YYYY-MM-DD] [--work|--personal] [--write] [--json]
+                                    a chat you pasted (Teams, Slack, WhatsApp, or "Name: text" lines) from FILE or
+                                    stdin (1.8.32): what you promised (your own "I'll ...", and a request you said yes
+                                    to: "can you send the deck by Friday?" - "will do") and what others promised you
+                                    (their "I'll ...", or a request of yours they said yes to, as "Waiting on
+                                    <role>: ..."). Shown first; --write adds them as proposals, confirmed or dropped in
+                                    a session like the rest. Speakers are kept by role (--roles names each, --role
+                                    everyone else, "chat participant" when neither does), never by name, and their
+                                    names are taken out of the actions. You are --me (more than once for other
+                                    spellings), else CHAT_NAMES in the config (comma-separated), else OWNER_NAME;
+                                    "You" always is. --work or --personal tags every one; otherwise the work-sounding
+                                    ones get [work]. Dates are read relative to --date (default today), or the chat's own
+                                    day stamps where it has them
+
 Proposals live in ~/Claude/Agents/kit/briefs/pending-commitments.md. Nothing is ever added to the
 queue by this command: you confirm each one with Kit in a session. Counterparts are recorded by
 role, never by name, and addresses are masked. Messages are read only from what you pass in;
@@ -47,6 +62,17 @@ def main(argv):
     m = sub.add_parser("mark")
     m.add_argument("id")
     m.add_argument("status", choices=("confirmed", "dropped", "proposed"))
+    c = sub.add_parser("chat")
+    c.add_argument("--file")
+    c.add_argument("--me", action="append", default=[])
+    c.add_argument("--role", default="")
+    c.add_argument("--roles", default="")
+    c.add_argument("--date")
+    side = c.add_mutually_exclusive_group()
+    side.add_argument("--work", action="store_true")
+    side.add_argument("--personal", action="store_true")
+    c.add_argument("--write", action="store_true")
+    c.add_argument("--json", action="store_true")
     w = sub.add_parser("sweep")
     w.add_argument("--days", type=int, default=7)
     w.add_argument("--write", action="store_true")
@@ -78,6 +104,53 @@ def main(argv):
               "the list or proposed" + ("" if a.write or not new else "; --write proposes them"))
         return 0
 
+    if a.cmd == "chat":
+        raw = pathlib.Path(a.file).read_text(encoding="utf-8", errors="replace") if a.file else sys.stdin.read()
+        try:
+            base = dt.date.fromisoformat(a.date or os.environ.get("KIT_TODAY") or dt.date.today().isoformat())
+        except ValueError:
+            print("kit-commitments: --date is YYYY-MM-DD", file=sys.stderr)
+            return 2
+        me = [x.strip() for x in a.me if x.strip()] or [x.strip() for x in kc._setting("CHAT_NAMES").split(",")
+                                                        if x.strip()]
+        if not me:
+            owner = kc._setting("OWNER_NAME")
+            me = [owner] if owner else []
+        roles = {}
+        for part in a.roles.replace("\n", ";").split(";"):
+            if "=" in part:
+                k, v = part.split("=", 1)
+                if k.strip() and v.strip():
+                    roles[k.strip()] = v.strip()
+        msgs = kc.parse_chat(raw, base)
+        if not msgs:
+            print("kit-commitments: no chat messages found (expected Teams, Slack, or WhatsApp copies, or "
+                  "'Name: text' lines)", file=sys.stderr)
+            return 1
+        if not me or not any(kc._is_me(m["name"], me) for m in msgs):
+            print("kit-commitments: none of the messages is yours: give --me NAME as the chat shows you (or set "
+                  "CHAT_NAMES)", file=sys.stderr)
+            return 1
+        mine, theirs = kc.chat_commitments(msgs, me, roles, a.role or "chat participant",
+                                           True if a.work else (False if a.personal else None))
+        rows, new, skipped = kc.new_proposals(mine + theirs)
+        if a.write and new:
+            kc.write_pending(rows)
+        if a.json:
+            print(json.dumps({"messages": len(msgs), "mine": mine, "theirs": theirs, "new": new, "skipped": skipped,
+                              "written": bool(a.write and new)}, indent=2))
+            return 0
+        print(f"kit-commitments: {len(msgs)} messages; {len(mine)} commitment{'s' if len(mine) != 1 else ''} of yours, "
+              f"{len(theirs)} from others")
+        for r in new:
+            print(f"  {r['id'] if a.write else '-':>4}  {r['due']:<11}  {r['action']}  ({r['role']})")
+        if skipped:
+            print(f"  {skipped} already on your list or proposed")
+        if new and not a.write:
+            print("Nothing written: --write adds these as proposals, to confirm or drop in a session.")
+        elif new:
+            print("Proposed: confirm or drop each with `kit-commitments mark C# confirmed|dropped` in a session.")
+        return 0
     if a.cmd == "scan":
         raw = pathlib.Path(a.file).read_text(encoding="utf-8", errors="replace") if a.file else sys.stdin.read()
         found = []
@@ -102,7 +175,12 @@ def main(argv):
             print(f"kit-commitments: no {a.id}", file=sys.stderr)
             return 1
         print(f"kit-commitments: {r['id']} {r['status']}: {r['action']}")
-        if a.status == "confirmed":
+        if a.status == "confirmed" and "Waiting on " in r["action"]:
+            what = r["action"].split(": ", 1)[-1]
+            side = "--work" if r["action"].startswith("[work]") else "--personal"
+            print(f"  To track it: kit-handoffs add \"{what}\" --to \"{r['role']}\" {side}"
+                  + ("" if r["due"] == "no date" else f" --by {r['due']}"))
+        elif a.status == "confirmed":
             print(f"  To add it: todo work {r['action']}" + ("" if r["due"] == "no date" else f" (due {r['due']})"))
         return 0
     ap.print_help()

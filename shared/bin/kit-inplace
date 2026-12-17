@@ -37,6 +37,15 @@
         page with the changes marked; --deck a short "what changed" deck (on writing.md's slide template when one is
         named); --write saves the report in Kit's briefs/inplace/, never in the shared folder.
 
+Same item, not just the same file ID (1.8.32): a sync client can replace a file on disk as it syncs, giving it a new
+file ID while it stays the same SharePoint item. So begin records the item's identity the way kit-spcheck reads it:
+the sync client's own item ID where there is one (macOS File Provider, used by OneDrive and others; Windows cloud
+files), the IDs SharePoint keeps inside the file, and the file ID. write and check go by the strongest of those
+both sides have: the sync item ID decides when there is one (a changed file ID beside it is only noted); otherwise a
+changed file ID refuses, as before. begin and write also refuse while the sync client has an unresolved conflict
+for the file, or a newer version is in the cloud than on this computer. A record begun before 1.8.32 is checked by
+its file ID, as before.
+
 Use it for documents in a SharePoint library or a synced team folder, which others track by name and ID. A
 scratch copy is fine to work on; it goes back only through `write`. The records are small JSON files in
 <Kit folder>/.install/state/inplace/ (KIT_INPLACE_STATE overrides the folder). It reads and writes only FILE, its
@@ -54,6 +63,12 @@ import shutil
 import sys
 import zipfile
 from xml.etree import ElementTree as ET
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+try:
+    import kit_spid  # noqa: E402  (shared/kit_spid.py: the same item, by the sync client's ID first; 1.8.32)
+except ImportError:  # an install without it: the file ID alone, as before
+    kit_spid = None
 
 PROG = "kit-inplace"
 VERSION_TEXT = re.compile(r"\bVersion\b\s*(?:No\.?|number)?\s*[:\-]?\s*v?(\d+(?:\.\d+){0,3})\b", re.I)
@@ -636,6 +651,10 @@ def cmd_begin(args):
     if locks:
         raise Refused(f"{f.name} is open in Office ({locks[0].name} beside it): close it first, so the "
                       "archive copy is the saved version")
+    sp = kit_spid.identity(f) if kit_spid is not None else None
+    stops = [r for lvl, r in kit_spid.ready(sp) if lvl == "stop"] if sp else []
+    if stops:
+        raise Refused(f"{f.name}: {stops[0]}")
     found = detect_version(f)
     notes = []
     if args.version:
@@ -675,6 +694,8 @@ def cmd_begin(args):
         "version_source": source, "archive": str(acopy.resolve()), **identity(f), "sha256": digest,
         "doc_id": doc_id(f), "history_rows": history_entries(hist), "last_sha256": digest, "writes": [],
     }
+    if sp:
+        rec["sp"] = sp
     save_record(f, rec)
     return 0, {"ok": True, "file": rec["file"], "version": version, "version_source": source,
                "archive": rec["archive"], "doc_id": rec["doc_id"], "notes": notes}
@@ -696,6 +717,25 @@ def same_file(f, rec):
     return cur["ino"] == rec["ino"] and cur["dev"] == rec["dev"]
 
 
+def item_check(f, rec):
+    """(verdict, detail, notes): whether FILE is still the item begin recorded. Records with the 1.8.32 identity go
+    by kit_spid (the sync client's item ID, then the IDs inside the file, then the file ID); older ones by the file
+    ID, as before."""
+    if kit_spid is not None and rec.get("sp"):
+        v = kit_spid.compare(rec["sp"], kit_spid.identity(f))
+        return v["verdict"], v["detail"], v["notes"]
+    if same_file(f, rec):
+        return "same", "the same file ID as at begin", []
+    return "different", "its file ID changed: renamed, replaced, or copied over", []
+
+
+def sync_stops(f):
+    """Reasons the sync client gives not to write now (a conflict, a newer version in the cloud), or []."""
+    if kit_spid is None:
+        return []
+    return [r for lvl, r in kit_spid.ready({"sync": kit_spid.sync_identity(f)}) if lvl == "stop"]
+
+
 def cmd_write(args):
     f, s = pathlib.Path(args.file), pathlib.Path(args.src)
     if not f.is_file():
@@ -710,9 +750,13 @@ def cmd_write(args):
                       f"version and miss the Document ID; run `{PROG} begin \"{f}\"` again")
     if not pathlib.Path(rec["archive"]).is_file():
         raise Refused(f"the archive copy {rec['archive']} isn't there; run begin again")
-    if not same_file(f, rec):
-        raise Refused(f"{f.name} isn't the same file begin recorded (its file ID changed: renamed, replaced, or "
-                      "copied over). Find out what happened before writing anything")
+    verdict, detail, notes = item_check(f, rec)
+    if verdict != "same":
+        raise Refused(f"{f.name} isn't the same file begin recorded" + (" (can't tell)" if verdict == "unknown" else "")
+                      + f": {detail}. Find out what happened before writing anything")
+    stops = sync_stops(f)
+    if stops:
+        raise Refused(f"{f.name}: {stops[0]}")
     locks = lock_files(f)
     if locks:
         raise Refused(f"{f.name} is open in Office ({locks[0].name} beside it): close it, then write")
@@ -744,8 +788,10 @@ def cmd_write(args):
         out.truncate()
         out.flush()
         os.fsync(out.fileno())
-    if not same_file(f, rec):
-        raise Refused(f"{f.name}'s file ID changed during the write; check the file (its content before is in {backup})")
+    verdict, detail, _ = item_check(f, rec)
+    if verdict != "same":
+        raise Refused(f"{f.name} changed identity during the write ({detail}); check the file (its content before "
+                      f"is in {backup})")
     after = doc_id(f) if is_opc(f) else None
     if not same_id(after, rec.get("doc_id")):
         raise Refused(f"{f.name}'s Document ID changed during the write (content before is in {backup})")
@@ -753,7 +799,8 @@ def cmd_write(args):
     rec["last_sha256"] = digest
     rec["writes"].append({"at": now(), "from": str(s.resolve()), "sha256": digest, "size": len(data)})
     save_record(f, rec)
-    return 0, {"ok": True, "file": rec["file"], "bytes": len(data), "same_file_id": True,
+    return 0, {"ok": True, "file": rec["file"], "bytes": len(data), "same_file_id": same_file(f, rec),
+               "same_item": detail, "notes": notes,
                "doc_id": rec.get("doc_id"), "before_write": str(backup)}
 
 
@@ -770,8 +817,16 @@ def cmd_check(args):
         warn.append(f"the record is from an older {PROG} (before Kit 1.8.10), which could misread the version, the "
                     "Document ID, and the Document History table; the version and history aren't checked. Run begin "
                     "again before the next change")
-    (ok if same_file(f, rec) else fail).append("same file ID as at begin" if same_file(f, rec) else
-                                               "file ID changed since begin: renamed, replaced, or copied over")
+    verdict, detail, notes = item_check(f, rec)
+    if verdict == "same":
+        ok.append(f"same item as at begin ({detail})" if rec.get("sp") else "same file ID as at begin")
+        warn.extend(notes)
+    elif rec.get("sp"):
+        fail.append(("can't tell it's the same item as at begin: " if verdict == "unknown" else
+                     "not the same item as at begin: ") + detail
+                    + ("" if "file ID" not in detail else " (file ID changed since begin)"))
+    else:
+        fail.append("file ID changed since begin: renamed, replaced, or copied over")
     now_id = doc_id(f) if is_opc(f) else None
     if same_id(now_id, rec.get("doc_id")):
         ok.append(f"Document ID unchanged ({show_id(now_id)})" if now_id else "no Document ID, as at begin")
@@ -1039,8 +1094,11 @@ def show(name, code, out):
         print(f"  Document ID: {out['doc_id']['id'] if out['doc_id'] else 'none'}")
         print(f"Edit a scratch copy, then: {PROG} write \"{out['file']}\" --from SCRATCH")
     elif name == "write":
-        print(f"{PROG}: wrote {out['bytes']} bytes into {pathlib.Path(out['file']).name} in place; same file ID"
+        print(f"{PROG}: wrote {out['bytes']} bytes into {pathlib.Path(out['file']).name} in place; "
+              + (out.get("same_item") or "same file ID")
               + (f", Document ID {out['doc_id']['id']} kept" if out.get("doc_id") else ""))
+        for n in out.get("notes") or []:
+            print(f"  note: {n}")
         print(f"  its content before the write: {out['before_write']}")
         print(f"Then: {PROG} check \"{out['file']}\"")
     elif name == "check":

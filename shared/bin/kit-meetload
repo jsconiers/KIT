@@ -35,6 +35,20 @@
         the series or take it by mail (--write saves it to briefs/drafts/; nothing is ever sent). Minutes come from
         the library's artifacts/*/meetings/ files dated the meeting's day that share its title's words
 
+  kit-meetload timemap [--week this|last|next|DATE] [--profile P] [--json FILE | --ics FILE] [--write]
+  kit-meetload timemap brief [--profile P]
+        your week by project (1.8.32): each meeting, and each block of your own time, matched to a project in the
+        demand register (its demand or ticket number in the title, the project's name, or two of the words that set
+        its demands apart), or first to a rule of yours in memory/context/timemap.md ("- WORDS, WORDS => PROJECT"
+        lines under "## Rules"); then the hours per project and their share of your working hours, what isn't
+        tied to a project, and where the hours don't follow the register's priorities (a high-priority project that
+        got no time, a lower-priority one that took the most). The window is last week (Monday to Sunday) unless
+        --week says otherwise. --write saves briefs/timemap-<monday>.md and .json (kit-oneonone status reads the
+        JSON for "where the time went"); brief prints the weekly review's lines, [work] for the work profile, with
+        project names and hours, never meeting titles. Only open demands count; with no register it says so.
+        With TIMEMAP_BRIEF="on" the weekly review runs `timemap brief --auto` (TIMEMAP_PROFILE, default work),
+        which also saves the map
+
 Declined meetings, events marked free, and all-day events never count. Meeting titles stay on this
 computer: the report is a local file, and the brief lines give counts, not titles. Settings in
 memory/context/calendar.md; MEETLOAD_FOCUS_MIN (default 90) and MEETLOAD_BUFFER_MIN (default 5, the gap
@@ -857,6 +871,244 @@ def cmd_declutter(argv):
     return 0
 
 
+# ------------------------------------------------------------------ the time map (1.8.32)
+CLOSED = re.compile(r"(?i)^(?:closed|resolved|cancell?ed|completed?|done|rejected|withdrawn)\b")
+COMMON = set("""meeting meetings sync syncs call calls review reviews weekly daily monthly update updates check checkin
+check-in catch catchup catch-up 1:1 one on discussion discuss session working workshop team teams project projects
+demand demands ticket tickets request requests the and for with from about plus prep planning plan status standup
+stand-up touch base office hours ask chat follow followup follow-up kickoff kick-off new phase work""".split())
+
+
+def _cells(line):
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def register():
+    """(path, {project: {"numbers", "words", "priority", "rank"}}) from the demand register's open rows, or
+    (path or None, {}) when there's none."""
+    root = kd.library_root()
+    rel = re.match(r"`([^`]+)`", kd.setting(kd.read(kd.CONTEXT / "demands.md"), "Register") or "")
+    path = pathlib.Path(os.path.expanduser(rel.group(1))) if rel else pathlib.Path("demands/REGISTER.md")
+    if not path.is_absolute():
+        if not root:
+            return None, {}
+        path = root / path
+    text = kd.read(path)
+    if not text:
+        return path, {}
+    projects = {}
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        if not (lines[i].strip().startswith("|") and i + 1 < len(lines) and re.match(r"^\s*\|?\s*:?-{2,}", lines[i + 1])):
+            i += 1
+            continue
+        head = [h.lower() for h in _cells(lines[i])]
+        col = lambda *names: next((j for j, h in enumerate(head) if any(n == h or n in h.split() for n in names)), None)  # noqa: E731
+        pcol, ncol, tcol = col("project"), col("#", "number", "demand", "ticket", "id"), col("title", "summary", "name")
+        scol, prcol = col("status", "state"), col("priority", "prio")
+        i += 2
+        while i < len(lines) and lines[i].strip().startswith("|"):
+            row = _cells(lines[i])
+            i += 1
+            get = lambda j: row[j] if j is not None and j < len(row) else ""  # noqa: E731
+            if pcol is None or not get(pcol) or CLOSED.match(get(scol)):
+                continue
+            pr = get(prcol).lower()
+            rank = (1 if re.search(r"\b(?:p?1|high|critical|urgent|top)\b", pr) else
+                    3 if re.search(r"\b(?:p?[3-5]|low|minor)\b", pr) else 2 if pr else None)
+            p = projects.setdefault(get(pcol), {"numbers": set(), "titles": [], "rank": None, "priority": ""})
+            if get(ncol):
+                p["numbers"].add(get(ncol).strip("[]` "))
+            if get(tcol):
+                p["titles"].append(get(tcol))
+            if rank and (p["rank"] is None or rank < p["rank"]):
+                p["rank"], p["priority"] = rank, get(prcol)
+    return path, projects
+
+
+def _words(text):
+    return {w for w in re.findall(r"[a-z][a-z0-9-]{2,}", (text or "").lower()) if w not in COMMON}
+
+
+def tm_rules():
+    """[(phrases, project)] from memory/context/timemap.md's "## Rules" lines: "- WORDS, WORDS => PROJECT"."""
+    out, on = [], False
+    for line in kd.read(kd.CONTEXT / "timemap.md").splitlines():
+        if line.startswith("## "):
+            on = line[3:].strip().lower().startswith("rule")
+            continue
+        m = re.match(r"^\s*[-*]\s+(.+?)\s*=>\s*(.+?)\s*$", line) if on else None
+        if m:
+            out.append(([x.strip().lower() for x in m.group(1).split(",") if x.strip()], m.group(2).strip()))
+    return out
+
+
+def match_project(title, projects, rules, distinct):
+    """(project, how) for an event title, or (None, "")."""
+    low = title.lower()
+    for phrases, proj in rules:
+        if any(re.search(r"(?<![\w-])" + re.escape(ph) + r"(?![\w-])", low) for ph in phrases):
+            return proj, "your rule"
+    for proj, p in projects.items():
+        for n in p["numbers"]:
+            if n and re.search(r"(?<![\w-])" + re.escape(n.lower()) + r"(?![\w-])", low):
+                return proj, f"demand {n}"
+    for proj in sorted(projects, key=len, reverse=True):
+        if len(proj) >= 4 and re.search(r"(?<![\w-])" + re.escape(proj.lower()) + r"(?![\w-])", low):
+            return proj, "the project's name"
+    best, n = None, 0
+    tw = _words(title)
+    for proj, words in distinct.items():
+        k = len(tw & words)
+        if k >= 2 and k > n:
+            best, n = proj, k
+    return (best, "its words") if best else (None, "")
+
+
+def time_map(meetings, blocks, start, end, profile, wh, projects, rules):
+    seen = {}
+    for p, info in projects.items():
+        for w in _words(p + " " + " ".join(info["titles"])):
+            seen.setdefault(w, set()).add(p)
+    distinct = {p: {w for w in _words(p + " " + " ".join(info["titles"])) if len(seen[w]) == 1}
+                for p, info in projects.items()}
+    rows, loose = {}, []
+    for kind, evs in (("meeting", meetings), ("block", blocks)):
+        for e in evs:
+            s, t = max(e["s"], dt.datetime.combine(start, dt.time())), min(e["e"], dt.datetime.combine(end, dt.time()))
+            if t <= s:
+                continue
+            h = (t - s).total_seconds() / 3600
+            proj, how = match_project(e["title"], projects, rules, distinct)
+            if proj:
+                r = rows.setdefault(proj, {"project": proj, "hours": 0.0, "meetings": 0, "blocks": 0, "how": set()})
+                r["hours"] += h
+                r["meetings" if kind == "meeting" else "blocks"] += 1
+                r["how"].add(how)
+            else:
+                loose.append((h, e["title"], kind))
+    total_work = sum(hours([[a, b]]) for a, b in (day_bounds(start + dt.timedelta(days=i), profile, wh)
+                                                    for i in range((end - start).days)
+                                                    if work_day(start + dt.timedelta(days=i), profile)))
+    out = sorted(rows.values(), key=lambda r: -r["hours"])
+    for r in out:
+        info = projects.get(r["project"], {})
+        r.update(hours=round(r["hours"], 1), how=sorted(r["how"]), priority=info.get("priority", ""),
+                 rank=info.get("rank"), share=round(100 * r["hours"] / total_work) if total_work else None)
+    mism = []
+    for p, info in projects.items():
+        if info.get("rank") == 1 and p not in rows:
+            mism.append(f"{p} is high priority ({info['priority']}) and got no time")
+    if out and out[0].get("rank") and out[0]["rank"] > 1:
+        higher = [p for p, info in projects.items() if info.get("rank") and info["rank"] < out[0]["rank"]]
+        if higher:
+            mism.append(f"{out[0]['project']} ({out[0]['priority'] or 'lower priority'}) took the most time, "
+                        f"{out[0]['hours']:g}h, ahead of higher-priority {', '.join(sorted(higher)[:3])}")
+    return {"projects": out, "unassigned_hours": round(sum(h for h, _, _ in loose), 1),
+            "unassigned": sorted(loose, key=lambda x: -x[0]), "working_hours": round(total_work, 1),
+            "mismatches": mism}
+
+
+def cmd_timemap(argv):
+    brief = bool(argv) and argv[0] == "brief"
+    if brief:
+        argv = argv[1:]
+    if flag(argv, "--auto"):            # the weekly run's call: only with TIMEMAP_BRIEF on, and it saves the map
+        if setting("TIMEMAP_BRIEF", "off").lower() not in ("on", "yes", "true", "1"):
+            return 0
+        argv += ["--write"] + ([] if "--profile" in argv else ["--profile", setting("TIMEMAP_PROFILE", "work")])
+    profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
+    if profile not in ("work", "personal"):
+        raise Fail("--profile is work or personal")
+    week, js, ics = opt(argv, "--week", "last"), opt(argv, "--json"), opt(argv, "--ics")
+    write = flag(argv, "--write")
+    if argv:
+        raise Fail(f"unknown: {' '.join(argv)} (kit-meetload --help)")
+    monday = today() - dt.timedelta(days=today().weekday())
+    if week in ("this", "last", "next"):
+        start = monday + dt.timedelta(days={"this": 0, "last": -7, "next": 7}[week])
+    else:
+        try:
+            d = kd.parse_date(week) or dt.date.fromisoformat(week)
+        except ValueError:
+            raise Fail(f"--week is this, last, next, or a date: {week!r}")
+        start = d - dt.timedelta(days=d.weekday())
+    end = start + dt.timedelta(days=7)
+    s_dt, e_dt = dt.datetime.combine(start, dt.time()), dt.datetime.combine(end, dt.time())
+    path, projects = register()
+    if not projects:
+        if brief:
+            return 0
+        raise Fail("no open demands to map the week to: the demand register "
+                   + (f"({path}) has no open rows with a project" if path else "isn't set up (memory/context/demands.md)"))
+    if js:
+        raw, source = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig")), pathlib.Path(js).name
+    elif ics:
+        raw, source = from_ics(ics, s_dt, e_dt), pathlib.Path(ics).name
+    else:
+        raw, source = from_kitcal(start, end), "the calendar on this computer (kitcal)"
+    wh0, wh1, _note = working_hours()
+    meetings, blocks, _spans = normalize(raw, s_dt, e_dt, profile)
+    tm = time_map(meetings, blocks, start, end, profile, (wh0, wh1), projects, tm_rules())
+    tag = "[work] " if profile == "work" else ""
+    if brief and write:
+        save_timemap(start, profile, tm, report_text(tm, start, profile, source))
+    if brief:
+        if not tm["projects"] and not tm["unassigned_hours"]:
+            return 0
+        print("Time by project" + (" [work]" if tag else ""))
+        top = ", ".join(f"{r['project']} {r['hours']:g}h" for r in tm["projects"][:4])
+        print(f"- {tag}Week of {kd.fmt(start)}: " + (top or "no time on a project")
+              + (f"; {tm['unassigned_hours']:g}h not tied to a project" if tm["unassigned_hours"] else ""))
+        for m in tm["mismatches"][:3]:
+            print(f"- {tag}{m}")
+        return 0
+    text = report_text(tm, start, profile, source)
+    print(text, end="")
+    if write:
+        base = save_timemap(start, profile, tm, text)
+        print(f"Saved {base.with_suffix('.md')} and .json")
+    return 0
+
+
+def save_timemap(start, profile, tm, text):
+    base = KIT / "briefs" / f"timemap-{start.isoformat()}"
+    base.parent.mkdir(parents=True, exist_ok=True)
+    base.with_suffix(".md").write_text(text, encoding="utf-8")
+    data = {"week": kd.fmt(start), "profile": profile, "working_hours": tm["working_hours"],
+            "projects": [{k: r[k] for k in ("project", "hours", "meetings", "blocks", "priority", "share")}
+                         for r in tm["projects"]],
+            "unassigned_hours": tm["unassigned_hours"], "mismatches": tm["mismatches"]}
+    base.with_suffix(".json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return base
+
+
+def report_text(tm, start, profile, source):
+    lines = [f"Time by project, week of {kd.fmt(start)} ({profile} profile; {source})", ""]
+    for r in tm["projects"]:
+        bits = [f"{r['meetings']} meeting{'s' if r['meetings'] != 1 else ''}"] + (
+            [f"{r['blocks']} block{'s' if r['blocks'] != 1 else ''} of your own"] if r["blocks"] else [])
+        lines.append(f"  {r['project']}" + (f" ({r['priority']})" if r["priority"] else "")
+                     + f": {r['hours']:g}h" + (f", {r['share']}% of working hours" if r["share"] is not None else "")
+                     + f" ({', '.join(bits)}; matched by {', '.join(r['how'])})")
+    if not tm["projects"]:
+        lines.append("  No meeting or block matched a project.")
+    if tm["unassigned"]:
+        lines.append(f"  Not tied to a project: {tm['unassigned_hours']:g}h: "
+                     + "; ".join(f"{kd.clip(t, 40)} {h:g}h" for h, t, _ in tm["unassigned"][:8])
+                     + ("; ..." if len(tm["unassigned"]) > 8 else ""))
+    lines.append("")
+    if tm["mismatches"]:
+        lines.append("Priority check:")
+        lines += [f"  {m}" for m in tm["mismatches"]]
+    else:
+        lines.append("Priority check: the hours follow the register's priorities.")
+    lines.append("\nA rule of your own maps a meeting the register can't: \"- WORDS => PROJECT\" under \"## Rules\" in "
+                 "memory/context/timemap.md.")
+    return "\n".join(lines) + "\n"
+
+
 def opt(argv, name, default=None):
     if name in argv:
         i = argv.index(name)
@@ -885,6 +1137,8 @@ def main(argv):
             return cmd_focus(argv[1:])
         if argv and argv[0] == "declutter":
             return cmd_declutter(argv[1:])
+        if argv and argv[0] == "timemap":
+            return cmd_timemap(argv[1:])
         brief = bool(argv) and argv[0] == "brief"
         if brief:
             argv = argv[1:]

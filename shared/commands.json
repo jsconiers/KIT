@@ -18,7 +18,7 @@
     {
       "name": "kit-queue",
       "area": "day",
-      "help": "Queue hygiene: stale items, likely duplicates, the trend; applies verdicts you approve",
+      "help": "Queue hygiene: stale items, likely duplicates, items already settled (shipped or recovered), the trend; applies verdicts you approve, and `auto` drops a settled item itself once the brief has proposed it for QUEUE_AUTO_DAYS days with no answer (QUEUE_AUTO=\"on\"; logged, with the queue backed up first)",
       "changes": "the queue"
     },
     {
@@ -58,11 +58,11 @@
     {
       "name": "kit-commitments",
       "area": "day",
-      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions; you confirm with `mark` (it asks, and each verdict is logged with who gave it)",
+      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions, and (`chat`) from a pasted chat (WhatsApp, Teams, Slack, or Name: lines): what you promised, and what others promised you as waiting-on rows; you confirm with `mark` (it asks, and each verdict is logged with who gave it)",
       "changes": {"mark": "your verdicts on proposed commitments"},
       "session": {
-        "allow": ["sweep", "sweep *"],
-        "allow_why": "sweep reads session journals and, with --write, saves only Kit's own commitments list.",
+        "allow": ["sweep", "sweep *", "chat", "chat *"],
+        "allow_why": "sweep and chat read session journals or a pasted chat and, with --write, save only Kit's own commitments list.",
         "ask": ["mark *"],
         "ask_why": "mark records your verdict on a proposed commitment, so it asks every time.",
         "retired_allow": ["mark *"]
@@ -105,7 +105,7 @@
     {
       "name": "kit-oneonone",
       "area": "day",
-      "help": "One-page prep for your 1:1 with your manager (by role); `--done` records the date"
+      "help": "One-page prep for your 1:1 with your manager (by role); `--done` records the date; `status` writes the one-page status for your manager from work items only: done, in progress, the next 7 days, risks and blockers, what you need from them, and where the time went (STATUS_PAGE_WORDS)"
     },
     {
       "name": "kit-wins",
@@ -145,7 +145,7 @@
     {
       "name": "kit-meetload",
       "area": "day",
-      "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; `focus` turns the week's three priorities into focus blocks around your meetings, the hours in FOCUS_AVOID (trading hours, say), and the rest day, drafted as holds; `declutter` finds a recurring meeting you declined, skipped, or sat through without a part three times running and drafts a note to step out or take it by mail; reads the calendar, a JSON file, or an .ics export",
+      "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; `focus` turns the week's three priorities into focus blocks around your meetings, the hours in FOCUS_AVOID (trading hours, say), and the rest day, drafted as holds; `declutter` finds a recurring meeting you declined, skipped, or sat through without a part three times running and drafts a note to step out or take it by mail; `timemap` is the week's meeting hours by project, matched to the demand register (rules in memory/context/timemap.md; `--write`, `--json`, `--ics`), and the weekly review shows last week's with TIMEMAP_BRIEF=\"on\"; reads the calendar, a JSON file, or an .ics export",
       "session": {
         "allow": ["*"],
         "allow_why": "It reads the calendar and the minutes; it writes only Kit's own files: the report with --write, holds to open with --holds and focus, and declutter's drafts with --write. Nothing reaches the calendar or anyone's mail."
@@ -342,11 +342,33 @@
     {
       "name": "kit-inplace",
       "area": "arch",
-      "help": "Edit-in-place guard for documents in a shared library or synced team folder: `begin FILE` copies it to `archive/` as `<name> v<version>` (never over an existing copy) and records its file ID, Document ID, and version; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a swapped or renamed file, a missing archive copy, a lost or changed Document ID, a file open in Office, or one changed since; `check FILE` confirms the same file and Document ID and warns when the version or Document History wasn't updated; `history-row FILE --from SCRATCH` drafts the Document History row (version, date, author, and a summary of what changed against the archive copy) in the table's own columns, for you to paste; `diff FILE [--from SCRATCH]` shows what changed against the archive copy (or what a write would change) section by section, with the version and the history rows added (`--html`, `--deck`, `--write`)",
+      "help": "Edit-in-place guard for documents in a shared library or synced team folder: `begin FILE` copies it to `archive/` as `<name> v<version>` (never over an existing copy) and records its file ID, SharePoint item (kit-spcheck), Document ID, and version; `write FILE --from SCRATCH` puts a scratch copy's content into the same file, refusing a swapped or renamed file, a different SharePoint item, a copy the sync client hasn't settled, a missing archive copy, a lost or changed Document ID, a file open in Office, or one changed since; `check FILE` confirms the same file and Document ID and warns when the version or Document History wasn't updated; `history-row FILE --from SCRATCH` drafts the Document History row (version, date, author, and a summary of what changed against the archive copy) in the table's own columns, for you to paste; `diff FILE [--from SCRATCH]` shows what changed against the archive copy (or what a write would change) section by section, with the version and the history rows added (`--html`, `--deck`, `--write`)",
       "changes": "shared documents",
       "session": {
         "allow": ["status *", "check *", "history-row *", "diff *"],
         "allow_why": "Its reading commands (history-row only drafts a row; diff writes only its own report in Kit's briefs); begin and write change a shared document, so Claude Code asks."
+      }
+    },
+    {
+      "name": "kit-spcheck",
+      "area": "arch",
+      "help": "SharePoint item identity for a synced document: the sync client's item ID (OneDrive on a Mac through fileproviderctl, on Windows through the shell's properties), the Document ID and its GUID inside the file, and the file ID. `FILE` shows it, `before FILE` records it, and `after FILE` says whether a write kept the same SharePoint item (same, different, or unknown, and why), warning when the copy isn't uploaded yet and stopping on a conflict or a newer version in the cloud; kit-inplace makes the same check around each write (`--json`)",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It reads the file and the sync client's record of it, and keeps only Kit's own note of the identity."
+      }
+    },
+    {
+      "name": "kit-derive",
+      "area": "arch",
+      "help": "Master-first documents: one master Word file and the copies made from it, with a manifest beside the master naming each copy's file, the sections it keeps or drops, and its title. `plan` shows what each copy would hold, `drift` the copies whose sections no longer match the master (and any edited directly), `build` writes the copies (`--out`), and `push` puts them into the shared copies through kit-inplace, skipping one edited directly unless `--force` (`--only NAME`, `--json`)",
+      "changes": {
+        "build": "the copies' files",
+        "push": "shared documents"
+      },
+      "session": {
+        "allow": ["plan *", "drift *"],
+        "allow_why": "plan and drift only read the master and its copies; build writes files and push changes shared documents, so Claude Code asks."
       }
     },
     {
@@ -729,6 +751,15 @@
       }
     },
     {
+      "name": "kit-archradar",
+      "area": "arch",
+      "help": "Architecture decision radar from Kit's registers, no model call: decisions in the last 30 days, ADRs waiting on a decision longer than ARCH_RADAR_WAIT_DAYS, revisit dates fired or coming, reference architectures past or near their next review, exceptions expired or expiring, and end of support, as needs attention now, the last 30 days, waiting, and the months ahead (`--back`, `--ahead`, `--json`, `--write`); the weekly review shows what needs attention with `ARCH_RADAR=\"on\"`",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "The radar reads Kit's registers and writes only Kit's own files (briefs/archradar-*)."
+      }
+    },
+    {
       "name": "kit-questions",
       "area": "arch",
       "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers (`--by ROLE` for who actually answered), show where each answer goes. `map` is the contact map by role (who answers what, how fast, and the questions that went to the wrong team first); `route TEXT` says which role to ask; `register` lists every open question across the projects with its owner, wait, and what it holds up, and `--chase` drafts one message per owner role (never sent); `sync` checks the tracker, the drafts' open-questions section, and the open-questions document agree (exit 1 when they don't, so a build can stop on it)",
@@ -747,6 +778,24 @@
       }
     },
     {
+      "name": "kit-holes",
+      "area": "arch",
+      "help": "Holes across a project's documents: TBDs, owners given as a person's name or address instead of a role, risks with no owner, and which of them another document already settles (a TBD answered elsewhere, a risk's owner in another draft). Reads the newest version of each draft in the project, or the files you name; `--write` saves the report in the project's reviews/ (`--json`). Exit 1 when it finds any",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It reads the project's drafts and writes only its own report in the project's reviews/."
+      }
+    },
+    {
+      "name": "kit-precheck",
+      "area": "arch",
+      "help": "The writer's self-check before a draft goes to review: the template check, the cover check (Word and decks), acronyms, the fact sheet (when the project has one), the page budget (when set), the holes check, and IA drift for a GDS with an IA, with the duplicate, reading time, and legibility checks as notes; one line each, fixes first. The GDS and IA writers run it and report it (`--type`, `--ia`, `--json`, `--write` saves it in reviews/). Exit 1 when something needs fixing",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It runs Kit's read-only document checks and writes only its own report in the project's reviews/."
+      }
+    },
+    {
       "row": "`doctor.py --readiness`",
       "of": "shared/doctor.py",
       "area": "arch",
@@ -760,7 +809,7 @@
     {
       "name": "kit-stakeholders",
       "area": "arch",
-      "help": "Stakeholder map by role (never names) from the demand register, minutes, status reports, intake notes, and RACI tables; `--raci` drafts the RACI matrix, deliverables by role, with one Accountable each and the inferred letters starred"
+      "help": "Stakeholder map by role (never names) from the demand register, minutes, status reports, intake notes, and RACI tables; `--raci` drafts the RACI matrix, deliverables by role, with one Accountable each and the inferred letters starred; `--prep ROLE` is the prep sheet for a meeting with that role: their projects, what you owe them and they owe you, open questions and decisions waiting on them, the last minutes, and talking points (`--project`, `--write`)"
     },
     {
       "name": "kit-labcheck",
@@ -938,7 +987,7 @@
     {
       "name": "kit-connect",
       "area": "ops",
-      "help": "Connector check: guard, credentials by name, Claude Code health"
+      "help": "Connector check: guard, credentials by name, Claude Code health; a server Claude Code doesn't list says why (folder not trusted, turned off, waiting for your approval, or not configured)"
     },
     {
       "name": "kit-mcp-env",
@@ -959,7 +1008,7 @@
     {
       "name": "kit-backup",
       "area": "ops",
-      "help": "Checked archive of Kit's folder and history to a folder you choose (local or shared), encrypted on request; `verify`, `restore`"
+      "help": "Checked archive of Kit's folder and history to a folder you choose (local or shared), encrypted on request; `verify`, `restore`; `offsite` copies the newest checked backup to a folder off this computer and re-checks the copies there (BACKUP_OFFSITE)"
     },
     {
       "name": "kit-audit-export",
@@ -1232,7 +1281,7 @@
     {
       "name": "kit-update",
       "area": "ops",
-      "help": "Shows what's new on GitHub; `--apply` moves your clone and reinstalls, or just reinstalls when the clone is current but the install isn't; `--reinstall` reinstalls anyway. `--zip FILE` checks a release zip (for installs with no clone) and shows what it would change; `--zip FILE --apply` installs it and keeps it for rollback"
+      "help": "Shows what's new on GitHub; `--apply` moves your clone and reinstalls, or just reinstalls when the clone is current but the install isn't; `--reinstall` reinstalls anyway. `--zip FILE` checks a release zip (for installs with no clone) and shows what it would change; `--zip FILE --apply` installs it and keeps it for rollback; the zip's signature (`--sig`, else FILE.sig beside it) is checked against RELEASE_SIGNERS or RELEASE_CA: one that doesn't check out always refuses, and RELEASE_REQUIRE_SIGNATURE=\"on\" refuses an unsigned zip or an untrusted signer"
     },
     {
       "name": "kit-version",
@@ -1261,7 +1310,16 @@
       "name": "kit-release",
       "area": "ops",
       "path": false,
-      "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; `--publish` then scans the outgoing commits for secrets (your own scan with RELEASE_SCAN_CMD, or the built-in patterns and RELEASE_SCAN_PATTERNS), pushes the branch (RELEASE_PUSH_CMD, or git push), and only then the tag, and makes the GitHub release with the zip and its notes (gh); `--publish-only` publishes a release already cut. Without them it never pushes"
+      "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; `--publish` then scans the outgoing commits for secrets (your own scan with RELEASE_SCAN_CMD, or the built-in patterns and RELEASE_SCAN_PATTERNS), pushes the branch (RELEASE_PUSH_CMD, or git push), and only then the tag, and makes the GitHub release with the zip and its notes (gh); `--publish-only` publishes a release already cut. Without them it never pushes. `--sign` (RELEASE_SIGN) or `--sign-with HOW` signs the zip with any certificate you have (kit-sign), and the release carries the signature"
+    },
+    {
+      "name": "kit-sign",
+      "area": "ops",
+      "help": "Signs a file with any certificate you have, and checks a signature: `sign FILE --with HOW` writes a detached CMS signature (FILE.sig) with a PEM certificate and key (`pem:CERT,KEY`), a .p12 (`p12:FILE`), the macOS Keychain (`keychain:NAME`), or the Windows certificate store (`windows:THUMBPRINT`), the password from an environment variable or a Keychain item you name, never typed in; `verify FILE` checks it against the fingerprints you trust (RELEASE_SIGNERS, `--signer`) or a CA bundle (RELEASE_CA, `--ca`); `fingerprint CERT` prints a certificate's SHA-256 to trust. kit-release `--sign` and kit-update `--sig` use it",
+      "session": {
+        "allow": ["verify *", "fingerprint *"],
+        "allow_why": "verify and fingerprint only read; sign uses your key, so Claude Code asks."
+      }
     },
     {
       "name": "kit-printpatch",
@@ -1276,7 +1334,7 @@
     {
       "name": "connector-guard",
       "area": "internal",
-      "help": "the read-only hook and audit log, with each result's size and stated total"
+      "help": "the read-only hook and audit log, with each result's size and stated total; the live filter check tells Claude to narrow a query that came back unfiltered (filter_check in connector-guard.json)"
     },
     {
       "name": "kit-hook",
@@ -1287,7 +1345,7 @@
       "name": "kit-audit",
       "area": "internal",
       "path": true,
-      "help": "daily and weekly audit checks"
+      "help": "daily and weekly audit checks, including a connector tool used for the first time and whether the live filter check's flags were followed"
     },
     {
       "name": "kit-publish",
@@ -1313,8 +1371,8 @@
       "name": "kit-briefprep",
       "area": "internal",
       "path": false,
-      "help": "The runner's three calls for Kit's own parts of the brief: `before` (what changed, texts that didn't go, decisions waiting, brief tuning, the sent-text audit, the principles waived most), `after-model` (\"Not in this brief\" and the audience preview), and `delivered` (the state the next brief compares with)",
-      "changes": "the brief's extra sections and Kit's brief state"
+      "help": "The runner's three calls for Kit's own parts of the brief: `before` (what changed, texts that didn't go, decisions waiting, brief tuning, the sent-text audit, the principles waived most, settled queue items dropped, and in the weekly review the time map and the architecture radar), `after-model` (\"Not in this brief\" and the audience preview), and `delivered` (the state the next brief compares with)",
+      "changes": "the brief's extra sections, Kit's brief state, and (with QUEUE_AUTO on) settled queue items"
     }
   ]
 }

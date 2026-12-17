@@ -24,6 +24,14 @@ pre   Allows a call only when its connector (MCP server) is in allowed_servers a
 post  Logs the size of the result, whether it was an error, and the result's total count when the
       response states one at its top level (result_total, so kit-audit can spot an ignored filter).
       Result contents are never logged.
+      The live filter check (1.8.32): when a search-type call's result shows its filter was ignored (a total
+      far above what was asked for, more rows than its limit, or the same total as a different query to the
+      same tool in this session), the guard tells the agent at once: don't treat the result as filtered, retry
+      once with a narrower query, and if that comes back the same, report that the connector ignored the filter
+      and give counts, not conclusions. The record gets filter_flag (the reason, with counts only). After two
+      flags for the same tool in a session it says to stop retrying. Thresholds in connector-guard.json's
+      "filter_check" ({"total_min": 1000, "limit_factor": 20, "same_min": 100, "same_pct": 1, "rows": true,
+      "off": false}); the same defaults as kit-audit's after-the-fact check.
 fail  Logs a failed call. Claude Code runs PostToolUse only when a call succeeds; a failed call (an
       auth error, a timeout, a server that's down) runs PostToolUseFailure instead. Without this
       hook, failed calls leave a "pre" record with no result. Logged as a "post" record with
@@ -218,6 +226,145 @@ def result_total(resp):
     return found
 
 
+SEARCH_WORDS = {"search", "query", "list", "find", "browse", "lookup"}
+LIMIT_KEYS = ("limit", "max_results", "maxResults", "sysparm_limit", "page_size", "pageSize", "per_page", "top",
+              "size", "rows", "max")
+PAGING_KEYS = {k.lower() for k in LIMIT_KEYS} | {"offset", "start", "startat", "start_at", "page", "cursor",
+                                                  "sysparm_offset", "skip", "next_page_token", "page_token"}
+ROW_KEYS = ("records", "items", "results", "data", "rows", "issues", "value", "entries", "hits", "result")
+FILTER_DEFAULTS = {"total_min": 1000, "limit_factor": 20, "same_min": 100, "same_pct": 1, "rows": True, "off": False}
+
+
+def as_int(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, str) and v.strip().isdigit():
+        return int(v.strip())
+    return None
+
+
+def row_count(resp):
+    """How many rows a response holds at its top level: a list, or a list under a usual key, in the response
+    or in an MCP content list's JSON text blocks. None when it can't tell. Only the count is kept."""
+    def from_obj(o):
+        if isinstance(o, list):
+            return len(o)
+        if isinstance(o, dict):
+            for k in ROW_KEYS:
+                v = o.get(k)
+                if isinstance(v, list):
+                    return len(v)
+                if isinstance(v, dict):
+                    for k2 in ROW_KEYS:
+                        if isinstance(v.get(k2), list):
+                            return len(v[k2])
+        return None
+    blocks = resp.get("content") if isinstance(resp, dict) and isinstance(resp.get("content"), list) else None
+    if blocks is None and isinstance(resp, list) and resp and all(isinstance(b, dict) and "type" in b for b in resp):
+        blocks = resp
+    if blocks is not None:
+        texts = [b.get("text") for b in blocks if isinstance(b, dict) and isinstance(b.get("text"), str)]
+        for t in texts:
+            if t.lstrip()[:1] in "[{" and len(t) < 5_000_000:
+                try:
+                    n = from_obj(json.loads(t))
+                except ValueError:
+                    continue
+                if n is not None:
+                    return n
+        return None
+    return from_obj(resp)
+
+
+def query_key(inp):
+    """The query without its paging fields, as text, to tell different queries apart. Kept in memory only."""
+    inp = inp if isinstance(inp, dict) else {}
+    return json.dumps({k: v for k, v in inp.items() if str(k).lower() not in PAGING_KEYS}, sort_keys=True,
+                      default=str)
+
+
+def same_session_totals(cfg, session, tool, tail_bytes=1_000_000):
+    """[(tool_use_id, total, query key, flagged)] for this session's earlier results from the same tool, from the
+    end of this month's log (the last tail_bytes), pairing each result with its call's input."""
+    path = os.path.join(cfg["audit_dir"], f"connectors-{datetime.date.today():%Y-%m}.jsonl")
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - tail_bytes))
+            chunk = f.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    inputs, out = {}, []
+    for line in chunk.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(r, dict) or r.get("session") != session or r.get("tool") != tool:
+            continue
+        if r.get("event") == "pre":
+            inputs[r.get("tool_use_id")] = r.get("input")
+        elif r.get("event") == "post" and as_int(r.get("result_total")) is not None:
+            out.append((r.get("tool_use_id"), as_int(r["result_total"]), query_key(inputs.get(r.get("tool_use_id"))),
+                        bool(r.get("filter_flag"))))
+    return out
+
+
+def filter_check(cfg, data, total, rows):
+    """(reason, earlier flags) when this search's result shows its filter was ignored, else (None, 0)."""
+    th = dict(FILTER_DEFAULTS)
+    th.update(cfg.get("filter_check") or {})
+    if th.get("off"):
+        return None, 0
+    tool = data.get("tool_name") or ""
+    if not set(words(split(tool)[1])) & SEARCH_WORDS:
+        return None, 0
+    inp = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+    limit = next((as_int(inp.get(k)) for k in LIMIT_KEYS if as_int(inp.get(k)) is not None), None)
+    why = None
+    if total is not None and total > th["total_min"] and (limit is None or total > th["limit_factor"] * limit):
+        why = (f"it reports {total:,} matches for a request of at most {limit:,}" if limit is not None
+               else f"it reports {total:,} matches with no limit on the request")
+    elif th.get("rows") and rows is not None and limit is not None and limit > 0 and rows > limit:
+        why = f"it returned {rows:,} rows for a limit of {limit:,}, so the limit (and likely the filter) was ignored"
+    earlier = same_session_totals(cfg, data.get("session_id"), tool)
+    if why is None and total is not None and total >= th["same_min"]:
+        key = query_key(redact(inp))   # the log holds inputs redacted the same way
+        for _, t, k, _ in earlier:
+            if k != key and abs(t - total) <= max(t, total) * th["same_pct"] / 100:
+                why = f"it reports {total:,} matches, the same as a different query to this tool a moment ago"
+                break
+    flags = sum(1 for e in earlier if e[3])
+    return why, flags
+
+
+def filter_feedback(tool, why, flags):
+    """What the agent is told when a result looks unfiltered: stop using it as filtered, retry once narrower,
+    and after two flags for the tool in this session, stop retrying and report it."""
+    server, name = split(tool)
+    head = f"connector-guard: {server}'s {name} looks unfiltered: {why}. Don't treat this result as filtered or "
+    if flags >= 1:
+        return (head + "complete. This tool has now ignored the filter twice in this session: stop retrying. Report "
+                "that the connector isn't applying the filter, with the counts, and draw no conclusions from the rows.")
+    return (head + "complete, and don't pass its rows off as matches. Retry once with a narrower query: an exact "
+            "number or ID, a date range, a field you've checked the name of (look at one record's fields first), "
+            "or a smaller limit with an explicit sort order. If the narrower query comes back the same, report that "
+            "the connector ignored the filter and give the counts, not conclusions drawn from the rows.")
+
+
+def feedback(message):
+    """Tell the agent about a result (PostToolUse): Claude Code shows the reason to the model."""
+    with _ANSWER:
+        if _ANSWERED:
+            return
+        _ANSWERED.append(message)
+        print(json.dumps({"decision": "block", "reason": message}))
+        sys.stdout.flush()
+
+
 def main(event, agent, raw):
     data = json.loads(raw) if raw.strip() else {}
     tool = data.get("tool_name")
@@ -243,7 +390,21 @@ def main(event, agent, raw):
         total = result_total(resp)
         if total is not None:
             entry["result_total"] = total
-        write_log(load_config(), entry)
+        cfg = load_config()
+        why = None
+        if not entry["is_error"] and split(tool)[0]:
+            rows = row_count(resp)
+            if rows is not None:
+                entry["result_rows"] = rows
+            try:
+                why, flags = filter_check(cfg, data, total, rows)
+            except Exception:  # noqa: BLE001 - the check never stops the result from being logged
+                why, flags = None, 0
+            if why:
+                entry["filter_flag"] = why
+        write_log(cfg, entry)
+        if why:
+            feedback(filter_feedback(tool, why, flags))
     elif event == "fail":
         entry.update(event="post", hook="failure", result_bytes=0, is_error=True, error=scrub(data.get("error")),
                      is_interrupt=bool(data.get("is_interrupt")))

@@ -44,6 +44,15 @@ call's logged input; it reports the tool, time, total, and limit only, never the
 has no totals it says the check was not checkable. Thresholds in audit.md: `filter_total_min: 1000`,
 `filter_limit_factor: 20`, `filter_same_min: 100`, `filter_same_pct: 1`.
 
+First use of a tool name (1.8.32): an allowed connector call to a tool that no earlier call in the audit
+log, and no earlier run of kit-audit, has seen is a warning: a connector that gained a tool, or an agent
+reaching for one it never used. It names the tool, the agent, and the time. The tools seen so far are kept
+in audit-status.json's state (with the day each was first seen), so pruning old logs doesn't make them new
+again. With no history yet (a new install), it only builds that list.
+
+Live filter flags (1.8.32): a search the connector guard flagged as it happened (its result looked unfiltered)
+is counted, with whether the agent retried the tool with a narrower query in the same session.
+
 Severity: critical (act today), warning (look at it), info (standing known gaps and context).
 """
 import argparse
@@ -661,6 +670,8 @@ class Audit:
                      self.describe(noresult) + "." + hint + " Result sizes and failures for these calls are unknown.",
                      len(noresult))
         self.check_filters(pre, post)
+        self.check_first_use(start, pre)
+        self.check_live_filters(post, pre)
         nosess = [e for e in evs if not e.get("session")]
         if nosess:
             self.add("warning", "malformed", "Records with no session id", self.describe(nosess), len(nosess))
@@ -724,6 +735,55 @@ class Audit:
         if unchecked:
             self.notes.append(f"Filter check: {unchecked} search call{'s' if unchecked != 1 else ''} had no result "
                               "total, so they were not checkable.")
+
+    def check_first_use(self, start, pre):
+        """Allowed connector calls to a tool name never seen before: not in any earlier log record, and not in
+        the list earlier runs kept. Updates that list (tool -> the day it was first seen) for the next run."""
+        known = dict(self.state.get("tools_seen") or {})
+        history = {e.get("tool") for e in self.events if e["_t"] < start and e["event"] == "pre" and e["_server"]}
+        baseline = bool(known) or len({e["_t"].astimezone().date() for e in self.events
+                                       if e["_t"] < start}) >= self.th["min_baseline_days"]
+        new, seen_now = [], {}
+        for e in pre:
+            tool = e.get("tool")
+            if not e["_server"] or e.get("decision") != "allow" or not tool:
+                continue
+            if tool not in known and tool not in history and tool not in seen_now:
+                new.append(e)
+            seen_now.setdefault(tool, e)
+        for e in self.events:
+            if e["event"] == "pre" and e["_server"] and e.get("tool") and e.get("tool") not in known:
+                known[e["tool"]] = e["_t"].astimezone().date().isoformat()
+        self.state["tools_seen"] = dict(sorted(known.items()))
+        if not baseline:
+            if new:
+                self.notes.append(f"First-use check: building its list of known tools ({len(known)} so far); "
+                                  "a tool first called from now on will be flagged.")
+            return
+        if new:
+            self.add("warning", "first-use", "First call of a tool name never used before",
+                     "; ".join(f"{e.get('tool')} by {e.get('agent')} at {fmt(e['_t'])}" for e in new[:8])
+                     + (f"; and {len(new) - 8} more" if len(new) > 8 else "")
+                     + ". A connector may have gained a tool, or an agent reached for one it never used: check "
+                     "that the tool is what its name says before it's used again.", len(new))
+
+    def check_live_filters(self, post, pre):
+        """Searches the connector guard flagged as they happened (filter_flag on the post record), and whether
+        the agent then called the same tool again in the same session (a retry)."""
+        flagged = [p for p in post if p.get("filter_flag")]
+        if not flagged:
+            return
+        retried = 0
+        for p in flagged:
+            if any(e.get("session") == p.get("session") and e.get("tool") == p.get("tool") and e["_t"] > p["_t"]
+                   and e.get("decision") == "allow" for e in self.events if e["event"] == "pre"):
+                retried += 1
+        left = len(flagged) - retried
+        self.add("info" if not left else "warning", "filter-live", "Searches flagged as they happened",
+                 f"{len(flagged)} flagged by the connector guard ({', '.join(sorted({p.get('tool') for p in flagged}))}); "
+                 f"{retried} retried with another query in the same session"
+                 + (f", {left} not retried: their results may have been used unfiltered" if left else "") + ".",
+                 len(flagged))
 
     def is_auth(self, e):
         for k in ("error", "error_type", "error_class", "status", "message", "reason"):

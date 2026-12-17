@@ -15,6 +15,12 @@ In one go, from the clone this tool sits in (or --repo DIR):
      DIR (default dist/ in the clone, which git ignores) as KIT-VERSION-<commit>.zip, with the commit in the zip
      comment, checks it has one top-level folder with VERSION, kit/, shared/, and the installers, and
   6. prints its SHA-256 and writes it beside the zip (KIT-VERSION-<commit>.zip.sha256), to publish with it
+  7. with --sign (or RELEASE_SIGN set), signs the zip with your certificate, any certificate that can sign
+     (1.8.32): RELEASE_SIGN says how (pem:CERT.pem,KEY.pem, p12:FILE.p12, keychain:NAME, or windows:THUMBPRINT;
+     --sign-with overrides it), and its password, if any, comes from the environment variable RELEASE_SIGN_PASS_ENV
+     names or the Keychain item RELEASE_SIGN_PASS_KEYCHAIN names. The signature (KIT-VERSION-<commit>.zip.sig, a
+     detached CMS signature with the certificate inside) is published beside the zip; adopters check it with
+     kit-update --zip, trusting the certificate's SHA-256 fingerprint (kit-sign fingerprint) in RELEASE_SIGNERS
 
 --dry-run shows every change and builds nothing. Without --publish it never pushes: push the commit and the tag
 yourself (git push --follow-tags).
@@ -270,7 +276,29 @@ def zip_for(repo, version, out_dir):
     return zpath, sha
 
 
-def publish(repo, version, branch, out_dir, remote, dry):
+def sign_with(a=None):
+    """How to sign (RELEASE_SIGN, or --sign-with), or "" when the release isn't signed."""
+    return ((getattr(a, "sign_with", None) or "") if a else "") or setting("RELEASE_SIGN")
+
+
+def sign_zip(zpath, how):
+    """Sign the zip with the certificate HOW names; returns the .sig path. Raises Stop on a failure."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    try:
+        import kit_sign
+    except ImportError:
+        raise Stop("kit_sign.py isn't beside kit-release, so the zip can't be signed")
+    try:
+        sig = kit_sign.sign(zpath, None, how, setting("RELEASE_SIGN_PASS_ENV") or None,
+                            setting("RELEASE_SIGN_PASS_KEYCHAIN") or None)
+    except kit_sign.SignError as ex:
+        raise Stop(f"signing failed: {ex}")
+    subj, fp = kit_sign.signer_info(sig)
+    print(f"kit-release: signed {zpath.name} -> {sig.name}" + (f" ({subj}; SHA-256 {fp})" if fp else ""))
+    return sig
+
+
+def publish(repo, version, branch, out_dir, remote, dry, how=""):
     if not git(repo, "tag", "--list", f"v{version}"):
         raise Stop(f"there's no tag v{version} to publish")
     gh = shutil.which("gh")
@@ -288,6 +316,9 @@ def publish(repo, version, branch, out_dir, remote, dry):
                        "it is, past what the release scans; nothing pushed. Publish them first, or tag the tip")
         print(f"kit-release: {branch} has {later} commit(s) after v{version}; only the tag's commit is pushed")
     zpath, sha = zip_for(repo, version, out_dir)
+    sig = zpath.with_name(zpath.name + ".sig")
+    if how and not sig.exists() and not dry:
+        sig = sign_zip(zpath, how)
     notes = out_dir / f"notes-{version}.md"
     notes.write_text(release_notes(repo, version), encoding="utf-8")
     ok, report = scan(repo, remote, branch, version, commit, notes)
@@ -300,8 +331,9 @@ def publish(repo, version, branch, out_dir, remote, dry):
     steps = [("the branch", push_cmd if push_cmd else ["git", "-C", str(repo), "push", "-q", remote,
                                                        f"{commit}:refs/heads/{branch}"]),
              ("the tag", ["git", "-C", str(repo), "push", "-q", remote, f"v{version}"]),
-             ("the release", [gh, "release", "create", f"v{version}", str(zpath), str(sha), "--title",
-                              f"Kit {version}", "--notes-file", str(notes), "--verify-tag"])]
+             ("the release", [gh, "release", "create", f"v{version}", str(zpath), str(sha)]
+              + ([str(sig)] if sig.exists() else []) + ["--title", f"Kit {version}", "--notes-file", str(notes),
+                                                         "--verify-tag"])]
     for what, cmd in steps:
         shown = cmd if isinstance(cmd, str) else " ".join(cmd)
         if dry:
@@ -334,7 +366,9 @@ def write_manifest(out_dir, version, commit, zpath, sha, notes, report):
     digest = sha256(zpath)
     if sha.read_text(encoding="utf-8").split()[:1] != [digest]:
         raise Stop(f"{sha.name} doesn't match {zpath.name}; nothing pushed")
+    sig = zpath.with_name(zpath.name + ".sig")
     m = {"version": version, "tag": f"v{version}", "commit": commit, "zip": zpath.name, "zip_sha256": digest,
+         **({"sig": sig.name, "sig_sha256": sha256(sig)} if sig.exists() else {}),
          "notes": notes.name, "notes_sha256": sha256(notes), "notes_from": f"v{version}:CHANGELOG.md", "scan": report,
          "made": dt.datetime.now().astimezone().isoformat(timespec="seconds")}
     path = out_dir / f"release-{version}.json"
@@ -345,7 +379,8 @@ def write_manifest(out_dir, version, commit, zpath, sha, notes, report):
 def check_manifest(repo, manifest):
     m = json.loads(manifest.read_text(encoding="utf-8"))
     out_dir = manifest.parent
-    for key, name in (("zip_sha256", m["zip"]), ("notes_sha256", m["notes"])):
+    for key, name in (("zip_sha256", m["zip"]), ("notes_sha256", m["notes"])) + (
+            (("sig_sha256", m["sig"]),) if m.get("sig") else ()):
         if sha256(out_dir / name) != m[key]:
             raise Stop(f"{name} changed after the scan; the branch and the tag are pushed, the release isn't made")
     if git(repo, "rev-parse", f"v{m['version']}^{{commit}}") != m["commit"]:
@@ -374,7 +409,13 @@ def main(argv):
     ap.add_argument("--publish", action="store_true", help="after the cut: scan, push the branch, the tag, the release")
     ap.add_argument("--publish-only", action="store_true", help="publish a release already cut (its tag exists)")
     ap.add_argument("--remote", default="origin", help="the remote to publish to (default origin)")
+    ap.add_argument("--sign", action="store_true", help="sign the zip (RELEASE_SIGN says how)")
+    ap.add_argument("--sign-with", metavar="HOW", help="pem:CERT,KEY | p12:FILE | keychain:NAME | windows:THUMBPRINT")
     a = ap.parse_args(argv)
+    if (a.sign or a.sign_with) and not sign_with(a):
+        print("kit-release: --sign needs RELEASE_SIGN (or --sign-with): pem:CERT.pem,KEY.pem, p12:FILE.p12, "
+              "keychain:NAME, or windows:THUMBPRINT", file=sys.stderr)
+        return 1
     if a.publish_only:
         return publish_only(a)
     try:
@@ -475,13 +516,20 @@ def main(argv):
         (out_dir / f"{zpath.name}.sha256").write_text(f"{digest}  {zpath.name}\n", encoding="utf-8")
         print(f"kit-release: built {zpath}")
         print(f"SHA-256: {digest}")
+        if a.sign or a.sign_with or setting("RELEASE_SIGN"):
+            try:
+                sign_zip(zpath, sign_with(a))
+            except Stop as ex:
+                print(f"kit-release: {ex}; the release is cut and the zip built, but not signed (kit-sign sign "
+                      f"{zpath.name} --with HOW, then publish)", file=sys.stderr)
+                return 1
         print(f"Check it like an adopter will: kit-update --zip {zpath} --sha256 {digest}")
     if stale_docs:
         print("kit-release: rebuild the Word and PDF copies of " + ", ".join(p.name for p in stale_docs)
               + f" (they still describe the version before {version}), then commit them")
     if a.publish:
         try:
-            publish(repo, version, branch, out_dir, a.remote, False)
+            publish(repo, version, branch, out_dir, a.remote, False, sign_with(a))
         except Stop as ex:
             print(f"kit-release: {ex}", file=sys.stderr)
             return 1
@@ -502,7 +550,7 @@ def publish_only(a):
             raise Stop("not on a branch (detached HEAD): check out the branch to publish")
         out_dir = pathlib.Path(a.out).expanduser().resolve() if a.out else repo / "dist"
         print(f"kit-release: publishing v{version} from {branch} to {a.remote}")
-        publish(repo, version, branch, out_dir, a.remote, a.dry_run)
+        publish(repo, version, branch, out_dir, a.remote, a.dry_run, sign_with(a))
     except (Stop, ValueError, OSError) as ex:
         print(f"kit-release: {ex}", file=sys.stderr)
         return 1

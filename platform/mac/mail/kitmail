@@ -1,6 +1,11 @@
 #!/bin/zsh
-# kitmail: runs KitMail.app, so Mail access belongs to "KitMail" whoever calls it.
+# kitmail: runs KitMail.app, so Mail access belongs to "KitMail" whoever calls it. With KITMAIL_APP="outlook" (in the
+# environment or Kit's config) it runs kitmail_outlook.py instead, for classic Outlook (1.8.32).
 APP="$HOME/Claude/Agents/kit/.install/platform/mac/mail/KitMail.app"
+OUTLOOK="$HOME/Claude/Agents/kit/.install/platform/mac/mail/kitmail_outlook.py"
+if [ -z "${KITMAIL_APP:-}" ] && [ -f "$HOME/Claude/Agents/kit/.install/shared/morning/config" ]; then
+  KITMAIL_APP=$(/usr/bin/sed -n 's/^KITMAIL_APP="\{0,1\}\([A-Za-z]*\)"\{0,1\}.*/\1/p' "$HOME/Claude/Agents/kit/.install/shared/morning/config" | /usr/bin/tail -1)
+fi
 # The accounts Kit must never read are in .install/mail/config.json. If that file is there but doesn't read as its
 # schema says (shared/schema/mail-config.schema.json), read nothing rather than everything. Help needs no mail.
 case "${1:-help}" in
@@ -18,9 +23,9 @@ esac
 out=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX") err=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX") oerr=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX")
 trap 'rm -f "$out" "$err" "$oerr"' EXIT
 # inbox: the quick way first (kitmail_fast.py reads Mail's index through KitMessages.app), else ask Mail.
-# Each try is logged in .install/logs/mail.log, which kit doctor reads. KITMAIL_FAST=off skips it.
+# Each try is logged in .install/logs/mail.log, which kit doctor reads. KITMAIL_FAST=off skips it. Apple Mail only.
 FAST="$HOME/Claude/Agents/kit/.install/platform/mac/mail/kitmail_fast.py"
-if [ "${1:-}" = "inbox" ] && [ "${KITMAIL_FAST:-on}" != "off" ] && [ -f "$FAST" ]; then
+if [ "${1:-}" = "inbox" ] && [ "${KITMAIL_FAST:-on}" != "off" ] && [ "${KITMAIL_APP:l}" != "outlook" ] && [ -f "$FAST" ]; then
   MLOG="$HOME/Claude/Agents/kit/.install/logs/mail.log"
   mkdir -p "${MLOG:h}"
   if /usr/bin/python3 "$FAST" "$@" > "$out" 2> "$err"; then
@@ -36,6 +41,10 @@ fi
 if [ "${1:-}" = "draft" ] && [ "${KITMAIL_RECORD:-on}" != "off" ]; then
   EDITS="$HOME/Claude/Agents/kit/.install/shared/bin/kit-edits"
   [ -f "$EDITS" ] && /usr/bin/python3 "$EDITS" record --quiet --from-kitmail "${@:2}" >/dev/null 2>&1
+fi
+if [ "${KITMAIL_APP:l}" = "outlook" ]; then
+  /usr/bin/python3 "$OUTLOOK" "$@"
+  exit $?
 fi
 /usr/bin/open -W -n -g --stdout "$out" --stderr "$err" "$APP" --args "$@" 2>"$oerr"
 if [ ! -s "$out" ] && [ ! -s "$err" ]; then cat "$oerr" >&2; exit 1; fi

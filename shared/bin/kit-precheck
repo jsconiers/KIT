@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""kit-precheck: the writer's self-check before a draft goes to review (1.8.32). Kit's mechanical checks, run together
+on one draft, as one checklist: what to fix before anyone reviews it, and what's worth a look.
+
+  kit-precheck PROJECT [DRAFT] [--type IA|GDS] [--ia FILE] [--json] [--write]
+
+DRAFT is a file in the project (its drafts/ folder is looked in too) or a path; the newest draft when none is named.
+PROJECT is a folder under <library root>/artifacts/ or a path. The checks, each one of Kit's own commands:
+
+  template      kit-templatecheck   sections missing from the team template, template text left in       fix
+  cover         kit-cover           the version and title agreeing on the cover, properties, history   fix (or note)
+  acronyms      kit-acronyms        acronyms never spelled out, or spelled out too late                   fix
+  facts         kit-facts           figures that differ from the project's agreed facts, or old ones      fix
+  pages         kit-pages           over the page budget facts.md sets                                     fix
+  holes         kit-holes           a TBD with no question, an owner with no role, a risk with no owner  fix
+  IA drift      kit-iadrift         a GDS weaker than, or silent on, what its IA committed to            fix
+  repeats       kit-dedupe          the same statement in several sections, figures that disagree       note
+  reading       kit-readtime        an executive summary past a page, a section far denser than the rest note
+  figures       kit-legibility      figure text that prints under 7 pt                                    note
+
+A check that doesn't apply (no facts sheet, no page budget, a Markdown draft for the Word-only ones, no IA for the
+drift check) is skipped with the reason. Exit 0 when nothing must be fixed first, 1 when something must, 2 a usage
+problem. --write saves the checklist as PROJECT/reviews/precheck-<draft>-YYYY-MM-DD.md, where the reviewer finds it.
+It changes no document. The GDS and IA writers run it before they hand a draft on, and report what's left.
+"""
+import argparse
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_daily as kd  # noqa: E402
+import kit_doctext as dtx  # noqa: E402
+
+PROG = "kit-precheck"
+TIMEOUT = 300
+IA_NAME = re.compile(r"(?i)(?<![a-z])ia(?![a-z])|impact[- _]assessment")
+GDS_NAME = re.compile(r"(?i)(?<![a-z])gds(?![a-z])|design spec")
+WORD = {".docx"}
+DECKS = {".pptx"}
+
+
+def run(args):
+    """(exit code, output) of one of Kit's commands, or (None, why) when it couldn't run."""
+    tool = BIN / args[0]
+    if not tool.exists():
+        return None, f"{args[0]} isn't installed"
+    try:
+        r = subprocess.run([sys.executable, str(tool)] + [str(a) for a in args[1:]], capture_output=True, text=True,
+                           timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None, f"{args[0]} took more than {TIMEOUT}s"
+    except OSError as e:
+        return None, f"{args[0]} didn't run ({type(e).__name__})"
+    return r.returncode, (r.stdout + ("\n" + r.stderr if r.stderr.strip() else "")).strip()
+
+
+def first(text, n=150):
+    """The line that sums a command's result up: the first with a number in it (its title and a bare file name left
+    out), else the first that says anything; clipped."""
+    lines = [ln.strip(" -*\t") for ln in (text or "").splitlines()]
+    lines = [ln for ln in lines if ln and not ln.startswith("#")]
+    for ln in lines:
+        body = re.sub(r"^(?:kit-[a-z-]+: )?(?:Checked )?\d{1,2}-[A-Z][a-z]{2}-\d{4}:\s*", "", ln)
+        if re.search(r"\d", body) and not re.fullmatch(r"[^:]*: [^:]*\.(?:docx|md|txt|pdf|pptx)", body):
+            return kd.clip(body, n)
+    return kd.clip(lines[0], n) if lines else ""
+
+
+def newest_draft(project):
+    ds = dtx.drafts(project)
+    return max(ds, key=lambda p: p.stat().st_mtime) if ds else None
+
+
+def find_ia(project, draft):
+    cands = [p for p in list(dtx.drafts(project)) + [p for p in project.glob("*") if p.is_file()]
+             if p.suffix.lower() in dtx.DOC_SUFFIXES and IA_NAME.search(p.stem) and p.resolve() != draft.resolve()
+             and not p.name.startswith(("~$", "."))]
+    return max(cands, key=lambda p: p.stat().st_mtime) if cands else None
+
+
+def checks(project, draft, kind, ia):
+    """[(name, command, "fix"|"note", args or None, skip reason)] in order."""
+    suf = draft.suffix.lower()
+    facts = project / "facts.md"
+    budget = facts.exists() and re.search(r"(?im)\|\s*pages\s*\|", facts.read_text(encoding="utf-8", errors="replace"))
+    out = [
+        ("template", "kit-templatecheck", "fix", [draft] + (["--type", kind] if kind else []), None),
+        ("cover", "kit-cover", "fix", [draft], None if suf in WORD | DECKS else "Word and decks only"),
+        ("acronyms", "kit-acronyms", "fix", ["check", project, draft], None),
+        ("facts", "kit-facts", "fix", ["check", project, draft], None if facts.exists() else "no facts.md in the project"),
+        ("pages", "kit-pages", "fix", ["check", project, draft], None if budget else "no page budget in facts.md"),
+        ("holes", "kit-holes", "fix", [draft] + ([ia] if ia else []), None),
+        ("IA drift", "kit-iadrift", "fix", ["--ia", ia, "--gds", draft] if ia else None,
+         None if kind == "GDS" and ia else ("not a GDS" if kind != "GDS" else "no IA found in the project (--ia FILE)")),
+        ("repeats", "kit-dedupe", "note", [draft], None),
+        ("reading", "kit-readtime", "note", [draft], None),
+        ("figures", "kit-legibility", "note", [draft], None if suf in WORD else "Word only"),
+    ]
+    return out
+
+
+def precheck(project, draft, kind, ia):
+    rows = []
+    for name, cmd, weight, args, skip in checks(project, draft, kind, ia):
+        if skip:
+            rows.append({"check": name, "command": cmd, "result": "skipped", "detail": skip})
+            continue
+        code, out = run([cmd] + args)
+        if code is None:
+            rows.append({"check": name, "command": cmd, "result": "skipped", "detail": out})
+        elif code == 0:
+            rows.append({"check": name, "command": cmd, "result": "pass", "detail": ""})
+        elif code == 2:
+            rows.append({"check": name, "command": cmd, "result": "skipped",
+                         "detail": "couldn't check: " + (first(out) or f"{cmd} exit 2")})
+        else:
+            result = "note" if weight == "note" or (cmd == "kit-cover" and code == 3) else "fix"
+            rows.append({"check": name, "command": cmd, "result": result, "detail": first(out) or f"{cmd} exit {code}",
+                         "run": f"{cmd} " + " ".join(f'"{a}"' if " " in str(a) else str(a) for a in args)})
+    return rows
+
+
+MARK = {"pass": "ok  ", "fix": "FIX ", "note": "note", "skipped": "skip"}
+
+
+def render(project, draft, rows):
+    fixes = [r for r in rows if r["result"] == "fix"]
+    notes = [r for r in rows if r["result"] == "note"]
+    head = (f"Self-check of {draft.name} ({project.name}), {kd.fmt(kd.today())}: "
+            + (f"{len(fixes)} to fix before review" if fixes else "nothing blocks review")
+            + (f", {len(notes)} worth a look" if notes else ""))
+    lines = [head, ""]
+    for r in rows:
+        lines.append(f"  {MARK[r['result']]}  {r['check']:<9} {r['detail']}".rstrip())
+    if fixes or notes:
+        lines.append("")
+        lines.append("For the detail, run:")
+        lines += [f"  {r['run']}" for r in fixes + notes]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("project")
+    ap.add_argument("draft", nargs="?")
+    ap.add_argument("--type", choices=("IA", "GDS", "ia", "gds"))
+    ap.add_argument("--ia")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        project = dtx.project_dir(a.project)
+        draft = dtx.find_doc(project, a.draft) if a.draft else newest_draft(project)
+        ia = dtx.find_doc(project, a.ia) if a.ia else None
+    except dtx.Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+    if not draft:
+        print(f"{PROG}: no draft in {project}/drafts; name one", file=sys.stderr)
+        return 2
+    kind = (a.type or "").upper() or ("GDS" if GDS_NAME.search(draft.stem) else "IA" if IA_NAME.search(draft.stem) else "")
+    if kind == "GDS" and not ia:
+        ia = find_ia(project, draft)
+    rows = precheck(project, draft, kind, ia)
+    fixes = sum(1 for r in rows if r["result"] == "fix")
+    if a.json:
+        print(json.dumps({"project": str(project), "draft": str(draft), "type": kind or None,
+                          "ia": str(ia) if ia else None, "checks": rows, "fix": fixes,
+                          "ready_for_review": not fixes}, indent=2))
+    else:
+        text = render(project, draft, rows)
+        print(text, end="")
+        if a.write:
+            out = dtx.save_report(project, draft.stem, "precheck", "# " + text)
+            print(f"Saved: {out}")
+    return 1 if fixes else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

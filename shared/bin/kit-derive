@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""kit-derive: master-first documents. Change the master; push the change to its copies (the main document, an
+executive summary, an engineering cut), each written in place; and see where they've drifted apart (1.8.32).
+
+  kit-derive plan MASTER [--only NAME] [--json]      what each copy gets from the master now: the sections kept and
+                                                     dropped, and which sections would change in the copy
+  kit-derive drift MASTER [--json]                   since the last push: sections changed in the master (to push),
+                                                     and copies edited directly (pushing would overwrite them)
+  kit-derive build MASTER NAME --out FILE            build one copy's new content into FILE, to look at; writes nothing else
+  kit-derive push MASTER [--only NAME] [--yes] [--force]
+                                                     build each copy and write it in place through kit-inplace (begin,
+                                                     then write); without --yes it shows the plan and stops. A copy
+                                                     edited directly since the last push is skipped unless --force
+
+The copies are named in MASTER's manifest, <master name>.derive.json beside it (or --manifest FILE):
+
+  {"copies": {
+     "main":        {"file": "Payments GDS.docx", "drop": ["Engineering notes"]},
+     "executive":   {"file": "Payments GDS - executive.docx", "keep": ["Executive summary", "Decisions", "Risks"],
+                     "title": "Payments GDS: executive summary"},
+     "engineering": {"file": "Payments GDS - engineering.docx", "drop": ["Executive summary"]}}}
+
+Paths are relative to the manifest. A section is a top-level heading (Heading 1, or a style with outline level 1)
+and everything under it; "keep" lists the sections a copy has (everything before the first heading, the cover and
+contents, always comes), "drop" the ones it leaves out, matched by the heading's words with any numbering set aside
+("Executive summary" matches "1. Executive Summary"; a trailing * matches the start). A copy is built from the
+master's package (its styles, pictures, numbering, headers, and footers) with the copy's own identity kept: its
+document properties and the library's columns SharePoint keeps in the file (customXml), so its Document ID, item
+GUID, title, and version history stay its own, and kit-inplace's checks pass. Word is told to update the fields
+(the contents list) when the copy is next opened.
+
+Drift is read from the text, section by section, against what the last push wrote (.install/state/derive/), so a
+library rewriting a file's properties isn't taken for an edit. Word documents (.docx) only. Never sends anything;
+writes only through kit-inplace (which keeps an archive copy first) and its own records.
+"""
+import argparse
+import datetime as dt
+import hashlib
+import html
+import io
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+from xml.etree import ElementTree as ET
+
+BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
+import kit_doctext as dtx  # noqa: E402
+
+PROG = "kit-derive"
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+W = "{" + W_NS + "}"
+CX_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml"
+CUSTOM_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties"
+CX_PROPS_CT = "application/vnd.openxmlformats-officedocument.customXmlProperties+xml"
+CUSTOM_CT = "application/vnd.openxmlformats-officedocument.custom-properties+xml"
+TAG = re.compile(r"<(/?)([A-Za-z_][\w.:-]*)((?:\s+[^\s=<>/]+\s*=\s*(?:\"[^\"]*\"|'[^']*'))*)\s*(/?)>")
+
+
+class Stop(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- the body, as top-level elements
+def body_parts(xml):
+    """(head, [element strings], tail): the document up to and including <w:body>, each top-level element in the body
+    (with the whitespace before it), and the rest from </w:body>."""
+    m = re.search(r"<w:body(?:\s[^>]*)?>", xml)
+    end = xml.rfind("</w:body>")
+    if not m or end < 0:
+        raise Stop("not a Word document body (no w:body)")
+    head, inner, tail = xml[:m.end()], xml[m.end():end], xml[end:]
+    out, depth, start, pos = [], 0, 0, 0
+    for t in TAG.finditer(inner):
+        closing, selfclose = t.group(1) == "/", t.group(4) == "/"
+        if depth == 0 and not closing:
+            start = pos
+        if closing:
+            depth -= 1
+        elif not selfclose:
+            depth += 1
+        if depth == 0:
+            out.append(inner[start:t.end()])
+            pos = t.end()
+        if depth < 0:
+            raise Stop("the document body isn't well-formed")
+    rest = inner[pos:]
+    if rest.strip():
+        raise Stop("the document body isn't well-formed")
+    return head, out, rest + tail
+
+
+def styles_of(zf):
+    """{style id: (name, outline level or None)} from word/styles.xml."""
+    out = {}
+    if "word/styles.xml" not in zf.namelist():
+        return out
+    for s in ET.fromstring(zf.read("word/styles.xml")).iter(W + "style"):
+        n = s.find(W + "name")
+        lvl = s.find(f"{W}pPr/{W}outlineLvl")
+        out[s.get(W + "styleId")] = ((n.get(W + "val") if n is not None else s.get(W + "styleId")) or "",
+                                     int(lvl.get(W + "val")) if lvl is not None and (lvl.get(W + "val") or "").isdigit() else None)
+    return out
+
+
+def para_text(el):
+    t = "".join(html.unescape(x) for x in re.findall(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>", el))
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def heading_level(el, styles):
+    """1, 2, ... for a heading paragraph, 0 for Word's Title, else None."""
+    if not re.match(r"\s*<w:p[\s>]", el):
+        return None
+    m = re.search(r'<w:pStyle\s+w:val="([^"]+)"', el)
+    if m:
+        name, lvl = styles.get(m.group(1), (m.group(1), None))
+        s = name.lower().replace(" ", "")
+        h = re.match(r"heading(\d)$", s)
+        if h:
+            return int(h.group(1))
+        if s == "title":
+            return 0
+        if lvl is not None:
+            return lvl + 1
+    m = re.search(r'<w:outlineLvl\s+w:val="(\d)"', el)
+    return int(m.group(1)) + 1 if m else None
+
+
+def sections(elements, styles):
+    """[(heading text or None for the cover, [element indexes])], cut at each level-1 heading. The body's own final
+    w:sectPr is left out (it's always kept)."""
+    out = [(None, [])]
+    for i, el in enumerate(elements):
+        if el.lstrip().startswith("<w:sectPr"):
+            continue
+        if heading_level(el, styles) == 1:
+            out.append((para_text(el), [i]))
+        else:
+            out[-1][1].append(i)
+    return out
+
+
+def key(text, bare=False):
+    """A heading's words in lower case; with bare, its numbering ("1.", "2.3", "Appendix C:") set aside too."""
+    t = (text or "").lower().strip()
+    if bare:
+        t = re.sub(r"^(?:section|appendix|annex)\s+[a-z0-9]+\b[.):]?\s*", "", t)
+        t = re.sub(r"^(?:\d+(?:\.\d+)*|[a-z])[.)]\s+", "", t)
+        t = re.sub(r"^\d+(?:\.\d+)*\s+", "", t)
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def matches(heading, pats):
+    for p in pats or []:
+        p = p.strip()
+        star = p.endswith("*")
+        p = p[:-1] if star else p
+        for bare in (False, True):
+            k, want = key(heading, bare), key(p, bare)
+            if want and (k.startswith(want) if star else k == want):
+                return True
+    return False
+
+
+def filter_body(xml, styles, keep=None, drop=None):
+    """(new document.xml, kept headings, dropped headings)."""
+    head, els, tail = body_parts(xml)
+    secs = sections(els, styles)
+    keep_idx, kept, dropped = set(), [], []
+    for h, idx in secs:
+        if h is None:
+            keep_idx.update(idx)
+            continue
+        take = matches(h, keep) if keep else not matches(h, drop)
+        (kept if take else dropped).append(h)
+        if take:
+            keep_idx.update(idx)
+    body = "".join(el for i, el in enumerate(els) if i in keep_idx or el.lstrip().startswith("<w:sectPr"))
+    return head + body + tail, kept, dropped
+
+
+# ---------------------------------------------------------------- the package
+def read_zip(path):
+    with zipfile.ZipFile(str(path)) as z:
+        return [(i, z.read(i.filename)) for i in z.infolist()], z
+
+
+def zip_dict(path):
+    with zipfile.ZipFile(str(path)) as z:
+        return {i.filename: z.read(i.filename) for i in z.infolist()}
+
+
+def set_title(core, title):
+    if not title:
+        return core
+    t = html.escape(title, quote=False).encode("utf-8")
+    if re.search(rb"<dc:title\s*/>", core):
+        return re.sub(rb"<dc:title\s*/>", b"<dc:title>" + t + b"</dc:title>", core, count=1)
+    if re.search(rb"<dc:title>.*?</dc:title>", core, re.S):
+        return re.sub(rb"<dc:title>.*?</dc:title>", b"<dc:title>" + t + b"</dc:title>", core, count=1, flags=re.S)
+    return re.sub(rb"(</cp:coreProperties>)", b"<dc:title>" + t + b"</dc:title>\\1", core, count=1)
+
+
+def rels_without(rels, rel_type):
+    return re.sub(rb'<Relationship\b[^>]*Type="' + re.escape(rel_type.encode()) + rb'"[^>]*/>', b"", rels)
+
+
+def build(master, copy, spec):
+    """(the copy's new package as bytes, kept, dropped): the master's content filtered for the copy, in the master's
+    package, with the copy's own properties and SharePoint columns."""
+    m = zip_dict(master)
+    c = zip_dict(copy) if pathlib.Path(copy).exists() else {}
+    if "word/document.xml" not in m:
+        raise Stop(f"{pathlib.Path(master).name} isn't a Word document")
+    if c and "word/document.xml" not in c:
+        raise Stop(f"{pathlib.Path(copy).name} isn't a Word document")
+    with zipfile.ZipFile(str(master)) as z:
+        styles = styles_of(z)
+        order = [i.filename for i in z.infolist()]
+    doc, kept, dropped = filter_body(m["word/document.xml"].decode("utf-8"), styles, spec.get("keep"), spec.get("drop"))
+    out = dict(m)
+    out["word/document.xml"] = doc.encode("utf-8")
+    # the copy's identity: its own customXml (SharePoint's columns, the Document ID among them) instead of the master's
+    for n in [n for n in out if n.startswith("customXml/")]:
+        del out[n]
+    rels_name = "word/_rels/document.xml.rels"
+    rels = rels_without(out.get(rels_name, b""), CX_REL)
+    ct = re.sub(rb'<Override\b[^>]*PartName="/customXml/[^"]*"[^>]*/>', b"", out["[Content_Types].xml"])
+    cx_items = sorted((n for n in c if re.fullmatch(r"customXml/item\d+\.xml", n)), key=lambda n: int(re.sub(r"\D", "", n)))
+    added = []
+    for n in c:
+        if n.startswith("customXml/"):
+            out[n] = c[n]
+            if n not in order:
+                order.append(n)
+    for k, n in enumerate(cx_items, 1):
+        added.append(f'<Relationship Id="rIdKitDerive{k}" Type="{CX_REL}" Target="../{n}"/>'.encode())
+        props = n.replace("item", "itemProps", 1)
+        if props in c:
+            ct = ct.replace(b"</Types>", f'<Override PartName="/{props}" ContentType="{CX_PROPS_CT}"/></Types>'.encode())
+    if rels:
+        out[rels_name] = rels.replace(b"</Relationships>", b"".join(added) + b"</Relationships>")
+    # the copy's document properties, with the title the manifest gives
+    if "docProps/core.xml" in c:
+        out["docProps/core.xml"] = c["docProps/core.xml"]
+    if "docProps/core.xml" in out:
+        out["docProps/core.xml"] = set_title(out["docProps/core.xml"], spec.get("title"))
+    pkg_rels = out.get("_rels/.rels", b"")
+    if "docProps/custom.xml" in c:
+        out["docProps/custom.xml"] = c["docProps/custom.xml"]
+        if b"/docProps/custom.xml" not in ct:
+            ct = ct.replace(b"</Types>", f'<Override PartName="/docProps/custom.xml" ContentType="{CUSTOM_CT}"/></Types>'.encode())
+        if CUSTOM_REL.encode() not in pkg_rels:
+            pkg_rels = pkg_rels.replace(b"</Relationships>", f'<Relationship Id="rIdKitDeriveCustom" Type="{CUSTOM_REL}" '
+                                        'Target="docProps/custom.xml"/></Relationships>'.encode())
+        if "docProps/custom.xml" not in order:
+            order.append("docProps/custom.xml")
+    elif "docProps/custom.xml" in out:          # the master's own properties (its Document ID, perhaps) don't go across
+        del out["docProps/custom.xml"]
+        ct = re.sub(rb'<Override\b[^>]*PartName="/docProps/custom.xml"[^>]*/>', b"", ct)
+        pkg_rels = rels_without(pkg_rels, CUSTOM_REL)
+    out["[Content_Types].xml"] = ct
+    if pkg_rels:
+        out["_rels/.rels"] = pkg_rels
+    # the contents list: Word updates the fields when it next opens the copy
+    st = out.get("word/settings.xml")
+    if st and b"<w:updateFields" not in st:
+        out["word/settings.xml"] = re.sub(rb"(</w:settings>)", b'<w:updateFields w:val="true"/>\\1', st, count=1)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        names = ["[Content_Types].xml"] + [n for n in order if n in out and n != "[Content_Types].xml"] + \
+                [n for n in out if n not in order and n != "[Content_Types].xml"]
+        for n in names:
+            if n.endswith("/"):
+                continue                       # folder entries: Word through a cloud service can refuse them
+            z.writestr(n, out[n])
+    return buf.getvalue(), kept, dropped
+
+
+# ---------------------------------------------------------------- text by section, for plans and drift
+def section_hashes(data_or_path):
+    """{level-1 heading (or "(cover)"): hash of its text} for a .docx path or bytes."""
+    if isinstance(data_or_path, (bytes, bytearray)):
+        fd, tmp = tempfile.mkstemp(suffix=".docx")
+        with os.fdopen(fd, "wb") as f:
+            f.write(data_or_path)
+        try:
+            return section_hashes(tmp)
+        finally:
+            os.unlink(tmp)
+    out, cur, buf = {}, "(cover)", []
+    for b in dtx.blocks(data_or_path):
+        if b.kind == "heading" and b.level == 1:
+            out[cur] = hashlib.sha1("\n".join(buf).encode()).hexdigest()[:16]
+            cur, buf = b.text, []
+        elif b.kind != "heading" or b.level != 0:
+            buf.append(re.sub(r"\s+", " ", b.text).strip())
+    out[cur] = hashlib.sha1("\n".join(buf).encode()).hexdigest()[:16]
+    return out
+
+
+def diff(a, b):
+    """Sections changed, added, and removed going from A to B (both section_hashes)."""
+    changed = [k for k in b if k in a and a[k] != b[k]]
+    added = [k for k in b if k not in a]
+    removed = [k for k in a if k not in b]
+    return changed, added, removed
+
+
+# ---------------------------------------------------------------- the manifest and the records
+def manifest_for(master, given=None):
+    master = pathlib.Path(master).expanduser()
+    if not master.is_file():
+        raise Stop(f"{master}: no such file")
+    if master.suffix.lower() != ".docx":
+        raise Stop("kit-derive works on Word documents (.docx)")
+    path = pathlib.Path(given).expanduser() if given else master.with_name(master.stem + ".derive.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        raise Stop(f"no manifest {path.name} beside the master: it names the copies (kit-derive --help shows one)")
+    except ValueError as e:
+        raise Stop(f"{path.name} isn't valid JSON: {e}")
+    copies = data.get("copies") if isinstance(data, dict) else None
+    if not isinstance(copies, dict) or not copies:
+        raise Stop(f"{path.name} names no copies (\"copies\": {{\"main\": {{\"file\": ...}}}})")
+    out = {}
+    for name, spec in copies.items():
+        if not isinstance(spec, dict) or not spec.get("file"):
+            raise Stop(f"copy {name!r} in {path.name} has no file")
+        if spec.get("keep") and spec.get("drop"):
+            raise Stop(f"copy {name!r} gives both keep and drop: give one")
+        f = (path.parent / os.path.expanduser(spec["file"])).resolve()
+        if f == master.resolve():
+            raise Stop(f"copy {name!r} is the master itself")
+        out[name] = dict(spec, path=f)
+    return master.resolve(), out
+
+
+def state_path(master):
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    d = pathlib.Path(os.environ["KIT_DERIVE_STATE"]) if os.environ.get("KIT_DERIVE_STATE") else \
+        kit / ".install/state/derive"
+    k = hashlib.sha1(os.path.normcase(str(master)).encode()).hexdigest()[:16]
+    return d / f"{k}.json"
+
+
+def load_state(master):
+    try:
+        return json.loads(state_path(master).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"master": str(master), "copies": {}}
+
+
+def save_state(master, st):
+    p = state_path(master)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, indent=1), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+# ---------------------------------------------------------------- commands
+def plan(master, copies, only=None):
+    st = load_state(master)
+    rows = []
+    for name, spec in copies.items():
+        if only and name not in only:
+            continue
+        data, kept, dropped = build(master, spec["path"], spec)
+        new = section_hashes(data)
+        now = section_hashes(spec["path"]) if spec["path"].exists() else {}
+        changed, added, removed = diff(now, new)
+        last = (st.get("copies") or {}).get(name, {}).get("sections")
+        edited = None
+        if last is not None and now:
+            ec, ea, er = diff(last, now)
+            edited = ec + ea + er
+        rows.append({"copy": name, "file": str(spec["path"]), "exists": spec["path"].exists(), "kept": kept,
+                     "dropped": dropped, "would_change": changed, "would_add": added, "would_remove": removed,
+                     "edited_since_push": edited, "pushed": (st.get("copies") or {}).get(name, {}).get("pushed")})
+    return rows
+
+
+def show_plan(rows):
+    for r in rows:
+        print(f"{r['copy']}: {pathlib.Path(r['file']).name}" + ("" if r["exists"] else " (not there yet: push won't create it)"))
+        print(f"  from the master: {len(r['kept'])} section{'s' if len(r['kept']) != 1 else ''}"
+              + (f", leaving out {', '.join(r['dropped'])}" if r["dropped"] else ""))
+        if not r["exists"]:
+            continue
+        ch = r["would_change"] + r["would_add"] + r["would_remove"]
+        if not ch:
+            print("  in step: a push changes nothing")
+        else:
+            for label, k in (("changes", "would_change"), ("adds", "would_add"), ("removes", "would_remove")):
+                if r[k]:
+                    print(f"  a push {label}: {', '.join(r[k])}")
+        if r["edited_since_push"]:
+            print(f"  EDITED DIRECTLY since the push of {r['pushed']}: {', '.join(r['edited_since_push'])} "
+                  "(push skips it unless --force)")
+
+
+def cmd_drift(master, copies):
+    st = load_state(master)
+    rows, master_now = [], section_hashes(master)
+    for name, spec in copies.items():
+        rec = (st.get("copies") or {}).get(name)
+        if not rec:
+            rows.append({"copy": name, "state": "never pushed"})
+            continue
+        data, _k, _d = build(master, spec["path"], spec)
+        derived = section_hashes(data)
+        mc, ma, mr = diff(rec.get("sections") or {}, derived)
+        now = section_hashes(spec["path"]) if spec["path"].exists() else {}
+        ec, ea, er = diff(rec.get("sections") or {}, now) if now else ([], [], [])
+        state = ("both changed" if (mc or ma or mr) and (ec or ea or er) else "master changed" if (mc or ma or mr)
+                 else "copy edited directly" if (ec or ea or er) else "in step")
+        rows.append({"copy": name, "state": state, "master_changed": mc + ma + mr, "copy_edited": ec + ea + er,
+                     "pushed": rec.get("pushed"), "missing": not spec["path"].exists()})
+    return rows, len(master_now)
+
+
+def inplace(*args):
+    r = subprocess.run([sys.executable, str(BIN / "kit-inplace")] + [str(a) for a in args], capture_output=True,
+                       text=True, timeout=600)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def cmd_push(master, copies, only, yes, force):
+    rows = plan(master, copies, only)
+    show_plan(rows)
+    if not yes:
+        print(f"\n{PROG}: nothing written. Add --yes to write each copy in place (through kit-inplace).")
+        return 0
+    st = load_state(master)
+    st["master"] = str(master)
+    failed = 0
+    for r in rows:
+        name, spec = r["copy"], copies[r["copy"]]
+        if not r["exists"]:
+            print(f"{name}: skipped: {spec['path'].name} isn't there (kit-derive changes copies, never creates them)")
+            failed += 1
+            continue
+        if r["edited_since_push"] and not force:
+            print(f"{name}: skipped: edited directly since the last push ({', '.join(r['edited_since_push'])}); "
+                  "carry the edit into the master, or --force to overwrite it")
+            failed += 1
+            continue
+        if not (r["would_change"] or r["would_add"] or r["would_remove"]) and (st.get("copies") or {}).get(name):
+            print(f"{name}: in step; nothing to write")
+            continue
+        data, _k, _d = build(master, spec["path"], spec)
+        scratch_dir = state_path(master).parent / "scratch"
+        scratch_dir.mkdir(parents=True, exist_ok=True)
+        scratch = scratch_dir / spec["path"].name
+        scratch.write_bytes(data)
+        code, out = inplace("begin", spec["path"])
+        if code != 0:
+            print(f"{name}: kit-inplace begin refused it: {out.splitlines()[-1] if out else code}")
+            failed += 1
+            continue
+        code, out = inplace("write", spec["path"], "--from", scratch)
+        if code != 0:
+            print(f"{name}: kit-inplace write refused it: {out.splitlines()[-1] if out else code}")
+            failed += 1
+            continue
+        scratch.unlink()
+        st.setdefault("copies", {})[name] = {"file": str(spec["path"]), "pushed": dt.datetime.now().isoformat(
+            timespec="seconds"), "sections": section_hashes(data)}
+        save_state(master, st)
+        print(f"{name}: written in place ({spec['path'].name}); then: kit-inplace check \"{spec['path']}\"")
+    return 1 if failed else 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=("plan", "drift", "build", "push"))
+    ap.add_argument("master")
+    ap.add_argument("name", nargs="?")
+    ap.add_argument("--manifest")
+    ap.add_argument("--only", action="append")
+    ap.add_argument("--out")
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        master, copies = manifest_for(a.master, a.manifest)
+        for n in a.only or []:
+            if n not in copies:
+                raise Stop(f"no copy named {n!r} in the manifest (it has {', '.join(copies)})")
+        if a.cmd == "plan":
+            rows = plan(master, copies, a.only)
+            if a.json:
+                print(json.dumps(rows, indent=1))
+            else:
+                show_plan(rows)
+            return 0
+        if a.cmd == "drift":
+            rows, _n = cmd_drift(master, copies)
+            if a.json:
+                print(json.dumps(rows, indent=1))
+                return 0
+            for r in rows:
+                line = f"{r['copy']}: {r['state']}"
+                if r.get("master_changed"):
+                    line += f"; the master changed: {', '.join(r['master_changed'])}"
+                if r.get("copy_edited"):
+                    line += f"; edited directly: {', '.join(r['copy_edited'])}"
+                print(line)
+            return 1 if any(r["state"] != "in step" for r in rows) else 0
+        if a.cmd == "build":
+            if not a.name or a.name not in copies or not a.out:
+                raise Stop("build needs a copy's NAME from the manifest and --out FILE")
+            out = pathlib.Path(a.out).expanduser()
+            if out.resolve() in {s["path"] for s in copies.values()} | {master}:
+                raise Stop("--out must be a new file, not the master or a copy (push writes the copies)")
+            data, kept, dropped = build(master, copies[a.name]["path"], copies[a.name])
+            out.write_bytes(data)
+            print(f"{PROG}: built {a.name} into {out} ({len(kept)} sections" + (f"; left out {', '.join(dropped)}"
+                                                                                 if dropped else "") + ")")
+            return 0
+        return cmd_push(master, copies, a.only, a.yes, a.force)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+    except (zipfile.BadZipFile, ET.ParseError) as e:
+        print(f"{PROG}: a document couldn't be read: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

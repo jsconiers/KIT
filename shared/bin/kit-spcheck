@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""kit-spcheck: is a shared document still the same SharePoint (or OneDrive, or other synced) item after a write?
+(1.8.32)
+
+  kit-spcheck FILE [--json]          what identifies FILE: the sync client's item ID and state (uploaded, a
+                                     conflict, the newest version here), the IDs SharePoint keeps inside the file
+                                     (Document ID, item GUID), and the file ID; and whether a write can go ahead
+                                     now. Exit 0 ready, 3 not ready (a conflict, or a newer version in the cloud)
+  kit-spcheck before FILE [--json]   record FILE's identity before you change it (in Kit's state folder)
+  kit-spcheck after FILE [--json]    compare FILE with the record: exit 0 the same item, 1 a different one (deleted
+                                     and recreated, another file in its place, a different Document ID), 3 can't
+                                     tell (its file ID changed and nothing stronger names it)
+
+A sync client can replace a file on disk as it syncs, so the operating system's file ID changes while it's still
+the same item; kit-spcheck goes by the sync client's own item ID where there is one (macOS File Provider, used by
+OneDrive, iCloud Drive and others; Windows cloud files), then by the IDs inside the file, and only then by the file
+ID. kit-inplace uses the same check for begin, write, and check. It reads only names, IDs, and flags, and changes
+nothing but its own record (.install/state/spcheck/, or KIT_SPCHECK_STATE).
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_spid  # noqa: E402  (shared/kit_spid.py)
+
+PROG = "kit-spcheck"
+
+
+def state_dir():
+    d = os.environ.get("KIT_SPCHECK_STATE")
+    if d:
+        return pathlib.Path(d)
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    return kit / ".install" / "state" / "spcheck"
+
+
+def record_path(f):
+    real = os.path.normcase(os.path.realpath(str(f)))
+    return state_dir() / (hashlib.sha1(real.encode("utf-8")).hexdigest()[:16] + ".json")
+
+
+def emit(a, data, lines):
+    if a.json:
+        print(json.dumps(data, indent=2, default=str))
+    else:
+        print("\n".join(lines))
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("args", nargs="+", metavar="[before|after] FILE")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    cmd, rest = ("show", a.args) if a.args[0] not in ("before", "after") else (a.args[0], a.args[1:])
+    if len(rest) != 1:
+        ap.error("give one file")
+    f = pathlib.Path(rest[0])
+    if not f.is_file():
+        print(f"{PROG}: {f}: no such file", file=sys.stderr)
+        return 2
+    ident = kit_spid.identity(f)
+    if cmd == "show":
+        blocks = kit_spid.ready(ident)
+        stop = [r for lvl, r in blocks if lvl == "stop"]
+        emit(a, {"file": ident["path"], "identity": ident, "ready": not stop, "issues": [r for _, r in blocks]},
+             [f"{f.name}:"] + ["  " + x for x in kit_spid.show(ident)]
+             + [("  not ready: " if lvl == "stop" else "  note: ") + r for lvl, r in blocks]
+             + ([] if stop else ["  ready for a write"]))
+        return 3 if stop else 0
+    rp = record_path(f)
+    if cmd == "before":
+        rp.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"at": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "identity": ident}
+        tmp = rp.with_suffix(".tmp")
+        tmp.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+        os.replace(str(tmp), str(rp))
+        blocks = kit_spid.ready(ident)
+        emit(a, {"recorded": True, "file": ident["path"], "identity": ident, "issues": [r for _, r in blocks]},
+             [f"{PROG}: recorded {f.name}"] + ["  " + x for x in kit_spid.show(ident)]
+             + [("  not ready: " if lvl == "stop" else "  note: ") + r for lvl, r in blocks])
+        return 3 if any(lvl == "stop" for lvl, _ in blocks) else 0
+    try:
+        rec = json.loads(rp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print(f"{PROG}: no record for {f.name}; run `{PROG} before \"{f}\"` first", file=sys.stderr)
+        return 2
+    v = kit_spid.compare(rec["identity"], ident)
+    code = {"same": 0, "different": 1}.get(v["verdict"], 3)
+    emit(a, dict(v, file=ident["path"], recorded=rec.get("at")),
+         [f"{PROG}: {f.name}: " + {"same": "the same item", "different": "NOT the same item",
+                                    "unknown": "can't tell"}[v["verdict"]] + f", by {v['by']}: {v['detail']}"]
+         + ["  note: " + n for n in v["notes"]])
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

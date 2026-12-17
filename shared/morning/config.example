@@ -145,6 +145,12 @@ TICKET_ROUTING_FILE=""
 # and the [work] tag aside); scheduled runs and the phone sync note "seen again" on the open one instead.
 # QUEUE_DUP_THRESHOLD is how alike two items must be (0.5 to 1; "off" turns it off). todo dupes lists likely pairs.
 QUEUE_DUP_THRESHOLD="0.8"
+# Settled queue items (kit-queue auto, 1.8.32): hygiene proposes dropping an item whose notes say it shipped or
+# recovered, or whose Kit item a later release's changelog names. With QUEUE_AUTO="on" (the default), the morning run
+# drops it itself once the brief has proposed it for QUEUE_AUTO_DAYS days with no answer and nobody touched the item;
+# each drop is logged, the queue is backed up first, and keeping it once stops the proposal. "off" only proposes.
+QUEUE_AUTO="on"
+QUEUE_AUTO_DAYS="3"
 # The long-session token watchdog (MCP_WATCH, on by default): hooks on your Claude Code sessions' MCP calls notice a
 # connector whose session went stale or whose sign-in lapsed, ask you to reconnect it (/mcp), and the brief lists
 # them. MCP_WATCH="off" turns the watchdog off. A session open MCP_WATCH_LONG_HOURS or more is called long.
@@ -191,6 +197,10 @@ UPKEEP="off"
 # you sent and propose style lessons for your yes. "off" keeps no copies.
 KITMAIL_RECORD="on"
 EDITS_KEEP_DAYS="90"
+# The mail app kitmail reads on a Mac (1.8.32): "mail" for Apple Mail (the default), or "outlook" for classic Outlook
+# (kitmail_outlook.py, through Outlook's AppleScript; new Outlook has none). The exclusion lists apply the same way
+# and drafts are only opened, never sent. Windows uses Outlook already.
+KITMAIL_APP="mail"
 # The audio brief (kit-audio-brief): AUDIO_BRIEF="on" has the morning run read your personal text aloud into an audio
 # file and put it in Kit Output > Other > Audio brief, for the phone mirror. AUDIO_BRIEF_DETAIL="named" also names your
 # personal to-dos, dates, and renewals; "counts", the default, says only what the personal text says. Never work items
@@ -241,6 +251,16 @@ BACKUP_KEEP="14"
 BACKUP_ENCRYPT="off"
 BACKUP_KEY_KEYCHAIN=""
 BACKUP_KEY_ENV=""
+# A copy off this computer (kit-backup offsite, 1.8.32): with BACKUP_OFFSITE="on", each backup that checks out is
+# also copied to BACKUP_OFFSITE_DIR, a folder that isn't only on this disk (a synced cloud folder, a network share, a
+# disk you take away). Only encrypted backups go unless you run kit-backup offsite --allow-plain yourself. The newest
+# BACKUP_OFFSITE_KEEP copies are kept there, and one is checked against its original every BACKUP_OFFSITE_VERIFY_DAYS.
+# BACKUP_OFFSITE_LABEL is the folder's name on the dashboard (else one from its path).
+BACKUP_OFFSITE="off"
+BACKUP_OFFSITE_DIR=""
+BACKUP_OFFSITE_KEEP="7"
+BACKUP_OFFSITE_VERIFY_DAYS="7"
+BACKUP_OFFSITE_LABEL=""
 
 # Outlook check before the morning brief and weekly review (kit-outlook, macOS only; Windows runs don't
 # make it): seconds to wait between retries, and "off" to skip it on setups without Outlook.
@@ -366,6 +386,16 @@ REHEARSE_TIMEOUT="900"
 ARCH_DIGEST="off"
 ARCH_DIGEST_WHEN="first-week"
 ARCH_DIGEST_TIMEOUT="300"
+# Architecture decision radar (kit-archradar, 1.8.32): with ARCH_RADAR="on" (the default), the weekly review lists
+# what needs attention: ADRs proposed more than ARCH_RADAR_WAIT_DAYS days with no decision, revisit dates come, reference
+# architectures past their next review, exceptions expired or expiring, end of support soon. No model call; [work].
+ARCH_RADAR="on"
+ARCH_RADAR_WAIT_DAYS="30"
+# Weekly time map (kit-meetload timemap, 1.8.32): with TIMEMAP_BRIEF="on", the weekly review shows last week's
+# meeting hours by project, matched to the demand register (rules in memory/context/timemap.md), and saves the map.
+# TIMEMAP_PROFILE is whose calendar it reads: "work" (the default) or "personal". [work]
+TIMEMAP_BRIEF="off"
+TIMEMAP_PROFILE="work"
 
 # Technical debt (kit-techdebt): "on" has the weekly review list, when the library has a tech debt register
 # (tech-debt.md in the radar folder), what's past its target date, accepted debt due a review, and the most pressing
@@ -486,6 +516,18 @@ AUTHOR_NAME=""
 RELEASE_SCAN_CMD=""
 RELEASE_SCAN_PATTERNS=""
 RELEASE_PUSH_CMD=""
+# Signed releases (kit-sign, 1.8.32): RELEASE_SIGN is the certificate kit-release signs the zip with, any you have:
+# "pem:CERT.pem,KEY.pem", "p12:FILE.p12", "keychain:NAME" (macOS), or "windows:THUMBPRINT" (Windows certificate store).
+# A password comes from the environment variable named in RELEASE_SIGN_PASS_ENV or the Keychain item named in
+# RELEASE_SIGN_PASS_KEYCHAIN, never from this file. To check a release before updating, RELEASE_SIGNERS lists the
+# SHA-256 fingerprints you trust (kit-sign fingerprint CERT), or RELEASE_CA a CA bundle; with
+# RELEASE_REQUIRE_SIGNATURE="on", kit-update --zip refuses a zip without a good signature from one of them.
+RELEASE_SIGN=""
+RELEASE_SIGN_PASS_ENV=""
+RELEASE_SIGN_PASS_KEYCHAIN=""
+RELEASE_SIGNERS=""
+RELEASE_CA=""
+RELEASE_REQUIRE_SIGNATURE="off"
 
 # Phone and remote access, phase 1 (shared/kit_inbox.py). PHONE_APPROVALS adds a single-use code to
 # each delivered work list and brief for approving it from Kit Inbox (low-tier actions only).
@@ -586,3 +628,8 @@ CONNECTION_WAIT="300"
 # The home lab desk (kit-homelab, 1.8.31) asks only services at your own addresses (loopback or private); "on" lets
 # it ask a public address too.
 #HOMELAB_ANY_HOST="off"
+# Pasted chats (kit-commitments chat, 1.8.32): your names as the chat shows them, comma-separated, so Kit knows which
+# messages are yours (else OWNER_NAME).
+#CHAT_NAMES=""
+# The one-page status for your manager (kit-oneonone status, 1.8.32): the most words it may run to.
+#STATUS_PAGE_WORDS="450"

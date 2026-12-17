@@ -34,7 +34,13 @@ Kit has one guarded path to outside systems.
    `kit-hook`, which finds a Python that really runs and blocks the call when none does; the installers and
    `doctor.py` run the installed hooks to check that a write is blocked. After the call (or the failure) it writes one JSON line with the result's size,
    whether it was an error, and any total the result states, never its contents, to
-   `connectors-YYYY-MM.jsonl` in `audit_dir`.
+   `connectors-YYYY-MM.jsonl` in `audit_dir`. It also checks each search's result as it arrives: a total far
+   above what was asked for, more rows than the limit, or the same total as a different query to the same
+   tool in the session means the connector ignored the filter. The agent is then told at once not to treat
+   the result as filtered and to retry once with a narrower query, and after a second such result from that
+   tool in the session, to stop and report that the filter was ignored, with counts. The log line gets
+   `filter_flag` (the reason, counts only). Thresholds go in the same file's `filter_check` (`total_min`
+   1000, `limit_factor` 20, `same_min` 100, `same_pct` 1, `rows` true; `"off": true` turns it off).
 3. **kit-connect test** runs in the shell before every morning brief (`kit-connect test --json`, no model
    cost): each server is allowed, its credentials are in the environment or the Keychain or Credential
    Manager (by name), and Claude Code's own health check passes. `kit-connect test --read` goes further,
@@ -42,7 +48,9 @@ Kit has one guarded path to outside systems.
    each). Credentials are named in `credential_env`, never stored. The preflight check at 06:45 and 15:45
    also checks that the connectors in `PREFLIGHT_CONNECTORS` are signed in.
 4. **kit-audit** reads the audit log daily and weekly, and the guard integrity check confirms the guarded
-   agents still carry their hooks. Issues go to the top of the morning brief.
+   agents still carry their hooks. It also flags the first call of a tool name it has never seen (a
+   connector that gained a tool, or an agent reaching for a new one), and counts the searches the guard
+   flagged live and whether each was retried. Issues go to the top of the morning brief.
 5. **kit-pause** stops scheduled runs and makes the guard deny every connector call.
 
 ### The standing enforcement gap

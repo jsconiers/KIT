@@ -2924,6 +2924,235 @@
         },
         "edit": true
       }
+    },
+    "QUEUE_AUTO": {
+      "type": "string",
+      "description": "Drop queue items already shipped or recovered once the brief has proposed it for QUEUE_AUTO_DAYS with no answer (kit-queue auto); on unless \"off\", which only proposes.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Queue: drop settled items by itself",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "QUEUE_AUTO_DAYS": {
+      "type": "string",
+      "description": "Days a settled queue item is proposed with no answer before kit-queue auto drops it.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Queue: days before a settled item is dropped",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 60
+        },
+        "edit": true
+      }
+    },
+    "CHAT_NAMES": {
+      "type": "string",
+      "description": "Your names as chats show them, comma-separated, for kit-commitments chat (else OWNER_NAME).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Your names in pasted chats"
+      }
+    },
+    "STATUS_PAGE_WORDS": {
+      "type": "string",
+      "description": "The most words in the one-page status for your manager (kit-oneonone status).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Manager status: words",
+        "value": {
+          "kind": "int",
+          "min": 150,
+          "max": 1200
+        },
+        "edit": true
+      }
+    },
+    "TIMEMAP_BRIEF": {
+      "type": "string",
+      "description": "The weekly review shows last week's hours by project from the demand register, and saves the map (kit-meetload timemap).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Weekly time map",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "TIMEMAP_PROFILE": {
+      "type": "string",
+      "description": "Whose calendar the weekly time map reads: work (meetings with others, inside working hours) or personal.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Weekly time map: profile",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "work",
+            "personal"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "ARCH_RADAR": {
+      "type": "string",
+      "description": "The weekly review shows what needs attention on the architecture decision radar, and the next 30 days (kit-archradar).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Architecture radar in the weekly review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "ARCH_RADAR_WAIT_DAYS": {
+      "type": "string",
+      "description": "Days a proposed ADR may wait for a decision before the radar says it needs attention.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Architecture radar: days a proposal may wait",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 365
+        },
+        "edit": true
+      }
+    },
+    "BACKUP_OFFSITE": {
+      "type": "string",
+      "description": "Copy each backup that checks out to the folder off this computer (kit-backup offsite).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backups: copy off this computer",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "BACKUP_OFFSITE_DIR": {
+      "type": "string",
+      "description": "A folder that isn't only on this computer (a synced cloud folder, a network share, a disk you take away) for kit-backup offsite: a full path, or one starting with ~/ or $HOME/.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backups: off-computer folder"
+      }
+    },
+    "BACKUP_OFFSITE_KEEP": {
+      "type": "string",
+      "description": "How many backups to keep in the off-computer folder.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backups: copies kept off the computer",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 60
+        },
+        "edit": true
+      }
+    },
+    "BACKUP_OFFSITE_VERIFY_DAYS": {
+      "type": "string",
+      "description": "Every how many days one off-computer copy is checked against its original again.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backups: days between re-checks",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 90
+        },
+        "edit": true
+      }
+    },
+    "BACKUP_OFFSITE_LABEL": {
+      "type": "string",
+      "description": "The off-computer folder's name on the dashboard (else a name from its path).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backups: off-computer label"
+      }
+    },
+    "RELEASE_SIGN": {
+      "type": "string",
+      "description": "Maintainers: how kit-release signs the release zip (pem:CERT.pem,KEY.pem, p12:FILE.p12, keychain:NAME, or windows:THUMBPRINT).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: sign with"
+      }
+    },
+    "RELEASE_SIGN_PASS_ENV": {
+      "type": "string",
+      "description": "Maintainers: the environment variable that holds the signing key's or .p12's password (never the password itself).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: password variable"
+      }
+    },
+    "RELEASE_SIGN_PASS_KEYCHAIN": {
+      "type": "string",
+      "description": "Maintainers: the macOS Keychain item that holds the signing .p12's password, by name.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: password Keychain item"
+      }
+    },
+    "RELEASE_SIGNERS": {
+      "type": "string",
+      "description": "The SHA-256 fingerprints of the certificates whose release signatures you trust, comma-separated (kit-sign fingerprint).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release signers trusted"
+      }
+    },
+    "RELEASE_CA": {
+      "type": "string",
+      "description": "A CA bundle (PEM) whose certificates' release signatures you trust, instead of pinned fingerprints.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release signature CA",
+        "value": {
+          "kind": "path"
+        }
+      }
+    },
+    "RELEASE_REQUIRE_SIGNATURE": {
+      "type": "string",
+      "description": "kit-update --zip refuses a release zip with no signature from a signer you trust.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release zips must be signed",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "KITMAIL_APP": {
+      "type": "string",
+      "description": "The mail app kitmail reads on a Mac: Apple Mail (mail) or classic Outlook (outlook).",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Mail app",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "mail",
+            "outlook"
+          ]
+        },
+        "edit": true
+      }
     }
   },
   "patternProperties": {

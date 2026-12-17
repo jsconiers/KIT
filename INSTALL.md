@@ -309,6 +309,7 @@ of your allow rules each takes back; `kit-permissions list` gives every run in a
 | `SKIP_DAYS`, `EOD`, `EOD_MODEL`, `WRAP_CALENDAR_CMD`, `WRAP_CALENDAR_SIDE`, `WRAP_SESSIONS` | Days with no scheduled runs; the optional end-of-day wrap, where it reads the next working day's calendar, and its session journal |
 | `TIMEOFF_AUTO`, `TIMEOFF_AUTO_DAYS`, `DECISION_JOURNAL_BRIEF`, `FACTS_LIBRARY_BRIEF` | Time-off packs made from your calendar, and the weekly review's decisions to look back at and reference facts to verify |
 | `KITMAIL_RECORD`, `EDITS_KEEP_DAYS` | Whether kitmail keeps copies of its drafts to learn your style, and for how long |
+| `KITMAIL_APP` | The mail app kitmail reads on a Mac: `mail` (Apple Mail, the default) or `outlook` (classic Outlook, through its AppleScript) |
 | `REVIEW_READINESS_BRIEF`, `REVIEW_READINESS_DAYS`, `BRIEF_LINT` | Reviews coming up whose draft isn't ready, in the morning brief, and how far ahead; what the brief linter does when a brief to an agent breaks a standing rule (ask, deny, warn, or off) |
 | `REST_DAY`, `REST_DAY_BOUNDS`, `REST_DAY_LAT`, `REST_DAY_LON`, `REST_DAY_MARGIN`, `REST_DAY_HOLD_TEXTS`, `WEEKLY_AFTER_REST` | A weekly rest day kept from sunset to sunset (at your latitude and longitude) or midnight to midnight: texts that would go out during it wait and go as one text after it ends, and the weekly review waits for its end. `kit-restday status` shows the window |
 | `LOOSE_ENDS_WEEKLY`, `LOOSE_ENDS_WORK_WORDS`, `LOOSE_ENDS_SKIP` | The weekly review proposes what you said you'd do in your own Claude Code sessions and haven't put on your list; words that mark one as [work], and words whose sentences are left out |
@@ -479,6 +480,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `ONEDRIVE_PUBLISH_DIR` | empty | Folder inside your OneDrive where briefs are published for your phone; empty is off |
 | `PUBLISH_PERSONAL` | off | Include personal items when publishing. Off, only what's known to be work is published: the sections Kit builds as work, brief hooks that declare `# kit-audience: work`, and elsewhere only lines tagged [work] |
 | `BACKUP_DIR`, `BACKUP_KEEP` | next to Kit, 14 | Where `kit-backup` writes (any local folder, network share, or synced folder), and how many to keep |
+| `BACKUP_OFFSITE`, `BACKUP_OFFSITE_DIR`, `BACKUP_OFFSITE_KEEP`, `BACKUP_OFFSITE_VERIFY_DAYS`, `BACKUP_OFFSITE_LABEL` | off, empty, 7, 7, empty | A copy of each checked backup in a folder off this computer (`kit-backup offsite`): encrypted backups only, the newest 7 kept, one re-checked every 7 days |
 | `SNAPSHOT_KEEP` | 30 | How many `kit-config` snapshots to keep. The installer takes one before it changes anything (once kit-config is installed), so `kit-config restore ID` undoes an install's settings changes |
 | `QUEUE_DUP_THRESHOLD` | 0.8 | How alike two open to-dos must be (0.5 to 1) for `todo` to call them duplicates |
 | `BACKUP_ENCRYPT` | off | Encrypt backups (needs a passphrase source below) |
@@ -714,7 +716,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **New connector tools:** `kit-toolwatch scan` lists your MCP servers' tools (the weekly run does it); a new tool that
   writes is held from the scheduled runs until `kit-toolwatch approve SERVER TOOL --yes`.
 - **Publishing a release (maintainers):** `kit-release VERSION --publish` cuts, scans, pushes the branch, and only
-  then the tag and the GitHub release; RELEASE_SCAN_CMD and RELEASE_PUSH_CMD use your own scan and push.
+  then the tag and the GitHub release; RELEASE_SCAN_CMD and RELEASE_PUSH_CMD use your own scan and push. `--sign`
+  (with RELEASE_SIGN) or `--sign-with HOW` signs the zip with any certificate you have, `pem:CERT,KEY`, `p12:FILE`,
+  `keychain:NAME`, or `windows:THUMBPRINT`, and the release carries the signature.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.
@@ -960,7 +964,13 @@ For an install with no git clone (you received Kit as a zip):
 kit-update --zip KIT-1.7.0-abc1234.zip                      # check it and show what changes; changes nothing
 kit-update --zip KIT-1.7.0-abc1234.zip --sha256 <published>  # the same, and check the published SHA-256
 kit-update --zip KIT-1.7.0-abc1234.zip --apply               # install it (asks first; --yes skips that)
+kit-update --zip KIT-1.7.0-abc1234.zip --sig KIT-1.7.0-abc1234.zip.sig  # check its signature too (default: FILE.sig)
 ```
+
+When a release is signed (`kit-sign`, 1.8.32), the signature is checked before the zip is unpacked: one that
+doesn't verify refuses the zip. Trust a signer by its certificate's SHA-256 fingerprint (`kit-sign fingerprint CERT`, into
+`RELEASE_SIGNERS`) or a CA bundle (`RELEASE_CA`); with `RELEASE_REQUIRE_SIGNATURE="on"`, an unsigned zip or a
+signer you don't trust is refused too.
 
 Without `--apply`, `kit-update` checks the zip, extracts it into a new temporary folder, and deletes
 that folder afterward; it runs nothing from the zip and changes nothing in the install. It prints the

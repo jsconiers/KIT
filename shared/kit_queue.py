@@ -502,17 +502,108 @@ def ref(it):
     return {"section": it["section"], "title": it["title"], "parent": it["parent"]}
 
 
-def hygiene(lines, stale_days=7, ignore=()):
+# ---------------------------------------------------------------- settled items (1.8.32)
+# An open item that's already done another way: its own lines (not its title, not an open sub-item) carry the
+# connector check's "Recovered <date>" note, or a "shipped"/"released" note with a version or date; and for the Kit
+# section's items, a release made after the item was added whose changelog entry says the same thing in its lead.
+# Hygiene lists them as "settled", proposing drop; kit-queue auto drops them once the brief has proposed it for
+# QUEUE_AUTO_DAYS with no answer. An item with open sub-items is never settled.
+_NOT = r"(?<![Nn]ot )(?<!n't )(?<![Nn]ever )(?<![Yy]et )"
+RECOVERED = re.compile(_NOT + r"\b[Rr]ecovered\b[:,]?\s+(?:on\s+)?(" + DATE + ")")
+SHIPPED = re.compile(_NOT + r"\b(?:[Ss]hipped|[Rr]eleased)\b[:,]?\s+(?:(?:in|as|with|on)\s+)?(?:[Kk]it\s+)?"
+                     r"(v?\d+\.\d+(?:\.\d+)?\b|" + DATE + ")")
+CHANGELOG_MIN_SHARED = 3      # words an item's title and a changelog lead must share
+CHANGELOG_MIN_SHARE = 0.75    # ... as a share of the title's words
+
+
+def changelog_releases(text):
+    """[(version, date, [entry text, ...])] from a changelog's "## [V] - YYYY-MM-DD" sections."""
+    out, cur = [], None
+    for line in (text or "").splitlines():
+        m = re.match(r"^## \[(\d+(?:\.\d+)+)\]\s*-\s*(\d{4}-\d{2}-\d{2})", line)
+        if m:
+            try:
+                cur = (m.group(1), dt.date.fromisoformat(m.group(2)), [])
+                out.append(cur)
+            except ValueError:
+                cur = None
+            continue
+        if line.startswith("## "):
+            cur = None
+        elif cur is not None and re.match(r"^\s{0,1}[-*] ", line):
+            cur[2].append(re.sub(r"^\s*[-*] ", "", line).strip())
+        elif cur is not None and cur[2] and line.startswith("  ") and line.strip():
+            cur[2][-1] += " " + line.strip()
+    return out
+
+
+def entry_lead(text):
+    """What a changelog entry is about: up to its first colon, or its first sentence (200 characters at most)."""
+    m = re.search(r":\s", text)
+    lead = text[:m.start()] if m and m.start() <= 160 else re.split(r"(?<=[.;])\s", text, 1)[0]
+    return lead[:200]
+
+
+def settled(lines, it, releases=()):
+    """{"how": "recovered"|"shipped", "text": evidence} when an open top-level item is already done another way."""
+    if it["parent"]:
+        return None
+    detail = [ln for ln in lines[it["line"] + 1:it["end"]] if not re.match(r"^\s+- \[ \]", ln)]
+    if len(detail) != it["end"] - it["line"] - 1:
+        return None                      # open sub-items: not done
+    text = "\n".join([it["rest"]] + detail)
+    m = RECOVERED.search(text)
+    if m:
+        return {"how": "recovered", "text": f"recovered {m.group(1)}"}
+    m = SHIPPED.search(text)
+    if m:
+        return {"how": "shipped", "text": f"shipped {m.group(1)}"}
+    if it["section"] == "Kit" and it["added"] and releases:
+        want = dup_tokens(it["title"])
+        best = None
+        if len(want) >= CHANGELOG_MIN_SHARED:
+            for ver, day, entries in releases:
+                if day < it["added"]:
+                    continue
+                for e in entries:
+                    lead = entry_lead(e)
+                    shared = want & tokens(lead)
+                    share = len(shared) / len(want)
+                    if len(shared) >= CHANGELOG_MIN_SHARED and share >= CHANGELOG_MIN_SHARE and (
+                            best is None or share > best[0]):
+                        best = (share, ver, day, lead)
+        if best:
+            lead = re.sub(r"[`*]", "", best[3]).strip()
+            return {"how": "shipped", "text": f"the {best[1]} release ({fmt(best[2])}) lists it: "
+                                              f"\"{lead[:80] + ('…' if len(lead) > 80 else '')}\""}
+    return None
+
+
+def settled_key(r):
+    """The key a settled item is remembered by (kit-queue auto's proposals, a kept verdict)."""
+    return "settled||" + "||".join([r.get("section") or "", r.get("parent") or "", r["title"]])
+
+
+def hygiene(lines, stale_days=7, ignore=(), changelog=None):
     items = open_items(lines)
     t = today()
+    releases = changelog_releases(changelog) if changelog else []
     entries, k = [], 0
     for it in items:
         if it["parent"]:
             continue
         known = [d for d in (it["updated"], it["added"]) if d]
+        last = max(known) if known else None
+        ev = settled(lines, it, releases)
+        if ev and settled_key(ref(it)) not in ignore:
+            k += 1
+            entries.append({"id": f"H{k}", "kind": "settled", "item": ref(it), "how": ev["how"],
+                            "evidence": ev["text"], "proposed": "drop", "auto": True,
+                            "days": (t - last).days if last else None,
+                            "last_touched": fmt(last) if last else None, "verdict": None})
+            continue
         if not known:
             continue
-        last = max(known)
         age = (t - last).days
         if age >= stale_days:
             k += 1

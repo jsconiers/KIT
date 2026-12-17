@@ -297,7 +297,7 @@ CONFIG_READONLY = [
     (r"^REG_WATCH$", "Gives the weekly review web search tools. " + BY_HAND),
     (r"^TICKET_(WATCH|SERVER|TOOLS|QUERY)$", "Gives the morning run connector tools through the gateway, and what it "
                                              "searches for; must match connector-guard.json. " + BY_HAND),
-    (r"^BACKUP_(DIR|ENCRYPT|KEY_)", "Where backups go and how they're protected: see kit-backup. " + BY_HAND),
+    (r"^BACKUP_(DIR|ENCRYPT|KEY_|OFFSITE)", "Where backups go and how they're protected: see kit-backup. " + BY_HAND),
     (r"^PHONE_APPROVALS$", "An approval route from the phone. " + BY_HAND),
     (r"^(ONEDRIVE_|PUBLISH_PERSONAL)", "What leaves this computer. " + BY_HAND),
     (r"^(MONITOR_GUARD|GUARD_)", "The connector guard's integrity monitor. " + BY_HAND),

@@ -182,6 +182,30 @@ ok(rc == 0 and "docs/GUIDE.docx" in files and "VERSION" in files and "rebuild th
    and (R / "docs/GUIDE.docx").read_bytes() == b"PK rebuilt", "--build-docs: the rebuilt copies are in the release commit",
    out + err + str(files))
 
+# 1.8.32: --sign with any certificate (here a throwaway PEM pair); the signature lands beside the zip.
+rc, out, err = rel("1.7.2", "--sign")
+ok(rc == 1 and "--sign needs RELEASE_SIGN" in err, "--sign with nothing to sign with: refused before anything", err)
+if shutil.which("openssl"):
+    shutil.copy2(REPO / "shared/kit_sign.py", R / "shared/kit_sign.py")
+    sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(TMP / "k.pem"), "-out",
+       str(TMP / "c.pem"), "-subj", "/CN=Kit Release Test", "-days", "2")
+    (R / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n\n### Fixed\n- Another fix.\n\n"
+                                    "## [1.7.1] - 2026-11-14\n- x\n")
+    sh("git", "commit", "-qam", "next again")
+    rc, out, err = rel("1.7.2", "--sign-with", f"pem:{TMP / 'c.pem'},{TMP / 'k.pem'}")
+    zips = sorted((R / "dist").glob("KIT-1.7.2-*.zip"))
+    sig = zips[0].with_name(zips[0].name + ".sig") if zips else None
+    ok(rc == 0 and sig and sig.exists() and "signed KIT-1.7.2" in out, "--sign-with signs the zip; the .sig is beside it",
+       out + err)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ks", REPO / "shared/kit_sign.py")
+    ks = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ks)
+    fp = ks.cert_fingerprint(TMP / "c.pem")
+    ok(sig and ks.verify(zips[0], sig, [fp])["ok"], "the signature checks out against the certificate's pin")
+else:
+    print("skip --sign (no openssl)")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-release tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

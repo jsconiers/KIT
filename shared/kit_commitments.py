@@ -359,3 +359,181 @@ def source_label(kind, head):
     subj = EMAIL.sub("[address]", head.get("subject", ""))[:60]
     tag = hashlib.sha1((head.get("subject", "") + head.get("date", "")).encode()).hexdigest()[:6]
     return f"{kind} {(_fmt(when) if when else '')} \"{subj}\" #{tag}".replace("  ", " ").strip()
+
+
+# ---------- commitments in a pasted chat (1.8.32) ----------
+# A chat copied out of Teams, Slack, or WhatsApp, or typed as "Name: text" lines. Yours: your own "I'll ..." and a
+# request you said yes to ("can you send the deck by Friday?" - "will do"). Theirs: what someone else said they'd do
+# for you, or a request of yours they said yes to. Speakers are kept by role, never by name: their names are taken
+# out of the actions too.
+TIME = r"\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp]\.?[Mm]\.?)?"
+CHAT_DATE = r"\d{1,2}/\d{1,2}(?:/\d{2,4})?"
+NAME = r"[A-Za-z\u00C0-\u024F][\w\u00C0-\u024F.'’-]*(?:,? [A-Za-z\u00C0-\u024F(][\w\u00C0-\u024F.'’()-]*){0,4}"
+INLINE = [
+    # WhatsApp: [16/12/2026, 10:32:01] Name: text   or   16/12/26, 10:32 - Name: text
+    re.compile(r"^\[?(?P<date>" + CHAT_DATE + r"),?\s+(?P<time>" + TIME + r")\]?\s*(?:-\s*)?(?P<name>" + NAME
+               + r"):\s+(?P<text>.+)$"),
+    # [10:32] Name: text
+    re.compile(r"^\[(?P<time>" + TIME + r")\]\s*(?P<name>" + NAME + r"):\s+(?P<text>.+)$"),
+]
+HEADERS = [
+    # Teams: [16/12 10:32 AM] Name   (or [10:32 AM] Name)
+    re.compile(r"^\[(?:(?P<date>" + CHAT_DATE + r")\s+)?(?P<time>" + TIME + r")\]\s+(?P<name>" + NAME + r")\s*$"),
+    # Teams and Slack: Name  10:32 AM   /   Name, Yesterday 4:05 PM   /   Name  Today at 10:32
+    re.compile(r"^(?P<name>" + NAME + r")(?:,|\s{2,}|\s)\s*(?P<day>Today|Yesterday|[A-Z][a-z]{2,8}day)?(?: at)?\s*"
+               r"(?:(?P<date>" + CHAT_DATE + r")\s+)?(?P<time>" + TIME + r")\s*$"),
+]
+GENERIC = re.compile(r"^(?P<name>[A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*){0,3}):\s+(?P<text>.+)$")
+NOISE = re.compile(r"(?i)^(?:\(?edited\)?|\d+\s+(?:like|likes|heart|hearts|laugh|reaction|reactions)|has context menu|"
+                   r"\d+ repl(?:y|ies)|view thread|reply|forwarded)$")
+ACCEPT = re.compile(r"(?i)^\W*(?:sure|will do|on it|yes|yep|yeah|ok(?:ay)?|sounds good|can do|absolutely|"
+                    r"no problem|happy to|consider it done|done|i can do that|i'?ll do it|i'?ll take (?:it|that))\b")
+REQUEST = re.compile(r"(?i)\b(?:can|could|would|will) you(?: please)?\s+(.+?)(?:\?|$)|^\W*please\s+(.+?)(?:[.!?]|$)")
+VAGUE = re.compile(r"(?i)^(?:do|take|handle|grab|own|look into|take care of|sort|cover|get)\s+(?:it|that|this|"
+                   r"those|them|on it)\b")
+
+
+def _chat_day(base, day, date):
+    if date:
+        parts = [int(x) for x in date.split("/")]
+        y = parts[2] if len(parts) > 2 else base.year
+        y = y + 2000 if y < 100 else y
+        for m, d in ((parts[0], parts[1]), (parts[1], parts[0])):      # month first (US), else day first
+            try:
+                got = dt.date(y, m, d)
+                if got <= base + dt.timedelta(days=1):
+                    return got
+            except ValueError:
+                continue
+    if day:
+        if day.lower() == "yesterday":
+            return base - dt.timedelta(days=1)
+        if day.lower() != "today" and day.lower() in WEEKDAYS:
+            return base - dt.timedelta(days=(base.weekday() - WEEKDAYS.index(day.lower())) % 7 or 7)
+    return base
+
+
+def parse_chat(raw, base=None):
+    """[{"name", "day", "text"}] from a pasted chat, in order."""
+    base = base or dt.date.today()
+    lines = [ln.rstrip() for ln in (raw or "").replace("\r\n", "\n").split("\n")]
+    has_headers = any(any(h.match(ln.strip()) for h in HEADERS) for ln in lines)
+    out, cur = [], None
+    for ln in lines:
+        s = ln.strip()
+        if not s or NOISE.match(s):
+            continue
+        m = next((p.match(s) for p in INLINE if p.match(s)), None)
+        if m:
+            cur = None
+            out.append({"name": m.group("name").strip(), "day": _chat_day(base, None, m.groupdict().get("date")),
+                        "text": m.group("text").strip()})
+            continue
+        m = next((h.match(s) for h in HEADERS if h.match(s)), None)
+        if m:
+            cur = {"name": m.group("name").strip().rstrip(","), "text": "",
+                   "day": _chat_day(base, m.groupdict().get("day"), m.groupdict().get("date"))}
+            out.append(cur)
+            continue
+        if not has_headers:
+            m = GENERIC.match(s)
+            if m:
+                cur = {"name": m.group("name"), "day": base, "text": m.group("text").strip()}
+                out.append(cur)
+                continue
+        if cur is not None:
+            cur["text"] = (cur["text"] + "\n" + s).strip()
+        elif out:
+            out[-1]["text"] = (out[-1]["text"] + "\n" + s).strip()
+    return [m for m in out if m["text"]]
+
+
+def _is_me(name, me):
+    n = name.lower().strip()
+    if n in ("you", "me", "myself"):
+        return True
+    toks = n.replace(",", " ").split()
+    for x in me:
+        x = x.lower().strip()
+        if x and (x == n or (" " not in x and toks and x == toks[0]) or
+                  (", " in name and x == name.split(",")[-1].strip().lower().split(" ")[0])):
+            return True
+    return False
+
+
+def _unname(text, names, role_of):
+    """Each speaker's name (whole, or first or last name) in TEXT, replaced by their role."""
+    for full in sorted(names, key=len, reverse=True):
+        role = role_of(full)
+        parts = [full] + [p for p in re.split(r"[\s,]+", full) if len(p) >= 3]
+        for p in parts:
+            text = re.sub(r"(?<![\w-])" + re.escape(p) + r"(?![\w-])", f"the {role}" if role != "chat" else "them",
+                          text)
+    return re.sub(r"\bthe the\b", "the", text)
+
+
+def _request_action(text):
+    m = REQUEST.search(text)
+    if not m:
+        return ""
+    return _clean_action("", (m.group(1) or m.group(2) or "").strip())
+
+
+def chat_commitments(messages, me, roles=None, default_role="chat participant", work=None):
+    """(mine, theirs): commitment dicts from parsed chat messages. roles maps a speaker's name (lower case) to a
+    role; work is True/False to tag every one, or None to tag the work-sounding ones."""
+    given = dict(roles or {})
+    roles = {k.lower().strip(): v for k, v in given.items()}
+    names = sorted({m["name"] for m in messages if not _is_me(m["name"], me)} | set(given))
+
+    def role_of(name):
+        n = name.lower().strip()
+        return roles.get(n) or next((v for k, v in roles.items() if k and k.split()[0] == n.split()[0]), "") \
+            or default_role
+
+    mine, theirs = [], []
+    chat_is_work = work if work is not None else is_work_text("\n".join(m["text"] for m in messages))
+
+    def add(bucket, action, sentence, day, role, src_text):
+        action = _unname(EMAIL.sub("[address]", action), names, role_of).strip()
+        action = re.sub(r"(?i)^(?:also|then|just|definitely|certainly|quickly)\s+", "", action)
+        action = action[:1].upper() + action[1:]
+        if len(action.split()) < 2 or re.match(r"(?i)^(?:know|be|see|think|try)\b", action):
+            return
+        tag = chat_is_work
+        if tag and not action.startswith("[work]"):
+            action = "[work] " + action
+        due = parse_due(sentence, day)
+        bucket.append({"action": action[:160], "due": _fmt(due) if due else "no date", "role": role,
+                       "source": f"chat {_fmt(day)}", "found": _fmt(day)})
+
+    for i, m in enumerate(messages):
+        mine_now = _is_me(m["name"], me)
+        prev = next((p for p in reversed(messages[:i]) if _is_me(p["name"], me) != mine_now), None)
+        first = m["text"].strip().split("\n")[0]
+        if prev and ACCEPT.match(first) and len(first.split()) <= 12:
+            req = _request_action(prev["text"])
+            if req:
+                if mine_now:
+                    add(mine, req, prev["text"], m["day"], role_of(prev["name"]), prev["text"] + " " + m["text"])
+                else:
+                    add(theirs, req, prev["text"], m["day"], role_of(m["name"]), prev["text"] + " " + m["text"])
+                continue
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", m["text"]):
+            pm = PROMISE.search(sentence)
+            if not pm or sentence.strip().endswith("?"):
+                continue
+            action = _clean_action(pm.group(1), pm.group(2))
+            if VAGUE.match(action) and prev:
+                req = _request_action(prev["text"])
+                if not req:
+                    continue
+                action, sentence = req, prev["text"] + " " + sentence
+            if mine_now:
+                add(mine, action, sentence, m["day"], role_of(prev["name"]) if prev else default_role, m["text"])
+            else:
+                add(theirs, action, sentence, m["day"], role_of(m["name"]), m["text"])
+    for t in theirs:
+        t["action"] = re.sub(r"^(\[work\] )?", lambda x: (x.group(1) or "") + f"Waiting on {t['role']}: ", t["action"],
+                             count=1)
+    return mine, theirs

@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""kit-sign: sign a file with any certificate, check a signature, and print the fingerprint to trust (1.8.32).
+
+  kit-sign sign FILE --with HOW [--out FILE.sig] [--pass-env VAR | --pass-keychain NAME]
+        HOW: pem:CERT.pem,KEY.pem, p12:FILE.p12, keychain:NAME (a macOS Keychain identity), or windows:THUMBPRINT
+        (Windows' certificate store). A key's or a .p12's password comes from the environment variable --pass-env
+        names, or (macOS) the Keychain item --pass-keychain names: never typed on the command line, printed, or kept
+  kit-sign verify FILE [--sig FILE.sig] [--signer SHA256 ...] [--ca CA.pem]
+        the signature matches the file, and the signer is trusted: its fingerprint is one of --signer (default
+        RELEASE_SIGNERS), or its certificate chains to --ca (default RELEASE_CA). Exit 0 trusted, 1 not
+  kit-sign fingerprint CERT.pem|CERT.cer|FILE.sig
+        the SHA-256 fingerprint to put in RELEASE_SIGNERS (from a certificate, or the signer inside a signature)
+
+kit-release --sign signs each release zip this way (RELEASE_SIGN gives HOW, RELEASE_SIGN_PASS_ENV or
+RELEASE_SIGN_PASS_KEYCHAIN the password), and kit-update --zip checks the signature beside the zip. See
+shared/kit_sign.py for how each way works. A signature is a detached CMS (PKCS #7) file in DER, FILE.sig.
+"""
+import argparse
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_sign  # noqa: E402
+
+PROG = "kit-sign"
+
+
+def setting(key):
+    v = os.environ.get(key)
+    if v:
+        return v
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    try:
+        text = (kit / ".install/shared/morning/config").read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
+    m = re.search(rf'^\s*{key}="?([^"\n]*)"?', text, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+    s = sub.add_parser("sign")
+    s.add_argument("file")
+    s.add_argument("--with", dest="how", required=True)
+    s.add_argument("--out")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--pass-env")
+    g.add_argument("--pass-keychain")
+    v = sub.add_parser("verify")
+    v.add_argument("file")
+    v.add_argument("--sig")
+    v.add_argument("--signer", action="append", default=[])
+    v.add_argument("--ca")
+    f = sub.add_parser("fingerprint")
+    f.add_argument("file")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "sign":
+            out = kit_sign.sign(a.file, a.out, a.how, a.pass_env, a.pass_keychain)
+            subj, fp = kit_sign.signer_info(out)
+            print(f"{PROG}: signed {pathlib.Path(a.file).name}: {out}")
+            if fp:
+                print(f"  signer: {subj or 'unknown'}\n  SHA-256: {fp} (pin it in RELEASE_SIGNERS)")
+            return 0
+        if a.cmd == "verify":
+            signers = a.signer or kit_sign.pins(setting("RELEASE_SIGNERS"))
+            ca = a.ca or (os.path.expanduser(setting("RELEASE_CA")) if setting("RELEASE_CA") else None)
+            r = kit_sign.verify(a.file, a.sig, signers, ca)
+            print(f"{PROG}: {'trusted' if r['ok'] else 'NOT trusted'}: {r['why']}")
+            if r.get("subject"):
+                print(f"  signer: {r['subject']}")
+            return 0 if r["ok"] else 1
+        if a.cmd == "fingerprint":
+            print(kit_sign.cert_fingerprint(a.file))
+            return 0
+    except kit_sign.SignError as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"{PROG}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    ap.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

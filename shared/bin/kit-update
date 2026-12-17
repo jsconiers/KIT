@@ -9,6 +9,9 @@
 
   kit-update --zip FILE                 check a release zip and show what it would change; changes nothing
   kit-update --zip FILE --sha256 HEX    the same, and check the zip against its published SHA-256
+  kit-update --zip FILE [--sig FILE.sig]
+                                        also check the release's signature (FILE.sig beside the zip, or --sig):
+                                        see "Signed releases" below (1.8.32)
   kit-update --zip FILE --apply [--yes] install it (--allow-downgrade for an older version,
                                         --reinstall for the same one)
 
@@ -43,6 +46,13 @@ a file summary against the installed copy. --apply keeps the release in
 ~/Claude/Agents/kit/.install/releases/<version>-<commit>/ (the last 3 are kept), runs that copy's
 installer, and records the zip's name, SHA-256, and commit in VERSION.json. To roll back, rerun an
 earlier release's installer from that folder. A git clone, if there is one, is left as it is.
+
+Signed releases (1.8.32): a release can be signed with any certificate (kit-release --sign; kit-sign). With a
+signature beside the zip (FILE.sig) or named with --sig, kit-update checks that it matches the zip and who made
+it: the signer's SHA-256 fingerprint must be one RELEASE_SIGNERS pins (kit-sign fingerprint prints it), or its
+certificate must chain to the CA bundle RELEASE_CA names. A signature that doesn't match the zip always refuses
+the zip. With RELEASE_REQUIRE_SIGNATURE="on", a zip with no signature, or one from a signer you haven't said you
+trust, is refused too; otherwise kit-update says so and goes on. The SHA-256 check still applies on its own.
 """
 import argparse
 import datetime
@@ -557,6 +567,47 @@ def clone_note(done=True):
             "and would then differ from the install.")
 
 
+def setting(key):
+    v = os.environ.get(key)
+    if v:
+        return v.strip()
+    try:
+        text = (INSTALL / "shared/morning/config").read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
+    m = re.search(rf'^\s*{key}="?([^"\n]*)"?', text, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def check_signature(zpath, sig_arg):
+    """None when the zip may go on, else why it's refused (1.8.32)."""
+    require = setting("RELEASE_REQUIRE_SIGNATURE").lower() in ("on", "yes", "true", "1")
+    sig = pathlib.Path(sig_arg).expanduser() if sig_arg else zpath.with_name(zpath.name + ".sig")
+    if not sig.exists():
+        if sig_arg:
+            return f"no signature file {sig}"
+        if require:
+            return f"no signature ({sig.name}), and RELEASE_REQUIRE_SIGNATURE is on"
+        print("  Signature: none (unsigned; RELEASE_REQUIRE_SIGNATURE=\"on\" would refuse it)")
+        return None
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    try:
+        import kit_sign
+    except ImportError:
+        return "kit_sign.py isn't installed beside kit-update, so the signature can't be checked"
+    ca = setting("RELEASE_CA")
+    r = kit_sign.verify(zpath, sig, kit_sign.pins(setting("RELEASE_SIGNERS")), os.path.expanduser(ca) if ca else None)
+    if r["ok"]:
+        print(f"  Signature: trusted: {r['why']}" + (f" ({r['subject']})" if r.get("subject") else ""))
+        return None
+    if not r["signed"]:
+        return f"the signature check failed: {r['why']}"
+    if require:
+        return f"{r['why']}, and RELEASE_REQUIRE_SIGNATURE is on"
+    print(f"  Signature: {r['why']}")
+    return None
+
+
 def zip_update(args):
     zpath = pathlib.Path(args.zip).expanduser()
     try:
@@ -572,6 +623,10 @@ def zip_update(args):
             print(f"kit-update: refused: the SHA-256 doesn't match the published value {want}. Nothing changed.")
             return 1
         print("  SHA-256 matches the published value.")
+    why = check_signature(zpath, args.sig)
+    if why:
+        print(f"kit-update: refused: {why}. Nothing changed.")
+        return 1
     try:
         info = inspect_zip(zpath)
     except (Refused, zipfile.BadZipFile, OSError) as e:
@@ -739,12 +794,13 @@ def main(argv):
                          "with --zip, allow the same version (--apply still needed)")
     ap.add_argument("--zip", metavar="FILE", help="update from a release zip instead of the git clone")
     ap.add_argument("--sha256", metavar="HEX", help="with --zip, the zip's published SHA-256 to check")
+    ap.add_argument("--sig", metavar="FILE", help="with --zip, the release's signature (default: FILE.sig beside it)")
     ap.add_argument("--allow-downgrade", action="store_true", help="with --zip, allow an older version")
     args = ap.parse_args(argv)
     if args.zip:
         return zip_update(args)
-    if args.sha256 or args.allow_downgrade:
-        ap.error("--sha256 and --allow-downgrade go with --zip")
+    if args.sha256 or args.allow_downgrade or args.sig:
+        ap.error("--sha256, --sig, and --allow-downgrade go with --zip")
     if args.reinstall:
         args.apply = True
 

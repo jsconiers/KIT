@@ -68,6 +68,11 @@ way around it: report the denial and its reason.
   ignore a filter on a field they don't recognise and return the whole table: if the total looks
   like the whole table, say the filter wasn't applied and don't pass the records off as matches.
   When unsure of a field's name or type, look up one record's fields first.
+- The connector guard checks each search result as it arrives. When it says a result looks
+  unfiltered, believe it: don't use the rows as matches, and retry once with a narrower query (an
+  exact number or ID, a date range, a field whose name you've checked, or a smaller limit with an
+  explicit sort order). When it says to stop retrying, report that the connector ignored the filter,
+  with the counts, and draw no conclusions from the rows.
 - When a result is cut off by a size limit, or has more rows than one call returns, page through
   it with an explicit sort order on a stable field (for example, `ORDERBY<field>` in an encoded
   query) and offsets, so pages don't overlap or skip rows. Say how many pages you fetched and

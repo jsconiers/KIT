@@ -7,7 +7,8 @@ S="$(mktemp -d)"; trap 'rm -rf "$S"' EXIT
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "ok   $1"; }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
-export KIT_DIR="$S/kit"; mkdir -p "$KIT_DIR/memory/context" "$S/bin"
+export KIT_DIR="$S/kit"; mkdir -p "$KIT_DIR/memory/context" "$S/bin" "$S/cc"
+export CLAUDE_CONFIG_DIR="$S/cc"   # no .claude.json here: the folder's trust is unknown, as on a new machine
 KC="$HERE/shared/bin/kit-connect"
 cat > "$KIT_DIR/memory/context/connector-guard.json" <<'EOF'
 {"audit_dir": "/tmp/x", "allowed_servers": ["alpha", "beta", "gamma"], "allow_tools": [], "deny_tools": [],
@@ -69,5 +70,27 @@ cat > "$KIT_DIR/memory/context/connector-guard.json" <<'EOF2'
 EOF2
 out=$(python3 "$KC" list 2>&1); rc=$?
 [ $rc -eq 0 ] && grep -q "alpha .*no probe tool" <<<"$out" && ok "list handles a probe tool set to null" || bad "null probe: $out"
+# 1.8.32: a server Claude Code doesn't list, reported by why (trust, approval), from Claude Code's own files.
+cat > "$KIT_DIR/memory/context/connector-guard.json" <<'EOF2'
+{"audit_dir": "/tmp/x", "allowed_servers": ["alpha", "gamma", "delta"]}
+EOF2
+printf '{"mcpServers": {"gamma": {"command": "npx", "args": ["secret-url-here"]}}}\n' > "$KIT_DIR/.mcp.json"
+KITREAL=$(cd "$KIT_DIR" && pwd -P)
+printf '{"projects": {"/elsewhere": {"hasTrustDialogAccepted": true}}}\n' > "$S/cc/.claude.json"
+out=$(cd "$KIT_DIR" && python3 "$KC" test gamma delta 2>&1)
+grep -q "gamma" <<<"$out" && grep -q "folder not trusted: Claude Code doesn't load the servers in the Kit folder's .mcp.json" <<<"$out" \
+  && ok "an untrusted folder says 'folder not trusted', not 'not configured'" || bad "untrusted: $out"
+grep -q "folder not trusted: Claude Code hasn't trusted the Kit folder" <<<"$out" && ok "a server not in .mcp.json: the folder's trust is named too" || bad "untrusted other: $out"
+grep -q "secret-url-here" <<<"$out" && bad ".mcp.json command leaked" || ok "never prints a server's command"
+printf '{"projects": {"%s": {"hasTrustDialogAccepted": true}}}\n' "$(dirname "$KITREAL")" > "$S/cc/.claude.json"
+out=$(cd "$KIT_DIR" && python3 "$KC" test gamma delta 2>&1)
+grep -q "waiting for your approval: gamma is in .mcp.json" <<<"$out" && ok "trust in a folder above counts; an unapproved project server says so" || bad "approval: $out"
+grep -q "delta .*\|not configured in Claude Code" <<<"$out" && grep -q "not configured in Claude Code" <<<"$out" && ok "trusted, and in no file: 'not configured'" || bad "not configured: $out"
+printf '{"projects": {"%s": {"hasTrustDialogAccepted": true, "disabledMcpjsonServers": ["gamma"]}}}\n' "$KITREAL" > "$S/cc/.claude.json"
+out=$(cd "$KIT_DIR" && python3 "$KC" test gamma 2>&1)
+grep -q "turned off for this folder" <<<"$out" && ok "a project server turned off says so" || bad "disabled: $out"
+printf 'not json' > "$S/cc/.claude.json"
+out=$(cd "$KIT_DIR" && python3 "$KC" test gamma 2>&1)
+grep -q "waiting for your approval\|not configured" <<<"$out" && ! grep -q "not trusted" <<<"$out" && ok "an unreadable .claude.json never claims 'not trusted'" || bad "unreadable: $out"
 echo "kit-connect tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -80,6 +80,7 @@ RECORD_COMMANDS = [
     ("kit-letter", "letters and the saved signature"), ("kit-settings", "Kit's settings"),
     ("kit-config", "Kit's settings"), ("kit-answers apply", "the question trackers"),
     ("kit-bundle", "shared documents"), ("kit-inplace", "shared documents"),
+    ("kit-derive build", "the copies' files"), ("kit-derive push", "shared documents"),
     ("kit-comments", "a new copy of a document (never the original), and the project's comment list"),
     ("kit-glossary", "the project's glossary, and a new copy of a document (never the original)"),
     ("kit-upkeep", "the home upkeep list"), ("kit-selfeval", "review drafts from Kit's notes"),
@@ -108,7 +109,7 @@ RECORD_COMMANDS = [
     ("kit-expiry", "the renewals list"), ("kit-toolwatch scan", "the tool watch's record and the tools it holds"),
     ("kit-toolwatch approve", "the tools the tool watch holds"),
     ("kit-toolwatch hold", "the tools the tool watch holds"),
-    ("kit-briefprep", "the brief's extra sections and Kit's brief state")
+    ("kit-briefprep", "the brief's extra sections, Kit's brief state, and (with QUEUE_AUTO on) settled queue items")
 ]
 # <<< kit-commands
 TIERS = {"never": "never, in any unattended run", "protected": "protected unless the run declares it",

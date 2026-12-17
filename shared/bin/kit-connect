@@ -21,6 +21,12 @@ name exists in the Keychain (Mac) or Credential Manager (Windows), as doctor.py 
 values are never read, printed, or logged. Claude Code's own diagnostics
 also name variables a server is missing; kit-connect reports those names too.
 
+A server Claude Code doesn't list is reported by why, when Claude Code's own files say (1.8.32): the folder
+isn't trusted yet (Claude Code loads a folder's settings and its .mcp.json servers only once you've accepted
+its trust prompt there, or in a folder above it), a project server is turned off or still waiting for your
+approval, or it isn't configured at all. Only the trust flag and server names are read from ~/.claude.json
+(or $CLAUDE_CONFIG_DIR/.claude.json) and the settings files, never a server's command, URL, or headers.
+
 Exit codes: 0 every checked server passed, 1 at least one failed, 2 setup problem (no servers, or
 claude not found). kit-connect never adds, removes, or changes a server.
 """
@@ -81,6 +87,57 @@ def mcp_list(claude):
             names = [v.strip() for v in re.split(r"[,\s]+", m.group("vars")) if re.fullmatch(r"[A-Z0-9_]+", v.strip())]
             missing.setdefault(m.group("name"), []).extend(names)
     return health, missing, ""
+
+
+def _json(path):
+    try:
+        d = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return None
+
+
+def project_state(folder):
+    """What Claude Code's own files say about the folder `claude mcp list` ran in: whether it's trusted (it, or a
+    folder above it, accepted the trust prompt; None when ~/.claude.json can't be read), the servers its .mcp.json
+    names, and which of those are approved or turned off. Names and flags only."""
+    folder = pathlib.Path(folder).resolve()
+    cfg = _json(pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME) / ".claude.json")
+    projects = (cfg or {}).get("projects") if isinstance((cfg or {}).get("projects"), dict) else {}
+    trusted = None
+    if cfg is not None:
+        trusted = any(isinstance(projects.get(str(c)), dict) and projects[str(c)].get("hasTrustDialogAccepted")
+                      for c in [folder] + list(folder.parents))
+    mcp = _json(folder / ".mcp.json") or {}
+    servers = set((mcp.get("mcpServers") or {}).keys()) if isinstance(mcp.get("mcpServers"), dict) else set()
+    enabled, disabled, all_on = set(), set(), False
+    for src in [projects.get(str(folder)) or {}] + [_json(f) or {} for f in (
+            HOME / ".claude/settings.json", folder / ".claude/settings.json", folder / ".claude/settings.local.json")]:
+        if not isinstance(src, dict):
+            continue
+        enabled |= set(src.get("enabledMcpjsonServers") or [])
+        disabled |= set(src.get("disabledMcpjsonServers") or [])
+        all_on = all_on or src.get("enableAllProjectMcpServers") is True
+    return {"folder": folder, "trusted": trusted, "servers": servers, "enabled": enabled, "disabled": disabled,
+            "all_on": all_on}
+
+
+def unlisted_reason(s, ps):
+    """Why Claude Code didn't list server s, as far as its files say."""
+    where = "the Kit folder" if ps["folder"] == KIT.resolve() else str(ps["folder"])
+    if ps["trusted"] is False:
+        if s in ps["servers"]:
+            return (f"folder not trusted: Claude Code doesn't load the servers in {where}'s .mcp.json until the "
+                    "folder is trusted (run claude there once and accept the trust prompt)")
+        return (f"folder not trusted: Claude Code hasn't trusted {where}, so its settings and project servers "
+                "aren't loaded there (run claude there once and accept the trust prompt, then check again)")
+    if s in ps["servers"]:
+        if s in ps["disabled"]:
+            return f"turned off for this folder: {s} is in .mcp.json and in disabledMcpjsonServers"
+        if not ps["all_on"] and s not in ps["enabled"]:
+            return (f"waiting for your approval: {s} is in .mcp.json, and Claude Code asks once before it uses a "
+                    "project's server (run claude in the folder and approve it)")
+    return "not configured in Claude Code (claude mcp list)"
 
 
 def credential_state(names):
@@ -186,7 +243,7 @@ def test(servers, do_read, as_json):
         elif s in health:
             checks.append(("health", health[s][0], health[s][1]))
         else:
-            checks.append(("health", False, "not configured in Claude Code (claude mcp list)"))
+            checks.append(("health", False, unlisted_reason(s, project_state(pathlib.Path.cwd()))))
         if do_read:
             if all(ok for _, ok, _ in checks):
                 ok, note = probe(claude, s, (cfg.get("probe_tools") or {}).get(s))

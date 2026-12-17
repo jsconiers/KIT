@@ -7,6 +7,10 @@
                                 the brief shows are the numbers `apply` uses
   kit-queue apply "H1 keep, H2 drop, H3 merge into H5, H4 rewrite"
   kit-queue apply --dry-run ... show what would change, change nothing
+  kit-queue auto [--days 3] [--dry-run] [--brief]
+                                drop the items the brief has proposed dropping for 3 days (QUEUE_AUTO_DAYS) with
+                                no answer, when they're already shipped or recovered; everything else waits for
+                                your verdict (1.8.32). The morning run calls it with --brief before the model.
 
 Verdicts for a stale item: keep (stamps it as updated today), drop (moves it to Done as dropped),
 rewrite (adds a "needs rewrite" note and stamps it), merge into H<n> or merge into "<exact title>"
@@ -16,10 +20,22 @@ the second), drop (drops the first), keep (both stay; the pair isn't flagged aga
 `apply` works only from the saved briefs/hygiene.json, only on the H numbers you name, and finds each
 item by its title, so edits made since the brief don't misdirect it. It backs up QUEUE.md to
 .install/backups first and prints every change. Undo: copy the backup over QUEUE.md.
+
+Settled items (1.8.32): an open item whose own lines say it's already done another way, the connector check's
+"Recovered <date>" note or a "shipped"/"released" note with a version or date, or, for the Kit section, an entry
+in the changelog of a release made after the item was added (installed .install/CHANGELOG.md), is listed as
+settled with the evidence, and the proposed verdict is drop. `hygiene --json` (the brief's run) remembers the day
+each was first proposed, in .install/cache/queue-auto.json. `auto` drops one only when the brief proposed it
+QUEUE_AUTO_DAYS (3) or more days ago, it's still open and still settled, nobody touched it since (a verdict, or
+any edit, stamps it), and no hygiene answer from your phone is waiting for a session. It backs up QUEUE.md first,
+logs each drop in .install/logs/queue-auto.jsonl, and the brief lists what went. A kept settled item isn't
+proposed again. Each settled entry in `hygiene --json` says whether auto will drop it ("auto") and from which day
+("auto_from"). Auto is on unless QUEUE_AUTO="off", which leaves settled items as proposals only.
 """
 import argparse
 import datetime as dt
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -31,6 +47,90 @@ import kit_queue as q  # noqa: E402  (shared/kit_queue.py)
 SAVED = q.KIT / "briefs/hygiene.json"
 IGNORE = q.KIT / ".install/cache/queue-ignore.json"
 BACKUPS = q.KIT / ".install/backups"
+AUTO = q.KIT / ".install/cache/queue-auto.json"
+AUTO_LOG = q.KIT / ".install/logs/queue-auto.jsonl"
+CHANGELOG = q.KIT / ".install/CHANGELOG.md"
+CONFIG = q.KIT / ".install/shared/morning/config"
+APPROVALS = q.KIT / "briefs/phone-approvals.md"
+
+
+def setting(key, default):
+    if os.environ.get(key):
+        return os.environ[key]
+    try:
+        text = CONFIG.read_text(encoding="utf-8-sig")
+    except OSError:
+        text = ""
+    m = re.search(rf'^{key}="?([^"\n]*)"?', text, re.M)
+    return m.group(1).strip() if m and m.group(1).strip() else default
+
+
+def changelog():
+    try:
+        return CHANGELOG.read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
+
+
+def load_auto():
+    try:
+        d = json.loads(AUTO.read_text(encoding="utf-8-sig"))
+        return d if isinstance(d, dict) and isinstance(d.get("proposed"), dict) else {"proposed": {}}
+    except (OSError, ValueError):
+        return {"proposed": {}}
+
+
+def save_auto(state):
+    AUTO.parent.mkdir(parents=True, exist_ok=True)
+    tmp = AUTO.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, AUTO)
+
+
+def remember_proposals(h):
+    """The day each settled item was first proposed in a saved hygiene list (the brief's): kit-queue auto counts
+    the days from it. An item no longer settled (or gone) is forgotten, so a new proposal starts the count again."""
+    state = load_auto()
+    now = {q.settled_key(e["item"]): e for e in h["entries"] if e["kind"] == "settled"}
+    kept = {}
+    for key, e in now.items():
+        rec = state["proposed"].get(key) or {"first": q.today().isoformat()}
+        rec["evidence"] = e["evidence"]
+        kept[key] = rec
+    if kept != state["proposed"]:
+        state["proposed"] = kept
+        save_auto(state)
+
+
+def mark_auto(h):
+    """Each settled entry says whether kit-queue auto will drop it (QUEUE_AUTO) and from which day ("auto_from"),
+    so the brief can tell you when, not just that it will."""
+    on = setting("QUEUE_AUTO", "on").lower() != "off"
+    try:
+        days = max(1, int(setting("QUEUE_AUTO_DAYS", "3")))
+    except ValueError:
+        days = 3
+    proposed = load_auto()["proposed"]
+    for e in h["entries"]:
+        if e["kind"] != "settled":
+            continue
+        e["auto"] = on
+        if on:
+            rec = proposed.get(q.settled_key(e["item"])) or {}
+            try:
+                first = dt.date.fromisoformat(rec.get("first") or "")
+            except ValueError:
+                first = q.today()
+            e["auto_from"] = (first + dt.timedelta(days=days)).isoformat()
+
+
+def phone_answer_waiting():
+    """An accepted hygiene answer from the phone that no session has acted on yet ("- [ ] ... queue hygiene")."""
+    try:
+        text = APPROVALS.read_text(encoding="utf-8-sig")
+    except OSError:
+        return False
+    return any(re.match(r"^- \[ \] .*accepted \(queue hygiene\)", ln) for ln in text.splitlines())
 
 
 def ignored():
@@ -44,6 +144,13 @@ def show(h):
     print(f"Queue hygiene, {h['date']}: {h['open_items']} open items, {h['open_sub_items']} sub-items")
     stale = [e for e in h["entries"] if e["kind"] == "stale"]
     dups = [e for e in h["entries"] if e["kind"] == "duplicate"]
+    done = [e for e in h["entries"] if e["kind"] == "settled"]
+    if done:
+        how = (f"dropped by itself after {setting('QUEUE_AUTO_DAYS', '3')} days with no answer"
+               if setting("QUEUE_AUTO", "on").lower() != "off" else "QUEUE_AUTO is off, so only proposed")
+        print(f"\nAlready shipped or recovered (proposed: drop; {how}): {len(done)}")
+        for e in done:
+            print(f"  {e['id']}  {short(e['item']['title'])}  [{e['item']['section']}; {e['evidence']}]")
     print(f"\nStale (untouched {h['stale_days']}+ days): {len(stale) or 'none'}")
     for e in stale:
         print(f"  {e['id']}  {short(e['item']['title'])}  [{e['item']['section']}; {e['days']} days, "
@@ -124,7 +231,7 @@ def merge(lines, src, dst, log):
     log.append(f"merged \"{a['title']}\" into \"{b['title']}\"")
 
 
-def drop(lines, r, log):
+def drop(lines, r, log, why=None):
     it = locate(lines, r)
     if not it:
         log.append(f"skipped drop: not found (\"{r['title']}\")")
@@ -132,15 +239,16 @@ def drop(lines, r, log):
     i, j = q.block_of(lines, it)
     block = lines[i:j]
     d = q.fmt(q.today())
+    how = f"dropped automatically {d} ({why})" if why else f"dropped {d}"
     if it["parent"]:
         p = q.parent_line(lines, it)
         del lines[i:j]
         lines[p] = q.stamp(lines[p])
-        q.to_done(lines, it["title"], f"dropped {d} (from {it['parent']})")
+        q.to_done(lines, it["title"], f"{how} (from {it['parent']})")
     else:
         added = re.search(r"added (" + q.DATE + ")", block[0])
         del lines[i:j]
-        q.to_done(lines, it["title"], f"{it['section']}, dropped {d}" + (f" (added {added.group(1)})" if added else ""),
+        q.to_done(lines, it["title"], f"{it['section']}, {how}" + (f" (added {added.group(1)})" if added else ""),
                   block[1:])
     log.append(f"dropped \"{it['title']}\" (moved to Done)")
 
@@ -184,10 +292,12 @@ def _apply(args, saved, entries, verdicts):
         if not e:
             log.append(f"skipped {hid}: not in the saved list from {saved.get('date', '?')}")
             continue
-        if e["kind"] == "stale":
+        if e["kind"] in ("stale", "settled"):
             r = e["item"]
             if verdict == "keep":
                 touch(lines, r, log)
+                if e["kind"] == "settled":   # kept although it looks done: don't propose it again
+                    ign.add(q.settled_key(r))
             elif verdict == "drop":
                 drop(lines, r, log)
             elif verdict == "rewrite":
@@ -227,6 +337,92 @@ def _apply(args, saved, entries, verdicts):
     return 0
 
 
+def auto(args):
+    """Drop the settled items the brief proposed dropping QUEUE_AUTO_DAYS or more days ago, with no answer."""
+    if setting("QUEUE_AUTO", "on").lower() == "off":
+        if not args.brief:
+            print("kit-queue: auto is off (QUEUE_AUTO)")
+        return 0
+    try:
+        days = max(1, int(args.days if args.days is not None else setting("QUEUE_AUTO_DAYS", "3")))
+    except ValueError:
+        sys.exit("kit-queue: QUEUE_AUTO_DAYS must be a whole number of days")
+    state = load_auto()
+    if not state["proposed"]:
+        if not args.brief:
+            print("kit-queue: nothing proposed for dropping by itself")
+        return 0
+    waiting = phone_answer_waiting()
+    with q.locked():
+        lines = q.load()
+        h = q.hygiene(lines, 7, ignored(), changelog=changelog())
+        now = {q.settled_key(e["item"]): e for e in h["entries"] if e["kind"] == "settled"}
+        t = q.today()
+        due, later = [], []
+        for key, rec in sorted(state["proposed"].items()):
+            e = now.get(key)
+            if not e:
+                continue
+            try:
+                first = dt.date.fromisoformat(rec.get("first", ""))
+            except ValueError:
+                continue
+            it = locate(lines, e["item"])
+            if not it:
+                continue
+            touched = max([d for d in (it["updated"], it["added"]) if d], default=None)
+            if touched and touched > first:
+                continue                  # touched after the brief proposed it: an answer, or work on it
+            (due if (t - first).days >= days else later).append(e)
+        if waiting and due:
+            msg = (f"{len(due)} item{'s' if len(due) != 1 else ''} would be dropped by itself, but a hygiene answer "
+                   "from your phone is waiting for a session, so nothing was dropped.")
+            print(("Queue: dropped by itself\n" + msg) if args.brief else f"kit-queue: {msg}")
+            return 0
+        if not due:
+            if not args.brief:
+                print(f"kit-queue: nothing due ({len(later)} waiting for {days} days with no answer)")
+            return 0
+        before = list(lines)
+        log = []
+        for e in due:
+            drop(lines, e["item"], log, why=e["evidence"])
+        if args.dry_run:
+            print("Queue: would be dropped by itself" if args.brief else "kit-queue: dry run; nothing changed")
+            for e in due:
+                print(f"- {e['item']['title']} ({e['evidence']})")
+            return 0
+        backup = None
+        if lines != before:
+            BACKUPS.mkdir(parents=True, exist_ok=True)
+            backup = BACKUPS / f"QUEUE-{dt.datetime.now():%Y%m%d-%H%M%S}-auto.md"
+            shutil.copy2(q.QUEUE, backup)
+            q.write(lines)
+        firsts = {}
+        for e in due:
+            firsts[e["id"]] = (state["proposed"].pop(q.settled_key(e["item"]), None) or {}).get("first")
+        save_auto(state)
+        AUTO_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with AUTO_LOG.open("a", encoding="utf-8") as f:
+            for e in due:
+                f.write(json.dumps({"time": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+                                    "section": e["item"]["section"], "title": e["item"]["title"],
+                                    "evidence": e["evidence"], "proposed": firsts.get(e["id"]),
+                                    "backup": str(backup) if backup else None}) + "\n")
+    if args.brief:
+        print("Queue: dropped by itself")
+        print(f"Proposed in the brief {days}+ days ago with no answer, and already shipped or recovered "
+              f"(moved to Done; kit-queue auto):")
+    else:
+        print(f"kit-queue: dropped {len(due)} settled item{'s' if len(due) != 1 else ''}")
+    for e in due:
+        print(f"- {e['item']['title']} ({e['evidence']})")
+    if backup:
+        print(f"Undo: cp \"{backup}\" \"{q.QUEUE}\"" if not args.brief
+              else "To undo, move an item back from Done, or restore the backup in .install/backups.")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-queue", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -238,12 +434,21 @@ def main(argv):
     apx = sub.add_parser("apply")
     apx.add_argument("--dry-run", action="store_true")
     apx.add_argument("verdicts", nargs="+")
+    au = sub.add_parser("auto")
+    au.add_argument("--days", type=int)
+    au.add_argument("--dry-run", action="store_true")
+    au.add_argument("--brief", action="store_true", help="print the brief's section (nothing when nothing went)")
     args = ap.parse_args(argv)
     if not q.QUEUE.exists():
+        if args.cmd == "auto":      # the morning run calls it whether or not there's a queue
+            return 0
         sys.exit(f"kit-queue: can't find {q.QUEUE}")
     if args.cmd == "hygiene":
-        h = q.hygiene(q.load(), args.days, ignored())
+        h = q.hygiene(q.load(), args.days, ignored(), changelog=changelog())
         if args.json:
+            if not args.no_save:
+                remember_proposals(h)
+            mark_auto(h)
             text = json.dumps(h, indent=1)
             if not args.no_save:
                 SAVED.parent.mkdir(parents=True, exist_ok=True)
@@ -254,6 +459,8 @@ def main(argv):
         return 0
     if args.cmd == "apply":
         return apply(args)
+    if args.cmd == "auto":
+        return auto(args)
     ap.print_help()
     return 1
 

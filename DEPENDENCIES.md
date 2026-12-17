@@ -32,7 +32,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | Tool | Needs | Platforms | If missing or failing |
 |---|---|---|---|
 | `kit-pause` | Python 3.8 | Same code; `--hard` is macOS launchd only (Windows: disable the tasks in Task Scheduler) | No kill switch; stop jobs by hand |
-| `kit-backup` | Python 3.8, git | Same code; permissions set on macOS only | No backups; BACKUP_DIR unset means a folder next to Kit, which doesn't survive a lost computer |
+| `kit-backup` | Python 3.8, git; for `offsite`, a folder that isn't only on this disk (BACKUP_OFFSITE_DIR) | Same code; permissions set on macOS only | No backups; BACKUP_DIR unset means a folder next to Kit, which doesn't survive a lost computer; no off-computer copy unless BACKUP_OFFSITE is on |
 | `kit-retention` | Python 3.8 | Same code | Everything is kept (the default anyway) |
 | `kit-outlook` | `osascript`, `pgrep`, classic Outlook | macOS; reports "skipped" elsewhere | run.sh skips the check; calendar and mail fail the old way |
 | `kit-team` | Python 3.8 (sqlite3 is in the standard library); for Transport sql (MySQL with PyMySQL and PostgreSQL with psycopg 3 tested; SQL Server UNTESTED), the dialect's driver: psycopg 3, pyodbc (with ODBC Driver 18) or pymssql, PyMySQL or mysql-connector-python | Same code; owner-only permissions on macOS only | No team view; kit-publish still writes records |
@@ -52,7 +52,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-ppmx` | Python 3.8; a PPM Express tenant's API address (`PPMX_BASE_URL`) and a personal access token (read scopes to read, write scopes to make changes), from an environment variable or the credential store, by name; Claude Code or Claude Desktop for `serve` | Same code; the token in the Keychain on macOS, Credential Manager on Windows; its tests run on Windows in GitHub's checks | No PPM Express connector; use PPM Express in its own web app |
 | `kit-mcp-env` | Python 3.8; each token stored in the Keychain (macOS) or Credential Manager (Windows) under the name of the variable the server reads, or set in the environment; the MCP server's own command | Same code; tested against the real Credential Manager in GitHub's Windows checks | A server started through it doesn't start (Claude Code shows it failed, and the note names the entry to store); start that server with its token in the environment instead |
 | `kit-evals` | Python 3.8; Claude Code for --live | Same code | Agent changes and model moves go unchecked |
-| `kit-commitments` | Python 3.8; Claude Code's transcripts (`~/.claude/projects`, or CLAUDE_CONFIG_DIR) for `sweep` | Same code | Commitments aren't proposed; add them with `todo` yourself |
+| `kit-commitments` | Python 3.8; Claude Code's transcripts (`~/.claude/projects`, or CLAUDE_CONFIG_DIR) for `sweep`; a pasted chat (a file or standard input) for `chat` | Same code | Commitments aren't proposed; add them with `todo` yourself |
 | `kit-actions` | Python 3.8 | Same code | Copy the minutes' actions into `briefs/pending-actions.md` and add the ones you approve with `todo work` yourself |
 | `kit-quality` | Python 3.8 | Same code | Recurring findings are spotted by hand |
 | `kit-refarch` | Python 3.8; a reference-architecture index in the library | Same code | Match by hand with kit-precedent |
@@ -94,13 +94,13 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-diaglint` | Python 3.8; a rules file named in diagrams.md | Same code | Check diagrams against the standard by eye |
 | `kit-onepager` | Python 3.8; pdftotext for PDFs (optional) | Same code; pdftotext optional | Write the one-pager from the template |
 | `kit-settings` | Python 3.8 | Same code | Edit `.install/shared/morning/config` by hand |
-| `kit-stakeholders` | Python 3.8; the demand register, minutes, status reports, intake notes | Same code | Fill the stakeholder map template by hand |
-| `kit-update` | Python 3.8; git and the repo clone (`--zip`: a release zip, no git) | Same code | Rerun the installer from the repo, or unzip a release and run its installer |
+| `kit-stakeholders` | Python 3.8; the demand register, minutes, status reports, intake notes; for `--prep`, kit-questions, kit-digest, and kit-decisions beside it | Same code | Fill the stakeholder map template by hand |
+| `kit-update` | Python 3.8; git and the repo clone (`--zip`: a release zip, no git; checking its signature needs kit_sign.py and openssl, or PowerShell on Windows) | Same code | Rerun the installer from the repo, or unzip a release and run its installer |
 | `kit-viewpoints` | Python 3.8; kit-drawio; pdftotext for PDFs (optional) | Same code | Draw the viewpoints by hand |
 | `kit-sizing` | Python 3.8 | Same code | Size by hand from the template |
 | `kit-diagram-diff` | Python 3.8 | Same code | Compare diagrams by eye |
 | `kit-wins` | Python 3.8; kit-cost's ledger for `month` | Same code | Wins collected by hand |
-| `kit-oneonone` | Python 3.8 | Same code | Prep by hand |
+| `kit-oneonone` | Python 3.8; for `status`, the work items in QUEUE.md, kit-actions' log, handoffs, and the week's time map (kit-meetload timemap) when there is one | Same code | Prep by hand |
 | `kit-meetprep` | Python 3.8; a calendar JSON command (kitmail calendar --json); for `--reviews`, kitcal and kit-review-loop, kit-signoff, and kit-cover beside it | Same code; launchd template macOS only | No prep packs |
 | `kit-triage` | Python 3.8; kitmail inbox output | Same code | No triage suggestions |
 | `kit-awaiting` | Python 3.8; kitmail sent-items commands (not yet in kitmail) | Same code | No awaiting-reply list |
@@ -127,7 +127,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-readtime` | Python 3.8; `shared/kit_doctext.py` (Word, PowerPoint, Markdown, text); pdftotext only for a PDF | Same code | Use Word's readability statistics, a section at a time |
 | `kit-review-loop` | Python 3.8; Claude Code and the reviewer, red-team, threat-modeler, and standards-checker agents for `run`; the library root (or a project path); for the second opinion, as kit-second-opinion | Same code | Brief each agent by hand and merge their findings in a table yourself; `plan`, `merge`, and `feedback` need no Claude Code |
 | `kit-second-opinion` | Python 3.8; a profile in models.json: a provider's API reachable and its credential by env-var or credential-store name, or a local command line tool (`command`), or a website you paste into (`manual`); pdftotext for a PDF draft | Same code; the Keychain on macOS, Credential Manager on Windows | Paste the draft into another model yourself, and add what it finds to the decisions table by hand |
-| `kit-touch`, `kit-feedback`, `kit-meetload` | Python 3.8; a calendar command (kitcal) for calendar reads, or `--json`/`--ics` files for kit-meetload | Same code | No keep-in-touch, feedback, or meeting-load lines |
+| `kit-touch`, `kit-feedback`, `kit-meetload` | Python 3.8; a calendar command (kitcal) for calendar reads, or `--json`/`--ics` files for kit-meetload; the demand register for `timemap` | Same code | No keep-in-touch, feedback, or meeting-load lines |
 | `kit-author` | Python 3.8; Kit's `author/` folder; the manuscripts as Markdown, Word, or text for the series bible check (`shared/kit_doctext.py`); Poppler (`pdfinfo`, `pdffonts`, `pdfimages`, `pdftotext`) for `printcheck` (`shared/kit_printcheck.py`) | Same code; tested on Windows in CI | Keep the launch checklist, the series facts, and the royalty totals by hand; check the print PDF with KDP's and IngramSpark's own previewers |
 | `kit-techdebt` | Python 3.8; the library root (the register is `tech-debt.md` in the radar folder, started from the template); kit-lifecycle's summary and kit-exceptions' register for the ranking (optional) | Same code; tested on Windows in CI | Keep the register by hand from `templates/tech-debt-register-template.md` |
 | `kit-calcache` | Python 3.8; a calendar JSON command (`CALENDAR_CACHE_CMD` or `CALENDAR_JSON_CMD`) to save a copy | Same code | The brief has no calendar when Outlook doesn't answer |
@@ -170,6 +170,12 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-peer-lessons` | Python 3.8 (standard library only); the team cache kit-team sync fills | Same code | Read peers' lessons with kit-team search and copy the ones you want by hand |
 | `kit-peers` | Python 3.8 (standard library only); `shared/kit_pulse.py`; the team cache, with peers' pulse records | Same code | Compare numbers by hand |
 | `kit-life` | Python 3.8 (standard library only); the personal tools beside it (kit-dates, kit-touch, kit-expiry, kit-upkeep, kit-author, kit-decision-journal); hooks in `.install/life.d/` | Same code (a hook can be .py, .cmd, .bat, or .ps1 on Windows) | Read each personal tool on its own |
+| `kit-spcheck` | Python 3.8 (standard library only); `shared/kit_spid.py`; on a Mac, `/usr/bin/fileproviderctl` (part of macOS) for the OneDrive item ID; on Windows, PowerShell for the shell's sync properties | Same code; the sync client's ID through fileproviderctl on macOS and the shell's properties on Windows | Compare the Document ID inside the file before and after by hand, and check the file's version history in SharePoint |
+| `kit-derive` | Python 3.8 (standard library only); `shared/kit_doctext.py`; kit-inplace beside it for `push` | Same code | Copy the master's sections into each copy by hand, then update each with kit-inplace |
+| `kit-holes` | Python 3.8 (standard library only); `shared/kit_doctext.py` to read Word and Markdown drafts; pdftotext only for a PDF | Same code | Search the drafts for TBD, owners, and risks by hand |
+| `kit-precheck` | Python 3.8; the document checks beside it (kit-templatecheck, kit-cover, kit-acronyms, kit-facts, kit-pages, kit-holes, kit-iadrift, kit-dedupe, kit-readtime, kit-legibility); a check that's missing is reported as skipped | Same code | Run each check on its own |
+| `kit-archradar` | Python 3.8 (standard library only); the library's registers through kit-digest, kit-decisions, kit-revisit, kit-exceptions, and kit-lifecycle beside it | Same code; the weekly section runs in run.sh and run.ps1 | Read each register on its own; a missing one only empties its part |
+| `kit-sign` | Python 3.8; `openssl` (smime) for PEM and .p12 certificates and for checking; `security cms` for a macOS Keychain identity; PowerShell (SignedCms) for the Windows certificate store; the certificate and key are yours | Same code; Keychain on macOS only, the certificate store on Windows only | Unsigned releases; check the published SHA-256 instead |
 | `preflight.sh`, `preflight.ps1` | Claude Code; `claude mcp` for the connectors in `PREFLIGHT_CONNECTORS`; `deliver.py` | macOS (launchd `preflight` job); Windows ("Kit Login Check" task, not yet run on a real machine) | Sign-in lapses show up only when a run fails |
 
 ### macOS
@@ -213,13 +219,14 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `shared/team_dashboard.py` | Python stdlib; `kit_records.py`; one or more outbox folders | Optional | Supported | Same code |
 | `shared/kit_records.py` | Python stdlib; `shared/records/schema/` | Library for the two above | Supported | Same code |
 | `shared/research/run_ta.py`, `platform/mac/research/kit-research` | An external TradingAgents checkout run with `uv`, and an API key in that project's own environment | Optional, author-specific | Supported | Not supported |
-| Mail tool | macOS: `kitmail.swift` (Apple Mail, built with `swiftc`). Windows: `kitmail.py` (classic Outlook over COM, `pywin32`) | Optional; the scheduler and meeting scribe use whatever mail command their setup files name | Supported (Apple Mail) | Untested adapter |
+| Mail tool | macOS: `kitmail.swift` (Apple Mail, built with `swiftc`), or with `KITMAIL_APP="outlook"` `kitmail_outlook.py` (classic Outlook through its AppleScript; new Outlook has none). Windows: `kitmail.py` (classic Outlook over COM, `pywin32`) | Optional; the scheduler and meeting scribe use whatever mail command their setup files name | Supported (Apple Mail) | Untested adapter |
 | Calendar tool | macOS: `kitcal.swift` (EventKit). Windows: `kitcal.py` (classic Outlook over COM) | Optional; the scheduler works from Kit's brief without one | Supported (EventKit) | Untested adapter |
 | Scheduled runs | macOS: `run.sh` + launchd plists, Messages for delivery. Windows: `run.ps1` + Task Scheduler, toast or file delivery | Optional | Supported | Untested adapter (`run.ps1`'s logic is tested under PowerShell 7 against a fake claude; the tasks haven't run on a real machine) |
 
-A mail or calendar that lives only in a desktop client the macOS tools don't cover (for example,
-classic Outlook for Mac, which doesn't sync to Apple Calendar) needs its own local tool; name it in
-`calendar.md` and `meetings.md`.
+A mail or calendar that lives only in a desktop client the macOS tools don't cover needs its own local tool;
+name it in `calendar.md` and `meetings.md`. Classic Outlook for Mac is covered by `KITMAIL_APP="outlook"`:
+kitmail then reads its mail and calendar (`kitmail calendar`) through Outlook's own AppleScript, honours the
+same exclusion lists, and only opens drafts.
 
 ## 3. Agents
 

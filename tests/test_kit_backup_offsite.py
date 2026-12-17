@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Tests kit-backup offsite (1.8.32) on every platform: the newest encrypted backups copied to a folder off this
+computer, each checked against its original before it gets its name; older copies there removed (only Kit's own);
+one copy re-checked against its original every few days and copied afresh when it no longer matches; --check
+changing nothing; plain backups held back; a folder inside the backup folder refused; the status file the dashboard
+reads; and BACKUP_OFFSITE="on" copying after each backup. Fake archives in a throwaway folder.
+  python3 tests/test_kit_backup_offsite.py
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+TOOL = REPO / "shared/bin/kit-backup"
+fails = []
+
+
+def ok(cond, what, detail=""):
+    print(("ok   " if cond else "FAIL ") + what + ("" if cond or not detail else f": {str(detail)[-800:]}"))
+    if not cond:
+        fails.append(what)
+
+
+tmp = pathlib.Path(tempfile.mkdtemp()).resolve()
+home = tmp / "home"
+kit = home / "kit"
+(kit / "memory").mkdir(parents=True)
+(kit / "QUEUE.md").write_text("queue\n", encoding="utf-8")
+bk = home / "bk"
+bk.mkdir()
+away = tmp / "OneDrive - Example" / "Kit backups"
+ENV = dict(os.environ, KIT_DIR=str(kit), HOME=str(home), USERPROFILE=str(home), BACKUP_DIR=str(bk),
+           BACKUP_ENCRYPT="off", PYTHONUTF8="1", BACKUP_OFFSITE_KEEP="2")
+for k in ("BACKUP_OFFSITE", "BACKUP_OFFSITE_DIR", "BACKUP_OFFSITE_LABEL", "BACKUP_OFFSITE_VERIFY_DAYS"):
+    ENV.pop(k, None)
+STATUS = kit / ".install/logs/backup-offsite.json"
+
+
+def run(*args, **env):
+    r = subprocess.run([sys.executable, str(TOOL), *map(str, args)], capture_output=True, text=True, timeout=300,
+                       env=dict(ENV, **env))
+    return r.returncode, r.stdout + r.stderr
+
+
+def fake(stamp, size=2000, enc=True):
+    p = bk / f"kit-backup-{stamp}.tar.gz{'.enc' if enc else ''}"
+    p.write_bytes(os.urandom(size))
+    return p
+
+
+def status():
+    return json.loads(STATUS.read_text(encoding="utf-8"))
+
+
+try:
+    code, out = run("offsite")
+    ok(code == 2 and "BACKUP_OFFSITE_DIR" in out, "no folder set: says how, exit 2", out)
+    code, out = run("offsite", "--to", bk / "copies")
+    ok(code == 2 and "inside it" in out, "a folder inside the backup folder is refused", out)
+
+    a1, a2, a3 = fake("20261201-123000"), fake("20261202-123000"), fake("20261203-123000")
+    plain = fake("20261204-123000", enc=False)
+    code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away))
+    have = sorted(p.name for p in away.iterdir())
+    ok(code == 0 and have == [a2.name, a3.name], "the newest 2 encrypted backups are copied, the plain one isn't",
+       (code, out, have))
+    ok((away / a3.name).read_bytes() == a3.read_bytes() and not list(away.glob("*.part")),
+       "each copy matches its original, and no .part is left", out)
+    st = status()
+    ok(st["newest"] == a3.name and st["label"] == "OneDrive" and st["copies"] == 2 and st["copied_this_run"] == 2
+       and st["newest_made"] == "2026-12-03T12:30:00" and st["newest_arrived"] and st["verified"] == dt.date.today().isoformat(),
+       "the status file: newest copy, its date, when it arrived, the label from the path, the check", st)
+    arrived = st["newest_arrived"]
+    code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away))
+    ok(code == 0 and "nothing new to copy" in out and status()["newest_arrived"] == arrived,
+       "a second run copies nothing and keeps when the newest arrived", out)
+
+    (away / "notes.txt").write_text("someone else's file")
+    a4 = fake("20261205-123000")
+    code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away), BACKUP_OFFSITE_LABEL="Team share")
+    have = sorted(p.name for p in away.iterdir())
+    ok(code == 0 and have == sorted([a3.name, a4.name, "notes.txt"]) and status()["label"] == "Team share",
+       "a new backup is copied, the oldest copy removed, other files left alone, the label from the setting",
+       (out, have))
+
+    # The re-check: due again, and the older copy damaged since it was made.
+    s = status()
+    s["verified"] = (dt.date.today() - dt.timedelta(days=10)).isoformat()
+    STATUS.write_text(json.dumps(s))
+    (away / a3.name).write_bytes(os.urandom(a3.stat().st_size))   # damaged, the same size: only the re-check sees it
+    code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away))
+    st = status()
+    ok(code == 0 and (away / a3.name).read_bytes() == a3.read_bytes() and st["repaired"] == a3.name
+       and st["verified_copy"] == a3.name, "a copy that no longer matches its original is copied again", (out, st))
+    log = (kit / ".install/logs/backup-offsite.log").read_text()
+    ok("no longer matches the original; copying it again" in log, "the log says so", log)
+
+    before = sorted(p.name for p in away.iterdir())
+    fake("20261206-123000")
+    code, out = run("offsite", "--check", BACKUP_OFFSITE_DIR=str(away))
+    ok(code == 1 and "not there yet: kit-backup-20261206-123000.tar.gz.enc" in out
+       and sorted(p.name for p in away.iterdir()) == before, "--check reports what's missing and changes nothing", out)
+
+    for p in bk.glob("*.enc"):
+        p.unlink()
+    code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away))
+    st = status()
+    ok(code == 1 and "no encrypted backups" in out and st["last_error"] and st["failed_at"],
+       "only plain backups: nothing copied, and the failure is noted for the dashboard", (out, st))
+    code, out = run("offsite", "--check", BACKUP_OFFSITE_DIR="$HOME/away-from-home")
+    ok("away-from-home" in out and str(home) in out and not (pathlib.Path.cwd() / "$HOME").exists(),
+       "a folder written for the shell ($HOME/...) means the home folder", out)
+    code, out = run("offsite", BACKUP_OFFSITE_DIR="relative/folder")
+    ok(code == 2 and "must be a full path" in out and not pathlib.Path("relative/folder").exists(),
+       "a relative folder is refused, nothing copied", out)
+    blocker = tmp / "a-file"
+    blocker.write_text("x")
+    fake("20261207-123000")
+    code, out = run("offsite", BACKUP_OFFSITE_DIR=str(blocker / "sub"))
+    ok(code == 1 and "can't reach" in out, "a folder that can't be reached fails cleanly", out)
+
+    # BACKUP_OFFSITE="on": a backup that checks out is copied right after; a failed copy is exit 1, the backup kept.
+    shutil.rmtree(bk)
+    bk.mkdir()
+    code, out = run("--allow-plain", BACKUP_OFFSITE="on", BACKUP_OFFSITE_DIR=str(away))
+    ok(code == 1 and "checked" in out and "only the off-computer copy didn't go" in out and list(bk.glob("kit-backup-*")),
+       "with BACKUP_OFFSITE on, a plain backup is made and kept but not copied (exit 1)", out)
+    if shutil.which("openssl"):
+        code, out = run(BACKUP_OFFSITE="on", BACKUP_OFFSITE_DIR=str(away), BACKUP_ENCRYPT="on",
+                        KIT_TEST_PHRASE="purple elephant riverbank", BACKUP_KEY_ENV="KIT_TEST_PHRASE")
+        newest = sorted(bk.glob("*.enc"))[-1]
+        ok(code == 0 and (away / newest.name).read_bytes() == newest.read_bytes(),
+           "with BACKUP_OFFSITE on, an encrypted backup goes off the computer right after it checks out", out)
+    else:
+        print("skip encrypted backup with BACKUP_OFFSITE on (no openssl)")
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print(f"\nkit-backup offsite tests: {'all passed' if not fails else str(len(fails)) + ' failed'}")
+sys.exit(1 if fails else 0)

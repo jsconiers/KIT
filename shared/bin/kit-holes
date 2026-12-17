@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""kit-holes: the holes a reader falls into, in one document or across a project's documents (1.8.32).
+
+  kit-holes DOC [DOC ...] [--json] [--write]
+  kit-holes PROJECT [--json] [--write]          the newest version of each document in PROJECT/drafts/
+
+What it finds:
+  tbd           a TBD with no question: "TBD", "TBC", "to be confirmed", "??", "XXX", an [insert ...] prompt, where
+                nothing in the same paragraph or table row asks for it: no question, no open-question ID (Q-12), no
+                "pending from", "awaiting", "confirm with", or owner. Somebody has to be asked, or it stays open
+  owner         an owner with no role: an Owner, Responsible, Accountable, or Assigned to field (a table column, or an
+                "Owner:" line) holding only a person's name or an address. A role ("the DBA team", "Jane (DBA)")
+                says who answers when the person moves on
+  risk          a risk with no owner: a row of a risk table whose owner cell is empty, TBD, or a dash; a risk table
+                with no owner column at all; a "Risk:" line naming no owner
+  Across documents: a TBD in one document that another one settles (the same row or "Label:" line with a value
+  there), and a risk with no owner here that has one in another document (by its ID, or the same words).
+
+Each finding gives the document, the section and paragraph or table row, and the words around it. --write saves
+the report in the project's reviews/ folder. Read-only otherwise. Exit 0 no holes, 1 some, 2 a usage problem.
+Work content. kit-precheck runs it before a review.
+"""
+import argparse
+import json
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_doctext as dtx  # noqa: E402
+
+PROG = "kit-holes"
+TBD = re.compile(r"(?i)(?<![\w-])(?:TBD|TBC|TBA|TBDs|to be (?:confirmed|determined|decided|defined|agreed|advised|"
+                 r"provided|supplied)|\?{2,}|X{3,}|\[(?:insert|add|tbd|todo|placeholder)[^\]]{0,60}\]|"
+                 r"<(?:insert|tbd)[^>]{0,60}>|TODO)(?![\w-])")
+ASKED = re.compile(r"(?i)(?:[^?\s]\?(?:\s|$)|(?<![\w-])Q-?\d{1,4}(?![\w-])|\bopen question|\bquestion (?:for|to|out)\b|"
+                   r"\bask(?:ed|ing)?\b|\bpending (?:\w+ ){0,2}(?:from|with|on)\b|\bawaiting\b|\bwaiting (?:on|for)\b|"
+                   r"\bconfirm(?:ing|ed)? (?:with|by)\b|\bowner\s*[:=]|\bowned by\b|\bfollow(?:ing)?[- ]up\b|"
+                   r"\bwith (?:the )?\w+ (?:team|group|lead|manager|architect)\b|\bby \d{1,2}[-/ ]\w+)")
+OWNER_HEAD = re.compile(r"(?i)^\s*(?:risk |action |task |item )?(?:owner|owned by|responsible|accountable|"
+                        r"assigned(?: to)?|assignee|lead|point of contact|poc|contact)\s*(?:\(.*\))?\s*$")
+OWNER_LINE = re.compile(r"(?i)\b(?:owner|owned by|responsible|accountable|assigned to|assignee)\s*[:=]\s*"
+                        r"(?P<v>[^;,.()\n|]{2,60})")
+RISK_HEAD = re.compile(r"(?i)\brisks?\b(?! (?:owner|appetite|rating|score|level|tolerance)\b)")
+RISK_LINE = re.compile(r"(?i)^\s*(?:\*\*)?(?:risk|R-?\d{1,4}|RISK-\d{1,4})(?:\s+\d+)?(?:\*\*)?\s*[:.-]\s+\S")
+RISK_ID = re.compile(r"(?<![\w-])(?:R|RISK|RSK)-?\d{1,4}(?![\w-])", re.I)
+ROLE_WORDS = re.compile(
+    r"(?i)\b(?:team|group|lead|leads|manager|management|architect|architecture|engineer|engineering|director|admin|"
+    r"administrator|analyst|owner|officer|head|board|committee|council|sponsor|vendor|support|desk|specialist|"
+    r"coordinator|consultant|developer|developers|tester|testers|squad|office|operations|ops|security|network|"
+    r"infrastructure|platform|service|services|function|department|dept|unit|steward|custodian|champion|"
+    r"PM|PMO|DBA|DBAs|SRE|SOC|NOC|CAB|ARB|CISO|CIO|CTO|CFO|COO|VP|SVP|EVP|QA|BA|IT|HR|legal|finance|procurement|"
+    r"product|program|programme|project|release|change|delivery|data|cloud|identity|IAM|storage|database|"
+    r"application|apps|desktop|helpdesk|helpline|on-?call|duty|role|chair|deacon|elder|pastor|clerk|treasurer)\b")
+PERSON = re.compile(r"^(?:(?:Mr|Ms|Mrs|Dr)\.?\s+)?[A-Z][a-z'’-]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z'’-]+){0,2}\.?$|"
+                    r"^[A-Z]\.\s?[A-Z][a-z'’-]+$|^[\w.+-]+@[\w-]+\.[\w.-]+$")
+EMPTY = re.compile(r"(?i)^\s*(?:-+|—|–|n/?a|none|tbd|tbc|\?+|unassigned|unknown|not assigned|to be assigned)?\s*$")
+SKIP_SECTION = re.compile(r"(?i)\b(?:document history|revision history|change log|version history|glossary|"
+                          r"acronyms|abbreviations|references)\b")
+
+
+def label_of(text):
+    """The label of a "Label: value" line or a row's first cell, normalised, or ''."""
+    m = re.match(r"^\s*([A-Za-z][\w /&()'-]{1,50}?)\s*[:=]\s*\S", text)
+    return dtx.norm(m.group(1)) if m else ""
+
+
+def tables(blocks):
+    """[(header cells, [row blocks])] from a document's table rows (a new table at each "table row 1")."""
+    out = []
+    for b in blocks:
+        if b.kind != "row":
+            continue
+        if b.where.endswith("table row 1") or not out:
+            out.append((b.cells, []))
+        else:
+            out[-1][1].append(b)
+    return out
+
+
+def excerpt(text, m=None, n=110):
+    text = re.sub(r"\s+", " ", text).strip()
+    if m is None or len(text) <= n:
+        return kd.clip(text, n)
+    start = max(0, m.start() - n // 2)
+    return ("…" if start else "") + kd.clip(text[start:], n)
+
+
+def is_person(value):
+    v = re.sub(r"\s*\(.*?\)\s*", " ", value).strip()      # "Jane (DBA)": the role is in the brackets
+    if value.strip() != v and ROLE_WORDS.search(value):
+        return False
+    v = v.strip(" .;,")
+    return bool(v) and bool(PERSON.match(v)) and not ROLE_WORDS.search(v)
+
+
+def scan(path):
+    """Findings and what other documents can match against, for one document."""
+    blocks = dtx.blocks(path)
+    found, settled, risks = [], {}, []
+    for b in blocks:
+        if b.kind == "heading" or SKIP_SECTION.search(b.section or ""):
+            continue
+        cells = b.cells if b.kind == "row" else [b.text]
+        if b.kind == "row":
+            m = TBD.search(b.text)
+            if m and not ASKED.search(TBD.sub(" ", b.text)):
+                found.append({"kind": "tbd", "where": b.where, "text": excerpt(b.text, m),
+                              "key": dtx.norm(cells[0]) if len(cells) > 1 else ""})
+        else:
+            sents = dtx.sentences(b.text) or [b.text]
+            for i, sent in enumerate(sents):
+                m = TBD.search(sent)
+                if not m:
+                    continue
+                nxt = sents[i + 1] if i + 1 < len(sents) and not TBD.search(sents[i + 1]) else ""
+                around = TBD.sub(" ", sent + " " + nxt)      # "TBD. Asked the DBA team." counts as asked
+                if not ASKED.search(around):
+                    found.append({"kind": "tbd", "where": b.where, "text": excerpt(sent, m), "key": label_of(sent)})
+                    break
+        if b.kind != "row":
+            key = label_of(b.text)
+            if key and not TBD.search(b.text):
+                settled.setdefault(key, b.text)
+            for m in OWNER_LINE.finditer(b.text):
+                v = m.group("v").strip()
+                if is_person(v):
+                    found.append({"kind": "owner", "where": b.where, "text": excerpt(b.text, m),
+                                  "detail": f"owner \"{v}\" has no role"})
+            if RISK_LINE.match(b.text) and not OWNER_LINE.search(b.text) and not re.search(
+                    r"(?i)\b(?:owner|owned by|responsible|accountable|assigned)\b", b.text):
+                rid = RISK_ID.search(b.text)
+                found.append({"kind": "risk", "where": b.where, "text": excerpt(b.text),
+                              "detail": "a risk with no owner named", "risk": rid.group(0).upper() if rid else "",
+                              "words": dtx.norm(b.text)[:200]})
+    for head, rows in tables(blocks):
+        if not head or SKIP_SECTION.search((rows[0].section if rows else "") or ""):
+            continue
+        owner_cols = [i for i, h in enumerate(head) if OWNER_HEAD.match(h or "")]
+        risk_table = any(RISK_HEAD.search(h or "") for h in head) and not all(OWNER_HEAD.match(h or "") for h in head)
+        for r in rows:
+            if len(r.cells) > 1 and not TBD.search(r.text):
+                settled.setdefault(dtx.norm(r.cells[0]), r.text)
+            for i in owner_cols:
+                v = r.cells[i] if i < len(r.cells) else ""
+                if v and is_person(v):
+                    found.append({"kind": "owner", "where": r.where, "text": excerpt(r.text),
+                                  "detail": f"{head[i].strip() or 'owner'} \"{v.strip()}\" has no role"})
+        if risk_table:
+            if not owner_cols:
+                if rows:
+                    found.append({"kind": "risk", "where": rows[0].where.rsplit(",", 1)[0] + ", risk table",
+                                  "text": " | ".join(head), "detail": f"a risk table with no owner column "
+                                                                      f"({len(rows)} risk{'s' if len(rows) != 1 else ''})"})
+                continue
+            for r in rows:
+                vals = [r.cells[i] if i < len(r.cells) else "" for i in owner_cols]
+                if all(EMPTY.match(v or "") for v in vals) and any(c.strip() for c in r.cells):
+                    rid = RISK_ID.search(r.text)
+                    found.append({"kind": "risk", "where": r.where, "text": excerpt(r.text),
+                                  "detail": "a risk with no owner", "risk": rid.group(0).upper() if rid else "",
+                                  "words": dtx.norm(" ".join(c for j, c in enumerate(r.cells)
+                                                             if j not in owner_cols))[:200]})
+                else:
+                    rid = RISK_ID.search(r.text)
+                    risks.append({"risk": rid.group(0).upper() if rid else "", "owner": next(v for v in vals if not EMPTY.match(v or "")),
+                                  "words": dtx.norm(" ".join(c for j, c in enumerate(r.cells) if j not in owner_cols))[:200]})
+    flagged = {f["where"] for f in found if f["kind"] == "risk"}
+    found = [f for f in found if not (f["kind"] == "tbd" and f["where"] in flagged)]   # said once, as the risk
+    return found, settled, risks
+
+
+def similar(a, b):
+    x, y = set(a.split()), set(b.split())
+    return bool(x and y) and len(x & y) / min(len(x), len(y)) >= 0.8
+
+
+def cross(results):
+    """Notes on each finding from the other documents: a TBD they settle, a risk owner they name."""
+    for name, (found, _settled, _risks) in results.items():
+        for f in found:
+            for other, (_f2, settled, risks) in results.items():
+                if other == name:
+                    continue
+                if f["kind"] == "tbd" and f.get("key") and f["key"] in settled:
+                    f.setdefault("elsewhere", []).append(f"{other} has it: {kd.clip(settled[f['key']], 90)}")
+                if f["kind"] == "risk" and f.get("words") is not None:
+                    hit = next((r for r in risks if (f.get("risk") and r["risk"] == f["risk"]) or
+                                (r["words"] and f["words"] and similar(r["words"], f["words"]))), None)
+                    if hit:
+                        f.setdefault("elsewhere", []).append(f"{other} names its owner: {hit['owner']}")
+
+
+def documents(args):
+    """The files to read: the paths given, or each document's newest version in a project's drafts/."""
+    out, project = [], None
+    for a in args:
+        p = pathlib.Path(a).expanduser()
+        if p.is_file():
+            out.append(p.resolve())
+            continue
+        project = dtx.project_dir(a)
+        newest = {}
+        for d in dtx.drafts(project):
+            stem = re.sub(r"(?i)[\s_-]*v?\d+(?:\.\d+)*(?:[\s_-]*(?:draft|final))?$", "", d.stem).strip().lower()
+            if stem not in newest or d.stat().st_mtime > newest[stem].stat().st_mtime:
+                newest[stem] = d
+        out += sorted(newest.values())
+    if project is None and out:
+        project = dtx.project_of(out[0])
+    return out, project
+
+
+KINDS = {"tbd": "TBDs with no question", "owner": "owners with no role", "risk": "risks with no owner"}
+
+
+def report(results):
+    lines = []
+    total = sum(len(f) for f, _, _ in results.values())
+    lines.append(f"Holes: {total} in {len(results)} document{'s' if len(results) != 1 else ''}")
+    for name, (found, _, _) in results.items():
+        lines.append("")
+        lines.append(f"## {name}: " + (", ".join(f"{sum(1 for f in found if f['kind'] == k)} {v}" for k, v in KINDS.items()
+                                                 if any(f["kind"] == k for f in found)) or "no holes"))
+        for k, title in KINDS.items():
+            items = [f for f in found if f["kind"] == k]
+            if not items:
+                continue
+            lines.append(f"{title[:1].upper() + title[1:]}:")
+            for f in items:
+                lines.append(f"- {f['where']}: {f.get('detail') or f['text']}"
+                             + (f" ({f['text']})" if f.get("detail") and f["kind"] != "risk" else "")
+                             + (f" ({f['text']})" if f["kind"] == "risk" and "table with no owner" not in f.get("detail", "") else ""))
+                for e in f.get("elsewhere", []):
+                    lines.append(f"    {e}")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("docs", nargs="+", metavar="DOC|PROJECT")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        files, project = documents(a.docs)
+    except dtx.Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+    if not files:
+        print(f"{PROG}: no documents to read", file=sys.stderr)
+        return 2
+    results = {}
+    for f in files:
+        if f.suffix.lower() not in dtx.READABLE:
+            print(f"{PROG}: {f.name}: not a document it reads (.docx, .md, .txt, .pdf, .pptx)", file=sys.stderr)
+            return 2
+        try:
+            results[f.name] = scan(f)
+        except Exception as e:  # noqa: BLE001 - one unreadable file is a usage problem, not a crash
+            print(f"{PROG}: {f.name} can't be read: {type(e).__name__}: {e}", file=sys.stderr)
+            return 2
+    cross(results)
+    total = sum(len(v[0]) for v in results.values())
+    if a.json:
+        print(json.dumps({"documents": {n: [{k: v for k, v in f.items() if k not in ("key", "words")} for f in r[0]]
+                                        for n, r in results.items()}, "total": total}, indent=2))
+    else:
+        text = report(results)
+        print(text, end="")
+        if a.write:
+            if not project:
+                print(f"{PROG}: no project to save the report in (give the project, or files inside one)",
+                      file=sys.stderr)
+            else:
+                out = dtx.save_report(project, files[0].stem if len(files) == 1 else project.name, "holes", text)
+                print(f"Saved: {out}")
+    return 1 if total else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
