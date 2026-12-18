@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.35] - 2026-12-17
 
 ### Fixed
 - The connector guard's live filter check (and kit-audit's after-the-fact one) no longer stops a filtered query
