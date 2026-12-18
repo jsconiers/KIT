@@ -24,14 +24,29 @@ pre   Allows a call only when its connector (MCP server) is in allowed_servers a
 post  Logs the size of the result, whether it was an error, and the result's total count when the
       response states one at its top level (result_total, so kit-audit can spot an ignored filter).
       Result contents are never logged.
-      The live filter check (1.8.32): when a search-type call's result shows its filter was ignored (a total
-      far above what was asked for, more rows than its limit, or the same total as a different query to the
-      same tool in this session), the guard tells the agent at once: don't treat the result as filtered, retry
-      once with a narrower query, and if that comes back the same, report that the connector ignored the filter
-      and give counts, not conclusions. The record gets filter_flag (the reason, with counts only). After two
-      flags for the same tool in a session it says to stop retrying. Thresholds in connector-guard.json's
-      "filter_check" ({"total_min": 1000, "limit_factor": 20, "same_min": 100, "same_pct": 1, "rows": true,
-      "off": false}); the same defaults as kit-audit's after-the-fact check.
+      The live filter check (1.8.32; 1.8.35): when a search-type call's result shows its filter was ignored,
+      the guard tells the agent at once: don't treat the result as filtered, retry once with a narrower query,
+      and if that comes back the same, report that the connector ignored the filter and give counts, not
+      conclusions. What counts as ignored:
+        - once the table's whole size is known (a call to the same tool and table with no filter, or a result
+          that states it as table_total), only a result within table_pct percent of that size: 300 matches of
+          a 10,000-row table plainly were filtered, whatever other queries returned;
+        - until then, a total far above what was asked for (over total_min and limit_factor times the limit),
+          or nearly the same total (within same_pct percent, totals of at least same_min) as a different query
+          in this agent run to the same table whose filter has no condition in common with this one. Filters
+          that overlap (a condition in common, or one an OR-wider form of the other) may well match nearly the
+          same records, so they're never look-alikes;
+        - more rows than the request's limit, either way.
+      A query with no filter isn't checked: it's how the table's size is learned. The table is the input's
+      table, entity, collection, index, path or endpoint (without its "?" part), and table_keys in the
+      settings name more. History is per agent run: Claude Code's agent_id for a subagent (each helper starts
+      clean), else the session and agent until the agent's stop record. The record gets filter_flag (the
+      reason, with counts only) and, for a look-alike, filter_match (the earlier call's tool_use_id and time;
+      the agent is told its time and filter, its own earlier query). After two flags for the same tool and
+      table in an agent run it says to stop retrying. Thresholds in connector-guard.json's "filter_check"
+      ({"total_min": 1000, "limit_factor": 20, "same_min": 1000, "same_pct": 1, "table_pct": 2,
+      "table_min": 100, "table_keys": [], "rows": true, "off": false}); kit-audit's after-the-fact check uses
+      the same rules.
 fail  Logs a failed call. Claude Code runs PostToolUse only when a call succeeds; a failed call (an
       auth error, a timeout, a server that's down) runs PostToolUseFailure instead. Without this
       hook, failed calls leave a "pre" record with no result. Logged as a "post" record with
@@ -232,7 +247,25 @@ LIMIT_KEYS = ("limit", "max_results", "maxResults", "sysparm_limit", "page_size"
 PAGING_KEYS = {k.lower() for k in LIMIT_KEYS} | {"offset", "start", "startat", "start_at", "page", "cursor",
                                                   "sysparm_offset", "skip", "next_page_token", "page_token"}
 ROW_KEYS = ("records", "items", "results", "data", "rows", "issues", "value", "entries", "hits", "result")
-FILTER_DEFAULTS = {"total_min": 1000, "limit_factor": 20, "same_min": 100, "same_pct": 1, "rows": True, "off": False}
+FILTER_DEFAULTS = {"total_min": 1000, "limit_factor": 20, "same_min": 1000, "same_pct": 1, "table_pct": 2,
+                   "table_min": 100, "rows": True, "off": False}
+# The table (or other resource) a query names: compared only with queries to the same one. A path or endpoint
+# counts without its "?" part, which stays with the filter.
+TABLE_KEYS = ("table", "table_name", "tablename", "sysparm_table", "entity", "entity_type", "entitytype",
+              "object_type", "objecttype", "resource_type", "resourcetype", "collection", "index", "dataset",
+              "path", "endpoint")
+# Fields that shape the output, not which records match: they're no part of the filter.
+SHAPE_KEYS = {"fields", "sysparm_fields", "select", "columns", "attributes", "expand", "include", "order",
+              "order_by", "orderby", "sort", "sort_by", "sortby", "direction", "sysparm_display_value",
+              "sysparm_exclude_reference_link", "display_value", "format", "output", "view", "verbose"}
+# Keys whose value is a whole filter (a query string, or a list of conditions), not one field's value.
+QUERY_KEYS = {"query", "q", "sysparm_query", "filter", "filters", "where", "jql", "search", "text", "term",
+              "keywords", "criteria", "conditions", "condition", "expression", "params", "and", "or", "not",
+              "$and", "$or", "must", "should", "any", "all", "bool"}
+# A response's count of the whole table, beside the count that matched, when a connector gives both.
+TABLE_TOTAL_KEYS = ("table_total", "tableTotal", "unfiltered_total", "unfilteredTotal", "total_unfiltered")
+STOP_WORDS = {"and", "or", "not", "is", "are", "the", "a", "an", "of", "in", "on", "to", "with", "where", "equals",
+              "eq", "like", "contains", "for", "by", "as"}
 
 
 def as_int(v):
@@ -278,6 +311,30 @@ def row_count(resp):
     return from_obj(resp)
 
 
+def table_total(resp):
+    """The whole table's count when a response states it beside the matches (TABLE_TOTAL_KEYS), or None."""
+    def from_obj(o):
+        if isinstance(o, dict):
+            for k in TABLE_TOTAL_KEYS:
+                v = as_int(o.get(k))
+                if v is not None:
+                    return v
+        return None
+    found = from_obj(resp)
+    blocks = resp.get("content") if isinstance(resp, dict) and isinstance(resp.get("content"), list) else resp
+    if found is None and isinstance(blocks, list):
+        for b in blocks:
+            t = b.get("text") if isinstance(b, dict) else None
+            if isinstance(t, str) and t.lstrip().startswith("{") and len(t) < 5_000_000:
+                try:
+                    found = from_obj(json.loads(t))
+                except ValueError:
+                    continue
+                if found is not None:
+                    break
+    return found
+
+
 def query_key(inp):
     """The query without its paging fields, as text, to tell different queries apart. Kept in memory only."""
     inp = inp if isinstance(inp, dict) else {}
@@ -285,9 +342,89 @@ def query_key(inp):
                       default=str)
 
 
-def same_session_totals(cfg, session, tool, tail_bytes=1_000_000):
-    """[(tool_use_id, total, query key, flagged)] for this session's earlier results from the same tool, from the
-    end of this month's log (the last tail_bytes), pairing each result with its call's input."""
+def table_of(inp, extra=()):
+    """(table, filter) for a query's input: the table or resource it names (TABLE_KEYS, and EXTRA from the
+    settings), and the rest without paging and output-shaping fields: what decides which records match."""
+    inp = inp if isinstance(inp, dict) else {}
+    keys = {k.lower() for k in TABLE_KEYS} | {str(k).lower() for k in extra}
+    table, filt = [], {}
+    for k, v in inp.items():
+        lk = str(k).lower()
+        if lk in PAGING_KEYS or lk in SHAPE_KEYS:
+            continue
+        if lk in keys and isinstance(v, (str, int)) and not isinstance(v, bool):
+            name, _, rest = str(v).partition("?")
+            table.append(name.strip())
+            if rest.strip():
+                filt[f"{k}?"] = rest.strip()
+            continue
+        if v in (None, "", [], {}):
+            continue
+        filt[k] = v
+    return "|".join(table), filt
+
+
+def _norm(s):
+    return re.sub(r"\s+", " ", str(s).strip().strip("\"'")).lower()
+
+
+def conditions(filt):
+    """A filter as the set of its conditions: a field and its value ("state=open"), or each part of a query
+    string split at ^, ^OR, AND, OR, && and the like. Sorting and grouping parts are no conditions."""
+    out = set()
+
+    def walk(key, v):
+        if isinstance(v, dict):
+            field = next((v[f] for f in ("field", "attribute", "property", "column", "key", "name") if f in v), None)
+            if field is not None and any(f in v for f in ("value", "values")):
+                op = next((v[f] for f in ("operator", "op", "comparison") if f in v), "=")
+                out.add(_norm(f"{field} {op} {v.get('value', v.get('values'))}"))
+                return
+            for k2, v2 in v.items():
+                walk(key if str(k2).lower() in QUERY_KEYS else k2, v2)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(key, x)
+        elif v not in (None, ""):
+            generic = key is None or str(key).lower() in QUERY_KEYS or str(key).endswith("?")
+            for part in re.split(r"\^NQ|\^OR|\^|\s+(?:and|or)\s+|&&|\|\||;|&|\n", str(v), flags=re.I):
+                part = _norm(part)
+                if not part or re.fullmatch(r"(?:order|group)by(?:desc)?\s*\S*", part):
+                    continue
+                out.add(part if generic else f"{_norm(key)}={part}")
+
+    walk(None, filt)
+    return frozenset(out)
+
+
+def terms(filt):
+    """The words of a filter's conditions, less the joining words, for free-text queries."""
+    return frozenset(w for c in conditions(filt) for w in re.findall(r"[a-z0-9_.]+", c) if w not in STOP_WORDS)
+
+
+def related(f1, f2):
+    """Whether two filters overlap: a condition in common, or one's words all among the other's (an OR-wider or
+    narrower form of the same query). Overlapping filters may well match nearly the same records."""
+    c1, c2 = conditions(f1), conditions(f2)
+    if c1 & c2:
+        return True
+    t1, t2 = terms(f1), terms(f2)
+    return bool(t1 and t2) and min(len(t1), len(t2)) >= 2 and (t1 <= t2 or t2 <= t1)
+
+
+def run_of(rec):
+    """The agent run a record belongs to: Claude Code's agent_id for a subagent (each run has its own), else the
+    session and the agent's name, a stop record ending that run."""
+    if rec.get("agent_id"):
+        return (rec.get("session"), rec.get("agent_id"), "")
+    return (rec.get("session"), "", rec.get("agent") or "")
+
+
+def history(cfg, run, tool, table, extra=(), tail_bytes=1_000_000):
+    """(earlier, baseline) from the end of this month's log (the last tail_bytes): earlier is this agent run's
+    results from the same tool for the same table, oldest first, each {tool_use_id, time, total, key, filter,
+    flagged}; baseline is the table's whole size, (total, time), from the latest call with no filter or a result
+    that stated it, in any run, or None."""
     path = os.path.join(cfg["audit_dir"], f"connectors-{datetime.date.today():%Y-%m}.jsonl")
     try:
         with open(path, "rb") as f:
@@ -296,59 +433,116 @@ def same_session_totals(cfg, session, tool, tail_bytes=1_000_000):
             f.seek(max(0, size - tail_bytes))
             chunk = f.read().decode("utf-8", "replace")
     except OSError:
-        return []
-    inputs, out = {}, []
+        return [], None
+    inputs, earlier, baseline = {}, [], None
     for line in chunk.splitlines():
         try:
             r = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(r, dict) or r.get("session") != session or r.get("tool") != tool:
+        if not isinstance(r, dict):
+            continue
+        if r.get("event") == "stop" and run_of(r) == run and not run[1]:
+            earlier = []                            # this agent's earlier run ended here
+            continue
+        if r.get("tool") != tool:
             continue
         if r.get("event") == "pre":
             inputs[r.get("tool_use_id")] = r.get("input")
-        elif r.get("event") == "post" and as_int(r.get("result_total")) is not None:
-            out.append((r.get("tool_use_id"), as_int(r["result_total"]), query_key(inputs.get(r.get("tool_use_id"))),
-                        bool(r.get("filter_flag"))))
-    return out
+            continue
+        if r.get("event") != "post" or r.get("is_error") or as_int(r.get("result_total")) is None:
+            continue                                # an error's count is no table's size
+        inp = inputs.get(r.get("tool_use_id"))
+        t, filt = table_of(inp, extra)
+        if t != table:
+            continue
+        total = as_int(r["result_total"])
+        if as_int(r.get("table_total")) is not None:
+            baseline = (as_int(r["table_total"]), r.get("time"))
+        elif not conditions(filt) and isinstance(inp, dict):
+            baseline = (total, r.get("time"))
+        if run_of(r) == run:
+            earlier.append({"tool_use_id": r.get("tool_use_id"), "time": r.get("time"), "total": total,
+                            "key": query_key(inp), "filter": filt, "flagged": bool(r.get("filter_flag"))})
+    return earlier, baseline
 
 
-def filter_check(cfg, data, total, rows):
-    """(reason, earlier flags) when this search's result shows its filter was ignored, else (None, 0)."""
+def clock(iso):
+    """HH:MM from a record's time, else the time as it is."""
+    try:
+        return datetime.datetime.fromisoformat(str(iso)).strftime("%H:%M")
+    except ValueError:
+        return str(iso or "earlier")
+
+
+def filter_check(cfg, data, total, rows, agent=""):
+    """(reason, earlier flags, the earlier call it matched or None) when this search's result shows its filter was
+    ignored, else (None, flags, None).
+
+    With the table's whole size known (a call with no filter, or a result that stated it, 1.8.35): flagged only when
+    the result comes close to it (within table_pct percent), whatever other queries returned. Without it: a total far
+    above the limit, or nearly the same total (same_pct) as a different query in this agent run to the same table
+    whose filter has no condition in common with this one, for totals of at least same_min. More rows than the
+    limit is flagged either way. A query with no filter isn't checked: it's how the table's size is learned."""
     th = dict(FILTER_DEFAULTS)
     th.update(cfg.get("filter_check") or {})
     if th.get("off"):
-        return None, 0
+        return None, 0, None
     tool = data.get("tool_name") or ""
     if not set(words(split(tool)[1])) & SEARCH_WORDS:
-        return None, 0
+        return None, 0, None
     inp = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+    extra = th.get("table_keys") or ()
+    rinp = redact(inp)                    # the log holds inputs redacted the same way
+    table, filt = table_of(rinp, extra)
     limit = next((as_int(inp.get(k)) for k in LIMIT_KEYS if as_int(inp.get(k)) is not None), None)
-    why = None
-    if total is not None and total > th["total_min"] and (limit is None or total > th["limit_factor"] * limit):
+    run = run_of({"session": data.get("session_id"), "agent_id": data.get("agent_id"), "agent": agent})
+    earlier, base = history(cfg, run, tool, table, extra)
+    flags = sum(1 for e in earlier if e["flagged"])
+    if not conditions(filt):
+        return None, flags, None
+    why, match = None, None
+    if total is not None and base is not None and base[0] >= th["table_min"]:
+        if total >= base[0] * (1 - th["table_pct"] / 100):
+            why = (f"it reports {total:,} matches, as many as the whole {table + ' ' if table else ''}table "
+                   f"({base[0]:,} with no filter at {clock(base[1])})")
+    elif total is not None and total > th["total_min"] and (limit is None or total > th["limit_factor"] * limit):
         why = (f"it reports {total:,} matches for a request of at most {limit:,}" if limit is not None
                else f"it reports {total:,} matches with no limit on the request")
-    elif th.get("rows") and rows is not None and limit is not None and limit > 0 and rows > limit:
+    if why is None and th.get("rows") and rows is not None and limit is not None and limit > 0 and rows > limit:
         why = f"it returned {rows:,} rows for a limit of {limit:,}, so the limit (and likely the filter) was ignored"
-    earlier = same_session_totals(cfg, data.get("session_id"), tool)
-    if why is None and total is not None and total >= th["same_min"]:
-        key = query_key(redact(inp))   # the log holds inputs redacted the same way
-        for _, t, k, _ in earlier:
-            if k != key and abs(t - total) <= max(t, total) * th["same_pct"] / 100:
-                why = f"it reports {total:,} matches, the same as a different query to this tool a moment ago"
+    if why is None and base is None and total is not None and total >= th["same_min"]:
+        key = query_key(rinp)
+        for e in reversed(earlier):
+            if (e["key"] != key and conditions(e["filter"])
+                    and abs(e["total"] - total) <= max(e["total"], total) * th["same_pct"] / 100
+                    and not related(e["filter"], filt)):
+                why = (f"it reports {total:,} matches, the same as a different query to this tool at "
+                       f"{clock(e['time'])} ({e['total']:,} matches) whose filter has no condition in common with "
+                       "this one")
+                match = e
                 break
-    flags = sum(1 for e in earlier if e[3])
-    return why, flags
+    return why, flags, match
 
 
-def filter_feedback(tool, why, flags):
+def shown(filt, limit=160):
+    """A filter, credentials already redacted, as a short line for the agent."""
+    text = json.dumps(filt, ensure_ascii=False, sort_keys=True, default=str)
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def filter_feedback(tool, why, flags, match=None):
     """What the agent is told when a result looks unfiltered: stop using it as filtered, retry once narrower,
-    and after two flags for the tool in this session, stop retrying and report it."""
+    and after two flags for the tool in this agent run, stop retrying and report it. A look-alike names the
+    earlier call it matched: its time, and its filter (the agent's own earlier query)."""
     server, name = split(tool)
-    head = f"connector-guard: {server}'s {name} looks unfiltered: {why}. Don't treat this result as filtered or "
+    head = f"connector-guard: {server}'s {name} looks unfiltered: {why}"
+    head += (f" (that call's filter: {shown(match['filter'])})" if match else "") + ". "
+    head += "Don't treat this result as filtered or "
     if flags >= 1:
-        return (head + "complete. This tool has now ignored the filter twice in this session: stop retrying. Report "
-                "that the connector isn't applying the filter, with the counts, and draw no conclusions from the rows.")
+        return (head + "complete. This tool has now ignored the filter twice in this agent run: stop retrying. "
+                "Report that the connector isn't applying the filter, with the counts, and draw no conclusions from "
+                "the rows.")
     return (head + "complete, and don't pass its rows off as matches. Retry once with a narrower query: an exact "
             "number or ID, a date range, a field you've checked the name of (look at one record's fields first), "
             "or a smaller limit with an explicit sort order. If the narrower query comes back the same, report that "
@@ -371,6 +565,8 @@ def main(event, agent, raw):
     entry = {"time": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "event": event,
              "agent": agent, "session": data.get("session_id"), "transcript": data.get("transcript_path"),
              "tool": tool}
+    if data.get("agent_id"):             # a subagent's own run (1.8.35): the filter check's history is per run
+        entry["agent_id"] = data["agent_id"]
     if data.get("tool_use_id"):
         entry["tool_use_id"] = data["tool_use_id"]
     if event == "pre":
@@ -390,21 +586,26 @@ def main(event, agent, raw):
         total = result_total(resp)
         if total is not None:
             entry["result_total"] = total
+        whole = table_total(resp)
+        if whole is not None:
+            entry["table_total"] = whole
         cfg = load_config()
-        why = None
+        why = match = None
         if not entry["is_error"] and split(tool)[0]:
             rows = row_count(resp)
             if rows is not None:
                 entry["result_rows"] = rows
             try:
-                why, flags = filter_check(cfg, data, total, rows)
+                why, flags, match = filter_check(cfg, data, total, rows, agent)
             except Exception:  # noqa: BLE001 - the check never stops the result from being logged
-                why, flags = None, 0
+                why, flags, match = None, 0, None
             if why:
                 entry["filter_flag"] = why
+                if match:                # the call it matched, by id and time: the log keeps no query text here
+                    entry["filter_match"] = {"tool_use_id": match.get("tool_use_id"), "time": match.get("time")}
         write_log(cfg, entry)
         if why:
-            feedback(filter_feedback(tool, why, flags))
+            feedback(filter_feedback(tool, why, flags, match))
     elif event == "fail":
         entry.update(event="post", hook="failure", result_bytes=0, is_error=True, error=scrub(data.get("error")),
                      is_interrupt=bool(data.get("is_interrupt")))

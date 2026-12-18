@@ -35,12 +35,17 @@ Kit has one guarded path to outside systems.
    `doctor.py` run the installed hooks to check that a write is blocked. After the call (or the failure) it writes one JSON line with the result's size,
    whether it was an error, and any total the result states, never its contents, to
    `connectors-YYYY-MM.jsonl` in `audit_dir`. It also checks each search's result as it arrives: a total far
-   above what was asked for, more rows than the limit, or the same total as a different query to the same
-   tool in the session means the connector ignored the filter. The agent is then told at once not to treat
-   the result as filtered and to retry once with a narrower query, and after a second such result from that
-   tool in the session, to stop and report that the filter was ignored, with counts. The log line gets
-   `filter_flag` (the reason, counts only). Thresholds go in the same file's `filter_check` (`total_min`
-   1000, `limit_factor` 20, `same_min` 100, `same_pct` 1, `rows` true; `"off": true` turns it off).
+   above what was asked for, or more rows than the limit, means the connector ignored the filter; so does
+   (1.8.35) a total as big as the table's whole size once a call with no filter has shown it (300 of a
+   10,000-row table was plainly filtered), or, before that, nearly the same total as a different query in
+   the same agent run to the same table whose filter has no condition in common with it (overlapping
+   filters may match nearly the same records). A query with no filter isn't checked. History is per agent
+   run (Claude Code's `agent_id`, so a fresh helper starts clean) and per table. The agent is then told at
+   once not to treat the result as filtered and to retry once with a narrower query, and after a second
+   such result from that tool in the run, to stop and report that the filter was ignored, with counts; a
+   look-alike names the earlier call it matched. The log line gets `filter_flag` (the reason, counts only).
+   Thresholds go in the same file's `filter_check` (`total_min` 1000, `limit_factor` 20, `same_min` 1000,
+   `same_pct` 1, `table_pct` 2, `table_min` 100, `table_keys` [], `rows` true; `"off": true` turns it off).
 3. **kit-connect test** runs in the shell before every morning brief (`kit-connect test --json`, no model
    cost): each server is allowed, its credentials are in the environment or the Keychain or Credential
    Manager (by name), and Claude Code's own health check passes. `kit-connect test --read` goes further,

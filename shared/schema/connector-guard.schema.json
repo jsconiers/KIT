@@ -63,6 +63,63 @@
         "pattern": "^mcp__[\\w.-]+__[\\w.-]+$",
         "x-kit-form": "mcp__<server>__<tool>"
       }
+    },
+    "filter_check": {
+      "type": "object",
+      "description": "The live filter check's thresholds (1.8.32; 1.8.35). Leave out any key for its default.",
+      "additionalProperties": false,
+      "properties": {
+        "total_min": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Until the table's size is known: a total above this (1000)..."
+        },
+        "limit_factor": {
+          "type": "number",
+          "minimum": 1,
+          "description": "...and above this many times the request's limit (20) looks unfiltered."
+        },
+        "same_min": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Look-alike totals are compared only from this size up (1000)."
+        },
+        "same_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Totals within this percent of each other are look-alikes (1)."
+        },
+        "table_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "With the table's whole size known, a result within this percent of it looks unfiltered (2)."
+        },
+        "table_min": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Tables smaller than this (100) aren't checked against their size."
+        },
+        "table_keys": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.$-]{1,64}$",
+            "x-kit-form": "an input field name"
+          },
+          "description": "More input fields that name the table a query reads, beside table, entity, collection, index, path, and the like."
+        },
+        "rows": {
+          "type": "boolean",
+          "description": "Flag more rows than the request's limit (true)."
+        },
+        "off": {
+          "type": "boolean",
+          "description": "Turns the live check off (false)."
+        }
+      }
     }
   },
   "patternProperties": {

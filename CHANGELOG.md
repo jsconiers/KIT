@@ -5,6 +5,28 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- The connector guard's live filter check (and kit-audit's after-the-fact one) no longer stops a filtered query
+  as unfiltered because another query got a similar total. A live check found two overlapping filters with near
+  totals flagged on a table whose size the session already knew, and a fresh helper told to stop:
+  - Once the table's whole size is known (a call with no filter, or a result that states it as `table_total`), a
+    result is flagged only when it comes close to that size (`table_pct`, 2%); 300 of 10,000 plainly was filtered.
+    A query with no filter isn't checked at all: it's how the size is learned.
+  - Without the size, a look-alike total is flagged only for totals that could be a whole table (`same_min` is
+    now 1,000, was 100), and only against a query whose filter has no condition in common with this one: filters
+    that overlap, like an OR-wider form of the same conditions, may match nearly the same records.
+  - History is per agent run and per table, not per Claude Code session: Claude Code's `agent_id` gives each
+    helper its own run (else the session and agent, up to its stop), and queries to different tables of one tool
+    (`table`, `entity`, `collection`, `index`, `path`; `table_keys` adds more) are never compared. "Stop
+    retrying" counts flags within that one run.
+  - A look-alike flag names the earlier call it matched: the agent is told its time and filter; the log keeps its
+    id and time (`filter_match`), never the query.
+  - An error's count is never taken for a table's size.
+- connector-guard.json's schema takes `filter_check`, documented there since 1.8.32: the health check refused a
+  guard settings file that set any of its thresholds.
+
 ## [1.8.34] - 2026-12-17
 
 ### Fixed

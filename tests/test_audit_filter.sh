@@ -27,8 +27,22 @@ calls = {
   "big":     [("search_records", {"query": "caller=Jane Example", "limit": 25}, {"result_total": 7663})],
   "small":   [("search_records", {"query": "number=REQ1", "limit": 25}, {"result_total": 3})],
   "nototal": [("search_records", {"query": "number=REQ1", "limit": 25}, {})],
-  "same":    [("search_records", {"query": "group=alpha", "limit": 500}, {"result_total": 412}),
+  "same":    [("search_records", {"query": "group=alpha", "limit": 500}, {"result_total": 4120}),
+              ("search_records", {"query": "group=beta", "limit": 500}, {"result_total": 4130})],
+  "smallsame": [("search_records", {"query": "group=alpha", "limit": 500}, {"result_total": 412}),
               ("search_records", {"query": "group=beta", "limit": 500}, {"result_total": 413})],
+  "overlap": [("search_records", {"query": "stateINopen", "limit": 500}, {"result_total": 3000}),
+              ("search_records", {"query": "stateINopen^ORstateINpending", "limit": 500},
+               {"result_total": 3030})],
+  "baseline": [("search_records", {"table": "assets", "limit": 1}, {"result_total": 10000}),
+              ("search_records", {"table": "assets", "query": "stateINopen", "limit": 300},
+               {"result_total": 300}),
+              ("search_records", {"table": "assets", "query": "nameSTARTSWITHzz", "limit": 300},
+               {"result_total": 10000})],
+  "tables":  [("search_records", {"table": "projects", "query": "state=open", "limit": 5000}, {"result_total": 4120}),
+              ("search_records", {"table": "assets", "query": "os=linux", "limit": 5000}, {"result_total": 4130})],
+  "runs":    [("search_records", {"query": "group=alpha", "limit": 500, "_run": "a1"}, {"result_total": 4120}),
+              ("search_records", {"query": "group=beta", "limit": 500, "_run": "a2"}, {"result_total": 4130})],
   "paged":   [("search_records", {"query": "group=alpha", "limit": 200, "offset": 0}, {"result_total": 412}),
               ("search_records", {"query": "group=alpha", "limit": 200, "offset": 200}, {"result_total": 412})],
   "getone":  [("get_record", {"id": "REQ1"}, {"result_total": 9000})],
@@ -36,6 +50,9 @@ calls = {
 with open(path, "w") as f:
     for i, (tool, inp, post) in enumerate(calls):
         base = {"agent": "gateway", "session": "s1", "tool": f"mcp__tickets__{tool}", "tool_use_id": f"t{i}"}
+        if "_run" in inp:                         # a subagent's own run: Claude Code's agent_id
+            inp = dict(inp)
+            base["agent_id"] = inp.pop("_run")
         f.write(json.dumps(dict(base, time=f"2026-10-20T14:{i:02d}:00+00:00", event="pre", decision="allow",
                                 reason="read-only", input=inp)) + "\n")
         f.write(json.dumps(dict(base, time=f"2026-10-20T14:{i:02d}:05+00:00", event="post", result_bytes=900,
@@ -71,6 +88,22 @@ check 'not ff and any("not checkable" in n for n in st["notes"]) and "not checka
 fixture same; audit
 check 'len(ff) == 1 and ff[0]["count"] == 2 and "same total as a different query" in ff[0]["detail"]' \
   && ok "near-identical totals for different queries are a warning" || bad "same totals"
+
+fixture smallsame; audit
+check 'not ff' && ok "near-identical small totals (under 1,000) are no warning" || bad "small same totals"
+
+fixture overlap; audit
+check 'not ff' && ok "overlapping filters (one OR-wider than the other) with near totals are no warning" || bad "overlap"
+
+fixture baseline; audit
+check 'len(ff) == 1 and ff[0]["count"] == 1 and "as many as the whole table, 10,000" in ff[0]["detail"] and "total 10,000, limit 300" in ff[0]["detail"]' \
+  && ok "with the table's size known: 300 of 10,000 is fine, 10,000 for a filter is a warning" || bad "baseline"
+
+fixture tables; audit
+check 'not ff' && ok "near totals from different tables are no warning" || bad "tables"
+
+fixture runs; audit
+check 'not ff' && ok "near totals in two different agent runs are no warning" || bad "runs"
 
 fixture paged; audit
 check 'not ff' && ok "pages of one query with the same total are no warning" || bad "paged flagged"

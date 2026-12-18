@@ -172,7 +172,7 @@ Fill in what applies to you, in roughly this order:
 | `oneonone.md` | `kit-oneonone` | Manager role (not a name), cadence, day, last 1:1, look-back |
 | `triage.md` | `kit-triage` | Your name or address (to tell direct mail from copies), priority senders, delegated topics |
 | `expertise.md` | `kit-publish`, `kit-team experts` | Optional self-declared topics (Topic, Level, Evidence); shared only if `expertise` is in Publish |
-| `audit.md` | auditor, `kit-audit`, `kit-audit-export` | Audit folder, reviewers, working hours, thresholds (including the filter check: `filter_total_min`, `filter_limit_factor`, `filter_same_min`, `filter_same_pct`) |
+| `audit.md` | auditor, `kit-audit`, `kit-audit-export` | Audit folder, reviewers, working hours, thresholds (including the filter check: `filter_total_min`, `filter_limit_factor`, `filter_same_min`, `filter_same_pct`, `filter_table_pct`, `filter_table_min`) |
 | `retention.md` + `retention.json` | `kit-retention` | Records rules from your policy (default: keep everything) |
 | `sharing.md` + `sharing-policy.json` (+ `sharing-db.json` for SQL) | `kit-publish`, `kit-team` | Kit id, role, what to publish, transport, shared root, overload threshold (default 8), organization limits |
 | `connector-guard.json` | connector guard, `kit-connect` | Allowed servers and tools, denied tools, audit folder, optional probe tools and credential variable names |

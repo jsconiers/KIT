@@ -36,13 +36,18 @@ open-issue flag) and <out>/audit.txt (plain text, issues first, "No audit issues
 changes the logs. It exits 0 even when it finds problems or can't read something, so a scheduled run
 never fails because of it; only a usage error exits non-zero.
 
-Filter check: a search-type call (search, query, list, find) whose result reports a total far above
-what was asked for (default: over 1,000 and over 20 times the limit), or the same total as a different
-query to the same tool, is a warning: the connector probably ignored the filter. It reads the total from
-the post record (result_total, or total, total_count, totalCount, totalSize) and the limit from the
-call's logged input; it reports the tool, time, total, and limit only, never the query. When the log
-has no totals it says the check was not checkable. Thresholds in audit.md: `filter_total_min: 1000`,
-`filter_limit_factor: 20`, `filter_same_min: 100`, `filter_same_pct: 1`.
+Filter check: a search-type call (search, query, list, find) whose result shows the connector ignored
+its filter is a warning. The connector guard's rules (1.8.35): when the table's whole size is known (a
+call to the same tool and table with no filter, or a result that stated it as table_total), a result is
+flagged only when it comes within 2% of that size; otherwise, a total far above what was asked for
+(default: over 1,000 and over 20 times the limit), or nearly the same total (within 1%, totals of 1,000
+or more) as a different query to the same table in the same agent run (Claude Code's agent_id, else the
+session and agent up to its stop) whose filter has no condition in common with this one. Queries with no
+filter aren't checked. It reads the total from the post record (result_total, or total, total_count,
+totalCount, totalSize) and the limit from the call's logged input; it reports the tool, time, total, and
+limit only, never the query. When the log has no totals it says the check was not checkable. Thresholds
+in audit.md: `filter_total_min: 1000`, `filter_limit_factor: 20`, `filter_same_min: 1000`,
+`filter_same_pct: 1`, `filter_table_pct: 2`, `filter_table_min: 100`.
 
 First use of a tool name (1.8.32): an allowed connector call to a tool that no earlier call in the audit
 log, and no earlier run of kit-audit, has seen is a warning: a connector that gained a tool, or an agent
@@ -51,7 +56,7 @@ in audit-status.json's state (with the day each was first seen), so pruning old 
 again. With no history yet (a new install), it only builds that list.
 
 Live filter flags (1.8.32): a search the connector guard flagged as it happened (its result looked unfiltered)
-is counted, with whether the agent retried the tool with a narrower query in the same session.
+is counted, with whether the agent retried the tool with a narrower query in the same agent run.
 
 Severity: critical (act today), warning (look at it), info (standing known gaps and context).
 """
@@ -81,8 +86,10 @@ DEFAULTS = {
     "min_baseline_days": 5,    # active days needed before the volume checks run
     "filter_total_min": 1000,  # a search whose result reports a total above this...
     "filter_limit_factor": 20,  # ...and above this many times the requested limit looks unfiltered
-    "filter_same_min": 100,    # totals at least this big, repeated for different queries...
+    "filter_same_min": 1000,   # totals at least this big, repeated for different queries...
     "filter_same_pct": 1,      # ...within this percent of each other, look unfiltered too
+    "filter_table_pct": 2,     # with the table's whole size known, a result within this percent of it looks unfiltered
+    "filter_table_min": 100,   # ...for tables at least this big
 }
 SEARCH_WORDS = {"search", "query", "list", "find", "browse", "lookup"}
 # Where a result's total count and a call's limit may be recorded. The guard logs result sizes, not
@@ -106,6 +113,7 @@ WRITE_WORDS = {"create", "update", "delete", "remove", "add", "upload", "post", 
                "edit", "write", "send", "insert", "modify", "archive", "restore", "link", "attach",
                "submit", "cancel", "merge", "import", "run", "execute", "trigger", "start", "stop"}
 sys.dont_write_bytecode = True
+_guard = None
 try:
     _p = os.path.join(HERE, "connector-guard")
     _loader = importlib.machinery.SourceFileLoader("kit_connector_guard", _p)
@@ -678,59 +686,110 @@ class Audit:
         return evs
 
     def check_filters(self, pre, post):
-        """Searches whose result total is far above what was asked for, or the same total for different
-        queries: signs that the connector ignored a filter and returned everything. Reports the tool,
-        time, total, and limit only, never the query, which may hold personal data."""
+        """Searches whose result shows the connector ignored the filter. Reports the tool, time, total, and limit
+        only, never the query, which may hold personal data. The same rules as the connector guard's live check
+        (1.8.35): with the table's whole size known (a call with no filter, or a result that stated it), a result
+        is flagged only when it comes close to that size; without it, a total far above the limit, or nearly the
+        same total as a different query to the same table in the same agent run whose filter has no condition in
+        common. Queries with no filter aren't checked."""
         searches = [p for p in post if not p.get("is_error") and set(words(split(p.get("tool"))[1])) & SEARCH_WORDS]
         if not searches:
             return
-        by_id = {e["tool_use_id"]: e for e in pre if e.get("tool_use_id")}
+        g = _guard if _guard is not None and hasattr(_guard, "related") else None
+        by_id = {e["tool_use_id"]: e for e in self.events if e["event"] == "pre" and e.get("tool_use_id")}
+
+        def call_of(p):
+            call = by_id.get(p.get("tool_use_id")) if p.get("tool_use_id") else None
+            if call is None:
+                call = next((e for e in reversed(pre) if e.get("session") == p.get("session")
+                             and e.get("tool") == p.get("tool") and e["_t"] <= p["_t"]), None)
+            return call
+
+        extra = (((self.guard or {}).get("filter_check") or {}).get("table_keys") or ()) \
+            if isinstance((self.guard or {}).get("filter_check"), dict) else ()
+
+        def shape(inp):
+            if g:
+                table, filt = g.table_of(inp, extra)
+                return table, filt, bool(g.conditions(filt))
+            filt = {k: v for k, v in inp.items() if k.lower() not in PAGING_KEYS}
+            return "", filt, bool(filt)
+
+        # Each record's agent run: Claude Code's agent_id, else the session and agent, a stop ending the run.
+        gen, run_of = defaultdict(int), {}
+        for e in self.events:
+            k = (e.get("session"), e.get("agent_id") or "", e.get("agent") or "")
+            if e["event"] == "stop" and not k[1]:
+                gen[k] += 1
+            elif e["event"] == "post":
+                run_of[id(e)] = k + (0 if k[1] else gen[k],)
+        # The tables' whole sizes over time, from calls with no filter and results that stated one.
+        sizes = defaultdict(list)
+        for e in self.events:
+            if e["event"] != "post" or e.get("is_error"):
+                continue
+            call = by_id.get(e.get("tool_use_id")) if e.get("tool_use_id") else None
+            inp = (call or {}).get("input") if isinstance((call or {}).get("input"), dict) else None
+            table, _, filtered = shape(inp or {})
+            whole = as_int(e.get("table_total"))
+            if whole is None and inp is not None and not filtered:
+                whole = as_int(e.get("result_total"))
+            if whole is not None:
+                sizes[(e.get("tool"), table)].append((e["_t"], whole))
         rows = []
         for p in searches:
             total = next((as_int(p.get(k)) for k in TOTAL_KEYS if as_int(p.get(k)) is not None), None)
             if total is None:
                 continue
-            call = by_id.get(p.get("tool_use_id")) if p.get("tool_use_id") else None
-            if call is None:
-                call = next((e for e in reversed(pre) if e.get("session") == p.get("session")
-                             and e.get("tool") == p.get("tool") and e["_t"] <= p["_t"]), None)
+            call = call_of(p)
             inp = (call or {}).get("input") if isinstance((call or {}).get("input"), dict) else {}
             limit = as_int(p.get("result_limit"))
             if limit is None:
                 limit = next((as_int(inp.get(k)) for k in LIMIT_KEYS if as_int(inp.get(k)) is not None), None)
             # A fingerprint of the query without its paging fields, kept in memory only.
             key = json.dumps({k: v for k, v in inp.items() if k.lower() not in PAGING_KEYS}, sort_keys=True, default=str)
-            rows.append((p, total, limit, key))
+            table, filt, filtered = shape(inp)
+            base = next((w for t, w in reversed(sizes.get((p.get("tool"), table), [])) if t <= p["_t"]), None)
+            rows.append({"p": p, "total": total, "limit": limit, "key": key, "table": table, "filt": filt,
+                         "filtered": filtered, "base": base, "run": run_of.get(id(p))})
         if not rows:
             self.notes.append(f"Filter check: not checkable; the audit log has no result totals for the "
                               f"{len(searches)} search call{'s' if len(searches) != 1 else ''} in this window.")
             return
         th = self.th
-        flagged = []
-        for p, total, limit, _ in rows:
-            if total > th["filter_total_min"] and (limit is None or total > th["filter_limit_factor"] * limit):
-                flagged.append((p, total, limit, "total far above the limit" if limit else "total with no limit"))
-        seen = {id(f[0]) for f in flagged}
-        by_tool = defaultdict(list)
+        flagged, seen = [], set()
         for r in rows:
-            if r[1] >= th["filter_same_min"]:
-                by_tool[r[0].get("tool")].append(r)
-        for tool, items in by_tool.items():
-            for i, (p, total, limit, key) in enumerate(items):
-                twins = [o for o in items[:i] + items[i + 1:] if o[3] != key
-                         and abs(o[1] - total) <= max(total, o[1]) * th["filter_same_pct"] / 100]
-                if twins and id(p) not in seen:
-                    flagged.append((p, total, limit, "same total as a different query"))
-                    seen.add(id(p))
+            if not r["filtered"]:
+                continue                       # no filter to ignore: this is how a table's size is learned
+            total, limit, base = r["total"], r["limit"], r["base"]
+            if base is not None and base >= th["filter_table_min"]:
+                if total >= base * (1 - th["filter_table_pct"] / 100):
+                    flagged.append((r["p"], total, limit, f"as many as the whole table, {base:,}"))
+                    seen.add(id(r["p"]))
+            elif total > th["filter_total_min"] and (limit is None or total > th["filter_limit_factor"] * limit):
+                flagged.append((r["p"], total, limit, "total far above the limit" if limit else "total with no limit"))
+                seen.add(id(r["p"]))
+        groups = defaultdict(list)
+        for r in rows:
+            if r["filtered"] and r["base"] is None and r["total"] >= th["filter_same_min"]:
+                groups[(r["p"].get("tool"), r["table"], r["run"])].append(r)
+        for items in groups.values():
+            for i, r in enumerate(items):
+                twins = [o for o in items[:i] + items[i + 1:] if o["key"] != r["key"]
+                         and abs(o["total"] - r["total"]) <= max(r["total"], o["total"]) * th["filter_same_pct"] / 100
+                         and not (g and g.related(o["filt"], r["filt"]))]
+                if twins and id(r["p"]) not in seen:
+                    flagged.append((r["p"], r["total"], r["limit"], "same total as a different query"))
+                    seen.add(id(r["p"]))
         if flagged:
             flagged.sort(key=lambda f: f[0]["_t"])
             parts = [f"{p.get('tool')} at {fmt(p['_t'])}: total {total:,}, limit {limit if limit is not None else 'none'}"
                      f" ({why})" for p, total, limit, why in flagged[:5]]
             more = f"; and {len(flagged) - 5} more" if len(flagged) > 5 else ""
             self.add("warning", "filter-ignored", "Searches that may have ignored their filter",
-                     "; ".join(parts) + more + ". A total far above the limit, or the same total for different "
-                     "queries, usually means the connector dropped the filter and matched everything; check the "
-                     "query and page with an explicit sort order.", len(flagged))
+                     "; ".join(parts) + more + ". A total as big as the whole table, far above the limit, or the "
+                     "same as a different query's usually means the connector dropped the filter and matched "
+                     "everything; check the query and page with an explicit sort order.", len(flagged))
         unchecked = len(searches) - len(rows)
         if unchecked:
             self.notes.append(f"Filter check: {unchecked} search call{'s' if unchecked != 1 else ''} had no result "
@@ -775,13 +834,14 @@ class Audit:
             return
         retried = 0
         for p in flagged:
-            if any(e.get("session") == p.get("session") and e.get("tool") == p.get("tool") and e["_t"] > p["_t"]
+            if any(e.get("session") == p.get("session") and (e.get("agent_id") or "") == (p.get("agent_id") or "")
+                   and e.get("tool") == p.get("tool") and e["_t"] > p["_t"]
                    and e.get("decision") == "allow" for e in self.events if e["event"] == "pre"):
                 retried += 1
         left = len(flagged) - retried
         self.add("info" if not left else "warning", "filter-live", "Searches flagged as they happened",
                  f"{len(flagged)} flagged by the connector guard ({', '.join(sorted({p.get('tool') for p in flagged}))}); "
-                 f"{retried} retried with another query in the same session"
+                 f"{retried} retried with another query in the same agent run"
                  + (f", {left} not retried: their results may have been used unfiltered" if left else "") + ".",
                  len(flagged))
 

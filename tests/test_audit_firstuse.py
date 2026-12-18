@@ -97,7 +97,7 @@ write(call(20, 14, "search_records", tid="f") + call(21, 14, "get_record", tid="
 st, ff, r = audit(now="2026-10-21T15:00:00+00:00", keep=True)
 ok(len(ff) == 1 and "find_assets" in ff[0]["detail"], "once the list exists, a new tool is flagged", ff)
 
-# Live filter flags: one retried (the tool called again in the session), one not.
+# Live filter flags: one retried (the tool called again in the same agent run), one not.
 rows = history + call(20, 14, "search_records", tid="j", post={"filter_flag": "total 7,663 for a limit of 25",
                                                                "result_total": 7663})
 rows += call(20, 14, "search_records", tid="k", mm=10)
@@ -108,7 +108,7 @@ shutil.rmtree(S / "out")
 st, ff, r = audit()
 live = [f for f in st["findings"] if f["check"] == "filter-live"]
 ok(len(live) == 1 and live[0]["severity"] == "warning" and live[0]["count"] == 2
-   and "1 retried with another query in the same session, 1 not retried" in live[0]["detail"],
+   and "1 retried with another query in the same agent run, 1 not retried" in live[0]["detail"],
    "live filter flags are counted, with the ones retried", live)
 ok("7,663" not in json.dumps(live), "the flag's own detail stays in the log", live)
 
