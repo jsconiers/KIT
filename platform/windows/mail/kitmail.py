@@ -15,6 +15,7 @@
 #   kitmail inbox [--hours 24] [--unread] [--limit 50]
 #   kitmail read --id ID
 #   kitmail draft --to ADDRESS [--to ADDRESS ...] --subject S (--body TEXT | --body-file PATH) [--from ADDRESS]
+#                 [--thread FILE] [--now]   (a draft on a heated thread waits a day: shared/kit_cooloff.py)
 #
 # Config: %USERPROFILE%\Claude\Agents\kit\.install\mail\config.json
 #         = {"exclude": ["account name or address"]}
@@ -465,6 +466,16 @@ def main():
         if not msg_id:
             fail("read needs --id from kitmail inbox.")
     elif cmd == "draft":
+        # Drafts on heated threads wait to cool off (1.8.33): held means it said where and until when.
+        cool = os.path.join(os.path.expanduser("~"), "Claude", "Agents", "kit", ".install", "shared")
+        if os.path.exists(os.path.join(cool, "kit_cooloff.py")):
+            sys.path.insert(0, cool)
+            import kit_cooloff
+            rc = kit_cooloff.gate(ARGS, app="outlook")
+            if rc == 3:
+                sys.exit(0)
+            if rc != 0:
+                sys.exit(rc)
         to_list = opts("to")
         if not to_list:
             fail("draft needs at least one --to.")

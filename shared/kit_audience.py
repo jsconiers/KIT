@@ -49,6 +49,7 @@ BUILTIN_EXTRAS = {
     "handoffs-work": "work", "handoffs-church": "church", "handoffs-personal": "personal", "revisit": "work",  # 1.8.31
     "homelab": "personal",
     "queue-auto": "mixed", "timemap": "work", "archradar": "work",   # 1.8.32
+    "selftest": "kit", "cooloff": "mixed", "wsjf": "work", "vendor-claims": "work", "lane": "kit",   # 1.8.33
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.

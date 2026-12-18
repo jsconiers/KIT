@@ -14,7 +14,7 @@ $Names = @(
     "Kit Morning Brief",
     "Kit Post-Open Read",
     "Kit Weekly Review",
-    "Kit Work List", "Kit End of Day", "Kit Meeting Prep", "Kit Backup",
+    "Kit Work List", "Kit End of Day", "Kit Meeting Prep", "Kit Backup", "Kit Self-Test",
     "Kit Reminders Sync",
     "Kit Trade Journal",
     "Kit Login Check"

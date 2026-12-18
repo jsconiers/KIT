@@ -48,6 +48,7 @@ when that user is logged on (launchd runs in the user's GUI session; these match
 | Kit End of Day | Monday-Thursday 17:30, Friday 15:30 | `run.ps1 eod` | `com.USER.kit.eod` |
 | Kit Meeting Prep | Weekdays every 30 min, 07:00-18:00 | `kit-meetprep --from-config --minutes 45` (skipped while paused) | `com.USER.kit.meetprep` |
 | Kit Backup | Daily 12:30 | `kit-backup` | `com.USER.kit.backup` |
+| Kit Self-Test | Daily 02:30 | `kit-selftest run --scheduled` | `com.USER.kit.selftest` |
 | Kit Reminders Sync | Every 15 min + at logon | `reminders_sync_win.py` | `com.USER.kit.sync` |
 | Kit Login Check | Daily 06:45 and 15:45 | `preflight.ps1` | `com.USER.kit.preflight` |
 | Kit Trade Journal | Weekdays (Mon-Fri) 16:20 | `run.ps1 journal` | *(no plist; see note)* |

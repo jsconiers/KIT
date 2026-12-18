@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""kit-cooloff: the drafts kitmail held because they answer a heated thread (1.8.33). They wait COOLOFF_HOURS (24)
+with a prompt to reread them before Kit offers them as final; releasing one opens it as a draft, never sends it.
+
+  kit-cooloff check [--subject S] [--draft FILE] [--thread FILE] [--json]
+                              the heat score and what it's made of (kinds and counts, never the words); exit 1
+                              when kitmail would hold the draft
+  kit-cooloff list [--json]   the held drafts: ID, when held, when ready, the first recipient, the subject
+  kit-cooloff show ID         one held draft in full, and why it was held, to reread
+  kit-cooloff release ID [--early]
+                              open it as a draft in the mail app (kitmail draft ... --cooled); refused before it's
+                              ready unless --early. Kit never sends: you do, from the mail app
+  kit-cooloff drop ID         let it go without opening it
+  kit-cooloff brief           for the morning brief: how many are ready to reread and how many are still cooling,
+                              counts and IDs only (no subjects or names)
+
+How kitmail decides, the cues, and the settings (COOLOFF, COOLOFF_HOURS, COOLOFF_SCORE): shared/kit_cooloff.py.
+Held drafts live owner-only in .install/state/cooloff/, out of Kit's history. KIT_COOLOFF_KITMAIL names the mail
+command release runs (tests); else kitmail on the PATH, or Kit's own copy.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_cooloff as kc  # noqa: E402  (shared/kit_cooloff.py)
+
+
+def find(cid):
+    cid = cid.upper() if cid.upper().startswith("C") else f"C{cid}"
+    path = kc.STATE / f"{cid}.json"
+    try:
+        return path, json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        sys.exit(f"kit-cooloff: no held draft {cid} (kit-cooloff list)")
+
+
+def ready(d, at=None):
+    return dt.datetime.fromisoformat(d["ready_at"]) <= (at or dt.datetime.now())
+
+
+def cmd_check(a):
+    subject = a.subject or ""
+    draft = pathlib.Path(a.draft).read_text(encoding="utf-8", errors="replace") if a.draft else ""
+    thread = pathlib.Path(a.thread).read_text(encoding="utf-8", errors="replace") if a.thread else ""
+    score, kinds, reasons = kc.heat(subject, draft, thread)
+    limit = kc.number("COOLOFF_SCORE", 4)
+    hold = score >= limit and kc.setting("COOLOFF", "on").lower() != "off"
+    if a.json:
+        print(json.dumps({"score": score, "threshold": limit, "kinds": kinds, "reasons": reasons, "hold": hold}))
+    else:
+        print(f"Heat {score:g} (holds at {limit:g}): " + ("; ".join(reasons) if reasons else "nothing heated")
+              + (". kitmail would hold this draft to cool off." if hold else "."))
+    return 1 if hold else 0
+
+
+def cmd_list(a):
+    items = kc.held()
+    if a.json:
+        print(json.dumps([{k: d.get(k) for k in ("id", "held_at", "ready_at", "to", "subject", "score")}
+                          for d in items], indent=1))
+        return 0
+    if not items:
+        print("kit-cooloff: no drafts cooling off")
+        return 0
+    for d in items:
+        when = dt.datetime.fromisoformat(d["ready_at"])
+        state = "ready to reread" if ready(d) else f"ready {when:%a %d-%b %H:%M}"
+        to = (d.get("to") or ["?"])[0] + (f" +{len(d['to']) - 1}" if len(d.get("to") or []) > 1 else "")
+        print(f"{d['id']:<5} held {dt.datetime.fromisoformat(d['held_at']):%d-%b %H:%M}  {state:<24} {to[:28]:<28} "
+              f"{(d.get('subject') or '')[:50]}")
+    return 0
+
+
+def cmd_show(a):
+    _, d = find(a.id)
+    when = dt.datetime.fromisoformat(d["ready_at"])
+    print(f"{d['id']}: held {dt.datetime.fromisoformat(d['held_at']):%a %d-%b %H:%M}, "
+          + ("ready to reread now" if ready(d) else f"ready {when:%a %d-%b %H:%M}"))
+    print(f"Why: heat {d.get('score')}: " + "; ".join(d.get("reasons") or []))
+    print(f"To: {', '.join(d.get('to') or [])}" + (f"\nCc: {', '.join(d['cc'])}" if d.get("cc") else ""))
+    print(f"Subject: {d.get('subject') or ''}")
+    print("-" * 40)
+    print(d.get("body") or "")
+    print("-" * 40)
+    print("Read it as the person getting it will. Change what you'd change, then "
+          f"`kit-cooloff release {d['id']}` opens it as a draft; you send it yourself.")
+    return 0
+
+
+def kitmail_command():
+    env = os.environ.get("KIT_COOLOFF_KITMAIL")
+    if env:
+        return env.split()
+    if os.name == "nt":
+        return [sys.executable, str(kc.KIT / ".install/platform/windows/mail/kitmail.py")]
+    found = shutil.which("kitmail")
+    return [found] if found else ["/bin/zsh", str(kc.KIT / ".install/platform/mac/mail/kitmail")]
+
+
+def cmd_release(a):
+    path, d = find(a.id)
+    if not ready(d) and not a.early:
+        when = dt.datetime.fromisoformat(d["ready_at"])
+        print(f"kit-cooloff: {d['id']} is cooling off until {when:%a %d-%b %H:%M}; reread it first "
+              f"(kit-cooloff show {d['id']}), or --early to open it now")
+        return 1
+    fd, tmp = tempfile.mkstemp(prefix="kit-cooloff-", suffix=".txt")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(d.get("body") or "")
+        args = ["draft"]
+        for t in d.get("to") or []:
+            args += ["--to", t]
+        for c in d.get("cc") or []:
+            args += ["--cc", c]
+        args += ["--subject", d.get("subject") or "", "--body-file", tmp]
+        if d.get("from"):
+            args += ["--from", d["from"]]
+        args.append("--cooled")
+        r = subprocess.run(kitmail_command() + args, capture_output=True, text=True, timeout=300)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    if r.returncode != 0:
+        print(f"kit-cooloff: kitmail didn't open it ({(r.stderr or r.stdout).strip()[:200]}); it's still held")
+        return 1
+    path.unlink()
+    kc.log("released", id=d["id"], early=bool(a.early and not ready(d)))
+    print(f"kit-cooloff: {d['id']} is open as a draft in your mail app; send it from there when it reads right")
+    return 0
+
+
+def cmd_drop(a):
+    path, d = find(a.id)
+    path.unlink()
+    kc.log("dropped", id=d["id"])
+    print(f"kit-cooloff: {d['id']} dropped; nothing was opened or sent")
+    return 0
+
+
+def cmd_brief(a):
+    items = kc.held()
+    if not items:
+        return 0
+    ok = [d["id"] for d in items if ready(d)]
+    wait = [d for d in items if not ready(d)]
+    parts = []
+    if ok:
+        parts.append(f"{len(ok)} ready to reread ({', '.join(ok)})")
+    if wait:
+        nxt = min(dt.datetime.fromisoformat(d["ready_at"]) for d in wait)
+        parts.append(f"{len(wait)} still cooling (next {nxt:%a %H:%M})")
+    print("Drafts cooling off: " + "; ".join(parts) + ". kit-cooloff show ID, then release ID to open it as a draft.")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="kit-cooloff", description="Drafts on heated threads wait a day (1.8.33).")
+    sub = ap.add_subparsers(dest="cmd")
+    c = sub.add_parser("check")
+    c.add_argument("--subject")
+    c.add_argument("--draft")
+    c.add_argument("--thread")
+    c.add_argument("--json", action="store_true")
+    li = sub.add_parser("list")
+    li.add_argument("--json", action="store_true")
+    s = sub.add_parser("show")
+    s.add_argument("id")
+    r = sub.add_parser("release")
+    r.add_argument("id")
+    r.add_argument("--early", action="store_true")
+    d = sub.add_parser("drop")
+    d.add_argument("id")
+    sub.add_parser("brief")
+    a = ap.parse_args(argv)
+    fn = {"check": cmd_check, "list": cmd_list, "show": cmd_show, "release": cmd_release, "drop": cmd_drop,
+          "brief": cmd_brief}.get(a.cmd)
+    if not fn:
+        return cmd_list(argparse.Namespace(json=False))
+    return fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

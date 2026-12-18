@@ -10,7 +10,16 @@ Settings (shared/morning/config):
   SECOND_OPINION_PROFILE     the models.json profile that gives it (default "second-opinion")
   SECOND_OPINION_DATA_CLASS  the class of a draft that states none (default confidential)
   SECOND_OPINION_MAX_CHARS   the longest draft Kit sends, in characters (default 200000); a longer one is refused
-  SECOND_OPINION_MAX_OUTPUT  the longest answer asked for, in tokens (default 4096)
+  SECOND_OPINION_MAX_OUTPUT  the longest answer asked for, in tokens (default 16000 since 1.8.33; a reasoning model's
+                             thinking counts against it, so 4096 cut answers off). An answer cut off at the limit is
+                             marked so in its note and said so when it comes back
+  SECOND_OPINION_ASK         "on" or "off" (default off): when Kit has written a new document, it asks you whether to
+                             get a second opinion, and only sends one on your yes (kit-second-opinion offer, 1.8.33)
+
+A profile can name its reasoning effort ("reasoning_effort": low, medium, high, xhigh, max), a label for the question
+Kit asks ("label": "ChatGPT (GPT-6.3 Astra, medium)"), and a manual profile to fall back to when the provider refuses
+for money ("billing_fallback": a profile of kind manual, such as the ChatGPT app): on a billing refusal (no credit, a
+quota used up), Kit writes the prompt for that site instead and says why.
 
 The profile names a provider in models.json, whose kind says how to reach it:
   anthropic, openai, openai-compatible, azure-openai, ollama, lmstudio, vllm, litellm, local
@@ -59,7 +68,7 @@ import kit_untrusted  # noqa: E402
 
 DEFAULTS = {"SECOND_OPINION": "off", "SECOND_OPINION_PROFILE": "second-opinion",
             "SECOND_OPINION_DATA_CLASS": "confidential", "SECOND_OPINION_MAX_CHARS": "200000",
-            "SECOND_OPINION_MAX_OUTPUT": "4096"}
+            "SECOND_OPINION_MAX_OUTPUT": "16000", "SECOND_OPINION_ASK": "off"}
 RANKS = ("must fix", "should fix", "nit")
 SOURCE = "second opinion"
 NAME = "second-opinion"            # its name in kit-review-loop --only, and its note's file name
@@ -284,7 +293,17 @@ def refusal(cfg, name, data_class):
 def choice_for(cfg, name, data_class):
     prof, pname, prov, kind = describe(cfg, name)
     return {"profile": name, "provider_name": pname, "provider": prov, "kind": kind, "model": prof.get("model"),
-            "data_class": data_class, "prices": prof.get("usd_per_mtok")}
+            "data_class": data_class, "prices": prof.get("usd_per_mtok"), "profile_entry": prof,
+            "effort": prof.get("reasoning_effort") or prov.get("reasoning_effort"),
+            "label": prof.get("label") or "", "billing_fallback": prof.get("billing_fallback") or ""}
+
+
+def label_of(choice):
+    """How Kit names the second opinion when it asks: the profile's label, else the model and provider."""
+    if choice.get("label"):
+        return choice["label"]
+    effort = f", {choice['effort']}" if choice.get("effort") else ""
+    return f"{choice.get('model') or choice.get('profile')} ({choice.get('provider_name') or choice.get('kind')}{effort})"
 
 
 # ---- the prompt ----------------------------------------------------------------------------------------------------
@@ -464,6 +483,12 @@ def note_text(meta, findings, verdict, answer):
                 "or change goes to the writer." if meta.get("loop", True) else
                 "Take what helps and leave the rest; nothing here changes the document by itself."), "",
              "## Findings", ""]
+    if meta.get("cut_off"):
+        lines += [f"**Cut off:** the answer stopped at the output limit ({meta['cut_off']:,} tokens, SECOND_OPINION_MAX_OUTPUT; "
+                  "a reasoning model's thinking counts against it), so the last finding may be incomplete and there "
+                  "may have been more. Raise the limit and run it again before you rely on the list being complete.", ""]
+    if meta.get("fallback_from"):
+        lines += [f"From the manual fallback: `{meta['fallback_from']}` refused for billing, so this came from the site.", ""]
     if shown:
         lines.append(f"{len(shown)} findings: {counts['must fix']} must fix, {counts['should fix']} should fix, "
                      f"{counts['nit']} nit." + (f" {len(findings) - len(shown)} more are in the answer below."
@@ -648,11 +673,27 @@ def run(proj, draft, profile=None, data_class=None, ia=None, via="kit-second-opi
     import kit_secrets
     import kit_usage
     start, res, rc = time.time(), None, 0
+    limit = number("SECOND_OPINION_MAX_OUTPUT", 256, 200_000)
     try:
         cred = kit_secrets.resolve(choice["provider"], choice["provider_name"])
-        client = kit_providers.client_for(choice["provider"], cred)
+        client = kit_providers.client_for(choice["provider"], cred, choice.get("profile_entry"))
         res = client.complete(choice["model"], p["system"], [{"role": "user", "content": p["user"]}], tools=None,
-                              max_output=number("SECOND_OPINION_MAX_OUTPUT", 256, 200_000))
+                              max_output=limit)
+    except kit_providers.BillingError as e:
+        rc = 1
+        audit(_entry(via, "send", "billing", choice, p["draft"], p["proj"], p["chars"],
+                     reason=kd.clip(str(e), 300), ms=int((time.time() - start) * 1000)), kit)
+        fb = billing_fallback(p, choice, kit)
+        if fb is None:
+            raise Failed(f"{choice['provider_name']} refused for billing (no credit, or a quota or limit reached): "
+                         f"{kd.clip(str(e), 200)}") from None
+        meta.update({"profile": fb["profile"], "provider_name": fb["provider_name"], "kind": "manual",
+                     "model": fb["model"], "fallback_from": choice["profile"]})
+        p["choice"] = fb
+        out = write_prompt(p, meta, via, kit)
+        out["billing"] = kd.clip(str(e), 200)
+        out["fallback_from"] = choice["profile"]
+        return out
     except (kit_secrets.CredentialError, kit_providers.ProviderError) as e:
         rc = 1
         audit(_entry(via, "send", "error", choice, p["draft"], p["proj"], p["chars"],
@@ -662,12 +703,51 @@ def run(proj, draft, profile=None, data_class=None, ia=None, via="kit-second-opi
         kit_usage.record(NAME, choice, res.usage if res else {}, rc=rc, duration_ms=int((time.time() - start) * 1000),
                          kit=kit)
     usage = res.usage or {}
+    cut = res.stop == "max_tokens"
+    if cut:
+        meta["cut_off"] = limit
     note, n, counts = save_note(p["proj"], meta, res.text, p["folder"], p["draft"].stem)
-    audit(_entry(via, "send", "ok", choice, p["draft"], p["proj"], p["chars"], findings=n,
+    audit(_entry(via, "send", "ok" if not cut else "cut off", choice, p["draft"], p["proj"], p["chars"], findings=n,
                  input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"),
                  ms=int((time.time() - start) * 1000), note=note.name), kit)
     return {"state": "done", "note": note, "findings": n, "counts": counts, "choice": choice, "usage": usage,
-            "class": p["class"]}
+            "class": p["class"], "cut_off": limit if cut else None}
+
+
+def billing_fallback(p, choice, kit=None):
+    """The manual profile to write the prompt for when the provider refused for money, or None. It has to pass the
+    same gate for this draft's class, or it isn't used."""
+    name = choice.get("billing_fallback")
+    if not name:
+        return None
+    cfg = p["cfg"]
+    prof, pname, prov, kind = describe(cfg, name)
+    if kind != "manual" or refusal(cfg, name, p["choice"]["data_class"]):
+        return None
+    fb = choice_for(cfg, name, p["choice"]["data_class"])
+    return fb
+
+
+def offer(draft, proj=None, profile=None, data_class=None, kit=None):
+    """For SECOND_OPINION_ASK: {"ask": True, "question", "label", "class", "profile"} when Kit should ask you about a
+    second opinion of this new document, or {"ask": False, "why"} when it shouldn't (the setting is off, the
+    document is in a confidential folder, or the gate would refuse it). Sends nothing."""
+    if setting("SECOND_OPINION_ASK").strip().lower() != "on":
+        return {"ask": False, "why": "SECOND_OPINION_ASK is off"}
+    draft = pathlib.Path(os.path.expanduser(str(draft))).resolve()
+    if protected(draft, kit):
+        return {"ask": False, "why": f"{draft.name} is in one of Kit's confidential folders, which are never sent"}
+    try:
+        p = prepare(pathlib.Path(proj) if proj else None, draft, profile, data_class, None, kit,
+                    "architecture" if proj else "general")
+    except Refused as e:
+        return {"ask": False, "why": str(e)}
+    ch = p["choice"]
+    label = label_of(ch)
+    where = ("you paste it into the site" if ch["kind"] == "manual" else f"it goes to {ch['provider_name']}")
+    return {"ask": True, "label": label, "class": p["class"]["class"], "profile": ch["profile"],
+            "question": f"Do you want a second opinion of {draft.name} from {label}? It's {p['class']['class']} "
+                        f"data; {where}, and its findings are proposals for you to decide."}
 
 
 def write_prompt(p, meta, via, kit=None):

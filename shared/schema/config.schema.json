@@ -3153,6 +3153,223 @@
         },
         "edit": true
       }
+    },
+    "SECOND_OPINION_ASK": {
+      "type": "string",
+      "description": "When Kit has written a new document, it asks you whether to get a second opinion (kit-second-opinion offer), and sends one only on your yes; independent of SECOND_OPINION, the review loop's automatic one.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Offer a second opinion on new documents",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "LANE_PERSONAL_CLASS": {
+      "type": "string",
+      "description": "The most a personal job on the model lane may carry (kit-lane); models.json's own ceilings still apply.",
+      "x-kit": {
+        "group": "agents",
+        "label": "Model lane: personal jobs up to",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "public",
+            "internal",
+            "confidential"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "LANE_WORK_CLASS": {
+      "type": "string",
+      "description": "The most a work job on the model lane may carry (kit-lane), on your organization's gateway.",
+      "x-kit": {
+        "group": "agents",
+        "label": "Model lane: work jobs up to",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "public",
+            "internal",
+            "confidential"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "LANE_MAX_CHARS": {
+      "type": "string",
+      "description": "The longest text a model lane job takes, in characters.",
+      "x-kit": {
+        "group": "agents",
+        "label": "Model lane: longest job (characters)",
+        "value": {
+          "kind": "int",
+          "min": 1000,
+          "max": 2000000
+        },
+        "edit": true
+      }
+    },
+    "LANE_BRIEF": {
+      "type": "string",
+      "description": "Last month's model lane savings in the weekly review, in the first week of a month.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Model lane savings in the weekly review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "BLURB_FOLLOWUP_DAYS": {
+      "type": "string",
+      "description": "Days before an endorsement asked for and not answered (or promised and not sent) comes up for a follow-up.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Author: days before an endorsement follow-up",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 90
+        },
+        "edit": true
+      }
+    },
+    "BLURB_NEEDED_BY": {
+      "type": "string",
+      "description": "The date the endorsement drafts ask for (empty: the launch less 60 days).",
+      "x-kit": {
+        "group": "documents",
+        "label": "Author: endorsements needed by"
+      }
+    },
+    "RELEASE_CLAIMS": {
+      "type": "string",
+      "description": "Maintainers: the version claims check when kit-release cuts or publishes (check, require, or off).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: version claims",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "check",
+            "require",
+            "off"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "RELEASE_CLAIMS_REMOTE": {
+      "type": "string",
+      "description": "Maintainers: the remote (a name or URL) the version claims live on; empty: the release's remote.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: claims remote"
+      }
+    },
+    "RELEASE_CLAIMS_DIR": {
+      "type": "string",
+      "description": "Maintainers: a folder your Kits share for the version claims, instead of a remote.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: claims folder"
+      }
+    },
+    "KIT_ID": {
+      "type": "string",
+      "description": "This Kit's name in a version claim (empty: Kit id in sharing.md, else a hash of the computer's name).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Kit id for version claims",
+        "value": {
+          "kind": "kit_id"
+        },
+        "edit": true
+      }
+    },
+    "COOLOFF": {
+      "type": "string",
+      "description": "Hold a reply drafted on a heated thread for COOLOFF_HOURS, with a prompt to reread it, before Kit opens it as a draft (kit-cooloff).",
+      "x-kit": {
+        "group": "documents",
+        "label": "Cool-off queue for heated threads",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "COOLOFF_HOURS": {
+      "type": "string",
+      "description": "Hours a held reply waits before Kit opens it as a draft.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Cool-off: hours held",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 168
+        },
+        "edit": true
+      }
+    },
+    "COOLOFF_SCORE": {
+      "type": "string",
+      "description": "The heat score that holds a reply (anger, blame, escalation, sarcasm, shouting, urgency, a long thread).",
+      "x-kit": {
+        "group": "documents",
+        "label": "Cool-off: score that holds a reply",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 20
+        },
+        "edit": true
+      }
+    },
+    "SELFTEST": {
+      "type": "string",
+      "description": "Run Kit's own tests overnight (kit-selftest) and put one line in the morning brief.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Nightly self-test",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "SELFTEST_STALE_HOURS": {
+      "type": "string",
+      "description": "Hours before the last self-test result counts as stale (the job didn't run).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Self-test: hours before a result is stale",
+        "value": {
+          "kind": "int",
+          "min": 6,
+          "max": 240
+        },
+        "edit": true
+      }
+    },
+    "WSJF_BRIEF": {
+      "type": "string",
+      "description": "The demand register's proposed cost-of-delay order in the weekly review when it differs (kit-wsjf).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Cost-of-delay order in the weekly review",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
     }
   },
   "patternProperties": {

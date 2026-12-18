@@ -183,12 +183,23 @@ DOCSITE_STALE_DAYS="180"
 # tools, no file access. Its findings (SO-1, SO-2, ...) go in the decisions table like the rest and reach the writer
 # only if you accept or change them. Before anything is sent, the draft's data class must be within what the
 # profile's provider may take (models.json); a draft that states no class counts as SECOND_OPINION_DATA_CLASS. A
-# draft over SECOND_OPINION_MAX_CHARS characters is refused; SECOND_OPINION_MAX_OUTPUT caps the answer, in tokens.
+# draft over SECOND_OPINION_MAX_CHARS characters is refused; SECOND_OPINION_MAX_OUTPUT caps the answer, in tokens (a
+# reasoning model's thinking counts against it, so 16000 since 1.8.33; an answer cut off at it says so).
+# SECOND_OPINION_ASK="on" (1.8.33): when Kit has written a new document, it asks whether you want a second opinion of
+# it, and sends one only on your yes (kit-second-opinion offer), with SECOND_OPINION off or on.
 SECOND_OPINION="off"
 SECOND_OPINION_PROFILE="second-opinion"
 SECOND_OPINION_DATA_CLASS="confidential"
 SECOND_OPINION_MAX_CHARS="200000"
-SECOND_OPINION_MAX_OUTPUT="4096"
+SECOND_OPINION_MAX_OUTPUT="16000"
+SECOND_OPINION_ASK="off"
+# The cool-off queue (kit-cooloff, 1.8.33): COOLOFF="on" has kitmail draft hold a reply on a heated thread (anger,
+# blame, escalation, sarcasm, shouting, urgency, a long back-and-forth; scored on your draft and the thread you give
+# with --thread FILE) for COOLOFF_HOURS before Kit opens it as a draft, with a prompt to reread it first. A score of
+# COOLOFF_SCORE or more holds it. kit-cooloff release ID --early opens one sooner; nothing is ever sent.
+COOLOFF="on"
+COOLOFF_HOURS="24"
+COOLOFF_SCORE="4"
 # Home upkeep (kit-upkeep): UPKEEP="on" has the morning run list what's due from upkeep.md in Kit's folder (filters,
 # smoke and CO alarms, gutters, seasonal checks; start it with kit-upkeep init) and add each due task to your to-dos.
 UPKEEP="off"
@@ -475,6 +486,14 @@ LIFE_DASHBOARD="off"
 # Health trend (doctor.py --trend): "on" has the weekly review say how the health score moved over the last 30 days
 # and what moved it. The dashboard draws the line either way.
 HEALTH_TREND_WEEKLY="on"
+# The nightly self-test (kit-selftest, 1.8.33): SELFTEST="on" runs Kit's own tests at 2:30am (the selftest job) and
+# puts one line in the morning brief, red with the failing tests' names or green with the count; a result older than
+# SELFTEST_STALE_HOURS says the job didn't run. Nothing leaves this computer.
+SELFTEST="on"
+SELFTEST_STALE_HOURS="36"
+# Cost-of-delay ordering (kit-wsjf, 1.8.33): WSJF_BRIEF="on" puts the demand register's proposed order (value, time
+# and risk over size, with the reasons) in the weekly review when it differs from the register's own.
+WSJF_BRIEF="on"
 
 # Local model fallback (kit-degraded): "on" has a model on your own hardware write the summary at the top of the brief
 # Kit writes without a model (a usage limit, the budget's stop, a failed run). LOCAL_FALLBACK_PROFILE names its profile
@@ -486,6 +505,16 @@ LOCAL_FALLBACK_PROFILE="local"
 LOCAL_FALLBACK_WORK="off"
 LOCAL_FALLBACK_TIMEOUT="120"
 LOCAL_FALLBACK_ANY_HOST="off"
+# The model lane (kit-lane, 1.8.33): small jobs (summarize, outline, clean up, pull out fields, a question) go to the
+# profile models.json's "lanes" name for the audience (personal: your own hardware; work: your organization's
+# gateway), never to Claude, and the month's report counts what they would have cost at the "compare" profile's
+# price. A personal job may carry up to LANE_PERSONAL_CLASS, a work job up to LANE_WORK_CLASS (models.json's own
+# ceilings still apply); a job over LANE_MAX_CHARS characters is refused. LANE_BRIEF puts last month's savings in
+# the weekly review in the first week of a month.
+LANE_PERSONAL_CLASS="confidential"
+LANE_WORK_CLASS="internal"
+LANE_MAX_CHARS="120000"
+LANE_BRIEF="on"
 
 # Team coverage map (kit-teammap): more than TEAMMAP_MAX_LOAD percent allocated is over the limit, or, when PPM
 # Express gives no allocation, more than TEAMMAP_MAX_ITEMS open projects and tasks. TEAMMAP_COVERAGE names another
@@ -508,6 +537,11 @@ AUTHOR_COMMON_WORDS=""
 # READER_NUDGE_DAYS; AUTHOR_NAME signs the drafted requests (empty: OWNER_NAME). Drafts only: Kit never sends them.
 READER_NUDGE_DAYS="7"
 AUTHOR_NAME=""
+# Endorsements (kit-author blurbs, 1.8.33): someone asked for an endorsement who hasn't answered, or said yes and
+# hasn't sent the words, comes up for a follow-up after BLURB_FOLLOWUP_DAYS. The drafts say the endorsement is needed
+# by the launch less 60 days, or by BLURB_NEEDED_BY when it's set (2027-02-19). Drafts only: Kit never sends them.
+BLURB_FOLLOWUP_DAYS="14"
+BLURB_NEEDED_BY=""
 
 # For maintainers (kit-release --publish, from a clone): RELEASE_SCAN_CMD is your own scan of the outgoing commits
 # (exit 0 means clean; it gets RELEASE_VERSION, RELEASE_RANGE, and RELEASE_REMOTE), else the built-in secret patterns
@@ -522,6 +556,15 @@ RELEASE_PUSH_CMD=""
 # RELEASE_SIGN_PASS_KEYCHAIN, never from this file. To check a release before updating, RELEASE_SIGNERS lists the
 # SHA-256 fingerprints you trust (kit-sign fingerprint CERT), or RELEASE_CA a CA bundle; with
 # RELEASE_REQUIRE_SIGNATURE="on", kit-update --zip refuses a zip without a good signature from one of them.
+# Version claims between Kits (kit-release claim, 1.8.33): RELEASE_CLAIMS="check" (the default) has kit-release stop
+# when another Kit claimed the version or the remote already has its tag, and say when it isn't claimed; "require"
+# also stops on an unclaimed one; "off" skips the check. The claims live on RELEASE_CLAIMS_REMOTE (a remote's name or
+# URL; empty: the release's remote), or in a folder your Kits share (RELEASE_CLAIMS_DIR). KIT_ID names this Kit in a
+# claim (empty: Kit id in sharing.md, else a hash of the computer's name).
+RELEASE_CLAIMS="check"
+RELEASE_CLAIMS_REMOTE=""
+RELEASE_CLAIMS_DIR=""
+KIT_ID=""
 RELEASE_SIGN=""
 RELEASE_SIGN_PASS_ENV=""
 RELEASE_SIGN_PASS_KEYCHAIN=""

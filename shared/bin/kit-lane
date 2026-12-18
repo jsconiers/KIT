@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""kit-lane: the model lane (1.8.33): small, low-risk jobs go to the model that fits whose content it is. Personal jobs
+go to the model on your own hardware by default, work jobs to your organization's gateway, and the month's cloud
+use they saved is counted.
+
+  kit-lane run JOB (--input FILE | --text TEXT | -) [--audience personal|work] [--fields a,b,c] [--n 5]
+               [--prompt TEXT] [--json] [--out FILE]
+        JOB: summarize, outline, clean (a transcript), extract (--fields: a JSON object back), or ask (--prompt).
+        The audience is personal unless you say work (or the text is tagged [work]). Exit 2 refused (nothing left
+        this computer), 3 the model failed
+  kit-lane transcribe AUDIO [--audience personal|work] [--language en] [--out FILE]
+        an audio file's words through the transcribe lane (a Whisper server's /audio/transcriptions)
+  kit-lane status [--json]   where each lane goes, whether its provider may take it, and whether it answers now
+  kit-lane report [--month YYYY-MM] [--json]
+        the month's jobs by lane, what failed, the tokens, and what the same tokens would have cost on the compare
+        profile (its usd_per_mtok in models.json; without one, tokens only)
+  kit-lane brief [--force]   for the first weekly review of a month: last month in one line (LANE_BRIEF, on)
+
+Where each lane goes, whose content a provider may take, and the data-class rules: shared/kit_lane.py. Text from a
+file is outside text to the model; the answer is the model's, so check it. Standard library only.
+"""
+import argparse
+import datetime as dt
+import json
+import pathlib
+import re
+import sys
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_lane as kl  # noqa: E402
+
+PROG = "kit-lane"
+
+
+def read_input(a):
+    if a.text is not None:
+        return a.text, "text you gave"
+    if a.input in (None, "-"):
+        return sys.stdin.read(), "standard input"
+    path = pathlib.Path(a.input).expanduser()
+    if path.suffix.lower() in (".docx", ".pdf", ".pptx"):
+        import kit_doctext
+        return "\n\n".join(getattr(b, "text", "") or "" for b in kit_doctext.blocks(path)), path.name
+    return path.read_text(encoding="utf-8", errors="replace"), path.name
+
+
+def emit(text, out):
+    if out:
+        p = pathlib.Path(out).expanduser()
+        p.write_text(text + "\n", encoding="utf-8")
+        print(f"{PROG}: wrote {p}")
+    else:
+        print(text)
+
+
+def cmd_run(a):
+    text, source = read_input(a)
+    audience = a.audience or ("work" if re.search(r"(?i)\[work\]", text[:2000]) else "personal")
+    fields = [f.strip() for f in (a.fields or "").split(",") if f.strip()]
+    try:
+        r = kl.run(a.job, text, audience, fields, a.n, a.prompt, source)
+    except kl.Refused as e:
+        print(f"{PROG}: refused: {e}", file=sys.stderr)
+        return 2
+    except kl.Failed as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 3
+    if a.json:
+        print(json.dumps(r))
+        return 0
+    emit(r["text"], a.out)
+    print(f"({r['lane']} lane: {r['model']}, {r['seconds']:g} s; the model's answer, so check it)", file=sys.stderr)
+    return 0
+
+
+def cmd_transcribe(a):
+    try:
+        r = kl.transcribe(a.audio, a.audience or "personal", language=a.language)
+    except kl.Refused as e:
+        print(f"{PROG}: refused: {e}", file=sys.stderr)
+        return 2
+    except kl.Failed as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 3
+    emit(r["text"], a.out)
+    print(f"(transcribe lane: {r['model']}, {r['seconds']:g} s)", file=sys.stderr)
+    return 0
+
+
+def answers(provider):
+    """Whether the provider answers a models list now (2 seconds), or why not; nothing is sent but the request."""
+    base = (provider.get("base_url") or "").rstrip("/")
+    if not base:
+        return "no base_url"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(base + "/models", method="GET"), timeout=2) as r:
+            return "answers" if r.status < 400 else f"HTTP {r.status}"
+    except Exception as e:  # noqa: BLE001 - only a status line
+        code = getattr(e, "code", None)
+        if code in (401, 403):
+            return "answers (it wants its key for that list)"
+        return f"not answering ({urllib.parse.urlsplit(base).netloc})"
+
+
+def cmd_status(a):
+    try:
+        cfg = kl.config()
+    except kl.Refused as e:
+        print(f"{PROG}: {e}")
+        return 1
+    lanes = kl.lanes(cfg)
+    rows = []
+    for lane, audience in (("personal", "personal"), ("work", "work"), ("transcribe", "personal")):
+        name = lanes.get(lane)
+        row = {"lane": lane, "profile": name}
+        if not name:
+            row["state"] = "not set (models.json \"lanes\")"
+        else:
+            try:
+                ch = kl.choose(cfg, audience, lane)
+                row.update({"provider": ch["provider_name"], "model": ch["model"], "data_class": ch["data_class"],
+                            "state": "may take " + ch["data_class"] + " " + audience + " content",
+                            "reach": answers(ch["provider"])})
+            except kl.Refused as e:
+                row["state"] = f"refused: {e}"
+        rows.append(row)
+    cname, prices = kl.compare_prices(cfg)
+    if a.json:
+        print(json.dumps({"lanes": rows, "compare": cname, "compare_priced": bool(prices)}, indent=1))
+        return 0
+    for r in rows:
+        print(f"{r['lane']:<11} {r.get('profile') or '-':<16} {r.get('model') or '':<24} {r['state']}"
+              + (f"; {r['reach']}" if r.get("reach") else ""))
+    print(f"Savings priced at: {cname}" + ("" if prices else " (no usd_per_mtok there, so tokens only)"))
+    return 0
+
+
+def cmd_report(a):
+    s = kl.summary(a.month)
+    if a.json:
+        print(json.dumps(s, indent=1))
+        return 0
+    if not s["jobs"]:
+        print(f"{PROG}: no lane jobs in {s['month']}")
+        return 0
+    print(f"Model lane, {s['month']}: {s['jobs']} jobs")
+    for lane, b in sorted(s["lanes"].items()):
+        print(f"  {lane:<11} {b['jobs']:>4} jobs, {b['failed']} failed, {b['input']:,} tokens in, {b['output']:,} out, "
+              f"{b['seconds'] / max(1, b['jobs']):.1f} s a job")
+    print(f"  cloud use saved: about ${s['saved_usd']:.2f}" if s["priced"] else
+          "  cloud use saved: not priced (give the compare profile usd_per_mtok in models.json)")
+    return 0
+
+
+def cmd_brief(a):
+    if kl.setting("LANE_BRIEF", "on").lower() == "off":
+        return 0
+    today = dt.date.today()
+    if today.day > 7 and not a.force:
+        return 0
+    last = (today.replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
+    s = kl.summary(last)
+    if not s["jobs"]:
+        return 0
+    parts = [f"{b['jobs']} {lane}" for lane, b in sorted(s["lanes"].items())]
+    failed = sum(b["failed"] for b in s["lanes"].values())
+    print(f"Model lane in {dt.date.fromisoformat(last + '-01'):%B}: {', '.join(parts)} jobs"
+          + (f", {failed} failed" if failed else "")
+          + (f"; about ${s['saved_usd']:.2f} of cloud use saved" if s["priced"] else "") + " (kit-lane report).")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description="The model lane (1.8.33).")
+    sub = ap.add_subparsers(dest="cmd")
+    r = sub.add_parser("run")
+    r.add_argument("job", choices=sorted(kl.JOBS))
+    g = r.add_mutually_exclusive_group()
+    g.add_argument("--input")
+    g.add_argument("--text")
+    r.add_argument("--audience", choices=kl.AUDIENCES)
+    r.add_argument("--fields")
+    r.add_argument("--n", type=int, default=5)
+    r.add_argument("--prompt")
+    r.add_argument("--json", action="store_true")
+    r.add_argument("--out")
+    t = sub.add_parser("transcribe")
+    t.add_argument("audio")
+    t.add_argument("--audience", choices=kl.AUDIENCES)
+    t.add_argument("--language")
+    t.add_argument("--out")
+    s = sub.add_parser("status")
+    s.add_argument("--json", action="store_true")
+    rp = sub.add_parser("report")
+    rp.add_argument("--month")
+    rp.add_argument("--json", action="store_true")
+    b = sub.add_parser("brief")
+    b.add_argument("--force", action="store_true")
+    a = ap.parse_args(argv)
+    fn = {"run": cmd_run, "transcribe": cmd_transcribe, "status": cmd_status, "report": cmd_report,
+          "brief": cmd_brief}.get(a.cmd)
+    if not fn:
+        ap.print_help()
+        return 1
+    return fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

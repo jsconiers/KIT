@@ -4,6 +4,8 @@
   OpenAICompatibleClient   chat completions (POST {base_url}/chat/completions), which covers
                            OpenAI, Azure OpenAI (kind "azure-openai": deployment URL, api-version,
                            api-key header), Ollama, LM Studio, vLLM, and a LiteLLM proxy
+  OpenAIResponsesClient    OpenAI's Responses API (POST {base_url}/responses), for a provider with "api":
+                           "responses": the way OpenAI's reasoning models (GPT-6.3 Astra, say) work best (1.8.33)
   CommandClient            kind "command": a local command line tool the owner names in models.json
                            (a local model runner, say), given the prompt on standard input; its
                            standard output is the answer. One turn, no tools. "command" is a list of
@@ -24,12 +26,17 @@ Neutral tools: {"name", "description", "parameters": <JSON Schema object>}
 Result: text, tool_calls (same shape as above), stop ("end", "tool_use", "max_tokens", or the
 provider's own word), usage {"input_tokens", "output_tokens"}, model.
 
+A profile's (or provider's) "reasoning_effort" (low, medium, high, xhigh, max) goes to a reasoning model, and its
+limit then counts the model's reasoning too (1.8.33).
+
 Network errors and HTTP 408, 409, 429, and 5xx are retried with backoff (KIT_PROVIDER_RETRIES,
-default 3); other HTTP errors raise ProviderError at once. Credentials go only into request
+default 3); other HTTP errors raise ProviderError at once. A billing refusal (402, or a quota or billing error in a
+403 or 429) raises BillingError at once, without retries. Credentials go only into request
 headers and never into errors, logs, or reprs.
 """
 import json
 import os
+import re
 import shlex
 import subprocess
 import time
@@ -42,10 +49,19 @@ ANTHROPIC_VERSION = "2023-06-01"
 CLAUDE_MODEL_IDS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
                     "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-1"}
 RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}
+# A 402, or a 429 or 403 whose error says the account is out of credit or over its billing limit (OpenAI's
+# insufficient_quota, say), is a billing problem, not a busy server.
+BILLING = re.compile(r"insufficient_quota|billing[_ ]?(?:hard[_ ])?limit|exceeded your current quota|credit balance|"
+                     r"payment required|add (?:a )?payment method|billing details", re.I)
 
 
 class ProviderError(Exception):
     pass
+
+
+class BillingError(ProviderError):
+    """The provider refused for money: no credit, a quota used up, a billing limit, payment required. Not retried:
+    waiting doesn't fix it. A caller may fall back (the second opinion's billing_fallback, 1.8.33)."""
 
 
 class Result:
@@ -78,6 +94,8 @@ def _post(url, headers, body, timeout, retries=None):
             except Exception:  # noqa: BLE001
                 pass
             last = f"HTTP {e.code} from {urllib.parse.urlsplit(url).netloc}: {detail}"
+            if e.code == 402 or (e.code in (403, 429) and BILLING.search(detail)):
+                raise BillingError(last) from None
             if e.code not in RETRY_STATUS:
                 raise ProviderError(last) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -153,13 +171,14 @@ class AnthropicClient:
 
 class OpenAICompatibleClient:
     def __init__(self, base_url, credential=None, timeout=120, kind="openai-compatible",
-                 api_version=None, model_ids=None):
+                 api_version=None, model_ids=None, reasoning_effort=None):
         self.base = base_url.rstrip("/")
         self.credential = credential
         self.timeout = timeout
         self.kind = kind
         self.api_version = api_version
         self.model_ids = model_ids or {}
+        self.reasoning_effort = reasoning_effort
 
     def _url(self, model):
         if self.kind == "azure-openai":
@@ -185,6 +204,11 @@ class OpenAICompatibleClient:
     def complete(self, model, system, messages, tools=None, max_output=4096):
         model = self.model_ids.get(model, model)
         body = {"model": model, "messages": self._messages(system, messages), "max_tokens": max_output}
+        if self.reasoning_effort:
+            # Reasoning models count their thinking in the limit, and take it as max_completion_tokens.
+            body.pop("max_tokens")
+            body["max_completion_tokens"] = max_output
+            body["reasoning_effort"] = self.reasoning_effort
         if tools:
             body["tools"] = [{"type": "function", "function": {
                 "name": t["name"], "description": t.get("description", ""),
@@ -213,6 +237,90 @@ class OpenAICompatibleClient:
         return Result(msg.get("content") or "", calls, stop,
                       {"input_tokens": u.get("prompt_tokens"), "output_tokens": u.get("completion_tokens")},
                       data.get("model") or model)
+
+
+class OpenAIResponsesClient:
+    """OpenAI's Responses API (POST {base_url}/responses), which reasoning models work best with (1.8.33): the system
+    text as instructions, the user turns as input, reasoning.effort from the profile, max_output_tokens (reasoning
+    included). One turn of text: tools aren't sent here (kit-run's tool loop uses chat completions)."""
+
+    def __init__(self, base_url="https://api.openai.com/v1", credential=None, timeout=600, model_ids=None,
+                 reasoning_effort=None):
+        self.base = base_url.rstrip("/")
+        self.credential = credential
+        self.timeout = timeout
+        self.model_ids = model_ids or {}
+        self.reasoning_effort = reasoning_effort
+
+    def complete(self, model, system, messages, tools=None, max_output=4096):
+        if tools:
+            raise ProviderError('the Responses API client takes one prompt and no tools; use "api": "chat" for tools')
+        model = self.model_ids.get(model, model)
+        turns = [{"role": m["role"] if m["role"] in ("user", "assistant") else "user", "content": m.get("content", "")}
+                 for m in messages if m.get("role") in ("user", "assistant") and m.get("content")]
+        body = {"model": model, "input": turns, "max_output_tokens": max_output}
+        if system:
+            body["instructions"] = system
+        if self.reasoning_effort:
+            body["reasoning"] = {"effort": self.reasoning_effort}
+        headers = {}
+        if self.credential:
+            headers["authorization"] = "Bearer " + self.credential.reveal()
+        data = _post(self.base + "/responses", headers, body, self.timeout)
+        if isinstance(data.get("error"), dict) and data["error"].get("message"):
+            raise ProviderError(f"the Responses API said: {data['error']['message'][:300]}")
+        text = data.get("output_text") if isinstance(data.get("output_text"), str) else ""
+        if not text:
+            parts = []
+            for item in data.get("output") or []:
+                if item.get("type") == "message":
+                    for c in item.get("content") or []:
+                        if c.get("type") in ("output_text", "text") and isinstance(c.get("text"), str):
+                            parts.append(c["text"])
+            text = "".join(parts)
+        incomplete = data.get("status") == "incomplete"
+        reason = (data.get("incomplete_details") or {}).get("reason") if incomplete else None
+        stop = "max_tokens" if reason in ("max_output_tokens", "max_tokens") else ("end" if not incomplete else
+                                                                                   reason or "incomplete")
+        u = data.get("usage") or {}
+        return Result(text, [], stop, {"input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
+                                       "reasoning_tokens": (u.get("output_tokens_details") or {}).get(
+                                           "reasoning_tokens")},
+                      data.get("model") or model)
+
+
+def transcribe(base_url, credential, model, audio_path, language=None, timeout=900):
+    """An audio file's words from an OpenAI-compatible /audio/transcriptions endpoint (a Whisper server on your own
+    machine, say; 1.8.33). Multipart upload, one try; the text that comes back."""
+    import uuid
+    path = os.path.expanduser(str(audio_path))
+    with open(path, "rb") as fh:
+        audio = fh.read()
+    boundary = "kit" + uuid.uuid4().hex
+    parts = []
+    for k, v in (("model", model), ("response_format", "json")) + ((("language", language),) if language else ()):
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    name = os.path.basename(path).replace('"', "")
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+                 f"Content-Type: application/octet-stream\r\n\r\n".encode() + audio + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    headers = {"content-type": f"multipart/form-data; boundary={boundary}"}
+    if credential:
+        headers["authorization"] = "Bearer " + credential.reveal()
+    url = base_url.rstrip("/") + "/audio/transcriptions"
+    req = urllib.request.Request(url, data=b"".join(parts), method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise ProviderError(f"HTTP {e.code} from {urllib.parse.urlsplit(url).netloc}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise ProviderError(f"couldn't reach {urllib.parse.urlsplit(url).netloc}: {getattr(e, 'reason', e)}") from None
+    except ValueError:
+        raise ProviderError(f"{urllib.parse.urlsplit(url).netloc} didn't return JSON") from None
+    if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+        raise ProviderError("the transcription had no text")
+    return data["text"]
 
 
 def command_args(command, model=""):
@@ -267,9 +375,12 @@ class CommandClient:
         return Result(out.strip(), [], "end", {"input_tokens": None, "output_tokens": None}, model)
 
 
-def client_for(provider, credential=None):
-    """A client for a provider entry from models.json."""
+def client_for(provider, credential=None, profile=None):
+    """A client for a provider entry from models.json. PROFILE (the models.json profile, when the caller has it) can
+    set "reasoning_effort" (low, medium, high, xhigh, max) for a reasoning model (1.8.33); the provider can too. A
+    provider with "api": "responses" (OpenAI) goes through the Responses API."""
     kind = provider.get("kind", "")
+    effort = (profile or {}).get("reasoning_effort") or provider.get("reasoning_effort")
     if kind == "command":
         return CommandClient(provider.get("command"), float(provider.get("timeout_seconds", 600)),
                              provider.get("model_ids"))
@@ -287,6 +398,9 @@ def client_for(provider, credential=None):
                     "openai": "https://api.openai.com/v1"}.get(kind)
         if not base:
             raise ProviderError(f"provider kind '{kind}' needs a base_url")
+        if provider.get("api") == "responses":
+            return OpenAIResponsesClient(base, credential, float(provider.get("timeout_seconds", 600)),
+                                         provider.get("model_ids"), effort)
         return OpenAICompatibleClient(base, credential, timeout, kind, provider.get("api_version"),
-                                      provider.get("model_ids"))
+                                      provider.get("model_ids"), effort)
     raise ProviderError(f"unknown provider kind '{kind}'")

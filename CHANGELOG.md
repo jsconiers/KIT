@@ -5,6 +5,62 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- The nightly self-test (`kit-selftest`): Kit runs its own test suite at 2:30am at low priority (the selftest job on
+  macOS, the "Kit Self-Test" task on Windows; `SELFTEST`, on by default) and puts one line in the morning brief:
+  green with the count, red with the failing tests' names, or stale when the job didn't run (`SELFTEST_STALE_HOURS`).
+  `kit-selftest show NAME` has a failing test's output; nothing leaves the computer.
+- The cool-off queue (`kit-cooloff`): `kitmail draft ... --thread FILE` scores a reply on a heated thread (anger,
+  blame, escalation, sarcasm, shouting, urgency, a long back-and-forth) and, at `COOLOFF_SCORE` or more, holds the
+  draft for `COOLOFF_HOURS` (24) with a prompt to reread it before it opens; `kit-cooloff list`, `show`, `release ID
+  [--early]`, and `drop`. The brief counts the held drafts. Nothing is ever sent.
+- Cost-of-delay ordering (`kit-wsjf`): a proposed order for the demand register, WSJF-style (value, time
+  criticality, and risk over size, from its columns, dates, and words, with your own scores in
+  `memory/context/wsjf.md`), with the reasons and where each moved; the weekly review lists it when it differs from
+  the register's own order (`WSJF_BRIEF`).
+- The vendor claims log (`kit-vendors claims`): what vendors promised (dates, features, prices, SLAs) beside what the
+  contract and their roadmap say; `due` lists the ones to raise (past due, a meeting with the vendor coming up, the
+  renewal within 90 days), `extract` proposes claims from minutes or a saved mail, and the weekly review names the
+  vendors. Owner-only, beside the evaluations.
+- Endorsements (`kit-author blurbs`): for each book, who was asked, when, the reply, and the quote, with the ask, the
+  follow-up (`BLURB_FOLLOWUP_DAYS`), and the thank-you drafted for you to send, and the quote used only once you
+  approve it. Names and quotes stay in `author/blurbs/`; the brief carries counts.
+- Version claims between Kits (`kit-release claim`): a Kit claims the next version number on the shared remote before
+  it builds it (a ref, `refs/kit-claims/vVERSION`, pushed without force, so of two Kits claiming at once exactly one
+  wins), and a cut or a publish stops on another Kit's claim or a tag the remote already has (`RELEASE_CLAIMS`:
+  check, require, or off). `kit-release next`, `claims`, and `unclaim`; a folder the Kits share works too
+  (`RELEASE_CLAIMS_DIR`). A claim carries the Kit id (`KIT_ID`), the date, and a note checked for credentials, by
+  "Kit", never your git identity.
+- The model lane (`kit-lane`): small jobs (summarize, outline, clean up, pull out fields, a question about a text,
+  `transcribe`) go to the profile models.json's new `lanes` names for the audience: your own hardware for personal
+  jobs, your organization's gateway for work ones, never Claude, within `LANE_PERSONAL_CLASS` and `LANE_WORK_CLASS`
+  and models.json's ceilings. A provider can be marked for one audience (`audience`); `kit-lane report` counts what
+  the jobs would have cost at the `compare` profile's price, and the weekly review gives last month's in the first
+  week (`LANE_BRIEF`). The ledger keeps no text.
+- A second opinion on request (`kit-second-opinion offer`, `SECOND_OPINION_ASK`): when Kit has written a new
+  document, it asks you once whether to get another model's opinion, and sends it only on your yes. A provider can
+  use OpenAI's Responses API (`"api": "responses"`) with a reasoning effort (`reasoning_effort`, on the provider or
+  the profile), and a profile can fall back to another (`billing_fallback`, a manual profile you paste into) when the
+  API refuses for billing. `label` and `how` say which model and how to set it up.
+- The Outlook kitmail's calendar (macOS): each meeting of a recurring series on its own, worked out from the series'
+  rule (its iCalendar RRULE with EXDATE and moved or cancelled meetings, else Outlook's recurrence record; a rule that
+  can't be read in full is left as Outlook gave it, never guessed), so a series that started before the window shows;
+  `my_response` (organizer, accepted, tentative, declined) and `i_organize` from the invitation, and `free_busy` beside
+  `show_as`; `kitmail free` (kitcal's answer for a day), `kitmail conflicts` (overlapping meetings, with the minutes
+  shared), and `kitmail recurring` (how each series was read, to check against Outlook). Excluded calendars are now
+  skipped before they're read. `+7d`, `+2w`, and `yesterday` work as days, `--json` is accepted everywhere, `calendar
+  --text` prints a day list, `sent --text` shows who each message went to, and a draft's body can be piped in
+  (`--body-file -`, or text piped in with no body given; the wrapper hands it on as a file).
+
+### Changed
+- A second opinion's longest answer (`SECOND_OPINION_MAX_OUTPUT`) is 16000 tokens by default (was 4096), since a
+  reasoning model's thinking counts against it, and an answer cut off at the limit now says so in its note and the
+  audit log instead of passing for a whole one.
+- Texted questions (kit-textback) and the library's text-safe mode no longer read `money/`, `trading/`, or the
+  author's royalties, reader team, and endorsements.
+
 ## [1.8.32] - 2026-12-17
 
 ### Added

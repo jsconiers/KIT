@@ -19,6 +19,10 @@
         profile it writes the prompt beside the document; --answer ANSWER saves the answer you pasted. Kit's
         confidential folders (care, the signature, feedback, personal memory, the journal, receipts, the binder,
         the credit desk and credit letters) are never sent
+  kit-second-opinion offer FILE [--project PROJECT] [--profile P] [--data-class C] [--json]
+        with SECOND_OPINION_ASK on: the question Kit asks you when it has written a new document ("Do you want a
+        second opinion of FILE from LABEL?"), or why it shouldn't ask (exit 1: the setting is off, the document is in
+        a confidential folder, or the gate would refuse it). Sends nothing; your yes runs `run` or `check` (1.8.33)
   kit-second-opinion set --kind K --model M [--base-url URL] [--command CMD] [--site URL] [--api-version V]
         [--credential-env NAME] [--keychain-entry NAME] [--max-data-class C] [--profile P] [--yes]
         give the second opinion's profile its own provider in models.json (what the settings page's Second opinion
@@ -102,8 +106,16 @@ def cmd_run(a):
         print(f"{PROG}: nothing sent")
         return 0
     if r["state"] == "waiting":
-        print(f"{PROG}: {ch['profile']} is a manual profile, so nothing was sent; the prompt is written for you to paste")
+        if r.get("fallback_from"):
+            print(f"{PROG}: {r['fallback_from']} refused for billing ({r['billing']}), so nothing was sent; the prompt is "
+                  f"written for {ch['profile']} instead, for you to paste")
+        else:
+            print(f"{PROG}: {ch['profile']} is a manual profile, so nothing was sent; the prompt is written for you to "
+                  "paste")
         site = (r["choice"].get("provider") or {}).get("url")
+        how = (r["choice"].get("profile_entry") or {}).get("how")
+        if how:
+            print(f"In the site: {how}")
         print(f"Paste everything in\n  {r['prompt']}\ninto {site or 'the site'}. Save the answer in a text file, then run\n"
               f"  kit-second-opinion import {shlex.quote(a.project)} FILE")
         return 0
@@ -111,6 +123,9 @@ def cmd_run(a):
     tokens = (f", {u['input_tokens']:,} tokens in and {u['output_tokens']:,} out"
               if u.get("input_tokens") is not None and u.get("output_tokens") is not None else "")
     print(f"{PROG}: {summary(r['counts'], r['findings'])} from {ch['profile']}{tokens}; saved {r['note']}")
+    if r.get("cut_off"):
+        print(f"{PROG}: the answer was cut off at the output limit ({r['cut_off']:,} tokens): the last finding may be "
+              "incomplete and there may have been more. Raise SECOND_OPINION_MAX_OUTPUT and run it again.")
     print(f"Next: kit-review-loop merge {shlex.quote(a.project)} (the SO- rows join the decisions table)")
     return 0
 
@@ -146,12 +161,36 @@ def cmd_check(a):
         return 0
     if r["state"] == "waiting":
         site = (r["choice"].get("provider") or {}).get("url")
+        if r.get("fallback_from"):
+            print(f"{PROG}: {r['fallback_from']} refused for billing ({r['billing']}), so nothing was sent; the "
+                  f"prompt is written for {r['choice']['profile']} instead")
+        how = (r["choice"].get("profile_entry") or {}).get("how")
+        if how:
+            print(f"In the site: {how}")
         print(f"{PROG}: {r['choice']['profile']} is a manual profile, so nothing was sent. Paste everything in\n"
               f"  {r['prompt']}\ninto {site or 'the site'}. Save the answer in a text file, then run\n"
               f"  kit-second-opinion check {shlex.quote(str(doc))} --answer FILE")
         return 0
     print(f"{PROG}: {summary(r['counts'], r['findings'])} from {r['choice']['profile']}; saved {r['note']}")
+    if r.get("cut_off"):
+        print(f"{PROG}: the answer was cut off at the output limit ({r['cut_off']:,} tokens): the last finding may be "
+              "incomplete and there may have been more. Raise SECOND_OPINION_MAX_OUTPUT and run it again.")
     return 0
+
+
+def cmd_offer(a):
+    """SECOND_OPINION_ASK: the question Kit asks you about a new document, or why it doesn't ask. Sends nothing."""
+    proj = kit_doctext.project_dir(a.project) if a.project else None
+    r = so.offer(a.file, proj, a.profile, a.data_class)
+    if a.json:
+        print(json.dumps(r))
+    elif r["ask"]:
+        print(r["question"])
+        print(f"On a yes: kit-second-opinion {'run ' + shlex.quote(a.project) + ' ' if a.project else 'check '}"
+              f"{shlex.quote(str(a.file))}{'' if a.project else ' --kind KIND'} --yes")
+    else:
+        print(f"{PROG}: no second opinion to offer: {r['why']}")
+    return 0 if r["ask"] else 1
 
 
 def cmd_set(a):
@@ -258,6 +297,12 @@ def main(argv):
     p.add_argument("--out", help="the folder for the note (default: beside the document)")
     p.add_argument("--yes", action="store_true")
     p.add_argument("--answer", help="save this pasted answer (a manual profile) instead of sending")
+    p = sub.add_parser("offer")
+    p.add_argument("file")
+    p.add_argument("--project")
+    p.add_argument("--profile")
+    p.add_argument("--data-class", choices=so.kit_models.DATA_CLASSES)
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("set")
     p.add_argument("--profile")
     p.add_argument("--kind", required=True, choices=so.PROVIDER_KINDS)
@@ -279,7 +324,7 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         return {"run": cmd_run, "import": cmd_import, "status": cmd_status, "check": cmd_check,
-                "set": cmd_set}[a.cmd](a)
+                "set": cmd_set, "offer": cmd_offer}[a.cmd](a)
     except so.Refused as e:
         print(f"{PROG}: refused: {e}", file=sys.stderr)
         return 2

@@ -239,6 +239,16 @@ jobs:
           python3 tests/test_sign.py
           python3 tests/test_derive.py
           python3 tests/test_kitmail_outlook.py
+      - name: 1.8.33 tests (nightly self-test, cool-off queue, cost-of-delay order, vendor claims, endorsements, version claims, model lane, second opinion on request)
+        run: |
+          python3 tests/test_selftest.py
+          python3 tests/test_cooloff.py
+          python3 tests/test_wsjf.py
+          python3 tests/test_vendor_claims.py
+          python3 tests/test_blurbs.py
+          python3 tests/test_version_claims.py
+          python3 tests/test_lane.py
+          python3 tests/test_second_opinion_astra.py
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -348,6 +358,12 @@ jobs:
           python tests/test_archradar.py
           python tests/test_stakeholder_prep.py
           python tests/test_derive.py
+      - name: Cost-of-delay order, vendor claims, endorsements, and version claims tests on Windows
+        run: |
+          python tests/test_wsjf.py
+          python tests/test_vendor_claims.py
+          python tests/test_blurbs.py
+          python tests/test_version_claims.py
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |

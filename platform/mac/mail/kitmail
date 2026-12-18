@@ -21,7 +21,29 @@ case "${1:-help}" in
     fi ;;
 esac
 out=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX") err=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX") oerr=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX")
-trap 'rm -f "$out" "$err" "$oerr"' EXIT
+bodyf=""
+trap 'rm -f "$out" "$err" "$oerr" "$bodyf"' EXIT
+# A draft's body piped in (1.8.33): "--body-file -", or text piped in with no --body or --body-file, is saved to a
+# temporary file first, so the cool-off check, kit-edits, and the mail app all read the same body. A standard input
+# that's open but silent is given KITMAIL_STDIN_WAIT seconds (2), then left alone.
+if [ "${1:-}" = "draft" ]; then
+  hasbody=0; dash=0
+  for ((j=2; j<=$#; j++)); do
+    case "${argv[j]}" in
+      --body) hasbody=1 ;;
+      --body-file) hasbody=1; [ "${argv[j+1]:-}" = "-" ] && dash=$((j+1)) ;;
+    esac
+  done
+  if [ $dash -gt 0 ] || [ $hasbody -eq 0 ]; then
+    bodyf=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail-body.XXXXXX")
+    if [ $dash -gt 0 ]; then
+      cat > "$bodyf"; argv[$dash]="$bodyf"
+    elif [ ! -t 0 ] && /usr/bin/python3 -c 'import select, sys; sys.exit(0 if select.select([sys.stdin], [], [], float(sys.argv[1]))[0] else 1)' "${KITMAIL_STDIN_WAIT:-2}"; then
+      cat > "$bodyf"
+      [ -s "$bodyf" ] && set -- "$@" --body-file "$bodyf"
+    fi
+  fi
+fi
 # inbox: the quick way first (kitmail_fast.py reads Mail's index through KitMessages.app), else ask Mail.
 # Each try is logged in .install/logs/mail.log, which kit doctor reads. KITMAIL_FAST=off skips it. Apple Mail only.
 FAST="$HOME/Claude/Agents/kit/.install/platform/mac/mail/kitmail_fast.py"
@@ -34,6 +56,29 @@ if [ "${1:-}" = "inbox" ] && [ "${KITMAIL_FAST:-on}" != "off" ] && [ "${KITMAIL_
   fi
   print "$(date '+%Y-%m-%d %H:%M:%S') quick inbox unavailable ($(head -c 120 "$err" | tr '\n' ' '))" >> "$MLOG"
   : > "$out"; : > "$err"
+fi
+# Drafts on heated threads wait to cool off (1.8.33): kit_cooloff.py scores the draft, its subject, and the thread it
+# answers (--thread FILE). Held (exit 3) means it said where the draft is kept and until when; --now opens one at once,
+# --cooled is kit-cooloff release reopening it. Our own flags never reach the mail app.
+if [ "${1:-}" = "draft" ]; then
+  COOL="$HOME/Claude/Agents/kit/.install/shared/kit_cooloff.py"
+  if [ -f "$COOL" ]; then
+    KIT_COOLOFF_APP="${KITMAIL_APP:-mail}" /usr/bin/python3 "$COOL" gate "${@:2}"
+    rc=$?
+    [ $rc -eq 3 ] && exit 0
+    [ $rc -ne 0 ] && exit $rc
+  fi
+  rest=("${@:2}"); args=(draft); i=1
+  while [ $i -le ${#rest} ]; do
+    a="${rest[$i]}"
+    case "$a" in
+      --cooled|--now) i=$((i+1)) ;;
+      --thread) i=$((i+2)) ;;
+      --to|--cc|--subject|--body|--body-file|--from) args+=("$a" "${rest[$((i+1))]}"); i=$((i+2)) ;;
+      *) args+=("$a"); i=$((i+1)) ;;
+    esac
+  done
+  set -- "${args[@]}"
 fi
 # A copy of each draft for kit-edits (learn from your edits, 1.8.15), kept in Kit's state folder for EDITS_KEEP_DAYS and
 # readable only by you, so what you send can be compared with what Kit wrote. KITMAIL_RECORD=off skips it; a failure

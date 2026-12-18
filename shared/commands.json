@@ -143,6 +143,21 @@
       }
     },
     {
+      "name": "kit-cooloff",
+      "area": "day",
+      "help": "The cool-off queue (1.8.33): a reply kitmail draft is asked to open on a heated thread (anger, blame, escalation, sarcasm, shouting, urgency, a long back-and-forth; scored on your draft and `--thread FILE`) waits COOLOFF_HOURS with a prompt to reread it before it opens as a draft; `list` and `show` the held ones, `check FILE` scores a draft without holding it, `release ID` opens one once its time is up (`--early` sooner), `drop ID` lets it go; the brief counts them. Nothing is ever sent",
+      "changes": {
+        "release": "your mail app (it opens a held draft)",
+        "drop": "the cool-off queue"
+      },
+      "session": {
+        "allow": ["", "list", "list *", "show *", "check *", "brief"],
+        "allow_why": "It reads the held drafts and scores a draft you give it.",
+        "ask": ["release *", "drop *"],
+        "ask_why": "release opens a held draft in your mail app, and drop deletes one, so each asks."
+      }
+    },
+    {
       "name": "kit-meetload",
       "area": "day",
       "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; `focus` turns the week's three priorities into focus blocks around your meetings, the hours in FOCUS_AVOID (trading hours, say), and the rest day, drafted as holds; `declutter` finds a recurring meeting you declined, skipped, or sat through without a part three times running and drafts a note to step out or take it by mail; `timemap` is the week's meeting hours by project, matched to the demand register (rules in memory/context/timemap.md; `--write`, `--json`, `--ics`), and the weekly review shows last week's with TIMEMAP_BRIEF=\"on\"; reads the calendar, a JSON file, or an .ics export",
@@ -167,12 +182,12 @@
     {
       "name": "kit-author",
       "area": "day",
-      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); personal, never tagged work",
+      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); `blurbs` (1.8.33): the endorsements for each book, who was asked and when, the reply, and the quote approved, with the ask, the follow-up, and the thank-you drafted (never sent; counts only in briefs); personal, never tagged work",
       "session": {
         "allow": ["", "*"],
         "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.",
-        "ask": ["readers remove *"],
-        "ask_why": "Taking a reader off the team deletes their record, so it asks."
+        "ask": ["readers remove *", "blurbs remove *"],
+        "ask_why": "Taking a reader off the team, or an endorsement off a book's list, deletes the record, so it asks."
       },
       "changes": "the author's records"
     },
@@ -636,10 +651,10 @@
     {
       "name": "kit-second-opinion",
       "area": "arch",
-      "help": "Another model's opinion of a draft IA or GDS, for the review loop's decisions table: `run` sends the draft as one prompt (no tools, no file access) to the profile `SECOND_OPINION_PROFILE` names in models.json, any API, a local `command`, or a `manual` website you paste into, after a data-class gate with no fallback, and saves its findings as SO-1, SO-2, ... in `reviews/`; `import` saves an answer you pasted back; `status` shows the profile, what it may take, and whether a draft may go. Nothing reaches the writer until you accept it in the decisions table. `check FILE --kind KIND` (letter, grant, sermon, book, or general) gives any document a second opinion with a prompt for that kind of work, saved beside it; `set` gives the profile its own provider in models.json, as the settings page's Second opinion panel does",
+      "help": "Another model's opinion of a draft IA or GDS, for the review loop's decisions table: `run` sends the draft as one prompt (no tools, no file access) to the profile `SECOND_OPINION_PROFILE` names in models.json, any API, a local `command`, or a `manual` website you paste into, after a data-class gate with no fallback, and saves its findings as SO-1, SO-2, ... in `reviews/`; `import` saves an answer you pasted back; `status` shows the profile, what it may take, and whether a draft may go. Nothing reaches the writer until you accept it in the decisions table. `check FILE --kind KIND` (letter, grant, sermon, book, or general) gives any document a second opinion with a prompt for that kind of work, saved beside it; `set` gives the profile its own provider in models.json, as the settings page's Second opinion panel does; `offer FILE` (1.8.33, SECOND_OPINION_ASK) says whether to ask you about a second opinion of a new document, and which model it would go to. A profile can name OpenAI's Responses API with a reasoning effort (a GPT model at medium effort, say) and a fallback for when the API refuses for billing (a manual profile you paste into); an answer cut off at the output limit says so",
       "session": {
-        "allow": ["status", "status *", "import *"],
-        "allow_why": "Status only reads, and import saves an answer you pasted as a review note in the project; neither sends anything.",
+        "allow": ["offer *", "status", "status *", "import *"],
+        "allow_why": "Offer and status only read (offer checks whether a document may go and names the model, sending nothing), and import saves an answer you pasted as a review note in the project.",
         "ask": ["run *", "check *", "set *"],
         "ask_why": "Run and check send a document to another model, outside Claude, and set changes models.json, so each asks first."
       }
@@ -735,10 +750,20 @@
     {
       "name": "kit-vendors",
       "area": "arch",
-      "help": "Vendor evaluation desk for a buy decision: RFP questions with must-haves and weights, the questionnaire to send, vendors' answers imported from CSV, XLSX, Markdown, or DOCX, scores side by side, dodged questions, failed must-haves, and a one-page recommendation for your review; never sends anything",
+      "help": "Vendor evaluation desk for a buy decision: RFP questions with must-haves and weights, the questionnaire to send, vendors' answers imported from CSV, XLSX, Markdown, or DOCX, scores side by side, dodged questions, failed must-haves, and a one-page recommendation for your review; `claims` (1.8.33) is the vendor claims log: what vendors promised in meetings and mail (dates, features, prices, SLAs) beside what the contract and their roadmap say, with `due` listing the ones to raise (past due, a meeting with the vendor coming up, the renewal within 90 days) and `extract` proposing claims from minutes or a saved mail; never sends anything",
       "session": {
-        "allow": ["", "list", "list *", "due", "due *", "show *", "gaps *"],
-        "allow_why": "The vendor evaluation desk's reading commands; the rest change an evaluation in the library or write a file you name, so Claude Code asks."
+        "allow": ["", "list", "list *", "due", "due *", "show *", "gaps *", "claims", "claims list", "claims list *",
+                  "claims due", "claims due *", "claims brief", "claims brief *"],
+        "allow_why": "The vendor evaluation desk's reading commands, and the claims log's list, due, and brief; the rest change an evaluation or the claims log in the library, or write a file you name, so Claude Code asks."
+      }
+    },
+    {
+      "name": "kit-wsjf",
+      "area": "arch",
+      "help": "Cost-of-delay ordering (1.8.33): a proposed order for the demand register, WSJF-style (value, time criticality, and risk over size, from its columns, its dates, and its words, with your own scores in memory/context/wsjf.md), each with the reasons and where it moved from the register's own order; `explain NUMBER` shows one's scores, `--write` saves briefs/wsjf-DATE.md; the weekly review lists the order when it differs (WSJF_BRIEF). A proposal only: the register isn't changed",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads the demand register and writes only Kit's own briefs."
       }
     },
     {
@@ -936,6 +961,21 @@
       }
     },
     {
+      "name": "kit-lane",
+      "area": "models",
+      "help": "The model lane (1.8.33): small jobs (summarize, outline, clean up, pull out fields, answer a question about a text; `transcribe` an audio file) go to the profile models.json's \"lanes\" names for the audience, your own hardware for personal ones and your organization's gateway for work ones, never to Claude, each within its data class (LANE_PERSONAL_CLASS, LANE_WORK_CLASS) and models.json's ceilings; `status` checks each lane answers, `report` is the month's jobs and what they'd have cost on the compare profile (the weekly review gives it in a month's first week, LANE_BRIEF). No text goes in the ledger",
+      "changes": {
+        "run": "a model call outside Claude (your own hardware or your organization's gateway)",
+        "transcribe": "a model call outside Claude (your own hardware or your organization's gateway)"
+      },
+      "session": {
+        "allow": ["status", "status *", "report", "report *", "brief", "brief *"],
+        "allow_why": "status asks each lane's address what it serves; report and brief read the month's ledger.",
+        "ask": ["run *", "transcribe *"],
+        "ask_why": "run and transcribe send text or audio to a model outside Claude, so each asks."
+      }
+    },
+    {
       "name": "kit-delegate",
       "area": "models",
       "help": "Sends one bounded task to a model profile; also an MCP server (`--mcp`)"
@@ -1009,6 +1049,20 @@
       "name": "kit-backup",
       "area": "ops",
       "help": "Checked archive of Kit's folder and history to a folder you choose (local or shared), encrypted on request; `verify`, `restore`; `offsite` copies the newest checked backup to a folder off this computer and re-checks the copies there (BACKUP_OFFSITE)"
+    },
+    {
+      "name": "kit-selftest",
+      "area": "ops",
+      "help": "The nightly self-test (1.8.33): Kit's own test suite, run at 2:30am by the selftest job (SELFTEST) with low priority; `status` is the last run (green with the count, red with the failing tests, or stale after SELFTEST_STALE_HOURS), `show NAME` a failing test's output, `run [--only NAME]` a run now; the morning brief gets one line. Nothing leaves this computer",
+      "changes": {
+        "run": "the self-test results"
+      },
+      "session": {
+        "allow": ["status", "status *", "show", "show *", "brief"],
+        "allow_why": "It reads the last self-test's results.",
+        "ask": ["run", "run *"],
+        "ask_why": "run starts the whole test suite, which takes minutes, so it asks."
+      }
     },
     {
       "name": "kit-audit-export",
@@ -1310,7 +1364,7 @@
       "name": "kit-release",
       "area": "ops",
       "path": false,
-      "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; `--publish` then scans the outgoing commits for secrets (your own scan with RELEASE_SCAN_CMD, or the built-in patterns and RELEASE_SCAN_PATTERNS), pushes the branch (RELEASE_PUSH_CMD, or git push), and only then the tag, and makes the GitHub release with the zip and its notes (gh); `--publish-only` publishes a release already cut. Without them it never pushes. `--sign` (RELEASE_SIGN) or `--sign-with HOW` signs the zip with any certificate you have (kit-sign), and the release carries the signature"
+      "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; `--publish` then scans the outgoing commits for secrets (your own scan with RELEASE_SCAN_CMD, or the built-in patterns and RELEASE_SCAN_PATTERNS), pushes the branch (RELEASE_PUSH_CMD, or git push), and only then the tag, and makes the GitHub release with the zip and its notes (gh); `--publish-only` publishes a release already cut. Without them it never pushes. `--sign` (RELEASE_SIGN) or `--sign-with HOW` signs the zip with any certificate you have (kit-sign), and the release carries the signature. Version claims between Kits (1.8.33): `claim [VERSION]` claims the next version (or one you name) on the shared remote before you build it, without force, so two Kits can't both cut it; `claims` lists them, `next` gives the next free one, `unclaim VERSION --yes` gives one back; a cut or a publish stops on another Kit's claim (RELEASE_CLAIMS)"
     },
     {
       "name": "kit-sign",

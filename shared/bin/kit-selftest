@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""kit-selftest: Kit runs its own tests and keeps the result, so a morning brief can say in one line whether the
+install still checks out (1.8.33). The selftest job runs it overnight.
+
+  kit-selftest run [--jobs 2] [--timeout 600] [--only NAME]... [--scheduled] [--quiet]
+                         run the installed tests (.install/tests: test_*.py with this Python, test_*.sh with the
+                         shell its first line names), each in its own process with a time limit, several at once;
+                         the ones that time a wait run alone, after the rest. The result goes in
+                         .install/logs/selftest.json, a line in selftest.log, and each failure's last lines in
+                         .install/logs/selftest-failures/. Exit 1 when any failed. --scheduled: the job's call
+                         (skipped while Kit is paused, kit-pause)
+  kit-selftest status [--json]   the last full run: when, how many passed and failed, which failed, how long
+                                 (a run with --only is kept apart, in selftest-partial.json)
+  kit-selftest show [NAME]       a failed test's last lines (all the failures', without NAME)
+  kit-selftest brief             one line for the morning brief: all passed, which failed, or that it hasn't run
+                                 for SELFTEST_STALE_HOURS (36); nothing when SELFTEST is off
+
+The tests build their own throwaway Kits (their own HOME or KIT_DIR), so a run never touches the live one. A test
+that needs something this computer lacks says so and passes. KIT_SELFTEST_DIR names another folder of tests (for
+tests of this command). Standard library only; Python 3.8.
+"""
+import argparse
+import concurrent.futures as cf
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+TESTS = pathlib.Path(os.path.expanduser(os.environ.get("KIT_SELFTEST_DIR") or str(KIT / ".install/tests")))
+LOGS = KIT / ".install/logs"
+RESULT = LOGS / "selftest.json"
+LOG = LOGS / "selftest.log"
+FAILS = LOGS / "selftest-failures"
+CONFIG = KIT / ".install/shared/morning/config"
+PAUSED = KIT / ".install/PAUSED"
+# They time a wait or a time limit, so they run alone (the same list as .github/scripts/run_tests.py).
+SERIAL = {"test_runsh.sh", "test_runps1.sh", "test_run_alerts.sh", "test_connector_health.sh", "test_usage_limit.py",
+          "test_kit_hook.py", "test_calendar_cache.py", "test_outlook_recover.py", "test_kitrun.sh",
+          "test_kitrun_mcp.sh"}
+TAIL = 40
+
+
+def setting(key, default):
+    if os.environ.get(key):
+        return os.environ[key]
+    try:
+        text = CONFIG.read_text(encoding="utf-8-sig")
+    except OSError:
+        return default
+    m = re.search(rf'^{key}="?([^"\n]*)"?', text, re.M)
+    return m.group(1).strip() if m and m.group(1).strip() else default
+
+
+def now():
+    return dt.datetime.now().replace(microsecond=0)
+
+
+def shell_for(path):
+    try:
+        first = path.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+    except OSError:
+        first = []
+    return "zsh" if first and "zsh" in first[0] else "bash"
+
+
+def command(path):
+    if path.suffix == ".py":
+        return [sys.executable, str(path)]
+    return [shell_for(path), str(path)]
+
+
+def tests(only=None):
+    found = sorted(p for p in TESTS.glob("test_*") if p.is_file() and p.suffix in (".py", ".sh"))
+    if only:
+        found = [p for p in found if p.name in only or p.stem in only]
+    return found
+
+
+def run_one(path, timeout):
+    start = time.time()
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    try:
+        r = subprocess.run(command(path), capture_output=True, text=True, timeout=timeout, cwd=str(path.parent),
+                           env=env, encoding="utf-8", errors="replace")
+        out = (r.stdout or "") + (r.stderr or "")
+        status = "passed" if r.returncode == 0 else "failed"
+    except subprocess.TimeoutExpired as e:
+        out = ((e.stdout or "") if isinstance(e.stdout, str) else "") + f"\n(no result after {timeout} s)"
+        status = "timed out"
+    except OSError as e:
+        out, status = f"couldn't start: {e}", "failed"
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    return {"name": path.name, "status": status, "seconds": round(time.time() - start, 1),
+            "summary": lines[-1][:160] if lines else "", "tail": lines[-TAIL:]}
+
+
+def write_private(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+
+
+def cmd_run(a):
+    if a.scheduled and PAUSED.exists():
+        print("kit-selftest: Kit is paused (kit-pause); no run")
+        return 0
+    if a.scheduled and setting("SELFTEST", "on").lower() == "off":
+        print("kit-selftest: SELFTEST is off; no run")
+        return 0
+    found = tests(a.only)
+    if not found:
+        print(f"kit-selftest: no tests in {TESTS}")
+        return 1
+    started, t0 = now(), time.time()
+    parallel = [p for p in found if p.name not in SERIAL]
+    serial = [p for p in found if p.name in SERIAL]
+    results = []
+    with cf.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as pool:
+        for r in pool.map(lambda p: run_one(p, a.timeout), parallel):
+            results.append(r)
+            if not a.quiet:
+                print(f"{'ok  ' if r['status'] == 'passed' else 'FAIL'} {r['name']:<36} {r['seconds']:>6.1f}s  "
+                      f"{r['summary'][:80]}")
+    for p in serial:
+        r = run_one(p, a.timeout)
+        results.append(r)
+        if not a.quiet:
+            print(f"{'ok  ' if r['status'] == 'passed' else 'FAIL'} {r['name']:<36} {r['seconds']:>6.1f}s  "
+                  f"{r['summary'][:80]}")
+    failed = [r for r in results if r["status"] != "passed"]
+    FAILS.mkdir(parents=True, exist_ok=True)
+    for old in FAILS.glob("*.txt"):
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    for r in failed:
+        write_private(FAILS / f"{r['name']}.txt", f"{r['name']}: {r['status']} after {r['seconds']} s\n\n"
+                      + "\n".join(r["tail"]) + "\n")
+    record = {"started": started.isoformat(), "finished": now().isoformat(), "seconds": round(time.time() - t0),
+              "total": len(results), "passed": len(results) - len(failed),
+              "failed": [{"name": r["name"], "status": r["status"], "summary": r["summary"]} for r in failed],
+              "only": bool(a.only), "dir": str(TESTS)}
+    # A run of some tests only (--only) never stands in for the full overnight one the brief reports.
+    write_private(RESULT if not a.only else LOGS / "selftest-partial.json", json.dumps(record, indent=1) + "\n")
+    line = (f"{started:%Y-%m-%d %H:%M} {len(results) - len(failed)} of {len(results)} passed"
+            + (f"; failed: {', '.join(r['name'] for r in failed)}" if failed else "") + f" ({record['seconds']} s)")
+    with open(LOG, "a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+    print(f"\nkit-selftest: {line}")
+    return 1 if failed else 0
+
+
+def last():
+    try:
+        return json.loads(RESULT.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def cmd_status(a):
+    r = last()
+    if a.json:
+        print(json.dumps(r or {}, indent=1))
+        return 0 if r else 1
+    if not r:
+        print("kit-selftest: no run yet (kit-selftest run, or the selftest job overnight)")
+        return 1
+    when = dt.datetime.fromisoformat(r["started"])
+    print(f"Last run {when:%d-%b-%Y %H:%M}, {r['seconds']} s: {r['passed']} of {r['total']} passed"
+          + (" (only some tests)" if r.get("only") else ""))
+    for f in r["failed"]:
+        print(f"  {f['status']}: {f['name']}  {f['summary'][:100]}")
+    return 1 if r["failed"] else 0
+
+
+def cmd_show(a):
+    files = sorted(FAILS.glob("*.txt"))
+    if a.name:
+        files = [f for f in files if f.stem in (a.name, a.name + ".py", a.name + ".sh") or f.stem == a.name]
+    if not files:
+        print("kit-selftest: no failures kept" + (f" for {a.name}" if a.name else ""))
+        return 0
+    for f in files:
+        print(f.read_text(encoding="utf-8", errors="replace").rstrip() + "\n")
+    return 0
+
+
+def cmd_brief(a):
+    if setting("SELFTEST", "on").lower() == "off":
+        return 0
+    r = last()
+    try:
+        stale_h = max(1, int(setting("SELFTEST_STALE_HOURS", "36")))
+    except ValueError:
+        stale_h = 36
+    if not r:
+        print("Self-test: no run yet (the selftest job runs it overnight; kit-selftest run)")
+        return 0
+    when = dt.datetime.fromisoformat(r["started"])
+    if now() - when > dt.timedelta(hours=stale_h):
+        print(f"Self-test: no run since {when:%d-%b %H:%M} (is the selftest job loaded? kit-selftest run)")
+        return 0
+    if not r["failed"]:
+        print(f"Self-test: all {r['total']} tests passed ({when:%H:%M}, {max(1, round(r['seconds'] / 60))} min)")
+        return 0
+    names = [f["name"] for f in r["failed"]]
+    shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    print(f"Self-test: {len(names)} of {r['total']} failed ({when:%H:%M}): {shown}; kit-selftest show")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="kit-selftest", description="Kit runs its own tests (1.8.33).")
+    sub = ap.add_subparsers(dest="cmd")
+    r = sub.add_parser("run")
+    r.add_argument("--jobs", type=int, default=2)
+    r.add_argument("--timeout", type=int, default=600)
+    r.add_argument("--only", action="append")
+    r.add_argument("--scheduled", action="store_true")
+    r.add_argument("--quiet", action="store_true")
+    s = sub.add_parser("status")
+    s.add_argument("--json", action="store_true")
+    sh = sub.add_parser("show")
+    sh.add_argument("name", nargs="?")
+    sub.add_parser("brief")
+    a = ap.parse_args(argv)
+    if a.cmd == "run":
+        return cmd_run(a)
+    if a.cmd == "status":
+        return cmd_status(a)
+    if a.cmd == "show":
+        return cmd_show(a)
+    if a.cmd == "brief":
+        return cmd_brief(a)
+    return cmd_status(argparse.Namespace(json=False))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

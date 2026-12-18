@@ -7,6 +7,9 @@ stops the run.
       briefs/extra-changes.txt   what changed since the last brief that went (morning; kit-changes)
       briefs/extra-queue-auto.txt  queue items dropped by themselves: already shipped or recovered, and proposed
                                  in the brief three days running with no answer (morning; kit-queue auto; 1.8.32)
+      briefs/extra-selftest.txt  one line from last night's self-test: all passed, which failed, or not run lately
+                                 (morning; kit-selftest; 1.8.33)
+      briefs/extra-cooloff.txt   drafts held to cool off: how many are ready to reread (morning; kit-cooloff; 1.8.33)
       briefs/extra-unsent.txt    texts that didn't go, when any are waiting (kit-unsent)
       briefs/extra-approvals.txt decisions waiting for your yes, when any are (kit-approvals)
       briefs/extra-tuning.txt    brief tuning proposals, in the first morning brief of the month that has any
@@ -23,6 +26,12 @@ stops the run.
                                  (weekly; kit-meetload timemap; work; 1.8.32)
       briefs/extra-archradar.txt what needs attention on the architecture radar, and the next 30 days (weekly;
                                  kit-archradar; work; ARCH_RADAR, on by default; 1.8.32)
+      briefs/extra-wsjf.txt      the demand register's cost-of-delay order: the top five and the furthest movers
+                                 (weekly; kit-wsjf; work; WSJF_BRIEF, on; 1.8.33)
+      briefs/extra-vendor-claims.txt  vendors' claims to raise: due, a meeting with the vendor soon, or a renewal
+                                 coming (weekly; kit-vendors claims; work; 1.8.33)
+      briefs/extra-lane.txt      last month's model lane in one line, in the first weekly review of a month: the
+                                 jobs by lane and the cloud use saved (weekly; kit-lane; 1.8.33)
       (a test run keeps no state and marks nothing as shown)
   kit-briefprep after-model RUN BRIEF        after the model wrote the brief, before delivery: "Not in this brief"
                                              at its end (kit-sections) and the audience preview
@@ -74,6 +83,8 @@ def before(mode, test):
         run(["kit-changes", "check", "--write"] + (["--no-save"] if test else []))
         run(["kit-tuning", "brief"] + (["--no-mark"] if test else []), out="extra-tuning.txt")
         run(["kit-queue", "auto", "--brief"] + (["--dry-run"] if test else []), out="extra-queue-auto.txt")
+        run(["kit-selftest", "brief"], out="extra-selftest.txt")
+        run(["kit-cooloff", "brief"], out="extra-cooloff.txt")
     run(["kit-unsent", "brief"], out="extra-unsent.txt")
     run(["kit-approvals", "brief"], out="extra-approvals.txt")
     for side in ("work", "church", "personal"):
@@ -86,6 +97,9 @@ def before(mode, test):
         run(["kit-homelab", "brief", "weekly"] + (["--no-check"] if test else []), out="extra-homelab.txt")
         run(["kit-meetload", "timemap", "brief", "--auto"], out="extra-timemap.txt", timeout=300)
         run(["kit-archradar", "--brief"], out="extra-archradar.txt", timeout=300)
+        run(["kit-wsjf", "brief"], out="extra-wsjf.txt")
+        run(["kit-vendors", "claims", "brief"], out="extra-vendor-claims.txt")
+        run(["kit-lane", "brief"], out="extra-lane.txt")
     return 0
 
 

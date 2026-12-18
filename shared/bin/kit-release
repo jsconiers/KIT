@@ -22,6 +22,24 @@ In one go, from the clone this tool sits in (or --repo DIR):
      detached CMS signature with the certificate inside) is published beside the zip; adopters check it with
      kit-update --zip, trusting the certificate's SHA-256 fingerprint (kit-sign fingerprint) in RELEASE_SIGNERS
 
+Version claims between Kits (1.8.33): a Kit claims a version number before it builds it, so two Kits releasing from
+the same history can't both cut a different 1.8.10.
+  kit-release next [--remote R]       the next version no Kit has tagged or claimed
+  kit-release claim [VERSION] [--note TEXT] [--remote R]
+                                      claims VERSION (default: the next free one) for this Kit: a ref,
+                                      refs/kit-claims/vVERSION, pushed without force, so when another Kit holds it
+                                      the push is refused and it says whose it is and the next free number
+  kit-release claims [--remote R] [--json]
+                                      every claim: the version, the Kit, when, the note, released or not, and stale
+                                      ones (no release after 30 days)
+  kit-release unclaim VERSION --yes [--theirs]
+                                      gives a claim back (another Kit's only with --theirs)
+The claims live on the remote (RELEASE_CLAIMS_REMOTE, default --remote), or in a folder the Kits share
+(RELEASE_CLAIMS_DIR). This Kit's id is KIT_ID, else Kit id in sharing.md, else a hash of the computer's name. A claim
+carries the Kit id, the date, and the note, by "Kit <kit@example.com>": never your git identity. When it cuts or
+publishes, kit-release refuses a version another Kit claimed or the remote already has a tag for, and says when the
+version isn't claimed; RELEASE_CLAIMS=require refuses an unclaimed one too, and RELEASE_CLAIMS=off skips the check.
+
 --dry-run shows every change and builds nothing. Without --publish it never pushes: push the commit and the tag
 yourself (git push --follow-tags).
 
@@ -298,9 +316,138 @@ def sign_zip(zpath, how):
     return sig
 
 
+def claims_mod():
+    """kit_claims, from the shared folder beside bin/; None for a copy of this tool on its own."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    try:
+        import kit_claims
+    except ImportError:
+        return None
+    return kit_claims
+
+
+def claims_gate(repo, remote, version):
+    """The claims check before a cut or a publish: stops on another Kit's claim (1.8.33)."""
+    mode = (setting("RELEASE_CLAIMS") or "check").lower()
+    kc = claims_mod()
+    if kc is None:
+        if mode == "require":
+            raise Stop("RELEASE_CLAIMS=require, and kit_claims.py isn't beside this copy of kit-release")
+        return
+    ok, said = kc.check(repo, remote, version, kc.kit_id(), mode)
+    if said:
+        print(f"kit-release: claims: {said}")
+    if not ok:
+        raise Stop("stopped by the version claims; nothing changed")
+
+
+def note_scan(text):
+    for pat, what in secret_patterns():
+        try:
+            if re.search(pat, text):
+                return what
+        except re.error:
+            continue
+    extra = setting("RELEASE_SCAN_PATTERNS")
+    if extra:
+        try:
+            for ln in pathlib.Path(os.path.expanduser(extra)).read_text(encoding="utf-8").splitlines():
+                if ln.strip() and not ln.lstrip().startswith("#") and re.search(ln.strip(), text):
+                    return "a pattern in RELEASE_SCAN_PATTERNS"
+        except (OSError, re.error):
+            return "a RELEASE_SCAN_PATTERNS file that can't be read"
+    return ""
+
+
+def claims_main(argv):
+    ap = argparse.ArgumentParser(prog=f"kit-release {argv[0]}")
+    ap.add_argument("version", nargs="?")
+    ap.add_argument("--remote", default="origin")
+    ap.add_argument("--repo")
+    ap.add_argument("--note", default="")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--theirs", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv[1:])
+    cmd = argv[0]
+    kc = claims_mod()
+    if kc is None:
+        print("kit-release: the version claims need kit_claims.py (in shared/, beside bin/)", file=sys.stderr)
+        return 1
+    repo = pathlib.Path(a.repo).expanduser().resolve() if a.repo else pathlib.Path(__file__).resolve().parents[2]
+    try:
+        if not (repo / ".git").exists():
+            raise Stop(f"{repo} isn't a git clone: run kit-release from your clone of Kit")
+        st = kc.store(repo, a.remote)
+        kid = kc.kit_id()
+        if cmd == "next":
+            nxt, why = kc.next_free(repo, st, a.remote)
+            print(nxt)
+            print(f"kit-release: {why}", file=sys.stderr)
+            return 0
+        if cmd == "claims":
+            have = st.list()
+            tags = kc.local_tags(repo)
+            try:
+                tags |= kc.remote_tags(repo, a.remote)
+            except kc.ClaimError:
+                pass
+            rows = [dict(c, version=v, released=v in tags, stale=(v not in tags and kc.stale(c)), mine=c["kit"] == kid)
+                    for v, c in sorted(have.items(), key=lambda x: kc.vt(x[0]))]
+            if a.json:
+                print(json.dumps(rows, indent=1))
+                return 0
+            if not rows:
+                print(f"kit-release: no claims on {st.where}")
+                return 0
+            for r in rows:
+                state = "released" if r["released"] else "stale" if r["stale"] else "open"
+                print(f"v{r['version']:<10} {r['kit'] + (' (this Kit)' if r['mine'] else ''):<24} "
+                      f"{r['claimed'][:10]:<11} {state:<9} {r['note']}")
+            return 0
+        if cmd == "claim":
+            version = (a.version or "").lstrip("v") or kc.next_free(repo, st, a.remote)[0]
+            if kc.vt(version) is None:
+                raise Stop(f"{version!r} isn't a version like 1.8.34")
+            if version in kc.local_tags(repo):
+                raise Stop(f"v{version} is already tagged here")
+            try:
+                if version in kc.remote_tags(repo, a.remote):
+                    raise Stop(f"{a.remote} already has a tag v{version}: kit-release next")
+            except kc.ClaimError:
+                pass
+            if a.dry_run:
+                print(kc.message(version, kid, a.note).rstrip())
+                print(f"kit-release: dry run; would claim v{version} on {st.where}")
+                return 0
+            ok, have = kc.claim(st, version, kid, a.note, scan=note_scan)
+            if ok:
+                print(f"kit-release: v{version} is claimed for Kit {kid} on {st.where}")
+                return 0
+            nxt, _ = kc.next_free(repo, st, a.remote)
+            raise Stop(f"v{version} is already claimed by Kit {have.get('kit')}"
+                       + (f" ({have.get('claimed', '')[:10]})" if have.get("claimed") else "")
+                       + f"; the next free version is {nxt}: kit-release claim {nxt}")
+        if cmd == "unclaim":
+            if not a.version:
+                raise Stop("unclaim VERSION --yes")
+            version = a.version.lstrip("v")
+            if not a.yes:
+                raise Stop(f"this gives back the claim on v{version} for every Kit: add --yes")
+            had = kc.unclaim(st, version, kid, a.theirs)
+            print(f"kit-release: v{version}'s claim (Kit {had.get('kit')}) is given back on {st.where}")
+            return 0
+    except (Stop, kc.ClaimError, OSError) as ex:
+        print(f"kit-release: {ex}", file=sys.stderr)
+        return 1
+    return 2
+
+
 def publish(repo, version, branch, out_dir, remote, dry, how=""):
     if not git(repo, "tag", "--list", f"v{version}"):
         raise Stop(f"there's no tag v{version} to publish")
+    claims_gate(repo, remote, version)
     gh = shutil.which("gh")
     if not gh:
         raise Stop("gh (GitHub's command line tool) isn't installed; nothing pushed")
@@ -396,6 +543,8 @@ def sha256(path):
 
 
 def main(argv):
+    if argv and argv[0] in ("claim", "claims", "unclaim", "next"):
+        return claims_main(argv)
     ap = argparse.ArgumentParser(prog="kit-release", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("version")
@@ -437,6 +586,7 @@ def main(argv):
         if git(repo, "tag", "--list", f"v{version}"):
             raise Stop(f"tag v{version} already exists")
         cur, body, bullets, edits = plan(repo, version, date)
+        claims_gate(repo, a.remote, version)
     except (Stop, ValueError, OSError) as ex:
         print(f"kit-release: {ex}", file=sys.stderr)
         return 1

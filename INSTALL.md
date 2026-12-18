@@ -209,6 +209,7 @@ done
 | `sync` | Every 15 minutes | To-do sync with Outlook Tasks or Apple Reminders |
 | `eod` | Monday to Thursday 17:30, Friday 15:30 | Optional end-of-day wrap: `kit-wrap`, no model call (`EOD="off"` skips it; `EOD_MODEL="on"` uses Claude instead) |
 | `backup` | Daily 12:30 | `kit-backup` with the config's `BACKUP_*` settings (encrypted when `BACKUP_ENCRYPT` is on); runs on wake if the Mac was asleep; logs to `.install/logs/backup.log` |
+| `selftest` | Daily 02:30 | Optional nightly self-test (`kit-selftest run --scheduled`, `SELFTEST`): Kit's own tests at low priority, one line in the morning brief; skipped while Kit is paused; logs to `.install/logs/selftest-run.log` |
 | `meetprep` | Weekdays, every 30 minutes 07:00 to 18:00 | Optional meeting prep packs (`kit-meetprep`); a plain script, no Claude run; honours `kit-pause` |
 | `preflight` | Daily 06:45 and 15:45 | Login check before the runs: Claude Code can run (one tiny call) and the connectors in `PREFLIGHT_CONNECTORS` are signed in; each problem reaches you once per lapse (`platform/mac/morning/preflight.sh`, log `preflight.log`) |
 | `textback` | Always on (KeepAlive) | Optional texting Kit from your phone (`kit-textback watch`; `TEXTBACK="on"` turns it on). Build its reader first with `platform/mac/textback/build.sh` and give KitMessages.app Full Disk Access |
@@ -263,7 +264,7 @@ those versions named from a SharePoint property (an odd version number) can be d
 
 **Windows:** `platform\windows\morning\register-tasks.ps1` registers the same runs in Task Scheduler
 ("Kit Morning Brief", "Kit Weekly Review", "Kit Work List", "Kit End of Day", "Kit Backup", "Kit
-Reminders Sync", "Kit Login Check", the optional "Kit Meeting Prep" (weekdays every 30 minutes, 07:00 to
+Reminders Sync", "Kit Login Check", "Kit Self-Test" (daily 02:30), the optional "Kit Meeting Prep" (weekdays every 30 minutes, 07:00 to
 18:00; set `$RegisterMeetprep = $false` at the top of the script to skip it), and optional trading tasks);
 `unregister-tasks.ps1` removes them. Registering and running the tasks hasn't been tried on a real
 Windows machine yet. There's no text-back on Windows. See `platform/windows/morning/README.md`.
@@ -309,7 +310,7 @@ of your allow rules each takes back; `kit-permissions list` gives every run in a
 | `SKIP_DAYS`, `EOD`, `EOD_MODEL`, `WRAP_CALENDAR_CMD`, `WRAP_CALENDAR_SIDE`, `WRAP_SESSIONS` | Days with no scheduled runs; the optional end-of-day wrap, where it reads the next working day's calendar, and its session journal |
 | `TIMEOFF_AUTO`, `TIMEOFF_AUTO_DAYS`, `DECISION_JOURNAL_BRIEF`, `FACTS_LIBRARY_BRIEF` | Time-off packs made from your calendar, and the weekly review's decisions to look back at and reference facts to verify |
 | `KITMAIL_RECORD`, `EDITS_KEEP_DAYS` | Whether kitmail keeps copies of its drafts to learn your style, and for how long |
-| `KITMAIL_APP` | The mail app kitmail reads on a Mac: `mail` (Apple Mail, the default) or `outlook` (classic Outlook, through its AppleScript) |
+| `KITMAIL_APP` | The mail app kitmail reads on a Mac: `mail` (Apple Mail, the default) or `outlook` (classic Outlook, through its AppleScript). With Outlook, kitmail also reads the calendar: `kitmail calendar --from today --to +7d` (each meeting of a recurring series on its own, with your answer and how the time shows), `kitmail free --date today`, and `kitmail conflicts`; name them in memory/context/calendar.md, and check a new setup's recurring meetings with `kitmail recurring` |
 | `REVIEW_READINESS_BRIEF`, `REVIEW_READINESS_DAYS`, `BRIEF_LINT` | Reviews coming up whose draft isn't ready, in the morning brief, and how far ahead; what the brief linter does when a brief to an agent breaks a standing rule (ask, deny, warn, or off) |
 | `REST_DAY`, `REST_DAY_BOUNDS`, `REST_DAY_LAT`, `REST_DAY_LON`, `REST_DAY_MARGIN`, `REST_DAY_HOLD_TEXTS`, `WEEKLY_AFTER_REST` | A weekly rest day kept from sunset to sunset (at your latitude and longitude) or midnight to midnight: texts that would go out during it wait and go as one text after it ends, and the weekly review waits for its end. `kit-restday status` shows the window |
 | `LOOSE_ENDS_WEEKLY`, `LOOSE_ENDS_WORK_WORDS`, `LOOSE_ENDS_SKIP` | The weekly review proposes what you said you'd do in your own Claude Code sessions and haven't put on your list; words that mark one as [work], and words whose sentences are left out |
@@ -509,7 +510,12 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `SECOND_OPINION` | off | `on`: `kit-review-loop run` also asks another model for a second opinion of the draft (`kit-second-opinion`), whose SO- findings join the decisions table |
 | `SECOND_OPINION_PROFILE` | second-opinion | The models.json profile that gives it: any API provider, a local `command`, or a `manual` website you paste into. No fallback: a refused second opinion goes nowhere else |
 | `SECOND_OPINION_DATA_CLASS` | confidential | The class of a draft that states none (its own label, a Word sensitivity label or footer marking, facts.md, or `--data-class` decide otherwise; a label always wins) |
-| `SECOND_OPINION_MAX_CHARS`, `SECOND_OPINION_MAX_OUTPUT` | 200000, 4096 | The longest draft sent, in characters (longer is refused), and the longest answer asked for, in tokens |
+| `SECOND_OPINION_MAX_CHARS`, `SECOND_OPINION_MAX_OUTPUT` | 200000, 16000 | The longest draft sent, in characters (longer is refused), and the longest answer asked for, in tokens (a reasoning model's thinking counts against it; an answer cut off at it says so) |
+| `SECOND_OPINION_ASK` | off | `on`: when Kit has written a new document in a session, it asks you once whether to get a second opinion (`kit-second-opinion offer`), and sends one only on your yes |
+| `LANE_PERSONAL_CLASS`, `LANE_WORK_CLASS`, `LANE_MAX_CHARS`, `LANE_BRIEF` | confidential, internal, 120000, on | The model lane (`kit-lane`): the most a personal and a work job may carry (models.json's ceilings still apply), the longest job, and last month's savings in the weekly review |
+| `COOLOFF`, `COOLOFF_HOURS`, `COOLOFF_SCORE` | on, 24, 4 | The cool-off queue (`kit-cooloff`): a draft on a heated thread that scores `COOLOFF_SCORE` or more waits `COOLOFF_HOURS` before it opens |
+| `SELFTEST`, `SELFTEST_STALE_HOURS` | on, 36 | The nightly self-test (`kit-selftest`) and when its last result counts as stale |
+| `WSJF_BRIEF` | on | The demand register's cost-of-delay order (`kit-wsjf`) in the weekly review when it differs |
 | `UPKEEP` | off | `on`: the morning run lists what's due on the home upkeep calendar (`kit-upkeep`, `upkeep.md`) and adds each due task to your to-dos |
 | `AUDIO_BRIEF`, `AUDIO_BRIEF_DETAIL` | off, counts | `on`: the morning run makes an audio file of the personal brief for the phone mirror (`kit-audio-brief`); `named` also names your personal to-dos, dates, and renewals |
 | `AUDIO_BRIEF_VOICE`, `AUDIO_BRIEF_RATE` | empty | The audio brief's voice (`kit-audio-brief voices`) and speed in words per minute (80 to 400); empty uses the system's |
@@ -596,6 +602,18 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   (kind, model, address or command, the credential's name, the highest data class it may take), shown before it's
   saved; `kit-second-opinion set` does the same from the shell. The organization's guardrails (the enabled phase and
   the organization profile) are shown there but never changed.
+- **A second opinion from OpenAI, asked for on request:** add a provider `{"kind": "openai", "api": "responses",
+  "base_url": "https://api.openai.com/v1", "keychain_entry": "OPENAI_API_KEY", "phase": 2, "max_data_class": ...}` and
+  a profile with its `model` and `reasoning_effort` (`low`, `medium`, `high`), a `label` naming it, and
+  `billing_fallback` naming a `manual` profile (the ChatGPT website, with `how` saying which model to pick) for when
+  the API refuses for billing; set `SECOND_OPINION_PROFILE` to it and `SECOND_OPINION_ASK="on"`. The key goes in the
+  Keychain (`security add-generic-password -a "$USER" -s OPENAI_API_KEY -w`, which asks for it), never in a file;
+  `kit-second-opinion status` checks it by name. Personal and ministry documents go when their class is within the
+  provider's; Kit's confidential folders never do.
+- **The model lane:** `"lanes": {"personal": "local", "work": "PROFILE", "compare": "standard"}` in models.json names
+  the profile for each audience (`work` only on a computer whose organization approved that gateway; mark its provider
+  `"audience": "work"`, and your own hardware's `"audience": "personal"`), and `compare` the profile whose price the
+  savings are counted at. `kit-lane status` checks each answers.
 - **A second opinion of any document:** `kit-second-opinion check FILE --kind letter` (or `grant`, `sermon`, `book`,
   `general`, `architecture`) asks the same profile, with a prompt for that kind of work, and saves its findings
   beside the document as `<name>.second-opinion-<date>.md` for you to take or leave; nothing changes the document by

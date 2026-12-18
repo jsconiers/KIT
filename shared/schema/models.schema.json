@@ -126,6 +126,33 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "api": {
+            "enum": [
+              "chat",
+              "responses"
+            ],
+            "description": "OpenAI's API to use: chat completions (the default) or the Responses API, which reasoning models work best with (1.8.33)."
+          },
+          "reasoning_effort": {
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": "The reasoning effort for every profile on this provider that doesn't set its own (1.8.33)."
+          },
+          "audience": {
+            "enum": [
+              "any",
+              "personal",
+              "work"
+            ],
+            "description": "Whose content this provider may take in the model lane (kit-lane): a home box personal only, an organization's gateway work only (1.8.33). Default any."
           }
         },
         "patternProperties": {
@@ -171,6 +198,30 @@
                 "minimum": 0
               }
             }
+          },
+          "reasoning_effort": {
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": "The reasoning effort for a reasoning model, such as medium for GPT-6.3 Astra (1.8.33)."
+          },
+          "label": {
+            "type": "string",
+            "description": "How Kit names this profile when it asks you, such as \"ChatGPT (GPT-6.3 Astra, medium)\" (1.8.33)."
+          },
+          "billing_fallback": {
+            "type": "string",
+            "description": "A manual profile (a website such as the ChatGPT app) the second opinion writes its prompt for when this one's provider refuses for billing (1.8.33)."
+          },
+          "how": {
+            "type": "string",
+            "description": "For a manual profile: what to choose in the site, printed with the prompt (1.8.33)."
           }
         },
         "patternProperties": {
@@ -196,6 +247,34 @@
         "type": "string",
         "minLength": 1
       }
+    },
+    "lanes": {
+      "type": "object",
+      "description": "The model lane (kit-lane, 1.8.33): which profile takes personal jobs, work jobs, and audio, and which cloud profile the savings are priced at.",
+      "properties": {
+        "personal": {
+          "type": "string",
+          "minLength": 1
+        },
+        "work": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transcribe": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compare": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "patternProperties": {
+        "^_": {
+          "description": "A comment: keys starting with _ are ignored."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "patternProperties": {

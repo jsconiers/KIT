@@ -99,6 +99,9 @@ ALLOW += [
     # style, so Claude Code asks.
     "Bash(kit-edits record *)", "Bash(kit-edits learn *)", "Bash(kit-edits list)", "Bash(kit-edits list *)",
     "Bash(kit-edits compare *)",
+    # kit-cooloff: It reads the held drafts and scores a draft you give it.
+    "Bash(kit-cooloff)", "Bash(kit-cooloff list)", "Bash(kit-cooloff list *)", "Bash(kit-cooloff show *)",
+    "Bash(kit-cooloff check *)", "Bash(kit-cooloff brief)",
     # kit-meetload: It reads the calendar and the minutes; it writes only Kit's own files: the report with
     # --write, holds to open with --holds and focus, and declutter's drafts with --write. Nothing reaches the
     # calendar or anyone's mail.
@@ -210,9 +213,10 @@ ALLOW += [
     # the readiness score and status.
     "Bash(kit-review-loop plan *)", "Bash(kit-review-loop score *)", "Bash(kit-review-loop status)",
     "Bash(kit-review-loop status *)",
-    # kit-second-opinion: Status only reads, and import saves an answer you pasted as a review note in the
-    # project; neither sends anything.
-    "Bash(kit-second-opinion status)", "Bash(kit-second-opinion status *)", "Bash(kit-second-opinion import *)",
+    # kit-second-opinion: Offer and status only read (offer checks whether a document may go and names the
+    # model, sending nothing), and import saves an answer you pasted as a review note in the project.
+    "Bash(kit-second-opinion offer *)", "Bash(kit-second-opinion status)", "Bash(kit-second-opinion status *)",
+    "Bash(kit-second-opinion import *)",
     # kit-notecoach: It only reads the deck.
     "Bash(kit-notecoach *)",
     # kit-principles: It reads the ADRs; tag writes only its ledger beside them and report --write only its
@@ -223,10 +227,14 @@ ALLOW += [
     # kit-links: The cross-reference graph reads the library and Kit's [work] queue items, and writes, only with
     # --write, a report in the project's reviews/.
     "Bash(kit-links)", "Bash(kit-links *)",
-    # kit-vendors: The vendor evaluation desk's reading commands; the rest change an evaluation in the library
-    # or write a file you name, so Claude Code asks.
+    # kit-vendors: The vendor evaluation desk's reading commands, and the claims log's list, due, and brief; the
+    # rest change an evaluation or the claims log in the library, or write a file you name, so Claude Code asks.
     "Bash(kit-vendors)", "Bash(kit-vendors list)", "Bash(kit-vendors list *)", "Bash(kit-vendors due)",
-    "Bash(kit-vendors due *)", "Bash(kit-vendors show *)", "Bash(kit-vendors gaps *)",
+    "Bash(kit-vendors due *)", "Bash(kit-vendors show *)", "Bash(kit-vendors gaps *)", "Bash(kit-vendors claims)",
+    "Bash(kit-vendors claims list)", "Bash(kit-vendors claims list *)", "Bash(kit-vendors claims due)",
+    "Bash(kit-vendors claims due *)", "Bash(kit-vendors claims brief)", "Bash(kit-vendors claims brief *)",
+    # kit-wsjf: It reads the demand register and writes only Kit's own briefs.
+    "Bash(kit-wsjf)", "Bash(kit-wsjf *)",
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
     # (briefs/digest-*).
     "Bash(kit-digest)", "Bash(kit-digest *)",
@@ -269,6 +277,9 @@ ALLOW += [
     # kit-homelab: It reads the lab list and asks your own services what they serve; check keeps their answers.
     "Bash(kit-homelab)", "Bash(kit-homelab list)", "Bash(kit-homelab list *)", "Bash(kit-homelab check)",
     "Bash(kit-homelab check *)", "Bash(kit-homelab drivers)", "Bash(kit-homelab kit-model)",
+    # kit-lane: status asks each lane's address what it serves; report and brief read the month's ledger.
+    "Bash(kit-lane status)", "Bash(kit-lane status *)", "Bash(kit-lane report)", "Bash(kit-lane report *)",
+    "Bash(kit-lane brief)", "Bash(kit-lane brief *)",
     # kit-brieflint: Checking a brief, listing the rules, and reading the log only read.
     "Bash(kit-brieflint check *)", "Bash(kit-brieflint rules)", "Bash(kit-brieflint log)",
     "Bash(kit-brieflint log *)",
@@ -282,6 +293,9 @@ ALLOW += [
     "Bash(kit-ppmx check)", "Bash(kit-ppmx check *)", "Bash(kit-ppmx tools)", "Bash(kit-ppmx tools *)",
     "Bash(kit-ppmx setup)", "Bash(kit-ppmx setup *)", "Bash(kit-ppmx pulse)", "Bash(kit-ppmx pulse *)",
     "Bash(kit-ppmx actions)", "Bash(kit-ppmx actions *)",
+    # kit-selftest: It reads the last self-test's results.
+    "Bash(kit-selftest status)", "Bash(kit-selftest status *)", "Bash(kit-selftest show)",
+    "Bash(kit-selftest show *)", "Bash(kit-selftest brief)",
     # kit-restday: Status, sunset, and the list only read.
     "Bash(kit-restday)", "Bash(kit-restday status)", "Bash(kit-restday status *)", "Bash(kit-restday sunset)",
     "Bash(kit-restday sunset *)", "Bash(kit-restday list)",
@@ -345,8 +359,11 @@ ASK += [
     "Bash(kit-actions approve *)", "Bash(kit-actions drop *)",
     # kit-closure: close ticks to-dos in the queue, so it asks every time.
     "Bash(kit-closure close *)", "Bash(kit-closure *--yes*)",
-    # kit-author: Taking a reader off the team deletes their record, so it asks.
-    "Bash(*kit-author readers remove*)",
+    # kit-cooloff: release opens a held draft in your mail app, and drop deletes one, so each asks.
+    "Bash(kit-cooloff release *)", "Bash(kit-cooloff drop *)",
+    # kit-author: Taking a reader off the team, or an endorsement off a book's list, deletes the record, so it
+    # asks.
+    "Bash(*kit-author readers remove*)", "Bash(*kit-author blurbs remove*)",
     # kit-library: Changing what the library catalogs (collections, tags, rules, exclusions) asks first; copying
     # to the phone mirror (iCloud) and staging a file to text both send files off the Mac, so they ask too.
     "Bash(kit-library add *)", "Bash(kit-library remove *)", "Bash(kit-library about *)", "Bash(kit-library tag *)",
@@ -383,10 +400,14 @@ ASK += [
     "Bash(kit-peer-lessons accept *)", "Bash(kit-peer-lessons decline *)",
     # kit-homelab: kit-model --apply changes models.json, so it asks.
     "Bash(kit-homelab kit-model --apply)", "Bash(kit-homelab kit-model --apply *)",
+    # kit-lane: run and transcribe send text or audio to a model outside Claude, so each asks.
+    "Bash(kit-lane run *)", "Bash(kit-lane transcribe *)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
     "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(*kit-ppmx actions apply*)",
+    # kit-selftest: run starts the whole test suite, which takes minutes, so it asks.
+    "Bash(kit-selftest run)", "Bash(kit-selftest run *)",
     # kit-restday: release sends texts, hold queues one, and wait sleeps for hours, so each asks.
     "Bash(kit-restday release *)", "Bash(kit-restday hold *)", "Bash(kit-restday wait *)",
     # kit-unsent: resend sends a text, so it asks.

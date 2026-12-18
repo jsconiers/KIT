@@ -5,8 +5,9 @@ kit_providers, kit-delegate, and kit-run. Binds 127.0.0.1 only; never forwards a
 
   fake_llm_server.py SCRIPT.json PORTFILE LOG.jsonl
 
-SCRIPT.json: {"anthropic": [response, ...], "openai": [response, ...]}. Each response is either a
-JSON body to return with HTTP 200, or {"_status": N} to fail with that status. Responses are used
+SCRIPT.json: {"anthropic": [response, ...], "openai": [response, ...], "responses": [response, ...]} ("responses":
+OpenAI's Responses API, POST .../responses, 1.8.33). Each response is either a JSON body to return with HTTP 200, or
+{"_status": N} to fail with that status ({"_status": N, "_body": {...}} fails with that body: a billing error, say). Responses are used
 in order; when a list runs out, the last one repeats. Any path containing /reject/ gets HTTP
 400, for testing errors that aren't retried. Each request is logged (path, which auth
 header was present and whether it matched FAKE_EXPECT_CREDENTIAL, and the body).
@@ -21,7 +22,7 @@ import threading
 script = json.load(open(sys.argv[1]))
 portfile, logfile = sys.argv[2], sys.argv[3]
 lock = threading.Lock()
-pos = {"anthropic": 0, "openai": 0}
+pos = {"anthropic": 0, "openai": 0, "responses": 0}
 expect = os.environ.get("FAKE_EXPECT_CREDENTIAL", "")
 
 
@@ -33,7 +34,8 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("content-length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
         kind = "anthropic" if self.path.split("?")[0].endswith("/v1/messages") else \
-            "openai" if "/chat/completions" in self.path else None
+            "openai" if "/chat/completions" in self.path else \
+            "responses" if self.path.split("?")[0].endswith("/responses") else None
         auth = {}
         for h in ("x-api-key", "api-key"):
             if self.headers.get(h) is not None:
@@ -51,7 +53,9 @@ class H(http.server.BaseHTTPRequestHandler):
         status = resp.get("_status", 200) if isinstance(resp, dict) else 200
         if "/reject/" in self.path:
             status = 400                        # a non-retryable error, for tests
-        data = json.dumps(resp if status == 200 else {"error": {"message": "fake failure"}}).encode()
+        data = json.dumps(resp if status == 200 else
+                          (resp.get("_body") if isinstance(resp, dict) and resp.get("_body") else
+                           {"error": {"message": "fake failure"}})).encode()
         self.send_response(status)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(data)))

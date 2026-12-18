@@ -16,6 +16,7 @@
 #   Kit End of Day        Monday-Thursday     17:30, Friday 15:30 -> run.ps1 eod
 #   Kit Meeting Prep      weekdays, every 30 min 07:00-18:00 -> kit-meetprep --from-config --minutes 45 (optional)
 #   Kit Backup            Daily               12:30   -> kit-backup
+#   Kit Self-Test         Daily               02:30   -> kit-selftest run (1.8.33)
 #   Kit Reminders Sync    every 15 min + at logon     -> reminders_sync_win.py
 #   Kit Trade Journal     weekdays (Mon-Fri)  16:20   -> run.ps1 journal   (optional; see note)
 #   Kit Login Check       daily               06:45, 15:45 -> preflight.ps1
@@ -133,6 +134,15 @@ Register-KitTask -Name "Kit Backup" `
     -Description "Kit's daily backup of its folder and history (port of com.USER.kit.backup)." `
     -Trigger (New-ScheduledTaskTrigger -Daily -At "12:30pm") `
     -ActionArgs @("-NoProfile", "-WindowStyle", "Hidden", "-Command", "`"`$env:PYTHONUTF8='1'; python '$backupPy'`"")
+
+# --- Kit Self-Test: daily 02:30 (port of com.USER.kit.selftest, 1.8.33) -----------------------
+# Kit runs its own tests; the morning brief gives the result one line. Skipped while Kit is paused or with
+# SELFTEST="off". StartWhenAvailable runs it later when the machine was off at 02:30.
+$selftestPy = Join-Path $KitHome ".install\shared\bin\kit-selftest"
+Register-KitTask -Name "Kit Self-Test" `
+    -Description "Kit runs its own tests overnight (port of com.USER.kit.selftest)." `
+    -Trigger (New-ScheduledTaskTrigger -Daily -At "2:30am") `
+    -ActionArgs @("-NoProfile", "-WindowStyle", "Hidden", "-Command", "`"`$env:PYTHONUTF8='1'; python '$selftestPy' run --scheduled --quiet`"")
 
 # --- Kit Reminders Sync: every 15 minutes + at logon -----------------------------------------
 # Mirrors com.USER.kit.sync (StartInterval 900, RunAtLoad true). A repeating "Once" trigger gives
