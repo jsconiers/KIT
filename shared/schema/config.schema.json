@@ -2606,6 +2606,17 @@
         }
       }
     },
+    "ALLOW_TOOLS_CHAT": {
+      "type": "string",
+      "description": "Permission rules the agents a chat runs get (kit-chat): only these and reading Kit's folder apply, not ALLOW_TOOLS or your Claude Code rules (kit-permissions explain chat shows them).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Tools for the agents a chat runs",
+        "value": {
+          "kind": "rules"
+        }
+      }
+    },
     "BLOCK_TOOLS": {
       "type": "string",
       "description": "Permission rules the unattended runs are denied.",

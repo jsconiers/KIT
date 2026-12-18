@@ -5,6 +5,32 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- `kit-chat AGENT`: a chat in the Claude app that's linked to this computer can have one of Kit's agents do some
+  work. The chat runs in the cloud, so it can't start Kit's agents itself (Claude Code finds them only on this
+  computer); through the Claude desktop app it runs `kit-chat`, with the brief on standard input, and gets the
+  agent's answer back. The work runs here as a chat job, a new kind of unattended run:
+  - Closed, like a texted question: Claude Code runs with `--setting-sources project,local`, so your allow rules,
+    hooks, and agents in `~/.claude/` don't load, and no connectors do. Only its own list applies: reading Kit's
+    folder, and `ALLOW_TOOLS_CHAT` in the config, the rules you approve once for chat jobs.
+  - Its deny list is every unattended run's (Kit's instructions, memory, code, and settings never; your records and
+    Kit's record-changing commands; `BLOCK_TOOLS`; the tools the new-tool alarm holds), plus every command, edit, web
+    tool, skill, and agent its list doesn't name, the folders closed to texted questions, the usual credential stores,
+    and any allow rule in the Kit folder's own `.claude/` settings that its list doesn't name. When a list can't be
+    built, the job doesn't run.
+  - `ALLOW_TOOLS_CHAT` can't give a shell, an interpreter, a command that reads or changes any file, another agent
+    (or another `kit-chat`), a connector, or a rule for the whole home folder; `kit-chat` leaves such a rule out and
+    says why.
+  - The brief goes through `kit-brieflint` first and stops there when it asks the agent to do what only you do. The
+    prompt carries the standing rules (the agent drafts, you act), the untrusted-text rule, the agent's playbook from
+    `~/.claude/agents/`, and the brief; it runs on the model the agent's header names. Kit's budget is checked first
+    and the run is recorded in `kit-cost` under the mode `chat`.
+  - `kit-chat --agents` lists the agents; `kit-chat --explain` and `kit-permissions explain chat` show what a chat job
+    may do, and `kit-permissions list` and `deny chat` include it. Sessions ask before running `kit-chat` (a paid run),
+    and unattended runs never run it.
+
 ## [1.8.36] - 2026-12-17
 
 ### Fixed

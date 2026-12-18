@@ -45,6 +45,7 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-metrics` | Python 3.8 | Same code (opens the page with the platform's opener) | No metrics page; the data files are still kept |
 | `kit-project` | Python 3.8 | Same code | Create project folders by hand from `memory/context/project-types.md` |
 | `kit-delegate` | Python 3.8; a provider's API reachable, and its credential by env-var or credential-store name | Same code; the Keychain on macOS, Credential Manager on Windows | No delegate tool; Claude Code agents keep their own model |
+| `kit-chat` | Python 3.8; Claude Code (headless, on the claude login Kit's runs use); kit-brieflint; one of Kit's agents in `~/.claude/agents` | Same code; on Windows, claude.exe or claude.cmd on the PATH | Without it a chat can't start Kit's agents: it works through the agent's playbook itself, or the work moves to a Claude Code session |
 | `kit-run` | Python 3.8; as kit-delegate; for connectors, each MCP server's own runtime (for example node), named in kit-run.json | Same code; experimental; hooks run with `/bin/sh`, or Git Bash on Windows, as in Claude Code | Agents run only inside Claude Code |
 | `kit-lifecycle` | Python 3.8; an inventory export and eol.json in the radar folder | Same code | The planner joins inventory and dates by hand |
 | `kit-roadmap` | Python 3.8 | Same code | The planner drafts the roadmap by hand from the template |

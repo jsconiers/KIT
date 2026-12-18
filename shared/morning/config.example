@@ -94,6 +94,12 @@ BLOCK_TOOLS=""
 ALLOW_TOOLS=""
 # More tools for the weekly review only (semicolon-separated), for example "Agent" for the auditor.
 ALLOW_TOOLS_WEEKLY=""
+# Tools for the agents a chat runs (kit-chat, 1.8.37). A chat in the Claude app that's linked to this computer can't
+# start Kit's agents, so it runs "kit-chat AGENT" and the agent works here, unattended and closed: only these rules and
+# reading Kit's folder apply (not ALLOW_TOOLS, and not your Claude Code allow rules). Permission rules separated by
+# semicolons, for example Kit's read-only commands ("Bash(kit-library search *)") or "WebSearch"; shells,
+# interpreters, file tools, other agents, and connectors can't be given. kit-permissions explain chat shows the lists.
+ALLOW_TOOLS_CHAT=""
 # What the unattended runs may not change. A run's own list adds to your Claude Code allow rules (those are
 # written for sessions you watch), so every run also gets a deny list (kit_permissions.py): never Kit's
 # instructions, memory, code, or settings; and, unless the run's own list declares them, the queue, STATUS.md

@@ -402,6 +402,8 @@ ASK += [
     "Bash(kit-homelab kit-model --apply)", "Bash(kit-homelab kit-model --apply *)",
     # kit-lane: run and transcribe send text or audio to a model outside Claude, so each asks.
     "Bash(kit-lane run *)", "Bash(kit-lane transcribe *)",
+    # kit-chat: A chat job runs Claude (a paid run), so it asks first.
+    "Bash(kit-chat *)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.

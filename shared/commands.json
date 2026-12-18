@@ -981,6 +981,17 @@
       "help": "Sends one bounded task to a model profile; also an MCP server (`--mcp`)"
     },
     {
+      "name": "kit-chat",
+      "usage": "kit-chat AGENT",
+      "area": "models",
+      "help": "For a chat in the Claude app linked to this computer, which can't start Kit's agents itself: one agent does the work here, in a closed, unattended run with its playbook and the brief (checked by kit-brieflint first), only the tools in `ALLOW_TOOLS_CHAT` (approved once in the config), and the deny list every unattended run gets; `--agents` lists the agents, `--explain` shows what a chat job may do; Claude Code asks before it runs",
+      "session": {
+        "ask": ["*"],
+        "ask_why": "A chat job runs Claude (a paid run), so it asks first."
+      },
+      "changes": "Kit's spend (a paid run of one of its agents)"
+    },
+    {
       "name": "kit-run",
       "area": "models",
       "help": "Experimental: runs one of Kit's agents outside Claude Code"

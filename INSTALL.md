@@ -298,6 +298,20 @@ If the lists can't be built, the run doesn't start (the morning brief is written
 `kit-permissions explain MODE` shows a run's own list, the deny list and why each rule is on it, and which
 of your allow rules each takes back; `kit-permissions list` gives every run in a line.
 
+**The agents a chat runs (`kit-chat`, 1.8.37).** A chat in the Claude app that's linked to this computer (through
+the Claude desktop app) runs in the cloud, so it can't start Kit's agents: Claude Code finds them only here. It runs
+`kit-chat AGENT` instead, with the brief on standard input, and the agent does the work on this computer as a chat
+job, unattended and closed like a texted question. Claude Code runs it with `--setting-sources project,local`, so
+your allow rules, hooks, and agents in `~/.claude/` don't load, and no connectors do. Only its own list applies:
+reading Kit's folder, and `ALLOW_TOOLS_CHAT`, the rules you approve once for chat jobs (`ALLOW_TOOLS` doesn't
+apply). Its deny list is every unattended run's, plus every command, edit, web tool, skill, and agent its list doesn't
+name, the folders closed to texted questions (care notes, letters, feedback, the journals, receipts, `church/`,
+personal memory, and the rest), the usual credential stores, and any allow rule in the Kit folder's own `.claude/`
+settings that its list doesn't name. `ALLOW_TOOLS_CHAT` can't give a shell, an interpreter, a command that reads or
+changes any file (`cat`, `grep`, `cp`, `git`, and the like), another agent, a connector, or a rule for the whole
+home folder; `kit-chat` leaves such a rule out and says so. The brief goes through `kit-brieflint` first, the budget
+check and the cost ledger use the mode `chat`, and `kit-permissions explain chat` shows both lists.
+
 ## 7. Settings
 
 `kit-settings` changes delivery and to-do sync; everything else is a key in
@@ -316,7 +330,7 @@ of your allow rules each takes back; `kit-permissions list` gives every run in a
 | `REST_DAY`, `REST_DAY_BOUNDS`, `REST_DAY_LAT`, `REST_DAY_LON`, `REST_DAY_MARGIN`, `REST_DAY_HOLD_TEXTS`, `WEEKLY_AFTER_REST` | A weekly rest day kept from sunset to sunset (at your latitude and longitude) or midnight to midnight: texts that would go out during it wait and go as one text after it ends, and the weekly review waits for its end. `kit-restday status` shows the window |
 | `LOOSE_ENDS_WEEKLY`, `LOOSE_ENDS_WORK_WORDS`, `LOOSE_ENDS_SKIP` | The weekly review proposes what you said you'd do in your own Claude Code sessions and haven't put on your list; words that mark one as [work], and words whose sentences are left out |
 | `WHATSNEW_MONTHLY` | In the first week of each month, the weekly review saves the note on what Kit learned to do last month and lists the new things |
-| `ALLOW_TOOLS`, `ALLOW_TOOLS_WEEKLY`, `BLOCK_TOOLS`, `UNATTENDED_PROTECT` | Extra tools a run may use, tools none may, and more that the runs may not change |
+| `ALLOW_TOOLS`, `ALLOW_TOOLS_WEEKLY`, `ALLOW_TOOLS_CHAT`, `BLOCK_TOOLS`, `UNATTENDED_PROTECT` | Extra tools a run may use (`ALLOW_TOOLS_CHAT`: the agents a chat runs, alone), tools none may, and more that the runs may not change |
 | `COST_BUDGET_MONTHLY`, `COST_WARN_PCT`, `COST_STOP_PCT`, `COST_ESSENTIAL_MODES` | The monthly budget, its warn and stop levels, and the runs that continue at the stop level |
 | `OUTLOOK_CHECK`, `OUTLOOK_RETRY_WAITS`, `CALENDAR_JSON_CMD` | Outlook health check, retry waits, and an alternative calendar command |
 | `OUTLOOK_RECOVER` | What Kit does when Outlook is open but hung: `notify` (the default) or `restart` |

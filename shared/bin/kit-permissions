@@ -21,12 +21,13 @@
                                                  unattended runs (.install/state/permission-changes.json)
 
 JOB is a scheduled run: morning, open, weekly, worklist, eod, journal, or a run of your own (its prompt is
-.install/prompts/prompt-JOB.md). The lists come from the run config (ALLOW_TOOLS, ALLOW_TOOLS_<JOB> or
-ALLOW_TOOLS_WEEKLY, BLOCK_TOOLS, UNATTENDED_PROTECT) and Kit's folder, built the way the runner builds them; the
-rules an option adds at run time (the demand refresh, the ticket watcher, the regulatory watch) are named, not
-listed. Whether two rules meet is judged from their literal parts (the path, or the command's words before the
-first *); Claude Code's own matching has the last word. Read only: nothing here changes a setting or a rule.
-See shared/kit_permissions.py for the policy itself.
+.install/prompts/prompt-JOB.md); or chat, the jobs kit-chat starts for a chat in the Claude app linked to this
+computer (1.8.37), which run closed: only their own list applies (reading Kit's folder, and ALLOW_TOOLS_CHAT). The
+lists come from the run config (ALLOW_TOOLS, ALLOW_TOOLS_<JOB> or ALLOW_TOOLS_WEEKLY, BLOCK_TOOLS, UNATTENDED_PROTECT)
+and Kit's folder, built the way the runner builds them; the rules an option adds at run time (the demand refresh, the
+ticket watcher, the regulatory watch) are named, not listed. Whether two rules meet is judged from their literal
+parts (the path, or the command's words before the first *); Claude Code's own matching has the last word. Read
+only: nothing here changes a setting or a rule. See shared/kit_permissions.py for the policy itself.
 """
 import argparse
 import json
@@ -34,6 +35,7 @@ import os
 import pathlib
 import re
 import sys
+import textwrap
 
 BIN = pathlib.Path(__file__).resolve().parent
 for cand in (BIN.parent, pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit"))) / ".install/shared"):
@@ -65,10 +67,17 @@ def custom_jobs():
 
 
 def jobs():
-    return BUILT_IN + [j for j in custom_jobs() if j not in BUILT_IN]
+    return BUILT_IN + [j for j in custom_jobs() if j not in BUILT_IN and j != kp.CHAT] + [kp.CHAT]
 
 
 def build(job, cfg):
+    if job == kp.CHAT:
+        try:
+            own, _refused, deny, report = kp.chat_lists(cfg, kp.KIT, platform())
+        except (kp.HoldsUnreadable, kp.SettingsUnreadable) as e:
+            raise SystemExit(f"kit-permissions: a chat job's lists can't be built ({e}), so kit-chat doesn't run "
+                             "one until they can.")
+        return own, deny, report
     own = kp.declared(job, platform(), cfg.get("ALLOW_TOOLS", ""), cfg.get(kp.mode_tools_key(job), ""))
     allowed = [r for r, _ in own]
     try:
@@ -124,7 +133,125 @@ def known(job):
     return job in jobs()
 
 
+def chat_settings():
+    """[(label, path, state)] for the settings files a chat job still loads (not ~/.claude/settings.json)."""
+    out = []
+    user = kp.HOME / ".claude" / "settings.json"
+    for label, path in kp.settings_files():
+        if path == user:
+            continue
+        if not path.exists():
+            out.append((label, str(path), "not there"))
+            continue
+        try:
+            json.loads(path.read_text(encoding="utf-8-sig"))
+            out.append((label, str(path), "read"))
+        except (OSError, ValueError) as e:
+            out.append((label, str(path), f"unreadable ({type(e).__name__}): kit-chat won't run"))
+    return out
+
+
+def chat_summary(cfg):
+    try:
+        own, refused, deny, report = kp.chat_lists(cfg, kp.KIT, platform())
+        problem = ""
+    except (kp.HoldsUnreadable, kp.SettingsUnreadable) as e:
+        own, refused = kp.chat_own(cfg, kp.KIT, platform())
+        deny, report, problem = [], [], str(e)
+    own_rules = [r for r, _ in own]
+    open_edits = [r for r in own_rules if kp._tool(r)[0] == "Edit" and not any(kp.covers(d, r) for d in deny)]
+    commands = [r for r in own_rules if kp._tool(r)[0] == "Bash" and not any(kp.covers(d, r) for d in deny)]
+    others = [r for r in own_rules[1:] if kp._tool(r)[0] not in ("Edit", "Bash")]
+    return {"job": kp.CHAT, "closed": True, "problem": problem,
+            "own": [{"rule": r, "source": s} for r, s in own],
+            "refused": [{"rule": r, "why": w} for r, w in refused], "deny": deny, "report": report,
+            "settings": [{"file": label, "path": path, "state": state} for label, path, state in chat_settings()],
+            "closed_folders": list(kp.CHAT_CLOSED), "commands": commands, "edits": open_edits, "other": others}
+
+
+def cmd_explain_chat(show_all, as_json):
+    s = chat_summary(kp.read_config())
+    if as_json:
+        print(json.dumps(s, indent=2))
+        return 0
+    w = min(max([len(e["rule"]) for e in s["own"] + s["refused"]] + [30]), 56)
+    print("Kit permissions: a chat job (kit-chat; unattended, and closed)")
+    print()
+    print("A chat in the Claude app that's linked to this computer can't start Kit's agents itself; it runs")
+    print("kit-chat AGENT to have one do some work here. Nobody can answer a question during it. Claude Code runs it")
+    print("with --setting-sources project,local: your settings in ~/.claude/ (their allow rules, hooks, and agents)")
+    print("don't load, and no connectors do, so only the list below applies, less the deny list after it.")
+    print()
+    if s["problem"]:
+        print(f"Its lists can't be built right now ({s['problem']}), so kit-chat won't run a job.")
+        print()
+    print(f"Its own list ({len(s['own'])} rules), passed as --allowedTools:")
+    for e in s["own"]:
+        print(f"  {e['rule']:<{w}}  {e['source']}")
+    if s["refused"]:
+        print(f"ALLOW_TOOLS_CHAT rules it can't give ({len(s['refused'])}), left out:")
+        for e in s["refused"]:
+            print(textwrap.fill(f"{e['rule']:<{w}}  {e['why']}", 116, initial_indent="  ",
+                                subsequent_indent=" " * (w + 4)))
+    print()
+    print("Settings it still loads:")
+    for f in s["settings"]:
+        print(f"  {f['file']}: {f['state']}")
+    print()
+    rows = {}
+    for e in s["report"]:
+        rows.setdefault((e["tier"], e["status"]), []).append(e)
+    print(f"The deny list ({len(s['deny'])} rules), passed as --disallowedTools:")
+    chat_rows = rows.get(("chat", "denied"), [])
+    groups = [("tools its own list doesn't name", lambda e: "(" not in e["rule"]),
+              ("folders closed to it, as to a texted question", lambda e: e["why"].startswith("a folder closed")),
+              ("credential stores", lambda e: e["why"] == "a credential store"),
+              ("taken back from the settings it still loads", lambda e: e["why"].startswith("an allow rule"))]
+    for title, test in groups:
+        hit = [e["rule"] for e in chat_rows if test(e)]
+        if not hit:
+            continue
+        if title.startswith("folders"):
+            names = [r[len(f"Read({kp.rule_path(kp.KIT)}/"):-len("/**)")] for r in hit]
+            print(f"  {title} ({len(hit)}): " + ", ".join(names))
+        elif title.startswith("credential") and not show_all:
+            print(f"  {title} ({len(hit)}): " + ", ".join(hit[:4]) + (", ..." if len(hit) > 4 else ""))
+        else:
+            print(f"  {title} ({len(hit)}): " + ", ".join(hit))
+    for tier in ("never", "protected", "blocked", "held"):
+        hit = rows.get((tier, "denied"), [])
+        if not hit:
+            continue
+        print(f"  {kp.TIERS[tier]} ({len(hit)}):")
+        for e in hit if show_all or len(hit) <= 20 else hit[:20]:
+            print(f"    {e['rule']:<{w}}  {e['why']}")
+        if not show_all and len(hit) > 20:
+            print(f"    ...and {len(hit) - 20} more (--all lists them)")
+    covered = sum(len(v) for (tier, status), v in rows.items() if status == "covered")
+    if covered:
+        print(f"  plus {covered} rules every unattended run gets, which the tools above already cover")
+    kept = rows.get(("protected", "kept by the run"), []) + rows.get(("chat", "kept by the run"), [])
+    if kept:
+        print(f"  kept, because its own list names them ({len(kept)}):")
+        for e in kept:
+            why = e["why"] if e["tier"] == "chat" else "declared by " + ", ".join(e["declared_by"])
+            print(f"    {e['rule']:<{w}}  {why}")
+    print()
+    closed = ", ".join(kp.CHAT_CLOSED[:6]) + ", and the rest above"
+    print(textwrap.fill(f"What that leaves it: reading Kit's folder, except {closed}"
+                        + (f"; these commands: {', '.join(s['commands'])}" if s["commands"] else "; no commands")
+                        + (f"; these edits: {', '.join(s['edits'])}" if s["edits"] else "; no edits")
+                        + (f"; and {', '.join(s['other'])}" if s["other"] else "") + ".", 116,
+                        break_on_hyphens=False))
+    print("To give chat jobs more, add rules to ALLOW_TOOLS_CHAT in the config, separated by semicolons: Kit's own")
+    print("read-only commands (\"Bash(kit-library search *)\"), a folder to read, or WebSearch. Shells, interpreters,")
+    print("file tools, other agents, connectors, and rules for the whole home folder can't be given.")
+    return 0
+
+
 def cmd_explain(job, show_all, as_json):
+    if job == kp.CHAT:
+        return cmd_explain_chat(show_all, as_json)
     cfg = kp.read_config()
     s = summary_of(job, cfg)
     if as_json:
@@ -213,14 +340,16 @@ def cmd_list(as_json):
         own, deny, report = build(job, cfg)
         rows.append({"job": job, "own": len(own), "deny": len(deny),
                      "kept": [e["rule"] for e in report if e["status"] == "kept by the run"],
-                     "custom": job not in BUILT_IN})
+                     "custom": job not in BUILT_IN and job != kp.CHAT})
     if as_json:
         print(json.dumps(rows, indent=2))
         return 0
     print("Kit's unattended runs: rules in each one's own list, rules denied, and protections it keeps")
     for r in rows:
         kept = ("; keeps " + ", ".join(r["kept"])) if r["kept"] else ""
-        print(f"  {r['job']:<12} {r['own']:>3} own, {r['deny']:>3} denied{kept}{'  (your own run)' if r['custom'] else ''}")
+        note = "  (your own run)" if r["custom"] else "  (kit-chat's jobs, closed: only their own list)" \
+            if r["job"] == kp.CHAT else ""
+        print(f"  {r['job']:<12} {r['own']:>3} own, {r['deny']:>3} denied{kept}{note}")
     print("kit-permissions explain JOB shows one in full.")
     return 0
 

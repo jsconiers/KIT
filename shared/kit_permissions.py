@@ -1,5 +1,6 @@
 """kit_permissions: what Kit's unattended runs may do, and what they never may. One list for both runners (run.sh and
-run.ps1), for the small jobs kit_claude starts, and for kit-permissions, which explains it.
+run.ps1), for the small jobs kit_claude starts, for the chat jobs kit-chat starts (closed runs with their own list:
+chat_lists, below), and for kit-permissions, which explains it.
 
 Why a deny list. A run nobody watches can't answer a question, so it uses only what an allow rule covers. But the
 run's own list (--allowedTools) adds to the owner's rules in ~/.claude/settings.json; it doesn't replace them, and
@@ -98,6 +99,7 @@ RECORD_COMMANDS = [
     ("kit-homelab kit-model", "models.json (a provider's address)"),
     ("kit-lane run", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-lane transcribe", "a model call outside Claude (your own hardware or your organization's gateway)"),
+    ("kit-chat", "Kit's spend (a paid run of one of its agents)"),
     ("kit-reportcard mark", "your verdicts on agents' drafts"), ("kit-pause", "Kit's schedule"),
     ("kit-selftest run", "the self-test results"), ("kit-restday release", "texts held for the end of the rest day"),
     ("kit-unsent resend", "a text to you"),
@@ -496,6 +498,177 @@ def unattended_deny(allowed, deny=(), kit=None, cfg=None):
     rules, _ = decide(list(allowed), kit, cfg.get("UNATTENDED_PROTECT", ""), cfg.get("BLOCK_TOOLS", ""))
     have = set(deny)
     return [r for r in rules if r not in have and split_rule(r)[0] not in have]
+
+
+# ---- a chat job (kit-chat, 1.8.37) -----------------------------------------------------------------------------------
+# One of Kit's agents doing some work for a chat in the Claude app that's linked to this computer. The chat runs in the
+# cloud and can't start Kit's agents; through the Claude desktop app it can run kit-chat, which does the work here.
+# Nobody can answer a question during it, so it's an unattended run, and a closed one, like a texted question: Claude
+# Code runs it with --setting-sources project,local, so the owner's settings in ~/.claude/ (allow rules, hooks, agents)
+# don't load, and no connectors do. Only its own list applies: reading Kit's folder, and the rules in ALLOW_TOOLS_CHAT,
+# which the owner approves once. Its deny list is every unattended run's (decide(), above), plus every command, edit,
+# web tool, skill, and agent its own list doesn't name, the folders closed to it, the usual credential stores, and any
+# allow rule from the settings it still loads (managed settings, the Kit folder's own .claude/) that its list doesn't
+# name. ALLOW_TOOLS doesn't apply: that's for the scheduled runs.
+CHAT = "chat"
+CHAT_KEY = "ALLOW_TOOLS_CHAT"
+CHAT_BASE_DENY = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent", "Skill"]
+# Closed to a chat job for the reason they're closed to texted questions (kit-textback's TEXT_CLOSED): its answer
+# leaves this computer, for the chat's transcript. ALLOW_TOOLS_CHAT opens one only by naming its Read rule exactly.
+CHAT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
+               "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
+               "author/blurbs")
+CHAT_SECRETS = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.azure/**)", "Read(~/.gnupg/**)", "Read(~/.kube/**)",
+                "Read(~/.docker/**)", "Read(~/.config/**)", "Read(~/.netrc)", "Read(~/.claude/**)",
+                "Read(~/.claude.json)", "Read(~/Library/Keychains/**)", "Read(~/AppData/Roaming/Microsoft/**)"]
+# Programs ALLOW_TOOLS_CHAT can't name, by what makes each one too much: a rule for one would read around the closed
+# folders, run anything, or reach past this computer. Name Kit's own commands instead.
+CHAT_REFUSED_COMMANDS = {
+    "runs other commands": {
+        "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "pwsh", "powershell", "cmd", "python", "python3",
+        "py", "node", "deno", "bun", "perl", "ruby", "php", "lua", "osascript", "env", "xargs", "eval", "exec",
+        "command", "nohup", "time", "timeout", "sudo", "su", "doas", "claude", "make", "npx", "uvx", "pipx"},
+    "reads or changes any file": {
+        "cat", "head", "tail", "less", "more", "bat", "nl", "strings", "od", "xxd", "hexdump", "grep", "egrep",
+        "fgrep", "rg", "ag", "ack", "find", "fd", "locate", "mdfind", "mdls", "ls", "tree", "stat", "file", "sed",
+        "awk", "gawk", "cut", "sort", "uniq", "tr", "diff", "cmp", "cp", "mv", "rm", "rmdir", "mkdir", "touch", "ln",
+        "chmod", "chown", "tee", "dd", "tar", "zip", "unzip", "ditto", "sqlite3", "pbcopy", "pbpaste",
+        "screencapture"},
+    "reaches the network or opens other apps": {
+        "rsync", "scp", "ssh", "sftp", "ftp", "curl", "wget", "nc", "open", "xdg-open", "start", "git", "gh"},
+    "reads or changes the system's settings or secrets": {
+        "security", "defaults", "launchctl", "crontab", "plutil", "shortcuts"},
+}
+CHAT_WHOLE_TOOLS = {"Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep"}
+CHAT_PATH_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep"}
+
+
+class SettingsUnreadable(ValueError):
+    """A settings file a chat job loads can't be read, so its allow rules can't be taken back: the job doesn't run."""
+
+
+def chat_command_word(spec):
+    """The program a Bash rule's pattern runs: its first word, without a folder ("" when the pattern opens with a
+    wildcard or names nothing)."""
+    prefix, _open = _command(spec)
+    words = prefix.split()
+    return re.split(r"[\\/]", words[0])[-1] if words else ""
+
+
+def chat_refusal(rule):
+    """Why ALLOW_TOOLS_CHAT can't give RULE to a chat job, or None when it can."""
+    tool, spec = split_rule(rule)
+    if tool in ("Agent", "Task"):
+        return "a chat job is one agent's work; it starts no other agents"
+    if tool.startswith("mcp__"):
+        return "a chat job loads no connectors"
+    if "*" in tool:
+        return "it names every tool"
+    if tool in CHAT_WHOLE_TOOLS and (spec is None or spec.strip() in ("", "*", "**")):
+        return f"a bare {tool} rule gives the whole tool: every command, or any file on the disk"
+    if tool == "Bash":
+        word = chat_command_word(spec)
+        if not word or "=" in word or "*" in word:
+            return "it doesn't start with a command's name, so it would match whatever runs"
+        if word == "kit-chat":
+            return "a chat job doesn't start another one"
+        for what, words in CHAT_REFUSED_COMMANDS.items():
+            if word in words:
+                return f"{word} {what}, so it would get around the job's limits; name Kit's own commands instead"
+        return None
+    if tool in CHAT_PATH_TOOLS and _inside(_drive_posix(HOME.as_posix()), _abs(spec)):
+        return "it covers the whole home folder, or more"
+    return None
+
+
+def chat_own(cfg=None, kit=None, platform=None):
+    """([(rule, source)], [(rule, why)]): a chat job's own list in the order kit-chat passes it (reading Kit's folder,
+    then ALLOW_TOOLS_CHAT, each ~/ Bash rule with its full-path twin), and the ALLOW_TOOLS_CHAT rules it can't give."""
+    kit = pathlib.Path(kit or KIT)
+    cfg = read_config(kit) if cfg is None else cfg
+    platform = platform or ("windows" if os.name == "nt" else "mac")
+    out, refused, seen = [], [], set()
+
+    def add(rule, src):
+        if rule and rule not in seen:
+            seen.add(rule)
+            out.append((rule, src))
+    add(f"Read({rule_path(kit)}/**)", "kit-chat: Kit's folder, where the job starts")
+    for r in split_list(cfg.get(CHAT_KEY, "")):
+        if "\n" in r or "\r" in r:
+            refused.append((r.replace("\n", " ").replace("\r", " "), "a rule can't have a line break in it"))
+            continue
+        why = chat_refusal(r)
+        if why:
+            refused.append((r, why))
+        else:
+            add(r, CHAT_KEY)
+    for r, _src in list(out):
+        add(home_twin(r, platform), "the full-path twin of " + r)
+    return out, refused
+
+
+def chat_inherited(kit=None):
+    """[(rule, source)]: the allow rules a chat job still picks up: managed settings', and those in the Kit folder's
+    own .claude/settings.json and settings.local.json (--setting-sources project,local). Raises SettingsUnreadable
+    when one of those files is there but can't be read."""
+    user = HOME / ".claude" / "settings.json"
+    out = []
+    for label, path in settings_files(kit):
+        if path == user or not path.exists():
+            continue
+        try:
+            perms = json.loads(path.read_text(encoding="utf-8-sig")).get("permissions") or {}
+        except (OSError, ValueError, AttributeError) as e:
+            raise SettingsUnreadable(f"{path}: {type(e).__name__}")
+        for r in perms.get("allow") or []:
+            if isinstance(r, str) and r.strip():
+                out.append((r.strip(), label))
+    return out
+
+
+def chat_lists(cfg=None, kit=None, platform=None):
+    """(own [(rule, source)], refused [(rule, why)], deny [rules], report) for a chat job: what kit-chat passes as
+    --allowedTools and --disallowedTools. The report is decide()'s, then an entry (tier "chat") for each rule this
+    adds. Raises HoldsUnreadable or SettingsUnreadable when a list can't be built; the job doesn't run then."""
+    kit = pathlib.Path(kit or KIT)
+    cfg = read_config(kit) if cfg is None else cfg
+    own, refused = chat_own(cfg, kit, platform)
+    allowed = [r for r, _ in own]
+    k = rule_path(kit)
+    base = ([(r, "a tool the job's own list doesn't name") for r in CHAT_BASE_DENY]
+            + [(f"Read({k}/{d}/**)", "a folder closed to a chat job, as to a texted question") for d in CHAT_CLOSED]
+            + [(r, "a credential store") for r in CHAT_SECRETS])
+    deny, report, have = [], [], set()
+    for rule, why in base:   # as kit_claude.ask_claude does: what the own list names comes off this part
+        if rule in allowed or any(a.startswith(rule + "(") for a in allowed):
+            continue
+        deny.append(rule)
+        have.add(rule)
+        report.append({"rule": rule, "tier": "chat", "why": why, "declared_by": [], "status": "denied"})
+    rules, decided = decide(allowed, kit, cfg.get("UNATTENDED_PROTECT", ""), cfg.get("BLOCK_TOOLS", ""))
+    for e in decided:
+        if e["status"] == "denied" and (e["rule"] in have or split_rule(e["rule"])[0] in have):
+            e = dict(e, status="covered", why=e["why"] + " (a broader rule above covers it)")
+        elif e["status"] == "denied":
+            deny.append(e["rule"])
+            have.add(e["rule"])
+        report.append(e)
+    for rule, src in chat_inherited(kit):
+        if rule in have or any(covers(d, rule) for d in deny):
+            continue
+        hits = [a for a in allowed if overlaps(a, rule)]
+        entry = {"rule": rule, "tier": "chat", "declared_by": hits,
+                 "why": f"an allow rule in {src} that the job's own list doesn't name"}
+        if hits:
+            entry.update(status="kept by the run", why=f"an allow rule in {src}; it meets {', '.join(hits)}, so it "
+                                                       "can't be taken back without taking that too")
+        else:
+            entry["status"] = "denied"
+            deny.append(rule)
+            have.add(rule)
+        report.append(entry)
+    return own, refused, deny, report
 
 
 # ---- the owner's own rules, for kit-permissions ---------------------------------------------------------------------

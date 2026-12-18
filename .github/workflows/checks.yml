@@ -135,8 +135,10 @@ jobs:
           python3 tests/test_actions.py
           python3 tests/test_publish_labels.py
           python3 tests/test_lock_guard.py
-      - name: Permission lists and kit-permissions tests
-        run: python3 tests/test_permissions.py
+      - name: Permission lists, kit-permissions, and kit-chat tests
+        run: |
+          python3 tests/test_permissions.py
+          python3 tests/test_kit_chat.py
       - name: Command registry, configuration schemas, untrusted labels, and exclusion lists tests
         run: |
           python3 tests/test_commands.py
