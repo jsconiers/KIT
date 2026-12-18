@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""kitmail for classic Outlook on a Mac (1.8.32): the same commands as the Apple Mail kitmail, and the ones Kit's mail
-readers want (search, sent items, a sent-mail dump, the calendar), through Outlook's AppleScript dictionary.
+"""kitmail for classic Outlook on a Mac (1.8.32; calendar fixes in 1.8.34): the same commands as the Apple Mail
+kitmail, and the ones Kit's mail readers want (search, sent items, a sent-mail dump, the calendar), through Outlook's
+AppleScript dictionary.
 
 Use it with KITMAIL_APP="outlook" in Kit's config: the kitmail command then runs this instead of KitMail.app.
 
@@ -15,19 +16,28 @@ Use it with KITMAIL_APP="outlook" in Kit's config: the kitmail command then runs
   kitmail sent-dump [--days 7] [--limit 50]              sent messages as text, "=== message N" between them
                                                          (kit-awaiting --sent and kit-edits learn --sent read it)
   kitmail calendar [--from today|DATE] [--to +7d|DATE] [--json | --text]
-                                                         events: subject, start, end, all day, location, organizer,
-                                                         the number of attendees, your answer (my_response:
-                                                         organizer, accepted, tentative, declined, not responded,
-                                                         none), how the time shows (show_as, also as free_busy),
-                                                         recurring; each meeting of a recurring series on its own
-                                                         (1.8.33), worked out from the series' rule
-  kitmail free [--date today|DATE] [--from 08:00] [--to 21:00] [--text]
+                                                         events from --from's day through --to's (1.8.34: its day
+                                                         included, as kitcal reads it; no --to, --from's day alone),
+                                                         and any that began earlier and run into them, like an
+                                                         all-day Out of Office: subject, start, end, all day,
+                                                         location, organizer, the number of attendees, your answer
+                                                         (my_response: organizer, accepted, tentative, declined, not
+                                                         responded, none), how the time shows (show_as, also as
+                                                         free_busy), recurring; each meeting of a recurring series on
+                                                         its own (1.8.33), worked out from the series' rule in the
+                                                         series' own time zone (1.8.34)
+  kitmail free [--date today|DATE] [--from HH:MM] [--to HH:MM] [--text]
                                                          kitcal free's answer for a day: the busy blocks merged and
-                                                         the open ones (all-day, free, declined, and cancelled
-                                                         meetings don't count)
-  kitmail conflicts [--from today] [--to +7d] [--text]   meetings that overlap, each pair with the minutes shared
-  kitmail recurring [--from today] [--to +7d]            each recurring series, how its rule was read, and its
-                                                         meetings in the window (to check against Outlook's view)
+                                                         the open ones, within your working hours (memory/context/
+                                                         calendar.md, "Working hours and time zone"; else 08:00 to
+                                                         21:00). Meetings shown as free, declined, or cancelled don't
+                                                         count; an all-day event shown as busy or Out of Office takes
+                                                         the whole day (1.8.34)
+  kitmail conflicts [--from today] [--to +7d] [--text]   meetings that overlap, each pair with the minutes shared; a
+                                                         meeting during an all-day busy or Out of Office event too
+  kitmail recurring [--from today] [--to +7d]            each recurring series, how its rule was read, the time zone
+                                                         its meetings were worked out in, and its meetings in the
+                                                         window (to check against Outlook's view)
   kitmail draft --to A [--to B] [--cc C] --subject S [--body TEXT | --body-file PATH | --body-file -] [--from ADDRESS]
                                                          opens a draft in an Outlook window for you to send yourself;
                                                          with no body given, the body is what's piped in
@@ -35,6 +45,15 @@ Use it with KITMAIL_APP="outlook" in Kit's config: the kitmail command then runs
 
 Days: today, tomorrow, yesterday, +7 or +7d, +2w, YYYY-MM-DD, or DD-Mmm-YYYY. --json is the default and is accepted
 everywhere; sent --text shows who each message went to.
+
+Your answer to a meeting (1.8.34) is found by any of your addresses (your Outlook accounts', and aliases invitations
+reach you at, in KITMAIL_ME) or your name (your accounts' names, OWNER_NAME, and names in KITMAIL_ME; "Doe, Jane" and
+"Jane Doe" match). KITMAIL_ME, in Kit's config: KITMAIL_ME="jane.doe@example.com; Doe, Jane".
+
+Time zones (1.8.34): a recurring series' meetings are worked out in its own zone and each is turned into this
+computer's time on its own date, so a series set in another country's time moves when daylight saving starts or ends
+here and not there. The zone is the series' TZID, an IANA name or a Windows one ("India Standard Time"), else the
+VTIMEZONE rules in its iCalendar data; it's used only when it puts the series' first meeting where Outlook does.
 
 Listings and messages are JSON as the Apple Mail kitmail gives them ({id, account, from, subject, received, read,
 flagged}; {from, to, subject, received, body}), or with --text the plain listing and message layout Kit's readers
@@ -125,7 +144,7 @@ on clean(t)
   on error
     return ""
   end try
-  set AppleScript's text item delimiters to {character id 30, character id 31}
+  set AppleScript's text item delimiters to {character id 28, character id 29, character id 30, character id 31}
   set parts to text items of t
   set AppleScript's text item delimiters to " "
   set t to parts as text
@@ -327,7 +346,7 @@ on isExcluded(cn, ac, exList)
   if em is not "" and exList contains em then return true
   return false
 end isExcluded
-on evRecord(e, mine, src, cn, ac)
+on evRecord(e, src, cn, ac)
   tell application id "com.microsoft.Outlook"
     if cn is "" and ac is "" then
       try
@@ -373,6 +392,7 @@ on evRecord(e, mine, src, cn, ac)
       set ic to my clean(icalendar data of e)
     end try
     set rtext to ""
+    set tzn to ""
     if rec and ic does not contain "RRULE" then
       try
         set r to recurrence of e
@@ -383,21 +403,30 @@ on evRecord(e, mine, src, cn, ac)
         end try
         set rtext to my clean(rtext)
       end try
+      try
+        set tzn to my clean(name of (timezone of e))
+      end try
     end if
-    set myst to ""
+    set atts to ""
     if ic is "" and people > 0 then
       try
+        set k to 0
         repeat with att in (attendees of e)
+          set k to k + 1
+          if k > 100 then exit repeat
           set addr to ""
+          set nm to ""
+          set sv to ""
           try
             set addr to address of (email address of att)
           end try
-          if addr is not "" and mine contains addr then
-            try
-              set myst to (status of att) as text
-            end try
-            exit repeat
-          end if
+          try
+            set nm to name of (email address of att)
+          end try
+          try
+            set sv to (status of att) as text
+          end try
+          set atts to atts & my clean(addr) & character id 28 & my clean(nm) & character id 28 & my clean(sv) & character id 29
         end repeat
       end try
     end if
@@ -405,7 +434,7 @@ on evRecord(e, mine, src, cn, ac)
     try
       set subj to my clean(subject of e)
     end try
-    return subj & character id 31 & my stamp(start time of e) & character id 31 & my stamp(end time of e) & character id 31 & (allDay as text) & character id 31 & loc & character id 31 & org & character id 31 & (people as text) & character id 31 & fb & character id 31 & (rec as text) & character id 31 & cn & character id 31 & ac & character id 31 & eid & character id 31 & (occ as text) & character id 31 & src & character id 31 & ic & character id 31 & rtext & character id 31 & myst & character id 30
+    return subj & character id 31 & my stamp(start time of e) & character id 31 & my stamp(end time of e) & character id 31 & (allDay as text) & character id 31 & loc & character id 31 & org & character id 31 & (people as text) & character id 31 & fb & character id 31 & (rec as text) & character id 31 & cn & character id 31 & ac & character id 31 & eid & character id 31 & (occ as text) & character id 31 & src & character id 31 & ic & character id 31 & rtext & character id 31 & atts & character id 31 & tzn & character id 30
   end tell
 end evRecord
 """
@@ -417,10 +446,13 @@ def as_list(names):
 
 
 def script_calendar(day_from, day_to, ex=()):
-    """The calendar from DAY_FROM to DAY_TO (days from today): "#mine" and your addresses first; then each event that
-    starts in the window, in full; then, for each recurring series that started before the window, "#series", its id,
-    its start and end, and how it recurs (its iCalendar data, else Outlook's recurrence record), so only the series
-    with a meeting in the window are read in full (script_series). Calendars on the exclusion list are never read."""
+    """The calendar from DAY_FROM up to DAY_TO (days from today; DAY_TO's own day not included): "#mine" and your
+    addresses, and "#names" and your accounts' names, first; then each event that overlaps the window (an all-day
+    Out of Office that began the day before counts), in full; then, for each recurring series that started before the
+    window, "#series", its id, its start and end, and how it recurs (its iCalendar data, else Outlook's recurrence
+    record and the series' time zone), so only the series with a meeting in the window are read in full
+    (script_series). Calendars on the exclusion list are never read. (Variable names stay clear of AppleScript's own
+    words: "st" is an ordinal suffix to it, as in 1st, and stopped 1.8.33's calendar from compiling.)"""
     return HELPERS + EVRECORD + f"""
 -- kitmail: calendar
 set d0 to current date
@@ -429,6 +461,7 @@ set a to d0 + ({int(day_from)} * days)
 set b to d0 + ({int(day_to)} * days)
 set exList to {as_list(ex)}
 set mine to {{}}
+set myNames to {{}}
 set out to ""
 tell application id "com.microsoft.Outlook"
   with timeout of 170 seconds
@@ -436,9 +469,13 @@ tell application id "com.microsoft.Outlook"
       try
         set end of mine to (email address of acc) as text
       end try
+      try
+        set fullName to full name of acc
+        if fullName is not missing value then set end of myNames to my clean(fullName)
+      end try
     end repeat
     set AppleScript's text item delimiters to character id 31
-    set out to "#mine" & character id 31 & (mine as text) & character id 30
+    set out to "#mine" & character id 31 & (mine as text) & character id 30 & "#names" & character id 31 & (myNames as text) & character id 30
     set AppleScript's text item delimiters to ""
     repeat with c in (every calendar)
       set cn to ""
@@ -449,10 +486,10 @@ tell application id "com.microsoft.Outlook"
       if not my isExcluded(cn, ac, exList) then
         set evs to {{}}
         try
-          set evs to (calendar events of c whose start time >= a and start time < b)
+          set evs to (calendar events of c whose start time < b and end time > a)
         end try
         repeat with e in evs
-          set out to out & my evRecord(e, mine, "window", cn, ac)
+          set out to out & my evRecord(e, "window", cn, ac)
         end repeat
         set ids to {{}}
         set got to false
@@ -474,15 +511,16 @@ tell application id "com.microsoft.Outlook"
               end try
             end if
             set e to calendar event id eid
-            set st to ""
-            set en to ""
-            set ad to false
+            set sTime to ""
+            set eTime to ""
+            set allDayFlag to false
             try
-              set st to my stamp(start time of e)
-              set en to my stamp(end time of e)
-              set ad to all day flag of e
+              set sTime to my stamp(start time of e)
+              set eTime to my stamp(end time of e)
+              set allDayFlag to all day flag of e
             end try
             set rtext to ""
+            set tzn to ""
             if ic does not contain "RRULE" then
               try
                 set r to recurrence of e
@@ -493,8 +531,11 @@ tell application id "com.microsoft.Outlook"
                 end try
                 set rtext to my clean(rtext)
               end try
+              try
+                set tzn to my clean(name of (timezone of e))
+              end try
             end if
-            set out to out & "#series" & character id 31 & (eid as text) & character id 31 & st & character id 31 & en & character id 31 & (ad as text) & character id 31 & ic & character id 31 & rtext & character id 30
+            set out to out & "#series" & character id 31 & (eid as text) & character id 31 & sTime & character id 31 & eTime & character id 31 & (allDayFlag as text) & character id 31 & ic & character id 31 & rtext & character id 31 & tzn & character id 30
           end repeat
         end if
       end if
@@ -511,15 +552,9 @@ def script_series(ids, ex=()):
     return HELPERS + EVRECORD + f"""
 -- kitmail: calendar series
 set exList to {as_list(ex)}
-set mine to {{}}
 set out to ""
 tell application id "com.microsoft.Outlook"
   with timeout of 170 seconds
-    repeat with acc in my allAccounts()
-      try
-        set end of mine to (email address of acc) as text
-      end try
-    end repeat
     repeat with eid in {{{", ".join(str(int(i)) for i in ids)}}}
       try
         set e to calendar event id eid
@@ -531,7 +566,7 @@ tell application id "com.microsoft.Outlook"
           set ac to my acctOf(c)
         end try
         if not my isExcluded(cn, ac, exList) then
-          set out to out & my evRecord(e, mine, "series", cn, ac)
+          set out to out & my evRecord(e, "series", cn, ac)
         end if
       end try
     end repeat
@@ -725,6 +760,77 @@ def parse_day(s, today):
     raise Fail(f"not a day: {s!r} (today, tomorrow, +7 or +7d, +2w, YYYY-MM-DD, or DD-Mmm-YYYY)")
 
 
+def window(frm, to, today):
+    """Days from today, [a, b): from FRM's day through TO's day, both included, as kitcal events reads --to (1.8.34;
+    1.8.33 stopped the day before). No TO: FRM's day alone."""
+    a = parse_day(frm, today)
+    b = (parse_day(to, today) if to else a) + 1
+    return a, max(b, a + 1)
+
+
+# ---------------------------------------------------------------- settings (1.8.34)
+RUN_CONFIG = INSTALL / "shared/morning/config"
+
+
+def setting(key, default=""):
+    """A setting from the environment, else from Kit's config (the last KEY="value" line there wins, as when the shell
+    reads it)."""
+    v = os.environ.get(key, "")
+    if v.strip():
+        return v.strip()
+    try:
+        text = RUN_CONFIG.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return default
+    found = None
+    for m in re.finditer(r"^\s*(?:export\s+)?" + re.escape(key) + r"=(.*)$", text, re.M):
+        found = m.group(1).strip()
+    if found is None:
+        return default
+    m = re.match(r"""^"([^"]*)"|^'([^']*)'""", found)          # a quoted value, a comment after it or not
+    found = (m.group(1) if m.group(1) is not None else m.group(2)) if m else re.split(r"\s+#", found)[0]
+    return found.strip() or default
+
+
+def clock_range(s):
+    """("HH:MM", "HH:MM") from a range like 08:00-18:00, 8:30 to 17:30, or 8am-6pm; None if there isn't one."""
+    m = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|–|—|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", s or "",
+                  re.I)
+    if not m:
+        return None
+
+    def minutes(h, mi, ap):
+        h, mi, ap = int(h), int(mi or 0), (ap or "").lower()
+        if ap == "pm" and h < 12:
+            h += 12
+        if ap == "am" and h == 12:
+            h = 0
+        return h * 60 + mi if 0 <= h <= 24 and 0 <= mi < 60 else None
+
+    a = minutes(m.group(1), m.group(2), m.group(3))
+    b = minutes(m.group(4), m.group(5), m.group(6))
+    if a is None or b is None:
+        return None
+    if b <= a and not m.group(6) and b + 12 * 60 > a and b < 12 * 60:
+        b += 12 * 60                                     # "8-6": six in the evening
+    b = min(b, 24 * 60 - 1)
+    if b <= a:
+        return None
+    return f"{a // 60:02d}:{a % 60:02d}", f"{b // 60:02d}:{b % 60:02d}"
+
+
+def working_hours():
+    """free's day when --from and --to aren't given (1.8.34): your working hours from memory/context/calendar.md
+    ("Working hours and time zone", the line kit-meetload reads), else 08:00 to 21:00, kitcal's day."""
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or str(HOME / "Claude/Agents/kit")))
+    try:
+        text = (kit / "memory/context/calendar.md").read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        text = ""
+    m = re.search(r"^- \*\*Working hours and time zone:\*\*\s*(.+?)\s*$", text, re.M)
+    return (clock_range(m.group(1)) if m else None) or ("08:00", "21:00")
+
+
 # ---------------------------------------------------------------- recurring meetings (1.8.33)
 # Outlook's AppleScript gives a recurring series once, at its first meeting, so a series that started before the
 # window never shows in it. Kit works each series' meetings out from its rule: the RRULE in the event's iCalendar data
@@ -732,10 +838,11 @@ def parse_day(s, today):
 # record. A rule it can't read in full, or a record whose end it can't tell, is never guessed at: the series is left
 # as Outlook gave it.
 WD = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
-ORDINAL = {"first": 1, "second": 2, "third": 3, "fourth": 4, "last": -1}
+ORDINAL = {"first": 1, "second": 2, "third": 3, "fourth": 4, "last": -1, "1": 1, "2": 2, "3": 3, "4": 4, "5": -1}
 MONTHNAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
               "november", "december"]
 MAX_STEPS = 40000
+UTC = dt.timezone.utc
 
 
 def ical_split(line, sep):
@@ -753,16 +860,35 @@ def ical_split(line, sep):
     return out
 
 
-def ical_events(text):
-    """[{NAME: [(params, value)]}] for each VEVENT in iCalendar text, its lines unfolded."""
+def ical_lines(text):
+    """iCalendar text's content lines, unfolded."""
     lines = []
     for ln in re.split(r"\r\n|\n|\r", text or ""):
         if ln[:1] in (" ", "\t") and lines:
             lines[-1] += ln[1:]
         else:
             lines.append(ln)
+    return lines
+
+
+def ical_prop(ln):
+    """(NAME, {PARAM: value}, value) for one content line."""
+    head, _, value = ln.partition(":") if '"' not in ln.split(":", 1)[0] else (None, None, None)
+    if head is None:
+        parts = ical_split(ln, ":")
+        head, value = parts[0], ":".join(parts[1:])
+    bits = ical_split(head, ";")
+    params = {}
+    for b in bits[1:]:
+        k, _, v = b.partition("=")
+        params[k.strip().upper()] = v.strip().strip('"')
+    return bits[0].strip().upper(), params, value
+
+
+def ical_events(text):
+    """[{NAME: [(params, value)]}] for each VEVENT in iCalendar text, its lines unfolded."""
     out, cur, depth = [], None, 0
-    for ln in lines:
+    for ln in ical_lines(text):
         up = ln.strip().upper()
         if up == "BEGIN:VEVENT":
             cur, depth = {}, 0
@@ -782,38 +908,72 @@ def ical_events(text):
             continue
         if depth:
             continue
-        head, _, value = ln.partition(":") if '"' not in ln.split(":", 1)[0] else (None, None, None)
-        if head is None:
-            parts = ical_split(ln, ":")
-            head, value = parts[0], ":".join(parts[1:])
-        bits = ical_split(head, ";")
-        params = {}
-        for b in bits[1:]:
-            k, _, v = b.partition("=")
-            params[k.strip().upper()] = v.strip().strip('"')
-        cur.setdefault(bits[0].strip().upper(), []).append((params, value))
+        name, params, value = ical_prop(ln)
+        cur.setdefault(name, []).append((params, value))
     return out
+
+
+def ical_zones(text):
+    """{tzid, lowercased: [observance]} from the VTIMEZONE blocks in iCalendar text; an observance is a STANDARD or
+    DAYLIGHT part: {"_kind", "DTSTART", "TZOFFSETFROM", "TZOFFSETTO", "RRULE", "RDATE": [...]}."""
+    zones, tzid, parts, cur = {}, None, None, None
+    for ln in ical_lines(text):
+        up = ln.strip().upper()
+        if up == "BEGIN:VTIMEZONE":
+            tzid, parts, cur = "", [], None
+            continue
+        if up == "END:VTIMEZONE":
+            if tzid and parts:
+                zones[tzid.strip().lower()] = parts
+            tzid = parts = cur = None
+            continue
+        if parts is None:
+            continue
+        if up in ("BEGIN:STANDARD", "BEGIN:DAYLIGHT"):
+            cur = {"_kind": up[6:], "RDATE": []}
+            continue
+        if up in ("END:STANDARD", "END:DAYLIGHT"):
+            if cur:
+                parts.append(cur)
+            cur = None
+            continue
+        name, params, value = ical_prop(ln)
+        if cur is None:
+            if name == "TZID":
+                tzid = value.strip().strip('"')
+        elif name == "RDATE":
+            cur["RDATE"] += [x for x in value.split(",") if x.strip()]
+        else:
+            cur[name] = value.strip()
+    return zones
+
+
+def ical_when(params, value):
+    """(naive time, all day, zone) for a DATE or DATE-TIME value: zone is "Z" for UTC, the value's TZID, or "" (a
+    floating time, or a date)."""
+    v = (value or "").strip()
+    if (params or {}).get("VALUE", "").upper() == "DATE" or re.fullmatch(r"\d{8}", v):
+        try:
+            return dt.datetime.strptime(v[:8], "%Y%m%d"), True, ""
+        except ValueError:
+            return None, False, ""
+    m = re.fullmatch(r"(\d{8}T\d{4}(?:\d{2})?)(Z?)", v)
+    if not m:
+        return None, False, ""
+    try:
+        t = dt.datetime.strptime(m.group(1).ljust(15, "0"), "%Y%m%dT%H%M%S")
+    except ValueError:
+        return None, False, ""
+    return t, False, "Z" if m.group(2) else (params or {}).get("TZID", "").strip().strip('"')
 
 
 def ical_time(params, value):
     """(naive datetime, all day) for a DATE or DATE-TIME value: UTC ("Z") becomes this computer's local time; a TZID
-    time stays the wall time of its zone (the series' offset from local time is applied later)."""
-    v = (value or "").strip()
-    if (params or {}).get("VALUE", "").upper() == "DATE" or re.fullmatch(r"\d{8}", v):
-        try:
-            return dt.datetime.strptime(v[:8], "%Y%m%d"), True
-        except ValueError:
-            return None, False
-    m = re.fullmatch(r"(\d{8}T\d{4}(?:\d{2})?)(Z?)", v)
-    if not m:
-        return None, False
-    try:
-        t = dt.datetime.strptime(m.group(1).ljust(15, "0"), "%Y%m%dT%H%M%S")
-    except ValueError:
-        return None, False
-    if m.group(2):
-        t = t.replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
-    return t, False
+    time stays the wall time of its zone (Clock turns it into local time)."""
+    t, allday, zone = ical_when(params, value)
+    if t is not None and zone == "Z":
+        t = t.replace(tzinfo=UTC).astimezone().replace(tzinfo=None)
+    return t, allday
 
 
 def ical_one(ev, name):
@@ -845,7 +1005,8 @@ def as_date(s):
 
 def rule_from_record(text):
     """An RRULE-style rule from Outlook's recurrence record (as AppleScript prints it), or None when any part of it,
-    the end above all, can't be read for certain."""
+    the end above all, can't be read for certain. Outlook's dictionary names the week of the month "ordinal" (1 to 4,
+    5 for the last) and the month "month number"."""
     t = (text or "").lower()
     m = re.search(r"recurrence type:\s*([a-z ]+?)\s*(?:,|\})", t)
     kind = m.group(1).strip() if m else ""
@@ -860,11 +1021,11 @@ def rule_from_record(text):
     days = [WD[["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].index(d)]
             for d, on in re.findall(r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday):\s*(true|false)",
                                     m.group(1) if m else "") if on == "true"]
-    m = re.search(r"\b(?:instance|week of month|week number|which week|ordinal)[a-z ]*:\s*(first|second|third|fourth|last)",
-                  t)
+    m = re.search(r"\b(?:instance|week of month|week number|which week|ordinal)[a-z ]*:\s*"
+                  r"(first|second|third|fourth|last|[1-5])\b", t)
     nth = ORDINAL[m.group(1)] if m else None
     dom = re.search(r"day of month:\s*(\d+)", t)
-    moy = re.search(r"month of year:\s*(\d+|[a-z]+)", t)
+    moy = re.search(r"(?:month of year|month number):\s*(\d+|[a-z]+)", t)
     if kind.startswith("relative"):
         if not days or nth is None:
             return None
@@ -1014,72 +1175,354 @@ def series_dates(rule, first, stop):
     return out
 
 
-def expand(series, w0, w1):
+# ---------------------------------------------------------------- time zones (1.8.34)
+# A series' meetings are worked out in the series' own time zone, then each one is turned into this computer's time
+# on its own date: a meeting set at 18:00 India time is 08:30 in New York in August and 07:30 in December. 1.8.33 kept
+# Outlook's offset at the series' start all year. The zone comes from the TZID: an IANA name, or a Windows name
+# ("India Standard Time") through the table below, else the VTIMEZONE rules in the same iCalendar data; for a series
+# read from Outlook's recurrence record, the event's own time zone name. A zone is used only when it puts the series'
+# first meeting where Outlook does; when none does, the 1.8.33 way stands (Outlook's offset, kept all year).
+# Windows zone names and their IANA zones, from the Unicode CLDR's windowsZones table (territory 001); where the IANA
+# name changed, the older one follows as a fallback for older tz data.
+WINDOWS_ZONES = {
+    "Dateline Standard Time": "Etc/GMT+12", "UTC-11": "Etc/GMT+11", "Aleutian Standard Time": "America/Adak",
+    "Hawaiian Standard Time": "Pacific/Honolulu", "Marquesas Standard Time": "Pacific/Marquesas",
+    "Alaskan Standard Time": "America/Anchorage", "UTC-09": "Etc/GMT+9",
+    "Pacific Standard Time (Mexico)": "America/Tijuana", "UTC-08": "Etc/GMT+8",
+    "Pacific Standard Time": "America/Los_Angeles", "US Mountain Standard Time": "America/Phoenix",
+    "Mountain Standard Time (Mexico)": "America/Mazatlan", "Mountain Standard Time": "America/Denver",
+    "Yukon Standard Time": "America/Whitehorse", "Central America Standard Time": "America/Guatemala",
+    "Central Standard Time": "America/Chicago", "Easter Island Standard Time": "Pacific/Easter",
+    "Central Standard Time (Mexico)": "America/Mexico_City", "Canada Central Standard Time": "America/Regina",
+    "SA Pacific Standard Time": "America/Bogota", "Eastern Standard Time (Mexico)": "America/Cancun",
+    "Eastern Standard Time": "America/New_York", "Haiti Standard Time": "America/Port-au-Prince",
+    "Cuba Standard Time": "America/Havana", "US Eastern Standard Time": "America/Indiana/Indianapolis",
+    "Turks And Caicos Standard Time": "America/Grand_Turk", "Paraguay Standard Time": "America/Asuncion",
+    "Atlantic Standard Time": "America/Halifax", "Venezuela Standard Time": "America/Caracas",
+    "Central Brazilian Standard Time": "America/Cuiaba", "SA Western Standard Time": "America/La_Paz",
+    "Pacific SA Standard Time": "America/Santiago", "Newfoundland Standard Time": "America/St_Johns",
+    "Tocantins Standard Time": "America/Araguaina", "E. South America Standard Time": "America/Sao_Paulo",
+    "SA Eastern Standard Time": "America/Cayenne", "Argentina Standard Time": "America/Argentina/Buenos_Aires",
+    "Greenland Standard Time": "America/Nuuk America/Godthab", "Montevideo Standard Time": "America/Montevideo",
+    "Magallanes Standard Time": "America/Punta_Arenas", "Saint Pierre Standard Time": "America/Miquelon",
+    "Bahia Standard Time": "America/Bahia", "UTC-02": "Etc/GMT+2", "Mid-Atlantic Standard Time": "Etc/GMT+2",
+    "Azores Standard Time": "Atlantic/Azores", "Cape Verde Standard Time": "Atlantic/Cape_Verde", "UTC": "Etc/UTC",
+    "Coordinated Universal Time": "Etc/UTC", "GMT Standard Time": "Europe/London",
+    "Greenwich Standard Time": "Atlantic/Reykjavik", "Sao Tome Standard Time": "Africa/Sao_Tome",
+    "Morocco Standard Time": "Africa/Casablanca", "W. Europe Standard Time": "Europe/Berlin",
+    "Central Europe Standard Time": "Europe/Budapest", "Romance Standard Time": "Europe/Paris",
+    "Central European Standard Time": "Europe/Warsaw", "W. Central Africa Standard Time": "Africa/Lagos",
+    "Jordan Standard Time": "Asia/Amman", "GTB Standard Time": "Europe/Bucharest",
+    "Middle East Standard Time": "Asia/Beirut", "Egypt Standard Time": "Africa/Cairo",
+    "E. Europe Standard Time": "Europe/Chisinau", "Syria Standard Time": "Asia/Damascus",
+    "West Bank Standard Time": "Asia/Hebron", "South Africa Standard Time": "Africa/Johannesburg",
+    "FLE Standard Time": "Europe/Kyiv Europe/Kiev", "Israel Standard Time": "Asia/Jerusalem",
+    "South Sudan Standard Time": "Africa/Juba", "Kaliningrad Standard Time": "Europe/Kaliningrad",
+    "Sudan Standard Time": "Africa/Khartoum", "Libya Standard Time": "Africa/Tripoli",
+    "Namibia Standard Time": "Africa/Windhoek", "Arabic Standard Time": "Asia/Baghdad",
+    "Turkey Standard Time": "Europe/Istanbul", "Arab Standard Time": "Asia/Riyadh",
+    "Belarus Standard Time": "Europe/Minsk", "Russian Standard Time": "Europe/Moscow",
+    "E. Africa Standard Time": "Africa/Nairobi", "Volgograd Standard Time": "Europe/Volgograd",
+    "Iran Standard Time": "Asia/Tehran", "Arabian Standard Time": "Asia/Dubai",
+    "Astrakhan Standard Time": "Europe/Astrakhan", "Azerbaijan Standard Time": "Asia/Baku",
+    "Russia Time Zone 3": "Europe/Samara", "Mauritius Standard Time": "Indian/Mauritius",
+    "Saratov Standard Time": "Europe/Saratov", "Georgian Standard Time": "Asia/Tbilisi",
+    "Caucasus Standard Time": "Asia/Yerevan", "Afghanistan Standard Time": "Asia/Kabul",
+    "West Asia Standard Time": "Asia/Tashkent", "Qyzylorda Standard Time": "Asia/Qyzylorda",
+    "Ekaterinburg Standard Time": "Asia/Yekaterinburg", "Pakistan Standard Time": "Asia/Karachi",
+    "India Standard Time": "Asia/Kolkata Asia/Calcutta", "Sri Lanka Standard Time": "Asia/Colombo",
+    "Nepal Standard Time": "Asia/Kathmandu Asia/Katmandu", "Central Asia Standard Time": "Asia/Bishkek",
+    "Bangladesh Standard Time": "Asia/Dhaka", "Omsk Standard Time": "Asia/Omsk",
+    "Myanmar Standard Time": "Asia/Yangon Asia/Rangoon", "SE Asia Standard Time": "Asia/Bangkok",
+    "Altai Standard Time": "Asia/Barnaul", "W. Mongolia Standard Time": "Asia/Hovd",
+    "North Asia Standard Time": "Asia/Krasnoyarsk", "N. Central Asia Standard Time": "Asia/Novosibirsk",
+    "Tomsk Standard Time": "Asia/Tomsk", "China Standard Time": "Asia/Shanghai",
+    "North Asia East Standard Time": "Asia/Irkutsk", "Singapore Standard Time": "Asia/Singapore",
+    "W. Australia Standard Time": "Australia/Perth", "Taipei Standard Time": "Asia/Taipei",
+    "Ulaanbaatar Standard Time": "Asia/Ulaanbaatar", "Aus Central W. Standard Time": "Australia/Eucla",
+    "Transbaikal Standard Time": "Asia/Chita", "Tokyo Standard Time": "Asia/Tokyo",
+    "North Korea Standard Time": "Asia/Pyongyang", "Korea Standard Time": "Asia/Seoul",
+    "Yakutsk Standard Time": "Asia/Yakutsk", "Cen. Australia Standard Time": "Australia/Adelaide",
+    "AUS Central Standard Time": "Australia/Darwin", "E. Australia Standard Time": "Australia/Brisbane",
+    "AUS Eastern Standard Time": "Australia/Sydney", "West Pacific Standard Time": "Pacific/Port_Moresby",
+    "Tasmania Standard Time": "Australia/Hobart", "Vladivostok Standard Time": "Asia/Vladivostok",
+    "Lord Howe Standard Time": "Australia/Lord_Howe", "Bougainville Standard Time": "Pacific/Bougainville",
+    "Russia Time Zone 10": "Asia/Srednekolymsk", "Magadan Standard Time": "Asia/Magadan",
+    "Norfolk Standard Time": "Pacific/Norfolk", "Sakhalin Standard Time": "Asia/Sakhalin",
+    "Central Pacific Standard Time": "Pacific/Guadalcanal", "Russia Time Zone 11": "Asia/Kamchatka",
+    "Kamchatka Standard Time": "Asia/Kamchatka", "New Zealand Standard Time": "Pacific/Auckland",
+    "UTC+12": "Etc/GMT-12", "Fiji Standard Time": "Pacific/Fiji", "Chatham Islands Standard Time": "Pacific/Chatham",
+    "UTC+13": "Etc/GMT-13", "Tonga Standard Time": "Pacific/Tongatapu", "Samoa Standard Time": "Pacific/Apia",
+    "Line Islands Standard Time": "Pacific/Kiritimati",
+}
+WINDOWS_ZONES_LC = {k.lower(): v for k, v in WINDOWS_ZONES.items()}
+
+
+def zone_named(name):
+    """A tzinfo for an IANA zone name or a Windows one, or None when this computer's tz data doesn't know it."""
+    n = (name or "").strip().strip('"').strip().lstrip("/")
+    if not n:
+        return None
+    try:
+        import zoneinfo
+    except ImportError:                     # Python before 3.9: no zone data here, so the VTIMEZONE or 1.8.33's way
+        return None
+    for key in (WINDOWS_ZONES_LC.get(n.lower(), "").split() + [n]):
+        try:
+            return zoneinfo.ZoneInfo(key)
+        except (KeyError, ValueError, OSError):
+            continue
+    return None
+
+
+def utc_offset(s):
+    """A TZOFFSETFROM or TZOFFSETTO value (+0530, -0400, +053000) as a timedelta, or None."""
+    m = re.fullmatch(r"([+-])(\d{2})(\d{2})(\d{2})?", (s or "").strip())
+    if not m:
+        return None
+    secs = int(m.group(2)) * 3600 + int(m.group(3)) * 60 + int(m.group(4) or 0)
+    return dt.timedelta(seconds=secs if m.group(1) == "+" else -secs)
+
+
+class RuleZone(dt.tzinfo):
+    """A time zone from the STANDARD and DAYLIGHT parts of a VTIMEZONE: each part starts at its DTSTART, then again by
+    its yearly RRULE (and at each RDATE); the part in force at a wall time is the one that started last."""
+
+    def __init__(self, name, observances):
+        self.name, self.parts, self._years = name, [], {}
+        for o in observances:
+            start, _, _ = ical_when({}, o.get("DTSTART", ""))
+            to = utc_offset(o.get("TZOFFSETTO", ""))
+            if start is None or to is None:
+                continue
+            frm = utc_offset(o.get("TZOFFSETFROM", ""))
+            rule = parse_rrule(o.get("RRULE", ""))
+            until = ical_when({}, rule["UNTIL"])[0] if rule.get("UNTIL") else None
+            rdates = [t for t in (ical_when({}, x)[0] for x in o.get("RDATE", [])) if t is not None]
+            self.parts.append({"start": start, "to": to, "from": to if frm is None else frm, "rule": rule,
+                               "until": until, "rdates": rdates, "daylight": o.get("_kind") == "DAYLIGHT"})
+        self.ok = bool(self.parts)
+        std = [p["to"] for p in self.parts if not p["daylight"]]
+        self.std = std[0] if std else (self.parts[0]["to"] if self.parts else dt.timedelta(0))
+
+    def onsets(self, year):
+        if year not in self._years:
+            got = []
+            for p in self.parts:
+                s, rule = p["start"], p["rule"]
+                if rule.get("FREQ") != "YEARLY" or year < s.year:
+                    continue
+                months = [int(x) for x in rule.get("BYMONTH", "").split(",") if x.strip().isdigit()] or [s.month]
+                sub = {k: rule[k] for k in ("BYDAY", "BYMONTHDAY") if rule.get(k)}
+                for mo in months:
+                    for d in month_days(year, mo, sub, s.day):
+                        t = dt.datetime.combine(dt.date(year, mo, d), s.time())
+                        if t >= s and (p["until"] is None or t <= p["until"]):
+                            got.append((t, p))
+            self._years[year] = got
+        return self._years[year]
+
+    def part_at(self, wall):
+        best = None
+        for p in self.parts:
+            for t in ([] if p["rule"].get("FREQ") else [p["start"]]) + p["rdates"]:
+                if t <= wall and (best is None or t > best[0]):
+                    best = (t, p)
+        for y in (wall.year - 1, wall.year):
+            for t, p in self.onsets(y):
+                if t <= wall and (best is None or t > best[0]):
+                    best = (t, p)
+        if best is None:                      # before every part began: the first part's offset before it
+            first = min(self.parts, key=lambda p: p["start"])
+            return first["from"], False
+        return best[1]["to"], best[1]["daylight"]
+
+    def utcoffset(self, d):
+        return self.part_at(d.replace(tzinfo=None))[0] if self.parts else dt.timedelta(0)
+
+    def dst(self, d):
+        if not self.parts:
+            return dt.timedelta(0)
+        off, daylight = self.part_at(d.replace(tzinfo=None))
+        return off - self.std if daylight else dt.timedelta(0)
+
+    def tzname(self, d):
+        return self.name
+
+    def fromutc(self, d):
+        u = d.replace(tzinfo=None)
+        for off in sorted({p["to"] for p in self.parts} | {p["from"] for p in self.parts}):
+            if self.part_at(u + off)[0] == off:
+                return (u + off).replace(tzinfo=self)
+        return (u + self.utcoffset(u)).replace(tzinfo=self)
+
+
+def zone_label(z):
+    return getattr(z, "key", None) or (f"{z.name}'s VTIMEZONE" if isinstance(z, RuleZone) else str(z))
+
+
+class Clock:
+    """A series' wall times turned into this computer's time: its own zone (ZID, with ZONE resolved, or None and an
+    OFFSET from Outlook's time when no zone could be trusted), other zones (an EXDATE in UTC, say), floating times."""
+
+    def __init__(self, ical_text, zid="", zone=None, offset=dt.timedelta(0)):
+        self.defs = ical_zones(ical_text)
+        self.zid, self.zone, self.offset, self._cands = zid or "", zone, offset, {}
+
+    def candidates(self, zid):
+        """The zones a TZID may mean, most trusted first: its name (IANA or Windows), then its VTIMEZONE."""
+        key = (zid or "").strip().lower()
+        if key not in self._cands:
+            got = []
+            z = zone_named(zid)
+            if z is not None:
+                got.append(z)
+            obs = self.defs.get(key)
+            if obs:
+                rz = RuleZone(zid.strip(), obs)
+                if rz.ok:
+                    got.append(rz)
+            self._cands[key] = got
+        return self._cands[key]
+
+    def local(self, t, zid=None):
+        """T, a wall time in zone ZID ("Z", a TZID, "" for floating; the series' own by default), in this computer's
+        time; None when its zone isn't known here."""
+        zid = self.zid if zid is None else zid
+        if not zid:
+            return t if self.zid else t + self.offset
+        if zid == "Z":
+            return t.replace(tzinfo=UTC).astimezone().replace(tzinfo=None)
+        if zid.strip().lower() == self.zid.strip().lower():
+            if self.zone is not None:
+                return t.replace(tzinfo=self.zone).astimezone().replace(tzinfo=None)
+            return t + self.offset
+        cands = self.candidates(zid)
+        return t.replace(tzinfo=cands[0]).astimezone().replace(tzinfo=None) if cands else None
+
+
+def series_clock(ical_text, zid, wall, local_start, allday, info):
+    """The Clock for a series whose first meeting is WALL in zone ZID, which Outlook shows at LOCAL_START."""
+    clock = Clock(ical_text, zid)
+    if allday or not zid:
+        if not allday and local_start is not None and abs(local_start - wall) <= dt.timedelta(hours=26):
+            clock.offset = local_start - wall      # a floating series: where Outlook puts it, as 1.8.33 had it
+        info["zone"] = "all day" if allday else "floating (this computer's time)"
+        return clock
+    if zid == "Z":
+        clock.zone = UTC
+        info["zone"] = "UTC"
+        return clock
+    cands = clock.candidates(zid)
+    near = local_start is not None and abs(local_start - wall) <= dt.timedelta(hours=26)
+    for z in cands:
+        if not near or abs(wall.replace(tzinfo=z).astimezone().replace(tzinfo=None) - local_start) < \
+                dt.timedelta(minutes=1):
+            clock.zone = z
+            info["zone"] = f"{zid} ({zone_label(z)})"
+            return clock
+    if near:                                     # no zone puts the first meeting where Outlook does: 1.8.33's way
+        clock.offset = local_start - wall
+        info["zone"] = (f"{zid}: " + ("its zone doesn't put the first meeting where Outlook does" if cands else
+                                      "not a zone this computer knows") + ", so Outlook's offset at the start")
+    else:
+        info["zone"] = f"{zid}: not a zone this computer knows, so its own clock"
+    return clock
+
+
+def expand(series, w0, w1, info=None):
     """The meetings of a recurring SERIES (an event record with its iCalendar data or Outlook's recurrence record)
-    that start in [w0, w1), as event records, or None when its rule can't be read."""
-    evs = ical_events(series.get("_ical", ""))
+    that start in [w0, w1), as event records, or None when its rule can't be read. INFO, a dict, is told which time
+    zone the meetings were worked out in."""
+    info = {} if info is None else info
+    ical = series.get("_ical", "")
+    evs = ical_events(ical)
     master = next((e for e in evs if "RRULE" in e and "RECURRENCE-ID" not in e), None)
     local_start = series.get("_start")
     duration = (series["_end"] - series["_start"]) if series.get("_end") and series.get("_start") else \
         dt.timedelta(hours=1)
-    exdates, overrides = set(), []
+    ex_local, ex_days, overrides = set(), set(), []
     if master is not None:
         rule = parse_rrule(ical_one(master, "RRULE")[1])
         p, v = ical_one(master, "DTSTART")
-        wall, allday = ical_time(p, v)
+        wall, allday, zid = ical_when(p, v)
         if wall is None:
             return None
         pe, ve = ical_one(master, "DTEND")
-        wall_end, _ = ical_time(pe, ve)
-        if wall_end and wall_end > wall:
+        wall_end, _, zid_end = ical_when(pe, ve)
+        if wall_end and wall_end > wall and zid_end == zid:
             duration = wall_end - wall
-        offset = (local_start - wall) if (local_start and not allday) else dt.timedelta(0)
-        if abs(offset) > dt.timedelta(hours=26):
-            offset = dt.timedelta(0)               # Outlook's start isn't this series' first meeting: no shift
+        clock = series_clock(ical, zid, wall, local_start, allday, info)
         for params, value in master.get("EXDATE", []):
             for x in value.split(","):
-                t, is_day = ical_time(params, x)
-                if t:
-                    exdates.add(t.date() if is_day else t)
+                t, is_day, z = ical_when(params, x)
+                if t is None:
+                    continue
+                if is_day:
+                    ex_days.add(t.date())
+                else:
+                    lt = clock.local(t, z)
+                    if lt is not None:
+                        ex_local.add(lt)
         uid = ical_one(master, "UID")[1]
         for e in evs:
             if "RECURRENCE-ID" in e and (not uid or ical_one(e, "UID")[1] in ("", uid)):
                 rp, rv = ical_one(e, "RECURRENCE-ID")
-                orig, _ = ical_time(rp, rv)
-                if orig:
-                    overrides.append((orig, e))
+                t, is_day, z = ical_when(rp, rv)
+                if t is not None:
+                    overrides.append((t.date() if is_day else clock.local(t, z), is_day, e))
     else:
         rule = rule_from_record(series.get("_record", ""))
         if not rule or not local_start:
             return None
-        wall, allday, offset = local_start, series.get("all_day", False), dt.timedelta(0)
+        allday = series.get("all_day", False)
+        wall, clock = local_start, Clock("")
+        tzn = series.get("_tzname", "")
+        z = zone_named(tzn) if tzn and not allday else None
+        if z is not None:                        # the record's days are the series' own: work them out there
+            wall = local_start.astimezone(z).replace(tzinfo=None)
+            clock.zid, clock.zone = tzn, z
+            info["zone"] = f"{tzn} ({zone_label(z)})"
+        else:
+            info["zone"] = "all day" if allday else "Outlook's time at the series' start" + (
+                f" ({tzn}: not a zone this computer knows)" if tzn else "")
     if not rule:
         return None
-    stop = (w1 - offset).date() + dt.timedelta(days=1)
+    stop = (w1 + dt.timedelta(days=2)).date()      # zones put a meeting a day either side of this computer's date
     dates = series_dates(rule, wall.date(), stop)
     if dates is None:
         return None
-    moved = {o for o, _ in overrides}
+    moved_local = {o for o, is_day, _ in overrides if o is not None and not is_day}
+    moved_days = {o for o, is_day, _ in overrides if is_day}
     out = []
     for d in dates:
         w = dt.datetime.combine(d, wall.time())
-        if w in exdates or d in exdates or w in moved:
+        if allday:
+            if d in ex_days or d in moved_days or w in ex_local:
+                continue
+            if w0.date() <= d < w1.date():
+                out.append(occurrence(series, w, w + duration))
             continue
-        start = w + offset
-        if w0 <= start < w1 or (allday and w0.date() <= d < w1.date()):
+        start = clock.local(w)
+        if start is None or d in ex_days or start in ex_local or start in moved_local:
+            continue
+        if w0 <= start < w1:
             out.append(occurrence(series, start, start + duration))
-    for orig, e in overrides:
+    for _, _, e in overrides:
         if ical_one(e, "STATUS")[1].strip().upper() == "CANCELLED":
             continue
         sp, sv = ical_one(e, "DTSTART")
         ep, evv = ical_one(e, "DTEND")
-        s0, _ = ical_time(sp, sv)
-        e0, _ = ical_time(ep, evv)
-        if not s0:
+        s0, s_day, sz = ical_when(sp, sv)
+        e0, _, ez = ical_when(ep, evv)
+        if s0 is None:
             continue
-        start = s0 + offset
-        if w0 <= start < w1:
-            occ = occurrence(series, start, (e0 + offset) if e0 else start + duration)
+        start = s0 if s_day else clock.local(s0, sz)
+        end = (e0 if s_day else clock.local(e0, ez)) if e0 is not None else None
+        if start is None:
+            continue
+        if w0 <= start < w1 or (s_day and w0.date() <= start.date() < w1.date()):
+            occ = occurrence(series, start, end if end is not None and end > start else start + duration)
             summ = ical_one(e, "SUMMARY")[1]
             if summ:
                 occ["subject"] = occ["title"] = summ.replace("\\,", ",").replace("\\;", ";")
@@ -1101,25 +1544,98 @@ PARTSTAT = {"ACCEPTED": "accepted", "DECLINED": "declined", "TENTATIVE": "tentat
 
 
 def addr_of(v):
-    return re.sub(r"(?i)^mailto:", "", (v or "").strip()).strip().lower()
+    return re.sub(r"(?i)^mailto:", "", (v or "").strip()).strip().strip("<>").lower()
 
 
-def response(ical_evs, org, status, people, mine, names):
-    """Your answer to a meeting: organizer, accepted, tentative, declined, not responded, or none (no invitation)."""
-    mine = {m.lower() for m in mine if m}
+# Who you are in an invitation (1.8.34): Exchange delivers invitations to an alias as often as to the account's own
+# address, so your answer is found by any of your addresses (your accounts', and the aliases in KITMAIL_ME), or by
+# your name (your accounts' names, the names in KITMAIL_ME, and OWNER_NAME): "Doe, Jane" and "Jane Doe" are the same
+# name; initials, titles, and a bracketed note like "(Ops)" are left out of the match.
+NAME_SKIP = {"jr", "sr", "ii", "iii", "iv", "dr", "mr", "mrs", "ms", "rev", "phd", "md", "esq"}
+
+
+def name_key(s):
+    """A name as the set of its words, so "Doe, Jane (Ops)" and "Jane Doe" match; an address gives its local part's."""
+    s = re.sub(r"<[^>]*>|\([^)]*\)|\[[^\]]*\]", " ", s or "").strip().strip("\"'").strip()
+    if "@" in s and not re.search(r"\s", s):
+        s = re.sub(r"[._+-]+", " ", s.split("@")[0])
+    if "," in s:
+        last, _, first = s.partition(",")
+        s = f"{first} {last}"
+    return frozenset(t for t in re.findall(r"[^\W\d_]+", s.lower()) if len(t) > 1 and t not in NAME_SKIP)
+
+
+class Me:
+    """Your addresses and names, as kitmail finds you in an invitation."""
+
+    def __init__(self, addrs=(), names=()):
+        self.addrs = {addr_of(a) for a in addrs if a and "@" in a}
+        self.keys = []
+        for n in names:
+            k = name_key(n)
+            if len(k) >= 2 and k not in self.keys:        # one word ("Jane") is too little to be sure it's you
+                self.keys.append(k)
+
+    def name(self, s):
+        k = name_key(s)
+        return bool(k) and any(mk <= k for mk in self.keys)
+
+    def who(self, params, value):
+        """Whether an ORGANIZER or ATTENDEE line is you: by address, else by its name (CN), else, with no name, by the
+        address's local part."""
+        a = addr_of(value)
+        if a and a in self.addrs:
+            return True
+        cn = (params or {}).get("CN", "").strip()
+        if cn:
+            return self.name(cn)
+        return "@" in a and self.name(a)
+
+
+def identity(addrs, names):
+    """You, from your Outlook accounts' ADDRS and NAMES, the aliases and names in KITMAIL_ME (separated by
+    semicolons: jane.doe@example.com; Doe, Jane), and OWNER_NAME."""
+    more_addrs, more_names = [], []
+    for part in setting("KITMAIL_ME").split(";"):
+        part = part.strip()
+        if "@" in part:
+            more_addrs += [x for x in re.split(r"[,\s]+", part) if "@" in x]
+        elif part:
+            more_names.append(part)
+    owner = setting("OWNER_NAME")
+    names = [n for n in names if n and n.strip().lower() != "missing value"] + more_names + ([owner] if owner else [])
+    return Me(list(addrs) + more_addrs, names)
+
+
+def answer_of(status):
+    st = (status or "").lower()
+    if not st or st == "missing value":
+        return ""
+    return ("accepted" if "accept" in st and "tentat" not in st else "tentative" if "tentat" in st else
+            "declined" if "declin" in st else "not responded")
+
+
+def response(ical_evs, org, atts, people, me):
+    """Your answer to a meeting: organizer, accepted, tentative, declined, not responded, or none (no invitation, or
+    you aren't in it). From the iCalendar data's ORGANIZER and ATTENDEE lines; else from the attendees Outlook lists
+    (address, name, and status, read only when there's no iCalendar data); else from the organizer's name."""
     ev = next((e for e in ical_evs if "RECURRENCE-ID" not in e), ical_evs[0] if ical_evs else None)
     if ev:
-        if addr_of(ical_one(ev, "ORGANIZER")[1]) in mine:
+        p, v = ical_one(ev, "ORGANIZER")
+        if v and me.who(p, v):
             return "organizer"
         for params, value in ev.get("ATTENDEE", []):
-            if addr_of(value) in mine:
+            if me.who(params, value):
                 return PARTSTAT.get(params.get("PARTSTAT", "").upper(), "not responded")
-    st = (status or "").lower()
-    if st:
-        return ("accepted" if "accept" in st and "tentat" not in st else "tentative" if "tentat" in st else
-                "declined" if "declin" in st else "not responded")
-    o = (org or "").lower()
-    if o and (any(m in o for m in mine) or any(n and n.lower() == o.strip() for n in names)):
+    if "\x1c" in (atts or "") or "\x1d" in (atts or ""):
+        for entry in (atts or "").split("\x1d"):
+            addr, nm, status = (entry.split("\x1c") + ["", "", ""])[:3]
+            if (addr and addr_of(addr) in me.addrs) or (nm and me.name(nm)):
+                return answer_of(status) or "not responded"
+    elif answer_of(atts):                   # 1.8.33's record: your status alone
+        return answer_of(atts)
+    o = (org or "").strip()
+    if o and (any(a in o.lower() for a in me.addrs) or me.name(re.sub(r"<[^>]*>", " ", o))):
         return "organizer"
     return "none"                       # no invitation, or you can't be found in it
 
@@ -1149,47 +1665,68 @@ def stamp_time(s):
         return None
 
 
-def event_of(f, mine, names):
-    subj, start, end, allday, loc, org, people, fb, rec, cal, acct, eid, occ, src, ical, rtext, myst = f
+FIELDS = 18                              # an event record's fields (1.8.34 added the series' time zone name)
+
+
+def event_of(f, me):
+    subj, start, end, allday, loc, org, people, fb, rec, cal, acct, eid, occ, src, ical, rtext, atts, tzn = f[:FIELDS]
     try:
         n = int(people or 0)
     except ValueError:
         n = 0
     evs = ical_events(ical) if ical else []
     iso = lambda s: s.replace(" ", "T") + ":00" if s else ""          # noqa: E731
-    me = response(evs, org, myst, n, mine, names)
+    mine = response(evs, org, atts, n, me)
     sa = show_as(fb, evs)
     return {"id": eid, "subject": subj, "title": subj, "start": iso(start), "end": iso(end), "all_day": allday == "true",
             "location": loc, "organizer": org, "attendees": n, "has_attendees": n > 0, "show_as": sa, "free_busy": sa,
-            "my_response": me, "i_organize": me == "organizer", "recurring": rec == "true", "calendar": cal,
-            "_ical": ical, "_record": rtext, "_start": stamp_time(start), "_end": stamp_time(end)}
+            "my_response": mine, "i_organize": mine == "organizer", "recurring": rec == "true", "calendar": cal,
+            "_ical": ical, "_record": rtext, "_tzname": tzn, "_start": stamp_time(start), "_end": stamp_time(end)}
 
 
-def calendar(frm, to):
-    """Events from FRM to TO, each meeting of a recurring series on its own, as kitcal gives them (with my_response,
-    i_organize, and show_as, also as free_busy)."""
-    ex = exclusions(CAL_CONFIG, "calendar")
+def series_of(f):
+    """A "#series" row: id, start, end, all day, iCalendar data, recurrence record, time zone name."""
+    _, eid, start, end, ad, ical, rtext, tzn = (list(f) + [""] * 8)[:8]
+    return {"id": eid, "_start": stamp_time(start), "_end": stamp_time(end), "all_day": ad == "true", "_ical": ical,
+            "_record": rtext, "_tzname": tzn, "subject": ""}
+
+
+def calendar(frm, to=None):
+    """Events from FRM's day through TO's (FRM's alone with no TO), each meeting of a recurring series on its own, as
+    kitcal gives them (with my_response, i_organize, and show_as, also as free_busy)."""
     today = this_day()
-    a, b = parse_day(frm, today), parse_day(to, today)
-    if b <= a:
-        b = a + 1
+    a, b = window(frm, to, today)
+    return calendar_days(a, b, today)
+
+
+def calendar_days(a, b, today=None):
+    """The events that overlap days [A, B) from today (an all-day Out of Office that began earlier counts), and each
+    meeting of a recurring series that starts in them."""
+    ex = exclusions(CAL_CONFIG, "calendar")
+    today = today or this_day()
     w0 = dt.datetime.combine(today + dt.timedelta(days=a), dt.time())
     w1 = dt.datetime.combine(today + dt.timedelta(days=b), dt.time())
-    mine, names, out, series, notes = [], [], [], [], []
-    for f in records(osascript(script_calendar(a, b, ex)), 17):
+    addrs, names, rows, series, notes = [], [], [], [], []
+    for f in records(osascript(script_calendar(a, b, ex)), FIELDS):
         if f[0] == "#mine":
-            mine = [x for x in f[1:] if x]
-            continue
-        if f[0] == "#series":
-            _, eid, st, en, ad, ical, rtext = f[:7]
-            series.append({"id": eid, "_start": stamp_time(st), "_end": stamp_time(en), "all_day": ad == "true",
-                           "_ical": ical, "_record": rtext})
-            continue
+            addrs = [x for x in f[1:] if x]
+        elif f[0] == "#names":
+            names = [x for x in f[1:] if x]
+        elif f[0] == "#series":
+            series.append(series_of(f))
+        else:
+            rows.append(f)
+    me = identity(addrs, names)
+    out = []
+    for f in rows:
         nm, em = split_acct(f[10])
         if ex and (not (f[9] or nm or em) or excluded([f[9], nm, em], ex)):
             continue
-        ev = event_of(f, mine, names)
-        out.append(ev)
+        ev = event_of(f, me)
+        s0 = ev["_start"]
+        if s0 is None or (s0 < w1 and max(ev["_end"] or s0, s0 + dt.timedelta(minutes=1)) > w0
+                          and not (ev["recurring"] and s0 < w0)):
+            out.append(ev)               # a series' first meeting from before the window isn't shown; its rule is
         if ev["recurring"] and (ev["_ical"] or ev["_record"]):
             more = expand(ev, w0, w1)
             if more is None:
@@ -1198,30 +1735,30 @@ def calendar(frm, to):
                 out += more
     wanted, unread = [], []
     for s_ in series:
-        got = expand(dict(s_, subject=""), w0, w1)
+        got = expand(s_, w0, w1)
         if got is None:
             unread.append(s_)
         elif got:
             wanted.append(s_)
     if wanted:
-        for f in records(osascript(script_series([s["id"] for s in wanted if s["id"].isdigit()], ex)), 17):
+        for f in records(osascript(script_series([s["id"] for s in wanted if s["id"].isdigit()], ex)), FIELDS):
             nm, em = split_acct(f[10])
             if ex and (not (f[9] or nm or em) or excluded([f[9], nm, em], ex)):
                 continue
-            ev = event_of(f, mine, names)
+            ev = event_of(f, me)
             more = expand(ev, w0, w1)
             if more is None:
                 notes.append(ev["subject"])
             else:
                 out += more
     seen, final = set(), []
+    lo, hi = w0.strftime("%Y-%m-%dT%H:%M:00"), w1.strftime("%Y-%m-%dT%H:%M:00")
     for ev in sorted(out, key=lambda e: (e["start"], 0 if not e.get("occurrence") else 1)):
         key = (ev["subject"].strip().lower(), ev["start"])
         if key in seen:
             continue
         seen.add(key)
-        if ev.get("occurrence") and not ev.get("all_day") and \
-                not (w0.strftime("%Y-%m-%dT%H:%M:00") <= ev["start"] < w1.strftime("%Y-%m-%dT%H:%M:00")):
+        if ev.get("occurrence") and not ev.get("all_day") and not (lo <= ev["start"] < hi):
             continue                     # Outlook chose the window's own events; a series' meetings are checked here
         final.append({k: v for k, v in ev.items() if not k.startswith("_")})
     if notes or unread:
@@ -1230,33 +1767,44 @@ def calendar(frm, to):
     return final
 
 
+BLOCKS_ALL_DAY = ("busy", "out of office")
+
+
 def busy_of(evs):
-    """The meetings that take your time: not all day, not shown as free, not declined, not cancelled."""
+    """The time that's taken, as (start, end, event): meetings not shown as free, not declined, not cancelled; and,
+    from 1.8.34, all-day events shown as busy or Out of Office, for the whole of each day they cover (an all-day event
+    shown as free, a holiday say, or tentative, takes nothing)."""
     out = []
     for e in evs:
-        if e.get("all_day") or e.get("show_as") == "free" or e.get("my_response") == "declined":
-            continue
-        if re.match(r"(?i)^\s*cancel+ed\s*:", e.get("subject", "")):
+        if e.get("my_response") == "declined" or re.match(r"(?i)^\s*cancel+ed\s*:", e.get("subject", "")):
             continue
         s, en = stamp_time(e["start"][:16].replace("T", " ")), stamp_time(e["end"][:16].replace("T", " "))
-        if s and en and en > s:
+        if e.get("all_day"):
+            if e.get("show_as") not in BLOCKS_ALL_DAY or not s:
+                continue
+            if not en or en <= s:
+                en = s + dt.timedelta(days=1)
+            out.append((s, en, e))
+        elif e.get("show_as") != "free" and s and en and en > s:
             out.append((s, en, e))
     return sorted(out, key=lambda x: x[0])
 
 
 def free_time(date_s, frm, to):
-    """kitcal free's answer: the busy blocks merged, and the open ones, between FRM and TO on a day."""
+    """kitcal free's answer: the busy blocks merged, and the open ones, between FRM and TO on a day (both default to
+    your working hours, else 08:00 to 21:00)."""
     today = this_day()
     d = today + dt.timedelta(days=parse_day(date_s or "today", today))
+    day_from, day_to = working_hours()
     try:
-        ws = dt.datetime.combine(d, dt.datetime.strptime(frm or "08:00", "%H:%M").time())
-        we = dt.datetime.combine(d, dt.datetime.strptime(to or "21:00", "%H:%M").time())
+        ws = dt.datetime.combine(d, dt.datetime.strptime(frm or day_from, "%H:%M").time())
+        we = dt.datetime.combine(d, dt.datetime.strptime(to or day_to, "%H:%M").time())
     except ValueError:
         raise Fail("--from and --to are times like 08:00")
     if we <= ws:
         raise Fail("--to must be after --from")
     off = (d - today).days
-    blocks = [(max(s, ws), min(e, we)) for s, e, _ in busy_of(calendar(f"{off:+d}", f"{off + 1:+d}"))
+    blocks = [(max(s, ws), min(e, we)) for s, e, _ in busy_of(calendar_days(off, off + 1, today))
               if s < we and e > ws]
     merged = []
     for s, e in sorted(blocks):
@@ -1277,18 +1825,23 @@ def free_time(date_s, frm, to):
 
 
 def conflicts(frm, to):
-    """Meetings that overlap: each pair, with how many minutes they share."""
+    """Meetings that overlap, each pair with how many minutes they share; a meeting during an all-day busy or Out of
+    Office event clashes with it (two all-day events don't)."""
     evs = busy_of(calendar(frm, to))
     out = []
     for i, (s1, e1, a) in enumerate(evs):
         for s2, e2, b in evs[i + 1:]:
             if s2 >= e1:
                 break
+            if a.get("all_day") and b.get("all_day"):
+                continue
             minutes = int((min(e1, e2) - s2).total_seconds() // 60)
             if minutes > 0:
                 pick = lambda e: {"subject": e["subject"], "start": e["start"], "end": e["end"],  # noqa: E731
+                                  "all_day": bool(e.get("all_day")), "show_as": e.get("show_as", ""),
                                   "my_response": e.get("my_response", ""), "organizer": e.get("organizer", "")}
-                out.append({"date": s1.date().isoformat(), "first": pick(a), "second": pick(b), "minutes": minutes})
+                out.append({"date": max(s1, s2).date().isoformat(), "first": pick(a), "second": pick(b),
+                            "minutes": minutes})
     return out
 
 
@@ -1321,32 +1874,36 @@ def calendar_text(evs):
 
 
 def recurring_report(frm, to):
-    """Each recurring series Outlook has (outside the exclusion list), how its rule was read, and its meetings in the
-    window: for checking the expansion against Outlook's own calendar view."""
+    """Each recurring series Outlook has (outside the exclusion list), how its rule was read, the time zone its
+    meetings were worked out in, and its meetings in the window: for checking the expansion against Outlook's own
+    calendar view."""
     ex = exclusions(CAL_CONFIG, "calendar")
     today = this_day()
-    a, b = parse_day(frm, today), parse_day(to, today)
-    if b <= a:
-        b = a + 1
+    a, b = window(frm, to, today)
     w0 = dt.datetime.combine(today + dt.timedelta(days=a), dt.time())
     w1 = dt.datetime.combine(today + dt.timedelta(days=b), dt.time())
-    rows = []
-    for f in records(osascript(script_calendar(a, b, ex)), 17):
+    rows, nobody = [], Me()
+    for f in records(osascript(script_calendar(a, b, ex)), FIELDS):
         if f[0] == "#series":
-            _, eid, st, en, ad, ical, rtext = f[:7]
-            s = {"id": eid, "_start": stamp_time(st), "_end": stamp_time(en), "all_day": ad == "true", "_ical": ical,
-                 "_record": rtext, "subject": ""}
-        elif f[0] != "#mine" and f[8] == "true":
-            s = event_of(f, [], [])
+            s = series_of(f)
+        elif f[0] not in ("#mine", "#names") and f[8] == "true":
+            nm, em = split_acct(f[10])
+            if ex and (not (f[9] or nm or em) or excluded([f[9], nm, em], ex)):
+                continue
+            s = event_of(f, nobody)
         else:
             continue
         evs = ical_events(s["_ical"])
         rr = next((ical_one(e, "RRULE")[1] for e in evs if "RRULE" in e), "")
-        got = expand(s, w0, w1)
+        info = {}
+        got = expand(s, w0, w1, info)
         how = f"RRULE {rr}" if rr else ("Outlook's record: " + (
             ";".join(f"{k}={v}" for k, v in (rule_from_record(s["_record"]) or {}).items()) or "not read"))
-        rows.append(f"#{s['id']}  {s.get('subject') or '(series)'}: {how}; "
-                    + ("not expanded" if got is None else f"{len(got)} in the window"))
+        zone = f"; zone {info['zone']}" if info.get("zone") else ""
+        rows.append(f"#{s['id']}  {s.get('subject') or '(series)'}: {how}{zone}; "
+                    + ("not expanded" if got is None else f"{len(got)} in the window"
+                       + (": " + ", ".join(f"{day_label(e['start'])} {hm(e['start'])}" for e in got[:6])
+                          + (" ..." if len(got) > 6 else "") if got else "")))
     return "\n".join(rows) or "No recurring series."
 
 
@@ -1452,7 +2009,7 @@ def main(argv):
             for i, m in enumerate(listing("sent", days * 24, False, limit, timefield="time sent"), 1):
                 print(as_text(message(m["id"]), i), end="")
         elif cmd == "calendar":
-            evs = calendar(opt(args, "--from", "today"), opt(args, "--to", "+1"))
+            evs = calendar(opt(args, "--from", "today"), opt(args, "--to"))
             print(calendar_text(evs) if text else json.dumps(evs, ensure_ascii=False))
         elif cmd == "free":
             got = free_time(opt(args, "--date", "today"), opt(args, "--from"), opt(args, "--to"))
@@ -1465,9 +2022,10 @@ def main(argv):
         elif cmd == "conflicts":
             got = conflicts(opt(args, "--from", "today"), opt(args, "--to", "+7d"))
             if text:
-                print("\n".join(f"{day_label(c['first']['start'])} {hm(c['first']['start'])}-{hm(c['first']['end'])} "
-                                f"{c['first']['subject']} overlaps {hm(c['second']['start'])}-{hm(c['second']['end'])} "
-                                f"{c['second']['subject']} ({c['minutes']} min)" for c in got) or "No overlaps.")
+                span = lambda e: "all day" if e["all_day"] else f"{hm(e['start'])}-{hm(e['end'])}"  # noqa: E731
+                print("\n".join(f"{day_label(c['date'])} {span(c['first'])} {c['first']['subject']} overlaps "
+                                f"{span(c['second'])} {c['second']['subject']} ({c['minutes']} min)" for c in got)
+                      or "No overlaps.")
             else:
                 print(json.dumps(got, ensure_ascii=False))
         elif cmd == "recurring":

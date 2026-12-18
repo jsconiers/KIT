@@ -3154,6 +3154,14 @@
         "edit": true
       }
     },
+    "KITMAIL_ME": {
+      "type": "string",
+      "description": "With classic Outlook: other addresses meeting invitations reach you at (aliases) and other forms of your name, separated by semicolons, so kitmail finds your answer to a meeting; your Outlook accounts' addresses and names, and OWNER_NAME, count already.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Outlook: your aliases and names"
+      }
+    },
     "SECOND_OPINION_ASK": {
       "type": "string",
       "description": "When Kit has written a new document, it asks you whether to get a second opinion (kit-second-opinion offer), and sends one only on your yes; independent of SECOND_OPINION, the review loop's automatic one.",

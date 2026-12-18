@@ -230,7 +230,9 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 A mail or calendar that lives only in a desktop client the macOS tools don't cover needs its own local tool;
 name it in `calendar.md` and `meetings.md`. Classic Outlook for Mac is covered by `KITMAIL_APP="outlook"`:
 kitmail then reads its mail and calendar (`kitmail calendar`) through Outlook's own AppleScript, honours the
-same exclusion lists, and only opens drafts.
+same exclusion lists, and only opens drafts. It runs on the system's Python; Python 3.9 or newer (macOS's own is) has
+the time zone data a recurring series set in another zone is worked out with; an older one keeps Outlook's offset at
+the series' start.
 
 ## 3. Agents
 

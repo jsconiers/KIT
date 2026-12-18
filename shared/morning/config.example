@@ -212,6 +212,11 @@ EDITS_KEEP_DAYS="90"
 # (kitmail_outlook.py, through Outlook's AppleScript; new Outlook has none). The exclusion lists apply the same way
 # and drafts are only opened, never sent. Windows uses Outlook already.
 KITMAIL_APP="mail"
+# With classic Outlook (1.8.34): other addresses meeting invitations reach you at (aliases Exchange delivers to) and
+# other forms of your name, separated by semicolons, so kitmail finds your answer to a meeting, like
+# KITMAIL_ME="jane.doe@example.com; Doe, Jane". Your Outlook accounts' addresses and names, and OWNER_NAME, count
+# already. Your working hours in memory/context/calendar.md bound `kitmail free`'s day.
+KITMAIL_ME=""
 # The audio brief (kit-audio-brief): AUDIO_BRIEF="on" has the morning run read your personal text aloud into an audio
 # file and put it in Kit Output > Other > Audio brief, for the phone mirror. AUDIO_BRIEF_DETAIL="named" also names your
 # personal to-dos, dates, and renewals; "counts", the default, says only what the personal text says. Never work items

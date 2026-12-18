@@ -63,17 +63,19 @@ if key == "calendar series":
     open({str(LOG)!r} + ".series", "a").write(",".join(ids) + "\\n")
     sys.stdout.write("".join(fx["series"].get(i, "") for i in ids))
     sys.exit(0)
-if key == "calendar":                  # like Outlook: only the window's own events (and the series rows)
+if key == "calendar":                  # like Outlook: the events that overlap the window (and the series rows)
     import datetime, os, re
+    assert "whose start time < b and end time > a" in script
     t0 = datetime.date.fromisoformat(os.environ.get("KITMAIL_TODAY") or datetime.date.today().isoformat())
     a = int(re.search(r"set a to d0 \\+ \\((-?\\d+) \\* days\\)", script).group(1))
     b = int(re.search(r"set b to d0 \\+ \\((-?\\d+) \\* days\\)", script).group(1))
-    lo, hi = (t0 + datetime.timedelta(days=a)).isoformat(), (t0 + datetime.timedelta(days=b)).isoformat()
+    lo = (t0 + datetime.timedelta(days=a)).isoformat() + " 00:00"
+    hi = (t0 + datetime.timedelta(days=b)).isoformat() + " 00:00"
     keep = []
     for r in fx.get(key, "").split("\\x1e"):
         f = r.split("\\x1f")
-        if r and (f[0] == "#mine" or (f[0] == "#series" and f[2][:10] < lo) or
-                  (f[0] != "#series" and lo <= f[1][:10] < hi)):
+        if r and (f[0] in ("#mine", "#names") or (f[0] == "#series" and f[2] < lo) or
+                  (f[0] != "#series" and f[1] < hi and (f[2] or f[1]) > lo)):
             keep.append(r + "\\x1e")
     sys.stdout.write("".join(keep))
     sys.exit(0)
@@ -128,7 +130,13 @@ fixture = {
 FIX.write_text(json.dumps(fixture))
 (INST / "mail/config.json").write_text(json.dumps({"exclude": ["sam@example.com"]}))
 (INST / "calendar/config.json").write_text(json.dumps({"exclude": ["Family"]}))
-ENV = dict(os.environ, HOME=str(HOME), KITMAIL_OSASCRIPT=f"{sys.executable} {fake}")
+ENV = dict(os.environ, HOME=str(HOME), KITMAIL_OSASCRIPT=f"{sys.executable} {fake}", TZ="America/New_York",
+           KIT_DIR=str(HOME / "Claude/Agents/kit"))
+for _k in ("KITMAIL_ME", "OWNER_NAME"):
+    ENV.pop(_k, None)
+# The tool runs on New York time (TZ above), so its "today" is pinned to the one this test works from: on a computer
+# in another zone the two dates differ for part of the day.
+ENV.setdefault("KITMAIL_TODAY", __import__("datetime").date.today().isoformat())
 
 
 def km(*args, env=None):
@@ -347,8 +355,10 @@ try:
     cf = json.loads(out)
     ok(code == 0 and len(cf) == 1 and cf[0]["first"]["subject"] == "Standup" and cf[0]["minutes"] == 15,
        "conflicts: the overlapping pair and the minutes shared", out)
-    code, out, err = km("conflicts", "--to", "+1", "--text")
+    code, out, err = km("conflicts", "--to", "today", "--text")
     ok(code == 0 and out.strip() == "No overlaps.", "conflicts --text with none today", out)
+    code, out, err = km("conflicts", "--to", "+1", "--text")
+    ok(code == 0 and "Standup overlaps" in out, "--to includes its own day (1.8.34): tomorrow's clash is there", out)
     code, out, err = km("conflicts", "--text")
     ok(code == 0 and "Standup overlaps 09:15-10:00 Design review (15 min)" in out, "conflicts --text", out)
     code, out, err = km("recurring", "--to", "+7d")
@@ -356,6 +366,272 @@ try:
        and "FREQ=WEEKLY;INTERVAL=1;BYDAY=" in out, "recurring: how each series was read", out)
     code, out, err = km("calendar", "--to", "+7d", "--json")
     ok(code == 0 and len(json.loads(out)) == len(want), "--json is accepted (the default)", err)
+    FIX.write_text(json.dumps(fixture))
+
+    # ---- 1.8.34: what the live check against Outlook found
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("kitmail_outlook_under_test", TOOL)
+    K = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(K)
+    FS = "\x1c"
+
+    # AppleScript's own words can't name a variable: "st" (as in 1st) stopped 1.8.33's calendar from compiling.
+    RESERVED = set("""about above after against and apart around as aside at back before beginning behind below
+        beneath beside between but by considering contain contains continue copy div does eighth else end equal equals
+        error every exit false fifth first for fourth from front get given global if ignoring in instead into is it its
+        last local me middle mod my ninth not of on onto or over prop property put ref reference repeat return
+        returning script second set seventh since sixth some tell tenth that the then third through thru timeout times
+        to transaction true try until where while whose with without st nd rd th date text string list record number
+        integer real class item character word paragraph days weeks hours minutes pi space tab linefeed quote result
+        version id name count length contents weekday month year day time missing value current alias file application
+        app""".split())
+    scripts = {"accounts": K.script_accounts(), "inbox": K.script_list("inbox", 24),
+               "search": K.script_list("all", 720, False, 50, "budget"),
+               "sent": K.script_list("sent", 168, timefield="time sent"), "read": K.script_read("7"),
+               "calendar": K.script_calendar(0, 8, ("Family",)), "series": K.script_series(["1", "2"], ("Family",)),
+               "draft": K.script_draft(["pat@example.com"], ["lee@example.com"], "S", "<p>b</p>", "me@example.com"),
+               "check": K.script_check()}
+    bad = []
+    for sname, src in scripts.items():
+        for line in src.splitlines():
+            ln, names = line.strip(), []
+            for pat in (r"set (\w+) to\b", r"repeat with (\w+) (?:in|from)\b", r"on error (\w+)\s*$"):
+                m = re.match(pat, ln)
+                if m:
+                    names.append(m.group(1))
+            m = re.match(r"on (\w+)\(([^)]*)\)", ln)
+            if m:
+                names += [m.group(1)] + [x.strip() for x in m.group(2).split(",") if x.strip()]
+            bad += [(sname, x, ln) for x in names if x.lower() in RESERVED]
+    ok(not bad, "no AppleScript word (st, end, time, ...) names a variable, a handler, or its parameters", bad[:5])
+    sdef = pathlib.Path("/Applications/Microsoft Outlook.app/Contents/Resources/Outlook.sdef")
+    osac = shutil.which("osacompile")
+    if sys.platform == "darwin" and sdef.exists() and osac:
+        fails = []
+        for sname, src in scripts.items():
+            f = T / f"{sname}.applescript"
+            f.write_text(src)
+            r = subprocess.run([osac, "-o", str(T / f"{sname}.scpt"), str(f)], capture_output=True, text=True,
+                               timeout=120)
+            if r.returncode != 0:
+                fails.append((sname, (r.stderr.strip().splitlines() or ["?"])[-1]))
+        ok(not fails, "every script compiles against Outlook's own dictionary (osacompile; Outlook isn't opened)",
+           fails)
+    else:
+        print("skip compiling against Outlook's dictionary (Outlook isn't on this computer)")
+
+    ok(K.window("today", "+7d", T0) == (0, 8) and K.window("+1", None, T0) == (1, 2)
+       and K.window("+3", "+1", T0) == (3, 4), "--to includes its own day; no --to is --from's day alone", "")
+    me = K.Me(["me@example.com"], ["Jane Doe"])
+    ok(me.name("Doe, Jane") and me.name("Jane Q. Doe (Ops)") and me.name("Dr. Jane Doe Jr.")
+       and not me.name("Doe, Alex") and not me.name("Jane") and not K.Me([], ["Jane"]).keys,
+       "your name matches in either order, initials, titles, and notes aside; another name or one word doesn't", "")
+    ok(me.who({"CN": "Doe, Jane"}, "mailto:jane.doe@example.com") and me.who({}, "MAILTO:ME@example.com")
+       and me.who({}, "mailto:jane.doe@example.com")
+       and not me.who({"CN": "Pat Lee"}, "mailto:jane.doe@example.com")
+       and not me.who({}, "mailto:alex.doe@example.com"),
+       "an attendee is you by your address, by name, or, with no name, by the address's own name", "")
+    ok(K.clock_range("08:00-18:00, Eastern") == ("08:00", "18:00") and K.clock_range("8am to 6pm") == ("08:00", "18:00")
+       and K.clock_range("8:30-5:30") == ("08:30", "17:30") and K.clock_range("not set.") is None,
+       "working hours read as they're written", "")
+    wk = ("days of week:{sunday:false, monday:false, tuesday:true, wednesday:false, thursday:false, friday:false, "
+          "saturday:false, all days:false, weekdays:false, weekends:false}")
+    r1 = K.rule_from_record("Can't make {recurrence type:relative monthly, occurrence interval:1, ordinal:2, " + wk +
+                            ", end date:{end type:no end type, data:missing value}} into type number.")
+    r2 = K.rule_from_record("Can't make {recurrence type:relative yearly, occurrence interval:1, month number:3, "
+                            "ordinal:5, " + wk + ", end date:{end type:end numbered type, data:10}} into type number.")
+    ok(r1 == {"FREQ": "MONTHLY", "INTERVAL": "1", "BYDAY": "TU", "BYSETPOS": "2"}
+       and r2 == {"FREQ": "YEARLY", "INTERVAL": "1", "BYDAY": "TU", "BYSETPOS": "-1", "BYMONTH": "3", "COUNT": "10"},
+       "Outlook's recurrence record: the week of the month as a number (5 is the last), the month number", (r1, r2))
+    vtz_eu = ["BEGIN:VTIMEZONE", "TZID:Custom Europe", "BEGIN:STANDARD", "DTSTART:16011025T030000",
+              "RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "END:STANDARD",
+              "BEGIN:DAYLIGHT", "DTSTART:16010329T020000", "RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3",
+              "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "END:DAYLIGHT", "END:VTIMEZONE"]
+    rz = K.RuleZone("Custom Europe", K.ical_zones("\r\n".join(["BEGIN:VCALENDAR", *vtz_eu, "END:VCALENDAR"]))
+                    ["custom europe"])
+    off = lambda *a: rz.utcoffset(dt.datetime(*a))                              # noqa: E731
+    H = dt.timedelta(hours=1)
+    ok(off(2026, 9, 1, 15) == 2 * H and off(2026, 10, 27, 15) == H and off(2026, 3, 29, 1) == H
+       and off(2026, 3, 29, 3) == 2 * H and off(2027, 1, 10, 12) == H
+       and dt.datetime(2026, 10, 27, 14, tzinfo=dt.timezone.utc).astimezone(rz).hour == 15,
+       "a VTIMEZONE's own rules: summer and winter, changing on the last Sundays of March and October", "")
+
+    fl = {"id": "9", "_start": dt.datetime(2026, 12, 1, 11, 0), "_end": dt.datetime(2026, 12, 1, 12, 0),
+          "_record": "", "subject": "Floating",
+          "_ical": ical(vevent("UID:f1", "DTSTART:20261201T090000", "DTEND:20261201T100000",
+                               "RRULE:FREQ=WEEKLY;BYDAY=TU", "EXDATE:20261208T090000"))}
+    got = K.expand(fl, dt.datetime(2026, 12, 7), dt.datetime(2026, 12, 21))
+    ok([(g["start"], g["end"]) for g in got] == [("2026-12-15T11:00:00", "2026-12-15T12:00:00")],
+       "a series with no zone of its own keeps Outlook's time for it, its EXDATE too (as in 1.8.33)", got)
+
+    def ev18(subj, start, end, ics="", fb="busy", people="2", allday=False, rec=False, eid="", src="window", rtext="",
+             atts="", tzn="", org="Ops"):
+        return rec_(subj, start, end, "true" if allday else "false", "", org, people, fb, "true" if rec else "false",
+                    "Calendar", f"Work{GS}me@example.com", eid, "false", src, ics, rtext, atts, tzn)
+
+    jane = 'ATTENDEE;CN="Doe, Jane";PARTSTAT=ACCEPTED:mailto:jane.doe@example.com'
+    s601 = ical(vevent("UID:u601", "DTSTART;TZID=India Standard Time:20260804T180000",
+                       "DTEND;TZID=India Standard Time:20260804T183000", "RRULE:FREQ=WEEKLY;BYDAY=TU",
+                       "SUMMARY:Release status", "ORGANIZER;CN=Ops:mailto:ops@example.com", jane))
+    s602 = "\r\n".join(["BEGIN:VCALENDAR", "BEGIN:VTIMEZONE", "TZID:Customized Time Zone", "BEGIN:STANDARD",
+                        "DTSTART:16010101T000000", "TZOFFSETFROM:+0530", "TZOFFSETTO:+0530", "END:STANDARD",
+                        "END:VTIMEZONE",
+                        vevent("UID:u602", "DTSTART;TZID=Customized Time Zone:20260805T180000",
+                               "DTEND;TZID=Customized Time Zone:20260805T190000", "RRULE:FREQ=WEEKLY;BYDAY=WE",
+                               "SUMMARY:Custom zone sync"), "END:VCALENDAR"])
+    r603 = ("Can't make {recurrence type:weekly, occurrence interval:1, days of week:{sunday:false, monday:true, "
+            "tuesday:false, wednesday:false, thursday:false, friday:false, saturday:false}, "
+            "end date:{end type:no end type, data:missing value}} into type number.")
+    s604 = ical(vevent("UID:u604", "DTSTART;TZID=Mars Standard Time:20260806T100000",
+                       "DTEND;TZID=Mars Standard Time:20260806T110000", "RRULE:FREQ=WEEKLY;BYDAY=TH", "SUMMARY:Mars"))
+    s605 = ical(vevent("UID:u605", "DTSTART;TZID=Eastern Standard Time:20260807T100000",
+                       "DTEND;TZID=Eastern Standard Time:20260807T110000", "RRULE:FREQ=WEEKLY;BYDAY=FR",
+                       "SUMMARY:Skewed"))
+    cal3 = (rec_("#mine", "me@example.com") + rec_("#names", "Jane Doe")
+            + ev18("Out of Office", "2026-12-20 00:00", "2026-12-24 00:00", fb="out of office", people="0",
+                   allday=True, eid="21")
+            + ev18("Holiday", "2026-12-24 00:00", "2026-12-25 00:00", fb="free", people="0", allday=True, eid="22")
+            + ev18("Busy all day", "2026-12-23 00:00", "2026-12-24 00:00", people="0", allday=True, eid="23")
+            + ev18("Year-end review", "2026-12-22 10:00", "2026-12-22 11:00",
+                   ical(vevent("UID:y1", "ORGANIZER;CN=Boss:mailto:boss@example.com", jane)), eid="24")
+            + ev18("Vendor call", "2026-12-18 14:00", "2026-12-18 15:00",
+                   ical(vevent("UID:y2", "ATTENDEE;PARTSTAT=TENTATIVE:mailto:jdoe-alias@example.com")), eid="25")
+            + ev18("Hallway sync", "2026-12-18 16:00", "2026-12-18 16:30",
+                   ical(vevent("UID:y3", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:jane.doe@example.com")), eid="26")
+            + ev18("Board prep", "2026-12-18 09:00", "2026-12-18 10:00",
+                   ical(vevent("UID:y4", 'ATTENDEE;CN="Doe, Alex";PARTSTAT=ACCEPTED:mailto:alex.doe@example.com')),
+                   eid="27")
+            + ev18("No invite data", "2026-12-21 13:00", "2026-12-21 13:30", "", eid="28",
+                   atts=f"boss@example.com{FS}Boss{FS}accepted{GS}jdoe-alias@example.com{FS}Jane Doe{FS}"
+                        f"tentatively accepted{GS}")
+            + ev18("Last week's offsite", "2026-12-10 00:00", "2026-12-12 00:00", fb="out of office", people="0",
+                   allday=True, eid="29")
+            + ev18("Long master", "2026-08-08 15:00", "2026-12-31 00:00", ical(vevent(
+                "UID:u610", "DTSTART:20260808T150000", "DTEND:20260808T160000", "RRULE:FREQ=WEEKLY;BYDAY=SA",
+                "SUMMARY:Long master")), rec=True, eid="610")
+            + rec_("#series", "601", "2026-08-04 08:30", "2026-08-04 09:00", "false", s601, "")
+            + rec_("#series", "602", "2026-08-05 08:30", "2026-08-05 09:30", "false", s602, "")
+            + rec_("#series", "603", "2026-08-03 08:30", "2026-08-03 09:00", "false", "", r603, "India Standard Time")
+            + rec_("#series", "604", "2026-08-06 13:00", "2026-08-06 14:00", "false", s604, "")
+            + rec_("#series", "605", "2026-08-07 11:00", "2026-08-07 12:00", "false", s605, ""))
+    ser3 = {"601": ev18("Release status", "2026-08-04 08:30", "2026-08-04 09:00", s601, rec=True, eid="601",
+                        src="series"),
+            "602": ev18("Custom zone sync", "2026-08-05 08:30", "2026-08-05 09:30", s602, rec=True, eid="602",
+                        src="series"),
+            "603": ev18("Record series", "2026-08-03 08:30", "2026-08-03 09:00", "", rec=True, eid="603",
+                        src="series", rtext=r603, tzn="India Standard Time", people="0"),
+            "604": ev18("Mars sync", "2026-08-06 13:00", "2026-08-06 14:00", s604, rec=True, eid="604", src="series"),
+            "605": ev18("Skewed", "2026-08-07 11:00", "2026-08-07 12:00", s605, rec=True, eid="605", src="series")}
+    FIX.write_text(json.dumps(dict(fixture, calendar=cal3, series=ser3)))
+    E3 = dict(ENV, KITMAIL_TODAY="2026-12-17", KITMAIL_ME="jdoe-alias@example.com")
+    code, out, err = km("calendar", "--from", "today", "--to", "+7d", env=E3)
+    ev = json.loads(out) if code == 0 else []
+    got = [(e["start"][:16], e["end"][11:16], e["subject"]) for e in ev]
+    want = [("2026-12-17T13:00", "14:00", "Mars sync"), ("2026-12-18T09:00", "10:00", "Board prep"),
+            ("2026-12-18T11:00", "12:00", "Skewed"), ("2026-12-18T14:00", "15:00", "Vendor call"),
+            ("2026-12-18T16:00", "16:30", "Hallway sync"), ("2026-12-19T15:00", "16:00", "Long master"),
+            ("2026-12-20T00:00", "00:00", "Out of Office"),
+            ("2026-12-21T07:30", "08:00", "Record series"), ("2026-12-21T13:00", "13:30", "No invite data"),
+            ("2026-12-22T07:30", "08:00", "Release status"), ("2026-12-22T10:00", "11:00", "Year-end review"),
+            ("2026-12-23T00:00", "00:00", "Busy all day"), ("2026-12-23T07:30", "08:30", "Custom zone sync"),
+            ("2026-12-24T00:00", "00:00", "Holiday"), ("2026-12-24T13:00", "14:00", "Mars sync")]
+    ok(code == 0 and got == want, "a series set in India time: 08:30 here in August, 07:30 on 22-Dec (by the Windows "
+       "zone name, by its VTIMEZONE, and from Outlook's record); --to's own day included; a series whose end Outlook "
+       "gives as its own shows its meetings, not its first one from August", (got, err))
+    by = {e["subject"]: e for e in ev}
+    ok({k: by[k]["my_response"] for k in ("Year-end review", "Vendor call", "Hallway sync", "Board prep",
+                                           "No invite data", "Release status", "Out of Office")} ==
+       {"Year-end review": "accepted", "Vendor call": "tentative", "Hallway sync": "accepted", "Board prep": "none",
+        "No invite data": "tentative", "Release status": "accepted", "Out of Office": "none"},
+       "my_response finds you by your name and by an alias in KITMAIL_ME, not by another person's name",
+       {k: v["my_response"] for k, v in by.items()})
+    code, out, err = km("calendar", "--from", "today", "--to", "+7d", env=dict(E3, KITMAIL_ME=""))
+    ok(code == 0 and {e["subject"]: e["my_response"] for e in json.loads(out)}["Vendor call"] == "none",
+       "without the alias that invitation isn't yours", out[:300])
+    (INST / "shared/morning").mkdir(parents=True, exist_ok=True)
+    cfg = INST / "shared/morning/config"
+    cfg.write_text('OWNER_NAME="Jane Doe"\nKITMAIL_ME="jdoe-alias@example.com" # aliases\n')
+    nonames = cal3.replace(rec_("#names", "Jane Doe"), "")
+    FIX.write_text(json.dumps(dict(fixture, calendar=nonames, series=ser3)))
+    code, out, err = km("calendar", "--from", "today", "--to", "+7d", env=dict(E3, KITMAIL_ME=""))
+    got_ = {e["subject"]: e["my_response"] for e in json.loads(out)} if code == 0 else {}
+    ok(got_.get("Year-end review") == "accepted" and got_.get("Vendor call") == "tentative",
+       "OWNER_NAME and KITMAIL_ME are read from Kit's config too", (got_, err))
+    cfg.unlink()
+    cfg.parent.rmdir()                       # the wrapper's test below sets this folder up itself
+    FIX.write_text(json.dumps(dict(fixture, calendar=cal3, series=ser3)))
+    code, out, err = km("free", "--date", "2026-12-21", env=E3)
+    ok(code == 0 and json.loads(out) == {"date": "2026-12-21", "busy": [{"from": "2026-12-21 08:00",
+                                                                        "to": "2026-12-21 21:00"}], "free": []},
+       "free: an all-day Out of Office that began the day before takes the whole day", out)
+    cal_md = HOME / "Claude/Agents/kit/memory/context/calendar.md"
+    cal_md.parent.mkdir(parents=True, exist_ok=True)
+    cal_md.write_text("# Calendar\n\n- **Working hours and time zone:** 08:00-18:00, Eastern\n")
+    code, out, err = km("free", "--date", "2026-12-18", env=E3)
+    fr = json.loads(out) if code == 0 else {}
+    ok(fr.get("free") == [{"from": f"2026-12-18 {a}", "to": f"2026-12-18 {b}"} for a, b in
+                          (("08:00", "09:00"), ("10:00", "11:00"), ("12:00", "14:00"), ("15:00", "16:00"),
+                           ("16:30", "18:00"))],
+       "free: your working hours (memory/context/calendar.md) bound the day", out)
+    code, out, err = km("free", "--date", "2026-12-18", "--from", "07:00", "--to", "20:00", "--text", env=E3)
+    ok(code == 0 and "16:30-20:00" in out and "07:00-09:00" in out, "--from and --to still set the day", out)
+    cal_md.unlink()
+    code, out, err = km("free", "--date", "2026-12-24", env=E3)
+    ok(code == 0 and json.loads(out)["busy"] == [{"from": "2026-12-24 13:00", "to": "2026-12-24 14:00"}],
+       "an all-day event shown as free (a holiday) takes nothing", out)
+    code, out, err = km("conflicts", "--from", "today", "--to", "+7d", env=E3)
+    cf = json.loads(out) if code == 0 else []
+    pairs = [(c["date"], c["first"]["subject"], c["second"]["subject"], c["minutes"]) for c in cf]
+    ok(pairs == [("2026-12-21", "Out of Office", "Record series", 30), ("2026-12-21", "Out of Office",
+                                                                        "No invite data", 30),
+                 ("2026-12-22", "Out of Office", "Release status", 30), ("2026-12-22", "Out of Office",
+                                                                        "Year-end review", 60),
+                 ("2026-12-23", "Out of Office", "Custom zone sync", 60),
+                 ("2026-12-23", "Busy all day", "Custom zone sync", 60)],
+       "conflicts: meetings during an all-day Out of Office or busy day clash with it (two all-day events don't)",
+       (pairs, err))
+    code, out, err = km("conflicts", "--from", "today", "--to", "+7d", "--text", env=E3)
+    ok(code == 0 and "Tue 22-Dec all day Out of Office overlaps 07:30-08:00 Release status (30 min)" in out,
+       "conflicts --text names the day of the clash", out)
+    code, out, err = km("recurring", "--to", "+7d", env=E3)
+    ok(code == 0 and "#601  (series): RRULE FREQ=WEEKLY;BYDAY=TU; zone India Standard Time (Asia/Kolkata)" in out
+       and "Customized Time Zone (Customized Time Zone's VTIMEZONE)" in out
+       and "Outlook's record: FREQ=WEEKLY;INTERVAL=1;BYDAY=MO; zone India Standard Time (Asia/Kolkata)" in out
+       and "Mars Standard Time: not a zone this computer knows, so Outlook's offset at the start" in out
+       and "Eastern Standard Time: its zone doesn't put the first meeting where Outlook does" in out
+       and "Tue 22-Dec 07:30" in out, "recurring: the zone each series was worked out in", out)
+
+    # Europe changes its clocks a week before the US: a meeting set in Berlin time is an hour later here in between.
+    s701 = ical(vevent("UID:u701", "DTSTART;TZID=W. Europe Standard Time:20260901T150000",
+                       "DTEND;TZID=W. Europe Standard Time:20260901T160000", "RRULE:FREQ=WEEKLY;BYDAY=TU",
+                       "SUMMARY:Berlin weekly"))
+    s702 = "\r\n".join(["BEGIN:VCALENDAR", *vtz_eu,
+                        vevent("UID:u702", "DTSTART;TZID=Custom Europe:20260901T150000",
+                               "DTEND;TZID=Custom Europe:20260901T160000", "RRULE:FREQ=WEEKLY;BYDAY=TU",
+                               "EXDATE;TZID=Custom Europe:20261103T150000", "SUMMARY:Custom Europe weekly"),
+                        "END:VCALENDAR"])
+    s703 = ical(vevent("UID:u703", "DTSTART:20261001T130000Z", "DTEND:20261001T131500Z", "RRULE:FREQ=DAILY;COUNT=60",
+                       "SUMMARY:UTC stand"))
+    cal4 = (rec_("#mine", "me@example.com")
+            + rec_("#series", "701", "2026-09-01 09:00", "2026-09-01 10:00", "false", s701, "")
+            + rec_("#series", "702", "2026-09-01 09:00", "2026-09-01 10:00", "false", s702, "")
+            + rec_("#series", "703", "2026-10-01 09:00", "2026-10-01 09:15", "false", s703, ""))
+    ser4 = {"701": ev18("Berlin weekly", "2026-09-01 09:00", "2026-09-01 10:00", s701, rec=True, eid="701",
+                        src="series"),
+            "702": ev18("Custom Europe weekly", "2026-09-01 09:00", "2026-09-01 10:00", s702, rec=True, eid="702",
+                        src="series"),
+            "703": ev18("UTC stand", "2026-10-01 09:00", "2026-10-01 09:15", s703, rec=True, eid="703", src="series")}
+    FIX.write_text(json.dumps(dict(fixture, calendar=cal4, series=ser4)))
+    code, out, err = km("calendar", "--from", "today", "--to", "+8d", env=dict(ENV, KITMAIL_TODAY="2026-10-26"))
+    ev = json.loads(out) if code == 0 else []
+    got = [(e["start"][:16], e["subject"]) for e in ev if e["subject"] != "UTC stand"]
+    stand = {e["start"][:10]: e["start"][11:16] for e in ev if e["subject"] == "UTC stand"}
+    ok(got == [("2026-10-27T10:00", "Berlin weekly"), ("2026-10-27T10:00", "Custom Europe weekly"),
+               ("2026-11-03T09:00", "Berlin weekly")],
+       "Berlin time: 10:00 here the week Europe has changed its clocks and the US hasn't, 09:00 after; by the "
+       "Windows zone name and by a VTIMEZONE's own rules (whose EXDATE takes 3-Nov out)", (got, err))
+    ok(len(stand) == 9 and stand["2026-10-31"] == "09:00" and stand["2026-11-01"] == "08:00"
+       and stand["2026-11-03"] == "08:00", "a series set in UTC: 13:00 UTC is 09:00 here, then 08:00", stand)
     FIX.write_text(json.dumps(fixture))
 
     code, out, err = km("sent", "--text")

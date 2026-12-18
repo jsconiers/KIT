@@ -5,6 +5,30 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- The Outlook kitmail's calendar (`KITMAIL_APP="outlook"`), from a live check against Outlook and the copy it replaces:
+  - It ran at all: a variable named `st` is an ordinal suffix to AppleScript (as in 1st), so the calendar script
+    didn't compile. Renamed; a test now fails on any AppleScript word used as a variable or handler name, and, on a
+    Mac with Outlook, compiles every script against Outlook's own dictionary (without opening Outlook).
+  - A recurring series set in another time zone shows at the right time on each date: its meetings are worked out in
+    the series' own zone (an IANA or Windows zone name, else the VTIMEZONE rules in its iCalendar data, else Outlook's
+    own time zone for the series) and turned into this computer's time date by date, so a meeting at 18:00 India
+    time is 08:30 in New York in August and 07:30 in December, not 08:30 all year. A zone is used only when it puts
+    the series' first meeting where Outlook does. `kitmail recurring` says which zone each series used.
+  - `my_response` finds your answer when the invitation went to an alias: by any of your addresses (your accounts',
+    and the aliases in the new `KITMAIL_ME`) or your name (your accounts' names, `OWNER_NAME`, and names in
+    `KITMAIL_ME`; "Doe, Jane" and "Jane Doe" match). Accepted meetings had shown "none".
+  - `free` and `conflicts`: an all-day event shown as busy or Out of Office takes the whole day, including one that
+    began the day before (the calendar now reads every event that overlaps the window, as kitcal does), and a
+    meeting during it is a conflict; an all-day event shown as free, like a holiday, takes nothing. `free`'s day is
+    your working hours from memory/context/calendar.md ("Working hours and time zone"), else 08:00 to 21:00.
+  - `--to` includes its own day, as kitcal reads it (`calendar --to +7d` stopped the day before); with no `--to`,
+    `calendar` is `--from`'s day alone, as before. `conflicts --text` names the day of each clash.
+  - Outlook's recurrence record (used when a series has no iCalendar rule) is read with its week of the month as a
+    number, the way Outlook's dictionary gives it (5 is the last), and its month number.
+
 ## [1.8.33] - 2026-12-17
 
 ### Added
