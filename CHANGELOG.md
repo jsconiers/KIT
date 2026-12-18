@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.37] - 2026-12-17
 
 ### Added
 - `kit-chat AGENT`: a chat in the Claude app that's linked to this computer can have one of Kit's agents do some
