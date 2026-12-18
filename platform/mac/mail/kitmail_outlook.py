@@ -50,6 +50,10 @@ Your answer to a meeting (1.8.34) is found by any of your addresses (your Outloo
 reach you at, in KITMAIL_ME) or your name (your accounts' names, OWNER_NAME, and names in KITMAIL_ME; "Doe, Jane" and
 "Jane Doe" match). KITMAIL_ME, in Kit's config: KITMAIL_ME="jane.doe@example.com; Doe, Jane".
 
+All-day events (1.8.36) start and end at the midnights they stand for: Outlook can give one as midnight UTC, which
+reads as 19:00 the evening before in New York; it's read as its own date (one made in another zone, at the nearest
+midnight), so it's on its day in calendar, free, and conflicts.
+
 Time zones (1.8.34): a recurring series' meetings are worked out in its own zone and each is turned into this
 computer's time on its own date, so a series set in another country's time moves when daylight saving starts or ends
 here and not there. The zone is the series' TZID, an IANA name or a Windows one ("India Standard Time"), else the
@@ -1668,6 +1672,35 @@ def stamp_time(s):
 FIELDS = 18                              # an event record's fields (1.8.34 added the series' time zone name)
 
 
+def all_day_midnight(t):
+    """The midnight an all-day event's start or end stands for (1.8.36). Outlook can give an all-day event as
+    midnight UTC, which reads as the evening before here (19:00 in New York): local midnight stays as it is, UTC
+    midnight becomes its own date, and anything else (an all-day event made in another time zone) the nearest
+    midnight."""
+    if t is None or t.time() == dt.time(0, 0):
+        return t
+    try:
+        u = t.astimezone(UTC)                # a naive time is this computer's
+    except (OverflowError, ValueError, OSError):
+        u = None
+    if u is not None and u.time() == dt.time(0, 0):
+        return dt.datetime.combine(u.date(), dt.time())
+    return dt.datetime.combine((t + dt.timedelta(hours=12)).date(), dt.time())
+
+
+def all_day_span(start, end):
+    """An all-day event's (start, end) at the midnights they stand for; at least one day."""
+    s, e = all_day_midnight(start), all_day_midnight(end)
+    if s is not None and (e is None or e <= s):
+        e = s + dt.timedelta(days=1)
+    return s, e
+
+
+def iso(t, raw):
+    """An event's start or end as kitcal gives it, from the time read (else Outlook's text as it came)."""
+    return t.strftime("%Y-%m-%dT%H:%M:00") if t else (raw.replace(" ", "T") + ":00" if raw else "")
+
+
 def event_of(f, me):
     subj, start, end, allday, loc, org, people, fb, rec, cal, acct, eid, occ, src, ical, rtext, atts, tzn = f[:FIELDS]
     try:
@@ -1675,20 +1708,26 @@ def event_of(f, me):
     except ValueError:
         n = 0
     evs = ical_events(ical) if ical else []
-    iso = lambda s: s.replace(" ", "T") + ":00" if s else ""          # noqa: E731
+    s0, e0 = stamp_time(start), stamp_time(end)
+    if allday == "true":
+        s0, e0 = all_day_span(s0, e0)
     mine = response(evs, org, atts, n, me)
     sa = show_as(fb, evs)
-    return {"id": eid, "subject": subj, "title": subj, "start": iso(start), "end": iso(end), "all_day": allday == "true",
-            "location": loc, "organizer": org, "attendees": n, "has_attendees": n > 0, "show_as": sa, "free_busy": sa,
-            "my_response": mine, "i_organize": mine == "organizer", "recurring": rec == "true", "calendar": cal,
-            "_ical": ical, "_record": rtext, "_tzname": tzn, "_start": stamp_time(start), "_end": stamp_time(end)}
+    return {"id": eid, "subject": subj, "title": subj, "start": iso(s0, start), "end": iso(e0, end),
+            "all_day": allday == "true", "location": loc, "organizer": org, "attendees": n, "has_attendees": n > 0,
+            "show_as": sa, "free_busy": sa, "my_response": mine, "i_organize": mine == "organizer",
+            "recurring": rec == "true", "calendar": cal, "_ical": ical, "_record": rtext, "_tzname": tzn,
+            "_start": s0, "_end": e0}
 
 
 def series_of(f):
     """A "#series" row: id, start, end, all day, iCalendar data, recurrence record, time zone name."""
     _, eid, start, end, ad, ical, rtext, tzn = (list(f) + [""] * 8)[:8]
-    return {"id": eid, "_start": stamp_time(start), "_end": stamp_time(end), "all_day": ad == "true", "_ical": ical,
-            "_record": rtext, "_tzname": tzn, "subject": ""}
+    s0, e0 = stamp_time(start), stamp_time(end)
+    if ad == "true":
+        s0, e0 = all_day_span(s0, e0)
+    return {"id": eid, "_start": s0, "_end": e0, "all_day": ad == "true", "_ical": ical, "_record": rtext,
+            "_tzname": tzn, "subject": ""}
 
 
 def calendar(frm, to=None):

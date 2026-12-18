@@ -632,6 +632,59 @@ try:
        "Windows zone name and by a VTIMEZONE's own rules (whose EXDATE takes 3-Nov out)", (got, err))
     ok(len(stand) == 9 and stand["2026-10-31"] == "09:00" and stand["2026-11-01"] == "08:00"
        and stand["2026-11-03"] == "08:00", "a series set in UTC: 13:00 UTC is 09:00 here, then 08:00", stand)
+
+    # ---- 1.8.36: all-day events Outlook gives as midnight UTC (19:00 the evening before, here in New York)
+    mid = lambda y, m, d, h=0, mi=0: K.all_day_midnight(dt.datetime(y, m, d, h, mi))  # noqa: E731
+    ok(mid(2026, 12, 18) == dt.datetime(2026, 12, 18) and mid(2026, 12, 17, 19) == dt.datetime(2026, 12, 18)
+       and mid(2026, 12, 17, 13, 30) == dt.datetime(2026, 12, 18) and mid(2026, 12, 18, 3) == dt.datetime(2026, 12, 18)
+       and K.all_day_span(dt.datetime(2026, 12, 17, 19), None) == (dt.datetime(2026, 12, 18), dt.datetime(2026, 12, 19)),
+       "an all-day event's start: local midnight as it is, the evening before (UTC midnight, or another zone's) "
+       "as the next day, the small hours as that day", "")
+    r_pay = ("Can't make {recurrence type:weekly, occurrence interval:1, days of week:{sunday:false, monday:false, "
+             "tuesday:false, wednesday:false, thursday:false, friday:true, saturday:false}, "
+             "end date:{end type:no end type, data:missing value}} into type number.")
+
+    def allday(subj, start, end, fb="busy", eid="", rec=False, rtext="", src="window"):
+        return rec_(subj, start, end, "true", "", "", "0", fb, "true" if rec else "false", "Calendar",
+                    f"Work{GS}me@example.com", eid, "false", src, "", rtext, "", "")
+
+    cal5 = (rec_("#mine", "me@example.com")
+            + allday("Holiday (UTC)", "2026-12-17 19:00", "2026-12-18 19:00", fb="free", eid="31")
+            + allday("Out of Office (UTC)", "2026-12-20 19:00", "2026-12-22 19:00", fb="out of office", eid="32")
+            + allday("Offsite (made in India)", "2026-12-22 13:30", "2026-12-23 13:30", eid="33")
+            + allday("Leave (local)", "2026-12-24 00:00", "2026-12-25 00:00", fb="out of office", eid="34")
+            + full("Standup", dt.date(2026, 12, 18), "09:00", dt.date(2026, 12, 18), "09:30", "35")
+            + rec_("#series", "36", "2026-12-03 19:00", "2026-12-04 19:00", "true", "", r_pay, ""))
+    FIX.write_text(json.dumps(dict(fixture, calendar=cal5, series={
+        "36": allday("Payday (UTC)", "2026-12-03 19:00", "2026-12-04 19:00", fb="free", eid="36", rec=True,
+                     rtext=r_pay, src="series")})))
+    E5 = dict(ENV, KITMAIL_TODAY="2026-12-17")
+    code, out, err = km("calendar", "--from", "today", "--to", "+7d", env=E5)
+    ev = json.loads(out) if code == 0 else []
+    got = [(e["start"][:16], e["end"][:16], e["subject"]) for e in ev if e["all_day"]]
+    ok(got == [("2026-12-18T00:00", "2026-12-19T00:00", "Holiday (UTC)"),
+               ("2026-12-18T00:00", "2026-12-19T00:00", "Payday (UTC)"),
+               ("2026-12-21T00:00", "2026-12-23T00:00", "Out of Office (UTC)"),
+               ("2026-12-23T00:00", "2026-12-24T00:00", "Offsite (made in India)"),
+               ("2026-12-24T00:00", "2026-12-25T00:00", "Leave (local)")],
+       "all-day events start and end at midnight on their own days, a recurring one (from Outlook's record) on its "
+       "own weekday", (got, err))
+    code, out, err = km("calendar", "--from", "today", env=E5)
+    ok(code == 0 and json.loads(out) == [], "the evening before an all-day event doesn't show it", out)
+    code, out, err = km("calendar", "--from", "2026-12-18", "--text", env=E5)
+    ok(code == 0 and out.startswith("Fri 18-Dec") and "all day      Holiday (UTC)" in out
+       and "Wed" not in out and "Thu" not in out, "calendar --text puts it under its own day", out)
+    code, out, err = km("free", "--date", "2026-12-21", env=E5)
+    ok(code == 0 and json.loads(out)["free"] == [] and json.loads(out)["busy"] == [
+        {"from": "2026-12-21 08:00", "to": "2026-12-21 21:00"}],
+       "free: an all-day Out of Office given as midnight UTC takes the whole day, not until 19:00", out)
+    code, out, err = km("free", "--date", "2026-12-22", env=E5)
+    ok(code == 0 and json.loads(out)["free"] == [], "...and the next day it covers too", out)
+    code, out, err = km("free", "--date", "2026-12-18", env=E5)
+    fr = json.loads(out) if code == 0 else {}
+    ok(fr.get("busy") == [{"from": "2026-12-18 09:00", "to": "2026-12-18 09:30"}]
+       and fr.get("free", [{}])[-1] == {"from": "2026-12-18 09:30", "to": "2026-12-18 21:00"},
+       "a holiday shown as free takes nothing; its day is otherwise open", out)
     FIX.write_text(json.dumps(fixture))
 
     code, out, err = km("sent", "--text")

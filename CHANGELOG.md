@@ -5,6 +5,15 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- The Outlook kitmail's all-day events start and end at midnight on their own days. Outlook can give an all-day
+  event as midnight UTC, which read as 19:00 the evening before in New York, so an all-day Out of Office ended at
+  19:00 on its last day (`free` showed the evening open), showed under the day before, and a recurring all-day
+  series from Outlook's record landed on the wrong weekday. Local midnight stays as it is, UTC midnight is read
+  as its own date, and an all-day event made in another time zone goes to the nearest midnight.
+
 ## [1.8.35] - 2026-12-17
 
 ### Fixed
