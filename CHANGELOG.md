@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.33] - 2026-12-17
 
 ### Added
 - The nightly self-test (`kit-selftest`): Kit runs its own test suite at 2:30am at low priority (the selftest job on
