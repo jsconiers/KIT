@@ -241,6 +241,7 @@ jobs:
           python3 tests/test_sign.py
           python3 tests/test_derive.py
           python3 tests/test_kitmail_outlook.py
+          python3 tests/test_kitmail_both.py
       - name: 1.8.33 tests (nightly self-test, cool-off queue, cost-of-delay order, vendor claims, endorsements, version claims, model lane, second opinion on request)
         run: |
           python3 tests/test_selftest.py

@@ -5,6 +5,24 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- kitmail reads Apple Mail and classic Outlook together on a Mac with accounts in each: `KITMAIL_APP="both"`
+  (`platform/mac/mail/kitmail_both.py`). It asks each app through its own kitmail (Apple Mail's quick inbox
+  included), so the accounts in `.install/mail/config.json` stay out of both and drafts are only opened, never sent.
+  - `inbox`, `search`, and `accounts` merge the two, newest first, each message and account with its `app`. Search is
+    Outlook's own and, for the inbox, the subjects in Apple Mail's quick index; `--text` prints the Outlook kitmail's
+    listing lines, and `read N` takes its numbers.
+  - `read --id` goes to the app the ID is from (Apple Mail's look like `Account|N`, Outlook's are numbers);
+    `calendar`, `free`, `conflicts`, `recurring`, `sent`, `sent-read`, and `sent-dump` are Outlook's.
+  - A draft opens in the app `kitmail draft --app mail|outlook` names, else the one whose account `--from` is, else
+    `KITMAIL_DRAFT_APP` (`mail`), with the cool-off check and kit-edits' copy as before; a held draft reopens in the
+    app it was held from (`kit-cooloff release` now says which, whatever `KITMAIL_APP` is).
+  - kitmail doesn't start Outlook to list or read mail unless `KITMAIL_START_OUTLOOK="on"`, which opens it in the
+    background. When it's closed, or one app fails, the other's mail still comes back and kitmail says what's missing
+    on standard error (the JSON stays a plain list); when neither answers, it exits 1.
+
 ## [1.8.37] - 2026-12-17
 
 ### Added

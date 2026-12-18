@@ -3151,7 +3151,7 @@
     },
     "KITMAIL_APP": {
       "type": "string",
-      "description": "The mail app kitmail reads on a Mac: Apple Mail (mail) or classic Outlook (outlook).",
+      "description": "The mail app kitmail reads on a Mac: Apple Mail (mail), classic Outlook (outlook), or both together (both, 1.8.38).",
       "x-kit": {
         "group": "connectors",
         "label": "Mail app",
@@ -3159,7 +3159,40 @@
           "kind": "choice",
           "values": [
             "mail",
+            "outlook",
+            "both"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "KITMAIL_DRAFT_APP": {
+      "type": "string",
+      "description": "With KITMAIL_APP=\"both\": the app a draft opens in when kitmail draft names neither --app nor a --from that one app's account sends from.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Drafts open in (both apps)",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "mail",
             "outlook"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "KITMAIL_START_OUTLOOK": {
+      "type": "string",
+      "description": "With KITMAIL_APP=\"both\": on lets kitmail open Outlook in the background to list or read its mail; off leaves it closed and its mail out.",
+      "x-kit": {
+        "group": "connectors",
+        "label": "Open Outlook to read it (both apps)",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "on",
+            "off"
           ]
         },
         "edit": true

@@ -124,7 +124,9 @@ def cmd_release(a):
         if d.get("from"):
             args += ["--from", d["from"]]
         args.append("--cooled")
-        r = subprocess.run(kitmail_command() + args, capture_output=True, text=True, timeout=300)
+        # the app the draft was held from (1.8.38): with KITMAIL_APP="both", a draft for Outlook reopens in Outlook
+        env = dict(os.environ, KITMAIL_APP=d["app"]) if d.get("app") in ("mail", "outlook") else None
+        r = subprocess.run(kitmail_command() + args, capture_output=True, text=True, timeout=300, env=env)
     finally:
         try:
             os.unlink(tmp)

@@ -144,8 +144,8 @@ try:
 
     calls = T / "kitmail-calls.txt"
     fakemail = T / "fakemail.py"
-    fakemail.write_text(f"import sys, pathlib\nargs = sys.argv[1:]\nbody = pathlib.Path(args[args.index('--body-file') + 1]).read_text()\n"
-                        f"open({str(calls)!r}, 'a').write(repr(args) + '\\n' + body + '\\n')\n")
+    fakemail.write_text(f"import os, sys, pathlib\nargs = sys.argv[1:]\nbody = pathlib.Path(args[args.index('--body-file') + 1]).read_text()\n"
+                        f"open({str(calls)!r}, 'a').write(repr(args) + ' app=' + os.environ.get('KITMAIL_APP', '') + '\\n' + body + '\\n')\n")
     MAIL = f"{sys.executable} {fakemail}"
     code, out = cool("release", "C1", KIT_COOLOFF_KITMAIL=MAIL)
     ok(code == 1 and "cooling off until" in out and not calls.exists(), "release is refused before it's ready", out)
@@ -159,6 +159,8 @@ try:
     sent = calls.read_text() if calls.exists() else ""
     ok(code == 0 and "'--cooled'" in sent and "'draft'" in sent and "Thanks for the update" in sent
        and not path.exists(), "release reopens it as a draft, with --cooled, and lets it go", (out, sent))
+    ok(" app=outlook" in sent.split("\n")[0], "in the app it was held from (1.8.38: KITMAIL_APP=\"both\" picks per draft)",
+       sent)
     ok("send" not in sent.split("\n")[0].replace("--", "") or "'send'" not in sent, "never a send")
     rec["id"] = "C7"
     (STATE / "C7.json").write_text(json.dumps(rec))

@@ -1,6 +1,7 @@
 #!/bin/zsh
 # kitmail: runs KitMail.app, so Mail access belongs to "KitMail" whoever calls it. With KITMAIL_APP="outlook" (in the
-# environment or Kit's config) it runs kitmail_outlook.py instead, for classic Outlook (1.8.32).
+# environment or Kit's config) it runs kitmail_outlook.py instead, for classic Outlook (1.8.32), and with "both",
+# kitmail_both.py, which reads the two together (1.8.38).
 APP="$HOME/Claude/Agents/kit/.install/platform/mac/mail/KitMail.app"
 OUTLOOK="$HOME/Claude/Agents/kit/.install/platform/mac/mail/kitmail_outlook.py"
 if [ -z "${KITMAIL_APP:-}" ] && [ -f "$HOME/Claude/Agents/kit/.install/shared/morning/config" ]; then
@@ -20,6 +21,27 @@ case "${1:-help}" in
       fi
     fi ;;
 esac
+# Apple Mail and Outlook together (KITMAIL_APP="both", 1.8.38): kitmail_both.py asks each app through this command
+# and merges what they say. A draft opens in one app: the one --app names, else the one whose account --from is, else
+# KITMAIL_DRAFT_APP (mail); --app is ours, so it's dropped, and the draft goes on as that app's, cool-off included.
+if [ "${KITMAIL_APP:l}" = "both" ]; then
+  BOTH="$HOME/Claude/Agents/kit/.install/platform/mac/mail/kitmail_both.py"
+  if [ ! -f "$BOTH" ]; then
+    print -u2 "kitmail: KITMAIL_APP is \"both\", but kitmail_both.py isn't installed"
+    exit 1
+  fi
+  export KITMAIL_WRAPPER="${0:A}"
+  [ "${1:-}" = "draft" ] || exec /usr/bin/python3 "$BOTH" "$@"
+  pick=$(/usr/bin/python3 "$BOTH" pick-app "${@:2}" </dev/null) || exit 1
+  rest=(); skip=0
+  for a in "$@"; do
+    if [ $skip -eq 1 ]; then skip=0; continue; fi
+    if [ "$a" = "--app" ]; then skip=1; continue; fi
+    rest+=("$a")
+  done
+  set -- "${rest[@]}"
+  KITMAIL_APP="$pick"
+fi
 out=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX") err=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX") oerr=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kitmail.XXXXXX")
 bodyf=""
 trap 'rm -f "$out" "$err" "$oerr" "$bodyf"' EXIT

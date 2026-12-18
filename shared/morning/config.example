@@ -218,6 +218,13 @@ EDITS_KEEP_DAYS="90"
 # (kitmail_outlook.py, through Outlook's AppleScript; new Outlook has none). The exclusion lists apply the same way
 # and drafts are only opened, never sent. Windows uses Outlook already.
 KITMAIL_APP="mail"
+# With "both" (1.8.38), kitmail reads Apple Mail and classic Outlook together, for a Mac with accounts in each: one
+# inbox (each message with its app), search, and accounts; reading a message goes to its own app, and Outlook's
+# calendar and sent mail work as with "outlook". Outlook isn't started to list or read mail unless
+# KITMAIL_START_OUTLOOK="on" (it opens in the background); when it's closed, its mail is left out and kitmail says so.
+# A draft opens in the app "kitmail draft --app" names, else the one whose account --from is, else KITMAIL_DRAFT_APP.
+KITMAIL_DRAFT_APP="mail"
+KITMAIL_START_OUTLOOK="off"
 # With classic Outlook (1.8.34): other addresses meeting invitations reach you at (aliases Exchange delivers to) and
 # other forms of your name, separated by semicolons, so kitmail finds your answer to a meeting, like
 # KITMAIL_ME="jane.doe@example.com; Doe, Jane". Your Outlook accounts' addresses and names, and OWNER_NAME, count
