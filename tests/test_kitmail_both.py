@@ -244,6 +244,30 @@ try:
     code, out, err, _ = run("search")
     ok(code == 1 and "needs words" in err, "search with nothing to look for", err)
 
+    # ---- a message both apps have (an account set up in each) is listed once, as Apple Mail's (1.8.39)
+    twins = json.loads(json.dumps(BASE))
+    twins["inbox"]["outlook"] += [
+        msg("5010", "Shared", "SAM LEE <SAM@example.com>", "dinner   FRIDAY", "2026-12-18 09:31"),
+        msg("5011", "Shared", "Bank <alerts@example.com>", "Statement ready", "2026-12-17 07:05"),
+        msg("5012", "Shared", "Sam Lee <sam@example.com>", "Dinner Saturday", "2026-12-18 09:30")]
+    twins["search"]["outlook"].append(msg("5013", "Shared", "Coach <coach@example.com>", "Draft roster for spring",
+                                          "2026-12-12 08:01"))
+    FIX.write_text(json.dumps(twins))
+    code, out, err, _ = run("inbox")
+    ids = [m["id"] for m in json.loads(out)] if code == 0 else []
+    ok("5010" not in ids and "iCloud|101" in ids, "Outlook's copy of a message Apple Mail has is dropped (same sender "
+       "and subject, case and spacing aside, a minute apart)", ids)
+    ok("5011" in ids and "5012" in ids and len(ids) == 7, "five minutes apart, or another subject: not a copy", ids)
+    code, out, err, _ = run("search", "draft", "--days", "10")
+    ok(code == 0 and [m["id"] for m in json.loads(out)] == ["iCloud|103", "5003"], "search drops the copies too",
+       (out, err))
+    twins["mail_fail"] = "Mail: broken"
+    FIX.write_text(json.dumps(twins))
+    code, out, err, _ = run("inbox")
+    ok(code == 0 and "5010" in [m["id"] for m in json.loads(out)], "with Apple Mail out, Outlook's copy stays",
+       (out, err))
+    fixture()
+
     # ---- Outlook's own commands
     code, out, err, _ = run("calendar", "--from", "today", "--to", "+2d")
     ok(code == 0 and json.loads(out)[0]["subject"] == "Seminar", "calendar is Outlook's", (out, err))

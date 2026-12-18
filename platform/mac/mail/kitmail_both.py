@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""kitmail for Apple Mail and classic Outlook together, on a Mac where some accounts live in each (1.8.38).
+"""kitmail for Apple Mail and classic Outlook together, on a Mac where some accounts live in each (1.8.38;
+twins dropped in 1.8.39).
 
 Use it with KITMAIL_APP="both" in Kit's config: the kitmail command then runs this, which asks each app through kitmail
 itself (the Apple Mail kitmail, with its quick inbox, and the Outlook one), so each keeps its own rules: the accounts in
@@ -7,7 +8,8 @@ itself (the Apple Mail kitmail, with its quick inbox, and the Outlook one), so e
 
   kitmail accounts                                       both apps' accounts, each with its app
   kitmail inbox [--hours 24] [--unread] [--limit 50] [--text]
-                                                         both inboxes, newest first, each message with its app
+                                                         both inboxes, newest first, each message with its app, and
+                                                         a message both apps have listed once (1.8.39)
   kitmail search WORDS [--folder inbox|sent|all] [--days 30] [--limit 50] [--text]
                                                          subjects with WORDS in them: Outlook's search, and Apple
                                                          Mail's inbox (from its quick index) for inbox or all
@@ -18,6 +20,9 @@ itself (the Apple Mail kitmail, with its quick inbox, and the Outlook one), so e
                                                          --from is; else KITMAIL_DRAFT_APP (mail)
   kitmail sent | sent-read | sent-dump | calendar | free | conflicts | recurring | check
                                                          Outlook's (kitmail has none of these for Apple Mail)
+
+A message both apps have (an account set up in each) is listed once, as Apple Mail's (1.8.39): Outlook's copy is the
+one with the same sender and subject, received within two minutes of it.
 
 Outlook: kitmail doesn't start it to list or read mail. When it isn't open, its half is left out and kitmail says so on
 standard error (the JSON stays a plain list), unless KITMAIL_START_OUTLOOK="on", which opens it in the background
@@ -51,6 +56,7 @@ OUTLOOK_ID = re.compile(r"^\d{1,12}$")
 TIMEOUT = 240
 START_WAIT = 45
 SEARCH_SCAN = 2000           # Apple Mail's search reads this many of the inbox's newest headers, then filters them
+TWIN_SECONDS = 120           # Outlook's copy of a message Apple Mail has: received within this long of it
 
 
 class Fail(Exception):
@@ -192,6 +198,38 @@ def say_missed(missed, what):
         print(f"kitmail: {NAMES[app]}'s {what} left out: {why}", file=sys.stderr)
 
 
+def sender(m):
+    """The sender's address (lowercase), or the whole From when there's none."""
+    frm = str(m.get("from") or "")
+    hit = re.search(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+", frm)
+    return hit.group(0).lower() if hit else frm.strip().lower()
+
+
+def when(m):
+    try:
+        return dt.datetime.strptime(str(m.get("received") or ""), "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
+def without_twins(got):
+    """GOT with Outlook's copy of each message Apple Mail has too dropped (1.8.39): an account set up in both apps
+    gets each message twice. A copy is the same sender and subject (case and spacing aside), received within two
+    minutes; Apple Mail's is the one kept."""
+    mail = dict(got).get("mail")
+    if not mail:
+        return got
+    seen = {}
+    for m in mail:
+        seen.setdefault((sender(m), " ".join(str(m.get("subject") or "").lower().split())), []).append(when(m))
+
+    def twin(m):
+        w = when(m)
+        times = seen.get((sender(m), " ".join(str(m.get("subject") or "").lower().split())), [])
+        return w is not None and any(t is not None and abs((w - t).total_seconds()) <= TWIN_SECONDS for t in times)
+    return [(app, [m for m in items if not twin(m)] if app == "outlook" else items) for app, items in got]
+
+
 def merged(got, limit):
     msgs = [m for _app, items in got for m in items]
     msgs.sort(key=lambda m: str(m.get("received") or ""), reverse=True)
@@ -251,7 +289,7 @@ def cmd_inbox(args, text):
     each = ["inbox", "--hours", str(hours), "--limit", str(limit)] + (["--unread"] if unread else [])
     got, missed = gather(lambda app: as_list(app, *ask(app, each)))
     say_missed(missed, "inbox is")
-    show(merged(got, limit), text)
+    show(merged(without_twins(got), limit), text)
 
 
 def cmd_search(args, text):
@@ -278,7 +316,7 @@ def cmd_search(args, text):
     if folder != "inbox":
         print("kitmail: Apple Mail's inbox only (kitmail doesn't read its sent mail)", file=sys.stderr)
     say_missed(missed, "mail is")
-    show(merged(got, limit), text)
+    show(merged(without_twins(got), limit), text)
 
 
 def resolve(args):

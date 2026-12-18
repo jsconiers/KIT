@@ -5,6 +5,14 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `KITMAIL_APP="both"` lists a message both apps have once, as Apple Mail's: an account set up in Apple Mail and in
+  Outlook got each message twice in `inbox` and `search`. Outlook's copy is the one with the same sender and subject
+  (case and spacing aside), received within two minutes of Apple Mail's; when Apple Mail's half is missing, Outlook's
+  messages all stay.
+
 ## [1.8.38] - 2026-12-18
 
 ### Added
