@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.41] - 2026-12-21
 
 ### Fixed
 - The morning brief's "What changed in Kit" section appears once after an update, as it should. The unattended morning
