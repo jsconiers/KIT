@@ -322,7 +322,7 @@ check and the cost ledger use the mode `chat`, and `kit-permissions explain chat
 |---|---|
 | `RUN_TIMEOUT`, `RUN_TIMEOUT_WEEKLY`, `RUN_TIMEOUT_WORKLIST`, `RUN_LOCK_WAIT` | Time limits per run, and how long a run waits for another to finish before it's skipped and reported |
 | `SKIP_DAYS`, `EOD`, `EOD_MODEL`, `WRAP_CALENDAR_CMD`, `WRAP_CALENDAR_SIDE`, `WRAP_SESSIONS` | Days with no scheduled runs; the optional end-of-day wrap, where it reads the next working day's calendar, and its session journal |
-| `TIMEOFF_AUTO`, `TIMEOFF_AUTO_DAYS`, `DECISION_JOURNAL_BRIEF`, `FACTS_LIBRARY_BRIEF` | Time-off packs made from your calendar, and the weekly review's decisions to look back at and reference facts to verify |
+| `TIMEOFF_AUTO`, `TIMEOFF_AUTO_DAYS`, `TIMEOFF_BACK`, `DECISION_JOURNAL_BRIEF`, `FACTS_LIBRARY_BRIEF` | Time-off packs made from your calendar, what happened while you were away on your first two working days back (1.8.42), and the weekly review's decisions to look back at and reference facts to verify |
 | `KITMAIL_RECORD`, `EDITS_KEEP_DAYS` | Whether kitmail keeps copies of its drafts to learn your style, and for how long |
 | `KITMAIL_APP` | The mail app kitmail reads on a Mac: `mail` (Apple Mail, the default), `outlook` (classic Outlook, through its AppleScript), or `both` (1.8.38: the two together, for a Mac with accounts in each; see the next rows). With Outlook, kitmail also reads the calendar: `kitmail calendar --from today --to +7d` (through `--to`'s own day, as kitcal reads it; each meeting of a recurring series on its own, worked out in the series' own time zone, with your answer and how the time shows), `kitmail free --date today` (within your working hours from memory/context/calendar.md; an all-day busy or Out of Office event takes the whole day), and `kitmail conflicts`; name them in memory/context/calendar.md, and check a new setup's recurring meetings with `kitmail recurring`, which also says which time zone each series was worked out in |
 | `KITMAIL_DRAFT_APP`, `KITMAIL_START_OUTLOOK` | With `KITMAIL_APP="both"` (1.8.38): kitmail reads both apps through their own kitmail, so the excluded accounts stay out of each. `inbox`, `search` (Outlook's own, and Apple Mail's inbox subjects from its quick index), and `accounts` merge the two, newest first, each message and account with its `app`, and a message both apps have (an account set up in each) is listed once, as Apple Mail's (1.8.39); `read --id` goes to the app the ID is from (Apple Mail's look like `Account|N`, Outlook's are numbers), and `read N` to the one the last `--text` listing had at N; `calendar`, `free`, `conflicts`, `recurring`, `sent`, `sent-read`, and `sent-dump` are Outlook's. A draft opens in the app `--app mail|outlook` names, else the one whose account `--from` is, else `KITMAIL_DRAFT_APP` (`mail`); a draft held to cool off reopens in the app it was held from. kitmail doesn't start Outlook to list or read mail unless `KITMAIL_START_OUTLOOK="on"` (it opens in the background): when Outlook is closed, its mail is left out and kitmail says so on standard error, and when one app fails the other's mail still comes back |
@@ -481,6 +481,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `RUN_TIMEOUT`, `RUN_TIMEOUT_WEEKLY`, `RUN_TIMEOUT_WORKLIST` | 1200, 3000, 900 s | Time limit per run kind |
 | `RUN_LOCK_WAIT` | 1800 s | How long a run waits for another to finish. Kit never runs two at once: then the run is skipped and reported (the morning brief is written from Kit's files instead) |
 | `RUN_LOCK_STALE` | 10800 s | A run lock older than this is cleared even when its process id is in use again |
+| `HOOK_TIMEOUT` | 60 | Seconds a brief hook may take in the brief's run (`kit-hooks`) |
+| `HOOK_SLOW` | 30 | A hook run longer than this counts as running over; after 3 of its last 5, the weekly review proposes running it on its own |
 | `OUTLOOK_CHECK`, `OUTLOOK_RETRY_WAITS` | on, "30 90" | Check Outlook answers before the morning and weekly runs |
 | `OUTLOOK_RECOVER` | notify | `off`, `notify`, or `restart`. Choose `restart` only if you accept that Kit may quit and reopen a hung Outlook unattended (at most once a day; a polite quit, then SIGTERM, never a force kill). Outlook keeps drafts as you type, but a reply in its own window that Outlook hasn't saved yet can be lost. macOS only |
 | `OUTLOOK_DEEP_TIMEOUT`, `OUTLOOK_QUIT_WAIT`, `OUTLOOK_RESTART_SETTLE` | 20, 60, 45 s | The calendar check's time limit, and the restart's waits |
@@ -498,6 +500,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `PUBLISH_PERSONAL` | off | Include personal items when publishing. Off, only what's known to be work is published: the sections Kit builds as work, brief hooks that declare `# kit-audience: work`, and elsewhere only lines tagged [work] |
 | `BACKUP_DIR`, `BACKUP_KEEP` | next to Kit, 14 | Where `kit-backup` writes (any local folder, network share, or synced folder), and how many to keep |
 | `BACKUP_OFFSITE`, `BACKUP_OFFSITE_DIR`, `BACKUP_OFFSITE_KEEP`, `BACKUP_OFFSITE_VERIFY_DAYS`, `BACKUP_OFFSITE_LABEL` | off, empty, 7, 7, empty | A copy of each checked backup in a folder off this computer (`kit-backup offsite`): encrypted backups only, the newest 7 kept, one re-checked every 7 days |
+| `BACKUP_REHEARSE_DAYS` | 30 | Every how many days the backup job rehearses a restore into a throwaway folder (`kit-backup rehearse`; "off": only when you ask); the weekly review says how it went |
 | `SNAPSHOT_KEEP` | 30 | How many `kit-config` snapshots to keep. The installer takes one before it changes anything (once kit-config is installed), so `kit-config restore ID` undoes an install's settings changes |
 | `QUEUE_DUP_THRESHOLD` | 0.8 | How alike two open to-dos must be (0.5 to 1) for `todo` to call them duplicates |
 | `BACKUP_ENCRYPT` | off | Encrypt backups (needs a passphrase source below) |
@@ -512,6 +515,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `DELIVERY_EMAIL_TO` | you@example.com | The address Outlook drafts are made out to (usually your own) |
 | `REMINDERS_BACKEND` | outlook | To-do sync with Outlook Tasks, or `apple` for Apple Reminders (macOS only; syncs through iCloud, so keep work out of it) |
 | `TRAVEL_BUFFER_MIN` | 10 | Minutes added to each drive between appointments for parking and walking in (`kit-meetload travel`, from the drives in memory/context/places.md) |
+| `DAYFIT_DEFAULT_MIN` | 30 | Minutes a to-do with no estimate of its own (`~45m`, `~2h` in its line) counts for in a day that fits (`kit-meetload fit`) |
+| `DAYFIT_USABLE_PCT` | 75 | The share of the day's open time (working hours less meetings) counted as usable for to-dos in a day that fits |
 | `SYNC_TIMEOUT` | 120 | Seconds the to-do sync waits for Reminders or Outlook to answer; a wait that runs out is logged as the app and the step, never the to-dos, and `kit-sync-doctor` groups the failures by cause with the fix |
 | `TODOS_PERSONAL`, `TODOS_WORK` | unset | macOS only: personal and work to-dos in different apps, each with its own "Kit Inbox" and "Kit: <name>" lists |
 | `PREFLIGHT_CONNECTORS` | empty | Space-separated `claude mcp` names of connectors that sign in with OAuth, for the login check at 06:45 and 15:45 |
@@ -538,6 +543,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `CMDB_DRIFT_PCT`, `CMDB_KEEP` | 5, 12 | How far a cited CMDB count may drift from the latest export before `kit-cmdb check` and the weekly review flag it, and how many snapshots are kept |
 | `SELFTEST`, `SELFTEST_STALE_HOURS` | on, 36 | The nightly self-test (`kit-selftest`) and when its last result counts as stale |
 | `WSJF_BRIEF` | on | The demand register's cost-of-delay order (`kit-wsjf`) in the weekly review when it differs |
+| `FITNESS_STALE_DAYS` | 90 | Days after which a fitness function's last measurement is stale, unless it has its own interval (`kit-fitness`); the weekly review lists stale and missed ones |
 | `UPKEEP` | off | `on`: the morning run lists what's due on the home upkeep calendar (`kit-upkeep`, `upkeep.md`) and adds each due task to your to-dos |
 | `AUDIO_BRIEF`, `AUDIO_BRIEF_DETAIL` | off, counts | `on`: the morning run makes an audio file of the personal brief for the phone mirror (`kit-audio-brief`); `named` also names your personal to-dos, dates, and renewals |
 | `AUDIO_BRIEF_VOICE`, `AUDIO_BRIEF_RATE` | empty | The audio brief's voice (`kit-audio-brief voices`) and speed in words per minute (80 to 400); empty uses the system's |
@@ -598,6 +604,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   church: 55`); `kit-meetload travel` flags back-to-back appointments where the gap is shorter than the drive,
   with a remote option or a later start proposed, and the morning brief lists today's and tomorrow's.
   TRAVEL_BUFFER_MIN (10) is added to each drive.
+- **A day that fits (1.8.42):** give a to-do an estimate in its text ("~45m", "(2h)"; otherwise DAYFIT_DEFAULT_MIN,
+  30) and mark one that can't move "(firm)". When today's to-dos don't fit the open time on your calendar
+  (DAYFIT_USABLE_PCT, 75, of it counts as usable), the morning brief proposes what to move; `kit-meetload fit` shows
+  the day any time, and `todo due N DATE` moves one.
 - **Library:** `kit-library add NAME FOLDER --about "TEXT"`, then `kit-library index` and `kit-library
   search WORDS`; `kit-library deliver FILE --kind reports` puts finished work in the output folder
   (Markdown arrives as Word). Mark a collection `"classification": "work"` in `library/collections.json`
@@ -701,7 +711,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Session journal:** `kit-sessions` shows what your Claude Code sessions did today (`--date` another day); the
   end-of-day wrap adds a short section and saves the details in `briefs/sessions-DATE.md` (`WRAP_SESSIONS`).
 - **Leave and travel:** with `TIMEOFF_AUTO="on"` (the default) the morning run makes the time-off pack when leave or
-  travel shows up on your calendar in the next `TIMEOFF_AUTO_DAYS` days; `kit-timeoff auto` shows what it finds.
+  travel shows up on your calendar in the next `TIMEOFF_AUTO_DAYS` days; `kit-timeoff auto` shows what it finds. When you're back (`TIMEOFF_BACK`, on), the
+  morning brief of your first two working days says what happened while you were away (`kit-timeoff back`), and the
+  pack, briefs/back-END.md, has the decisions, what changed hands, and what's still yours.
   Add your own words for leave to `memory/context/timeoff.md` (`Leave words: jury duty, offsite`).
 - **Printed patches:** `kit-printpatch print PATCH` (HTML to print from a browser, or `--text`); to bring one back,
   type or scan the pages with their numbers, checks, and notes, then `kit-printpatch rebuild TRANSCRIPT -o PATCH
@@ -722,6 +734,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Designs and governance:** `kit-recovery PROJECT` tests the RTO, RPO, and availability against the recovery
   pattern the design describes; `kit-airegister` keeps each AI use case with its tier, data, NIST AI RMF controls,
   and owner (`check` for what's missing or overdue, `suggest ID` for the controls to consider).
+- **Fitness functions (1.8.42):** `kit-fitness add "Payments API" "p95 latency" --target "<= 300 ms" --owner
+  "Platform team" --every 30`, then `kit-fitness measure FF1 "280 ms"` when you have a figure; `kit-fitness stale`
+  lists the ones due a measurement, and the weekly review names them and any that missed the target.
 - **Publishing a new version:** `kit-bundle SOURCE --to FOLDER` shows each copy of the document (and its PDF) in the
   folders and what would happen to it; `--yes` writes them all in place through kit-inplace, with archive copies, and
   prints the identity report (`kit-bundle log` keeps what was published).
@@ -758,6 +773,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   "BOOK"` for drafted review requests (never sent).
 - **Print-ready PDFs:** `kit-author printcheck BOOK.pdf --trim 6x9 --paper cream` checks a print interior against
   KDP's and IngramSpark's rules and gives the spine width and cover size; `--cover COVER.pdf` checks the cover too.
+- **Audiobook files (1.8.42):** `kit-author audiocheck AUDIOBOOK-FOLDER` checks each MP3 (or WAV master) against
+  ACX's audio requirements before you upload; `--write` saves the report in author/audio/. MP3s are decoded with
+  ffmpeg when it's installed, else macOS's own afconvert; on Windows without ffmpeg, an MP3's encoding is checked
+  and its levels are skipped.
 - **New connector tools:** `kit-toolwatch scan` lists your MCP servers' tools (the weekly run does it); a new tool that
   writes is held from the scheduled runs until `kit-toolwatch approve SERVER TOOL --yes`.
 - **Publishing a release (maintainers):** `kit-release VERSION --publish` cuts, scans, pushes the branch, and only
@@ -941,7 +960,10 @@ reach the other providers in `models.json` (an OpenAI-compatible API, or a local
 Ollama or LM Studio), each limited by `max_data_class` and `org_profile.non_claude_max_data_class`.
 Direct calls need the provider's credential by name (`credential_env` or `keychain_entry`); direct
 Anthropic calls need `ANTHROPIC_API_KEY`, separate from Claude Code's sign-in. Move an agent to a
-cheaper profile only after `kit-evals --live <agent> --profile <profile> --yes` passes.
+cheaper profile only after `kit-evals --live <agent> --profile <profile> --yes` passes. To compare the
+profiles on an agent's own cases first, `kit-evals compare <agent>` shows which may run them and the estimated cost,
+and `--yes` runs them side by side: what each missed, whether its answers were usable, its time, and its cost
+(1.8.42).
 
 ## 10. Sharing between Kits
 
@@ -1075,6 +1097,10 @@ install OpenSSL). Keep the passphrase somewhere else as well: without it an encr
 outside your home folder or in a synced or shared folder unless you pass `--allow-plain`, because
 backups hold your personal notes.
 
+A backup you've never restored is a hope. `kit-backup rehearse` restores the newest one into a throwaway folder,
+checks what came back against your Kit (the files, the open to-dos, every ledger, the history), and deletes the folder
+(1.8.42); the backup job does it every BACKUP_REHEARSE_DAYS (30), and the weekly review says how it went.
+
 ### Audit evidence
 
 ```bash
@@ -1142,6 +1168,9 @@ run `platform\windows\uninstall.ps1` and `unregister-tasks.ps1`. To reinstall la
 | A brief marked "Degraded brief" | No model run that morning: the log says why (budget stop, failure, time limit) |
 | `kit-backup` refuses a plain backup | The folder is outside home or synced/shared: encrypt, or pass `--allow-plain` deliberately |
 | `kit-backup verify` fails on an encrypted backup | Wrong passphrase source, or the file changed; nothing is restored |
+| The weekly review says a restore rehearsal FAILED | `kit-backup rehearse` again names what didn't come back (a ledger that doesn't read, the history, the to-do list); `kit-backup verify` checks the archive itself. Nothing in your Kit was touched |
+| A setting seems to be ignored | `kit-config inspect KEY` shows the value the scheduled runs, your terminal, and Claude Code each use, and where it came from (the config file, an environment variable, or the default); an environment variable or a misspelled key is the usual cause |
+| A brief hook makes the brief late, or its section is missing | `kit-hooks` shows each hook's start-up and run time and how its runs ended; `kit-hooks isolate NAME --yes` runs a slow one on its own while the brief keeps its last good result, and `kit-hooks restore NAME --yes` brings it back |
 | `kit-backup restore` says "the archive names files outside the restore, so nothing was restored", or "unsafe entry in archive" | The archive isn't one Kit made, or it was changed: a path in it would land outside the folder you're restoring to. Nothing was written. Restore from another backup |
 | `kit-publish` stops: "Classification in memory/context/sharing.md is '...': it must be internal or confidential" | Write one of the two exactly (`- **Classification:** internal.`); nothing was written |
 | `kit-publish`: "blocked ... its classification '...' isn't internal or confidential" | The record's own `classification:` tag isn't one Kit knows, so it isn't shared and an earlier copy was withdrawn. Change the tag to internal or confidential |

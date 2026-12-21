@@ -632,6 +632,18 @@
         "edit": true
       }
     },
+    "TIMEOFF_BACK": {
+      "type": "string",
+      "description": "Back from leave in the morning brief: on your first two working days back, what happened while you were away (kit-timeoff back, 1.8.42).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Back from leave in the brief",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "REVIEW_READINESS_BRIEF": {
       "type": "string",
       "description": "Put upcoming reviews whose document isn't ready (score, sign-offs, cover) in the morning brief.",
@@ -2135,6 +2147,34 @@
         "edit": true
       }
     },
+    "HOOK_TIMEOUT": {
+      "type": "string",
+      "description": "Seconds one of your brief hooks (.install/brief.d) may take in the brief's run before it's stopped (kit-hooks).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Brief hooks: time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 900
+        },
+        "edit": true
+      }
+    },
+    "HOOK_SLOW": {
+      "type": "string",
+      "description": "A brief hook's run longer than this many seconds counts as running over; 3 of the last 5 over brings the proposal to run it on its own (kit-hooks).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Brief hooks: running over (s)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 900
+        },
+        "edit": true
+      }
+    },
     "RETRY_ON": {
       "type": "string",
       "description": "Retry once after an overload, rate limit, or network error.",
@@ -2846,6 +2886,34 @@
         "edit": true
       }
     },
+    "DAYFIT_DEFAULT_MIN": {
+      "type": "string",
+      "description": "Minutes a to-do with no estimate of its own (~45m, ~2h) counts for in a day that fits (kit-meetload fit, 1.8.42).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "A day that fits: a to-do without an estimate (min)",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 480
+        },
+        "edit": true
+      }
+    },
+    "DAYFIT_USABLE_PCT": {
+      "type": "string",
+      "description": "The share of a day's open time a day that fits counts as usable for to-dos (kit-meetload fit, 1.8.42).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "A day that fits: usable share of open time (%)",
+        "value": {
+          "kind": "int",
+          "min": 10,
+          "max": 100
+        },
+        "edit": true
+      }
+    },
     "MEETLOAD_FOCUS_MIN": {
       "type": "string",
       "description": "The shortest gap between meetings, in minutes, that counts as focus time.",
@@ -3132,6 +3200,18 @@
       "x-kit": {
         "group": "privacy",
         "label": "Backups: off-computer label"
+      }
+    },
+    "BACKUP_REHEARSE_DAYS": {
+      "type": "string",
+      "description": "Every how many days the backup job restores the newest backup into a throwaway folder to show it comes back (kit-backup rehearse); \"off\" for only when you ask.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Backups: days between restore rehearsals",
+        "value": {
+          "kind": "window"
+        },
+        "edit": true
       }
     },
     "RELEASE_SIGN": {
@@ -3471,6 +3551,20 @@
         "label": "Cost-of-delay order in the weekly review",
         "value": {
           "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "FITNESS_STALE_DAYS": {
+      "type": "string",
+      "description": "Days after which a fitness function's last measurement is stale, unless the function has its own interval (kit-fitness).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Fitness functions: stale after (days)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 730
         },
         "edit": true
       }

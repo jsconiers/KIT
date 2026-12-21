@@ -576,6 +576,18 @@ def recovery_panel():
                               "kit-backup verify for the detail", True))
         else:
             rows.append(strip("Checked", "not yet", "kit-backup verify", True))
+        reh = st.get("rehearsal") if isinstance(st.get("rehearsal"), dict) else None   # 1.8.42
+        at = _stamp(reh.get("at")) if reh else None
+        if reh and at and reh.get("ok"):
+            rows.append(strip("Restore rehearsed", f"{at:%a %d-%b %H:%M}, {_ago(at)}",
+                              f"{reh.get('archive', '')} came back cleanly in a throwaway folder: "
+                              f"{reh.get('files', 0):,} files, {reh.get('ledgers', 0)} ledgers",
+                              (NOW - at).days > 45))
+        elif reh and at:
+            rows.append(strip("Restore rehearsed", f"{at:%a %d-%b %H:%M}: it FAILED",
+                              "; ".join(reh.get("problems") or []) or "kit-backup rehearse for the detail", True))
+        else:
+            rows.append(strip("Restore rehearsed", "not yet", "kit-backup rehearse", False))
     if off is None:
         rows.append(strip("Off this computer", "no copies set up", "a lost or broken computer takes the backups "
                           "with it", True))

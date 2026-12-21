@@ -219,6 +219,16 @@ jobs:
           python3 tests/test_release_resume.py
           python3 tests/test_delivery_job.py
           python3 tests/test_audience_record.py
+      - name: 1.8.42 tests (a day that fits, back from leave, restore rehearsal, audiobook check, models side by side, hook times, configuration inspector, fitness functions)
+        run: |
+          python3 tests/test_dayfit.py
+          python3 tests/test_back_from_leave.py
+          python3 tests/test_backup_rehearse.py
+          python3 tests/test_audiocheck.py
+          python3 tests/test_evals_compare.py
+          python3 tests/test_brief_hooks.py
+          python3 tests/test_config_inspect.py
+          python3 tests/test_fitness.py
       - name: Print-ready check and new-tool alarm tests
         run: |
           sudo apt-get install -y -qq poppler-utils
@@ -364,6 +374,11 @@ jobs:
         run: python tests/test_untrusted.py
       - name: Exclusion list tests on Windows (kitmail and kitcal refuse a list they can't read)
         run: python tests/test_exclusions.py
+      - name: 1.8.42 tests on Windows (brief hooks run by their kind and timed, fitness functions, audiobook check)
+        run: |
+          python tests/test_brief_hooks.py
+          python tests/test_fitness.py
+          python tests/test_audiocheck.py
       - name: Review rehearsal tests on Windows
         run: python tests/test_rehearse.py
       - name: Handoffs, revisit triggers, reading time, and home lab tests on Windows

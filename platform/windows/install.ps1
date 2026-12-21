@@ -226,12 +226,12 @@ try {
                      "kit-feedback", "kit-decision-journal", "kit-edits", "kit-cooloff", "kit-meetload",
                      "kit-tradeinsights", "kit-author", "kit-dates", "kit-touch", "kit-library", "kit-letter",
                      "kit-settings", "kit-docs-archive", "kit-config", "kit-airegister", "kit-answers", "kit-bundle",
-                     "kit-recovery", "kit-refarch", "kit-precedent", "kit-sysprofile", "kit-signoff", "kit-inplace",
-                     "kit-spcheck", "kit-derive", "kit-pdfdiff", "kit-render", "kit-cover", "kit-legibility",
-                     "kit-comments", "kit-diagtext", "kit-dedupe", "kit-acronyms", "kit-glossary", "kit-pages",
-                     "kit-docsite", "kit-upkeep", "kit-audio-brief", "kit-facts", "kit-drift", "kit-docs",
-                     "kit-selfeval", "kit-360", "kit-timeoff", "kit-trace", "kit-iadrift", "kit-csf", "kit-sizing",
-                     "kit-diagram-diff", "kit-diaglint", "kit-onepager", "kit-readtime", "kit-patterns",
+                     "kit-recovery", "kit-fitness", "kit-refarch", "kit-precedent", "kit-sysprofile", "kit-signoff",
+                     "kit-inplace", "kit-spcheck", "kit-derive", "kit-pdfdiff", "kit-render", "kit-cover",
+                     "kit-legibility", "kit-comments", "kit-diagtext", "kit-dedupe", "kit-acronyms", "kit-glossary",
+                     "kit-pages", "kit-docsite", "kit-upkeep", "kit-audio-brief", "kit-facts", "kit-drift",
+                     "kit-docs", "kit-selfeval", "kit-360", "kit-timeoff", "kit-trace", "kit-iadrift", "kit-csf",
+                     "kit-sizing", "kit-diagram-diff", "kit-diaglint", "kit-onepager", "kit-readtime", "kit-patterns",
                      "kit-preread", "kit-review-loop", "kit-second-opinion", "kit-rehearse", "kit-notecoach",
                      "kit-decisions", "kit-principles", "kit-revisit", "kit-links", "kit-viewpoints", "kit-coverage",
                      "kit-controls", "kit-exceptions", "kit-pbc", "kit-vendors", "kit-cmdb", "kit-wsjf", "kit-digest",
@@ -242,11 +242,11 @@ try {
                      "kit-delegate", "kit-chat", "kit-run", "kit-evals", "kit-brieflint", "kit-reportcard",
                      "kit-pause", "kit-permissions", "kit-connect", "kit-mcp-env", "kit-ppmx", "kit-backup",
                      "kit-selftest", "kit-audit-export", "kit-restday", "kit-unsent", "kit-textaudit", "kit-audience",
-                     "kit-sandbox", "kit-sync-doctor", "kit-quietday", "kit-changes", "kit-approvals", "kit-sections",
-                     "kit-tuning", "kit-shortcuts", "kit-retention", "kit-calcache", "kit-degraded", "kit-whatsnew",
-                     "kit-life", "kit-wrap", "kit-sessions", "kit-reliability", "kit-replay", "kit-cost",
-                     "kit-expiry", "kit-tickets", "kit-mcp-watch", "kit-toolwatch", "kit-metrics", "kit-update",
-                     "kit-version", "kit-schema", "kit-commands", "kit-sign", "kit-audit")
+                     "kit-sandbox", "kit-sync-doctor", "kit-hooks", "kit-quietday", "kit-changes", "kit-approvals",
+                     "kit-sections", "kit-tuning", "kit-shortcuts", "kit-retention", "kit-calcache", "kit-degraded",
+                     "kit-whatsnew", "kit-life", "kit-wrap", "kit-sessions", "kit-reliability", "kit-replay",
+                     "kit-cost", "kit-expiry", "kit-tickets", "kit-mcp-watch", "kit-toolwatch", "kit-metrics",
+                     "kit-update", "kit-version", "kit-schema", "kit-commands", "kit-sign", "kit-audit")
     # <<< kit-commands
     $sharedBin = Join-Path $kitHome ".install\shared\bin"
     foreach ($tool in $kitCommands) {

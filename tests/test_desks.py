@@ -186,6 +186,23 @@ seg = _html.unescape(html.split('id="recovery"')[1].split("</section>")[0]) if '
 ok("Backup made" in seg and f"{made:%a %d-%b %H:%M}" in seg and name in seg, "the newest backup and when it was made",
    seg)
 ok("Checked" in seg and "the history restores" in seg, "when it was checked, and that it checked out", seg)
+ok("Restore rehearsed" in seg and "not yet" in seg.split("Restore rehearsed")[1][:200],
+   "no restore rehearsal yet (1.8.42)", seg)
+st = json.loads((logs / "backup-status.json").read_text())
+st["rehearsal"] = {"at": (_now - _dt.timedelta(days=2)).isoformat(), "archive": name, "ok": True, "files": 1234,
+                   "ledgers": 17}
+(logs / "backup-status.json").write_text(json.dumps(st))
+r = run(REPO / "shared/dashboard.py")
+seg = _html.unescape((KIT / "dashboard.html").read_text().split('id="recovery"')[1].split("</section>")[0])
+ok("Restore rehearsed" in seg and "came back cleanly in a throwaway folder: 1,234 files, 17 ledgers" in seg,
+   "a restore rehearsal that passed (1.8.42)", seg)
+st["rehearsal"] = {"at": (_now - _dt.timedelta(days=1)).isoformat(), "archive": name, "ok": False,
+                   "problems": ["2 ledgers came back unreadable"]}
+(logs / "backup-status.json").write_text(json.dumps(st))
+r = run(REPO / "shared/dashboard.py")
+seg = _html.unescape((KIT / "dashboard.html").read_text().split('id="recovery"')[1].split("</section>")[0])
+ok("it FAILED" in seg and "2 ledgers came back unreadable" in seg and 'tag late' in seg.split("Restore rehearsed")[1],
+   "and one that failed, marked (1.8.42)", seg)
 ok("Reached iCloud Drive" in seg and "the newest backup isn't there yet" in seg and 'tag late' in seg.split(
    "Reached iCloud Drive")[1] and "last checked against its original on 2026-12-10" in seg,
    "when the newest copy reached iCloud, marked when the newest backup isn't there yet", seg)

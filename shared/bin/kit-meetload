@@ -65,6 +65,17 @@
             - Office to Riverside church: 55       (minutes, either way)
         TRAVEL_BUFFER_MIN (default 10) is added to each drive for parking and walking in.
 
+  kit-meetload fit [--date DATE] [--profile P] [--json FILE | --ics FILE] [--as-json]
+  kit-meetload fit brief
+        a day that fits (1.8.42): the estimated effort of the to-dos due (your section of QUEUE.md: due that day or
+        overdue) against the day's open time (working hours from memory/context/calendar.md, 09:00-17:00 if unset,
+        less the meetings; your own blocks count as time to work; from now on when it's today), of which
+        DAYFIT_USABLE_PCT (75) is counted as usable. A to-do's estimate is in its line as ~45m, ~2h, ~1.5h, or (2h);
+        one without counts DAYFIT_DEFAULT_MIN (30). When the day is overfull, a shortlist of what to move: the
+        lowest of the day's to-dos first (never an overdue one, or one marked "(firm)"), each to the next day with
+        room (weekdays for [work] items, never the rest day), with the `todo due` command that moves it. It changes
+        nothing. brief prints the morning brief's section only when the day is overfull.
+
 Declined meetings, events marked free, and all-day events never count. Meeting titles stay on this
 computer: the report is a local file, and the brief lines give counts, not titles. Settings in
 memory/context/calendar.md; MEETLOAD_FOCUS_MIN (default 90) and MEETLOAD_BUFFER_MIN (default 5, the gap
@@ -1310,6 +1321,182 @@ def cmd_travel(argv):
     return 0
 
 
+# ------------------------------------------------------------------ 1.8.42: a day that fits
+EFFORT = re.compile(r"(?i)(?:~\s*|\(\s*(?:est\.?\s*)?)(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)\b\)?")
+FIRM = re.compile(r"(?i)\((?:firm|hard deadline)\)")
+
+
+def number_setting(key, default, lo, hi):
+    try:
+        v = float(setting(key, str(default)))
+    except ValueError:
+        return default
+    return min(hi, max(lo, v))
+
+
+def effort_of(text):
+    """(minutes, said): the to-do's own estimate (~45m, ~2h, (1.5h)), else DAYFIT_DEFAULT_MIN and said=False."""
+    m = EFFORT.search(text or "")
+    if m:
+        n = float(m.group(1))
+        return int(round(n * 60 if m.group(2).lower().startswith("h") else n)), True
+    return int(number_setting("DAYFIT_DEFAULT_MIN", 30, 5, 480)), False
+
+
+def due_todos(day):
+    """Your open to-dos due on DAY or before it: [{n (todo's number), title, line, due, minutes, said, work, firm}]."""
+    lines = kd.queue_lines()
+    name = kd.owner_section(lines)
+    out, n = [], 0
+    for ln in kd.section(lines, name) if name else []:
+        if not ln.startswith("- [ ]"):           # todo numbers your open items, sub-items left with their item
+            continue
+        n += 1
+        title, rest = (re.match(r"- \[ \] \*\*(.+?)\*\*(.*)", ln).groups() if re.match(r"- \[ \] \*\*(.+?)\*\*", ln)
+                       else (ln[6:].strip(), ""))
+        due = kd.due_of(ln)
+        if not due or due > day:
+            continue
+        minutes, said = effort_of(ln)
+        out.append({"n": n, "title": title.strip(), "due": due, "minutes": minutes, "said": said,
+                    "work": bool(re.search(r"(?i)\[work\]", ln)), "firm": bool(FIRM.search(ln))})
+    return out
+
+
+def open_minutes(day, meetings, spans, wh, start_at=None):
+    """(open minutes in the day's working hours less its meetings, the window, the meetings' minutes). A span (a
+    trip, a conference) over the day leaves none."""
+    a, b = dt.datetime.combine(day, wh[0]), dt.datetime.combine(day, wh[1])
+    if start_at and start_at.date() == day and start_at > a:
+        a = min(start_at, b)
+    if any(sp["s"] <= dt.datetime.combine(day, dt.time(12)) < sp["e"] for sp in spans):
+        return 0, (a, b), 0
+    busy = [(max(s, a), min(e, b)) for s, e in merged([m for m in meetings if m["s"] < b and m["e"] > a])]
+    taken = sum(max(0, (e - s).total_seconds() / 60) for s, e in busy)
+    return max(0, int((b - a).total_seconds() / 60 - taken)), (a, b), int(taken)
+
+
+def hm(minutes):
+    minutes = int(round(minutes))
+    h, m = divmod(abs(minutes), 60)
+    return (f"{h}h {m:02d}m" if h and m else f"{h}h" if h else f"{m}m")
+
+
+def fit_plan(day, raw, profile, wh, now=None):
+    """The day's load, its usable time, and the moves that make it fit (see fit's help)."""
+    horizon = day + dt.timedelta(days=8)
+    s_dt, e_dt = dt.datetime.combine(day, dt.time()), dt.datetime.combine(horizon, dt.time())
+    meetings, blocks, spans = normalize(raw, s_dt, e_dt, profile)
+    pct = number_setting("DAYFIT_USABLE_PCT", 75, 10, 100) / 100
+    todos = due_todos(day)
+    load = sum(t["minutes"] for t in todos)
+    free, window, taken = open_minutes(day, meetings, spans, wh, now)
+    usable = int(free * pct)
+    over = load - usable
+    rest = rest_windows(day, horizon)
+    room, moves = {}, []
+    if over > 0:
+        later = [day + dt.timedelta(days=i) for i in range(1, 8)]
+        due_later = {}
+        for t in [t for t in due_todos(horizon) if t["due"] > day]:
+            due_later[t["due"]] = due_later.get(t["due"], 0) + t["minutes"]
+        for d in later:
+            noon = dt.datetime.combine(d, dt.time(12))
+            if any(a <= noon < b for a, b in rest):
+                continue
+            f, _, _ = open_minutes(d, meetings, spans, wh)
+            room[d] = int(f * pct) - due_later.get(d, 0)
+        movable = [t for t in todos if t["due"] == day and not t["firm"]]
+        for t in reversed(movable):                     # the lowest on your list first
+            if over <= 0:
+                break
+            for d in sorted(room):
+                if t["work"] and d.weekday() >= 5:
+                    continue
+                if room[d] >= t["minutes"]:
+                    room[d] -= t["minutes"]
+                    moves.append({**t, "to": d})
+                    over -= t["minutes"]
+                    break
+    return {"day": day, "todos": todos, "load": load, "free": free, "usable": usable, "taken": taken,
+            "window": window, "over": load - usable, "after": over, "moves": moves,
+            "overdue": sum(1 for t in todos if t["due"] < day),
+            "overdue_minutes": sum(t["minutes"] for t in todos if t["due"] < day), "pct": int(pct * 100)}
+
+
+def fit_lines(p, brief=False):
+    d, out = p["day"], []
+    if not p["todos"]:
+        return [] if brief else [f"Nothing of yours is due {d:%a %d-%b}."]
+    head = (f"{d:%a %d-%b} has {hm(p['load'])} of to-dos due ({len(p['todos'])}"
+            + (f", {p['overdue']} of them overdue" if p["overdue"] else "") + f") and {hm(p['usable'])} to do them in "
+            f"({hm(p['free'])} open in {p['window'][0]:%H:%M}-{p['window'][1]:%H:%M} after {hm(p['taken'])} of "
+            f"meetings, {p['pct']}% of it counted as usable)")
+    if p["over"] <= 0:
+        return [] if brief else [head + ": it fits."]
+    out.append(head + f": {hm(p['over'])} too much.")
+    if p["moves"]:
+        out.append("To move: " + "; ".join(
+            f"**{m['title']}**" + (" [work]" if m["work"] and "[work]" not in m["title"] else "")
+            + f" ({hm(m['minutes'])}{'' if m['said'] else ', estimated'}) to {m['to']:%a %d-%b} "
+            f"(todo due {m['n']} {m['to']:%d-%b})" for m in p["moves"]) + ".")
+    if p["after"] > 0:
+        out.append(f"Even then it's {hm(p['after'])} over" + (
+            f": the overdue items alone need {hm(p['overdue_minutes'])}" if p["overdue_minutes"] else "")
+            + ". Say which to drop or hand off.")
+    guessed = sum(1 for t in p["todos"] if not t["said"])
+    if guessed:
+        out.append(f"{guessed} of the to-dos have no estimate, so each counts "
+                   f"{hm(number_setting('DAYFIT_DEFAULT_MIN', 30, 5, 480))}: add one to the line (~45m, ~2h).")
+    return out
+
+
+def cmd_fit(argv):
+    brief = bool(argv) and argv[0] == "brief"
+    if brief:
+        argv = argv[1:]
+    when = opt(argv, "--date")
+    profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
+    js, ics, as_json = opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--as-json")
+    if argv:
+        raise Fail(f"unknown: {' '.join(argv)} (kit-meetload --help)")
+    try:
+        day = (kd.parse_date(when) or dt.date.fromisoformat(when)) if when else today()
+    except ValueError:
+        raise Fail(f"not a date: {when!r}")
+    if not due_todos(day):
+        if not brief:
+            print(f"Nothing of yours is due {day:%a %d-%b}.")
+        return 0
+    s_dt, e_dt = dt.datetime.combine(day, dt.time()), dt.datetime.combine(day + dt.timedelta(days=8), dt.time())
+    if js:
+        raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig"))
+    elif ics:
+        raw = from_ics(ics, s_dt, e_dt)
+    else:
+        raw = from_kitcal(day, day + dt.timedelta(days=8))
+    wh0, wh1, _ = working_hours()
+    p = fit_plan(day, raw, profile, (wh0, wh1), kd.now() if day == today() else None)
+    if as_json:
+        print(json.dumps({"day": day.isoformat(), "load": p["load"], "free": p["free"], "usable": p["usable"],
+                          "over": p["over"], "after": p["after"], "overdue": p["overdue"],
+                          "moves": [{"n": m["n"], "title": m["title"], "minutes": m["minutes"],
+                                     "to": m["to"].isoformat()} for m in p["moves"]]}, indent=1))
+        return 0
+    lines = fit_lines(p, brief)
+    if brief and lines:
+        print("A day that fits")
+        for ln in lines:
+            print("- " + ln)
+    elif not brief:
+        print(f"A day that fits, {day:%a %d-%b-%Y}:")
+        for ln in lines:
+            print("- " + ln)
+        if p["over"] > 0:
+            print("Nothing is moved until you say: `todo due N DATE` moves one.")
+    return 0
+
+
 def opt(argv, name, default=None):
     if name in argv:
         i = argv.index(name)
@@ -1342,6 +1529,8 @@ def main(argv):
             return cmd_timemap(argv[1:])
         if argv and argv[0] == "travel":
             return cmd_travel(argv[1:])
+        if argv and argv[0] == "fit":
+            return cmd_fit(argv[1:])
         brief = bool(argv) and argv[0] == "brief"
         if brief:
             argv = argv[1:]

@@ -740,12 +740,19 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   [ "$MODE" = "weekly" ] && [ -f "$KIT/expiry.json" ] && [ -f "$KIT/.install/shared/bin/kit-expiry" ] \
     && python3 "$KIT/.install/shared/bin/kit-expiry" missing > briefs/renewals-missing.txt 2>> "$LOG"
   # What each hook did goes to briefs/sections-MODE.tsv (1.8.29), so the brief can say why a section is missing.
+  # kit-hooks (1.8.42) runs them and times each one (start-up, run time, outcome) so a hook that keeps running over
+  # can run on its own while the brief keeps its last good result; the loop below is the same run without it.
   : > "briefs/sections-$MODE.tsv"
-  for hook in "$KIT"/.install/brief.d/*(N); do
+  HOOKS_DONE=""
+  if [ -f "$KIT/.install/shared/bin/kit-hooks" ]; then
+    python3 "$KIT/.install/shared/bin/kit-hooks" run "$MODE" ${TEST:+--test} 2>> "$LOG" && HOOKS_DONE=1 \
+      || { echo "== $(date) kit-hooks didn't finish; the hooks run without it" >> "$LOG"; : > "briefs/sections-$MODE.tsv"; }
+  fi
+  [ -n "$HOOKS_DONE" ] || for hook in "$KIT"/.install/brief.d/*(N); do
     [ -f "$hook" ] || continue
     if [ ! -x "$hook" ]; then printf '%s\toff\t\n' "${hook:t}" >> "briefs/sections-$MODE.tsv"; continue; fi
     out="briefs/extra-${hook:t}.txt"
-    perl -e 'alarm shift; exec @ARGV' 60 "$hook" "$MODE" > "$out" 2>> "$LOG"
+    perl -e 'alarm shift; exec @ARGV' "${HOOK_TIMEOUT:-60}" "$hook" "$MODE" > "$out" 2>> "$LOG"
     hrc=$?
     if [ "$hrc" -eq 142 ]; then rm -f "$out"; printf '%s\ttimeout\t\n' "${hook:t}" >> "briefs/sections-$MODE.tsv"
     elif [ "$hrc" -ne 0 ]; then rm -f "$out"; printf '%s\tfailed\texit %s\n' "${hook:t}" "$hrc" >> "briefs/sections-$MODE.tsv"

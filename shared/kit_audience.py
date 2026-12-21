@@ -68,6 +68,8 @@ BUILTIN_EXTRAS = {
     "selftest": "kit", "cooloff": "mixed", "wsjf": "work", "vendor-claims": "work", "lane": "kit",   # 1.8.33
     "vendor-exits": "work", "cmdb": "work",   # 1.8.40
     "sync-doctor": "kit", "travel": "personal",   # 1.8.41
+    "dayfit": "mixed", "back": "mixed", "rehearsal": "kit", "hook-times": "kit",
+    "fitness": "work",   # 1.8.42
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.

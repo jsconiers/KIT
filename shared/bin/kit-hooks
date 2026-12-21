@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+"""kit-hooks: your brief hooks (.install/brief.d), run and timed (1.8.42). The scheduled run calls it to run them;
+it keeps each one's start-up time, run time, and outcome, proposes running a hook on its own when it keeps running
+over, and then the brief keeps that hook's last good result while it runs by itself. No model or connector call.
+
+  kit-hooks [report] [--days N]   each hook over the last N days (14): its runs, how many were ok, empty, failed,
+                                  or ran out of time, its start-up time (to its first output) and run time (median
+                                  and worst), and whether it runs on its own
+  kit-hooks show NAME             its last 10 runs
+  kit-hooks brief                 the weekly review's lines: hooks that ran over (a time-out, or longer than
+                                  HOOK_SLOW seconds) in 3 of their last 5 runs, with the proposal to run each on its
+                                  own; hooks that failed in 3 of their last 5; and an isolated hook that's quick
+                                  again, or hasn't had a good result lately. Nothing when all's well
+  kit-hooks isolate NAME --yes    run NAME on its own: the brief uses its last good result (from the last 3 days,
+                                  marked with when it's from) and starts its next run in the background, with up to
+                                  10 minutes, so a slow hook never holds the brief up. Without --yes it says what
+                                  would change
+  kit-hooks restore NAME --yes    back into the brief's own run
+  kit-hooks run MODE [--test] [--by-kind] [--ps-host PATH]
+                                  what the scheduled run calls (run.sh and run.ps1, for the morning brief and the
+                                  weekly review): every hook in name order with the mode as its one argument, up to
+                                  HOOK_TIMEOUT seconds each (60); what it prints becomes briefs/extra-NAME.txt and
+                                  its outcome a line of briefs/sections-MODE.tsv (ok, empty, failed, timeout, off,
+                                  isolated). On macOS and Linux a hook runs when it's executable (off when it
+                                  isn't); on Windows its kind decides: .ps1 with PowerShell, .py with Python, .cmd,
+                                  .bat, and .exe as they are (anything else is off; --by-kind, which run.ps1
+                                  passes, uses these rules anywhere). --test starts no background run
+
+Kept in .install/logs/hooks.jsonl (each run: when, the hook, the mode, the outcome, the exit status, and the times;
+never its output; 60 days), .install/state/hooks.json (the hooks that run on their own, since when, and why), and
+.install/cache/hooks/ (each hook's last good output, by mode, for the brief to fall back on). A run that's cut off
+is killed with everything it started. Settings (shared/morning/config): HOOK_TIMEOUT (seconds a hook may take in
+the brief's run, 60) and HOOK_SLOW (a run longer than this counts as running over, 30).
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+HOOKS = KIT / ".install/brief.d"
+LOG = KIT / ".install/logs/hooks.jsonl"
+STATE = KIT / ".install/state/hooks.json"
+CACHE = KIT / ".install/cache/hooks"
+BRIEFS = KIT / "briefs"
+CONFIG = KIT / ".install/shared/morning/config"
+WINDOWS = os.name == "nt"
+SOLO_LIMIT = 600                # seconds an isolated hook has on its own
+LAST_GOOD_DAYS = 3              # how old a last good result may be for the brief to use it
+KEEP_DAYS = 60
+OVER, OF = 3, 5                 # ran over in 3 of the last 5 runs
+WIN_KINDS = (".ps1", ".py", ".cmd", ".bat", ".exe")
+
+
+def setting(key, default):
+    v = os.environ.get(key, "").strip()
+    if not v:
+        try:
+            m = re.search(rf'^\s*{key}="?([^"\n]*)"?\s*$', CONFIG.read_text(encoding="utf-8", errors="replace"), re.M)
+            v = m.group(1).strip() if m else ""
+        except OSError:
+            v = ""
+    return v or default
+
+
+def number(key, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(float(setting(key, str(default))))))
+    except ValueError:
+        return default
+
+
+def now():
+    return dt.datetime.now()
+
+
+def stamp(t):
+    return t.isoformat(timespec="seconds")
+
+
+def when(s):
+    try:
+        return dt.datetime.fromisoformat(str(s))
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------- state and the run log
+def load_state():
+    try:
+        d = json.loads(STATE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(d):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_name(STATE.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, STATE)
+
+
+def isolated():
+    return load_state().get("isolated") or {}
+
+
+def record(entry):
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+        if LOG.stat().st_size > 2_000_000:          # past 2 MB, keep the last 60 days
+            cut = now() - dt.timedelta(days=KEEP_DAYS)
+            keep = [ln for ln in LOG.read_text(encoding="utf-8").splitlines()
+                    if (when(_field(ln, "at")) or cut) >= cut]
+            tmp = LOG.with_name(LOG.name + ".tmp")
+            tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
+            os.replace(tmp, LOG)
+    except OSError:
+        pass
+
+
+def _field(line, key):
+    try:
+        return json.loads(line).get(key)
+    except (ValueError, AttributeError):
+        return None
+
+
+def runs(days=None):
+    out = []
+    try:
+        lines = LOG.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    cut = now() - dt.timedelta(days=days) if days else None
+    for ln in lines:
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        t = when(r.get("at"))
+        if isinstance(r, dict) and t and (cut is None or t >= cut):
+            out.append(r)
+    return out
+
+
+# ---------------------------------------------------------------- running one hook
+def command_for(path, ps_host=None, by_kind=None):
+    """The command line for a hook, or None when it isn't one that runs (off). BY_KIND (Windows, and run.ps1
+    anywhere): the kind of file decides; otherwise the executable bit does."""
+    if WINDOWS if by_kind is None else by_kind:
+        ext = path.suffix.lower()
+        if ext == ".ps1":
+            host = ps_host or shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
+            return [host, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path)]
+        if ext == ".py":
+            return [sys.executable, str(path)]
+        if ext in (".cmd", ".bat", ".exe"):
+            return [str(path)]
+        return None
+    return [str(path)] if os.access(path, os.X_OK) else None
+
+
+def execute(cmd, mode, limit):
+    """Run a hook: (status, rc, output bytes, startup_ms, run_ms). The time limit kills it and what it started."""
+    started = time.monotonic()
+    first = [None]
+    chunks = []
+    kw = {}
+    if WINDOWS:
+        kw["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kw["start_new_session"] = True
+    try:
+        p = subprocess.Popen(cmd + [mode], stdout=subprocess.PIPE, stderr=None, stdin=subprocess.DEVNULL,
+                             cwd=str(KIT), **kw)
+    except OSError as e:
+        return "failed", 126, b"", None, 0, f"didn't start ({e.strerror or type(e).__name__})"
+
+    def reader():
+        while True:
+            try:
+                b = p.stdout.read1(65536) if hasattr(p.stdout, "read1") else p.stdout.read(65536)
+            except (OSError, ValueError):
+                break
+            if not b:
+                break
+            if first[0] is None:
+                first[0] = time.monotonic()
+            chunks.append(b)
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+    timed_out = False
+    try:
+        p.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        kill(p)
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+    t.join(timeout=5)
+    ended = time.monotonic()
+    out = b"".join(chunks)
+    startup = int((first[0] - started) * 1000) if first[0] else None
+    run_ms = int((ended - started) * 1000)
+    rc = p.returncode if p.returncode is not None else -9
+    if timed_out:
+        return "timeout", rc, b"", startup, run_ms, f"after {limit} s"
+    if rc != 0:
+        return "failed", rc, b"", startup, run_ms, f"exit {rc}"
+    if not out.strip():
+        return "empty", 0, b"", startup, run_ms, ""
+    return "ok", 0, out, startup, run_ms, ""
+
+
+def kill(p):
+    try:
+        if WINDOWS:
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, timeout=30)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            p.kill()
+        except OSError:
+            pass
+
+
+def cache_paths(name, mode):
+    return CACHE / f"{name}.{mode}.out", CACHE / f"{name}.{mode}.json"
+
+
+def keep_good(name, mode, out):
+    """The hook's last good output for this mode, for the brief to fall back on."""
+    try:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        if not WINDOWS:
+            os.chmod(CACHE, 0o700)
+        o, j = cache_paths(name, mode)
+        tmp = o.with_name(o.name + f".{os.getpid()}.tmp")
+        tmp.write_bytes(out)
+        if not WINDOWS:
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, o)
+        j.write_text(json.dumps({"at": stamp(now()), "mode": mode}) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def last_good(name, mode):
+    """(output bytes, when) of the last good result, or (None, None)."""
+    o, j = cache_paths(name, mode)
+    try:
+        t = when(json.loads(j.read_text(encoding="utf-8")).get("at"))
+        return o.read_bytes(), t
+    except (OSError, ValueError, AttributeError):
+        return None, None
+
+
+def hooks():
+    if not HOOKS.is_dir():
+        return []
+    return sorted((p for p in HOOKS.iterdir() if p.is_file() and not p.name.startswith(".")), key=lambda p: p.name)
+
+
+# ---------------------------------------------------------------- the brief's run
+def run(mode, test=False, ps_host=None, by_kind=None):
+    limit = number("HOOK_TIMEOUT", 60, 5, 900)
+    BRIEFS.mkdir(parents=True, exist_ok=True)
+    tsv = BRIEFS / f"sections-{mode}.tsv"
+    lines = []
+    iso = isolated()
+    for path in hooks():
+        name = path.name
+        out_file = BRIEFS / f"extra-{name}.txt"
+        cmd = command_for(path, ps_host, by_kind)
+        if cmd is None:
+            lines.append(f"{name}\toff\t")
+            continue
+        if name in iso:
+            text, t = last_good(name, mode)
+            fresh = t is not None and now() - t <= dt.timedelta(days=LAST_GOOD_DAYS)
+            if fresh and text and text.strip():
+                note = (f"\n(Its last good result, from {t:%a %d-%b %H:%M}: this hook runs on its own while it's "
+                        "slow; kit-hooks.)\n").encode()
+                out_file.write_bytes(text.rstrip(b"\n") + b"\n" + note)
+                lines.append(f"{name}\tok\tits last good result, from {t:%a %d-%b %H:%M}")
+            else:
+                _unlink(out_file)
+                lines.append(f"{name}\tisolated\t" + (f"no good result since {t:%a %d-%b}" if t else "no result yet"))
+            record({"at": stamp(now()), "hook": name, "mode": mode, "status": "isolated", "rc": None,
+                    "startup_ms": None, "run_ms": None, "solo": False})
+            if not test and not os.environ.get("KIT_HOOKS_NO_SOLO"):
+                start_solo(name, mode, ps_host, by_kind)
+            continue
+        status, rc, out, startup, run_ms, detail = execute(cmd, mode, limit)
+        if status == "ok":
+            out_file.write_bytes(out)
+            keep_good(name, mode, out)
+        else:
+            _unlink(out_file)
+        lines.append(f"{name}\t{status}\t{detail}")
+        record({"at": stamp(now()), "hook": name, "mode": mode, "status": status, "rc": rc, "startup_ms": startup,
+                "run_ms": run_ms, "solo": False})
+    tsv.write_text("".join(ln + "\n" for ln in lines), encoding="utf-8")
+    return 0
+
+
+def _unlink(p):
+    try:
+        p.unlink()
+    except OSError:
+        pass
+
+
+def start_solo(name, mode, ps_host=None, by_kind=None):
+    """The isolated hook's next run, in the background, so the brief doesn't wait for it."""
+    kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "cwd": str(KIT)}
+    if WINDOWS:
+        kw["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | \
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kw["start_new_session"] = True
+    try:
+        extra = (["--ps-host", ps_host] if ps_host else []) + (["--by-kind"] if by_kind else [])
+        subprocess.Popen([sys.executable, str(pathlib.Path(__file__).resolve()), "_solo", name, mode] + extra, **kw)
+    except OSError:
+        pass
+
+
+def solo(name, mode, ps_host=None, by_kind=None):
+    """kit-hooks _solo NAME MODE: one run of an isolated hook on its own (one at a time)."""
+    path = HOOKS / name
+    cmd = command_for(path, ps_host, by_kind) if path.is_file() else None
+    if cmd is None:
+        return 0
+    CACHE.mkdir(parents=True, exist_ok=True)
+    lock = CACHE / f"{name}.lock"
+    try:
+        if lock.exists() and time.time() - lock.stat().st_mtime > SOLO_LIMIT + 120:
+            lock.unlink()                                # one left by a run that was cut off
+        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+    except OSError:
+        return 0                                         # one's running already
+    try:
+        status, rc, out, startup, run_ms, _detail = execute(cmd, mode, SOLO_LIMIT)
+        if status == "ok":
+            keep_good(name, mode, out)
+        record({"at": stamp(now()), "hook": name, "mode": mode, "status": status, "rc": rc, "startup_ms": startup,
+                "run_ms": run_ms, "solo": True})
+    finally:
+        _unlink(lock)
+    return 0
+
+
+# ---------------------------------------------------------------- reading the record
+def median(xs):
+    xs = sorted(x for x in xs if x is not None)
+    return xs[len(xs) // 2] if xs else None
+
+
+def secs(ms):
+    return "-" if ms is None else (f"{ms / 1000:.1f} s" if ms < 60000 else f"{ms / 60000:.1f} min")
+
+
+def over(r, slow_ms):
+    return r.get("status") == "timeout" or (r.get("run_ms") or 0) > slow_ms
+
+
+def report(days=14):
+    rs = runs(days)
+    iso = isolated()
+    names = sorted({p.name for p in hooks()} | {r["hook"] for r in rs})
+    if not names:
+        print(f"kit-hooks: no brief hooks ({HOOKS})")
+        return 0
+    slow_ms = number("HOOK_SLOW", 30, 1, 900) * 1000
+    print(f"Brief hooks, the last {days} days (time limit {number('HOOK_TIMEOUT', 60, 5, 900)} s; over "
+          f"{slow_ms // 1000} s counts as running over):")
+    print(f"  {'hook':<28} {'runs':>4} {'ok':>4} {'empty':>5} {'failed':>6} {'t/o':>4} {'start-up':>9} "
+          f"{'median':>8} {'worst':>8}")
+    for n in names:
+        mine = [r for r in rs if r["hook"] == n and r.get("status") != "isolated"]
+        c = {s: sum(1 for r in mine if r.get("status") == s) for s in ("ok", "empty", "failed", "timeout")}
+        tag = " (runs on its own)" if n in iso else ("" if (HOOKS / n).exists() else " (gone)")
+        print(f"  {n[:28]:<28} {len(mine):>4} {c['ok']:>4} {c['empty']:>5} {c['failed']:>6} {c['timeout']:>4} "
+              f"{secs(median(r.get('startup_ms') for r in mine)):>9} {secs(median(r.get('run_ms') for r in mine)):>8} "
+              f"{secs(max((r.get('run_ms') or 0 for r in mine), default=None)):>8}{tag}")
+    return 0
+
+
+def show(name):
+    rs = [r for r in runs() if r["hook"] == name][-10:]
+    if not rs:
+        print(f"kit-hooks: no runs of {name} recorded")
+        return 1
+    for r in rs:
+        print(f"  {str(r['at'])[:16].replace('T', ' ')}  {r.get('mode', ''):<8} {r.get('status', ''):<9} "
+              f"start-up {secs(r.get('startup_ms')):>7}, run {secs(r.get('run_ms')):>7}"
+              + (f", exit {r['rc']}" if r.get("status") == "failed" else "") + (" (on its own)" if r.get("solo") else ""))
+    return 0
+
+
+def findings():
+    """[(kind, name, line)] for the weekly review."""
+    slow_ms = number("HOOK_SLOW", 30, 1, 900) * 1000
+    limit = number("HOOK_TIMEOUT", 60, 5, 900)
+    rs = runs(KEEP_DAYS)
+    iso = isolated()
+    out = []
+    for path in hooks():
+        n = path.name
+        inline = [r for r in rs if r["hook"] == n and not r.get("solo") and r.get("status") not in ("isolated",)]
+        last = inline[-OF:]
+        if n in iso:
+            solos = [r for r in rs if r["hook"] == n and r.get("solo")]
+            good = [r for r in solos if r.get("status") == "ok"]
+            t = when(good[-1]["at"]) if good else None
+            if len(solos) >= 3 and all(not over(r, slow_ms) and r.get("status") in ("ok", "empty")
+                                       for r in solos[-3:]):
+                out.append(("quick", n, f"{n} has run in under {slow_ms // 1000} s on its own lately (median "
+                                        f"{secs(median(r.get('run_ms') for r in solos[-3:]))}): `kit-hooks restore {n} "
+                                        "--yes` brings it back into the brief's run."))
+            elif solos and (t is None or now() - t > dt.timedelta(days=LAST_GOOD_DAYS)):
+                out.append(("stale", n, f"{n} runs on its own and hasn't had a good result "
+                                        + (f"since {t:%a %d-%b}" if t else "yet")
+                                        + f": `kit-hooks show {n}` has its runs."))
+            continue
+        if len(last) >= OVER:
+            o = [r for r in last if over(r, slow_ms)]
+            if len(o) >= OVER:
+                out.append(("over", n, f"{n} ran over in {len(o)} of its last {len(last)} runs (median "
+                                       f"{secs(median(r.get('run_ms') for r in last))}, its limit {limit} s): "
+                                       f"`kit-hooks isolate {n} --yes` runs it on its own, and the brief keeps its "
+                                       "last good result meanwhile."))
+                continue
+            f = [r for r in last if r.get("status") == "failed"]
+            if len(f) >= OVER:
+                codes = sorted({str(r.get("rc")) for r in f})
+                out.append(("failing", n, f"{n} failed in {len(f)} of its last {len(last)} runs (exit "
+                                          f"{', '.join(codes)}): `kit-hooks show {n}` has its runs; running it on its "
+                                          "own won't fix that."))
+    return out
+
+
+def brief():
+    found = findings()
+    if found:
+        print("Brief hooks")
+        for _k, _n, line in found:
+            print("- " + line)
+    return 0
+
+
+def change(name, how, yes):
+    if not (HOOKS / name).is_file():
+        print(f"kit-hooks: no hook named {name} in {HOOKS}", file=sys.stderr)
+        return 1
+    st = load_state()
+    iso = st.setdefault("isolated", {})
+    if how == "isolate":
+        if name in iso:
+            print(f"kit-hooks: {name} runs on its own already (since {iso[name].get('since', '?')[:10]})")
+            return 0
+        found = {n: line for _k, n, line in findings()}
+        if not yes:
+            print(f"kit-hooks: this would run {name} on its own: the brief would use its last good result (up to "
+                  f"{LAST_GOOD_DAYS} days old, marked with when it's from) and start its next run in the background "
+                  f"with up to {SOLO_LIMIT // 60} minutes. Add --yes to do it.")
+            return 0
+        iso[name] = {"since": stamp(now()), "why": found.get(name, "asked")}
+        save_state(st)
+        print(f"kit-hooks: {name} runs on its own from the next brief (kit-hooks restore {name} --yes undoes it)")
+        return 0
+    if name not in iso:
+        print(f"kit-hooks: {name} runs with the brief already")
+        return 0
+    if not yes:
+        print(f"kit-hooks: this would bring {name} back into the brief's run (up to "
+              f"{number('HOOK_TIMEOUT', 60, 5, 900)} s). Add --yes to do it.")
+        return 0
+    iso.pop(name)
+    save_state(st)
+    print(f"kit-hooks: {name} runs with the brief again")
+    return 0
+
+
+def main(argv):
+    argv = list(argv)
+    if not argv or argv[0] == "report":
+        days = 14
+        if "--days" in argv:
+            try:
+                days = max(1, int(argv[argv.index("--days") + 1]))
+            except (IndexError, ValueError):
+                print("kit-hooks report [--days N]", file=sys.stderr)
+                return 2
+        return report(days)
+    cmd, rest = argv[0], argv[1:]
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    ps = rest[rest.index("--ps-host") + 1] if "--ps-host" in rest and rest.index("--ps-host") + 1 < len(rest) \
+        else None
+    by_kind = True if "--by-kind" in rest else None
+    if cmd == "run" and rest and rest[0] in ("morning", "weekly", "worklist", "eod", "open", "journal"):
+        return run(rest[0], test="--test" in rest, ps_host=ps, by_kind=by_kind)
+    if cmd == "_solo" and len(rest) >= 2:
+        return solo(rest[0], rest[1], ps, by_kind)
+    if cmd == "show" and len(rest) == 1:
+        return show(rest[0])
+    if cmd == "brief":
+        return brief()
+    if cmd in ("isolate", "restore") and rest and not rest[0].startswith("--"):
+        return change(rest[0], cmd, "--yes" in rest)
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -20,8 +20,9 @@ import os
 import pathlib
 import re
 
-WHY = {"empty": "nothing to report today", "failed": "its hook failed", "timeout": "its hook took over a minute",
-       "off": "turned off (its hook isn't executable)", "gone": "its hook is gone from .install/brief.d"}
+WHY = {"empty": "nothing to report today", "failed": "its hook failed", "timeout": "its hook ran out of time",
+       "off": "turned off (its hook isn't executable)", "gone": "its hook is gone from .install/brief.d",
+       "isolated": "its hook runs on its own while it's slow, with no recent result (kit-hooks)"}   # 1.8.42
 STEP_WHY = {"failed": "failed", "timeout": "took too long", "skipped": "skipped", "stale": "used an old copy",
             "degraded": "ran without the model"}
 NAMES = {"outlook": "Calendar (Outlook)", "health": "Health check", "audit": "The auditor's check",
@@ -55,7 +56,7 @@ def read_run(mode, kit=None):
         if len(parts) < 2 or not parts[0].strip():
             continue
         name, status = parts[0].strip(), parts[1].strip()
-        if status not in ("ok", "empty", "failed", "timeout", "off"):
+        if status not in ("ok", "empty", "failed", "timeout", "off", "isolated"):
             continue
         out[name] = {"status": status, "detail": (parts[2].strip() if len(parts) > 2 else "")[:120],
                      "title": title_of(kit, name) if status == "ok" else ""}
@@ -116,10 +117,11 @@ def missing(mode, date=None, kit=None):
             if run:                                   # this run recorded its hooks, and this one wasn't among them
                 out.append((title, WHY["gone"]))
         elif r["status"] != "ok":
-            why = WHY[r["status"]] + (f" ({r['detail']})" if r["detail"] and r["status"] == "failed" else "")
+            why = WHY[r["status"]] + (f" ({r['detail']})" if r["detail"] and r["status"] in ("failed", "timeout")
+                                      else "")
             out.append((title, why))
     for name, r in run.items():
-        if name not in base and r["status"] in ("failed", "timeout"):
+        if name not in base and r["status"] in ("failed", "timeout", "isolated"):
             out.append((name, WHY[r["status"]] + (f" ({r['detail']})" if r["detail"] else "")))
     return out + step_issues(mode, date, kit)
 

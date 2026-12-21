@@ -1,0 +1,421 @@
+#!/usr/bin/env python3
+"""kit-fitness: the fitness function register (1.8.42): each system's measurable qualities (a latency budget, RTO and
+RPO, availability, cost per transaction, throughput, an error rate), each with its target, an owner, how it's
+measured, and every how many days it should be measured again; each measurement checked against the target; the
+ones gone stale (not measured in their interval) or missing their target flagged. Work content, tagged [work]. No
+model or connector call; nothing is measured for you.
+
+  kit-fitness [list] [SYSTEM] [--stale] [--all] [--json]
+                                    the register: each quality with its target, its last measurement and date, and
+                                    whether it met the target; --stale only the stale ones; --all the retired too
+  kit-fitness add SYSTEM "QUALITY" --target "TARGET" [--kind KIND] [--owner ROLE] [--every DAYS] [--how TEXT]
+                  [--source TEXT]
+                                    a quality to keep measuring. TARGET is a comparison and a figure with its unit:
+                                    "<= 300 ms" (p95, say), "<= 1 h" (RTO), "<= 5 min" (RPO), ">= 99.9%",
+                                    "<= $0.002", ">= 500/s", "< 0.5%". Without "<" or ">", the kind decides (latency,
+                                    rto, rpo, cost, and error-rate: lower is better; availability and throughput:
+                                    higher). KIND is latency, rto, rpo, availability, cost, throughput, error-rate,
+                                    or other (Kit guesses it from the quality's name). --every is FITNESS_STALE_DAYS
+                                    (90) unless given; --owner a role or a team, as you'd write it in a design
+  kit-fitness measure ID VALUE [--date DATE] [--note TEXT]
+                                    a measurement ("280 ms", "45 min", "99.95%", "$0.0018"): whether it met the
+                                    target (when the units compare; ms, s, min, h, and d convert), and the next due
+  kit-fitness set ID [--target T] [--kind K] [--owner O] [--every N] [--how H] [--source S] [--system S]
+                  [--quality Q] | retire ID | restore ID
+  kit-fitness show ID [--json]      one quality and every measurement
+  kit-fitness stale [--json]        the qualities due a measurement: never measured, or not within their interval
+  kit-fitness brief                 the weekly review's lines: what's stale and what missed its target at its last
+                                    measurement (nothing when all's well, or with no register)
+
+The register is fitness/register.json in Kit's folder (a ledger, kept with the copy before). Dates are DD-Mon-YYYY or
+YYYY-MM-DD, today, or yesterday. KIT_DIR sets Kit's folder and KIT_TODAY the day (for tests).
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import kit_ledger  # noqa: E402
+
+PROG = "kit-fitness"
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+DATA = KIT / "fitness/register.json"
+CONFIG = KIT / ".install/shared/morning/config"
+KINDS = ("latency", "rto", "rpo", "availability", "cost", "throughput", "error-rate", "other")
+LOWER_BETTER = {"latency", "rto", "rpo", "cost", "error-rate"}
+GUESS = [("rto", r"\brto\b|recovery time"), ("rpo", r"\brpo\b|recovery point|data loss"),
+         ("availability", r"availab|uptime|\bslo\b"), ("latency", r"latenc|response time|p9\d|p50|\bttfb\b"),
+         ("cost", r"\bcost\b|\$|per (?:transaction|call|request)"), ("throughput", r"throughput|\btps\b|\brps\b|/s\b"),
+         ("error-rate", r"error|failure rate|5xx")]
+TIME = {"ms": 0.001, "s": 1.0, "sec": 1.0, "secs": 1.0, "second": 1.0, "seconds": 1.0, "min": 60.0, "mins": 60.0,
+        "minute": 60.0, "minutes": 60.0, "m": 60.0, "h": 3600.0, "hr": 3600.0, "hrs": 3600.0, "hour": 3600.0,
+        "hours": 3600.0, "d": 86400.0, "day": 86400.0, "days": 86400.0}
+FIGURE = re.compile(r"^\s*(<=|>=|=<|=>|<|>|≤|≥|=)?\s*(\$|€|£)?\s*([0-9][0-9,]*(?:\.[0-9]+)?|\.[0-9]+)\s*(.*)$")
+RATE = ("tps", "rps", "qps", "ops")
+
+
+class Fail(Exception):
+    pass
+
+
+def setting(key, default):
+    v = os.environ.get(key, "").strip()
+    if not v:
+        try:
+            m = re.search(rf'^\s*{key}="?([^"\n]*)"?\s*$', CONFIG.read_text(encoding="utf-8", errors="replace"), re.M)
+            v = m.group(1).strip() if m else ""
+        except OSError:
+            v = ""
+    return v or default
+
+
+def stale_days():
+    try:
+        return max(1, int(setting("FITNESS_STALE_DAYS", "90")))
+    except ValueError:
+        return 90
+
+
+def today():
+    t = os.environ.get("KIT_TODAY")
+    return dt.date.fromisoformat(t) if t else dt.date.today()
+
+
+def parse_day(s):
+    s = (s or "").strip().lower()
+    if s in ("", "today"):
+        return today()
+    if s == "yesterday":
+        return today() - dt.timedelta(days=1)
+    for f in ("%Y-%m-%d", "%d-%b-%Y", "%d %b %Y", "%b %d %Y", "%d-%B-%Y"):
+        try:
+            return dt.datetime.strptime(s.title() if "%b" in f or "%B" in f else s, f).date()
+        except ValueError:
+            continue
+    raise Fail(f"a date like 21-Dec-2026 or 2026-12-21, not {s!r}")
+
+
+def fmt(d):
+    return d.strftime("%d-%b-%Y") if d else "never"
+
+
+# ---------------------------------------------------------------- figures
+def figure(text):
+    """(comparison or None, number, unit, currency) of a target or a measurement, or None when it has no figure.
+    The unit is %, a time (ms, s, min, h, d), or a rate (/s, req/s, tps); anything after it is a note (p95, say)."""
+    m = FIGURE.match(str(text or ""))
+    if not m:
+        return None
+    op = {"=<": "<=", "=>": ">=", "≤": "<=", "≥": ">="}.get(m.group(1), m.group(1))
+    num = float(m.group(3).replace(",", ""))
+    rest = m.group(4).strip().lower()
+    unit = ""
+    um = re.match(r"(%|[a-z]*/[a-z]+|[a-z]+)", rest)
+    if um:
+        u = um.group(1)
+        if u == "%" or u in TIME:
+            unit = u
+        elif u in RATE or re.match(r"^[a-z]*/(s|sec|second)$", u):
+            unit = "/s"
+        elif "/" in u:
+            unit = u
+    return op, num, unit, m.group(2) or ""
+
+
+def base(num, unit):
+    """The figure in a unit two figures can be compared in: seconds for times, else as it is."""
+    if unit in TIME:
+        return num * TIME[unit], "time"
+    return num, unit
+
+
+def judge(target, value, kind):
+    """(True|False|None, why): does the value meet the target? None when they don't compare."""
+    t, v = figure(target), figure(value)
+    if not t or not v:
+        return None, "not a figure Kit can compare"
+    op = t[0] or ("<=" if kind in LOWER_BETTER else ">=" if kind in ("availability", "throughput") else None)
+    if op is None:
+        return None, "the target has no < or >, and its kind doesn't say which way is better"
+    if t[3] != v[3]:
+        return None, "different currencies"
+    tb, tu = base(t[1], t[2])
+    vb, vu = base(v[1], v[2])
+    if tu != vu:
+        return None, (f"different units ({t[2] or 'none'} and {v[2] or 'none'})")
+    ok = {"<=": vb <= tb, "<": vb < tb, ">=": vb >= tb, ">": vb > tb, "=": abs(vb - tb) < 1e-9}[op]
+    return ok, ""
+
+def guess_kind(quality):
+    q = quality.lower()
+    return next((k for k, pat in GUESS if re.search(pat, q)), "other")
+
+
+# ---------------------------------------------------------------- the register
+def default():
+    return {"last_id": 0, "functions": []}
+
+
+def load():
+    return kit_ledger.load(DATA, default(), desk=PROG)
+
+
+def find(d, fid):
+    fid = fid.strip().upper()
+    for f in d["functions"]:
+        if f["id"].upper() == fid:
+            return f
+    raise Fail(f"no fitness function {fid} (kit-fitness list --all)")
+
+
+def last(f):
+    return f["measures"][-1] if f.get("measures") else None
+
+
+def due(f):
+    lm = last(f)
+    every = int(f.get("every") or stale_days())
+    if not lm:
+        return None
+    return dt.date.fromisoformat(lm["date"]) + dt.timedelta(days=every)
+
+
+def is_stale(f):
+    d = due(f)
+    return d is None or d < today()
+
+
+def state(f):
+    lm = last(f)
+    if not lm:
+        return "never measured"
+    if lm.get("meets") is False:
+        return "missed"
+    return "stale" if is_stale(f) else ("met" if lm.get("meets") else "measured")
+
+
+def line(f):
+    lm = last(f)
+    st = state(f)
+    mark = {"missed": "MISSED", "stale": "STALE", "never measured": "NEVER", "met": "ok", "measured": "ok"}[st]
+    return (f"{f['id']:<5} {mark:<6} {f['system']} / {f['quality']}: target {f['target']}"
+            + (f"; {lm['value']} on {fmt(dt.date.fromisoformat(lm['date']))}" if lm else "; never measured")
+            + (f" (due {fmt(due(f))})" if lm and is_stale(f) else "")
+            + (f"; owner {f['owner']}" if f.get("owner") else "") + ("; retired" if f.get("retired") else ""))
+
+
+def cmd_list(a):
+    d = load()
+    rows = [f for f in d["functions"] if a.all or not f.get("retired")]
+    if a.system:
+        rows = [f for f in rows if f["system"].lower() == a.system.lower()]
+    if a.stale:
+        rows = [f for f in rows if is_stale(f) and not f.get("retired")]
+    if a.json:
+        print(json.dumps([dict(f, state=state(f), due=due(f).isoformat() if due(f) else None) for f in rows],
+                         indent=1, ensure_ascii=False))
+        return 0
+    if not rows:
+        print(f"{PROG}: no fitness functions" + (" due a measurement" if a.stale else "")
+              + ("" if d["functions"] else " yet: kit-fitness add SYSTEM \"QUALITY\" --target \"<= 300 ms\"")
+              + " [work]")
+        return 0
+    systems = sorted({f["system"] for f in rows}, key=str.lower)
+    print(f"Fitness functions [work]: {len(rows)} for {len(systems)} system{'s' if len(systems) != 1 else ''}"
+          f" (stale after {stale_days()} days unless one says otherwise)")
+    for s in systems:
+        print(f"{s}:")
+        for f in sorted((f for f in rows if f["system"] == s), key=lambda f: f["quality"].lower()):
+            print("  " + line(f))
+    return 0
+
+
+def cmd_add(a):
+    if not a.target or not figure(a.target):
+        raise Fail('--target is a figure with its unit, like "<= 300 ms", ">= 99.9%", or "<= $0.002"')
+    kind = a.kind or guess_kind(a.quality)
+    with kit_ledger.edit(DATA, default(), desk=PROG) as d:
+        for f in d["functions"]:
+            if f["system"].lower() == a.system.lower() and f["quality"].lower() == a.quality.lower() \
+                    and not f.get("retired"):
+                raise Fail(f"{a.system} already has {a.quality!r} ({f['id']}); kit-fitness set {f['id']} changes it")
+        fid = kit_ledger.next_id(d, "FF", "functions")
+        f = {"id": fid, "system": a.system.strip(), "quality": a.quality.strip(), "kind": kind,
+             "target": a.target.strip(), "owner": (a.owner or "").strip(), "every": a.every,
+             "how": (a.how or "").strip(), "source": (a.source or "").strip(), "created": today().isoformat(),
+             "measures": []}
+        d["functions"].append(f)
+    t = figure(f["target"])
+    print(f"{PROG}: {fid} {f['system']} / {f['quality']} ({kind}), target {f['target']}"
+          + ("" if t[0] or kind in LOWER_BETTER or kind in ("availability", "throughput")
+             else " (no < or >: say which way is better, or measurements won't be judged)")
+          + f"; measured every {f['every'] or stale_days()} days [work]")
+    return 0
+
+
+def cmd_measure(a):
+    when = parse_day(a.date)
+    if when > today():
+        raise Fail("a measurement can't be dated in the future")
+    if not figure(a.value):
+        raise Fail('the value is a figure with its unit, like "280 ms", "45 min", or "99.95%"')
+    with kit_ledger.edit(DATA, default(), desk=PROG) as d:
+        f = find(d, a.id)
+        meets, why = judge(f["target"], a.value, f.get("kind", "other"))
+        m = {"date": when.isoformat(), "value": a.value.strip(), "meets": meets}
+        if a.note:
+            m["note"] = a.note.strip()
+        f["measures"].append(m)
+        f["measures"].sort(key=lambda x: x["date"])
+    verdict = ("meets the target" if meets else "MISSES the target" if meets is False else f"not judged: {why}")
+    print(f"{PROG}: {f['id']} {f['system']} / {f['quality']}: {a.value} on {fmt(when)}, {verdict} ({f['target']}); "
+          f"next due {fmt(due(f))} [work]")
+    return 0 if meets is not False else 1
+
+
+def cmd_set(a):
+    with kit_ledger.edit(DATA, default(), desk=PROG) as d:
+        f = find(d, a.id)
+        if a.target is not None:
+            if not figure(a.target):
+                raise Fail('--target is a figure with its unit, like "<= 300 ms"')
+            f["target"] = a.target.strip()
+        for k in ("kind", "owner", "how", "source", "system", "quality"):
+            v = getattr(a, k)
+            if v is not None:
+                f[k] = v.strip()
+        if a.every is not None:
+            f["every"] = a.every
+    print(f"{PROG}: {f['id']} changed: " + line(f))
+    return 0
+
+
+def cmd_retire(a, on):
+    with kit_ledger.edit(DATA, default(), desk=PROG) as d:
+        f = find(d, a.id)
+        if on:
+            f["retired"] = today().isoformat()
+        else:
+            f.pop("retired", None)
+    print(f"{PROG}: {f['id']} {'retired' if on else 'back in the register'}")
+    return 0
+
+
+def cmd_show(a):
+    f = find(load(), a.id)
+    if a.json:
+        print(json.dumps(dict(f, state=state(f)), indent=1, ensure_ascii=False))
+        return 0
+    print(line(f) + " [work]")
+    for k, label in (("kind", "kind"), ("how", "measured by"), ("source", "from"), ("every", "every")):
+        if f.get(k):
+            print(f"  {label}: {f[k]}" + (" days" if k == "every" else ""))
+    for m in f.get("measures", []):
+        verdict = {True: "met", False: "missed", None: "not judged"}[m.get("meets")]
+        print(f"  {fmt(dt.date.fromisoformat(m['date']))}  {m['value']:<14} {verdict}"
+              + (f"  ({m['note']})" if m.get("note") else ""))
+    return 0
+
+
+def cmd_stale(a):
+    d = load()
+    rows = [f for f in d["functions"] if not f.get("retired") and is_stale(f)]
+    if a.json:
+        print(json.dumps([{"id": f["id"], "system": f["system"], "quality": f["quality"], "state": state(f),
+                           "due": due(f).isoformat() if due(f) else None} for f in rows], indent=1))
+        return 0
+    if not rows:
+        print(f"{PROG}: every fitness function was measured within its interval [work]")
+        return 0
+    for f in sorted(rows, key=lambda f: (due(f) or dt.date.min)):
+        print(line(f))
+    return 0
+
+
+def cmd_brief(_a):
+    if not DATA.exists():
+        return 0
+    d = load()
+    live = [f for f in d["functions"] if not f.get("retired")]
+    stale = [f for f in live if is_stale(f)]
+    missed = [f for f in live if last(f) and last(f).get("meets") is False]
+    if not stale and not missed:
+        return 0
+
+    def names(fs):
+        shown = [f"{f['system']} {f['quality']}" for f in fs[:5]]
+        return ", ".join(shown) + (f", and {len(fs) - 5} more" if len(fs) > 5 else "")
+    print("Fitness functions [work]")
+    if missed:
+        print(f"- Missed the target at the last measurement [work]: {names(missed)}; kit-fitness list.")
+    if stale:
+        never = sum(1 for f in stale if not last(f))
+        print(f"- Due a measurement [work]: {len(stale)} ({names(stale)})"
+              + (f"; {never} never measured" if never else "") + "; kit-fitness stale.")
+    return 0
+
+
+def main(argv):
+    argv = list(argv)
+    if not argv or argv[0].startswith("--") or argv[0] not in (
+            "list", "add", "measure", "set", "retire", "restore", "show", "stale", "brief", "-h", "--help", "help"):
+        argv = ["list"] + argv
+    if argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    ap = argparse.ArgumentParser(prog=PROG)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("list")
+    s.add_argument("system", nargs="?")
+    s.add_argument("--stale", action="store_true")
+    s.add_argument("--all", action="store_true")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("add")
+    s.add_argument("system")
+    s.add_argument("quality")
+    s.add_argument("--target", required=True)
+    s.add_argument("--kind", choices=KINDS)
+    s.add_argument("--owner")
+    s.add_argument("--every", type=int)
+    s.add_argument("--how")
+    s.add_argument("--source")
+    s = sub.add_parser("measure")
+    s.add_argument("id")
+    s.add_argument("value")
+    s.add_argument("--date")
+    s.add_argument("--note")
+    s = sub.add_parser("set")
+    s.add_argument("id")
+    s.add_argument("--target")
+    s.add_argument("--kind", choices=KINDS)
+    s.add_argument("--every", type=int)
+    for k in ("owner", "how", "source", "system", "quality"):
+        s.add_argument(f"--{k}")
+    for name in ("retire", "restore"):
+        s = sub.add_parser(name)
+        s.add_argument("id")
+    s = sub.add_parser("show")
+    s.add_argument("id")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("stale")
+    s.add_argument("--json", action="store_true")
+    sub.add_parser("brief")
+    a = ap.parse_args(argv)
+    if getattr(a, "every", None) is not None and a.every < 1:
+        ap.error("--every is a number of days, 1 or more")
+    try:
+        return {"list": cmd_list, "add": cmd_add, "measure": cmd_measure, "set": cmd_set,
+                "retire": lambda x: cmd_retire(x, True), "restore": lambda x: cmd_retire(x, False),
+                "show": cmd_show, "stale": cmd_stale, "brief": cmd_brief}[a.cmd](a)
+    except Fail as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

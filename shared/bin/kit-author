@@ -52,6 +52,16 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                                       size KDP's template will ask for; --cover checks the cover PDF against that
                                       size; --write saves the report in author/print/. Exits 1 when something must be
                                       fixed. Needs Poppler (pdfinfo, pdffonts, pdfimages, pdftotext)
+  kit-author audiocheck FILE...|FOLDER [--json] [--write]
+                                      the audiobook's files checked against ACX's audio requirements before you
+                                      upload (1.8.42): RMS -23 to -18 dB, peaks under -3 dB, the noise floor under
+                                      -60 dB, room tone at the head and tail (1 to 5 s) and no spacing over 5 s, MP3
+                                      at 192 kbps or more, constant bit rate, 44.1 kHz, every file mono or every file
+                                      stereo, 120 minutes a file at most, plain file names, and the retail sample 5
+                                      minutes at most. A folder is checked file by file in name order. MP3s are
+                                      decoded with ffmpeg if it's installed, else macOS's own afconvert; WAV masters
+                                      are read as they are. --write saves the report in author/audio/. Exits 1 when
+                                      something must be fixed. The files are only read
   kit-author pace "TITLE" --target WORDS --deadline DATE [--file PATH] [--chapters N]
                                       a manuscript's writing goal (1.8.31): the words to reach by a date (the draft
                                       due to your editor, say), the manuscript Kit counts (a .docx, .md, or .txt, or
@@ -1694,6 +1704,32 @@ def cmd_overview(argv):
     return 0
 
 
+def cmd_audiocheck(argv):
+    """kit-author audiocheck (1.8.42): kit_audiocheck over the files or folder named."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_audiocheck as ac
+    argv = list(argv)
+    as_json, save = "--json" in argv, "--write" in argv
+    files = [a for a in argv if not a.startswith("--")]
+    if not files:
+        raise Fail("audiocheck FILE...|FOLDER [--json] [--write]: the audiobook's MP3s (or WAV masters), or the "
+                   "folder they're in")
+    try:
+        rep = ac.check(files)
+    except ac.Fail as e:
+        raise Fail(str(e))
+    text = ac.render(rep)
+    print(ac.as_json(rep) if as_json else text)
+    if save:
+        first = pathlib.Path(os.path.expanduser(files[0]))
+        name = f"{slug(first.stem if first.is_file() else first.name) or 'audiobook'}-{today().isoformat()}.md"
+        out = DIR / "audio" / name
+        write(out, f"# Audiobook check: {first.name}\n\n```\n{text}\n```\n")
+        if not as_json:
+            print(f"Saved: {out}")
+    return 1 if rep["fails"] else 0
+
+
 def cmd_printcheck(argv):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_printcheck as pc
@@ -2592,6 +2628,7 @@ def main(argv):
             pass
     cmds = {"book": cmd_book, "books": cmd_books, "launch": cmd_launch, "bible": cmd_bible, "royalties": cmd_royalties,
             "dashboard": cmd_dashboard, "brief": cmd_brief, "readers": cmd_readers, "printcheck": cmd_printcheck,
+            "audiocheck": cmd_audiocheck,
             "pace": cmd_pace, "blurbs": cmd_blurbs, "freeze": cmd_freeze, "rights": cmd_rights}
     try:
         if not argv:

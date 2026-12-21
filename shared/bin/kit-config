@@ -13,6 +13,12 @@
         `kit-config restore <that id>` undoes it). Kit's permission rules are put back only with
         --include-permissions; the owner's own rules are never touched
   kit-config prune [--keep N]                   delete the oldest snapshots past N (default 30, or SNAPSHOT_KEEP)
+  kit-config inspect [KEY...] [--all] [--json]
+        the configuration inspector (1.8.42): for each setting that isn't a credential, the value Kit actually uses
+        and where it came from (the config file, an environment, or the default) in each place Kit runs: the
+        scheduled runs, your terminal, and Claude Code; first where those would disagree, then the settings set in
+        an environment, then config lines that aren't a setting Kit knows. KEY... shows those settings in each
+        place; --all lists every one. Read only (kit_inspect.py says how each place reads a setting)
 
 Snapshots are in ~/Claude/Agents/kit/.install/snapshots/<id>/ with a manifest (a SHA-256 per file), private to your
 account. The settings page takes one before every save, and the installers and kit-update before they change
@@ -113,6 +119,21 @@ def cmd_restore(args):
     return 0
 
 
+def cmd_inspect(args):
+    import kit_inspect as ki
+    rep = ki.inspect(kc.kit_dir(args.kit))
+    if args.json:
+        rows = rep["settings"]
+        if args.keys:
+            want = {k.upper() for k in args.keys}
+            rows = [r for r in rows if r["key"] in want]
+        say(json.dumps({"counts": rep["counts"], "settings": rows, "unknown": rep["unknown"],
+                        "windows": rep["windows"], "inside_claude_code": rep["inside_claude_code"]}, indent=1))
+        return 0
+    say(ki.render(rep, keys=args.keys, every=args.all))
+    return 0
+
+
 def cmd_prune(args):
     keep = args.keep if args.keep is not None else kc.keep_count(args.kit)
     gone = kc.prune(args.kit, keep)
@@ -143,12 +164,16 @@ def main(argv):
     s.add_argument("--include-permissions", action="store_true")
     s = sub.add_parser("prune")
     s.add_argument("--keep", type=int)
+    s = sub.add_parser("inspect")
+    s.add_argument("keys", nargs="*")
+    s.add_argument("--all", action="store_true")
+    s.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     if args.cmd == "prune" and args.keep is not None and args.keep < 1:
         ap.error("--keep must be 1 or more")
     try:
         return {"snapshot": cmd_snapshot, "list": cmd_list, "show": cmd_show, "diff": cmd_diff,
-                "restore": cmd_restore, "prune": cmd_prune}[args.cmd](args)
+                "restore": cmd_restore, "prune": cmd_prune, "inspect": cmd_inspect}[args.cmd](args)
     except kc.Error as ex:
         print(f"{PROG}: {ex}", file=sys.stderr)
         return 1

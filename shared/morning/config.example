@@ -298,6 +298,10 @@ BACKUP_OFFSITE_DIR=""
 BACKUP_OFFSITE_KEEP="7"
 BACKUP_OFFSITE_VERIFY_DAYS="7"
 BACKUP_OFFSITE_LABEL=""
+# A restore rehearsal (kit-backup rehearse, 1.8.42): every BACKUP_REHEARSE_DAYS the backup job restores the newest
+# backup into a throwaway folder, checks what came back against your Kit (files, the to-do list, the ledgers, the
+# history), deletes the folder, and the weekly review says how it went. "off" rehearses only when you ask.
+BACKUP_REHEARSE_DAYS="30"
 
 # Outlook check before the morning brief and weekly review (kit-outlook, macOS only; Windows runs don't
 # make it): seconds to wait between retries, and "off" to skip it on setups without Outlook.
@@ -381,6 +385,12 @@ RUN_TIMEOUT_WEEKLY=""
 RUN_TIMEOUT_WORKLIST=""
 RUN_LOCK_WAIT=""
 RUN_LOCK_STALE=""
+# Your brief hooks (.install/brief.d, run and timed by kit-hooks, 1.8.42): each may take HOOK_TIMEOUT seconds in the
+# brief's run (60); a run longer than HOOK_SLOW (30), or one stopped at the limit, counts as running over. After 3
+# of its last 5 runs over, the weekly review proposes running it on its own (kit-hooks isolate NAME --yes) while
+# the brief keeps its last good result.
+HOOK_TIMEOUT="60"
+HOOK_SLOW="30"
 
 # End-of-day wrap (run.sh eod, Monday to Thursday 17:30 and Friday 15:30 when its launchd job is
 # installed; on Windows run.ps1 eod, the "Kit End of Day" task): "on" or "off". kit-wrap writes it from Kit's files with no model call: what got done today,
@@ -439,6 +449,11 @@ TIMEMAP_PROFILE="work"
 # Travel between appointments (kit-meetload travel, 1.8.41): the minutes added to each drive in
 # memory/context/places.md for parking and walking in. The morning brief lists today's and tomorrow's tight moves.
 TRAVEL_BUFFER_MIN="10"
+# A day that fits (kit-meetload fit, 1.8.42): the to-dos due against the day's open time; a to-do's estimate is
+# in its line (~45m, ~2h); one without counts DAYFIT_DEFAULT_MIN minutes, and DAYFIT_USABLE_PCT of the open time
+# is counted as usable. The morning brief shows it only when the day is overfull, with what to move.
+DAYFIT_DEFAULT_MIN="30"
+DAYFIT_USABLE_PCT="75"
 
 # Technical debt (kit-techdebt): "on" has the weekly review list, when the library has a tech debt register
 # (tech-debt.md in the radar folder), what's past its target date, accepted debt due a review, and the most pressing
@@ -458,6 +473,9 @@ TEMPLATE_CHECK_TIMEOUT="300"
 # calendar, no model call; [work]. Leave words in memory/context/timeoff.md add your own words for leave.
 TIMEOFF_AUTO="on"
 TIMEOFF_AUTO_DAYS="21"
+# Back from leave (kit-timeoff back, 1.8.42): on your first two working days after leave (from a time-off pack, else
+# your calendar), the morning brief says what happened while you were away and saves the pack in briefs/back-END.md.
+TIMEOFF_BACK="on"
 
 # Review readiness (kit-meetprep --reviews): "on" has the morning run look for design and architecture reviews on your
 # calendar in the next REVIEW_READINESS_DAYS days and, for each one whose document isn't ready, put its "ready for
@@ -526,6 +544,10 @@ SELFTEST_STALE_HOURS="36"
 # Cost-of-delay ordering (kit-wsjf, 1.8.33): WSJF_BRIEF="on" puts the demand register's proposed order (value, time
 # and risk over size, with the reasons) in the weekly review when it differs from the register's own.
 WSJF_BRIEF="on"
+# The fitness function register (kit-fitness, 1.8.42): a quality not measured within its own interval, or
+# FITNESS_STALE_DAYS (90) when it has none, is stale; the weekly review lists the stale ones and the ones that
+# missed their target at the last measurement. [work]
+FITNESS_STALE_DAYS="90"
 # CMDB counts (kit-cmdb, 1.8.40): the counts a document cites, kept with their filters and counted again against each
 # week's export: CMDB_EXPORT is a CSV (or a folder whose newest CSV is used), CMDB_EXPORT_CMD a command that prints one.
 # The weekly review flags a cited count off by CMDB_DRIFT_PCT percent or more; CMDB_KEEP snapshots are kept.

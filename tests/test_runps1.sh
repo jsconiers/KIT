@@ -582,7 +582,7 @@ rm -f "$LEDGER" "$WREC" "$KIT/briefs/resent-morning-$TD.txt" "$KIT/briefs/resent
 # ---- 1.8.29: Kit's own parts of the brief (kit-briefprep) ------------------------------------------------------------
 printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\n' > "$M/config"
 rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d"
-for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience; do
+for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience kit-hooks; do
   cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
 for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
          kit_ledger.py kit_job.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
@@ -592,6 +592,8 @@ printf 'import sys\nsys.exit(0)\n' > "$KIT/.install/shared/deliver.py"
 rm -f "$KIT/.install/platform/windows/morning/test-run"
 TD=$(date +%Y-%m-%d)
 fresh; FAKE_EXEC="printf '# Morning brief\\n\\n## Calendar\\n\\n- standup\\n' > '$KIT/briefs/$TD.md'" run morning
+[ -s "$KIT/.install/logs/hooks.jsonl" ] && grep -q '"hook": "broken.py"' "$KIT/.install/logs/hooks.jsonl" \
+  && ok "1.8.42: kit-hooks ran them (by their kind), and timed each one" || bad "kit-hooks timings"
 grep -q "Texts that didn't go" "$KIT/briefs/extra-unsent.txt" 2>/dev/null \
   && ok "1.8.29: before the model, Kit's own sections are written (texts that didn't go)" || bad "briefprep before"
 grep -q "^## Not in this brief" "$KIT/briefs/$TD.md" && grep -q "broken.py: its hook failed (exit 4)" "$KIT/briefs/$TD.md" \
@@ -600,7 +602,7 @@ grep -q "^## Not in this brief" "$KIT/briefs/$TD.md" && grep -q "broken.py: its 
 [ -f "$KIT/.install/state/sections-last-morning.json" ] \
   && ok "1.8.29: once the brief went, its sections are kept for the next one" || bad "sections kept"
 rm -rf "$KIT/.install/brief.d" "$KIT/briefs/unsent-eod.txt" "$KIT/.install/shared/deliver.py"
-for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience; do
+for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience kit-hooks; do
   rm -f "$KIT/.install/shared/bin/$f"; done
 
 echo "run.ps1 tests: $pass passed, $fail failed"

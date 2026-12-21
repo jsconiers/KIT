@@ -11,6 +11,8 @@
                                      empty or not exist yet; it never overwrites anything
   kit-backup offsite [--to DIR] [--check] [--allow-plain]
                                      copy the newest backups to a folder off this computer (1.8.32), see below
+  kit-backup rehearse [ARCHIVE] [--json] | rehearse --auto | rehearse --brief
+                                     a restore rehearsal (1.8.42), see below
 
 Each backup is kit-backup-YYYYMMDD-HHMMSS.tar.gz, readable only by you, holding:
   files/          every file in Kit's folder, committed or not (logs and caches left out)
@@ -54,6 +56,17 @@ BACKUP_OFFSITE_LABEL, else a name from the path), which the dashboard's Recovery
 noted there too, with the log in .install/logs/backup-offsite.log. --check reports what's there and changes
 nothing. With BACKUP_OFFSITE="on", every backup that checks out is copied this way right after it's made; a
 failed copy makes kit-backup exit 1, the backup itself kept.
+
+Restore rehearsal (1.8.42): `kit-backup rehearse` restores the newest backup (or ARCHIVE) into a throwaway folder,
+exactly as a real restore would, and reports what came back against the Kit you have now: how many files, the
+to-do list (open items, by section), the ledgers (each JSON record file: readable, the same as now or changed since
+the backup, none of their contents), and the history (the commit it holds, and how far behind today's it is). The
+throwaway folder is deleted at the end, even when the rehearsal is stopped part way, and a leftover from one that was
+cut off is cleared by the next. The result goes in .install/logs/backup-status.json ("rehearsed"), which the
+dashboard's Recovery points panel shows. The backup job rehearses every BACKUP_REHEARSE_DAYS (30 by default; "off"
+for only when you ask): `--auto` rehearses when the last rehearsal is that many days old. The weekly review runs
+`rehearse --brief`, which rehearses nothing and says how the last one went when it was this week, or failed (said
+again each week until one passes), or when none has run for a week past its due day. Nothing in your Kit is touched.
 
 To restore on a new computer: install Kit's tools, run kit-backup restore ARCHIVE --to an empty
 folder (or move the old one aside first), then rerun the installer so Claude Code finds Kit again.
@@ -495,12 +508,21 @@ def make(encrypt=None, allow_plain=False):
     for old_archive in archives()[max(keep, 1):]:
         old_archive.unlink()
         print(f"kit-backup: removed the old backup {old_archive.name} (keeping {keep})")
+    rc = 0
     if setting("BACKUP_OFFSITE", "off").lower() in ("on", "yes", "true", "1"):
         rc = offsite()
         if rc:
             print("kit-backup: the backup itself checked out and was kept; only the off-computer copy didn't go")
-            return 1
-    return 0
+    if rehearsal_due():              # 1.8.42: the restore rehearsal, every BACKUP_REHEARSE_DAYS
+        try:
+            result, _ = run_rehearsal(str(archive))
+        except Exception as e:       # a rehearsal never fails the backup it follows
+            result = None
+            print(f"kit-backup: the restore rehearsal didn't run ({type(e).__name__})")
+        if result:
+            print(f"kit-backup: restore rehearsal: {'passed' if result['ok'] else 'FAILED'}"
+                  + ("" if result["ok"] else ": " + "; ".join(result["problems"])))
+    return 1 if rc else 0
 
 
 def check(archive):
@@ -762,6 +784,295 @@ def offsite(to=None, check_only=False, allow_plain=False):
     return 0
 
 
+# ---------------------------------------------------------------- 1.8.42: the restore rehearsal
+REHEARSE_PREFIX = "kit-rehearse-"
+LEDGER_SKIP = (".git/", ".install/", "briefs/", "library/", "node_modules/")
+LEDGER_NEVER = (".install/tmp/", ".install/cache/", ".install/logs/", ".install/shared/", ".install/kit/",
+                ".install/platform/")
+
+
+def _status():
+    try:
+        data = json.loads(STATUS.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _note_rehearsal(result):
+    """The rehearsal's result in backup-status.json, beside the backup's own (counts only, never contents)."""
+    try:
+        data = _status()
+        data["rehearsal"] = result
+        STATUS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = STATUS.with_name(STATUS.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        os.replace(tmp, STATUS)
+    except OSError:
+        pass
+
+
+def rehearse_days():
+    """BACKUP_REHEARSE_DAYS: how many days between rehearsals the weekly review makes (None: only when you ask)."""
+    v = setting("BACKUP_REHEARSE_DAYS", "30").strip().lower()
+    if v in ("off", "0", "no", "never", ""):
+        return None
+    try:
+        return max(1, int(v))
+    except ValueError:
+        return 30
+
+
+def _sweep_leftovers():
+    """A throwaway folder from a rehearsal that was cut off (more than an hour old) is deleted: it holds a restored
+    copy of the Kit."""
+    base = pathlib.Path(tempfile.gettempdir())
+    for d in base.glob(REHEARSE_PREFIX + "*"):
+        try:
+            if d.is_dir() and not d.is_symlink() and d.stat().st_uid == os.getuid() and \
+                    datetime.datetime.now().timestamp() - d.stat().st_mtime > 3600:
+                shutil.rmtree(d, ignore_errors=True)
+        except (OSError, AttributeError):
+            continue
+
+
+def _open_items(path):
+    """{section: open items} in a QUEUE.md (top-level "- [ ]" lines), or None when it isn't there."""
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    out, sec = {}, None
+    for ln in text.splitlines():
+        if ln.startswith("## "):
+            sec = ln[3:].strip()
+        elif sec and ln.startswith("- [ ]"):
+            out[sec] = out.get(sec, 0) + 1
+    return out
+
+
+def _is_ledger(root, rel):
+    """A record file: a .json in a desk's folder, or one of Kit's own under .install that kit_ledger saves (it has
+    its NAME.json.prev beside it). Installed files, caches, logs, and briefs aren't records."""
+    if not rel.endswith(".json") or rel.startswith(LEDGER_NEVER):
+        return False
+    return not rel.startswith(LEDGER_SKIP) or pathlib.Path(root, rel + ".prev").is_file()
+
+
+def _ledgers(root):
+    """{relative path: shape} for every record file under root, or {path: None} for one that doesn't read."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_ledger
+    out = {}
+    for rel in walk(root):
+        if not _is_ledger(root, rel):
+            continue
+        ok, why = kit_ledger.check(pathlib.Path(root, rel), expect=None)
+        if not ok or why == "missing":
+            out[rel] = None
+            continue
+        try:
+            out[rel] = kit_ledger.shape(json.loads(pathlib.Path(root, rel).read_bytes().decode("utf-8")))
+        except (OSError, ValueError):
+            out[rel] = None
+    return out
+
+def _history(root):
+    """(head commit, its date, commits) of the Kit's history in root, or None."""
+    if not pathlib.Path(root, ".git").exists():
+        return None
+    try:
+        head = git("rev-parse", "HEAD", cwd=root)
+        when = git("log", "-1", "--format=%cI", cwd=root)
+        count = int(git("rev-list", "--count", "HEAD", cwd=root) or 0)
+    except (RuntimeError, ValueError):
+        return None
+    return head, when, count
+
+
+def inspect_restore(restored, live):
+    """What came back in RESTORED, set against the Kit now (LIVE): counts only."""
+    files = len(walk(restored))
+    q_back, q_now = _open_items(restored / "QUEUE.md"), _open_items(live / "QUEUE.md")
+    l_back = _ledgers(restored)
+    try:
+        l_now = _ledgers(live) if live.is_dir() else {}
+    except Unreadable:
+        l_now = {}
+    same = sum(1 for k, v in l_back.items() if v and l_now.get(k) and v["digest"] == l_now[k]["digest"])
+    changed = sum(1 for k, v in l_back.items() if v and l_now.get(k) and v["digest"] != l_now[k]["digest"])
+    # A ledger that doesn't read now either is the Kit's own trouble (kit_ledger check), not the backup's.
+    unreadable = sorted(k for k, v in l_back.items() if v is None and l_now.get(k, 0) is not None)
+    also_now = sorted(k for k, v in l_back.items() if v is None and k in l_now and l_now[k] is None)
+    newer = sorted(k for k in l_now if k not in l_back)
+    hist = _history(restored)
+    behind = None
+    if hist and (live / ".git").exists():
+        try:
+            if subprocess.run(["git", "merge-base", "--is-ancestor", hist[0], "HEAD"], cwd=live,
+                              capture_output=True).returncode == 0:
+                behind = int(git("rev-list", "--count", f"{hist[0]}..HEAD", cwd=live) or 0)
+        except (RuntimeError, ValueError):
+            behind = None
+    problems = []
+    if q_back is None and q_now is not None:
+        problems.append("the to-do list (QUEUE.md) didn't come back")
+    if unreadable:
+        problems.append(f"{len(unreadable)} ledger{'s' if len(unreadable) != 1 else ''} came back unreadable")
+    if hist is None and (live / ".git").exists():
+        problems.append("the history didn't come back")
+    return {"files": files, "queue": sum((q_back or {}).values()), "queue_now": sum((q_now or {}).values()),
+            "queue_sections": q_back or {}, "ledgers": sum(1 for v in l_back.values() if v),
+            "ledgers_same": same, "ledgers_changed": changed, "ledgers_unreadable": unreadable,
+            "ledgers_unreadable_now_too": len(also_now), "ledgers_new_since": len(newer),
+            "history": {"head": hist[0][:7], "date": hist[1], "commits": hist[2], "behind": behind} if hist else None,
+            "problems": problems}
+
+def _age_days(when):
+    try:
+        return (datetime.datetime.now() - datetime.datetime.fromisoformat(str(when))).days if when else None
+    except ValueError:
+        return None
+
+
+def rehearsal_due():
+    """Whether the automatic rehearsal is due: BACKUP_REHEARSE_DAYS isn't off, and the last one is that old (or
+    there hasn't been one)."""
+    days = rehearse_days()
+    if days is None:
+        return False
+    last = _status().get("rehearsal")
+    age = _age_days(last.get("at")) if isinstance(last, dict) else None
+    return age is None or age >= days
+
+
+def run_rehearsal(arg=None):
+    """Restore ARG (or the newest backup that checked out) into a throwaway folder, look at what came back, delete
+    the folder, and note the result. Returns (result, report); never touches the Kit itself."""
+    found = [p for p in archives() if p.name != failed_archive()]
+    archive = pathlib.Path(arg).expanduser() if arg else (found[0] if found else None)
+    if archive is None or not archive.exists():
+        return None, None
+    _sweep_leftovers()
+    import contextlib
+    import signal
+
+    def stop(signum, _frame):
+        raise SystemExit(f"stopped by signal {signum}")
+    old = {}
+    for sig in ("SIGTERM", "SIGHUP", "SIGINT"):
+        if hasattr(signal, sig):
+            try:
+                old[sig] = signal.signal(getattr(signal, sig), stop)
+            except (ValueError, OSError):
+                pass
+    started = datetime.datetime.now()
+    scratch = pathlib.Path(tempfile.mkdtemp(prefix=REHEARSE_PREFIX))
+    report, failure = None, ""
+    try:
+        sink = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(sink):
+                restore(str(archive), str(scratch / "kit"))
+            report = inspect_restore(scratch / "kit", KIT)
+        except SystemExit as e:
+            failure = str(e.code if e.code not in (None, 0) else "the restore stopped")
+            failure = re.sub(r"^kit-backup: ", "", failure).replace(str(scratch / "kit"), "the throwaway folder")
+            failure = failure.split("\n")[0]
+        except (OSError, RuntimeError, ValueError, tarfile.TarError, CryptoError) as e:
+            failure = f"{type(e).__name__}: {e}".replace(str(scratch), "the throwaway folder")
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+        for sig, handler in old.items():
+            try:
+                signal.signal(getattr(signal, sig), handler)
+            except (ValueError, OSError):
+                pass
+    made = made_at(archive.name)
+    ok = bool(report) and not report["problems"] and not failure
+    result = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "archive": archive.name,
+              "made": made.isoformat(timespec="seconds") if made else "", "ok": ok,
+              "seconds": round((datetime.datetime.now() - started).total_seconds(), 1),
+              "problems": ([failure] if failure else []) + (report["problems"] if report else [])}
+    if report:
+        result.update({k: report[k] for k in ("files", "queue", "queue_now", "ledgers", "ledgers_same",
+                                              "ledgers_changed", "ledgers_new_since", "ledgers_unreadable_now_too",
+                                              "history")})
+        result["ledgers_unreadable"] = len(report["ledgers_unreadable"])
+    _note_rehearsal(result)
+    return result, report
+
+
+def rehearse(arg=None, auto=False, brief=False, as_json=False):
+    """kit-backup rehearse: one now; --auto only when it's due (the backup job); --brief alone runs nothing and prints
+    the weekly review's lines from the last one."""
+    last = _status().get("rehearsal")
+    last = last if isinstance(last, dict) else {}
+    result = report = None
+    if (auto and rehearsal_due()) or (not auto and not brief):
+        result, report = run_rehearsal(arg)
+        if result is None:
+            if brief or auto:
+                return 0
+            sys.exit("kit-backup: no backup to rehearse (kit-backup makes one)")
+    if as_json:
+        print(json.dumps(dict(result or last, report=report), indent=1))
+        return 0 if (result or last).get("ok") else 1
+    days = rehearse_days()
+    if brief:
+        age = _age_days(last.get("at")) if last else None
+        shown = result or (last if last and (not last.get("ok") or (age or 0) < 7) else None)
+        lines = rehearsal_lines(shown, days, brief=True) if shown else []
+        if not result and days and archives() and (age is None or age >= days + 7):
+            lines.append((f"The last restore rehearsal was {age} days ago" if age is not None else
+                          "No restore rehearsal yet") + f" (one is due every {days} days, and the backup job does it): "
+                         "kit-backup rehearse runs one now.")
+        if lines:
+            print("Restore rehearsal")
+            for ln in lines:
+                print("- " + ln)
+        return 0
+    if result is None:          # --auto and not due
+        if last:
+            print(f"kit-backup: the last restore rehearsal was {str(last.get('at'))[:10]} "
+                  f"({'passed' if last.get('ok') else 'FAILED'}); the next is due in "
+                  f"{max(0, (days or 0) - (_age_days(last.get('at')) or 0))} days.")
+        return 0
+    print(f"kit-backup: restore rehearsal of {result['archive']}")
+    for ln in rehearsal_lines(result, days):
+        print("  " + ln)
+    if report and report["ledgers_unreadable"]:
+        print("  Ledgers that came back unreadable: " + ", ".join(report["ledgers_unreadable"]))
+    return 0 if result["ok"] else 1
+
+def rehearsal_lines(r, days, brief=False):
+    """What a rehearsal found, from its noted result: counts only, never a file's contents."""
+    made = made_at(r.get("archive", ""))
+    when = str(r.get("at", ""))[:10]
+    head = (r.get("archive", "the backup") + (f" (made {made:%a %d-%b})" if made else ""))
+    if not r.get("ok"):
+        return [f"FAILED on {when}: {head} didn't come back cleanly in a throwaway folder: "
+                + "; ".join(r.get("problems") or ["no detail"]) + ". Nothing in your Kit was touched; "
+                "kit-backup rehearse runs it again and shows which files."]
+    out = [f"{'Passed on ' + when + ': ' if brief else ''}{head} came back cleanly in a throwaway folder in "
+           f"{r.get('seconds', 0):g} s (deleted after): {r.get('files', 0):,} files."]
+    out.append(f"The to-do list: {r.get('queue', 0)} open item{'s' if r.get('queue') != 1 else ''} came back "
+               f"({r.get('queue_now', 0)} open now).")
+    out.append(f"The ledgers: {r.get('ledgers', 0)} came back readable, {r.get('ledgers_same', 0)} the same as now and "
+               f"{r.get('ledgers_changed', 0)} changed since the backup"
+               + (f"; {r['ledgers_new_since']} started since" if r.get("ledgers_new_since") else "")
+               + (f"; {r['ledgers_unreadable_now_too']} don't read now either (kit_ledger check)"
+                  if r.get("ledgers_unreadable_now_too") else "") + ".")
+    h = r.get("history")
+    if h:
+        out.append(f"The history: {h['commits']:,} commits, to {h['head']} ({str(h['date'])[:10]})"
+                   + (f", {h['behind']} behind today's" if h.get("behind") else
+                      ", today's own" if h.get("behind") == 0 else "") + ".")
+    if not brief:
+        out.append(f"The next one by itself in {days} days (BACKUP_REHEARSE_DAYS; kit-backup rehearse any time)."
+                   if days else "BACKUP_REHEARSE_DAYS is off: the next one only when you ask.")
+    return out
+
 def verify(arg):
     archive = pathlib.Path(arg).expanduser() if arg else (archives() or [None])[0]
     if not archive or not archive.exists():
@@ -860,6 +1171,10 @@ def main(argv):
     if cmd == "offsite":
         to = rest[rest.index("--to") + 1] if "--to" in rest and rest.index("--to") + 1 < len(rest) else None
         return offsite(to, check_only="--check" in rest, allow_plain=allow_plain)
+    if cmd == "rehearse":
+        files = [r for r in rest if not r.startswith("--")]
+        return rehearse(files[0] if files else None, auto="--auto" in rest, brief="--brief" in rest,
+                        as_json="--json" in rest)
     if cmd == "restore":
         if not rest:
             sys.exit("Usage: kit-backup restore ARCHIVE [--to DIR]")

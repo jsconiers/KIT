@@ -154,7 +154,7 @@ rc, out, err = cmd(kit, "kit-sections", "keep", "morning")
 ok(rc == 0 and "4 sections kept" in out, "keep: the sections of a brief that went", out + err)
 for f in ("extra-prayer.txt", "extra-mba.txt", "extra-upkeep.txt"):
     (kit / "briefs" / f).unlink()
-tsv.write_text("prayer\tempty\t\nmba\tfailed\texit 1\nupkeep\toff\t\nnewhook\ttimeout\t\n")
+tsv.write_text("prayer\tempty\t\nmba\tfailed\texit 1\nupkeep\toff\t\nnewhook\ttimeout\tafter 60 s\n")
 steps = kit / ".install/logs/steps"
 steps.mkdir(parents=True)
 (steps / f"{today}-morning.jsonl").write_text(
@@ -169,7 +169,7 @@ b = brief.read_text()
 ok(rc == 0 and "## Not in this brief" in b, "append: the block at the brief's end", out + err)
 ok("- Wednesday prayer list: nothing to report today." in b and "- MBA application: its hook failed (exit 1)." in b
    and "- Home upkeep: turned off (its hook isn't executable)." in b, "each missing section, with why", b)
-ok("- old: its hook is gone from .install/brief.d." in b and "- newhook: its hook took over a minute." in b,
+ok("- old: its hook is gone from .install/brief.d." in b and "- newhook: its hook ran out of time (after 60 s)." in b,
    "a removed hook, and a new hook that timed out", b)
 ok("- Calendar (Outlook): failed: Outlook isn't running." in b and "- Weekly scorecard: skipped: no journal." in b
    and "Health check" not in b, "a connector that failed and a step the model skipped; nothing for a step that went", b)

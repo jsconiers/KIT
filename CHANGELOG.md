@@ -5,6 +5,57 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- A day that fits: each morning, `kit-meetload fit` sets the effort of what's due today (an estimate in the to-do,
+  like "~45m" or "(2h)", else DAYFIT_DEFAULT_MIN, 30) against the open time on the calendar, of which
+  DAYFIT_USABLE_PCT (75) counts as usable. When the day is overfull, the brief proposes what to move to the next day
+  with room, the lowest first: never an overdue item or one marked "(firm)", and never a [work] item to a weekend or
+  the rest day. `todo due N DATE` moves one when you say so.
+- Back from leave: on your first two working days after leave (from its time-off pack, else your calendar), the
+  morning brief says what happened while you were away: decisions in the minutes, work you handed off that was
+  closed, and what's still yours (to-dos that slipped or come due, commitments and meeting actions to confirm,
+  handoffs to check in on), with what was settled while you were away left out. `kit-timeoff back` shows it any day,
+  and the pack is briefs/back-END.md. TIMEOFF_BACK (on).
+- Restore rehearsal: `kit-backup rehearse` restores the newest backup into a throwaway folder and checks what came
+  back against your Kit: how many files, the open to-dos, every ledger readable and the same as now or changed
+  since, and the history and how far behind today's it is. Counts only, and the folder is deleted after, even when
+  it's stopped part way. The backup job rehearses every BACKUP_REHEARSE_DAYS (30; "off" for only when you ask), the
+  weekly review says how it went (a failed one each week until one passes), and the dashboard's Recovery points shows
+  the last one.
+- Audiobook check: `kit-author audiocheck FOLDER` checks each file against ACX's audio requirements before you
+  upload: RMS between -23 and -18 dB, peaks under -3 dB, the noise floor under -60 dB, room tone at the head and tail
+  and no spacing over 5 seconds, MP3 at 192 kbps or more with a constant bit rate at 44.1 kHz, every file mono or
+  every file stereo, 120 minutes a file at most, plain file names, and the retail sample 5 minutes at most. MP3s are
+  decoded with ffmpeg when it's installed, else macOS's own afconvert; WAV masters are read as they are. The files
+  are only read.
+- Model evaluations side by side: `kit-evals compare AGENT --yes` runs an agent's cases on each model profile that
+  may take them (the local model, Claude through Claude Code, ChatGPT, a work gateway), one turn each with the case's
+  files in the prompt, and scores each on what it missed, whether its answer was usable, its time, and its cost. An
+  estimate comes first; a profile the policy refuses is listed with the reason and never called; each call is
+  recorded in kit-cost.
+- Hook time limits: the scheduled runs run your brief hooks through `kit-hooks`, which times each one (its start-up,
+  to the first output, and its whole run) and keeps the outcome. When a hook runs over (stopped at HOOK_TIMEOUT, 60
+  seconds, or longer than HOOK_SLOW, 30) in 3 of its last 5 runs, the weekly review proposes running it on its own:
+  `kit-hooks isolate NAME --yes` has the brief use its last good result, marked with when it's from, while the hook
+  runs by itself in the background. A hook stopped at its limit is stopped with everything it started.
+- Configuration inspector: `kit-config inspect` shows, for each setting that isn't a credential, the value Kit
+  actually uses and where it came from (the config file, an environment, or the default) in the scheduled runs, your
+  terminal, and Claude Code; first where they'd disagree, then the settings set in an environment, then config lines
+  that aren't a setting Kit knows. On Windows it also shows where run.ps1 and the commands it starts would read a
+  setting differently.
+- Fitness function register: `kit-fitness` keeps each system's measurable qualities (a latency budget, RTO and RPO,
+  availability, cost per transaction, throughput, an error rate) with a target, an owner, how it's measured, and how
+  often. `measure ID VALUE` checks a measurement against the target (times convert), and the weekly review names the
+  ones due a measurement (FITNESS_STALE_DAYS, 90) and the ones that missed their target. Work content.
+
+### Changed
+- "Not in this brief" gives a hook's own time limit when it ran out of time, and says when a hook that runs on its
+  own has no recent result.
+- Claude Code may run `kit-config inspect`, `list`, `show`, and `diff`, `kit-hooks`' report, `show`, and `brief`, and
+  `kit-fitness`' register, `show`, `stale`, and `brief` without asking: they only read.
+
 ## [1.8.41] - 2026-12-21
 
 ### Fixed

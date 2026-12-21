@@ -11,6 +11,15 @@
         make each one's pack (briefs/timeoff-START.md) unless it's already there; --brief is the morning brief's
         section (a new pack, or one whose leave starts within 3 days; nothing otherwise). The morning run does
         this when TIMEOFF_AUTO is on (the default)
+  kit-timeoff back [START END] [--write] [--json]
+  kit-timeoff back --brief [--write] [--calendar-json FILE]
+        back from leave (1.8.42): what happened while you were away, as decisions made (the minutes' Decisions
+        sections dated while you were gone, kit-decisions), work that changed hands (handoffs closed, pushed, or past
+        their date), and promises still waiting on you (your to-dos that slipped or are due now, commitments and
+        meeting actions still to confirm, handoffs to check in on), with what was settled while you were away left
+        out and counted. The leave is START to END, else the latest that ended in the last 21 days: from a time-off
+        pack (briefs/timeoff-START.md), else from your calendar. --write saves briefs/back-END.md; --brief is the
+        morning brief's section, on your first two working days back only
 
 The pack lists what will slip: queue items (QUEUE.md) due while you're away or within the grace days after you're
 back, and items already overdue; PPM Express key dates in the same window, from the latest saved pulse snapshot
@@ -442,9 +451,268 @@ def auto_main(argv):
     return 0
 
 
+# ---------------------------------------------------------------- 1.8.42: back from leave
+PACK_HEAD = re.compile(r"^# Time-off pack: (.+?) to (.+?) \(DRAFT\)")
+LOOK_BACK = 21
+
+
+def utf8_write(path, text):
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(str(tmp), str(path))
+    return path
+
+
+def leave_behind(t, events=None):
+    """The latest leave that ended before T, in the last LOOK_BACK days: (start, end, where it came from), or None.
+    A time-off pack says it best (you made it for that leave); else the calendar's leave and travel."""
+    found = []
+    for f in sorted(kd.BRIEFS.glob("timeoff-*.md")):
+        m = PACK_HEAD.match((kd.read(f).splitlines() or [""])[0])
+        s, e = (kd.parse_date(m.group(1)), kd.parse_date(m.group(2))) if m else (None, None)
+        if s and e and e < t and (t - e).days <= LOOK_BACK:
+            found.append((s, e, f"your time-off pack, briefs/{f.name}"))
+    if not found:
+        if events is None:
+            events, _ = meetings(t - dt.timedelta(days=LOOK_BACK + 14), t - dt.timedelta(days=1))
+        for st in stretches([e for e in events if isinstance(e, dict)], leave_rx()):
+            if st["end"] < t and (t - st["end"]).days <= LOOK_BACK:
+                found.append((st["start"], st["end"], "your calendar"))
+    return max(found, key=lambda x: x[1]) if found else None
+
+
+def _in(d, lo, hi):
+    return bool(d) and lo <= d <= hi
+
+
+def _decisions(lo, hi):
+    """Decisions recorded in minutes dated LO to HI (kit-decisions, read only): [{project, text, verdict, adr}]."""
+    try:
+        r = subprocess.run([sys.executable, str(HERE / "kit-decisions"), "--json", "--brief"], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=300)
+        data = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        data = {}
+    out = []
+    for d in data.get("decisions") or []:
+        when = kd.parse_date(str(d.get("date") or ""))
+        if _in(when, lo, hi):
+            out.append({"date": when, "project": d.get("project") or "general", "text": kd.clip(d.get("text", ""), 140),
+                        "adr": d.get("adr") or "", "verdict": d.get("verdict") or ""})
+    return sorted(out, key=lambda x: x["date"])
+
+
+def _handoffs(lo, hi, t):
+    """(changed hands while away, still to follow up): handoffs closed in the window, and open ones past their date or
+    due a check-in."""
+    settled, follow = [], []
+    for side in ("work", "church", "personal"):
+        try:
+            rows = json.loads((kd.KIT / "handoffs" / f"{side}.json").read_text(encoding="utf-8")).get("handoffs") or []
+        except (OSError, ValueError, AttributeError):
+            continue
+        for h in rows:
+            row = {"id": h.get("id", ""), "what": kd.clip(h.get("what", ""), 100), "to": h.get("to", ""), "side": side,
+                   "by": kd.parse_date(str(h.get("by") or "")), "status": h.get("status", "open")}
+            if h.get("status") in ("done", "dropped"):
+                if _in(kd.parse_date(str(h.get("closed") or "")), lo, hi):
+                    settled.append(row)
+            elif (row["by"] and row["by"] <= t) or (kd.parse_date(str(h.get("check") or "")) or t + DAY1) <= t:
+                follow.append(row)
+    return settled, follow
+
+
+DAY1 = dt.timedelta(days=1)
+
+
+def _queue(lo, end, t):
+    """(your open to-dos that slipped while away or are due by tomorrow, your to-dos done while away)."""
+    lines = kd.queue_lines()
+    owner = kd.owner_section(lines)
+    still, done = [], 0
+    for it in kd.items(lines, owner) if owner else []:
+        if it["sub"]:
+            continue
+        d = item_date(it)
+        if it["done"]:
+            m = re.search(r"done (\d{1,2}-[A-Z][a-z]{2}-\d{4})", it["line"])
+            done += 1 if m and _in(kd.parse_date(m.group(1)), lo, t) else 0
+            continue
+        if d and d <= t + DAY1:
+            still.append({"title": re.sub(r"\s*\[work\]\s*", " ", it["title"], flags=re.I).strip(), "due": d,
+                          "work": "[work]" in it["line"].lower(), "slipped": d <= end})
+    return sorted(still, key=lambda r: r["due"]), done
+
+
+def _proposals(lo, t):
+    """(commitments to confirm, meeting actions to confirm, how many of either were settled while away)."""
+    commits, actions, settled = [], [], 0
+    try:
+        import kit_commitments as kc
+        for r in kc.read_pending(kd.KIT):
+            if r.get("status") == "proposed":
+                commits.append({"id": r.get("id", ""), "action": kd.clip(r.get("action", ""), 100),
+                                "work": "[work]" in str(r.get("action", "")).lower()})
+        for ln in kd.read(kc.decisions_path(kd.KIT)).splitlines():
+            try:
+                e = json.loads(ln)
+            except ValueError:
+                continue
+            settled += 1 if _in(kd.parse_date(str(e.get("when") or e.get("at") or "")), lo, t) else 0
+    except ImportError:
+        pass
+    for ln in kd.read(kd.BRIEFS / "pending-actions.md").splitlines():
+        st = kd.proposal_status(ln)
+        if st is None or not re.match(r"\s*[-*]\s*\[action\]", ln, re.I):
+            continue
+        if st == "proposed":
+            body = re.sub(r"^\s*[-*]\s*\[action\]\s*", "", ln, flags=re.I)
+            ident = re.search(r"\bid:\s*(A\d+)", body)
+            actions.append({"id": ident.group(1) if ident else "", "action": kd.clip(body.split("|")[0].strip(), 100)})
+        else:
+            m = re.search(rf"\b{st}\s+(\d{{1,2}}-[A-Z][a-z]{{2}}-\d{{4}})", ln)
+            settled += 1 if m and _in(kd.parse_date(m.group(1)), lo, t) else 0
+    return commits, actions, settled
+
+
+def back_report(start, end, t, source=""):
+    ret = back_on(end)
+    lo = start
+    dec = _decisions(lo, t)
+    h_settled, h_follow = _handoffs(lo, end, t)
+    still, q_done = _queue(lo, end, t)
+    commits, actions, p_settled = _proposals(lo, t)
+    settled = q_done + len(h_settled) + p_settled
+    md = [f"# Back from leave: {day(start)} to {day(end)}", "",
+          f"Back {day(ret)}. What happened while you were away" + (f" (the leave from {source})" if source else "")
+          + ", from Kit's own records: nothing here was sent or changed.", "", "## Decisions made while you were away", ""]
+    md += [f"- {kd.fmt(d['date'])}, {d['project']}: {d['text']}" + (f" ({d['adr']} drafted)" if d["adr"] else "")
+           + " [work]" for d in dec] or ["- none recorded in the minutes"]
+    md += ["", "## Work that changed hands", ""]
+    md += [f"- {h['id']} ({h['side']}): {h['what']}, to {h['to']}: {h['status']} while you were away"
+           + (" [work]" if h["side"] == "work" else "") for h in h_settled] or ["- no handoff closed while you were away"]
+    md += ["", "## Still waiting on you", ""]
+    for r in still:
+        md.append(f"- **{r['title']}**{' [work]' if r['work'] else ''}: due {day(r['due'])}"
+                  + (", slipped while you were away" if r["slipped"] else ""))
+    for h in h_follow:
+        md.append(f"- check in on {h['id']} ({h['side']}): {h['what']}, with {h['to']}"
+                  + (f", due {day(h['by'])}" if h["by"] else "") + (" [work]" if h["side"] == "work" else ""))
+    md += [f"- confirm or drop commitment {c['id']}: {c['action']}" for c in commits]
+    md += [f"- confirm or drop meeting action {a['id']}: {a['action']} [work]" for a in actions]
+    if not (still or h_follow or commits or actions):
+        md.append("- nothing")
+    md += ["", f"Settled while you were away, and left out: {settled} (to-dos done, handoffs closed, commitments and "
+           "meeting actions decided).", ""]
+    return {"start": start, "end": end, "back": ret, "source": source, "decisions": dec, "handed": h_settled,
+            "follow": h_follow, "todos": still, "commitments": commits, "actions": actions, "settled": settled,
+            "markdown": "\n".join(md)}
+
+
+def back_brief(r):
+    work = [x for x in r["todos"] if x["work"]]
+    mine = [x for x in r["todos"] if not x["work"]]
+    w_follow = [h for h in r["follow"] if h["side"] == "work"]
+    o_follow = [h for h in r["follow"] if h["side"] != "work"]
+    lines = [f"Away {day(r['start'])}" + (f" to {day(r['end'])}" if r["end"] != r["start"] else "")
+             + f"; the pack is briefs/back-{r['end'].isoformat()}.md (decisions, what changed hands, what's still "
+             "yours). Nothing was sent or changed."]
+    bits = []
+    if r["decisions"]:
+        bits.append(f"{len(r['decisions'])} decision{'s' if len(r['decisions']) != 1 else ''} recorded while you were "
+                    "away")
+    if work:
+        bits.append(f"{len(work)} work to-do{'s' if len(work) != 1 else ''} due" +
+                    (f" ({sum(1 for x in work if x['slipped'])} slipped)" if any(x["slipped"] for x in work) else ""))
+    if r["actions"]:
+        bits.append(f"{len(r['actions'])} meeting action{'s' if len(r['actions']) != 1 else ''} to confirm")
+    if w_follow:
+        bits.append(f"{len(w_follow)} work handoff{'s' if len(w_follow) != 1 else ''} to check in on")
+    if bits:
+        lines.append("[work] " + "; ".join(bits) + ".")
+    other = []
+    if mine:
+        other.append(f"{len(mine)} to-do{'s' if len(mine) != 1 else ''} due" +
+                     (f" ({sum(1 for x in mine if x['slipped'])} slipped)" if any(x["slipped"] for x in mine) else ""))
+    if r["commitments"]:
+        other.append(f"{len(r['commitments'])} commitment{'s' if len(r['commitments']) != 1 else ''} to confirm")
+    if o_follow:
+        other.append(f"{len(o_follow)} church or personal handoff{'s' if len(o_follow) != 1 else ''} to check in on")
+    if other:
+        lines.append("Yours otherwise: " + "; ".join(other) + ".")
+    lines.append(f"Settled while you were away, and left out: {r['settled']}.")
+    return lines
+
+
+def back_main(argv):
+    ap = argparse.ArgumentParser(prog=f"{PROG} back")
+    ap.add_argument("dates", nargs="*")
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--brief", action="store_true")
+    ap.add_argument("--calendar-json", dest="calendar_json")
+    a = ap.parse_args(argv)
+    t = kd.today()
+    if a.dates:
+        if len(a.dates) != 2:
+            print(f"{PROG} back: give START and END, or neither", file=sys.stderr)
+            return 2
+        start, end = kd.parse_date(a.dates[0]), kd.parse_date(a.dates[1])
+        if not start or not end or start > end:
+            print(f"{PROG} back: give START and END as YYYY-MM-DD or DD-Mmm-YYYY, START first", file=sys.stderr)
+            return 2
+        source = ""
+    else:
+        events = None
+        if a.calendar_json:
+            try:
+                events = json.loads(pathlib.Path(a.calendar_json).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                print(f"{PROG} back: can't read {a.calendar_json}: {e}", file=sys.stderr)
+                return 2
+        got = leave_behind(t, events)
+        if not got:
+            if not a.brief:
+                print(f"No leave ended in the last {LOOK_BACK} days (no time-off pack, and none on your calendar).")
+            return 0
+        start, end, source = got
+    if a.brief:
+        first = back_on(end)
+        second = back_on(first)
+        if not first <= t <= second:            # the first two working days back, and only then
+            return 0
+    r = back_report(start, end, t, source)
+    f = kd.BRIEFS / f"back-{end.isoformat()}.md"
+    if a.write and not (a.brief and f.exists()):
+        utf8_write(f, r["markdown"])
+    if a.brief:
+        print("Back from leave")
+        for ln in back_brief(r):
+            print("- " + ln)
+        return 0
+    if a.json:
+        conv = lambda v: v.isoformat() if isinstance(v, dt.date) else v  # noqa: E731
+        print(json.dumps({k: ([{kk: conv(vv) for kk, vv in x.items()} for x in v] if isinstance(v, list) else conv(v))
+                          for k, v in r.items() if k != "markdown"}, indent=2))
+        return 0
+    if a.write:
+        print(f"{PROG}: wrote {f.relative_to(kd.KIT) if kd.KIT in f.parents else f}: {len(r['decisions'])} decision(s), "
+              f"{len(r['todos'])} to-do(s) due, {len(r['commitments']) + len(r['actions'])} proposal(s) to confirm, "
+              f"{r['settled']} settled and left out. Nothing was sent or changed.")
+        return 0
+    print(r["markdown"], end="")
+    return 0
+
+
 def main(argv):
     if argv and argv[0] == "auto":
         return auto_main(argv[1:])
+    if argv and argv[0] == "back":
+        return back_main(argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("start")
     ap.add_argument("end")

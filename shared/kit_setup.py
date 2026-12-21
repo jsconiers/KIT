@@ -131,6 +131,10 @@ ALLOW += [
     "Bash(kit-letter build *)",
     # kit-settings: The setup questions only read; answering one asks.
     "Bash(kit-settings questions)", "Bash(kit-settings questions *)",
+    # kit-config: The inspector, the snapshot list, a snapshot, and a diff only read; snapshot, restore, and
+    # prune change Kit's snapshots or settings, so they ask.
+    "Bash(kit-config inspect)", "Bash(kit-config inspect *)", "Bash(kit-config list)", "Bash(kit-config list *)",
+    "Bash(kit-config show *)", "Bash(kit-config diff *)",
     # kit-airegister: Listing, checking, suggesting, and the AI RMF list only read the register.
     "Bash(kit-airegister)", "Bash(kit-airegister list)", "Bash(kit-airegister list *)", "Bash(kit-airegister check)",
     "Bash(kit-airegister check *)", "Bash(kit-airegister suggest *)", "Bash(kit-airegister controls)",
@@ -142,6 +146,10 @@ ALLOW += [
     "Bash(kit-bundle check *)", "Bash(kit-bundle log)", "Bash(kit-bundle log *)",
     # kit-recovery: It only reads the GDS and the IA.
     "Bash(kit-recovery *)",
+    # kit-fitness: The register, one function, the stale list, and the brief line only read; adding, measuring,
+    # and changing write the register, so they ask.
+    "Bash(kit-fitness)", "Bash(kit-fitness list)", "Bash(kit-fitness list *)", "Bash(kit-fitness show *)",
+    "Bash(kit-fitness stale)", "Bash(kit-fitness stale *)", "Bash(kit-fitness brief)",
     # kit-refarch: The conformance check reads the design and the reference and writes, only with --write, a
     # report of its own.
     "Bash(kit-refarch conform *)",
@@ -320,6 +328,10 @@ ALLOW += [
     # kit-sync-doctor: The report and the brief line only read; scrub rewrites the sync's logs, so it asks.
     "Bash(kit-sync-doctor)", "Bash(kit-sync-doctor --json)", "Bash(kit-sync-doctor --days *)",
     "Bash(kit-sync-doctor --all)", "Bash(kit-sync-doctor --all *)", "Bash(kit-sync-doctor brief)",
+    # kit-hooks: The report, a hook's runs, and the brief line only read; isolate and restore change how the
+    # brief runs your hooks, so they ask.
+    "Bash(kit-hooks)", "Bash(kit-hooks report)", "Bash(kit-hooks report *)", "Bash(kit-hooks show *)",
+    "Bash(kit-hooks brief)",
     # kit-quietday: It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt,
     # and its state.
     "Bash(kit-quietday)", "Bash(kit-quietday *)",
@@ -430,6 +442,8 @@ ASK += [
     # kit-unsent: resend sends a text, and confirm records that one arrived, which only you can say, so they
     # ask.
     "Bash(kit-unsent resend *)", "Bash(kit-unsent confirm *)",
+    # kit-hooks: They change which of your hooks the brief runs itself and which run on their own.
+    "Bash(kit-hooks isolate *)", "Bash(kit-hooks restore *)",
     # kit-changes: check --write and promote move the state the morning brief compares with, which is the
     # runner's job, so each asks.
     "Bash(kit-changes check *)", "Bash(kit-changes promote)", "Bash(kit-changes promote *)",

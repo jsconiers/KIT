@@ -10,6 +10,8 @@
   todo kit done 2               check off Kit's item 2
   todo touch 3                  mark your item 3 as looked at today (stamps "updated")
   todo edit 3 New wording       reword your item 3 (keeps its dates and sub-items; stamps "updated")
+  todo due 3 wed                give your item 3 a new due date (today, tomorrow, a weekday, 23-Dec, or a full
+                                date; stamps "updated"): what `kit-meetload fit` proposes when a day is overfull
   todo dupes                    list open items that look like duplicates of each other (changes nothing)
 
 Duplicates: an item that matches an open one in the same section (same words once case, punctuation,
@@ -224,6 +226,22 @@ def touch(section, number):
     print(f"Touched: {kq.split_item(lines[i])[0]}")
 
 
+def due(section, number, when):
+    """Set item NUMBER's due date (1.8.42): replace the one it has, or add one after its title and tag."""
+    d = parse_due(when)
+    if not d:
+        sys.exit(f"todo due: {when!r} isn't a date (today, tomorrow, a weekday, 23-Dec, or 23-Dec-2026)")
+    lines, (i, _) = pick(section, number)
+    if re.search(r"due \d{2}-\w{3}-\d{4}", lines[i]):
+        lines[i] = re.sub(r"due \d{2}-\w{3}-\d{4}", f"due {fmt(d)}", lines[i], count=1)
+    else:
+        m = re.match(r"(- \[ \] \*\*.+?\*\*(?: \[work\])?)(.*)", lines[i])
+        lines[i] = (m.group(1) + f": due {fmt(d)}" + m.group(2)) if m else lines[i].rstrip() + f": due {fmt(d)}"
+    lines[i] = kq.stamp(lines[i], TODAY)
+    save(lines)
+    print(f"Due {fmt(d)}: {kq.split_item(lines[i])[0]}")
+
+
 def edit(section, number, words):
     text = " ".join(words).strip()
     if not text:
@@ -385,6 +403,8 @@ def change(section, argv, tag, force, merge):
         return touch(section, int(argv[1]))
     if argv[0].lower() == "edit" and len(argv) > 2 and argv[1].isdigit():
         return edit(section, int(argv[1]), argv[2:])
+    if argv[0].lower() == "due" and len(argv) == 3 and argv[1].isdigit():
+        return due(section, int(argv[1]), argv[2])
     if argv[0].lower() == "done":
         if len(argv) != 2 or not argv[1].isdigit():
             sys.exit("Usage: todo done <number>")

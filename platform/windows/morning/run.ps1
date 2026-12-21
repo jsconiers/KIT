@@ -1046,9 +1046,23 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     if (Test-Path -LiteralPath $hookDir) {
         $psHost = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         # What each hook did goes to briefs\sections-MODE.tsv (1.8.29), so the brief can say why a section is missing.
+        # kit-hooks (1.8.42) runs them and times each one, so a hook that keeps running over can run on its own while
+        # the brief keeps its last good result; the loop below is the same run without it.
         $secTsv = Join-Path $briefsDir "sections-$Mode.tsv"
         Set-Content -LiteralPath $secTsv -Value "" -NoNewline -Encoding UTF8
-        foreach ($hook in @(Get-ChildItem -LiteralPath $hookDir -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        $kitHooks = Join-Path $binDir "kit-hooks"
+        $hooksDone = $false
+        if (Test-Path -LiteralPath $kitHooks) {
+            $hookArgs = @("run", $Mode, "--by-kind", "--ps-host", $psHost)
+            if ($Test -ne "") { $hookArgs += "--test" }
+            if ((Invoke-KitPy $kitHooks $hookArgs 3600) -eq 0) { $hooksDone = $true }
+            else {
+                Write-Log "== $(Get-Date) kit-hooks didn't finish; the hooks run without it"
+                Set-Content -LiteralPath $secTsv -Value "" -NoNewline -Encoding UTF8
+            }
+        }
+        $hookFiles = if ($hooksDone) { @() } else { @(Get-ChildItem -LiteralPath $hookDir -File -ErrorAction SilentlyContinue | Sort-Object Name) }
+        foreach ($hook in $hookFiles) {
             $out = Join-Path $briefsDir "extra-$($hook.Name).txt"
             $hrc = switch ($hook.Extension.ToLower()) {
                 ".ps1"  { Invoke-Timed $psHost @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $hook.FullName, $Mode) 60 $out }
