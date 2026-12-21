@@ -37,13 +37,19 @@ stops the run.
                                  work; 1.8.40)
       briefs/extra-lane.txt      last month's model lane in one line, in the first weekly review of a month: the
                                  jobs by lane and the cloud use saved (weekly; kit-lane; 1.8.33)
+      briefs/extra-sync-doctor.txt  the to-do sync's failures this week by cause, when there were 3 or more (weekly;
+                                 kit-sync-doctor; Kit's own upkeep; 1.8.41)
+      briefs/audience-RUN.json   once they're all written, who each section is for and what each place gets of it
+                                 (kit-audience record; publishing and the audience preview read it; 1.8.41)
       (a test run keeps no state and marks nothing as shown)
   kit-briefprep after-model RUN BRIEF        after the model wrote the brief, before delivery: "Not in this brief"
                                              at its end (kit-sections) and the audience preview
                                              (briefs/preview-RUN.md; kit-audience)
   kit-briefprep delivered RUN [--test]       once the brief went: its sections are remembered for the next brief's
                                              comparison (kit-sections keep) and, for the morning brief, today's state
-                                             becomes the one the next brief's changes are measured from
+                                             becomes the one the next brief's changes are measured from, and the
+                                             release notes it showed are marked shown (kit-version notes-shown,
+                                             1.8.41), so they appear once
 """
 import pathlib
 import subprocess
@@ -90,6 +96,7 @@ def before(mode, test):
         run(["kit-queue", "auto", "--brief"] + (["--dry-run"] if test else []), out="extra-queue-auto.txt")
         run(["kit-selftest", "brief"], out="extra-selftest.txt")
         run(["kit-cooloff", "brief"], out="extra-cooloff.txt")
+        run(["kit-meetload", "travel", "brief"], out="extra-travel.txt", timeout=120)   # 1.8.41
     run(["kit-unsent", "brief"], out="extra-unsent.txt")
     run(["kit-approvals", "brief"], out="extra-approvals.txt")
     for side in ("work", "church", "personal"):
@@ -107,6 +114,10 @@ def before(mode, test):
         run(["kit-vendors", "exits", "brief"], out="extra-vendor-exits.txt")      # 1.8.40
         run(["kit-cmdb", "brief"], out="extra-cmdb.txt", timeout=600)             # 1.8.40
         run(["kit-lane", "brief"], out="extra-lane.txt")
+        run(["kit-sync-doctor", "brief"], out="extra-sync-doctor.txt")          # 1.8.41
+    # The one audience decision (1.8.41): every section is written by now, so who each is for, and what each place
+    # gets of it, is recorded once (briefs/audience-RUN.json); publishing and the audience preview read it.
+    run(["kit-audience", "record", "--run", mode])
     return 0
 
 
@@ -122,6 +133,7 @@ def delivered(mode, test):
     run(["kit-sections", "keep", mode])
     if mode == "morning":
         run(["kit-changes", "promote"])
+        run(["kit-version", "notes-shown"])    # the release notes it showed appear once (1.8.41)
     run(["kit-queue", "promote"])        # what the brief proposed dropping starts its count now (1.8.40)
     return 0
 

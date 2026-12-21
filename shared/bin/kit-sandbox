@@ -401,6 +401,13 @@ SEED = {
     "briefs/unsent-eod.txt": "Kit · end of day\nA sample text that didn't go.\n",
     "briefs/unsent-eod.receipt.json": json.dumps({"mode": "eod", "split": False, "test": False, "sides": {
         "all": {"state": "failed", "channels": {"local": False}}}}) + "\n",
+    "briefs/unsent-eod.job.json": json.dumps({  # the run's delivery job (kit_job, 1.8.41)
+        "job": 2, "mode": "eod", "made": "2026-12-21T17:05:00-05:00", "date": "2026-12-21", "shown": "21-Dec-2026",
+        "test": False, "split": False, "sides": {"all": {
+            "state": "failed", "attempts": 1, "text": "Kit · end of day\nA sample text that didn't go.",
+            "sha256": hashlib.sha256("Kit · end of day\nA sample text that didn't go.".encode("utf-8")).hexdigest()}},
+        "attempts": [{"at": "2026-12-21T17:05:01-05:00", "side": "all", "channel": "local", "result": "failed",
+                      "by": "run"}]}, indent=1) + "\n",
     ".install/logs/sample.log": "== a sample log line\n",
 }
 PREVIEWS = [

@@ -511,6 +511,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `DELIVERY_WORK`, `DELIVERY_PERSONAL` | unset | When either is set it replaces `DELIVERY`: work items (tagged [work]) and personal items go their own ways, each as its own short text |
 | `DELIVERY_EMAIL_TO` | you@example.com | The address Outlook drafts are made out to (usually your own) |
 | `REMINDERS_BACKEND` | outlook | To-do sync with Outlook Tasks, or `apple` for Apple Reminders (macOS only; syncs through iCloud, so keep work out of it) |
+| `TRAVEL_BUFFER_MIN` | 10 | Minutes added to each drive between appointments for parking and walking in (`kit-meetload travel`, from the drives in memory/context/places.md) |
+| `SYNC_TIMEOUT` | 120 | Seconds the to-do sync waits for Reminders or Outlook to answer; a wait that runs out is logged as the app and the step, never the to-dos, and `kit-sync-doctor` groups the failures by cause with the fix |
 | `TODOS_PERSONAL`, `TODOS_WORK` | unset | macOS only: personal and work to-dos in different apps, each with its own "Kit Inbox" and "Kit: <name>" lists |
 | `PREFLIGHT_CONNECTORS` | empty | Space-separated `claude mcp` names of connectors that sign in with OAuth, for the login check at 06:45 and 15:45 |
 | `CONNECTION_CHECK`, `CONNECTION_WAIT` | on, 300 s | Before each run's model call, check the API can be reached; wait up to this long, then skip the model run (the morning still gets its degraded brief) |
@@ -591,6 +593,11 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Meeting load:** `kit-meetload` (the last two weeks; `--ahead`, `--profile work|personal`, `--ics FILE`
   for a calendar kitcal can't read, `--holds` to draft focus time). It reads the calendar and changes
   nothing.
+- **Travel between appointments (1.8.41):** name the places you drive to and the minutes between them in
+  `memory/context/places.md` (`## Places`: `- Office: office, 100 Main St`; `## Drives`: `- Office to Riverside
+  church: 55`); `kit-meetload travel` flags back-to-back appointments where the gap is shorter than the drive,
+  with a remote option or a later start proposed, and the morning brief lists today's and tomorrow's.
+  TRAVEL_BUFFER_MIN (10) is added to each drive.
 - **Library:** `kit-library add NAME FOLDER --about "TEXT"`, then `kit-library index` and `kit-library
   search WORDS`; `kit-library deliver FILE --kind reports` puts finished work in the output folder
   (Markdown arrives as Word). Mark a collection `"classification": "work"` in `library/collections.json`
@@ -756,7 +763,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Publishing a release (maintainers):** `kit-release VERSION --publish` cuts, scans, pushes the branch, and only
   then the tag and the GitHub release; RELEASE_SCAN_CMD and RELEASE_PUSH_CMD use your own scan and push. `--sign`
   (with RELEASE_SIGN) or `--sign-with HOW` signs the zip with any certificate you have, `pem:CERT,KEY`, `p12:FILE`,
-  `keychain:NAME`, or `windows:THUMBPRINT`, and the release carries the signature.
+  `keychain:NAME`, or `windows:THUMBPRINT`, and the release carries the signature. A publish that stops part way
+  (an upload that failed, say) is finished by running `kit-release VERSION --publish-only` again: it checks the
+  remote, does only the missing steps, and the branch, the tag, and the release always go to the same repository
+  (1.8.41). RELEASE_SCAN_CMD and RELEASE_PUSH_CMD work with origin only.
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.

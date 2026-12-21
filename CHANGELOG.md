@@ -5,6 +5,61 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- The morning brief's "What changed in Kit" section appears once after an update, as it should. The unattended morning
+  run couldn't move the release notes aside (that needs approval), so the same notes came back every morning; now,
+  once the brief is delivered, Kit keeps a dated copy in briefs/ and marks the notes shown itself
+  (`kit-version notes-shown`).
+- The to-do sync's logs no longer carry to-do titles: a failure names the app and the step ("Reminders didn't answer
+  within 120 seconds (mirroring 20 to-dos to Kit: Owner)"), never the items. A wait that ran out used to be logged
+  with the whole command, titles and all.
+- Three checks failed on Windows: the author tests checked a POSIX-only file mode, and three tests read a tool with
+  the system's default encoding instead of UTF-8 (one tool had curly quotes in its code).
+- A text to the phone that Messages took but didn't answer for within its minute was tried again, and again over
+  the next 20 minutes, so it could arrive more than once. Now it's tried once: it needs checking, and nothing sends
+  it again unless you say so.
+- The model lane (`kit-lane run --input FILE`, `kit-lane transcribe`) read any file it was given, a care note or a
+  prayer request included, and a second opinion didn't count prayer requests among Kit's confidential folders. Both
+  now ask one decision (kit_audience.file_decision) with one list of folders, prayer requests on it, and refuse
+  before any model is asked.
+- A resend rebuilt what it sent from the files beside the kept text: an edit to them since the run went out, and a
+  resend of the end of the day's text could carry the morning brief to an Outlook draft. It sends what the run wrote.
+
+### Added
+- `kit-sync-doctor`: the to-do sync's failures grouped by cause (the app didn't answer in time, wasn't running,
+  wasn't allowed, the list is missing, the queue, Outlook) with the fix for each, the last clean run, and how many
+  log lines still carry titles; `brief` adds a "To-do sync" section to the weekly review when there were three or
+  more failures in a week; `scrub --yes` rewrites the older lines without the titles (keeping a copy). SYNC_TIMEOUT
+  (120) is how long the sync waits for Reminders or Outlook.
+- Travel time between appointments: `kit-meetload travel` reads the places and drives in
+  memory/context/places.md and flags back-to-back appointments where the gap is shorter than the drive plus
+  TRAVEL_BUFFER_MIN (10), proposing to join the earlier one remotely, leave early, or start the later one late;
+  `--draft` writes the note asking for a later start. The morning brief lists today's and tomorrow's.
+- One audience decision for every outbound field: once a run's sections are written, before the model formats the
+  brief, `kit-audience record` (run by kit-briefprep) decides once who each section is for, recording its producer
+  (a hook or Kit's own step), the audience it declares, the file it came from, its title, and what each place gets
+  of it (the phone, the work channels, OneDrive with PUBLISH_PERSONAL off and on) in briefs/audience-RUN.json.
+  Publishing and the audience preview both read that record, so the preview shows exactly what's published, even if
+  briefs/ changes in between; two producers giving one title different audiences is a conflict the preview flags,
+  and it goes nowhere it could be wrong.
+- One delivery job for every send and retry: a run's delivery writes its job (briefs/unsent-MODE.job.json) before
+  anything goes: the text each side gets, frozen with its SHA-256, each side's state, and every attempt (when, which
+  side, which channel, what happened, who tried). Every door that resends (kit-replay --resend through run.sh or
+  run.ps1, kit-unsent resend) runs the same `deliver.py --resend` on it, sending exactly those texts to the sides
+  that never went; a kept text that changed isn't sent. kit-unsent and kit-replay show each side as confirmed,
+  never started, or needs checking (it may have gone: Messages didn't answer in time, or a delivery stopped part
+  way); a resend repeats one that needs checking only with `--include-uncertain`, and `kit-unsent confirm MODE`
+  records that it arrived. The job is removed once nothing is left.
+- One release plan that can resume: `kit-release --publish` resolves the destination once and passes gh the
+  repository (`--repo`), so the branch, the tag, and the release always land in the same place, even with an
+  upstream remote. release-VERSION.json records the destination, the refs, and each step's result. Run
+  `--publish-only` again after a step failed and it checks the remote and does only what's missing: a tag already at
+  the release's commit counts as pushed (the claims check knows it's this release's), and a release an upload left
+  as a draft is finished, never replaced. A tag at another commit, a remote gh can't name, RELEASE_PUSH_CMD or
+  RELEASE_SCAN_CMD with a remote other than origin, or a record of a publish elsewhere stops it, nothing pushed.
+
 ## [1.8.40] - 2026-12-21
 
 ### Fixed

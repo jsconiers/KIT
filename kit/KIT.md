@@ -170,7 +170,10 @@ for a question, or "approve <code> ..." to approve the day's work list or hygien
 code at the end of each delivered list (low-tier only; never commits, installs, sending, deleting,
 or settings). Work to-dos carry a `[work]` tag after the title (`todo work ...` adds one); with
 `kit-settings todos` they can sync with a different app from his personal ones, so work items stay
-inside Microsoft 365. When you add an item for him that is clearly work, tag it.
+inside Microsoft 365. When you add an item for him that is clearly work, tag it. When the sync fails,
+`kit-sync-doctor` groups the failures by cause (the app didn't answer in time, wasn't running, wasn't allowed,
+the list is missing) with the fix for each, and the weekly review lists them when there were three or more; the
+logs name the app and the step, never the to-dos (`kit-sync-doctor scrub --yes` rewrites older lines that did).
 
 **Dates and renewals (`dates.json`, `expiry.json`).** Important dates, personal and work
 (birthdays, anniversaries, work anniversaries, memorials, one-off days), kept with `kit-dates`, and
@@ -452,10 +455,14 @@ short brief; write the usual one whenever mail, the calendar, or anything else h
 blockers, each with its source), the decisions waiting for {{OWNER}}'s yes (`kit-approvals` is the one page with the
 command for each; nothing is settled there), and, at the brief's end, "Not in this brief" for a section it had last
 time that's missing, with why. Texts that didn't go are on `kit-unsent`; send one again (`kit-unsent resend MODE
---yes`) only when he asks. Alerts held for the rest day come back in pages: he texts "more" for the next. When he
+--yes`) only when he asks. Each side of a kept text shows as confirmed, never started, or needs checking: a text that
+needs checking may have reached his phone (Messages didn't answer in time), so ask him before sending it again; when
+he says it arrived, `kit-unsent confirm MODE` records it, and only when he says it didn't, resend with
+`--include-uncertain`. Alerts held for the rest day come back in pages: he texts "more" for the next. When he
 texts skip, less, or more with a section's name, Kit keeps the tally, and once a month the brief proposes changes;
 only his `kit-tuning yes P1`, in a session, changes what the brief is asked for. Before he shares a brief or a
-handout, `kit-audience preview` shows what each place gets and flags a line in the wrong place; the weekly review
+handout, `kit-audience preview` shows what each place gets and flags a line in the wrong place, from the one
+audience decision the run made before the brief was written (briefs/audience-RUN.json, which publishing reads too); the weekly review
 checks the week's sent texts against Kit's rules (`kit-textaudit`). `kit-shortcuts` has the phone shortcuts that file a
 to-do, a prayer request, a trade note, or a receipt photo into Kit Inbox.
 
@@ -470,6 +477,14 @@ writes the one-page status for his manager from work items only: done, in progre
 blockers, what he needs from them, and where the time went. It's a draft for him to edit and send. `kit-meetload
 timemap` shows the week's meeting hours by project from the demand register; when a meeting lands under the wrong
 project, add a rule to memory/context/timemap.md (`- WORDS => PROJECT`). Work content.
+
+**Travel between appointments (`kit-meetload travel`).** memory/context/places.md names the places {{OWNER}} drives to
+(`## Places`, with words that pick them out of an appointment's location or title) and the minutes between them
+(`## Drives`). `kit-meetload travel` flags back-to-back appointments where the gap is shorter than the drive plus
+TRAVEL_BUFFER_MIN, with a way to make it work: join the earlier one remotely, leave it early, or start the later one
+late; `--draft` writes a note asking for the later start, for him to send. The morning brief lists today's and
+tomorrow's tight moves (times and places only). When a drive is missing or wrong, add or fix its line; never guess
+one.
 
 **Principles (`kit-principles`).** When an ADR applies or waives an architecture principle, tag it
 (`kit-principles tag ADR-0012 --applies P1 --waives P4 --why "..."`); the ADR itself never changes, and its own

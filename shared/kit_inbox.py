@@ -415,7 +415,9 @@ def publish(brief_path, mode, cfg, kit=None, keep=14):
         md = brief.read_text(encoding="utf-8", errors="replace")
         if not personal:   # only what's known to be work (1.8.25; strip_personal's word list missed new sections)
             import kit_audience
-            md = kit_audience.work_only(md, kit_audience.extra_sections(k))
+            # The run's one audience decision (1.8.41): the record made before the brief was written, which the
+            # audience preview reads too, so what it showed is what goes; without one, what briefs/ says now.
+            md = kit_audience.work_only(md, kit_audience.extras_for(k, mode, kit_audience.day_of(brief.name)))
         page = _page(f"Kit {mode} {brief.stem}", f"<p class=\"meta\">Kit {html.escape(mode)}, "
                      f"published {_now():%d-%b-%Y %H:%M}</p>" + _md_to_html(md))
         bdir = target / "briefs"

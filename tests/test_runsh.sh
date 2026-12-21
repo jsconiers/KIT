@@ -573,7 +573,7 @@ rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d" "$KIT/.install/
 for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience; do
   cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
 for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
-         kit_ledger.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
+         kit_ledger.py kit_job.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
 printf '#!/bin/sh\necho "Good hook"\necho "- a line"\n' > "$KIT/.install/brief.d/10-good"
 printf '#!/bin/sh\nexit 0\n' > "$KIT/.install/brief.d/20-empty"
 printf '#!/bin/sh\nexit 4\n' > "$KIT/.install/brief.d/30-broken"

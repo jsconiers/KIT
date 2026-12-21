@@ -294,14 +294,18 @@ function Send-Brief([string]$textFile, [bool]$withBrief = $true) {
     if ($withBrief) {
         Remove-Item -LiteralPath $receipt -Force -ErrorAction SilentlyContinue
         $dargs += @("--receipt", $receipt)
+        # The delivery job (1.8.41): each side's text frozen before anything goes, kept until every side went, so a
+        # resend from any door sends exactly what this run wrote (deliver.py removes it once nothing is left).
+        $dargs += @("--job", (Join-Path $KitHome "briefs\unsent-$Mode.job.json"))
     }
     & $py.Exe @($py.Args + $dargs) 2>&1 | ForEach-Object { Write-Log "   $_" }
     if ($LASTEXITCODE -eq 0) { return $true }
     if ($LASTEXITCODE -eq 3) {
-        # One side went and another didn't (1.8.26): no file fallback for the whole text; the caller keeps the side
-        # that didn't go for kit-replay --resend, and the run counts as done so the side that went never goes twice.
+        # One side went and another didn't (1.8.26), or a side may have gone and needs checking (1.8.41): no file
+        # fallback for the whole text; the caller keeps what didn't go for kit-replay --resend (in its delivery job),
+        # and the run counts as done so what went never goes twice.
         $script:DeliveredInPart = $true
-        Write-Log "== delivered in part; the side that didn't go is kept for kit-replay --resend"
+        Write-Log "== delivered in part, or a side needs checking; what didn't go is kept for kit-replay --resend"
         return $false
     }
     Write-Log "== delivery: deliver.py found no working channel (exit $LASTEXITCODE)"
@@ -329,7 +333,8 @@ function Save-Unsent([string]$textFile) {
 }
 
 function Clear-Unsent {
-    foreach ($name in @("unsent-$Mode.txt", "unsent-$Mode-work.txt", "unsent-$Mode-personal.txt", "unsent-$Mode.receipt.json")) {
+    foreach ($name in @("unsent-$Mode.txt", "unsent-$Mode-work.txt", "unsent-$Mode-personal.txt", "unsent-$Mode.receipt.json",
+                        "unsent-$Mode.job.json")) {
         Remove-Item -LiteralPath (Join-Path $KitHome "briefs\$name") -Force -ErrorAction SilentlyContinue
     }
 }
@@ -921,25 +926,36 @@ if ($Resend) {
     } else {
         $ok = $false
         $part = $false
+        $check = $false
         $py = Resolve-Python
         $deliver = Join-Path $KitHome ".install\shared\deliver.py"
+        $keptJob = Join-Path $KitHome "briefs\unsent-$RR.job.json"
         if ($null -ne $py -and (Test-Path -LiteralPath $deliver)) {
-            $dargs = @($deliver, "--mode", $RR, "--text", $u)
-            if ((Cfg "DELIVERY_PERSONAL" "") -eq "" -and (Cfg "DELIVERY_WORK" "") -eq "") { $dargs += @("--channels", $Delivery) }
-            if (Test-Path -LiteralPath $rb) { $dargs += @("--brief", $rb) }
-            # Only the side that didn't go, when the run kept a receipt (1.8.26); the one that went never goes twice.
-            $keptReceipt = Join-Path $KitHome "briefs\unsent-$RR.receipt.json"
-            if (Test-Path -LiteralPath $keptReceipt) { $dargs += @("--only-failed", $keptReceipt) }
+            if (Test-Path -LiteralPath $keptJob) {
+                # The run's delivery job (1.8.41): its frozen texts, to the sides that never went, through the
+                # channels configured now: the same deliver.py --resend as every other door.
+                $dargs = @($deliver, "--mode", $RR, "--resend", $keptJob)
+                if ("$env:KIT_REPLAY_UNCERTAIN" -eq "1") { $dargs += "--include-uncertain" }
+            } else {
+                $dargs = @($deliver, "--mode", $RR, "--text", $u)
+                if ((Cfg "DELIVERY_PERSONAL" "") -eq "" -and (Cfg "DELIVERY_WORK" "") -eq "") { $dargs += @("--channels", $Delivery) }
+                if (Test-Path -LiteralPath $rb) { $dargs += @("--brief", $rb) }
+                # Only the side that didn't go, when the run kept a receipt (1.8.26); the one that went never goes twice.
+                $keptReceipt = Join-Path $KitHome "briefs\unsent-$RR.receipt.json"
+                if (Test-Path -LiteralPath $keptReceipt) { $dargs += @("--only-failed", $keptReceipt) }
+            }
             & $py.Exe @($py.Args + $dargs) 2>&1 | ForEach-Object { Write-Log "   $_" }
             $ok = ($LASTEXITCODE -eq 0)
             $part = ($LASTEXITCODE -eq 3)
+            $check = ($LASTEXITCODE -eq 4)
         }
-        if (-not $ok -and -not $part) {
+        if (-not $ok -and -not $part -and -not $check -and -not (Test-Path -LiteralPath $keptJob)) {
             $message = Get-Content -LiteralPath $u -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
             $ok = Invoke-FileFallback "$message" "resend: channels '$Delivery' unavailable"
         }
         if ($ok) {
             Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$RR.receipt.json") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $keptJob -Force -ErrorAction SilentlyContinue
             Move-Item -LiteralPath $u -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD.txt") -Force
             foreach ($side in @("work", "personal")) {
                 $su = Join-Path $KitHome "briefs\unsent-$RR-$side.txt"
@@ -950,10 +966,13 @@ if ($Resend) {
             Add-Step "delivery" "delivered" "resent by kit-replay"
             Write-Log "== resent"
         } elseif ($part) {
-            # One side went this time (1.8.40): deliver.py marked it in the kept receipt before it returned, so the
-            # next resend sends only the side still waiting, and the one that went never goes twice.
-            Add-Step "delivery" "failed" "resent in part; the side that didn't go is still waiting in briefs\unsent-$RR.txt"
+            # One side went this time (1.8.40): deliver.py marked it in the job (or the kept receipt) before it
+            # returned, so the next resend sends only what's still waiting, and what went never goes twice.
+            Add-Step "delivery" "failed" "resent in part; the rest is still waiting in briefs\unsent-$RR.txt"
             Write-Log "== resent in part"
+        } elseif ($check) {
+            Add-Step "delivery" "failed" "nothing resent: what's left needs checking (it may have gone); kit-unsent confirm $RR if it arrived"
+            Write-Log "== nothing resent: needs checking"
         } else {
             Add-Step "delivery" "failed" "resend failed; the text is still in briefs\unsent-$RR.txt"
             Write-Log "== resend failed"

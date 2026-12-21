@@ -27,7 +27,23 @@ Delivery (deliver.py) and kit-replay --resend share one reading of a run's work 
 work and personal items going different ways, the personal channels get only the run's personal text. When a run
 that writes both versions (SPLIT_TEXTS) left the personal one missing or empty, its whole text (work items and all)
 never goes to them in its place; they get a short notice naming the brief instead (1.8.25).
+
+One audience decision for every outbound field (1.8.41):
+  record(kit, run)        once Kit's own sections and the hooks' are written, before the model formats the brief
+      (kit-briefprep before, through `kit-audience record`), each piece is recorded in briefs/audience-RUN.json: who
+      produced it (a hook, or Kit's own step), the audience it declares, the file it came from, its title, and what
+      each place gets of it: the phone, the work channels, OneDrive with PUBLISH_PERSONAL off, and with it on. Two
+      producers that give one title different audiences are a conflict, and nothing of it goes anywhere it could be
+      wrong. Publishing (kit_inbox.publish) and the audience preview (kit-audience preview) read that one record
+      (extras_for), so what the preview shows is what's published, whatever changes in briefs/ in between.
+  file_decision(path, kit)   whether a file may go to another model at all (a second opinion, a model lane): never
+      from Kit's confidential folders (PROTECTED_FOLDERS: care notes, prayer requests, the signature, feedback,
+      personal memory, the journal, receipts, the binder, the credit desk, Kit's own install, the decision journal)
+      or a credit letter. kit_second_opinion and kit-lane both ask it.
 """
+import datetime as dt
+import json
+import os
 import pathlib
 import re
 
@@ -51,6 +67,7 @@ BUILTIN_EXTRAS = {
     "queue-auto": "mixed", "timemap": "work", "archradar": "work",   # 1.8.32
     "selftest": "kit", "cooloff": "mixed", "wsjf": "work", "vendor-claims": "work", "lane": "kit",   # 1.8.33
     "vendor-exits": "work", "cmdb": "work",   # 1.8.40
+    "sync-doctor": "kit", "travel": "personal",   # 1.8.41
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.
@@ -193,3 +210,127 @@ def writes_both(text_path, work_state):
     """Whether the run behind TEXT_PATH writes a work and a personal version: its work version is there, or it's
     one of the runs whose prompt writes both. (A failure notice, or a run with one text only, writes neither.)"""
     return work_state != "missing" or pathlib.Path(text_path or "").name in SPLIT_TEXTS
+
+
+# ---- One audience decision for every outbound field (1.8.41) -----------------------------------------------------
+
+RECORD_FORMAT = 1
+
+
+def decide(audience):
+    """What each place gets of a section for AUDIENCE (the conflict-aware one): the phone (the personal text), the
+    work channels (the work text), OneDrive with PUBLISH_PERSONAL off (work_only), and OneDrive with it on.
+    "whole", "tagged" (only its [work] lines), "untagged" (only the lines without [work]), or "none"."""
+    if audience == "work":
+        return {"phone": "none", "work": "whole", "onedrive": "whole", "onedrive_all": "whole"}
+    if audience == "mixed":
+        return {"phone": "untagged", "work": "tagged", "onedrive": "tagged", "onedrive_all": "whole"}
+    if audience == "conflict":
+        return {"phone": "none", "work": "none", "onedrive": "none", "onedrive_all": "whole"}
+    return {"phone": "whole", "work": "none", "onedrive": "none", "onedrive_all": "whole"}
+
+
+def producer(kit, name):
+    """(who produced briefs/extra-NAME.txt, the audience it declares or "")."""
+    hook = pathlib.Path(kit) / ".install" / "brief.d" / name
+    if hook.is_file():
+        return f"hook {name}", hook_audience(hook)
+    if name in BUILTIN_EXTRAS:
+        return f"Kit's {name}", BUILTIN_EXTRAS[name]
+    return f"{name} (no hook or Kit step by that name)", ""
+
+
+def record(kit, run, day=None):
+    """Each piece the run's extra sections bring to the brief, and what each place gets of it (see the notes)."""
+    kit = pathlib.Path(kit)
+    pieces, titles = [], {}
+    for f in sorted((kit / "briefs").glob("extra-*.txt")):
+        try:
+            first = next((ln for ln in f.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()), "")
+        except OSError:
+            continue
+        title = re.sub(r"^#+\s*", "", first).strip()
+        if not title:
+            continue
+        name = f.stem[len("extra-"):]
+        who, declared = producer(kit, name)
+        aud = extra_audience(kit, name)
+        titles[title] = aud if titles.get(title, aud) == aud else "conflict"
+        pieces.append({"name": name, "producer": who, "declared": declared, "audience": aud,
+                       "source": f"briefs/{f.name}", "title": title, "key": norm(title)})
+    amap = audiences_by_key(titles)
+    for pc in pieces:
+        eff = amap.get(pc["key"], pc["audience"])
+        pc["decided"] = eff
+        pc["decisions"] = decide(eff)
+    return {"record": RECORD_FORMAT, "run": run, "date": (day or dt.date.today()).isoformat(),
+            "made": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "pieces": pieces, "titles": titles}
+
+
+def record_path(kit, run):
+    return pathlib.Path(kit) / "briefs" / f"audience-{run}.json"
+
+
+def write_record(kit, run, day=None):
+    """The record, kept in briefs/audience-RUN.json (owner-only) for publishing and the preview to read."""
+    rec = record(kit, run, day)
+    p = record_path(kit, run)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    os.replace(str(tmp), str(p))
+    return rec
+
+
+def load_record(kit, run, day=None):
+    """The run's record for DAY (today), or None: none written, another day's, or not a record."""
+    try:
+        rec = json.loads(record_path(kit, run).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(rec, dict) or rec.get("record") != RECORD_FORMAT or not isinstance(rec.get("titles"), dict)
+            or rec.get("date") != (day or dt.date.today()).isoformat()):
+        return None
+    return rec
+
+
+def extras_for(kit, run=None, day=None):
+    """{title: audience} for the brief's extra sections: the run's record when it has one for DAY (the decision made
+    before the brief was written), else what briefs/ says now."""
+    rec = load_record(kit, run, day) if run else None
+    return dict(rec["titles"]) if rec else extra_sections(kit)
+
+
+def day_of(name):
+    """The date in a brief's file name (2026-12-21.md, weekly-2026-12-21.md), or None."""
+    m = re.search(r"(\d{4}-\d{2}-\d{2})", str(name))
+    try:
+        return dt.date.fromisoformat(m.group(1)) if m else None
+    except ValueError:
+        return None
+
+
+# Kit's confidential folders: nothing in them goes to another model (a second opinion, a model lane). One list for
+# every place a file could leave by (1.8.41: kit-lane read any file it was given, and prayer requests weren't on it).
+PROTECTED_FOLDERS = ("care", "church/prayer", "letters/signature", "feedback", "memory/personal", "journal",
+                     "receipts", "binder", "credit", ".install", "decision-journal")
+
+
+def file_decision(path, kit):
+    """Why Kit won't send this file to another model, or None: one of Kit's confidential folders, or a credit
+    letter. A file outside Kit's folder is yours to send."""
+    kit = pathlib.Path(kit).expanduser().resolve()
+    path = pathlib.Path(path).expanduser().resolve()
+    try:
+        inside = path.relative_to(kit).as_posix()
+    except ValueError:
+        return None
+    for d in PROTECTED_FOLDERS:
+        if inside == d or inside.startswith(d + "/"):
+            return f"{d}/ is one of Kit's confidential folders, so nothing in it goes to another model"
+    if re.match(r"letters/[^/]*credit[^/]*/", inside, re.I):
+        return "credit letters never go to another model"
+    return None

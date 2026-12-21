@@ -62,6 +62,7 @@ import zipfile
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+import kit_audience  # noqa: E402  the one list of Kit's confidential folders (1.8.41)
 import kit_daily as kd  # noqa: E402
 import kit_models  # noqa: E402
 import kit_untrusted  # noqa: E402
@@ -579,26 +580,15 @@ def rel(proj, path):
     return str(path)
 
 
-PROTECTED = ("care", "letters/signature", "feedback", "memory/personal", "journal", "receipts", "binder", "credit",
-             ".install", "decision-journal")
+PROTECTED = kit_audience.PROTECTED_FOLDERS   # one list, shared with the model lane (1.8.41)
 
 
 def protected(path, kit=None):
-    """Why Kit won't send this document anywhere, or None: Kit's confidential folders (care notes, the signature,
-    feedback, personal memory, the journal, receipts, the binder, the credit desk, Kit's own install) and credit
-    letters."""
-    kit = pathlib.Path(kit or kd.KIT).resolve()
-    path = pathlib.Path(path).resolve()
-    try:
-        inside = path.relative_to(kit).as_posix()
-    except ValueError:
-        return None
-    for d in PROTECTED:
-        if inside == d or inside.startswith(d + "/"):
-            return f"{d}/ is one of Kit's confidential folders, so nothing in it goes to another model"
-    if re.match(r"letters/[^/]*credit[^/]*/", inside, re.I):
-        return "credit letters never go to another model"
-    return None
+    """Why Kit won't send this document anywhere, or None: Kit's confidential folders (care notes, prayer requests,
+    the signature, feedback, personal memory, the journal, receipts, the binder, the credit desk, Kit's own install,
+    the decision journal) and credit letters. The decision is kit_audience.file_decision, the same one the model lane
+    makes (1.8.41)."""
+    return kit_audience.file_decision(path, kit or kd.KIT)
 
 
 def prepare(proj, draft, profile=None, data_class=None, ia=None, kit=None, kind="architecture"):

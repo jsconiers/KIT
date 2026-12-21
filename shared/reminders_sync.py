@@ -24,6 +24,11 @@ work app's inbox comes in tagged [work].
 - "Kit: <your name>": your open to-dos, with alerts at 9:00 on their due dates. Check one off on
   your phone or in Outlook and it's checked off in QUEUE.md.
 A launchd job runs this every 15 minutes. The first run asks for Automation permission.
+
+SYNC_TIMEOUT (seconds, default 120) is how long the sync waits for Reminders or Outlook to answer. A wait that runs
+out is logged as the app and the step that didn't answer ("Reminders didn't answer within 120 seconds (mirroring 42
+to-dos to Kit: Sam)"), never the to-dos' titles (1.8.41: the whole mirrored list went into the log with the command).
+`kit-sync-doctor` groups the failures by cause and proposes the fix.
 """
 import importlib.machinery
 import importlib.util
@@ -118,9 +123,23 @@ function run(argv) {
 """
 
 
-def jxa(script, *args):
-    r = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-", *args],
-                       input=script, capture_output=True, text=True, timeout=120)
+def sync_timeout():
+    """SYNC_TIMEOUT: how long to wait for the app, in seconds (30 to 1800; 120 when unset)."""
+    try:
+        return min(1800, max(30, int(setting("SYNC_TIMEOUT") or 120)))
+    except ValueError:
+        return 120
+
+
+def jxa(script, *args, step="the sync"):
+    """Run a JXA script in Reminders. A failure says which step and why, never the arguments (1.8.41: a timeout's
+    message was the whole command, every mirrored to-do's title with it, and that went into sync.log)."""
+    limit = sync_timeout()
+    try:
+        r = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-", *args],
+                           input=script, capture_output=True, text=True, timeout=limit)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"Reminders didn't answer within {limit} seconds ({step})") from None
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:300])
     return json.loads(r.stdout.strip() or "[]")
@@ -135,18 +154,20 @@ class AppleRemindersBackend:
     backends (platform/mac/reminders, platform/windows/reminders)."""
 
     def pull_open(self, list_name):
-        return jxa(JS_INBOX, list_name)
+        return jxa(JS_INBOX, list_name, step=f"reading {list_name}")
 
     def complete(self, list_name, ids):
-        return jxa(JS_COMPLETE, list_name, json.dumps(list(ids)))
+        ids = list(ids)
+        return jxa(JS_COMPLETE, list_name, json.dumps(ids), step=f"marking {len(ids)} item(s) done in {list_name}")
 
     def mirror(self, desired_items, list_name):
-        return jxa(JS_MIRROR, json.dumps(desired_items), list_name)
+        return jxa(JS_MIRROR, json.dumps(desired_items), list_name,
+                   step=f"mirroring {len(desired_items)} to-do(s) to {list_name}")
 
 
 def setting(key):
     if CONFIG.exists():
-        m = re.search(rf"^{key}=[\"']?(\w+)", CONFIG.read_text(), re.M)
+        m = re.search(rf"^{key}=[\"']?(\w+)", CONFIG.read_text(encoding="utf-8", errors="replace"), re.M)
         if m:
             return m.group(1).lower()
     return None
@@ -172,6 +193,7 @@ def make_backend(name):
     spec = importlib.util.spec_from_loader("outlook_tasks_backend", loader)
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
+    mod.TIMEOUT = sync_timeout()            # SYNC_TIMEOUT for Outlook too (1.8.41)
     return mod.OutlookTasksMacBackend()
 
 

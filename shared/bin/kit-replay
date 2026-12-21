@@ -36,7 +36,11 @@ What a replay reruns, and how:
                             refused, so the whole text, work items and all, never goes to the personal channels.
                             When one side went and the other didn't, the run keeps a receipt beside the text
                             (briefs/unsent-MODE.receipt.json, 1.8.26), and the resend sends only the side that
-                            didn't go.
+                            didn't go. Since 1.8.41 the run keeps its delivery job (briefs/unsent-MODE.job.json):
+                            the text each side gets, frozen, and every attempt; the resend sends exactly those
+                            texts, as every door does (kit-unsent resend too). A side that may have gone needs
+                            checking and is sent again only with --include-uncertain (kit-unsent confirm records
+                            that it arrived).
 
 It runs through the scheduled runner (run.sh replay, or run.ps1 replay on Windows), so a replay gets what a
 scheduled run gets: the run lock (a replay doesn't wait; when a run holds the lock, it's skipped and reported), the
@@ -267,9 +271,21 @@ def split_delivery(cfg):
     return any((cfg.get(k) or "").strip() for k in ("DELIVERY_PERSONAL", "DELIVERY_WORK"))
 
 
+def kept_job(kit, run):
+    """The run's delivery job (briefs/unsent-RUN.job.json, 1.8.41), or None."""
+    try:
+        import kit_job
+    except ImportError:
+        return None
+    return kit_job.load(kit / "briefs" / f"unsent-{run}.job.json")
+
+
 def failed_sides(kit, run):
-    """The sides the kept receipt (briefs/unsent-RUN.receipt.json, 1.8.26) says didn't go, or None without one: a
-    resend sends only those, and the side that went never goes twice."""
+    """The sides the run's delivery job (1.8.41) or kept receipt (briefs/unsent-RUN.receipt.json, 1.8.26) says
+    didn't go, or None without either: a resend sends only those, and the side that went never goes twice."""
+    job = kept_job(kit, run)
+    if job is not None:
+        return {s for s, v in job["sides"].items() if v.get("state") in ("pending", "failed")}
     try:
         data = json.loads((kit / "briefs" / f"unsent-{run}.receipt.json").read_text(encoding="utf-8"))
         sides = data.get("sides") or {}
@@ -280,8 +296,9 @@ def failed_sides(kit, run):
 
 def resend_refusal(kit, cfg, run):
     """Why a resend of RUN's saved text must not go, or None. With split delivery the personal channels may get
-    only the personal version, which the run keeps beside the text since 1.8.10."""
-    if not split_delivery(cfg):
+    only the personal version, which the run keeps beside the text since 1.8.10. A run with a delivery job
+    (1.8.41) froze each side's own text in it, so its resend never needs the files beside the text."""
+    if not split_delivery(cfg) or kept_job(kit, run) is not None:
         return None
     sides = failed_sides(kit, run)
     if sides is not None and "personal" not in sides:
@@ -296,8 +313,9 @@ def resend_refusal(kit, cfg, run):
             "personal channels")
 
 
-def resend(kit, cfg, day, run, records, today, as_json):
-    """--resend: redo only the failed delivery of that run, from the text it kept."""
+def resend(kit, cfg, day, run, records, today, as_json, uncertain=False):
+    """--resend: redo only the failed delivery of that run, from the text it kept: its delivery job when it has one
+    (1.8.41), the same deliver.py --resend every door runs. UNCERTAIN: also the sides that need checking."""
     date = day.isoformat()
     last = ks.latest(records).get("delivery")
     if not last or last["status"] != "failed":
@@ -307,11 +325,15 @@ def resend(kit, cfg, day, run, records, today, as_json):
               f"(delivery: {st}{why}).", file=sys.stderr)
         return 2
     u = kit / "briefs" / f"unsent-{run}.txt"
-    if not u.exists() or not u.read_text(encoding="utf-8", errors="replace").strip():
+    job = kept_job(kit, run)
+    if job is None and (not u.exists() or not u.read_text(encoding="utf-8", errors="replace").strip()):
         print(f"kit-replay: nothing to resend: briefs/{u.name} is gone or empty (a later {run} run delivered, "
               "or it was cleared).", file=sys.stderr)
         return 2
-    kept = dt.date.fromtimestamp(u.stat().st_mtime)
+    try:
+        kept = dt.date.fromisoformat(job["date"]) if job else dt.date.fromtimestamp(u.stat().st_mtime)
+    except (KeyError, TypeError, ValueError):
+        kept = dt.date.fromtimestamp(u.stat().st_mtime)
     if kept != day:
         print(f"kit-replay: briefs/{u.name} is from {fmt(kept)}, not {fmt(day)}: a later {run} run's delivery "
               f"failed too, so that's the text it holds. Resend {fmt(kept)} instead.", file=sys.stderr)
@@ -322,12 +344,15 @@ def resend(kit, cfg, day, run, records, today, as_json):
               "leave it.", file=sys.stderr)
         return 2
     sides = failed_sides(kit, run)
+    if job is not None and uncertain:
+        sides |= {s for s, v in job["sides"].items() if v.get("state") in ("uncertain", "sending")}
     only = (f" (only the {' and '.join(sorted(sides))} side{'s' if len(sides) > 1 else ''}: the other went at the "
-            "time)") if sides and split_delivery(cfg) else ""
+            "time, or needs checking)") if sides and (split_delivery(cfg) or (job and job.get("split"))) else ""
     print(f"kit-replay: resending the {run} run of {fmt(day)} from briefs/{u.name}{only} (drafts and notifications "
           "only; nothing is sent as mail) ...", flush=True)
     rc, start = start_runner(kit, cfg, {"KIT_REPLAY_DATE": date, "KIT_REPLAY_RUN": run, "KIT_REPLAY_SHELL": "",
                                         "KIT_REPLAY_MODEL": "", "KIT_REPLAY_RESEND": "1",
+                                        "KIT_REPLAY_UNCERTAIN": "1" if uncertain else "",
                                         "KIT_REPLAY_ADDENDUM": str(addendum_path(kit, date, run))})
     if start is None:
         return rc
@@ -360,6 +385,8 @@ def main(argv):
     ap.add_argument("--run", choices=ks.MODES, default="morning")
     ap.add_argument("--steps", help="comma-separated steps to rerun (of the ones that failed or were skipped)")
     ap.add_argument("--yes", action="store_true", help="rerun them (in a session, on the owner's yes)")
+    ap.add_argument("--include-uncertain", action="store_true",
+                    help="with --resend: also send what needs checking (it may have gone the first time)")
     ap.add_argument("--resend", action="store_true",
                     help="redo only a failed delivery, from the text the run kept (its own yes; never sends mail)")
     ap.add_argument("--json", action="store_true")
@@ -398,7 +425,7 @@ def main(argv):
               f"(runs keep a step record from Kit 1.8.8 on).{hint}", file=sys.stderr)
         return 2
     if a.resend:
-        return resend(kit, cfg, day, a.run, records, today, a.json)
+        return resend(kit, cfg, day, a.run, records, today, a.json, a.include_uncertain)
     only = [s for s in (a.steps or "").split(",") if s.strip()] or None
     rows, rerun, refused = plan(records, only)
     dl = ks.latest(records).get("delivery")
@@ -408,9 +435,12 @@ def main(argv):
 
     if not a.yes:
         if a.json:
+            job = kept_job(kit, a.run) if can_resend else None
             print(json.dumps({"date": date, "run": a.run, "steps": rows, "rerun": rerun, "refused": refused,
                               "resend": can_resend and not refusal,
-                              **({"resend_refused": refusal} if refusal else {})}, indent=2, ensure_ascii=False))
+                              **({"resend_refused": refusal} if refusal else {}),
+                              **({"sides": {s: w for s, w, _ in __import__("kit_job").describe(job)}}
+                                 if job is not None else {})}, indent=2, ensure_ascii=False))
             return 2 if refused else 0
         print(f"kit-replay: the {a.run} run of {fmt(day)}")
         for r in rows:
@@ -421,10 +451,18 @@ def main(argv):
         for s in refused:
             print(f"kit-replay: {s!r} can't be rerun: it didn't fail, or it isn't one of this run's steps",
                   file=sys.stderr)
+        job = kept_job(kit, a.run) if can_resend else None
+        if job is not None:        # how each side stands (1.8.41): confirmed, never started, or needs checking
+            import kit_job
+            print("  " + "; ".join(f"{'the text' if s == 'all' else s}: {w}" + (f" ({n} attempt{'s' if n != 1 else ''})"
+                                                                                 if n else "")
+                                   for s, w, n in kit_job.describe(job) if w != "nothing to send"))
         if can_resend and refusal:
             print(f"The delivery failed, but a resend would be refused: {refusal}.")
         elif can_resend:
-            print(f"To resend the saved text (delivery only, on its own yes): kit-replay {fmt(day)}{run_flag} --resend")
+            print(f"To resend the saved text (delivery only, on its own yes): kit-replay {fmt(day)}{run_flag} --resend"
+                  + (" (what needs checking may have gone: add --include-uncertain only if it didn't arrive)"
+                     if job is not None and kit_job.needs_checking(job) else ""))
         if not rerun:
             print("Nothing to rerun.")
             return 2 if refused else 0

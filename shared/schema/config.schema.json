@@ -1142,6 +1142,20 @@
         "edit": true
       }
     },
+    "SYNC_TIMEOUT": {
+      "type": "string",
+      "description": "How many seconds the to-do sync waits for Reminders or Outlook to answer (1.8.41).",
+      "x-kit": {
+        "group": "todos",
+        "label": "To-do sync wait (seconds)",
+        "value": {
+          "kind": "int",
+          "min": 30,
+          "max": 1800
+        },
+        "edit": true
+      }
+    },
     "TODOS_PERSONAL": {
       "type": "string",
       "description": "Overrides the to-do app for personal items.",
@@ -2810,6 +2824,20 @@
       "x-kit": {
         "group": "briefs",
         "label": "Meeting load: buffer (min)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 60
+        },
+        "edit": true
+      }
+    },
+    "TRAVEL_BUFFER_MIN": {
+      "type": "string",
+      "description": "Minutes added to each drive between appointments for parking and walking in (kit-meetload travel, 1.8.41).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Travel between appointments: buffer (min)",
         "value": {
           "kind": "int",
           "min": 0,

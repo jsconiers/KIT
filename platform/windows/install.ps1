@@ -242,11 +242,11 @@ try {
                      "kit-delegate", "kit-chat", "kit-run", "kit-evals", "kit-brieflint", "kit-reportcard",
                      "kit-pause", "kit-permissions", "kit-connect", "kit-mcp-env", "kit-ppmx", "kit-backup",
                      "kit-selftest", "kit-audit-export", "kit-restday", "kit-unsent", "kit-textaudit", "kit-audience",
-                     "kit-sandbox", "kit-quietday", "kit-changes", "kit-approvals", "kit-sections", "kit-tuning",
-                     "kit-shortcuts", "kit-retention", "kit-calcache", "kit-degraded", "kit-whatsnew", "kit-life",
-                     "kit-wrap", "kit-sessions", "kit-reliability", "kit-replay", "kit-cost", "kit-expiry",
-                     "kit-tickets", "kit-mcp-watch", "kit-toolwatch", "kit-metrics", "kit-update", "kit-version",
-                     "kit-schema", "kit-commands", "kit-sign", "kit-audit")
+                     "kit-sandbox", "kit-sync-doctor", "kit-quietday", "kit-changes", "kit-approvals", "kit-sections",
+                     "kit-tuning", "kit-shortcuts", "kit-retention", "kit-calcache", "kit-degraded", "kit-whatsnew",
+                     "kit-life", "kit-wrap", "kit-sessions", "kit-reliability", "kit-replay", "kit-cost",
+                     "kit-expiry", "kit-tickets", "kit-mcp-watch", "kit-toolwatch", "kit-metrics", "kit-update",
+                     "kit-version", "kit-schema", "kit-commands", "kit-sign", "kit-audit")
     # <<< kit-commands
     $sharedBin = Join-Path $kitHome ".install\shared\bin"
     foreach ($tool in $kitCommands) {

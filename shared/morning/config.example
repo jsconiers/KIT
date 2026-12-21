@@ -52,6 +52,9 @@ TEXTBACK_MAX_PER_HOUR=30
 # To-do sync backend: outlook (Outlook Tasks, the default on macOS and Windows) or apple
 # (Apple Reminders, macOS only; syncs through iCloud, so keep work items out of it).
 REMINDERS_BACKEND="outlook"
+# How long the to-do sync waits for Reminders or Outlook to answer, in seconds (30 to 1800). A wait that runs
+# out is logged as the app and the step, never the to-dos (kit-sync-doctor says why the sync fails).
+SYNC_TIMEOUT="120"
 # Optional: keep work and personal to-dos in different apps (macOS only). Work to-dos are the ones tagged
 # [work] (todo work ...); each app gets its own "Kit Inbox" and "Kit: <name>" lists.
 #   kit-settings todos personal apple     kit-settings todos work outlook
@@ -433,6 +436,9 @@ ARCH_RADAR_WAIT_DAYS="30"
 # TIMEMAP_PROFILE is whose calendar it reads: "work" (the default) or "personal". [work]
 TIMEMAP_BRIEF="off"
 TIMEMAP_PROFILE="work"
+# Travel between appointments (kit-meetload travel, 1.8.41): the minutes added to each drive in
+# memory/context/places.md for parking and walking in. The morning brief lists today's and tomorrow's tight moves.
+TRAVEL_BUFFER_MIN="10"
 
 # Technical debt (kit-techdebt): "on" has the weekly review list, when the library has a tech debt register
 # (tech-debt.md in the radar folder), what's past its target date, accepted debt due a review, and the most pressing

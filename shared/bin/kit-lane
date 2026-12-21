@@ -29,6 +29,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_audience as ka  # noqa: E402  one decision for every file that could leave (1.8.41)
 import kit_lane as kl  # noqa: E402
 
 PROG = "kit-lane"
@@ -40,6 +41,9 @@ def read_input(a):
     if a.input in (None, "-"):
         return sys.stdin.read(), "standard input"
     path = pathlib.Path(a.input).expanduser()
+    why = ka.file_decision(path, kl.KIT)     # Kit's confidential folders never go to a model (1.8.41)
+    if why:
+        raise kl.Refused(why)
     if path.suffix.lower() in (".docx", ".pdf", ".pptx"):
         import kit_doctext
         return "\n\n".join(getattr(b, "text", "") or "" for b in kit_doctext.blocks(path)), path.name
@@ -67,8 +71,8 @@ def audience_of(text, given):
 
 
 def cmd_run(a):
-    text, source = read_input(a)
     try:
+        text, source = read_input(a)
         audience = audience_of(text, a.audience)
     except kl.Refused as e:
         print(f"{PROG}: refused: {e}", file=sys.stderr)
@@ -91,6 +95,10 @@ def cmd_run(a):
 
 
 def cmd_transcribe(a):
+    why = ka.file_decision(a.audio, kl.KIT)
+    if why:
+        print(f"{PROG}: refused: {why}", file=sys.stderr)
+        return 2
     try:
         r = kl.transcribe(a.audio, a.audience or "personal", language=a.language)
     except kl.Refused as e:

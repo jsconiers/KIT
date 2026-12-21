@@ -247,6 +247,22 @@ def remote_tags(repo, remote):
     return out
 
 
+def remote_tag_commit(repo, remote, version):
+    """The commit REMOTE's tag vVERSION points to (peeled), or None when it has no such tag (1.8.41)."""
+    r = _git(repo, "ls-remote", remote, f"refs/tags/v{version}", f"refs/tags/v{version}^{{}}", check=False,
+             timeout=60)
+    if r.returncode != 0:
+        raise ClaimError(f"can't read the tags on {remote}: {(r.stderr or r.stdout).strip()[-200:]}")
+    plain = peeled = None
+    for ln in r.stdout.splitlines():
+        sha, _, ref = ln.partition("\t")
+        if ref.strip().endswith("^{}"):
+            peeled = sha.strip()
+        elif ref.strip():
+            plain = sha.strip()
+    return peeled or plain
+
+
 def local_tags(repo):
     r = _git(repo, "tag", "--list", "v*", check=False)
     return {t[1:] for t in r.stdout.split() if vt(t[1:])}
@@ -289,8 +305,9 @@ def stale(c, days=STALE_DAYS):
     return (now - when).days > days
 
 
-def check(repo, remote, version, kid, mode="check", kit=None):
-    """(ok, message) for cutting or publishing VERSION here."""
+def check(repo, remote, version, kid, mode="check", kit=None, commit=None):
+    """(ok, message) for cutting or publishing VERSION here. COMMIT (a publish, 1.8.41): a tag REMOTE already has at
+    this very commit is this release's, from a publish that stopped part way, so it isn't another Kit's."""
     mode = (mode or "check").lower()
     if mode == "off":
         return True, ""
@@ -301,9 +318,15 @@ def check(repo, remote, version, kid, mode="check", kit=None):
         if mode == "require":
             return False, f"{e}; RELEASE_CLAIMS=require needs them"
         return True, f"{e}; going on without the claims check"
+    resumed = False
     try:
         if version in remote_tags(repo, remote):
-            return False, f"{remote} already has a tag v{version}: another Kit released it (kit-release next)"
+            there = remote_tag_commit(repo, remote, version) if commit else None
+            if not commit or there != commit:
+                return False, (f"{remote} already has a tag v{version}"
+                               + (f" at {there[:7]}, not this release's {commit[:7]}" if commit and there else "")
+                               + ": another Kit released it (kit-release next)")
+            resumed = True
     except ClaimError:
         pass
     c = have.get(version)
@@ -313,9 +336,12 @@ def check(repo, remote, version, kid, mode="check", kit=None):
         return False, (f"v{version} is claimed by Kit {c.get('kit')}" + (f" ({when})" if when else "")
                        + (f": {c['note']}" if c.get("note") else "") + f"; the next free version is {nxt} "
                        f"(kit-release claim {nxt})")
+    if not c and mode == "require":
+        return False, f"v{version} isn't claimed: kit-release claim {version} first (RELEASE_CLAIMS=require)"
+    if resumed:
+        return True, (f"{remote} has v{version} at this release's commit already: the publish picks up where it "
+                      "stopped")
     if not c:
-        if mode == "require":
-            return False, f"v{version} isn't claimed: kit-release claim {version} first (RELEASE_CLAIMS=require)"
         return True, (f"v{version} isn't claimed on {st.where}; kit-release claim {version} keeps another Kit from "
                       "building it too")
     return True, f"v{version} is this Kit's claim ({kid})"

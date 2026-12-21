@@ -37,8 +37,20 @@ went is marked sent, with the attempts counted, so the next resend never sends i
 run.ps1, kit-unsent) called it. --test prefixes "[Test]" to the notification and "Kit TEST" to the
 draft subject. --channels overrides DELIVERY and --config reads another settings file (both for
 testing).
+
+One delivery job for every send and retry (1.8.41, kit_job.py): with --job FILE (the runners pass
+briefs/unsent-MODE.job.json) the text each side gets is frozen in FILE, with its SHA-256, before anything is sent,
+and each side's state and every attempt are written as they happen; FILE is removed once every side went. A resend
+is `--resend FILE` from every door (kit-replay --resend through run.sh or run.ps1, kit-unsent resend): it sends
+exactly those texts, never one rebuilt from the files around them (no new phone code, no other brief), to the sides
+that never went, through the channels configured now. A send that may have gone needs checking (Messages didn't
+answer within its time after the text was handed to it, or a job was found mid-send): exit 3 like a delivery in
+part, and no resend repeats it unless --include-uncertain says so; `--confirm FILE [--side SIDE]` records that it
+arrived. A resend exits 0 when nothing is left, 3 when something went this time and something is left, 1 when
+nothing went, and 4 when nothing was due (what's left needs checking).
 """
 import argparse
+import contextlib
 import datetime as dt
 import html
 import json
@@ -59,6 +71,7 @@ try:
     import kit_audience  # whose text goes where under split delivery, shared with kit-replay (1.8.25)
 except ImportError:      # an install without it still delivers, holding a missing personal text the same way
     kit_audience = None
+import kit_job  # noqa: E402  one delivery job for every send and retry (1.8.41)
 
 HOME = pathlib.Path.home()
 KIT = HOME / "Claude/Agents/kit"
@@ -67,6 +80,9 @@ DASHBOARD = pathlib.Path(__file__).resolve().parent / "dashboard.py"
 IS_MAC = sys.platform == "darwin"
 IS_WIN = os.name == "nt"
 KNOWN = ("local", "outlook-drafts", "outlook-review", "imessage", "sms")
+UNCERTAIN = "uncertain"            # a channel's answer when its text may have gone and it can't tell (1.8.41)
+REACHES_PHONE = ("imessage", "sms")  # an error in one of these after it began may have sent the text
+TIMED_OUT = 124                    # run()'s code when the command didn't finish in its time
 
 
 def say(msg):
@@ -97,6 +113,8 @@ def run(cmd, timeout=120, env=None, stdin=None):
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                            env=env, input=stdin)
         return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
+    except subprocess.TimeoutExpired:
+        return TIMED_OUT, "", f"no answer within {timeout} seconds"
     except (OSError, subprocess.SubprocessError) as ex:
         return 1, "", str(ex)
 
@@ -393,6 +411,13 @@ def ch_imessage(ctx):
                 record_sent(msg, ctx.get("mode") or "")
                 say("imessage: texted")
                 return True
+            if rc == TIMED_OUT:
+                # Messages had the text and didn't answer: it may have gone. Trying again could send it twice, so it
+                # isn't tried again; the delivery job marks it as needing checking (1.8.41).
+                record_sent(msg, ctx.get("mode") or "")
+                say(f"imessage: Messages didn't answer ({err}); the text may have gone, so it isn't sent again: "
+                    "needs checking")
+                return UNCERTAIN
             say(f"imessage: send failed: {err[:200]}")
     return False
 
@@ -461,26 +486,156 @@ def held_notice(ctx, a):
 
 
 def deliver_group(names, ctx, label=""):
-    """Run each channel once; an Outlook channel that fails falls back to local."""
+    """Run each channel once; an Outlook channel that fails falls back to local. {channel: "sent", "failed", or
+    "uncertain" (it may have gone: a channel that said so, or an error in one that reaches the phone)}."""
     results, fallback = {}, False
     for name in dict.fromkeys(names):  # de-duplicate, keep order
         key = label + name
         fn = CHANNELS.get(name)
         if fn is None:
             say(f"{key}: unknown channel (known: {', '.join(KNOWN)})")
-            results[key] = False
+            results[key] = "failed"
             continue
         try:
-            results[key] = bool(fn(ctx))
+            got = fn(ctx)
+            results[key] = UNCERTAIN if got == UNCERTAIN else "sent" if got else "failed"
         except Exception as ex:  # noqa: BLE001 - one bad channel must not stop the others
             say(f"{key}: error: {ex}")
-            results[key] = False
-        if name.startswith("outlook-") and not results[key]:
+            results[key] = UNCERTAIN if name in REACHES_PHONE else "failed"
+        if name.startswith("outlook-") and results[key] != "sent":
             fallback = True
     if fallback and "local" not in names:
         say(f"{label}falling back to local")
-        results[label + "local (fallback)"] = bool(ch_local(ctx))
+        results[label + "local (fallback)"] = "sent" if CHANNELS["local"](ctx) else "failed"
     return results
+
+
+def side_state(results):
+    """A side's state from its channels' results: sent when one went, uncertain when one may have, else failed."""
+    vals = list(results.values())
+    return "sent" if "sent" in vals else UNCERTAIN if UNCERTAIN in vals else "failed" if vals else "nothing"
+
+
+def side_channels(side, cfg, override=None):
+    """The channels a side goes through, as configured now (or --channels)."""
+    if override:
+        return override.lower().split()
+    if side == "all":
+        return (cfg.get("DELIVERY", "") or "local").lower().split()
+    return (cfg.get(f"DELIVERY_{side.upper()}", "") or "local").lower().split()
+
+
+def job_lock(path):
+    """One delivery of a job at a time: the short shared lock (kit_ledger.locked) on the job's file."""
+    try:
+        import kit_ledger
+        return kit_ledger.locked(path, kit=KIT, desk="delivery")
+    except ImportError:
+        return contextlib.nullcontext()
+
+
+def send_sides(job, sides, cfg, override, ctx, job_path, by):
+    """Send each side's frozen text through its channels, writing the job before (sending) and after each one.
+    {side: {channel: result}}."""
+    out = {}
+    for side in sides:
+        s = job["sides"][side]
+        side_ctx = dict(ctx, text=s["text"], brief=s.get("brief", ""), side=None if side == "all" else side)
+        s["state"] = "sending"
+        if job_path:
+            kit_job.save(job_path, job)
+        got = deliver_group(side_channels(side, cfg, override), side_ctx, label="" if side == "all" else f"{side}/")
+        s["state"] = side_state(got)
+        s["attempts"] = int(s.get("attempts") or 0) + 1
+        for key, res in got.items():
+            kit_job.attempt(job, side, key.split("/", 1)[-1], res, by)
+        if job_path:
+            kit_job.save(job_path, job)
+        out[side] = got
+    return out
+
+
+def receipt_sides(job, sent):
+    """The receipt's sides (no text): each side's state, and its channels this time as went-or-not."""
+    out = {}
+    for side, s in job["sides"].items():
+        got = sent.get(side, {})
+        out[side] = {"state": s["state"], "channels": {k.split("/", 1)[-1]: v == "sent" for k, v in got.items()}}
+        if any(v == UNCERTAIN for v in got.values()):
+            out[side]["uncertain"] = sorted(k.split("/", 1)[-1] for k, v in got.items() if v == UNCERTAIN)
+    return out
+
+
+def resend(a, cfg):
+    """--resend JOB: send the job's frozen texts to the sides that never went (and, with --include-uncertain, the
+    ones that need checking) through the channels configured now. Nothing else is rebuilt or added."""
+    path = pathlib.Path(a.resend)
+    try:
+        with job_lock(path):
+            job = kit_job.load(path)
+            if job is None:
+                say(f"no delivery job to resend in {path.name}")
+                return 2
+            sides = kit_job.due(job, a.include_uncertain)
+            for side in kit_job.needs_checking(job):
+                if side not in sides:
+                    when = kit_job.last_try(job, side)
+                    say(f"{'the text' if side == 'all' else side}: needs checking: it may have gone"
+                        + (f" at {when}" if when else "") + "; it isn't sent again. If it arrived, kit-unsent confirm "
+                        f"{job['mode']}; if it didn't, resend with --include-uncertain")
+            bad = [s for s in sides if not kit_job.intact(job["sides"][s])]
+            for side in bad:
+                say(f"{side}: its kept text isn't the one the run wrote (its SHA-256 differs), so it isn't sent")
+            sides = [s for s in sides if s not in bad]
+            if not sides:
+                if not kit_job.left(job):
+                    kit_job.remove(path)
+                    say("nothing left to send")
+                    return 0
+                say("nothing sent")
+                return 4 if not bad else 1
+            ctx = {"mode": job["mode"], "test": bool(job.get("test")), "cfg": cfg,
+                   "date": job.get("shown") or dt.date.today().strftime("%d-%b-%Y")}
+            sent = send_sides(job, sides, cfg, a.channels, ctx, path, "resend")
+            for side, got in sent.items():
+                for key, res in got.items():
+                    say(f"result {key}: {'ok' if res == 'sent' else res.upper() if res == UNCERTAIN else 'FAILED'}")
+            went_now = [s for s in sent if job["sides"][s]["state"] == "sent"]
+            if not kit_job.left(job):
+                kit_job.remove(path)
+                return 0
+            say(f"still to go: {kit_job.summary(job)}")
+            return 3 if went_now else 1
+    except SystemExit as ex:     # kit_ledger.LedgerBusy (a SystemExit): another delivery of this job is going
+        if type(ex).__name__ == "LedgerBusy":
+            say(f"another delivery of {path.name} is going; nothing was sent: try again when it's done")
+            return 2
+        raise
+
+
+def confirm(a):
+    """--confirm JOB [--side SIDE]: you saw a side that needs checking arrive; it's recorded as confirmed."""
+    path = pathlib.Path(a.confirm)
+    with job_lock(path):
+        job = kit_job.load(path)
+        if job is None:
+            say(f"no delivery job in {path.name}")
+            return 2
+        sides = [s for s in kit_job.needs_checking(job) if not a.side or s == a.side]
+        if not sides:
+            say("nothing needs checking" + (f" on the {a.side} side" if a.side else ""))
+            return 2
+        for side in sides:
+            job["sides"][side]["state"] = "confirmed"
+            kit_job.attempt(job, side, "you", "confirmed", "confirm")
+            say(f"{'the text' if side == 'all' else side}: confirmed: it arrived")
+        if not kit_job.left(job):
+            kit_job.remove(path)
+            say("nothing left to send")
+            return 0
+        kit_job.save(path, job)
+        say(f"still to go: {kit_job.summary(job)}")
+        return 3
 
 
 def main(argv=None):
@@ -494,7 +649,18 @@ def main(argv=None):
     ap.add_argument("--receipt", help="write what went where (each side, each channel) to this JSON file")
     ap.add_argument("--only-failed", metavar="RECEIPT",
                     help="a resend: send only the sides this earlier receipt says didn't go (kit-replay --resend)")
+    ap.add_argument("--job", metavar="FILE", help="keep this delivery's job (the frozen texts, each side's state, "
+                    "every attempt) in FILE until every side went (1.8.41)")
+    ap.add_argument("--resend", metavar="JOB", help="send a kept job's frozen texts to the sides that never went")
+    ap.add_argument("--include-uncertain", action="store_true",
+                    help="with --resend: also send the sides that need checking (they may have gone)")
+    ap.add_argument("--confirm", metavar="JOB", help="record that the sides that need checking arrived")
+    ap.add_argument("--side", help="with --confirm: only this side (personal, work, or all)")
     a = ap.parse_args(argv)
+    if a.confirm:
+        return confirm(a)
+    if a.resend:
+        return resend(a, read_config(pathlib.Path(a.config)) if a.config else read_config())
 
     def slurp(p):
         if p and pathlib.Path(p).is_file():
@@ -523,26 +689,21 @@ def main(argv=None):
 
     split = not a.channels and ("DELIVERY_PERSONAL" in cfg or "DELIVERY_WORK" in cfg)
     went_before = sides_that_went(a.only_failed)
-    sides = {}                               # side -> {"state": sent|failed|nothing|sent before, "channels": {...}}
+    # The job (1.8.41): each side and the text it gets, decided and frozen before anything is sent.
+    job = kit_job.new(a.mode, a.test, split, ctx["date"])
     if ctx["text"] == "NO TEXT":             # the run ran fine and had nothing to send, on either path
         say("nothing to send (NO TEXT)")
-        results = {}
-        sides["all"] = {"state": "nothing", "channels": {}}
+        kit_job.add_side(job, "all", state="nothing")
     elif not split:
-        wanted = (a.channels or cfg.get("DELIVERY", "") or "local").lower().split()
-        results = deliver_group(wanted, ctx)
-        sides["all"] = {"state": "sent" if any(results.values()) else "failed" if results else "nothing",
-                        "channels": dict(results)}
+        kit_job.add_side(job, "all", ctx["text"], ctx["brief"])
     else:
-        results = {}
         work_text, work_state = side_text(split_text(a.text, "work"))
         both = writes_both(a.text, work_state)
         for side in ("personal", "work"):
             if side in went_before:          # a resend: this side went the first time; it never goes twice
                 say(f"{side}: went already, so it isn't sent again")
-                sides[side] = {"state": "sent before", "channels": {}}
+                kit_job.add_side(job, side, state="sent before")
                 continue
-            names = (cfg.get(f"DELIVERY_{side.upper()}", "") or "local").lower().split()
             text, state = (work_text, work_state) if side == "work" else side_text(split_text(a.text, side))
             # The work side gets only its own work-only text: the main one has personal items in it. The personal
             # side gets the main text only when the run writes no versions at all (a failure notice, a run with one
@@ -557,16 +718,27 @@ def main(argv=None):
                     text = ctx["text"]
             if not text or text == "NO TEXT":    # the run had nothing for this side
                 say(f"{side}: nothing to send")
-                sides[side] = {"state": "nothing", "channels": {}}
+                kit_job.add_side(job, side, state="nothing")
                 continue
             # Neither side's channels carry the full brief when the sides go different ways: it has work and
             # personal sections both. Each side gets its own approved text, an Outlook draft included (1.8.40: the
             # personal Outlook draft still used the whole brief).
-            side_ctx = dict(ctx, text=text, brief="", side=side)
-            got = deliver_group(names, side_ctx, label=f"{side}/")
-            results.update(got)
-            sides[side] = {"state": "sent" if any(got.values()) else "failed",
-                           "channels": {k.split("/", 1)[1]: v for k, v in got.items()}}
+            kit_job.add_side(job, side, text)
+    job_path = pathlib.Path(a.job) if a.job and not a.only_failed else None
+    with contextlib.ExitStack() as held:
+        if job_path:                         # no resend of the last kept job while this one is written and sent
+            try:
+                held.enter_context(job_lock(job_path))
+            except SystemExit as ex:     # kit_ledger.LedgerBusy (a SystemExit): a resend of the last job is going
+                if type(ex).__name__ != "LedgerBusy":
+                    raise
+                say(f"a resend of {job_path.name} is going, so this delivery doesn't keep its job (the runner keeps "
+                    "its text)")
+                job_path = None
+        if job_path:
+            kit_job.save(job_path, job)      # frozen before anything goes: a resend sends exactly these
+        sent = send_sides(job, [s for s, v in job["sides"].items() if v["state"] == "pending"], cfg,
+                          a.channels if not split else None, ctx, job_path, "run")
 
     # Publish for the phone (ONEDRIVE_PUBLISH_DIR); a failure here never fails the delivery.
     if kit_inbox and not a.test and (cfg.get("ONEDRIVE_PUBLISH_DIR") or "").strip():
@@ -576,20 +748,27 @@ def main(argv=None):
         except Exception as ex:  # noqa: BLE001
             say(f"onedrive: skipped: {ex}")
 
-    for name, ok in results.items():
-        say(f"result {name}: {'ok' if ok else 'FAILED'}")
-    failed = sorted(k for k, v in sides.items() if v["state"] == "failed")
-    went = sorted(k for k, v in sides.items() if v["state"] in ("sent", "sent before"))
+    for got in sent.values():
+        for name, res in got.items():
+            say(f"result {name}: {'ok' if res == 'sent' else res.upper() if res == UNCERTAIN else 'FAILED'}")
+    sides = receipt_sides(job, sent)
     if a.receipt:
         write_receipt(a.receipt, {"mode": a.mode, "date": dt.date.today().isoformat(),
                                   "time": dt.datetime.now().isoformat(timespec="seconds"), "split": split,
                                   "test": a.test, "sides": sides})
     if a.only_failed and not a.test:
         merge_receipt(a.only_failed, sides)
-    if failed and went:
-        say(f"delivered in part: {', '.join(failed)} didn't go ({', '.join(went)} did)")
+    left = kit_job.left(job)
+    if job_path and not left:
+        kit_job.remove(job_path)             # every side went: nothing to keep
+    if not left:
+        return 0
+    went = [k for k, v in job["sides"].items() if v["state"] in ("sent", "sent before")]
+    maybe = kit_job.needs_checking(job)
+    if went or maybe:
+        say(f"delivered in part: {kit_job.summary(job)}" + (f" ({', '.join(went)} went)" if went else ""))
         return 3
-    return 1 if failed else 0
+    return 1
 
 
 def sides_that_went(receipt):

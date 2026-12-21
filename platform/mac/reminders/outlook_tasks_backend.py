@@ -144,9 +144,17 @@ end run
 '''
 
 
+TIMEOUT = 120   # seconds; reminders_sync sets SYNC_TIMEOUT here (1.8.41)
+
+
 def _osa(script, *args):
-    r = subprocess.run(["/usr/bin/osascript", "-", *[str(a) for a in args]], input=script,
-                       capture_output=True, text=True, timeout=120)
+    """Run an AppleScript in Outlook. A failure never carries the arguments (a task's title, 1.8.41): a timeout's
+    message was the whole command, and it went into sync.log."""
+    try:
+        r = subprocess.run(["/usr/bin/osascript", "-", *[str(a) for a in args]], input=script,
+                           capture_output=True, text=True, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"Outlook didn't answer within {TIMEOUT} seconds") from None
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:300])
     return r.stdout.rstrip("\n")

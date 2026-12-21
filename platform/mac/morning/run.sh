@@ -179,6 +179,9 @@ deliver() {
   [ -n "$TEST" ] && dargs+=(--test)
   if [ "${2:-}" != "nobrief" ]; then          # what went where, by side: this delivery's own, never an older one
     rm -f "$LOGDIR/delivery-$MODE.json"; dargs+=(--receipt "$LOGDIR/delivery-$MODE.json")
+    # The delivery job (1.8.41): each side's text frozen before anything goes, kept until every side went, so a
+    # resend from any door sends exactly what this run wrote (deliver.py removes it once nothing is left).
+    dargs+=(--job "briefs/unsent-$MODE.job.json")
   fi
   python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}"
 }
@@ -197,13 +200,14 @@ keep_unsent() {
   else rm -f "briefs/unsent-$MODE.receipt.json"; fi
 }
 clear_unsent() { rm -f "briefs/unsent-$MODE.txt" "briefs/unsent-$MODE-work.txt" "briefs/unsent-$MODE-personal.txt" \
-                       "briefs/unsent-$MODE.receipt.json"; }
-# deliver.py's exit 3: one side went and another didn't. The run is done (running it again would send the side that
-# went a second time), and the side that didn't is kept for kit-replay --resend (1.8.26).
+                       "briefs/unsent-$MODE.receipt.json" "briefs/unsent-$MODE.job.json"; }
+# deliver.py's exit 3: one side went and another didn't, or a side may have gone and needs checking (1.8.41). The run
+# is done (running it again would send what went a second time), and what didn't go is kept for kit-replay --resend
+# (1.8.26), in its delivery job.
 part_delivered() {
   [ -z "$TEST" ] && touch "$DONE"
   keep_unsent "$1"
-  echo "== delivered in part; the side that didn't go is kept for kit-replay --resend" >> "$LOG"
+  echo "== delivered in part, or a side needs checking; what didn't go is kept for kit-replay --resend" >> "$LOG"
 }
 
 cd "$KIT" || exit 1
@@ -645,23 +649,32 @@ if [ -n "$RESEND" ]; then
   if [ ! -s "$U" ]; then
     step_rec delivery failed "resend: no saved text in $U"
   else
-    dargs=(--mode "$RR" --text "$U"); [ -f "$RB" ] && dargs+=(--brief "$RB")
-    # Only the side that didn't go, when the run kept a receipt (1.8.26); the one that went never goes twice.
-    [ -f "briefs/unsent-$RR.receipt.json" ] && dargs+=(--only-failed "briefs/unsent-$RR.receipt.json")
+    if [ -f "briefs/unsent-$RR.job.json" ]; then
+      # The run's delivery job (1.8.41): its frozen texts, to the sides that never went, the same from every door.
+      dargs=(--mode "$RR" --resend "briefs/unsent-$RR.job.json")
+      [ "${KIT_REPLAY_UNCERTAIN:-}" = "1" ] && dargs+=(--include-uncertain)
+    else
+      dargs=(--mode "$RR" --text "$U"); [ -f "$RB" ] && dargs+=(--brief "$RB")
+      # Only the side that didn't go, when the run kept a receipt (1.8.26); the one that went never goes twice.
+      [ -f "briefs/unsent-$RR.receipt.json" ] && dargs+=(--only-failed "briefs/unsent-$RR.receipt.json")
+    fi
     rrc=0; python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}" >> "$LOG" 2>&1 || rrc=$?
     if [ "$rrc" = 0 ]; then
       mv -f "$U" "briefs/resent-$RR-$RD.txt"
       for side in work personal; do
         if [ -f "briefs/unsent-$RR-$side.txt" ]; then mv -f "briefs/unsent-$RR-$side.txt" "briefs/resent-$RR-$RD-$side.txt"; fi
       done
-      rm -f "briefs/unsent-$RR.receipt.json"
+      rm -f "briefs/unsent-$RR.receipt.json" "briefs/unsent-$RR.job.json"
       step_rec delivery delivered "resent by kit-replay"
       echo "== resent" >> "$LOG"
     elif [ "$rrc" = 3 ]; then
-      # One side went this time (1.8.40): deliver.py marked it in the kept receipt before it returned, so the next
-      # resend sends only the side still waiting, and the one that went never goes twice.
-      step_rec delivery failed "resent in part; the side that didn't go is still waiting in $U"
+      # One side went this time (1.8.40): deliver.py marked it in the job (or the kept receipt) before it returned,
+      # so the next resend sends only what's still waiting, and what went never goes twice.
+      step_rec delivery failed "resent in part; the rest is still waiting in $U"
       echo "== resent in part" >> "$LOG"
+    elif [ "$rrc" = 4 ]; then
+      step_rec delivery failed "nothing resent: what's left needs checking (it may have gone); kit-unsent confirm $RR if it arrived"
+      echo "== nothing resent: needs checking" >> "$LOG"
     else
       step_rec delivery failed "resend failed; the text is still in $U"
       echo "== resend failed" >> "$LOG"

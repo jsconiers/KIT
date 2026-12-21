@@ -5,6 +5,10 @@
   kit-version --check    fetch GitHub first, then compare
   kit-version --history  the last installs, newest first
   kit-version --json     the same as JSON
+  kit-version notes-shown [--brief FILE] [--date YYYY-MM-DD]
+                         after the morning brief went (kit-briefprep delivered runs it): when the release notes
+                         are waiting and the brief showed them ("What changed in Kit"), keep them as
+                         briefs/kit-release-notes-DATE.md and mark them shown, so they appear once (1.8.41)
 
 The installed version comes from ~/Claude/Agents/kit/.install/VERSION.json, which the installer
 writes. The repo clone is ~/KIT, or KIT_REPO if set. Without --check, nothing touches the network.
@@ -34,7 +38,24 @@ def short(c):
     return (c or "unknown")[:7]
 
 
+def notes_shown(argv):
+    import datetime as dt
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_version
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or str(KIT)))
+    day = None
+    if "--date" in argv:
+        day = argv[argv.index("--date") + 1]
+    day = day or os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+    brief = argv[argv.index("--brief") + 1] if "--brief" in argv else str(kit / "briefs" / f"{day}.md")
+    what, copy = kit_version.notes_shown(kit, brief, day)
+    print(f"kit-version: release notes: {what}" + (f" (kept as {pathlib.Path(copy).name})" if copy else ""))
+    return 0
+
+
 def main(argv):
+    if argv and argv[0] == "notes-shown":
+        return notes_shown(argv[1:])
     ap = argparse.ArgumentParser(prog="kit-version", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="fetch GitHub before comparing")

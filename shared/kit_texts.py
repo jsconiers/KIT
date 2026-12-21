@@ -123,34 +123,49 @@ def age(seconds):
 
 
 def unsent(now=None):
-    """[{"kind", "what", "since" (epoch), "age", "how"}], oldest first."""
+    """[{"kind", "what", "since" (epoch), "age", "how"}], oldest first. A run's text says how each of its sides stands
+    when its delivery job (kit_job, 1.8.41) or receipt says: confirmed, never started, or needs checking."""
     expire()
     kit, now = kit_dir(), now or time.time()
     out = []
-    for p in sorted((kit / "briefs").glob("unsent-*.txt")):
-        mode = p.stem[len("unsent-"):]
-        if mode.endswith(("-work", "-personal")):
-            continue
+    briefs = kit / "briefs"
+    modes = {p.stem[len("unsent-"):] for p in briefs.glob("unsent-*.txt")}
+    modes |= {p.name[len("unsent-"):-len(".job.json")] for p in briefs.glob("unsent-*.job.json")}
+    for mode in sorted(m for m in modes if not m.endswith(("-work", "-personal"))):
+        p = briefs / f"unsent-{mode}.txt"
+        job = _job(briefs / f"unsent-{mode}.job.json")
         try:
             text = p.read_text(encoding="utf-8", errors="replace").strip()
             since = p.stat().st_mtime
         except OSError:
+            text, since = "", None
+        if job is not None:
+            if not _job_left(job):
+                continue
+            since = since or _epoch(job.get("made")) or now
+        elif not text:
             continue
-        if not text:
-            continue
-        day = dt.date.fromtimestamp(since).isoformat()
-        sides = ""
-        try:
-            rec = json.loads((kit / "briefs" / f"unsent-{mode}.receipt.json").read_text(encoding="utf-8"))
-            failed = [s for s, v in (rec.get("sides") or {}).items() if isinstance(v, dict) and v.get("state") == "failed"]
-            sides = (f" (the {' and '.join(sorted(failed))} side{'s' if len(failed) > 1 else ''} didn't go)"
-                     if failed and failed != ["all"] else "")
-        except (OSError, ValueError, AttributeError):
-            pass
+        day = (job or {}).get("date") or dt.date.fromtimestamp(since).isoformat()
+        sides, check = "", []
+        if job is not None:
+            sides = f" ({_job_summary(job)})"
+            check = [s for s, v in job["sides"].items() if v.get("state") in ("uncertain", "sending")]
+        else:
+            try:
+                rec = json.loads((briefs / f"unsent-{mode}.receipt.json").read_text(encoding="utf-8"))
+                failed = [s for s, v in (rec.get("sides") or {}).items() if isinstance(v, dict)
+                          and v.get("state") == "failed"]
+                sides = (f" (the {' and '.join(sorted(failed))} side{'s' if len(failed) > 1 else ''} didn't go)"
+                         if failed and failed != ["all"] else "")
+            except (OSError, ValueError, AttributeError):
+                pass
         how = (f"kit-replay {day} --resend" + ("" if mode == "morning" else f" --run {mode}")
                if mode in ("morning", "weekly") else f"kit-unsent resend {mode} --yes")
+        if check:
+            how += (f"; what needs checking may have gone: kit-unsent confirm {mode} if it arrived, or resend with "
+                    "--include-uncertain if it didn't")
         out.append({"kind": "run", "what": f"the {mode} run's text{sides}", "since": since, "how": how,
-                    "mode": mode, "path": str(p)})
+                    "mode": mode, "path": str(p), "day": day, "check": bool(check)})
     try:
         st = json.loads((kit / ".install/textback/state.json").read_text(encoding="utf-8-sig"))
         for u in st.get("unsent") or []:
@@ -171,6 +186,24 @@ def unsent(now=None):
     for r in out:
         r["age"] = age(now - r["since"])
     return sorted(out, key=lambda r: r["since"])
+
+
+def _job(path):
+    try:
+        import kit_job
+    except ImportError:
+        return None
+    return kit_job.load(path)
+
+
+def _job_left(job):
+    import kit_job
+    return kit_job.left(job)
+
+
+def _job_summary(job):
+    import kit_job
+    return kit_job.summary(job)
 
 
 def _short(s, n=40):

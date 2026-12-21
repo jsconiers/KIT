@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""kit-sync-doctor: why the to-do sync fails (1.8.41). The sync (every 15 minutes: Kit Inbox to QUEUE.md, and your
+open to-dos to "Kit: <name>" in Reminders or Outlook) logs each failure in .install/logs/sync.log; this groups them by
+cause and proposes the fix for each. It only reads, except `scrub`.
+
+  kit-sync-doctor [--days 7] [--all] [--json]
+        the failures of the last 7 days (--all: every one logged), grouped by cause: how many, the first and the last,
+        the hours of the day they fall in, the app and the step that failed (reading Kit Inbox, marking items done,
+        or mirroring your list), and the fix proposed; then whether the sync is clean now (its last clean run, from
+        sync.ok)
+  kit-sync-doctor brief
+        one line for the weekly review when the sync failed 3 times or more in the last 7 days; nothing otherwise
+  kit-sync-doctor scrub [--yes]
+        take the to-do titles out of the failure lines already logged (sync.log and sync.err): a failure logged
+        before 1.8.41 carried the whole command, every mirrored to-do's title with it. Each such command becomes the
+        step and a count ("mirroring 42 to-do(s) to Kit: Sam"); the rest of the line stays. Without --yes it says how
+        many lines it would change; the logs before are kept as NAME.prev
+
+The titles are never printed: from a failure line only the app, the step, and the error are read. Standard library
+only; Python 3.8.
+"""
+import argparse
+import collections
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import sys
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+LOGS = KIT / ".install" / "logs"
+PROG = "kit-sync-doctor"
+LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d) sync failed: (.*)$")
+SIDE = re.compile(r"^(sync|personal|work) \((apple|outlook)\): (.*)$", re.S)
+BRIEF_MIN = 3
+
+# A command a failure logged before 1.8.41 carried: osascript and its arguments, titles and all.
+COMMAND = re.compile(r"Command '\[(?P<args>.*)\]' (?P<tail>timed out after (?P<secs>\d+) seconds|returned non-zero "
+                     r"exit status -?\d+\.?)", re.S)
+STEP_NOW = re.compile(r"\((?P<step>reading .+?|marking \d+ item\(s\) done in .+?|mirroring \d+ to-do\(s\) to .+?)\)$")
+
+CAUSES = [   # (cause, pattern on the error, what it means)
+    ("timeout", re.compile(r"timed out after \d+ seconds|didn't answer within \d+ seconds"),
+     "the app didn't answer in time"),
+    ("not running", re.compile(r"Application isn't running|\(-600\)|isn't running"), "the app wasn't running"),
+    ("not allowed", re.compile(r"-1743|[Nn]ot authori[sz]ed|not allowed to send Apple events"),
+     "macOS didn't let the sync control the app"),
+    ("list missing", re.compile(r"Can't get list|-1728|Can't get folder"), "a list the sync uses wasn't there"),
+    ("queue", re.compile(r"QUEUE\.md|no section"), "QUEUE.md couldn't take the item"),
+    ("outlook", re.compile(r"Microsoft Outlook got an error|Outlook"), "Outlook returned an error"),
+]
+
+
+def step_of_args(args):
+    """The step from an old failure's command arguments (never the titles): "reading Kit Inbox", "marking N item(s)
+    done in Kit Inbox", or "mirroring N to-do(s) to Kit: NAME"."""
+    parts = re.findall(r"'((?:[^'\\]|\\.)*)'", args)
+    try:
+        rest = parts[parts.index("-") + 1:]
+    except ValueError:
+        rest = parts[-2:]
+    if len(rest) == 1:
+        return f"reading {rest[0]}"
+    if len(rest) >= 2 and rest[0].lstrip().startswith("[{"):
+        n = rest[0].count('"title"')
+        return f"mirroring {n} to-do(s) to {rest[1]}"
+    if len(rest) >= 2 and rest[1].lstrip().startswith("["):
+        n = len(re.findall(r'"[^"]*"', rest[1]))
+        return f"marking {n} item(s) done in {rest[0]}"
+    return "a step the log doesn't say"
+
+
+def parse(text):
+    """{"side", "app", "step", "cause", "meaning", "error", "secs", "items"} for one failure's message."""
+    m = SIDE.match(text)
+    side, app, err = (m.group(1), m.group(2), m.group(3)) if m else ("sync", "", text)
+    step, secs, items = "", None, None
+    c = COMMAND.search(err)
+    if c:
+        step = step_of_args(c.group("args"))
+        secs = int(c.group("secs")) if c.group("secs") else None
+        err = ("timed out after " + c.group("secs") + " seconds") if secs else c.group("tail")
+    s = STEP_NOW.search(err)
+    if s:
+        step = s.group("step")
+        w = re.search(r"within (\d+) seconds", err)
+        secs = int(w.group(1)) if w else secs
+    n = re.search(r"(?:mirroring|marking) (\d+)", step)
+    items = int(n.group(1)) if n else None
+    cause, meaning = "other", "an error the doctor doesn't know"
+    for name, rx, what in CAUSES:
+        if rx.search(err):
+            cause, meaning = name, what
+            break
+    if not app:
+        app = "outlook" if "Outlook" in err else ""
+    first = err.strip().splitlines()[0] if err.strip() else ""
+    return {"side": side, "app": app, "step": step or "the sync", "cause": cause, "meaning": meaning,
+            "error": re.sub(r"\s+", " ", first)[:160], "secs": secs, "items": items}
+
+
+def failures(since=None):
+    out = []
+    try:
+        text = (LOGS / "sync.log").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return out
+    for raw in text.splitlines():
+        m = LINE.match(raw)
+        if not m:
+            continue
+        when = dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M")
+        if since and when < since:
+            continue
+        out.append(dict(parse(m.group(2)), at=when))
+    return out
+
+
+APP = {"apple": "Reminders", "outlook": "Outlook", "": "the app"}
+
+
+NIGHT = (22, 23, 0, 1, 2, 3, 4)
+
+
+def at_night(rows):
+    """True when most of these failures fell between 22:00 and 05:00, when a Mac asleep wakes on its own for a moment
+    (Power Nap) and an app is slow to answer."""
+    return sum(1 for r in rows if r["at"].hour in NIGHT) * 2 > len(rows)
+
+
+def fix_for(cause, step, app, rows):
+    """The fix proposed for one cause, from what the failures say."""
+    name = APP.get(app, app)
+    secs = max((r["secs"] or 0) for r in rows) or 120
+    items = max((r["items"] or 0) for r in rows)
+    night = (" Most came at night, while the Mac was asleep and woke on its own for a moment (Power Nap): turning "
+             "Power Nap off (System Settings > Battery or Energy Saver) stops those runs." if at_night(rows) else "")
+    if cause == "timeout" and step.startswith("mirroring"):
+        return (f"{name} took longer than {secs} seconds to compare your open to-dos with the list, one by one"
+                + (f" ({items} of them at the most)" if items else "") + ". Raise SYNC_TIMEOUT (240, say) in Kit's "
+                "config, keep fewer open to-dos (kit-queue auto proposes the settled ones to drop), or move the "
+                "to-dos to Outlook (REMINDERS_BACKEND=\"outlook\"), which handles a long list faster." + night)
+    if cause == "timeout":
+        return (f"{name} took longer than {secs} seconds to answer ({step}): usually it was busy, after the Mac woke "
+                "or while iCloud caught up. Nothing to change if it's rare; if it keeps happening, raise SYNC_TIMEOUT "
+                "(240, say) in Kit's config." + night)
+    if cause == "not running":
+        return (f"{name} wasn't running when the sync came round (a restart or a log-out, say). Nothing to fix if it's "
+                "rare." + (" Outlook must be open for its to-dos: the sync never starts it." if app == "outlook"
+                           else " Reminders starts when the sync calls it; a failure here means it couldn't."))
+    if cause == "not allowed":
+        return ("macOS stopped the sync from controlling " + name + ": allow it in System Settings > Privacy & "
+                "Security > Automation (the sync's Python or Terminal, then " + name + "). Kit never changes this "
+                "itself.")
+    if cause == "list missing":
+        return ("a list the sync uses was renamed or deleted on a device; the next run makes Kit Inbox and Kit: "
+                "<name> again. If it repeats, check the list's name in " + name + ".")
+    if cause == "queue":
+        return "QUEUE.md has no section for the item (its owner's heading changed?): the item stays in the inbox."
+    if cause == "outlook":
+        return "Outlook returned an error: open Outlook, and if it repeats, restart it (kit-outlook check)."
+    return "an error the doctor doesn't recognise: its first line is above; the full line is in sync.log."
+
+
+def hours_of(rows):
+    c = collections.Counter(r["at"].hour for r in rows)
+    top = [h for h, _ in c.most_common(3)]
+    return ", ".join(f"{h:02d}:00" for h in sorted(top))
+
+
+def groups(rows):
+    by = collections.OrderedDict()
+    for r in sorted(rows, key=lambda r: r["at"]):
+        step = re.sub(r"^mirroring \d+ to-do\(s\)", "mirroring the to-dos", r["step"])
+        step = re.sub(r"^marking \d+ item\(s\)", "marking items", step)
+        by.setdefault((r["cause"], step, r["app"]), []).append(r)
+    out = []
+    for (cause, step, app), rs in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        out.append({"cause": cause, "meaning": rs[0]["meaning"], "step": step,
+                    "app": APP.get(app, app), "count": len(rs), "first": rs[0]["at"].strftime("%Y-%m-%d %H:%M"),
+                    "last": rs[-1]["at"].strftime("%Y-%m-%d %H:%M"), "hours": hours_of(rs),
+                    "error": rs[-1]["error"], "fix": fix_for(cause, step, app, rs)})
+    return out
+
+
+def last_clean():
+    try:
+        return dt.datetime.fromisoformat((LOGS / "sync.ok").read_text(encoding="utf-8").strip()[:19])
+    except (OSError, ValueError):
+        return None
+
+
+def carry_titles():
+    """How many logged failure lines (sync.log and sync.err) still carry a command's arguments, titles and all."""
+    n = 0
+    for name in ("sync.log", "sync.err"):
+        try:
+            text = (LOGS / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        n += sum(1 for ln in text.splitlines() if "sync failed" in ln and '"title"' in ln and COMMAND.search(ln))
+    return n
+
+
+def report(days):
+    since = None if days is None else dt.datetime.now() - dt.timedelta(days=days)
+    rows = failures(since)
+    ok = last_clean()
+    every = failures()
+    last_fail = max((r["at"] for r in every), default=None)
+    return {"window": "all" if days is None else f"{days} days", "failures": len(rows), "groups": groups(rows),
+            "last_clean": ok.isoformat(timespec="minutes") if ok else None,
+            "last_failure": last_fail.isoformat(timespec="minutes") if last_fail else None,
+            "clean_since_last_failure": bool(ok and (not last_fail or ok > last_fail)),
+            "lines_with_titles": carry_titles()}
+
+
+def cmd_report(a):
+    r = report(None if a.all else a.days)
+    if a.json:
+        print(json.dumps(r, indent=1))
+        return 0
+    span = "every failure logged" if a.all else f"the last {a.days} days"
+    if not r["failures"]:
+        print(f"The to-do sync: no failures in {span}.")
+    else:
+        print(f"The to-do sync: {r['failures']} failure(s) in {span}, by cause:")
+        for g in r["groups"]:
+            print(f"\n- {g['count']} x {g['meaning']} ({g['app']}, {g['step']}): {g['first']} to {g['last']}, "
+                  f"mostly around {g['hours']}")
+            print(f"  error: {g['error']}")
+            print(f"  fix: {g['fix']}")
+    if r["last_clean"]:
+        state = "clean since the last failure" if r["clean_since_last_failure"] else "still failing"
+        print(f"\nLast clean run: {r['last_clean'].replace('T', ' ')} ({state}).")
+    if r["lines_with_titles"]:
+        print(f"{r['lines_with_titles']} failure line(s) logged before 1.8.41 carry your to-dos' titles in the "
+              f"command: {PROG} scrub --yes takes them out.")
+    return 0
+
+
+def cmd_brief(a):
+    r = report(7)
+    if r["failures"] < BRIEF_MIN:
+        return 0
+    g = r["groups"][0]
+    print("To-do sync")
+    print(f"- {r['failures']} failure(s) this week, {g['count']} of them {g['meaning']} ({g['app']}, {g['step']}): "
+          f"{PROG} says why and the fix.")
+    return 0
+
+
+def scrub_text(text):
+    """The log with each failure's command that carries titles replaced by its step, the way the sync logs a failure
+    since 1.8.41 ("Reminders didn't answer within 120 seconds (mirroring 42 to-do(s) to Kit: Sam)"); (text, lines
+    changed)."""
+    out, n = [], 0
+    for ln in text.splitlines(keepends=True):
+        c = COMMAND.search(ln) if "sync failed" in ln and '"title"' in ln else None
+        if c:
+            app = "Outlook" if "(outlook)" in ln[:c.start()] else "Reminders"
+            step = step_of_args(c.group("args"))
+            said = (f"{app} didn't answer within {c.group('secs')} seconds ({step})" if c.group("secs")
+                    else f"{app}: {c.group('tail')} ({step})")
+            ln = ln[:c.start()] + said + ln[c.end():]
+            n += 1
+        out.append(ln)
+    return "".join(out), n
+
+
+def cmd_scrub(a):
+    plans = []
+    for name in ("sync.log", "sync.err"):
+        p = LOGS / name
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        new, n = scrub_text(text)
+        if n:
+            plans.append((p, text, new, n))
+    total = sum(n for *_, n in plans)
+    if not total:
+        print(f"{PROG}: no logged failure carries a command's arguments; nothing to scrub")
+        return 0
+    if not a.yes:
+        print(f"{PROG}: would take the to-do titles out of {total} failure line(s) in "
+              + ", ".join(f"{p.name} ({n})" for p, _, _, n in plans) + ". Add --yes to do it.")
+        return 0
+    for p, text, new, n in plans:
+        prev = p.with_name(p.name + ".prev")
+        prev.write_text(text, encoding="utf-8")
+        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+        tmp.write_text(new, encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(tmp, 0o600)
+            os.chmod(prev, 0o600)
+        os.replace(tmp, p)
+    print(f"{PROG}: took the to-do titles out of {total} failure line(s); the logs before are kept as NAME.prev "
+          "(delete them once you've looked)")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("what", nargs="?", choices=["brief", "scrub"])
+    ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--yes", action="store_true")
+    a = ap.parse_args(argv)
+    if a.what == "brief":
+        return cmd_brief(a)
+    if a.what == "scrub":
+        return cmd_scrub(a)
+    return cmd_report(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

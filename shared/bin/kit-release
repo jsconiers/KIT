@@ -62,7 +62,18 @@ again just before the release is made. RELEASE_SCAN_CMD and RELEASE_PUSH_CMD get
 RELEASE_RANGE, and RELEASE_NOTES (the notes file) in their environment. RELEASE_SCAN_CMD, RELEASE_PUSH_CMD, and
 RELEASE_SCAN_PATTERNS come from the environment, else Kit's
 config (KIT_DIR, default ~/Claude/Agents/kit); --remote names the remote (default origin). With --dry-run it scans
-and shows the commands, and pushes nothing. It needs gh, signed in. If a step after the edits fails, the edits are put back. The Word and PDF copies of docs/*.md
+and shows the commands, and pushes nothing. It needs gh, signed in.
+
+One release plan that can resume (1.8.41): the release is published to one destination, the remote's repository,
+resolved once (its URL, and for GitHub its OWNER/NAME, passed to gh with --repo, so the branch, the tag, and the
+release can't land in different repositories). RELEASE_PUSH_CMD and RELEASE_SCAN_CMD send to origin only, so with
+either set, --remote other than origin stops before anything is pushed; so does a remote other than origin that isn't
+a GitHub repository. release-VERSION.json keeps the destination, the refs (the branch, the tag, the commit), and each
+step's result as it happens. Run --publish-only again after a step failed (the release upload, say) and it checks the
+remote against that record: the branch that already holds the commit and a tag already at the commit count as done,
+and only the missing steps run; a tag there at another commit, a record made for another destination or commit, or
+another Kit's claim stops it with nothing pushed. The claims check knows its own tag: one the remote has at this
+release's commit is a publish to finish, not another Kit's release. If a step after the edits fails, the edits are put back. The Word and PDF copies of docs/*.md
 aren't rebuilt here unless --build-docs gives a command that does it: it runs in the clone after the edits, and
 whatever it changes in docs/ goes in the release commit. Otherwise it says when they still describe the old
 version. --trailer adds a line to the end of the commit message (repeatable). Standard library and git only;
@@ -326,15 +337,16 @@ def claims_mod():
     return kit_claims
 
 
-def claims_gate(repo, remote, version):
-    """The claims check before a cut or a publish: stops on another Kit's claim (1.8.33)."""
+def claims_gate(repo, remote, version, commit=None):
+    """The claims check before a cut or a publish: stops on another Kit's claim (1.8.33). COMMIT (a publish, 1.8.41):
+    a tag the remote has at this commit already is this release's, from a publish to finish."""
     mode = (setting("RELEASE_CLAIMS") or "check").lower()
     kc = claims_mod()
     if kc is None:
         if mode == "require":
             raise Stop("RELEASE_CLAIMS=require, and kit_claims.py isn't beside this copy of kit-release")
         return
-    ok, said = kc.check(repo, remote, version, kc.kit_id(), mode)
+    ok, said = kc.check(repo, remote, version, kc.kit_id(), mode, commit=commit)
     if said:
         print(f"kit-release: claims: {said}")
     if not ok:
@@ -444,16 +456,134 @@ def claims_main(argv):
     return 2
 
 
+HOSTED = re.compile(r"^(?:https?://(?:[^/\s@]+@)?|ssh://(?:[^/\s@]+@)?|[^/\s@]+@)([A-Za-z0-9.-]+\.[A-Za-z]{2,})"
+                    r"(?::\d+)?[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+
+
+def destination(repo, remote):
+    """Where the whole release goes, resolved once (1.8.41): {"remote", "url", "repo"}. The URL is where a push to
+    REMOTE really goes (its push URL, with any insteadOf applied); "repo" is that repository as gh names it (OWNER/NAME
+    on github.com, HOST/OWNER/NAME on another host), or "" for a path or a URL gh can't name."""
+    r = subprocess.run(["git", "-C", str(repo), "remote", "get-url", "--push", remote], capture_output=True, text=True)
+    url = r.stdout.strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else ""
+    if not url:
+        raise Stop(f"there's no remote {remote!r} in {repo} (--remote names one of the clone's remotes)")
+    m = HOSTED.match(url)
+    if not m:
+        return {"remote": remote, "url": url, "repo": ""}
+    host = m.group(1).lower()
+    return {"remote": remote, "url": url,
+            "repo": f"{m.group(2)}/{m.group(3)}" if host == "github.com" else f"{host}/{m.group(2)}/{m.group(3)}"}
+
+
+def same_place(a, b):
+    """Whether two recorded destinations are the same repository (the same OWNER/NAME, or else the same URL)."""
+    if a.get("repo") and b.get("repo"):
+        return a["repo"].lower() == b["repo"].lower()
+    return a.get("url") == b.get("url")
+
+
+def remote_tag_at(repo, remote, version):
+    """The commit REMOTE's tag vVERSION points to (an annotated tag peeled), or None: no such tag, or the remote
+    can't be read (the scan's fetch says so next)."""
+    r = subprocess.run(["git", "-C", str(repo), "ls-remote", remote, f"refs/tags/v{version}",
+                        f"refs/tags/v{version}^{{}}"], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        return None
+    plain = peeled = None
+    for ln in r.stdout.splitlines():
+        sha, _, ref = ln.partition("\t")
+        if ref.strip().endswith("^{}"):
+            peeled = sha.strip()
+        elif ref.strip():
+            plain = sha.strip()
+    return peeled or plain
+
+
+def remote_branch_has(repo, remote, branch, commit):
+    """Whether REMOTE's BRANCH holds COMMIT already (it's there, or the branch is past it)."""
+    r = subprocess.run(["git", "-C", str(repo), "ls-remote", remote, f"refs/heads/{branch}"], capture_output=True,
+                       text=True, timeout=120)
+    tip = (r.stdout.split() or [""])[0] if r.returncode == 0 else ""
+    if not tip:
+        return False
+    if tip == commit:
+        return True
+    if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{tip}^{{commit}}"], capture_output=True).returncode:
+        subprocess.run(["git", "-C", str(repo), "fetch", "-q", remote, f"refs/heads/{branch}"], capture_output=True,
+                       timeout=300)
+    return is_ancestor(repo, commit, tip)
+
+
+def release_state(gh, dest, version, repo):
+    """The GitHub release for vVERSION as gh sees it: None when there's none, else {"draft": bool, "assets":
+    {name: size}}; raises Stop when gh says there is one but not what it holds."""
+    cmd = [gh, "release", "view", f"v{version}", "--json", "isDraft,assets"] + (["--repo", dest["repo"]]
+                                                                              if dest["repo"] else [])
+    r = subprocess.run(cmd, cwd=str(repo), capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        return None
+    try:
+        got = json.loads(r.stdout)
+        return {"draft": bool(got.get("isDraft")),
+                "assets": {a["name"]: int(a.get("size") or 0) for a in got.get("assets") or []}}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise Stop(f"gh says there's a release v{version} on {dest['repo'] or dest['url']} but not what it holds; "
+                   "look at it on GitHub (nothing else was pushed)")
+
+
+def redact(text):
+    """A failure's detail for the record: no user name or token in a URL."""
+    return re.sub(r"://[^/\s@]+@", "://", text or "")[-300:]
+
+
+def record_step(manifest, step, state, detail=""):
+    """The step's result in release-VERSION.json, as it happens (1.8.41)."""
+    m = json.loads(manifest.read_text(encoding="utf-8"))
+    m.setdefault("steps", {})[step] = dict({"state": state, "at": dt.datetime.now().astimezone().isoformat(
+        timespec="seconds")}, **({"detail": redact(detail)} if detail else {}))
+    tmp = manifest.with_name(manifest.name + ".tmp")
+    tmp.write_text(json.dumps(m, indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, manifest)
+
+
+def earlier_record(manifest, dest, commit):
+    """The steps an earlier publish of this version recorded; stops when it pushed something for another
+    destination or another commit (1.8.41)."""
+    if not manifest.exists():
+        return {}
+    try:
+        old = json.loads(manifest.read_text(encoding="utf-8"))
+    except ValueError:
+        return {}
+    steps = old.get("steps") if isinstance(old.get("steps"), dict) else {}
+    pushed = [k for k, v in steps.items() if isinstance(v, dict) and v.get("state") == "done"]
+    were = old.get("destination") or {}
+    if pushed and were and (not same_place(were, dest) or old.get("commit") != commit):
+        raise Stop(f"{manifest.name} says an earlier publish of this version already pushed {', '.join(pushed)} to "
+                   f"{were.get('repo') or were.get('url')} at {str(old.get('commit'))[:7]}, not {dest['repo'] or dest['url']}"
+                   f" at {commit[:7]}: nothing pushed (move the file aside if that's what you mean)")
+    return steps
+
+
 def publish(repo, version, branch, out_dir, remote, dry, how=""):
     if not git(repo, "tag", "--list", f"v{version}"):
         raise Stop(f"there's no tag v{version} to publish")
-    claims_gate(repo, remote, version)
+    commit = git(repo, "rev-parse", f"v{version}^{{commit}}")      # resolved once: what's scanned is what's pushed
+    dest = destination(repo, remote)                                # and where it all goes, resolved once (1.8.41)
+    push_cmd = setting("RELEASE_PUSH_CMD")
+    if remote != "origin" and (push_cmd or setting("RELEASE_SCAN_CMD")):
+        raise Stop(f"RELEASE_PUSH_CMD and RELEASE_SCAN_CMD work with origin only, so publishing to {remote} would "
+                   "split the branch, the tag, and the release between repositories: nothing pushed (publish to "
+                   "origin, or without them)")
+    if remote != "origin" and not dest["repo"]:
+        raise Stop(f"{remote} ({dest['url']}) isn't a repository gh can name, so the release couldn't be made in the "
+                   "same place as the branch and the tag: nothing pushed")
+    claims_gate(repo, remote, version, commit)
     gh = shutil.which("gh")
     if not gh:
         raise Stop("gh (GitHub's command line tool) isn't installed; nothing pushed")
-    commit = git(repo, "rev-parse", f"v{version}^{{commit}}")      # resolved once: what's scanned is what's pushed
     tip = git(repo, "rev-parse", branch)
-    push_cmd = setting("RELEASE_PUSH_CMD")
     if tip != commit:
         if not is_ancestor(repo, commit, tip):
             raise Stop(f"v{version} isn't on {branch}; nothing pushed")
@@ -462,40 +592,92 @@ def publish(repo, version, branch, out_dir, remote, dry, how=""):
             raise Stop(f"{branch} has {later} commit(s) after v{version}, and RELEASE_PUSH_CMD pushes the branch as "
                        "it is, past what the release scans; nothing pushed. Publish them first, or tag the tip")
         print(f"kit-release: {branch} has {later} commit(s) after v{version}; only the tag's commit is pushed")
+    manifest = out_dir / f"release-{version}.json"
+    before = earlier_record(manifest, dest, commit)
+    # the plan: what the remote already holds, checked against the remote itself
+    there = remote_tag_at(repo, remote, version)
+    if there and there != commit:
+        raise Stop(f"{remote} has v{version} at {there[:7]}, not this release's {commit[:7]}: nothing pushed")
     zpath, sha = zip_for(repo, version, out_dir)
     sig = zpath.with_name(zpath.name + ".sig")
     if how and not sig.exists() and not dry:
         sig = sign_zip(zpath, how)
+    files = [zpath, sha] + ([sig] if sig.exists() else [])
+    rel = release_state(gh, dest, version, repo) if there else None
+    missing = [f for f in files if rel is not None and f.name not in rel["assets"]]
+    redo = [f for f in files if rel is not None and rel["draft"] and f.name in rel["assets"]
+            and rel["assets"][f.name] != f.stat().st_size]
+    done = {"the branch": remote_branch_has(repo, remote, branch, commit), "the tag": bool(there),
+            "the release": rel is not None and not rel["draft"] and not missing}
+    where = dest["repo"] or dest["url"]
+    if all(done.values()):
+        print(f"kit-release: v{version} is published on {where} already: the branch, the tag, and the release")
+        if manifest.exists():
+            for step in done:
+                if (before.get(step) or {}).get("state") != "done":
+                    record_step(manifest, step, "done", "found on the remote")
+        return
+    if any(done.values()):
+        print(f"kit-release: on {where} already: " + ", ".join(k for k, v in done.items() if v)
+              + "; still to do: " + ", ".join(k for k, v in done.items() if not v))
     notes = out_dir / f"notes-{version}.md"
     notes.write_text(release_notes(repo, version), encoding="utf-8")
     ok, report = scan(repo, remote, branch, version, commit, notes)
     print(f"kit-release: scan: {report}")
     if not ok:
         raise Stop("the scan stopped it: nothing was pushed")
-    manifest = write_manifest(out_dir, version, commit, zpath, sha, notes, report)
+    manifest = write_manifest(out_dir, version, commit, zpath, sha, notes, report, dest, branch)
+    for step, is_done in done.items():
+        if is_done:
+            was = before.get(step) or {}
+            record_step(manifest, step, "done", was.get("detail", "") if was.get("state") == "done"
+                        else "found on the remote")
     env = dict(os.environ, RELEASE_VERSION=version, RELEASE_COMMIT=commit, RELEASE_NOTES=str(notes),
-               RELEASE_RANGE=f"{remote}/{branch}..{commit}", RELEASE_REMOTE=remote)
-    steps = [("the branch", push_cmd if push_cmd else ["git", "-C", str(repo), "push", "-q", remote,
-                                                       f"{commit}:refs/heads/{branch}"]),
-             ("the tag", ["git", "-C", str(repo), "push", "-q", remote, f"v{version}"]),
-             ("the release", [gh, "release", "create", f"v{version}", str(zpath), str(sha)]
-              + ([str(sig)] if sig.exists() else []) + ["--title", f"Kit {version}", "--notes-file", str(notes),
-                                                         "--verify-tag"])]
-    for what, cmd in steps:
-        shown = cmd if isinstance(cmd, str) else " ".join(cmd)
+               RELEASE_RANGE=f"{remote}/{branch}..{commit}", RELEASE_REMOTE=remote, RELEASE_REPO=dest["repo"],
+               RELEASE_URL=dest["url"])
+    repo_args = ["--repo", dest["repo"]] if dest["repo"] else []
+    if rel is None:
+        release = [[gh, "release", "create", f"v{version}"] + [str(f) for f in files]
+                   + ["--title", f"Kit {version}", "--notes-file", str(notes), "--verify-tag"] + repo_args]
+    else:   # there, but a draft or short of files: an upload that stopped part way. Finish it; replace nothing published
+        release = ([[gh, "release", "upload", f"v{version}"] + [str(f) for f in missing + redo]
+                    + (["--clobber"] if redo else []) + repo_args] if missing or redo else []) \
+            + ([[gh, "release", "edit", f"v{version}", "--draft=false"] + repo_args] if rel["draft"] else [])
+    steps = [("the branch", [push_cmd if push_cmd else ["git", "-C", str(repo), "push", "-q", remote,
+                                                        f"{commit}:refs/heads/{branch}"]]),
+             ("the tag", [["git", "-C", str(repo), "push", "-q", remote, f"v{version}"]]),
+             ("the release", release)]
+    for what, cmds in steps:
+        if done[what]:
+            print(f"kit-release: {what}: on {where} already")
+            continue
         if dry:
-            print(f"  would push {what}: {shown}" if what != "the release" else f"  would create {what}: {shown}")
+            for cmd in cmds:
+                shown = cmd if isinstance(cmd, str) else " ".join(cmd)
+                print(f"  would push {what}: {shown}" if what != "the release" else f"  would {'create' if rel is None else 'finish'} {what}: {shown}")
             continue
         if what == "the release":   # the zip and the notes are still the ones recorded, and the tag hasn't moved
             check_manifest(repo, manifest)
-        r = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=str(repo), capture_output=True, text=True, env=env)
-        if r.returncode != 0:
-            done = {"the branch": "nothing was pushed", "the tag": "the branch is pushed; the tag and the release "
-                    "aren't", "the release": "the branch and the tag are pushed; make the release with gh release "
-                    "create"}[what]
-            raise Stop(f"{what} failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-300:]}; {done}")
-        url = r.stdout.strip().splitlines()[-1] if what == "the release" and r.stdout.strip() else ""
-        print(f"kit-release: pushed {what}" if what != "the release" else f"kit-release: released {url or 'v' + version}")
+        url = ""
+        for cmd in cmds:
+            r = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=str(repo), capture_output=True, text=True,
+                               env=env)
+            if r.returncode != 0:
+                record_step(manifest, what, "failed", (r.stderr or r.stdout).strip())
+                left = {"the branch": "nothing was pushed", "the tag": "the branch is pushed; the tag and the release "
+                        "aren't", "the release": "the branch and the tag are pushed; the release isn't finished"}[what]
+                raise Stop(f"{what} failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-300:]}; {left}. "
+                           f"kit-release {version} --publish-only picks up from here")
+            if what == "the release" and r.stdout.strip():
+                url = r.stdout.strip().splitlines()[-1]
+        record_step(manifest, what, "done", url if rel is None else
+                    f"finished: {len(missing + redo)} file(s) uploaded" + (", made public" if rel["draft"] else ""))
+        if what != "the release":
+            print(f"kit-release: pushed {what}")
+        elif rel is None:
+            print(f"kit-release: released {url or 'v' + version}")
+        else:
+            print(f"kit-release: finished the release v{version} on {where}")
     if dry:
         print("kit-release: dry run; nothing was pushed")
 
@@ -505,8 +687,9 @@ def is_ancestor(repo, a, b):
                           capture_output=True).returncode == 0
 
 
-def write_manifest(out_dir, version, commit, zpath, sha, notes, report):
-    """release-VERSION.json: the commit, the zip and its SHA-256, and the notes, together (1.8.25)."""
+def write_manifest(out_dir, version, commit, zpath, sha, notes, report, dest=None, branch=None):
+    """release-VERSION.json: the commit, the zip and its SHA-256, and the notes, together (1.8.25); since 1.8.41 the
+    destination (the remote, its URL, its GitHub repository), the refs, and each step's result too."""
     problems = check_zip(zpath, version, commit)
     if problems:
         raise Stop(f"{zpath.name} isn't the tag's zip: " + "; ".join(problems) + "; nothing pushed")
@@ -517,7 +700,10 @@ def write_manifest(out_dir, version, commit, zpath, sha, notes, report):
     m = {"version": version, "tag": f"v{version}", "commit": commit, "zip": zpath.name, "zip_sha256": digest,
          **({"sig": sig.name, "sig_sha256": sha256(sig)} if sig.exists() else {}),
          "notes": notes.name, "notes_sha256": sha256(notes), "notes_from": f"v{version}:CHANGELOG.md", "scan": report,
-         "made": dt.datetime.now().astimezone().isoformat(timespec="seconds")}
+         "made": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+         **({"destination": dest} if dest else {}),
+         **({"refs": {"branch": branch, "tag": f"v{version}", "commit": commit}} if branch else {}),
+         "steps": {"the branch": {"state": "to do"}, "the tag": {"state": "to do"}, "the release": {"state": "to do"}}}
     path = out_dir / f"release-{version}.json"
     path.write_text(json.dumps(m, indent=1) + "\n", encoding="utf-8")
     return path

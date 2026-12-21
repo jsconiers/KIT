@@ -3,7 +3,10 @@
 The package carries its version in VERSION at the repo root (semver). Each install records it in
 ~/Claude/Agents/kit/.install/VERSION.json with the package's git commit, the date, what was
 installed before, and a short history. When the version or commit changes, the installer writes
-briefs/kit-release-notes.md for the next morning brief to summarize once.
+briefs/kit-release-notes.md for the next morning brief to summarize once. Once a morning brief with its
+"What changed in Kit" section has gone, notes_shown() keeps them as kit-release-notes-DATE.md and marks the file
+shown (1.8.41: the run's model did this before, and an unattended run may not copy files in briefs/, so the same
+notes came back every morning).
 """
 import datetime
 import json
@@ -196,6 +199,42 @@ def permission_lines(cur, kit_dir=None):
         out.append("Still held from unattended runs by the new-tool alarm: " + ", ".join(f"`{r}`" for r in rec["held"])
                    + " (kit-toolwatch approve SERVER TOOL --yes)")
     return out
+
+
+SHOWN = "Shown in the brief for "
+NOTES_SECTION = re.compile(r"(?im)^#{1,4}\s+What changed in Kit\b")
+
+
+def notes_shown(kit_dir, brief, day):
+    """After a morning brief went: when the release notes are waiting and the brief has its "What changed in Kit"
+    section, keep them as briefs/kit-release-notes-DAY.md (beside the earlier ones) and leave one line in their place,
+    "Shown in the brief for DAY.", so they appear once. Returns (what happened, the dated copy or None)."""
+    briefs = Path(kit_dir) / "briefs"
+    p = briefs / "kit-release-notes.md"
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError:
+        return "no release notes waiting", None
+    if not text.strip() or text.startswith("Shown in the brief"):
+        return "no release notes waiting", None
+    try:
+        shown_in = Path(brief).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return f"no brief at {brief}; the notes wait for the next one", None
+    if not NOTES_SECTION.search(shown_in):
+        return "the brief has no \"What changed in Kit\" section; the notes wait for the next one", None
+    copy = briefs / f"kit-release-notes-{day}.md"
+    n = 2
+    while copy.exists():                      # a second update the same day keeps the first day's copy
+        copy = briefs / f"kit-release-notes-{day}-{n}.md"
+        n += 1
+    tmp = copy.with_name(copy.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, copy)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(f"{SHOWN}{day}.\n", encoding="utf-8")
+    os.replace(tmp, p)
+    return "marked shown", copy
 
 
 def write_release_notes(kit_dir, repo, prev, cur, before, after):

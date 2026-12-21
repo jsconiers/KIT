@@ -585,7 +585,7 @@ rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d"
 for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience; do
   cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
 for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
-         kit_ledger.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
+         kit_ledger.py kit_job.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
 printf 'import sys\nsys.exit(4)\n' > "$KIT/.install/brief.d/broken.py"
 printf 'An evening text that failed\n' > "$KIT/briefs/unsent-eod.txt"
 printf 'import sys\nsys.exit(0)\n' > "$KIT/.install/shared/deliver.py"

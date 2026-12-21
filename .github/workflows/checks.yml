@@ -211,6 +211,14 @@ jobs:
           python3 tests/test_health_trend.py
           python3 tests/test_quietday.py
           python3 tests/test_quiet_hours.py
+      - name: Release notes shown once, sync doctor, travel time, resumable publishing, delivery job, and audience record tests
+        run: |
+          python3 tests/test_notes_shown.py
+          python3 tests/test_sync_doctor.py
+          python3 tests/test_travel.py
+          python3 tests/test_release_resume.py
+          python3 tests/test_delivery_job.py
+          python3 tests/test_audience_record.py
       - name: Print-ready check and new-tool alarm tests
         run: |
           sudo apt-get install -y -qq poppler-utils

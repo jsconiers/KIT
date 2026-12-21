@@ -103,8 +103,8 @@ ALLOW += [
     "Bash(kit-cooloff)", "Bash(kit-cooloff list)", "Bash(kit-cooloff list *)", "Bash(kit-cooloff show *)",
     "Bash(kit-cooloff check *)", "Bash(kit-cooloff brief)",
     # kit-meetload: It reads the calendar and the minutes; it writes only Kit's own files: the report with
-    # --write, holds to open with --holds and focus, and declutter's drafts with --write. Nothing reaches the
-    # calendar or anyone's mail.
+    # --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes with
+    # --draft. Nothing reaches the calendar or anyone's mail.
     "Bash(kit-meetload *)",
     # kit-tradeinsights: It reads the journals and writes into journal/ only with --write, tag, and conditions.
     "Bash(kit-tradeinsights)", "Bash(kit-tradeinsights *)",
@@ -311,11 +311,15 @@ ALLOW += [
     "Bash(kit-unsent)", "Bash(kit-unsent --json)", "Bash(kit-unsent brief)",
     # kit-textaudit: It only reads the copies Kit keeps of what it sent.
     "Bash(kit-textaudit)", "Bash(kit-textaudit *)",
-    # kit-audience: It only reads; --write keeps the preview in briefs/.
+    # kit-audience: It only reads; --write keeps the preview in briefs/, and record keeps the run's audience
+    # decision there.
     "Bash(kit-audience)", "Bash(kit-audience *)",
     # kit-sandbox: try reads the sandbox and your config and changes neither; dryrun works only in throwaway
     # folders of its own and deletes them after; new and remove build or delete a folder, so they ask.
     "Bash(kit-sandbox try *)", "Bash(kit-sandbox dryrun)", "Bash(kit-sandbox dryrun *)",
+    # kit-sync-doctor: The report and the brief line only read; scrub rewrites the sync's logs, so it asks.
+    "Bash(kit-sync-doctor)", "Bash(kit-sync-doctor --json)", "Bash(kit-sync-doctor --days *)",
+    "Bash(kit-sync-doctor --all)", "Bash(kit-sync-doctor --all *)", "Bash(kit-sync-doctor brief)",
     # kit-quietday: It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt,
     # and its state.
     "Bash(kit-quietday)", "Bash(kit-quietday *)",
@@ -423,8 +427,9 @@ ASK += [
     "Bash(kit-selftest run)", "Bash(kit-selftest run *)",
     # kit-restday: release sends texts, hold queues one, and wait sleeps for hours, so each asks.
     "Bash(kit-restday release *)", "Bash(kit-restday hold *)", "Bash(kit-restday wait *)",
-    # kit-unsent: resend sends a text, so it asks.
-    "Bash(kit-unsent resend *)",
+    # kit-unsent: resend sends a text, and confirm records that one arrived, which only you can say, so they
+    # ask.
+    "Bash(kit-unsent resend *)", "Bash(kit-unsent confirm *)",
     # kit-changes: check --write and promote move the state the morning brief compares with, which is the
     # runner's job, so each asks.
     "Bash(kit-changes check *)", "Bash(kit-changes promote)", "Bash(kit-changes promote *)",

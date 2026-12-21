@@ -7,6 +7,11 @@ came from, with mixed and unlabeled lines flagged.
                                      the preview; --write keeps it in briefs/preview-RUN.md (owner-only; the
                                      runner writes it just before delivery)
   kit-audience hooks                 each brief hook and who it says its section is for (unlabeled ones flagged)
+  kit-audience record [--run RUN]    the one audience decision (1.8.41): each section the hooks and Kit's own steps
+                                     wrote for the brief, who produced it, the audience it declares, and what each
+                                     place gets of it, kept in briefs/audience-RUN.json (kit-briefprep before writes
+                                     it, once every section is written and before the model formats the brief).
+                                     Publishing reads the same record, so the preview shows what goes out.
 
 How it reads: delivery's own rules (DELIVERY, or DELIVERY_PERSONAL and DELIVERY_WORK when work and personal go
 different ways, the personal text to the phone and the work text to the work channels), publishing's
@@ -139,7 +144,8 @@ def handout_flags(text):
 def preview(run, day):
     cfg = {k: kit_texts.setting(k, "") for k in ("DELIVERY", "DELIVERY_PERSONAL", "DELIVERY_WORK",
                                                  "ONEDRIVE_PUBLISH_DIR", "PUBLISH_PERSONAL")}
-    extras = ka.extra_sections(KIT)
+    rec = ka.load_record(KIT, run, day)
+    extras = ka.extras_for(KIT, run, day)     # the run's one decision when it made one (1.8.41), as publishing reads
     hk = hooks()
     sources = {ka.norm(t): (f"hook {n}" if (KIT / ".install/brief.d" / n).exists() else f"Kit's {n}")
                for n, _, t in hk if t}
@@ -205,6 +211,20 @@ def preview(run, day):
         if not aud and (KIT / ".install/brief.d" / name).exists():
             flags.append(f"hook {name} doesn't say who its section is for (add '# kit-audience: personal' or "
                          "another near its top); until it does, it's private and never goes to work channels")
+    if rec:
+        lines += [f"## Who each section is for (decided {rec['made'][11:16]}, before the brief was written)", ""]
+        for pc in rec["pieces"]:
+            d = pc["decisions"]
+            lines.append(f"- **{pc['title']}** ({pc['producer']}, {pc['declared'] or 'says nothing: private'}"
+                         + (f"; {pc['decided']}" if pc["decided"] != pc["audience"] else "") + "): phone "
+                         f"{d['phone']}, work {d['work']}, OneDrive {d['onedrive']} (all with PUBLISH_PERSONAL on)")
+            if pc["decided"] == "conflict":
+                flags.append(f"\"{pc['title']}\" is given different audiences by two producers ({pc['producer']} "
+                             "among them): until they agree, it goes nowhere it could be wrong")
+        lines.append("")
+    else:
+        lines += ["## Who each section is for", "", "No record for this run today (kit-audience record writes one): "
+                  "decided from briefs/ as it is now.", ""]
     lines += ["## Flagged", ""] + ([f"- {f}" for f in flags] or ["Nothing."]) + [""]
     return "\n".join(lines), flags
 
@@ -217,6 +237,14 @@ def main(argv):
     if argv[0] == "hooks":
         for name, aud, title in hooks():
             print(f"{name}: {aud or 'UNLABELED (private until it says)'}" + (f": \"{title}\"" if title else ""))
+        return 0
+    if argv[0] == "record":
+        run = argv[argv.index("--run") + 1] if "--run" in argv and argv.index("--run") + 1 < len(argv) else "morning"
+        day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+        rec = ka.write_record(KIT, run, day)
+        conflicts = sorted({pc["title"] for pc in rec["pieces"] if pc["decided"] == "conflict"})
+        print(f"kit-audience: recorded {len(rec['pieces'])} section(s) for the {run} run in briefs/audience-{run}.json"
+              + (f"; conflicting audiences: {', '.join(conflicts)}" if conflicts else ""))
         return 0
     if argv[0] != "preview":
         print(__doc__.split("\n\n")[1])

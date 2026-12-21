@@ -125,6 +125,17 @@ try:
        and "already has a tag v1.0.1" in kit_claims.check(B, "origin", "1.0.1", "kit-b")[1],
        "a version the remote has a tag for is refused", kit_claims.check(B, "origin", "1.0.1", "kit-b"))
 
+    at = sh("git", "rev-parse", "v1.0.1^{commit}", cwd=A).strip()
+    good = kit_claims.check(A, "origin", "1.0.1", "kit-a", commit=at)
+    ok(good[0] and "picks up where it stopped" in good[1],
+       "1.8.41: the remote's tag at this release's own commit is a publish to finish, not another Kit's", good)
+    bad = kit_claims.check(A, "origin", "1.0.1", "kit-a", commit="0" * 40)
+    ok(not bad[0] and f"at {at[:7]}, not this release's 0000000" in bad[1], "at another commit it's refused", bad)
+    theirs = kit_claims.check(B, "origin", "1.0.1", "kit-b", commit=at)
+    ok(not theirs[0] and "claimed by Kit kit-a" in theirs[1], "and another Kit's claim still stops it", theirs)
+    ok(kit_claims.remote_tag_commit(A, "origin", "1.0.1") == at and kit_claims.remote_tag_commit(A, "origin", "7.7.7")
+       is None, "remote_tag_commit: the tag's commit, peeled; None without the tag")
+
     code, out = rel("kit-b", "unclaim", "1.0.1", "--repo", B, "--yes")
     ok(code == 1 and "--theirs" in out, "another Kit's claim isn't given back without --theirs", out)
     code, out = rel("kit-b", "unclaim", "1.0.2", "--repo", B)

@@ -6,11 +6,19 @@ sends it again by itself every few minutes for 12 hours), and texts held for the
 
   kit-unsent [--json]                the list
   kit-unsent brief                   one line for the brief when anything is waiting (nothing otherwise)
-  kit-unsent resend MODE [--yes]     send a run's kept text again: the morning and weekly runs through kit-replay
-                                     --resend (which sends only the side that didn't go); any other run straight
-                                     through deliver.py with its kept receipt. Without --yes it says what it would do.
+  kit-unsent resend MODE [--yes] [--include-uncertain]
+                                     send a run's kept text again: the morning and weekly runs through kit-replay
+                                     --resend, any other run straight through deliver.py; either way the same
+                                     deliver.py --resend on the run's delivery job (1.8.41): exactly the texts the
+                                     run wrote, to the sides that never went. A side that needs checking (it may have
+                                     gone) is sent again only with --include-uncertain. Without --yes it says what it
+                                     would do.
+  kit-unsent confirm MODE [--side SIDE]
+                                     you saw a side that needs checking arrive: it's recorded as confirmed, and
+                                     once nothing is left the kept text is cleared.
 
-It only reads, except resend, which sends a text to you and never mail.
+Each kept run text says how its sides stand: confirmed, never started, or needs checking. It only reads, except
+resend, which sends a text to you and never mail, and confirm, which records what you saw.
 """
 import json
 import os
@@ -22,6 +30,10 @@ KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents
 SHARED = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SHARED))
 import kit_texts  # noqa: E402
+try:
+    import kit_job  # noqa: E402  the delivery job (1.8.41)
+except ImportError:  # an install without it lists and resends the way it did before
+    kit_job = None
 
 PROG = "kit-unsent"
 
@@ -36,6 +48,11 @@ def cmd_list(as_json):
         return 0
     for i, r in enumerate(rows, 1):
         print(f"{i}. {r['what']}, {r['age']} ago: {r['how']}")
+        job = kit_job.load(kit_job.path_for(KIT, r["mode"])) if kit_job and r["kind"] == "run" else None
+        for side, word, tries in (kit_job.describe(job) if job else []):
+            if word != "nothing to send":
+                print(f"   {'the text' if side == 'all' else side}: {word}"
+                      + (f" ({tries} attempt{'s' if tries != 1 else ''})" if tries else ""))
     return 0
 
 
@@ -54,39 +71,70 @@ def cmd_brief():
     if held:
         bits.append(held["what"])
     oldest = rows[0]["age"]
+    checking = sum(1 for r in rows if r.get("check"))
     print("Texts that didn't go")
-    print(f"- Waiting: {', '.join(bits)}; the oldest {oldest} old. kit-unsent lists them with how each goes.")
+    print(f"- Waiting: {', '.join(bits)}; the oldest {oldest} old. kit-unsent lists them with how each goes."
+          + (f" {checking} may have gone already (needs checking): ask before sending it again."
+             if checking else ""))
     return 0
 
 
-def cmd_resend(mode, yes):
+def clear_kept(mode):
+    for name in (f"unsent-{mode}.txt", f"unsent-{mode}-work.txt", f"unsent-{mode}-personal.txt",
+                 f"unsent-{mode}.receipt.json", f"unsent-{mode}.job.json"):
+        try:
+            (KIT / "briefs" / name).unlink()
+        except OSError:
+            pass
+
+
+def cmd_resend(mode, yes, uncertain=False):
     rows = [r for r in kit_texts.unsent() if r["kind"] == "run" and r["mode"] == mode]
     if not rows:
         print(f"{PROG}: no kept text for the {mode} run (briefs/unsent-{mode}.txt)", file=sys.stderr)
         return 2
     r = rows[0]
+    job = kit_job.path_for(KIT, mode) if kit_job else KIT / "briefs" / f"unsent-{mode}.job.json"
     if mode in ("morning", "weekly"):
-        cmd = [sys.executable, str(SHARED / "bin" / "kit-replay"), r["how"].split()[1], "--resend"] + \
-              (["--run", mode] if mode != "morning" else [])
+        cmd = [sys.executable, str(SHARED / "bin" / "kit-replay"), r["day"], "--resend"] + \
+              (["--run", mode] if mode != "morning" else []) + (["--include-uncertain"] if uncertain else [])
+    elif job.exists():
+        # The run's delivery job (1.8.41): the same deliver.py --resend every door runs.
+        cmd = [sys.executable, str(SHARED / "deliver.py"), "--mode", mode, "--resend", str(job)] + \
+              (["--include-uncertain"] if uncertain else [])
     else:
         receipt = KIT / "briefs" / f"unsent-{mode}.receipt.json"
         cmd = [sys.executable, str(SHARED / "deliver.py"), "--mode", mode, "--text", r["path"]] + \
               (["--only-failed", str(receipt)] if receipt.exists() else [])
     if not yes:
         print(f"Would send the {mode} run's kept text ({r['age']} old) again: " + " ".join(cmd[1:]).replace(
-            str(SHARED) + "/", "") + ". Add --yes to send it.")
+            str(SHARED) + os.sep, "").replace(str(KIT) + os.sep, "") + ". Add --yes to send it.")
         return 0
     rc = subprocess.run(cmd, cwd=str(KIT)).returncode
-    if rc == 3 and mode not in ("morning", "weekly"):
-        # deliver.py marked the side that went in the kept receipt (1.8.40): the next resend sends only the other.
-        print(f"Sent in part: the side that didn't go waits in briefs/unsent-{mode}.txt for the next resend.")
-    if rc == 0 and mode not in ("morning", "weekly"):
-        for name in (f"unsent-{mode}.txt", f"unsent-{mode}-work.txt", f"unsent-{mode}-personal.txt",
-                     f"unsent-{mode}.receipt.json"):
-            try:
-                (KIT / "briefs" / name).unlink()
-            except OSError:
-                pass
+    if mode in ("morning", "weekly"):
+        return rc
+    if rc == 3:
+        # deliver.py marked what went in the job (or the kept receipt) before it returned: the next resend sends
+        # only what's still waiting.
+        print(f"Sent in part: the rest waits in briefs/unsent-{mode}.txt for the next resend.")
+    elif rc == 4:
+        print(f"Nothing sent: what's left needs checking (it may have gone). If it arrived: kit-unsent confirm {mode}; "
+              f"if it didn't: kit-unsent resend {mode} --yes --include-uncertain.")
+    elif rc == 0:
+        clear_kept(mode)
+    return rc
+
+
+def cmd_confirm(mode, side=None):
+    job = KIT / "briefs" / f"unsent-{mode}.job.json"
+    if not job.exists():
+        print(f"{PROG}: no delivery job for the {mode} run (briefs/{job.name})", file=sys.stderr)
+        return 2
+    rc = subprocess.run([sys.executable, str(SHARED / "deliver.py"), "--mode", mode, "--confirm", str(job)]
+                        + (["--side", side] if side else []), cwd=str(KIT)).returncode
+    if rc == 0:
+        clear_kept(mode)
+        print(f"Nothing left of the {mode} run's text: cleared.")
     return rc
 
 
@@ -100,7 +148,10 @@ def main(argv):
     if argv[0] == "brief":
         return cmd_brief()
     if argv[0] == "resend" and len(argv) >= 2:
-        return cmd_resend(argv[1], "--yes" in argv)
+        return cmd_resend(argv[1], "--yes" in argv, "--include-uncertain" in argv)
+    if argv[0] == "confirm" and len(argv) >= 2:
+        side = argv[argv.index("--side") + 1] if "--side" in argv and argv.index("--side") + 1 < len(argv) else None
+        return cmd_confirm(argv[1], side)
     print(__doc__.split("\n\n")[1])
     return 2
 
