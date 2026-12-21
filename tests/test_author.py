@@ -393,8 +393,9 @@ rc, o, e = run("freeze", "The Lamp and the Road", "--file", str(ms), "--mileston
 check(rc == 0 and "The Lamp and the Road: frozen after copyediting (Thu 10-Dec-2026): 4 paragraphs, 23 words." in o,
       "freeze: the manuscript locked at a named milestone", o + e)
 fz = kit / "author/freeze"
-check((fz / ".gitignore").read_text() == "*\n" and oct((fz / "the-lamp-and-the-road").stat().st_mode & 0o777) == "0o700",
-      "the frozen text is owner-only and never in Kit's history")
+check((fz / ".gitignore").read_text() == "*\n"
+      and (os.name == "nt" or oct((fz / "the-lamp-and-the-road").stat().st_mode & 0o777) == "0o700"),
+      "the frozen text is owner-only (POSIX) and never in Kit's history")
 rc, o, e = run("freeze", "The Lamp and the Road", "--file", str(ms), "--milestone", "After copyediting")
 check(rc == 1 and "already frozen after copyediting" in e, "the same milestone twice is refused", e)
 ms.write_text("# Chapter 1\n\nEliah walked to the well before dawn.\n\n# Chapter 2\n\nMirah waited by the gate.\n\n"
