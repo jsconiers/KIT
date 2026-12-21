@@ -5,6 +5,14 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `kit-config inspect` counts a Kit's own settings (its .install/schema.d additions) and a run's own
+  (ALLOW_TOOLS_<RUN>) as settings, where it listed them as config lines Kit doesn't know.
+- The brief hooks' timing test no longer depends on Python's output buffering: it failed on macOS and Ubuntu, where
+  a hook's output reaches kit-hooks only when the hook flushes it.
+
 ## [1.8.42] - 2026-12-21
 
 ### Added

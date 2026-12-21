@@ -72,7 +72,7 @@ slow, child = f"40-slow{ext}", f"50-child{ext}"
 hook(good, "print('Good hook')\nprint('- mode ' + sys.argv[1])\n")
 hook(empty, "pass\n")
 hook(broken, "print('half')\nsys.exit(4)\n")
-hook(slow, "time.sleep(0.3)\nprint('Slow hook')\ntime.sleep(2.5)\nprint('- done')\n")
+hook(slow, "time.sleep(0.3)\nprint('Slow hook', flush=True)\ntime.sleep(2.5)\nprint('- done')\n")
 # A hook that starts a child which would outlive it: stopping the hook stops the child too.
 marker = tmp / "child-still-ran"
 grandchild = tmp / "grandchild.py"

@@ -42,12 +42,27 @@ LABEL = {"scheduled": "the scheduled runs", "terminal": "your terminal", "claude
 
 
 def schema_keys(kit):
-    for p in (pathlib.Path(kit) / ".install/shared/schema/config.schema.json", HERE / "schema/config.schema.json"):
+    """([the settings Kit knows], [the patterns a setting may match]): Kit's own and this Kit's private additions in
+    .install/schema.d (kit_schema.config_schema), as the health check reads them. A key that matches a pattern
+    (ALLOW_TOOLS_<RUN>, say) is a setting too."""
+    try:
+        import kit_schema
+        schema, _bad = kit_schema.config_schema(kit)
+    except Exception:            # the schema module can't be read: Kit's own file, with no private additions
+        schema = {}
+        for p in (pathlib.Path(kit) / ".install/shared/schema/config.schema.json", HERE / "schema/config.schema.json"):
+            try:
+                schema = json.loads(p.read_text(encoding="utf-8"))
+                break
+            except (OSError, ValueError):
+                continue
+    pats = []
+    for pat in (schema.get("patternProperties") or {}):
         try:
-            return list(json.loads(p.read_text(encoding="utf-8")).get("properties", {}))
-        except (OSError, ValueError):
+            pats.append(re.compile(pat))
+        except re.error:
             continue
-    return []
+    return list(schema.get("properties") or {}), pats
 
 
 def _unquote(v):
@@ -138,8 +153,11 @@ def inspect(kit, home=None, environ=None, user_env=None):
     environ = dict(os.environ if environ is None else environ)
     windows = os.name == "nt" if user_env is None else True
     user_env = windows_user_env() if user_env is None else dict(user_env)
-    keys = schema_keys(kit)
-    known = set(keys)
+    keys, pats = schema_keys(kit)
+    props = set(keys)
+
+    def known_key(k):
+        return k in props or any(p.match(k) for p in pats)
     cat = ks.config_catalog(kit)
     entries = {}
     for key, val, line in ks.config_entries(kit):
@@ -148,12 +166,15 @@ def inspect(kit, home=None, environ=None, user_env=None):
     jobs = launchd_env(home)
     shell = shell_exports(home)
     if not in_claude:                                  # this terminal: its own environment is the truest answer
-        shell = {k: (v, "this terminal's environment") for k, v in environ.items() if k in known}
+        shell = {k: (v, "this terminal's environment") for k, v in environ.items() if known_key(k)}
     claude = claude_env(home, kit)
     if in_claude:
         for k, v in environ.items():
-            if k in known and k not in claude:
+            if known_key(k) and k not in claude:
                 claude[k] = (v, "Claude Code's environment here")
+    # A key that matches a pattern (ALLOW_TOOLS_<RUN>) is a setting where it's set: in the file or an environment.
+    sources = set(entries) | set(jobs) | set(shell) | set(claude) | (set(user_env) if windows else set())
+    keys = keys + sorted(k for k in sources if k not in props and any(p.match(k) for p in pats))
     rows, disagree, in_env = [], [], []
     for key in keys:
         if ks.secret_key(key):
@@ -186,7 +207,7 @@ def inspect(kit, home=None, environ=None, user_env=None):
         envs = [w for p, (v, w) in places.items() if "environment" in w or "env in" in w or "exported" in w]
         if envs:
             in_env.append(row)
-    unknown = [(k, w) for k, (v, w) in entries.items() if k not in known and not ks.secret_key(k)]
+    unknown = [(k, w) for k, (v, w) in entries.items() if not known_key(k) and not ks.secret_key(k)]
     return {"settings": rows, "disagree": disagree, "in_env": in_env, "unknown": unknown,
             "counts": {"settings": len(rows), "config": sum(1 for r in rows if r["config"] not in (None, "")),
                        "environment": len(in_env), "disagree": len(disagree)},
