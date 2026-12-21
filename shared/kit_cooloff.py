@@ -247,6 +247,17 @@ def hold(d, score, reasons, app="mail"):
     return rec
 
 
+def thread_check(d, out):
+    """The draft against its thread before it opens (1.8.40, kit_threadcheck): who's left off or added, a question it
+    may not answer, an attachment it promises. It only says so: the draft opens either way (0)."""
+    try:
+        import kit_threadcheck
+        kit_threadcheck.report(d, out)
+    except Exception:  # noqa: BLE001 - never stops a draft
+        pass
+    return 0
+
+
 def gate(args, app="mail", out=sys.stdout, err=sys.stderr):
     """0 go ahead, 3 held, 2 a bad argument. Prints what it did when it holds a draft."""
     try:
@@ -255,14 +266,14 @@ def gate(args, app="mail", out=sys.stdout, err=sys.stderr):
         print(f"kitmail: can't read the thread file ({e.strerror or e}); nothing opened", file=err)
         return 2
     if d["cooled"]:
-        return 0
+        return thread_check(d, out)
     score, kinds, reasons = heat(d["subject"], d["body"], d["thread"])
     if d["now"]:
         if score >= number("COOLOFF_SCORE", 4):
             log("opened at once", score=score, kinds=sorted(kinds))
-        return 0
+        return thread_check(d, out)
     if setting("COOLOFF", "on").lower() == "off" or score < number("COOLOFF_SCORE", 4):
-        return 0
+        return thread_check(d, out)
     rec = hold(d, score, reasons, app)
     ready = dt.datetime.fromisoformat(rec["ready_at"])
     print(f"kitmail: this draft answers a heated thread ({'; '.join(reasons[:4])}), so it waits to cool off: held as "

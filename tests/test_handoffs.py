@@ -63,6 +63,12 @@ ok(rc == 0 and "C1 (church)" in out and "18-Dec-2026" in out, "church: its own I
 rc, out = run("add", "Fix the gutter", "--to", "the contractor", "--by", "2026-12-15", "--personal")
 ok(rc == 0 and "P1 (personal)" in out and "check-in comes due 14-Dec-2026" in out,
    "the check-in is never before today", out)
+# 1.8.40 (N29): made on Saturday 19-Dec (the rest day) for Tuesday 22-Dec: two days before (Sunday 20-Dec) is past for
+# work, so not the Saturday itself but the next weekday, Monday 21-Dec.
+rc, out = run("add", "Review the rollback plan", "--to", "on-call lead", "--by", "2026-12-22", "--work", today="2026-12-19")
+ok(rc == 0 and "check-in comes due 21-Dec-2026" in out,
+   "a check-in whose ideal day has passed goes to the next suitable day, not the rest day", out)
+run("drop", "W2", today="2026-12-19")
 rc, out = run("add", "Plan the youth lock-in", "--to", "Elder Sam", "--by", "2026-12-21", "--church")
 # Monday 21-Dec: two days before is Saturday 19-Dec, the rest day: Friday 18-Dec.
 ok(rc == 0 and "C2" in out and "18-Dec-2026" in out, "never on the rest day", out)

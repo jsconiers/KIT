@@ -310,6 +310,20 @@ def main():
         deny = perms()[0]
     ok("mcp__broker__get_quote" in deny or "mcp__broker__get_quote" not in json.loads(held_copy.read_text())["held"],
        "a record taken away: the copy of the holds still holds what it holds")
+    # 1.8.40 (F05): a scan with the record gone starts from the copy, and a record with no held list isn't "none held".
+    ok("mcp__broker__get_quote" in json.loads(held_copy.read_text())["held"], "(the copy holds get_quote)")
+    r = run("scan", day="2026-12-31")
+    ok(r.returncode == 0 and "mcp__broker__get_quote" in state()["held"]
+       and "mcp__broker__get_quote" in json.loads(held_copy.read_text())["held"] and "stay held" in r.stdout,
+       "a scan with the record gone starts from the copy: the held tool stays held, not baselined",
+       (r.stdout + r.stderr)[-400:])
+    d = json.loads(rec.read_text())
+    d.pop("held")
+    rec.write_text(json.dumps(d))
+    with contextlib.redirect_stderr(io.StringIO()):
+        deny = perms()[0]
+    ok("mcp__broker__get_quote" in deny, "a record with no held list isn't read as nothing held: the copy's holds apply")
+    rec.unlink()
     held_copy.unlink()
     ok(not [r for r in perms()[0] if r.startswith("mcp__broker__")], "no record and no copy: nothing held")
 

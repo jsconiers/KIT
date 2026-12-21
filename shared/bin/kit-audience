@@ -75,7 +75,7 @@ def sections(md, extras, sources):
             title = h.group(2)
             key = ka.norm(title)
             src = sources.get(key)
-            aud = {ka.norm(t): a for t, a in extras.items()}.get(key)
+            aud = ka.audiences_by_key(extras).get(key)
             kind = ka.section_kind(title, extras)
             cur = [title, src or "the model's brief", aud or ("work" if kind == "whole" else "mixed"
                                                              if kind == "lines" else "personal"), []]

@@ -648,7 +648,8 @@ if [ -n "$RESEND" ]; then
     dargs=(--mode "$RR" --text "$U"); [ -f "$RB" ] && dargs+=(--brief "$RB")
     # Only the side that didn't go, when the run kept a receipt (1.8.26); the one that went never goes twice.
     [ -f "briefs/unsent-$RR.receipt.json" ] && dargs+=(--only-failed "briefs/unsent-$RR.receipt.json")
-    if python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}" >> "$LOG" 2>&1; then
+    rrc=0; python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}" >> "$LOG" 2>&1 || rrc=$?
+    if [ "$rrc" = 0 ]; then
       mv -f "$U" "briefs/resent-$RR-$RD.txt"
       for side in work personal; do
         if [ -f "briefs/unsent-$RR-$side.txt" ]; then mv -f "briefs/unsent-$RR-$side.txt" "briefs/resent-$RR-$RD-$side.txt"; fi
@@ -656,6 +657,11 @@ if [ -n "$RESEND" ]; then
       rm -f "briefs/unsent-$RR.receipt.json"
       step_rec delivery delivered "resent by kit-replay"
       echo "== resent" >> "$LOG"
+    elif [ "$rrc" = 3 ]; then
+      # One side went this time (1.8.40): deliver.py marked it in the kept receipt before it returned, so the next
+      # resend sends only the side still waiting, and the one that went never goes twice.
+      step_rec delivery failed "resent in part; the side that didn't go is still waiting in $U"
+      echo "== resent in part" >> "$LOG"
     else
       step_rec delivery failed "resend failed; the text is still in $U"
       echo "== resend failed" >> "$LOG"

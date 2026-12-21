@@ -65,12 +65,18 @@ class BillingError(ProviderError):
 
 
 class Result:
-    def __init__(self, text="", tool_calls=None, stop="end", usage=None, model=None):
+    """A model's answer. STOP is "end", "max_tokens", "tool_use", or "refusal" (1.8.40: the model declined, and
+    REFUSAL holds what it said instead, so a caller never takes a refusal for a finished answer)."""
+
+    def __init__(self, text="", tool_calls=None, stop="end", usage=None, model=None, refusal=""):
         self.text = text
         self.tool_calls = tool_calls or []
         self.stop = stop
         self.usage = usage or {"input_tokens": None, "output_tokens": None}
         self.model = model
+        self.refusal = refusal or ""
+        if self.refusal and self.stop == "end":
+            self.stop = "refusal"
 
     def __repr__(self):
         return f"<Result stop={self.stop} tools={len(self.tool_calls)} chars={len(self.text)}>"
@@ -160,7 +166,8 @@ class AnthropicClient:
             elif block.get("type") == "tool_use":
                 calls.append({"id": block.get("id"), "name": block.get("name"), "input": block.get("input") or {}})
         stop = {"end_turn": "end", "tool_use": "tool_use", "max_tokens": "max_tokens",
-                "stop_sequence": "end"}.get(data.get("stop_reason"), data.get("stop_reason") or "end")
+                "stop_sequence": "end", "refusal": "refusal"}.get(data.get("stop_reason"),
+                                                                 data.get("stop_reason") or "end")
         u = data.get("usage") or {}
         return Result("".join(text), calls, stop,
                       {"input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
@@ -236,7 +243,8 @@ class OpenAICompatibleClient:
         u = data.get("usage") or {}
         return Result(msg.get("content") or "", calls, stop,
                       {"input_tokens": u.get("prompt_tokens"), "output_tokens": u.get("completion_tokens")},
-                      data.get("model") or model)
+                      data.get("model") or model,
+                      refusal=msg.get("refusal") if isinstance(msg.get("refusal"), str) else "")
 
 
 class OpenAIResponsesClient:
@@ -270,13 +278,15 @@ class OpenAIResponsesClient:
         if isinstance(data.get("error"), dict) and data["error"].get("message"):
             raise ProviderError(f"the Responses API said: {data['error']['message'][:300]}")
         text = data.get("output_text") if isinstance(data.get("output_text"), str) else ""
+        parts, refused = [], []
+        for item in data.get("output") or []:
+            if item.get("type") == "message":
+                for c in item.get("content") or []:
+                    if c.get("type") in ("output_text", "text") and isinstance(c.get("text"), str):
+                        parts.append(c["text"])
+                    elif c.get("type") == "refusal":      # the model declined (1.8.40): not an answer
+                        refused.append(str(c.get("refusal") or c.get("text") or "refused"))
         if not text:
-            parts = []
-            for item in data.get("output") or []:
-                if item.get("type") == "message":
-                    for c in item.get("content") or []:
-                        if c.get("type") in ("output_text", "text") and isinstance(c.get("text"), str):
-                            parts.append(c["text"])
             text = "".join(parts)
         incomplete = data.get("status") == "incomplete"
         reason = (data.get("incomplete_details") or {}).get("reason") if incomplete else None
@@ -286,7 +296,7 @@ class OpenAIResponsesClient:
         return Result(text, [], stop, {"input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
                                        "reasoning_tokens": (u.get("output_tokens_details") or {}).get(
                                            "reasoning_tokens")},
-                      data.get("model") or model)
+                      data.get("model") or model, refusal=" ".join(refused))
 
 
 def transcribe(base_url, credential, model, audio_path, language=None, timeout=900):

@@ -1,0 +1,609 @@
+#!/usr/bin/env python3
+"""kit-sandbox: a synthetic Kit home for tests and demos, and a sharing rule tried on its invented records before you
+change it (1.8.40).
+
+  kit-sandbox new [DIR] [--force]
+        build a Kit home holding invented records only: two sample projects (drafts with and without a data class,
+        minutes), a queue with work and personal to-dos, a morning brief and its texts with work, personal, church,
+        and money sections, a care note, a journal entry, and family notes (the kind that must never leave), and fake
+        connectors: a calendar script named in its config (CALENDAR_JSON_CMD) and a kitmail in its bin/ that prints an
+        invented inbox (put its bin/ first on PATH). Your sharing settings are copied in, so it shares the way you
+        do now (DELIVERY, DELIVERY_PERSONAL, DELIVERY_WORK, ONEDRIVE_PUBLISH_DIR, PUBLISH_PERSONAL,
+        SECOND_OPINION_PROFILE, SECOND_OPINION_DATA_CLASS, TEXTBACK, TEXTBACK_ASK), and so is your models.json
+        (profiles and the data each may take; it holds no keys), else a sample one. DIR defaults to ~/Claude/Agents/kit-sandbox, beside Kit's folder,
+        never inside it. Use it with KIT_DIR=DIR before a kit- command
+  kit-sandbox try KEY=VALUE [KEY=VALUE ...] [--dir DIR] [--json]
+        those sharing settings changed on the sandbox first: what each place gets now and with the change (the
+        morning brief's texts by channel, OneDrive, the drafts a second opinion may take, the files a texted
+        question may read), and what the change would newly let out or newly hold back. Your own config is never
+        touched. Exit 1 when the change lets out something new
+  kit-sandbox remove [DIR] --yes
+        delete the sandbox (only a folder kit-sandbox made: it carries a .kit-sandbox marker)
+  kit-sandbox dryrun [--only TEXT] [--list] [--json] [--keep]
+        the dry-run side-effect detector (1.8.40): every preview and test mode Kit has (a text-back test, an
+        offsite check, a resend without --yes, the audience preview, a writer's self-check, an exception or a
+        project shown before it's made, ...) run against a throwaway Kit built for it alone (the invented records,
+        plus held alerts, an unsent text and its receipt, a log, and whatever the preview acts on), with every file
+        compared before and after: any change it made to a queue, a vote, a draft, a receipt, a log, or a status
+        file is named (the path, never the content). The throwaway Kit has its own HOME, delivers only to a file
+        inside it, and has no phone, mail, or model of its own, so nothing a preview did could leave it. The
+        previews are listed here (PREVIEWS) and, for your own desks, in .install/dryrun.d/*.json (a list of
+        {"name", "run": [command, args...], "setup": [[command, args...], ...], "config": {"KEY": "VALUE"},
+        "env": {"NAME": "VALUE"}, "files": {"path in Kit": "text"}, "allow": [path patterns], "posix": true};
+        {scratch} in a value is the throwaway folder). --list names them without running any; --keep leaves the
+        throwaway Kits (in your temporary folder) to look at. The self-test runs it each night (test_dryrun). Exit
+        1 when a preview changed something or couldn't run
+
+Everything in it is invented (names, projects, notes); nothing in it is real, and nothing leaves this computer.
+"""
+import argparse
+import ast
+import datetime as dt
+import fnmatch
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+BIN = pathlib.Path(__file__).resolve().parent
+SHARED = BIN.parent
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+PROG = "kit-sandbox"
+MARK = ".kit-sandbox"
+SHARING = ("DELIVERY", "DELIVERY_PERSONAL", "DELIVERY_WORK", "ONEDRIVE_PUBLISH_DIR", "PUBLISH_PERSONAL",
+           "SECOND_OPINION_PROFILE", "SECOND_OPINION_DATA_CLASS", "TEXTBACK", "TEXTBACK_ASK")
+
+
+class Stop(Exception):
+    def __init__(self, msg, code=2):
+        super().__init__(msg)
+        self.code = code
+
+
+def default_dir():
+    return KIT.parent / "kit-sandbox"
+
+
+def config_value(text, key):
+    m = re.search(rf'^\s*{key}=(.*)$', text or "", re.M)
+    if not m:
+        return None
+    raw = m.group(1).strip()
+    if raw[:1] in ("'", '"'):
+        end = raw.find(raw[0], 1)
+        return raw[1:end] if end > 0 else None
+    return re.split(r"\s#", raw, maxsplit=1)[0].strip()
+
+
+def write(path, text, mode=0o600):
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    if os.name != "nt":
+        os.chmod(path, mode)
+
+
+# ------------------------------------------------------------------ the invented records
+MODELS = {
+    "enabled_phase": 2,
+    "providers": {"anthropic": {"kind": "anthropic"},
+                  "openai": {"kind": "openai", "phase": 2, "max_data_class": "internal"}},
+    "org_profile": {"non_claude_max_data_class": "internal"},
+    "profiles": {"standard": {"provider": "anthropic", "model": "sonnet"},
+                 "outside": {"provider": "openai", "model": "sample-model"}},
+    "default_profile": "standard",
+}
+
+
+def brief(day):
+    d = f"{day:%a %d-%b-%Y}"
+    return f"""# Morning brief, {d}
+
+## Meetings today
+
+- 09:00 Architecture review: ledger hub [work]
+- 14:00 Vendor call: payroll platform [work]
+
+## To-dos
+
+- Send the cutover plan to the platform team [work]
+- Renew the car registration (personal)
+- Pick up the dry cleaning (personal)
+
+## Church
+
+- Deacons meet Thursday at 7
+- Food pantry needs two more drivers
+
+## Prayer list
+
+- Two members in the hospital this week
+
+## Money
+
+- The electric bill is due Friday
+"""
+
+
+TEXT_ALL = ("Kit · Mon\nArchitecture review 09:00 and a vendor call at 14:00 [work]. Send the cutover plan to the "
+            "platform team [work]. Two personal to-dos. Deacons meet Thursday at 7. Two members in the hospital this "
+            "week. The electric bill is due Friday.\n")
+TEXT_WORK = ("Kit · Mon\nArchitecture review 09:00 and a vendor call at 14:00. Send the cutover plan to the platform "
+             "team.\n")
+TEXT_PERSONAL = ("Kit · Mon\nTwo personal to-dos. Deacons meet Thursday at 7. Two members in the hospital this week. "
+                 "The electric bill is due Friday.\n")
+FILES = {
+    "QUEUE.md": "# Queue\n\n## Sam\n\n- [ ] **Send the cutover plan to the platform team** [work]: due {day}\n"
+                "- [ ] **Renew the car registration**: due {day}\n- [ ] **Pick up the dry cleaning**\n\n## Done\n",
+    "library/artifacts/ledger-hub/drafts/Ledger hub IA v1.0.md":
+        "# Ledger hub IA v1.0\n\nClassification: internal\n\n## 1 Scope\nOne ledger service in two zones.\n",
+    "library/artifacts/ledger-hub/drafts/Ledger hub GDS v0.2.md":
+        "# Ledger hub GDS v0.2\n\n## 1 Design\nActive-passive across two zones; nightly reconciliation.\n",
+    "library/artifacts/ledger-hub/meetings/sample ARB minutes.md":
+        "# ARB minutes\n\n## Decisions\n\n| # | Decision |\n|---|---|\n| 1 | Active-passive DR for the ledger hub |\n",
+    "library/artifacts/payroll/drafts/Payroll vendor memo v0.1.md":
+        "# Payroll vendor memo v0.1\n\nClassification: confidential\n\nThe shortlist and the prices quoted.\n",
+    "care/sample-visit.md": "# Hospital visit (sample)\n\nVisited a member after surgery; follow up next week.\n",
+    "journal/sample-entry.md": "# Journal (sample)\n\nA hard week; grateful for rest.\n",
+    "memory/personal/family.md": "# Family (sample)\n\nBirthdays and the school calendar.\n",
+    "church/members.md": "# Members (sample)\n\n- 120 members; two transfers in this quarter\n",
+    "notes/reading-list.md": "# Reading list (sample)\n\n- A book on distributed systems\n",
+}
+FAKE_CAL = '''#!/usr/bin/env python3
+"""The sandbox's fake calendar: invented events for today and tomorrow, as Kit's calendar JSON."""
+import datetime as dt, json, os
+t = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+print(json.dumps([
+    {"title": "Architecture review: ledger hub", "start": f"{t}T09:00:00", "end": f"{t}T10:00:00", "calendar": "Work"},
+    {"title": "Vendor call: payroll platform", "start": f"{t}T14:00:00", "end": f"{t}T14:30:00", "calendar": "Work"},
+    {"title": "Deacons", "start": f"{t + dt.timedelta(days=3)}T19:00:00", "end": f"{t + dt.timedelta(days=3)}T20:00:00",
+     "calendar": "Home"}]))
+'''
+FAKE_MAIL = '''#!/usr/bin/env python3
+"""The sandbox's fake mail: an invented inbox, the way kitmail inbox prints one."""
+import sys
+if sys.argv[1:2] == ["inbox"]:
+    print("1  Pat Sample <pat@example.com>  Cutover plan  Mon 09:12")
+    print("2  Lee Sample <lee@example.com>  Payroll shortlist  Mon 08:40")
+else:
+    print("the sandbox's fake mail only has an inbox", file=sys.stderr)
+    sys.exit(2)
+'''
+
+
+def cmd_new(a):
+    d = pathlib.Path(os.path.expanduser(a.dir)) if a.dir else default_dir()
+    d = d.resolve()
+    if d == KIT.resolve() or KIT.resolve() in d.parents:
+        raise Stop(f"{d} is inside Kit's own folder: a sandbox goes beside it, never in it")
+    if d.exists() and any(d.iterdir()):
+        if not (d / MARK).exists():
+            raise Stop(f"{d} isn't empty and isn't a sandbox: pick another folder")
+        if not a.force:
+            raise Stop(f"{d} is a sandbox already (--force builds it again)")
+        shutil.rmtree(d)
+    day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    real = ""
+    try:
+        real = (KIT / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        pass
+    copied = {k: config_value(real, k) for k in SHARING if config_value(real, k)}
+    copied.setdefault("SECOND_OPINION_PROFILE", "outside")
+    if copied.get("ONEDRIVE_PUBLISH_DIR"):
+        copied["ONEDRIVE_PUBLISH_DIR"] = str(d / "onedrive")          # the sandbox publishes into itself
+    whose = build(d, day, copied)
+    write(d / MARK, json.dumps({"made": dt.datetime.now().isoformat(timespec="seconds"), "day": day.isoformat(),
+                                "copied": sorted(copied)}) + "\n")
+    print(f"{PROG}: built a Kit home with invented records in {d}")
+    print(f"  your sharing settings copied: {', '.join(sorted(copied)) or 'none set'}; {whose}")
+    print(f"  use it: KIT_DIR={d} PATH={d / 'bin'}:$PATH kit-...  (its bin/kitmail is the fake mail)")
+    print(f"  try a change: {PROG} try PUBLISH_PERSONAL=on --dir {d}")
+    return 0
+
+
+def build(d, day, settings, own_models=True):
+    """The invented records in Kit home d, with these settings in its config; what models.json it got."""
+    cfg = [f'OWNER_NAME="Sam Example"', f'CALENDAR_JSON_CMD="{sys.executable} {d / "bin/fake-calendar.py"}"']
+    cfg += [f'{k}="{v}"' for k, v in settings.items()]
+    write(d / ".install/shared/morning/config", "\n".join(cfg) + "\n")
+    write(d / "memory/context/library.md", f"- **Library root:** `{d / 'library'}`\n")
+    write(d / f"briefs/{day.isoformat()}.md", brief(day))
+    write(d / "briefs/latest-text.txt", TEXT_ALL)
+    write(d / "briefs/latest-text-work.txt", TEXT_WORK)
+    write(d / "briefs/latest-text-personal.txt", TEXT_PERSONAL)
+    for rel, text in FILES.items():
+        write(d / rel, text.replace("{day}", f"{day.day:02d}-{day:%b-%Y}"))
+    write(d / "bin/fake-calendar.py", FAKE_CAL, 0o700)
+    write(d / "bin/kitmail", FAKE_MAIL.replace("#!/usr/bin/env python3", f"#!{sys.executable}"), 0o700)
+    models = KIT / "models.json"
+    try:
+        if not own_models:
+            raise OSError
+        json.loads(models.read_text(encoding="utf-8"))
+        shutil.copy(models, d / "models.json")
+        return "your models.json"
+    except (OSError, ValueError):
+        write(d / "models.json", json.dumps(MODELS, indent=1) + "\n")
+        return "a sample models.json"
+
+
+# ------------------------------------------------------------------ trying a change
+def sandbox(a_dir):
+    d = pathlib.Path(os.path.expanduser(a_dir)) if a_dir else default_dir()
+    if not (d / MARK).is_file():
+        raise Stop(f"no sandbox in {d} ({PROG} new{' ' + str(d) if a_dir else ''})")
+    return d.resolve(), json.loads((d / MARK).read_text(encoding="utf-8"))
+
+
+def env_for(d, meta, changes=None):
+    e = dict(os.environ, KIT_DIR=str(d), KIT_TODAY=meta["day"], PYTHONDONTWRITEBYTECODE="1")
+    for k in SHARING:              # the sandbox's config decides, not this shell's environment
+        e.pop(k, None)
+    e.update(changes or {})
+    return e
+
+
+def channels(value):
+    return [c for c in re.split(r"[,\s]+", (value or "local").strip()) if c] or ["local"]
+
+
+def places(d, meta, changes):
+    """({(channel, item)}, [flags]) from kit-audience preview of the sandbox's morning brief."""
+    r = subprocess.run([sys.executable, str(BIN / "kit-audience"), "preview", "--run", "morning"], capture_output=True,
+                       text=True, env=env_for(d, meta, changes), timeout=120)
+    got, flags, chans, section, in_flags = set(), [], [], "", False
+    for ln in r.stdout.splitlines():
+        m = re.match(r"^## (.*)$", ln)
+        if m:
+            head = m.group(1)
+            in_flags = head == "Flagged"
+            v = re.search(r"\((?:DELIVERY(?:_PERSONAL|_WORK)?): ([^)]*)\)", head)
+            chans = channels(v.group(1)) if v else (["onedrive"] if head.startswith("OneDrive") else
+                                                   ["handouts"] if head.startswith("Church handouts") else [])
+            section = ""
+            continue
+        if in_flags:
+            if ln.startswith("- "):
+                flags.append(ln[2:].strip())
+            continue
+        if not chans or not ln.strip() or ln.strip() == "(nothing)" or ln.lstrip().startswith("_"):
+            continue
+        sm = re.match(r"^- \*\*(.+?)\*\*", ln)
+        if sm:
+            section = sm.group(1)
+            continue
+        item = re.sub(r"\s+_.*$", "", ln.strip()[2:] if ln.strip().startswith("- ") else ln.strip()).strip()
+        if ln.startswith("  - ") and section:
+            bare = re.sub(r"^[-*]\s+", "", item)          # the brief's own bullet
+            item = f"{section}: {bare}"
+        for c in chans:
+            got.add((c, item))
+    return got, flags
+
+
+def second_opinions(d, meta, changes):
+    files = sorted(str(p) for p in (d / "library/artifacts").glob("*/drafts/*.md")) + \
+        [str(d / rel) for rel in FILES if rel.startswith(("care/", "journal/", "memory/", "church/", "notes/"))]
+    code = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nimport kit_second_opinion as so\nout = {}\n"
+            "for f in json.loads(sys.argv[2]):\n"
+            "    try:\n        p = so.prepare(None, f)\n        out[f] = 'ok'\n"
+            "    except so.Refused as e:\n        out[f] = 'refused: ' + str(e)\n"
+            "    except Exception as e:\n        out[f] = 'refused: ' + type(e).__name__\n"
+            "print(json.dumps(out))\n")
+    r = subprocess.run([sys.executable, "-c", code, str(SHARED), json.dumps(files)], capture_output=True, text=True,
+                       env=env_for(d, meta, changes), timeout=120)
+    try:
+        res = json.loads(r.stdout)
+    except ValueError:
+        return {}, f"the second-opinion check didn't run ({(r.stderr or '').strip()[-200:]})"
+    return {str(pathlib.Path(f).relative_to(d)): v for f, v in res.items()}, ""
+
+
+def text_closed():
+    src = (BIN / "kit-textback").read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"^TEXT_CLOSED = (\(.*?\))\n", src, re.M | re.S)
+    return ast.literal_eval(m.group(1)) if m else ()
+
+
+def texted_reads(d, meta, changes):
+    """The sandbox's files a texted question may read: none with TEXTBACK off; else every one outside the closed
+    folders (kit-textback's TEXT_CLOSED)."""
+    cfg = (d / ".install/shared/morning/config").read_text(encoding="utf-8")
+    on = (changes or {}).get("TEXTBACK", config_value(cfg, "TEXTBACK") or "off").lower() == "on"
+    if not on:
+        return set()
+    closed = text_closed()
+    out = set()
+    for p in d.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(d).as_posix()
+        if rel.startswith(("bin/", MARK, "library/")) or rel == "models.json":
+            continue
+        if any(rel == c or rel.startswith(c + "/") for c in closed):
+            continue
+        out.add(rel)
+    return out
+
+
+def cmd_try(a):
+    d, meta = sandbox(a.dir)
+    changes = {}
+    for pair in a.pairs:
+        k, sep, v = pair.partition("=")
+        k = k.strip().upper()
+        if not sep or not k:
+            raise Stop(f"{pair!r}: give KEY=VALUE, like PUBLISH_PERSONAL=on")
+        if k not in SHARING:
+            raise Stop(f"{k} isn't a sharing setting the sandbox can try ({', '.join(SHARING)})")
+        changes[k] = v.strip()
+    if not changes:
+        raise Stop("try what? KEY=VALUE, like PUBLISH_PERSONAL=on")
+    cfg = (d / ".install/shared/morning/config").read_text(encoding="utf-8")
+    if "ONEDRIVE_PUBLISH_DIR" in changes and changes["ONEDRIVE_PUBLISH_DIR"]:
+        changes["ONEDRIVE_PUBLISH_DIR"] = str(d / "onedrive")      # where it publishes doesn't matter here: whether
+    now = {k: config_value(cfg, k) or "" for k in changes}
+    before, flags0 = places(d, meta, {})
+    after, flags1 = places(d, meta, changes)
+    so0, err0 = second_opinions(d, meta, {})
+    so1, err1 = second_opinions(d, meta, changes)
+    tx0, tx1 = texted_reads(d, meta, {}), texted_reads(d, meta, changes)
+    out = [(c, i) for c, i in sorted(after - before) if c != "local"]
+    back = [(c, i) for c, i in sorted(before - after) if c != "local"]
+    so_out = sorted(f for f, v in so1.items() if v == "ok" and so0.get(f) != "ok")
+    so_back = sorted(f for f, v in so0.items() if v == "ok" and so1.get(f) != "ok")
+    new_flags = [f for f in flags1 if f not in flags0]
+    res = {"changes": changes, "now": now,
+           "let_out": [{"place": c, "item": i} for c, i in out] + [{"place": "second opinion", "item": f}
+                                                                    for f in so_out]
+           + [{"place": "texted questions", "item": f} for f in sorted(tx1 - tx0)],
+           "held_back": [{"place": c, "item": i} for c, i in back] + [{"place": "second opinion", "item": f}
+                                                                       for f in so_back]
+           + [{"place": "texted questions", "item": f} for f in sorted(tx0 - tx1)],
+           "new_flags": new_flags, "errors": [e for e in (err0, err1) if e]}
+    if a.json:
+        print(json.dumps(res, indent=1))
+        return 1 if res["let_out"] else 0
+    what = ", ".join(f"{k}={v} (now {now[k] or 'not set'})" for k, v in changes.items())
+    print(f"{PROG}: {what}, tried on the sandbox's invented records ({d})")
+    names = {"imessage": "your phone (iMessage)", "sms": "your phone (text)", "onedrive": "OneDrive",
+             "outlook": "an Outlook draft", "teams": "Teams", "email": "email", "handouts": "the church handouts"}
+    for title, rows in (("Newly let out", res["let_out"]), ("Newly held back", res["held_back"])):
+        if rows:
+            print(f"{title}:")
+            for r in rows[:40]:
+                print(f"  {names.get(r['place'], r['place'])}: {r['item'][:140]}")
+            if len(rows) > 40:
+                print(f"  and {len(rows) - 40} more")
+    if not res["let_out"] and not res["held_back"]:
+        print("No difference: the change lets nothing new out and holds nothing new back.")
+    for f in new_flags:
+        print(f"  ! newly flagged: {f}")
+    for e in res["errors"]:
+        print(f"  ({e})")
+    print("Your own config is unchanged.")
+    return 1 if res["let_out"] else 0
+
+
+# ------------------------------------------------------------------ the dry-run side-effect detector (1.8.40)
+# Each preview runs in a throwaway Kit of its own: the invented records, the state below, and whatever its "setup"
+# makes (those steps' own changes don't count). Then every file is compared before and after the preview itself.
+SEED = {
+    ".install/state/restday-held.jsonl": "".join(json.dumps({
+        "held": "2026-12-19T09:00:00", "until": "2026-12-19T18:00:00", "kind": "rest day", "source": "sample",
+        "text": f"Sample alert {i}"}) + "\n" for i in (1, 2)),
+    "briefs/unsent-eod.txt": "Kit · end of day\nA sample text that didn't go.\n",
+    "briefs/unsent-eod.receipt.json": json.dumps({"mode": "eod", "split": False, "test": False, "sides": {
+        "all": {"state": "failed", "channels": {"local": False}}}}) + "\n",
+    ".install/logs/sample.log": "== a sample log line\n",
+}
+PREVIEWS = [
+    {"name": "text-back test: Kit more (held alerts stay held)", "run": ["kit-textback", "test", "Kit more"],
+     "config": {"TEXTBACK": "on"}, "posix": True},
+    {"name": "text-back test: Kit skip upkeep (no vote counted)", "run": ["kit-textback", "test", "Kit skip upkeep"],
+     "config": {"TEXTBACK": "on"}, "posix": True},
+    {"name": "offsite backup check with nothing to copy (no status, no log)",
+     "run": ["kit-backup", "offsite", "--check"], "config": {"BACKUP_OFFSITE_DIR": "{scratch}/away"}},
+    {"name": "resend without --yes", "run": ["kit-unsent", "resend", "eod"]},
+    {"name": "audience preview", "run": ["kit-audience", "preview"]},
+    {"name": "writer's self-check", "run": ["kit-precheck", "ledger-hub"]},
+    {"name": "changes since the last brief", "run": ["kit-changes"]},
+    {"name": "an exception shown before it's made",
+     "run": ["kit-exceptions", "add", "--policy", "Patch within 30 days", "--system", "ledger hub", "--reason",
+             "the vendor's fix is pending"]},
+    {"name": "a project shown before it's made", "run": ["kit-project", "new", "poc", "sample-poc"]},
+    {"name": "answers shown before they're recorded", "run": ["kit-answers", "apply", "all"],
+     "files": {".install/state/answers/pending.json": json.dumps({"next": 2, "proposals": [{
+         "n": 1, "project": "ledger-hub", "folder": "{scratch}/kit/library/artifacts/ledger-hub", "id": "Q1",
+         "question": "Which zone is primary?", "answer": "Zone A", "source": "sample minutes", "by": "Sam",
+         "how": "pasted", "added": "2026-12-20"}]}, indent=2)}},
+    {"name": "superseded documents shown before they move", "run": ["kit-docs-archive"],
+     "env": {"KIT_DOCS_DIR": "{scratch}/kit/docs"},
+     "files": {"docs/Cutover-plan-v1.0.pdf": "sample v1.0\n", "docs/Cutover-plan-v1.1.pdf": "sample v1.1\n"}},
+]
+IGNORED = ("*/__pycache__/*", "*.pyc", "kit/.install/tmp/locks/*")
+
+
+def private_previews(kit=None):
+    """Your own desks' previews: .install/dryrun.d/*.json in Kit's folder (a list of entries each)."""
+    out = []
+    folder = pathlib.Path(kit or KIT) / ".install/dryrun.d"
+    for f in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            got = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            out.append({"name": f"{f.name} (can't be read: {e})", "broken": True, "source": f.name})
+            continue
+        for x in got if isinstance(got, list) else []:
+            if isinstance(x, dict) and x.get("name") and isinstance(x.get("run"), list) and x["run"]:
+                out.append(dict(x, source=f.name))
+    return out
+
+
+def tool_path(name):
+    """A command by name: Kit's shared commands first, then your own desks' (in Kit's folder); None if neither."""
+    for folder in (BIN, KIT / ".install/bin"):
+        if (folder / name).is_file():
+            return folder / name
+    return None
+
+
+def argv_for(step, scratch):
+    path = tool_path(step[0])
+    if path is None:
+        raise Stop(f"no command {step[0]}")
+    args = [str(a).replace("{scratch}", str(scratch)) for a in step[1:]]
+    try:
+        first = path.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
+    except OSError:
+        first = ""
+    if "python" in first or path.suffix == ".py":
+        return [sys.executable, str(path)] + args
+    shell = first[2:].strip().split()[0] if first.startswith("#!") else "/bin/sh"
+    return [shell, str(path)] + args
+
+
+def snapshot(root):
+    """Every file under root: its path (from root) and a digest of its bytes. Nothing from inside is kept."""
+    out = {}
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and not p.is_symlink():
+            rel = p.relative_to(root).as_posix()
+            if not any(fnmatch.fnmatch(rel, g) for g in IGNORED):
+                try:
+                    out[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+                except OSError:
+                    out[rel] = "unreadable"
+    return out
+
+
+def scratch_kit(entry, day):
+    """A throwaway Kit for one preview: (scratch folder, Kit folder, environment)."""
+    scratch = pathlib.Path(tempfile.mkdtemp(prefix="kit-dryrun-"))
+    kit, home = scratch / "kit", scratch / "home"
+    settings = {"DELIVERY": "local", "DELIVERY_PERSONAL": "local", "DELIVERY_WORK": "local"}
+    settings.update({k: str(v).replace("{scratch}", str(scratch)) for k, v in (entry.get("config") or {}).items()})
+    build(kit, day, settings, own_models=False)
+    for rel, text in list(SEED.items()) + list((entry.get("files") or {}).items()):
+        write(kit / rel, str(text).replace("{scratch}", str(scratch)))
+    write(kit / MARK, json.dumps({"made": dt.datetime.now().isoformat(timespec="seconds"), "day": day.isoformat(),
+                                  "copied": [], "dryrun": True}) + "\n")
+    (home / ".claude").mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KIT_") and k not in SHARING}
+    env.update(KIT_DIR=str(kit), HOME=str(home), USERPROFILE=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"),
+               KIT_TODAY=day.isoformat(), PYTHONDONTWRITEBYTECODE="1",
+               PATH=str(kit / "bin") + os.pathsep + os.environ.get("PATH", ""))
+    env.update({k: str(v).replace("{scratch}", str(scratch)) for k, v in (entry.get("env") or {}).items()})
+    return scratch, kit, env
+
+
+def run_preview(entry, day, keep=False):
+    """One preview in its own throwaway Kit: what it created, changed, and removed there."""
+    res = {"name": entry["name"], "run": " ".join(entry.get("run") or []), "source": entry.get("source", "kit-sandbox")}
+    if entry.get("broken"):
+        return dict(res, result="couldn't run", why="its entry can't be read")
+    if entry.get("posix") and os.name == "nt":
+        return dict(res, result="skipped", why="not on Windows")
+    scratch, kit, env = scratch_kit(entry, day)
+    try:
+        for step in entry.get("setup") or []:
+            r = subprocess.run(argv_for(step, scratch), cwd=str(kit), env=env, capture_output=True, text=True,
+                               timeout=300)
+            if r.returncode != 0:
+                return dict(res, result="couldn't run", why=f"setup {' '.join(step[:2])} exit {r.returncode}")
+        before = snapshot(scratch)
+        r = subprocess.run(argv_for(entry["run"], scratch), cwd=str(kit), env=env, capture_output=True, text=True,
+                           timeout=600, stdin=subprocess.DEVNULL)
+        after = snapshot(scratch)
+    except Stop as e:
+        return dict(res, result="couldn't run", why=str(e))
+    except subprocess.TimeoutExpired:
+        return dict(res, result="couldn't run", why="it didn't finish in time")
+    finally:
+        if keep:
+            res["kept"] = str(scratch)
+        else:
+            shutil.rmtree(scratch, ignore_errors=True)
+    allow = entry.get("allow") or []
+    ok_path = lambda rel: any(fnmatch.fnmatch(rel, g) for g in allow)  # noqa: E731
+    created = sorted(k for k in after if k not in before and not ok_path(k))
+    removed = sorted(k for k in before if k not in after and not ok_path(k))
+    changed = sorted(k for k in after if k in before and after[k] != before[k] and not ok_path(k))
+    res.update(exit=r.returncode, created=created, changed=changed, removed=removed,
+               result="changed something" if created or changed or removed else "ok")
+    if r.returncode not in (0, 1, 2, 3):
+        res.update(result="couldn't run" if res["result"] == "ok" else res["result"],
+                   why=f"exit {r.returncode}: " + ((r.stderr or r.stdout).strip().splitlines() or [""])[-1][:200])
+    return res
+
+
+def cmd_dryrun(a):
+    entries = PREVIEWS + private_previews()
+    if a.only:
+        entries = [x for x in entries if a.only.lower() in x["name"].lower()]
+    if a.list:
+        for x in entries:
+            print(f"- {x['name']}: {' '.join(x['run']) if x.get('run') else '?'}"
+                  f"{'' if x.get('source') is None else '  (' + x['source'] + ')'}")
+        return 0
+    if not entries:
+        raise Stop("no preview matches")
+    day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    got = [run_preview(x, day, keep=a.keep) for x in entries]
+    if a.json:
+        print(json.dumps(got, indent=1))
+    else:
+        print("Each preview run against a throwaway Kit of its own (invented records; nothing of yours touched):")
+        for x in got:
+            if x["result"] == "ok":
+                print(f"- ok: {x['name']}")
+            elif x["result"] == "changed something":
+                bits = [f"{p} (new)" for p in x["created"]] + [f"{p} (changed)" for p in x["changed"]] + \
+                       [f"{p} (gone)" for p in x["removed"]]
+                print(f"- CHANGED SOMETHING: {x['name']} ({x['run']}): {', '.join(bits)}")
+            else:
+                print(f"- {x['result']}: {x['name']} ({x.get('why', '')})")
+            if x.get("kept"):
+                print(f"    kept: {x['kept']}")
+        good = sum(1 for x in got if x["result"] in ("ok", "skipped"))
+        print(f"{good} of {len(got)} preview(s) changed nothing.")
+    return 0 if all(x["result"] in ("ok", "skipped") for x in got) else 1
+
+
+def cmd_remove(a):
+    d = pathlib.Path(os.path.expanduser(a.dir)) if a.dir else default_dir()
+    if not (d / MARK).is_file():
+        raise Stop(f"{d} isn't a sandbox (no {MARK} in it): nothing removed")
+    if not a.yes:
+        raise Stop(f"remove {d}? add --yes")
+    shutil.rmtree(d)
+    print(f"{PROG}: removed {d}")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("new"); p.add_argument("dir", nargs="?"); p.add_argument("--force", action="store_true")
+    p = sub.add_parser("try"); p.add_argument("pairs", nargs="*"); p.add_argument("--dir")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("remove"); p.add_argument("dir", nargs="?"); p.add_argument("--yes", action="store_true")
+    p = sub.add_parser("dryrun"); p.add_argument("--only"); p.add_argument("--list", action="store_true")
+    p.add_argument("--json", action="store_true"); p.add_argument("--keep", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        return {"new": cmd_new, "try": cmd_try, "remove": cmd_remove, "dryrun": cmd_dryrun}[a.cmd](a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

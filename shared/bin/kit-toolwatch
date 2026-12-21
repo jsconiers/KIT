@@ -229,16 +229,32 @@ def list_server(name, spec, timeout):
 
 def load():
     """The record. Missing: the first scan. There but unreadable: LedgerError, so nothing is re-baselined over it."""
-    d = kit_ledger.load(STATE, {}, desk="kit-toolwatch")
+    d = kit_ledger.load(STATE, {}, desk="kit-toolwatch", for_update=True)   # held to the end (1.8.40)
     d.setdefault("servers", {})
     d.setdefault("events", [])
     d.setdefault("held", [])
     return d
 
 
+def recovered_holds():
+    """The holds in toolwatch-held.json, for a scan with no record (1.8.40): it starts from them, so a tool held
+    before is held again rather than taken into a new baseline. [] when there's no copy or it can't be read."""
+    try:
+        held = json.loads(HELD_COPY.read_text(encoding="utf-8")).get("held")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [r for r in held if isinstance(r, str) and r.startswith("mcp__")] if isinstance(held, list) else []
+
+
 def save(d):
-    d["held"] = sorted(rule(s, t) for s, srv in d["servers"].items() for t, r in srv.get("tools", {}).items()
-                       if r.get("state") == "held")
+    held = {rule(s, t) for s, srv in d["servers"].items() for t, r in srv.get("tools", {}).items()
+            if r.get("state") == "held"}
+    # A hold recovered from the copy whose tool no scan has listed since stays held until one does (1.8.40).
+    d["recovered"] = sorted(r for r in d.get("recovered", []) if r not in held and not any(
+        rule(s, t) == r for s, srv in d["servers"].items() for t in srv.get("tools", {})))
+    if not d["recovered"]:
+        d.pop("recovered", None)
+    d["held"] = sorted(held | set(d.get("recovered", [])))
     d["events"] = d["events"][-KEEP_EVENTS:]
     # 1.8.25: the record before is kept as toolwatch.json.prev, and the held list alone goes to toolwatch-held.json,
     # which a run's permission list reads when this record can't be read (kit_permissions.held_tools).
@@ -255,6 +271,9 @@ def event(d, what, server, tool, cls=None, state=None):
 def scan(names=(), quiet=False, as_json=False):
     d = load()
     first = not d.get("scanned")
+    recovered = set(recovered_holds()) if first else set()
+    if recovered:
+        d["recovered"] = sorted(recovered)
     policy = setting("TOOLWATCH_HOLD", "writes") or "writes"
     if policy not in ("writes", "all", "none"):
         policy = "writes"
@@ -292,7 +311,8 @@ def scan(names=(), quiet=False, as_json=False):
             cls, dig = classify(tn, t.get("annotations")), digest(t)
             rec = srv["tools"].get(tn)
             if rec is None:
-                state = "watched" if baseline else ("held" if holds(cls, policy) else "new")
+                state = "held" if rule(name, tn) in recovered else \
+                    "watched" if baseline else ("held" if holds(cls, policy) else "new")
                 srv["tools"][tn] = {"class": cls, "digest": dig, "first_seen": now, "state": state}
                 if not baseline:
                     event(d, "new", name, tn, cls, state)
@@ -326,7 +346,8 @@ def scan(names=(), quiet=False, as_json=False):
         print(f"kit-toolwatch: {ok} of {len(report['servers'])} servers listed; nothing new")
         return 0
     if first:
-        print("The first scan: every tool listed now is the baseline, watched from here on.")
+        print("The first scan: every tool listed now is the baseline, watched from here on."
+              + (f" The {len(recovered)} tool(s) held before (toolwatch-held.json) stay held." if recovered else ""))
     for name, r in report["servers"].items():
         if r["status"] != "ok":
             print(f"{name}: {r['status']}")

@@ -111,6 +111,61 @@ ok(any(r["document"] == "Payments hub GDS" and r["role"] == "Platform lead" for 
    "list reads hand-typed rows, newest first", rows[:2])
 ok("@" not in LEDGER.read_text(), "nothing like an address in the ledger")
 
+# ---- 1.8.40: the decision evidence packet -------------------------------------------------------------------
+LH = LIB / "artifacts/ledger-hub"
+(LH / "drafts").mkdir(parents=True)
+(LH / "meetings").mkdir()
+IA = LH / "drafts/Ledger hub IA v1.0.md"
+IA.write_text("# Ledger hub IA v1.0\n## 5 DR\nActive-passive across two zones.\n")
+(LH / "meetings/2026-10-20 ARB minutes.md").write_text("# ARB minutes\n## Decisions\n| # | Decision |\n|---|---|\n"
+                                                      "| 1 | Next meeting in two weeks |\n| 2 | Active-passive DR |\n")
+(LIB / "decisions").mkdir()
+(LIB / "decisions/ADR-0007-active-passive-dr.md").write_text(
+    "<!-- kit-decisions: source=artifacts/ledger-hub/meetings/2026-10-20 ARB minutes.md#row2 -->\n"
+    "# ADR-0007: Active-passive DR for the ledger hub\n\n| Field | Value |\n|---|---|\n| Status | accepted |\n"
+    "| Date decided | 03-Nov-2026 |\n| Decided by | ARB chair |\n"
+    "| Related documents | Ledger hub IA v1.0; Ledger hub GDS v0.9 |\n\n## Decision\n\n"
+    "Run the ledger hub active-passive across two zones, as Ledger hub IA v1.0 section 5 sets out, over TLS v1.2.\n\n"
+    "## Sources\n\n- Ledger hub IA v1.0\n")
+run("require", "ledger-hub", "ARB chair", "CISO delegate", "--write")
+run("add", "ledger-hub", IA.name, "--by", "ARB chair", "--how", "arb", "--date", "2026-11-03", "--write")
+import hashlib  # noqa: E402
+ia_sha = hashlib.sha256(IA.read_bytes()).hexdigest()
+rc, out, err = run("packet", "ledger-hub", "ADR-0007")
+ok(rc == 0 and out.startswith("# Decision evidence packet: ADR-0007: Active-passive DR for the ledger hub")
+   and "| Status | accepted |" in out and "| Decided by | ARB chair |" in out
+   and "> Run the ledger hub active-passive across two zones" in out
+   and f"| Ledger hub IA | v1.0 | drafts/Ledger hub IA v1.0.md | {ia_sha} | ARB chair (the file matches) |" in out
+   and "| 2026-10-20 ARB minutes.md | row 2 | artifacts/ledger-hub/meetings/2026-10-20 ARB minutes.md |" in out
+   and "TLS" not in out.split("## The sources it cites")[1].split("## The reviewers")[0],
+   "packet: the decision, each cited version with its SHA-256 and who signed it, the minutes; a product's version "
+   "isn't a source", out + err)
+ok("## The reviewers' verdicts" in out and "- Readiness: Not ready" in out and "- reviewer: no note" in out,
+   "packet: the review loop's verdict, with the notes it has and hasn't", out)
+ok(f"| 03-Nov-2026 | Ledger hub IA | v1.0 | ARB chair | arb | {ia_sha} |" in out and "Required: ARB chair, CISO delegate"
+   in out, "packet: the sign-offs of the cited documents, with their hashes", out)
+ok("- Ledger hub IA v1.0 still needs: CISO delegate" in out
+   and "- Ledger hub GDS v0.9 is cited, but no file of that version is in the project" in out
+   and "- Ledger hub GDS v0.9 has no sign-off" in out and "the review loop says: Not ready" in out,
+   "packet: the gaps", out)
+import re as _re  # noqa: E402
+seal = _re.search(r"Packet SHA-256 \(everything above\): ([0-9a-f]{64})", out)
+body = out.split("\nPacket SHA-256")[0]          # the body ends with its own line break
+ok(seal and hashlib.sha256(body.encode("utf-8")).hexdigest() == seal.group(1) and "read-only; --write saves it" in out,
+   "packet: sealed with its own SHA-256; read-only by default", out[-400:])
+rc, out, err = run("packet", "ledger-hub", "7", "--write")
+dest = LH / "decision-packets/ADR-0007-2026-11-05.md"
+ok(rc == 0 and dest.is_file() and "wrote" in out, "packet --write: saved in the project", out + err)
+IA.write_text("# Ledger hub IA v1.0\n## 5 DR\nActive-active after all.\n")
+rc, out, err = run("packet", "ledger-hub", "ADR-0007", "--json")
+d = json.loads(out)
+ia = next(c for c in d["cited"] if c["document"] == "Ledger hub IA")
+ok(rc == 0 and ia["edited_since"] and not ia["signed_hash_matches"]
+   and any("was edited after it was signed off" in g for g in d["gaps"]) and len(d["packet_sha256"]) == 64,
+   "packet --json: an edit after the sign-off is caught", out[:600])
+rc, out, err = run("packet", "ledger-hub", "ADR-0099")
+ok(rc == 2 and "no ADR-0099" in err, "packet: an ADR that isn't there", err)
+
 # A library root reached through a symbolic link (a synced cloud folder, or /var -> /private/var on macOS) still
 # records the file's path inside the project, and a project whose name starts another's doesn't claim its files.
 REAL = TMP / "real-library"

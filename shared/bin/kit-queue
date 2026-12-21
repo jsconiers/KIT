@@ -11,6 +11,8 @@
                                 drop the items the brief has proposed dropping for 3 days (QUEUE_AUTO_DAYS) with
                                 no answer, when they're already shipped or recovered; everything else waits for
                                 your verdict (1.8.32). The morning run calls it with --brief before the model.
+  kit-queue promote             the brief went: what its hygiene list proposed starts its count of days today
+                                (1.8.40; kit-briefprep delivered calls it)
 
 Verdicts for a stale item: keep (stamps it as updated today), drop (moves it to Done as dropped),
 rewrite (adds a "needs rewrite" note and stamps it), merge into H<n> or merge into "<exact title>"
@@ -24,8 +26,11 @@ item by its title, so edits made since the brief don't misdirect it. It backs up
 Settled items (1.8.32): an open item whose own lines say it's already done another way, the connector check's
 "Recovered <date>" note or a "shipped"/"released" note with a version or date, or, for the Kit section, an entry
 in the changelog of a release made after the item was added (installed .install/CHANGELOG.md), is listed as
-settled with the evidence, and the proposed verdict is drop. `hygiene --json` (the brief's run) remembers the day
-each was first proposed, in .install/cache/queue-auto.json. `auto` drops one only when the brief proposed it
+settled with the evidence, and the proposed verdict is drop. `hygiene --json` (the brief's run) stages each, and
+once the brief has gone out `promote` remembers the day it was first proposed, in .install/cache/queue-auto.json
+(1.8.40: the count started when the list was saved, even for a brief that never went). Each settled entry names
+its exact row (its place among items with the same title, and a hash of its lines), and `auto` drops that row
+only; when two open rows are alike, neither goes, and the brief says so. `auto` drops one only when the brief proposed it
 QUEUE_AUTO_DAYS (3) or more days ago, it's still open and still settled, nobody touched it since (a verdict, or
 any edit, stamps it), and no hygiene answer from your phone is waiting for a session. It backs up QUEUE.md first,
 logs each drop in .install/logs/queue-auto.jsonl, and the brief lists what went. A kept settled item isn't
@@ -88,18 +93,35 @@ def save_auto(state):
 
 
 def remember_proposals(h):
-    """The day each settled item was first proposed in a saved hygiene list (the brief's): kit-queue auto counts
-    the days from it. An item no longer settled (or gone) is forgotten, so a new proposal starts the count again."""
+    """A saved hygiene list (the brief's) stages its settled items (1.8.40): the count of days kit-queue auto waits
+    starts only once a brief that proposed them went out (kit-queue promote, which the run calls after delivery),
+    not when the list was saved, so a canceled run or a brief that never arrived starts no clock. An item no longer
+    settled (or gone) is forgotten, so a new proposal starts the count again."""
     state = load_auto()
     now = {q.settled_key(e["item"]): e for e in h["entries"] if e["kind"] == "settled"}
-    kept = {}
+    kept, staged = {}, {}
     for key, e in now.items():
-        rec = state["proposed"].get(key) or {"first": q.today().isoformat()}
-        rec["evidence"] = e["evidence"]
-        kept[key] = rec
-    if kept != state["proposed"]:
+        if key in state["proposed"]:
+            rec = dict(state["proposed"][key], evidence=e["evidence"])
+            kept[key] = rec
+        else:
+            staged[key] = {"evidence": e["evidence"], "staged": q.today().isoformat()}
+    if kept != state["proposed"] or staged != state.get("staged", {}):
         state["proposed"] = kept
+        state["staged"] = staged
         save_auto(state)
+
+
+def promote():
+    """The brief went: what it proposed starts its count today (1.8.40). Called by kit-briefprep delivered."""
+    state = load_auto()
+    staged = state.pop("staged", {}) or {}
+    if not staged:
+        return 0
+    for key, rec in staged.items():
+        state["proposed"].setdefault(key, {"first": q.today().isoformat(), "evidence": rec.get("evidence", "")})
+    save_auto(state)
+    return len(staged)
 
 
 def mark_auto(h):
@@ -231,8 +253,8 @@ def merge(lines, src, dst, log):
     log.append(f"merged \"{a['title']}\" into \"{b['title']}\"")
 
 
-def drop(lines, r, log, why=None):
-    it = locate(lines, r)
+def drop(lines, r, log, why=None, it=None):
+    it = it or locate(lines, r)
     if not it:
         log.append(f"skipped drop: not found (\"{r['title']}\")")
         return
@@ -358,7 +380,7 @@ def auto(args):
         h = q.hygiene(lines, 7, ignored(), changelog=changelog())
         now = {q.settled_key(e["item"]): e for e in h["entries"] if e["kind"] == "settled"}
         t = q.today()
-        due, later = [], []
+        due, later, ambiguous = [], [], []
         for key, rec in sorted(state["proposed"].items()):
             e = now.get(key)
             if not e:
@@ -367,8 +389,9 @@ def auto(args):
                 first = dt.date.fromisoformat(rec.get("first", ""))
             except ValueError:
                 continue
-            it = locate(lines, e["item"])
+            it = q.exact_row(lines, e["item"])
             if not it:
+                ambiguous.append(e)       # two rows alike, or none: left open, for you to settle (1.8.40)
                 continue
             touched = max([d for d in (it["updated"], it["added"]) if d], default=None)
             if touched and touched > first:
@@ -379,6 +402,11 @@ def auto(args):
                    "from your phone is waiting for a session, so nothing was dropped.")
             print(("Queue: dropped by itself\n" + msg) if args.brief else f"kit-queue: {msg}")
             return 0
+        if ambiguous:
+            names = ", ".join(f"\"{e['item']['title']}\"" for e in ambiguous[:3])
+            print(("Queue: left open\n" if args.brief else "kit-queue: ")
+                  + f"{len(ambiguous)} settled item{'s' if len(ambiguous) != 1 else ''} share a title with another "
+                  f"open item ({names}), so neither was dropped; say which in a session (kit-queue apply).")
         if not due:
             if not args.brief:
                 print(f"kit-queue: nothing due ({len(later)} waiting for {days} days with no answer)")
@@ -386,7 +414,7 @@ def auto(args):
         before = list(lines)
         log = []
         for e in due:
-            drop(lines, e["item"], log, why=e["evidence"])
+            drop(lines, e["item"], log, why=e["evidence"], it=q.exact_row(lines, e["item"]))
         if args.dry_run:
             print("Queue: would be dropped by itself" if args.brief else "kit-queue: dry run; nothing changed")
             for e in due:
@@ -438,7 +466,11 @@ def main(argv):
     au.add_argument("--days", type=int)
     au.add_argument("--dry-run", action="store_true")
     au.add_argument("--brief", action="store_true", help="print the brief's section (nothing when nothing went)")
+    sub.add_parser("promote")
     args = ap.parse_args(argv)
+    if args.cmd == "promote":
+        promote()
+        return 0
     if not q.QUEUE.exists():
         if args.cmd == "auto":      # the morning run calls it whether or not there's a queue
             return 0

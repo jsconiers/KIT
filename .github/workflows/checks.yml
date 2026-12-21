@@ -252,6 +252,17 @@ jobs:
           python3 tests/test_version_claims.py
           python3 tests/test_lane.py
           python3 tests/test_second_opinion_astra.py
+      - name: 1.8.40 tests (text-back's test mode, the draft-to-thread check, CMDB counts, the sandbox, ledger holds, dry runs)
+        run: |
+          python3 tests/test_textback_dry.py
+          python3 tests/test_threadcheck.py
+          python3 tests/test_cmdb.py
+          python3 tests/test_sandbox.py
+          python3 tests/test_kit_ledger.py
+          python3 tests/test_ledger_hold.py
+          python3 tests/test_dryrun.py
+          python3 tests/test_deliver_split.py
+          python3 tests/test_inbox_intake.py
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -367,6 +378,11 @@ jobs:
           python tests/test_vendor_claims.py
           python tests/test_blurbs.py
           python tests/test_version_claims.py
+      - name: Draft-to-thread check, CMDB counts, and ledger holds tests on Windows
+        run: |
+          python tests/test_threadcheck.py
+          python tests/test_cmdb.py
+          python tests/test_ledger_hold.py
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |

@@ -385,6 +385,100 @@ check(rc == 0 and "Removed the writing goal for Hand Count" in o, "--clear", o +
 rc, o, e = run("pace", "New One", "--target", "1000")
 check(rc == 1 and "needs --target and --deadline" in e, "a goal needs a date", e)
 
+# ---------------------------------------------------------------- 1.8.40: the editorial freeze
+ms = tmp / "lamp.md"
+ms.write_text("# Chapter 1\n\nEliah walked to the well at dawn.\n\nThe road was long and dusty.\n\n# Chapter 2\n\n"
+              "Mirah waited by the gate.\n\nShe sang an old song.\n", encoding="utf-8")
+rc, o, e = run("freeze", "The Lamp and the Road", "--file", str(ms), "--milestone", "after copyediting")
+check(rc == 0 and "The Lamp and the Road: frozen after copyediting (Thu 10-Dec-2026): 4 paragraphs, 23 words." in o,
+      "freeze: the manuscript locked at a named milestone", o + e)
+fz = kit / "author/freeze"
+check((fz / ".gitignore").read_text() == "*\n" and oct((fz / "the-lamp-and-the-road").stat().st_mode & 0o777) == "0o700",
+      "the frozen text is owner-only and never in Kit's history")
+rc, o, e = run("freeze", "The Lamp and the Road", "--file", str(ms), "--milestone", "After copyediting")
+check(rc == 1 and "already frozen after copyediting" in e, "the same milestone twice is refused", e)
+ms.write_text("# Chapter 1\n\nEliah walked to the well before dawn.\n\n# Chapter 2\n\nMirah waited by the gate.\n\n"
+              "A stranger came with news from the north.\n\nShe sang an old song.\n", encoding="utf-8")
+rc, o, e = run("freeze", "The Lamp and the Road", "changes")
+check(rc == 0 and "3 changes since it was frozen after copyediting (Thu 10-Dec-2026); 23 words then, 25 now." in o
+      and "## Chapter 1" in o and "- [ ] paragraph 1, changed: …to the well [-at-]{+before+} dawn.…" in o
+      and "- [ ] paragraph 2 (as frozen), removed: \u201cThe road was long and dusty.\u201d (6 words)" in o
+      and "## Chapter 2" in o and "- [ ] paragraph 2, added: \u201cA stranger came with news from the north.\u201d (8 words)" in o,
+      "changes: every paragraph changed, removed, or added since, by chapter, as a checklist", o + e)
+rc, o, e = run("freeze", "The Lamp and the Road", "changes", "--write")
+saved = fz / "the-lamp-and-the-road/changes-after-copyediting-2026-12-10.md"
+check(rc == 0 and saved.is_file() and "Decide which need a second proof:" in saved.read_text(encoding="utf-8"),
+      "changes --write saves the checklist beside the freeze", o + e)
+rc, o, e = run("freeze")
+check("The Lamp and the Road: frozen after copyediting (Thu 10-Dec-2026), 23 words" in o, "freeze: the list", o)
+rc, o, e = run("freeze", "The Lamp and the Road", "changes", "--milestone", "after proofs")
+check(rc == 1 and "no freeze 'after proofs'" in e, "a milestone that isn't there", e)
+
+# ---------------------------------------------------------------- 1.8.40: the rights and permissions log
+rt = tmp / "lamp-rights.md"
+rt.write_text(
+    "Copyright page. Scripture quotations are taken from the Holy Bible, New International Version.\n\n"
+    "# Chapter 1\n\n\u201cLight rises on the patient road and the morning keeps its word\u201d (Romans 5:8). We begin.\n\n"
+    "The psalmist sings, \u201cThe Lord is my shepherd, I lack nothing\u201d (Psalm 23:1-3, ESV).\n\n"
+    "See Romans 8:28 for more on this.\n\n"
+    "> The morning bell is ringing clear\n> Across the valley wide\n> \u2014 A. Hymnwriter\n\n"
+    "\u201cLong quotation from a modern author that runs on for more than twenty-five words so that it counts as a "
+    "quotation needing a decision about permission and fair use here today,\u201d \u2014 Ann Writer, Modern Book\n\n"
+    "![Sunrise over the hills](images/sunrise.jpg)\n", encoding="utf-8")
+rc, o, e = run("rights", "The Lamp and the Road", "scan", str(rt))
+check(rc == 0 and "Scripture in the NIV unless tagged; 3 quotation(s), song(s) or poem(s), and image(s)" in o
+      and "NIV: 1 verse, within Biblica's limit of 500 verses and under 25% of the text" in o
+      and "ESV: 3 verses, within Crossway's limit" in o and "Romans" not in o
+      and "song or poem (Chapter 1): \u201cThe morning bell is ringing clear / Across the valley wide\u201d \u2014 A. Hymnwriter" in o
+      and "\u2014 Ann Writer, Modern Book [to-check]" in o and "image (Chapter 1, paragraph 6)" in o
+      and "Read-only: --write keeps it" in o and not (kit / "author/rights").exists(),
+      "scan: the translation from the copyright page, verses against each limit, a reference only not counted, the "
+      "quotation, the song, the image; read-only", o + e)
+small = tmp / "small.md"
+small.write_text("\u201cLight rises on the patient road and the morning keeps its word\u201d (Romans 5:8). Amen.\n",
+                 encoding="utf-8")
+rc, o, e = run("rights", "The Lamp and the Road", "scan", str(small), "--translation", "NIV")
+check("! NIV: 1 verse, over its limit (" in o and "of the text, at or over its 25%): written permission from Biblica is needed"
+      in o, "scan: a translation over its share of the text needs permission", o + e)
+rc, o, e = run("rights", "The Lamp and the Road", "scan", str(rt), "--write")
+log = json.loads((kit / "author/rights/the-lamp-and-the-road.json").read_text(encoding="utf-8"))
+check(rc == 0 and [i["id"] for i in log["items"]] == ["R1", "R2", "R3"] and log["default"] == "NIV"
+      and log["bible"]["ESV"]["verses"] == 3, "scan --write: kept, numbered", log)
+ids = {i["kind"]: i["id"] for i in log["items"]}
+rc, o, e = run("rights", "The Lamp and the Road", "set", ids["song or poem"], "public-domain", "--note", "1850 hymnal")
+rc, o, e = run("rights", "The Lamp and the Road", "set", ids["image"], "own")
+rc, o, e = run("rights", "The Lamp and the Road", "set", ids["quotation"], "granted")
+check(rc == 1 and "keeps its terms" in e, "granted only with its terms", e)
+rc, o, e = run("rights", "The Lamp and the Road", "grant", ids["quotation"], "--from", "Modern House", "--uses", "print",
+               "--languages", "English", "--expires", "2027-01-01")
+check(rc == 0 and "! the grant covers print; the book is also ebook" in o
+      and "! the grant expires Fri 01-Jan-2027, before the launch Tue 19-Jan-2027" in o,
+      "grant: a format it doesn't cover and an expiry before the launch are flagged", o + e)
+run("book", "set", "The Lamp and the Road", "--language", "Spanish")
+rc, o, e = run("rights", "The Lamp and the Road")
+check("the grant is for English; the book is in Spanish" in o and "[public-domain]" in o and "[own]" in o
+      and "from Modern House; uses print; languages English; expires Fri 01-Jan-2027" in o, "the log: decisions, terms, "
+      "and another language flagged", o)
+rc, o, e = run("rights")
+check("The Lamp and the Road: 3 item(s), 2 translation(s); 1 to clear before the launch Tue 19-Jan-2027" in o,
+      "rights: every book's count", o)
+rc, o, e = run("brief", "weekly")
+check("Rights to clear before print for The Lamp and the Road: 1" in o, "weekly: rights not cleared before a launch", o)
+run("book", "add", "Second Book", "--launch", "2027-06-01")
+rc, o, e = run("rights", "Second Book", "scan", str(rt), "--write")
+check("! granted for The Lamp and the Road, not for this book" in o, "the same quotation in another book: its grant "
+      "doesn't carry over", o)
+rt.write_text(rt.read_text(encoding="utf-8").replace("> The morning bell is ringing clear\n> Across the valley wide\n"
+                                                     "> \u2014 A. Hymnwriter\n\n", ""), encoding="utf-8")
+rc, o, e = run("rights", "The Lamp and the Road", "scan", str(rt), "--write")
+log = json.loads((kit / "author/rights/the-lamp-and-the-road.json").read_text(encoding="utf-8"))
+st = {i["id"]: i["status"] for i in log["items"]}
+check("1 no longer in it" in o and st[ids["song or poem"]] == "not-in-it-now" and st[ids["quotation"]] == "granted",
+      "a rescan keeps the decisions, and marks what's no longer in it", o)
+rc, o, e = run("rights", "limits")
+check(rc == 0 and "NIV     500 verses, under 25% of the work's text" in o and "NASB   1000 verses, under 50%" in o
+      and "KJV   public domain in the US" in o, "limits: the translations' notices", o)
+
 shutil.rmtree(tmp)
 print(f"\n{'FAILED' if fails else 'passed'}: kit-author, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

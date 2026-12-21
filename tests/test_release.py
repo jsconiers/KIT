@@ -176,6 +176,11 @@ rc, out, err = rel("1.7.1", "--no-zip", "--build-docs", f'{build} && exit 3')
 ok(rc == 1 and "--build-docs failed (exit 3)" in err and head() == before
    and (R / "docs/GUIDE.docx").read_bytes() == b"PK fake" and (R / "VERSION").read_text() == "1.7.0\n"
    and sh("git", "status", "--porcelain").stdout.strip() == "", "a failing --build-docs puts everything back", out + err)
+(R / "docs/my-notes.md").write_text("a draft of my own\n")       # 1.8.40 (N11): an untracked draft in docs/
+rc, out, err = rel("1.7.1", "--no-zip", "--build-docs", build)
+ok(rc == 1 and "my-notes.md" in err and head() == before and (R / "docs/my-notes.md").exists(),
+   "--build-docs with an untracked file in docs/: refused before anything, the draft left alone", out + err)
+(R / "docs/my-notes.md").unlink()
 rc, out, err = rel("1.7.1", "--no-zip", "--build-docs", build)
 files = sh("git", "show", "--name-only", "--format=", "HEAD").stdout.split()
 ok(rc == 0 and "docs/GUIDE.docx" in files and "VERSION" in files and "rebuild the Word" not in out

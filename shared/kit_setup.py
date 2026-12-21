@@ -227,12 +227,20 @@ ALLOW += [
     # kit-links: The cross-reference graph reads the library and Kit's [work] queue items, and writes, only with
     # --write, a report in the project's reviews/.
     "Bash(kit-links)", "Bash(kit-links *)",
-    # kit-vendors: The vendor evaluation desk's reading commands, and the claims log's list, due, and brief; the
-    # rest change an evaluation or the claims log in the library, or write a file you name, so Claude Code asks.
+    # kit-vendors: The vendor evaluation desk's reading commands, and the claims log's and the exit-plan
+    # register's list, due, and brief; the rest change an evaluation, the claims log, or the register in the
+    # library, or write a file you name, so Claude Code asks.
     "Bash(kit-vendors)", "Bash(kit-vendors list)", "Bash(kit-vendors list *)", "Bash(kit-vendors due)",
     "Bash(kit-vendors due *)", "Bash(kit-vendors show *)", "Bash(kit-vendors gaps *)", "Bash(kit-vendors claims)",
     "Bash(kit-vendors claims list)", "Bash(kit-vendors claims list *)", "Bash(kit-vendors claims due)",
     "Bash(kit-vendors claims due *)", "Bash(kit-vendors claims brief)", "Bash(kit-vendors claims brief *)",
+    "Bash(kit-vendors sensitivity *)", "Bash(kit-vendors exits)", "Bash(kit-vendors exits list)",
+    "Bash(kit-vendors exits list *)", "Bash(kit-vendors exits due)", "Bash(kit-vendors exits due *)",
+    "Bash(kit-vendors exits brief)",
+    # kit-cmdb: Its reading commands: the counts cited, the check against the latest snapshot, and the
+    # difference between snapshots; cite, uncite, snapshot, and check --write change the library, so they ask.
+    "Bash(kit-cmdb cites)", "Bash(kit-cmdb cites *)", "Bash(kit-cmdb check)", "Bash(kit-cmdb diff)",
+    "Bash(kit-cmdb diff *)", "Bash(kit-cmdb brief)",
     # kit-wsjf: It reads the demand register and writes only Kit's own briefs.
     "Bash(kit-wsjf)", "Bash(kit-wsjf *)",
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
@@ -305,6 +313,9 @@ ALLOW += [
     "Bash(kit-textaudit)", "Bash(kit-textaudit *)",
     # kit-audience: It only reads; --write keeps the preview in briefs/.
     "Bash(kit-audience)", "Bash(kit-audience *)",
+    # kit-sandbox: try reads the sandbox and your config and changes neither; dryrun works only in throwaway
+    # folders of its own and deletes them after; new and remove build or delete a folder, so they ask.
+    "Bash(kit-sandbox try *)", "Bash(kit-sandbox dryrun)", "Bash(kit-sandbox dryrun *)",
     # kit-quietday: It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt,
     # and its state.
     "Bash(kit-quietday)", "Bash(kit-quietday *)",

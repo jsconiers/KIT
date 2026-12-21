@@ -11,7 +11,9 @@ install still checks out (1.8.33). The selftest job runs it overnight.
                          (skipped while Kit is paused, kit-pause)
   kit-selftest status [--json]   the last full run: when, how many passed and failed, which failed, how long
                                  (a run with --only is kept apart, in selftest-partial.json)
-  kit-selftest show [NAME]       a failed test's last lines (all the failures', without NAME)
+  kit-selftest show [NAME] [--partial]
+                                 a failed test's last lines (all the failures', without NAME), from the last full
+                                 run; --partial: from the last run with --only, which keeps its own (1.8.40)
   kit-selftest brief             one line for the morning brief: all passed, which failed, or that it hasn't run
                                  for SELFTEST_STALE_HOURS (36); nothing when SELFTEST is off
 
@@ -36,6 +38,7 @@ LOGS = KIT / ".install/logs"
 RESULT = LOGS / "selftest.json"
 LOG = LOGS / "selftest.log"
 FAILS = LOGS / "selftest-failures"
+FAILS_PARTIAL = LOGS / "selftest-failures-partial"     # a run with --only keeps its own (1.8.40)
 CONFIG = KIT / ".install/shared/morning/config"
 PAUSED = KIT / ".install/PAUSED"
 # They time a wait or a time limit, so they run alone (the same list as .github/scripts/run_tests.py).
@@ -138,19 +141,22 @@ def cmd_run(a):
             print(f"{'ok  ' if r['status'] == 'passed' else 'FAIL'} {r['name']:<36} {r['seconds']:>6.1f}s  "
                   f"{r['summary'][:80]}")
     failed = [r for r in results if r["status"] != "passed"]
-    FAILS.mkdir(parents=True, exist_ok=True)
-    for old in FAILS.glob("*.txt"):
+    # A run of some tests (--only) keeps its failures apart (1.8.40): it used to clear the full run's, so the brief
+    # named an overnight failure whose lines were gone.
+    where = FAILS_PARTIAL if a.only else FAILS
+    where.mkdir(parents=True, exist_ok=True)
+    for old in where.glob("*.txt"):
         try:
             old.unlink()
         except OSError:
             pass
     for r in failed:
-        write_private(FAILS / f"{r['name']}.txt", f"{r['name']}: {r['status']} after {r['seconds']} s\n\n"
+        write_private(where / f"{r['name']}.txt", f"{r['name']}: {r['status']} after {r['seconds']} s\n\n"
                       + "\n".join(r["tail"]) + "\n")
     record = {"started": started.isoformat(), "finished": now().isoformat(), "seconds": round(time.time() - t0),
               "total": len(results), "passed": len(results) - len(failed),
               "failed": [{"name": r["name"], "status": r["status"], "summary": r["summary"]} for r in failed],
-              "only": bool(a.only), "dir": str(TESTS)}
+              "only": bool(a.only), "dir": str(TESTS), "failures": str(where)}
     # A run of some tests only (--only) never stands in for the full overnight one the brief reports.
     write_private(RESULT if not a.only else LOGS / "selftest-partial.json", json.dumps(record, indent=1) + "\n")
     line = (f"{started:%Y-%m-%d %H:%M} {len(results) - len(failed)} of {len(results)} passed"
@@ -185,7 +191,7 @@ def cmd_status(a):
 
 
 def cmd_show(a):
-    files = sorted(FAILS.glob("*.txt"))
+    files = sorted((FAILS_PARTIAL if getattr(a, "partial", False) else FAILS).glob("*.txt"))
     if a.name:
         files = [f for f in files if f.stem in (a.name, a.name + ".py", a.name + ".sh") or f.stem == a.name]
     if not files:
@@ -233,6 +239,7 @@ def main(argv):
     s.add_argument("--json", action="store_true")
     sh = sub.add_parser("show")
     sh.add_argument("name", nargs="?")
+    sh.add_argument("--partial", action="store_true", help="the last run with --only")
     sub.add_parser("brief")
     a = ap.parse_args(argv)
     if a.cmd == "run":

@@ -345,6 +345,18 @@
         "edit": true
       }
     },
+    "WRAP_UNFINISHED": {
+      "type": "string",
+      "description": "The end-of-day wrap's five-minute walk-through: follow-ups not yet filed, promises not settled, and drafts waiting on a decision.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Unfinished business in the end-of-day wrap",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "EOD": {
       "type": "string",
       "description": "A short wrap of the day at its end.",
@@ -3200,7 +3212,7 @@
     },
     "KITMAIL_ME": {
       "type": "string",
-      "description": "With classic Outlook: other addresses meeting invitations reach you at (aliases) and other forms of your name, separated by semicolons, so kitmail finds your answer to a meeting; your Outlook accounts' addresses and names, and OWNER_NAME, count already.",
+      "description": "With classic Outlook: other addresses meeting invitations reach you at (aliases) and other forms of your name, separated by semicolons, so kitmail finds your answer to a meeting; your Outlook accounts' addresses and names, and OWNER_NAME, count already; the draft-to-thread check (THREADCHECK) uses them too, so you're never counted as left off.",
       "x-kit": {
         "group": "connectors",
         "label": "Outlook: your aliases and names"
@@ -3385,6 +3397,18 @@
         "edit": true
       }
     },
+    "THREADCHECK": {
+      "type": "string",
+      "description": "Before a reply draft opens, check it against its thread: who's left off or added, a question it may not answer, an attachment it promises but can't carry.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Check a reply against its thread",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "SELFTEST": {
       "type": "string",
       "description": "Run Kit's own tests overnight (kit-selftest) and put one line in the morning brief.",
@@ -3419,6 +3443,54 @@
         "label": "Cost-of-delay order in the weekly review",
         "value": {
           "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "CMDB_EXPORT": {
+      "type": "string",
+      "description": "The CMDB export kit-cmdb keeps each week: a CSV, or a folder whose newest CSV is used.",
+      "x-kit": {
+        "group": "documents",
+        "label": "CMDB export (a CSV or a folder)",
+        "value": {
+          "kind": "path"
+        },
+        "edit": true
+      }
+    },
+    "CMDB_EXPORT_CMD": {
+      "type": "string",
+      "description": "A command that prints the CMDB export as CSV, for kit-cmdb's weekly snapshot.",
+      "x-kit": {
+        "group": "documents",
+        "label": "CMDB export command"
+      }
+    },
+    "CMDB_DRIFT_PCT": {
+      "type": "string",
+      "description": "How far, in percent, a cited CMDB count may drift from the latest export before it's flagged.",
+      "x-kit": {
+        "group": "documents",
+        "label": "CMDB counts: drift that's flagged",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 100
+        },
+        "edit": true
+      }
+    },
+    "CMDB_KEEP": {
+      "type": "string",
+      "description": "How many CMDB snapshots kit-cmdb keeps.",
+      "x-kit": {
+        "group": "documents",
+        "label": "CMDB snapshots kept",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 200
         },
         "edit": true
       }

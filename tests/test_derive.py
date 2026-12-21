@@ -200,9 +200,111 @@ try:
 
     code, out = run("plan", master, "--only", "nobody")
     ok(code == 2 and "no copy named 'nobody'" in out, "an unknown copy name: usage problem", out)
+    good_manifest = (LIB / "Payments GDS (master).derive.json").read_text()
     (LIB / "Payments GDS (master).derive.json").write_text("{}")
     code, out = run("plan", master)
     ok(code == 2 and "names no copies" in out, "a manifest with no copies", out)
+    # ---- 1.8.40: a dropped section's comments, notes, and pictures stay out (N09); a heading used twice keeps its
+    # place (N13); a damaged history stops the push (N27).
+    import importlib.machinery
+    import importlib.util
+    ld = importlib.machinery.SourceFileLoader("kit_derive_mod", str(TOOL))
+    kd = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(kd)
+    R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' \
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    rich = LIB / "Rich (master).docx"
+    package(rich, "2.0", "DOC-RICH", "Rich (master)")
+    with zipfile.ZipFile(rich) as z:
+        parts = {i.filename: z.read(i.filename) for i in z.infolist()}
+    doc = parts["word/document.xml"].decode()
+    doc = doc.replace(f"<w:document {W}>", f"<w:document {W} {R}>")
+    doc = doc.replace("Vendor rate limits.</w:t></w:r>",
+                      'Vendor rate limits.</w:t></w:r><w:commentRangeStart w:id="4"/><w:r><w:t>k</w:t></w:r>'
+                      '<w:commentRangeEnd w:id="4"/><w:r><w:commentReference w:id="4"/></w:r>'
+                      '<w:r><w:footnoteReference w:id="3"/></w:r>')
+    doc = doc.replace("Thread pools sized at 64.</w:t></w:r>",
+                      'Thread pools sized at 64.</w:t></w:r><w:commentRangeStart w:id="5"/><w:r><w:t>s</w:t></w:r>'
+                      '<w:commentRangeEnd w:id="5"/><w:r><w:commentReference w:id="5"/></w:r>'
+                      '<w:r><w:footnoteReference w:id="2"/></w:r>'
+                      '<w:r><w:drawing><a:blip r:embed="rId9"/></w:drawing></w:r>')
+    parts["word/document.xml"] = doc.encode()
+    WNS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' \
+          'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"'
+    parts["word/comments.xml"] = (f'<w:comments {WNS}>'
+                                  '<w:comment w:id="4" w:author="A"><w:p w14:paraId="0000AAAA"><w:r><w:t>KEPTCOMMENT</w:t>'
+                                  '</w:r></w:p></w:comment><w:comment w:id="5" w:author="B"><w:p w14:paraId="0000BBBB">'
+                                  '<w:r><w:t>SECRETCOMMENT about the pools</w:t></w:r></w:p></w:comment></w:comments>').encode()
+    parts["word/commentsExtended.xml"] = ('<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/'
+                                          'wordml"><w15:commentEx w15:paraId="0000AAAA" w15:done="0"/><w15:commentEx '
+                                          'w15:paraId="0000BBBB" w15:done="0"/></w15:commentsEx>').encode()
+    parts["word/footnotes.xml"] = (f'<w:footnotes {WNS}><w:footnote w:type="separator" w:id="-1"><w:p/></w:footnote>'
+                                   '<w:footnote w:type="continuationSeparator" w:id="0"><w:p/></w:footnote>'
+                                   '<w:footnote w:id="2"><w:p><w:r><w:t>SECRETFOOTNOTE</w:t></w:r></w:p></w:footnote>'
+                                   '<w:footnote w:id="3"><w:p><w:r><w:t>KEPTFOOTNOTE</w:t></w:r></w:p></w:footnote>'
+                                   '</w:footnotes>').encode()
+    parts["word/media/image1.png"] = b"\x89PNG SECRETIMAGEBYTES"
+    rels = parts["word/_rels/document.xml.rels"].decode().replace("</Relationships>", (
+        '<Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>'
+        '<Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>'
+        '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>'
+        '<Relationship Id="rId10" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>'
+        '</Relationships>'))
+    parts["word/_rels/document.xml.rels"] = rels.encode()
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        b"</Types>", b'<Default Extension="png" ContentType="image/png"/></Types>')
+    with zipfile.ZipFile(rich, "w") as z:
+        for n, d in parts.items():
+            z.writestr(n, d)
+    data, kept, dropped = kd.build(rich, LIB / "nope.docx", {"drop": ["Appendix C*"]})
+    with zipfile.ZipFile(__import__("io").BytesIO(data)) as z:
+        got = {i.filename: z.read(i.filename) for i in z.infolist()}
+    blob = b"".join(got.values())
+    ok(dropped == ["Appendix C: Engineering notes"] and b"SECRETCOMMENT" not in blob and b"SECRETFOOTNOTE" not in blob
+       and b"SECRETIMAGEBYTES" not in blob and "word/media/image1.png" not in got and b'Id="rId9"' not in blob
+       and b'0000BBBB' not in got.get("word/commentsExtended.xml", b""),
+       "N09: a dropped section's comment, footnote, and picture are nowhere in the copy's package", sorted(got))
+    ok(b"KEPTCOMMENT" in got["word/comments.xml"] and b"KEPTFOOTNOTE" in got["word/footnotes.xml"]
+       and b'w:type="separator"' in got["word/footnotes.xml"] and b"0000AAAA" in got["word/commentsExtended.xml"],
+       "and what the kept sections use (a comment, a footnote, the separators) stays")
+    ok(not kd.leftovers(got), "the copy passes the leftovers check", kd.leftovers(got))
+    bad = dict(got)
+    bad["word/footnotes.xml"] = got["word/footnotes.xml"].replace(b"</w:footnotes>",
+                                                                  b'<w:footnote w:id="9"><w:p/></w:footnote></w:footnotes>')
+    ok(kd.leftovers(bad) == ["footnote 9"], "a note nothing refers to is caught", kd.leftovers(bad))
+    # N13: two sections with one heading
+    twice = LIB / "Twice.docx"
+    package(twice, "1", "DOC-T", "Twice", extra="")
+    with zipfile.ZipFile(twice) as z:
+        tparts = {i.filename: z.read(i.filename) for i in z.infolist()}
+
+    def with_risks(first, second):
+        d = tparts["word/document.xml"].decode().replace(
+            p("Risks", "Heading1") + p("Vendor rate limits."),
+            p("Risks", "Heading1") + p(first) + p("Operations", "Heading1") + p("Runbooks.") + p("Risks", "Heading1")
+            + p(second))
+        path = LIB / f"twice-{abs(hash((first, second)))}.docx"
+        with zipfile.ZipFile(path, "w") as z:
+            for n, v in tparts.items():
+                z.writestr(n, d.encode() if n == "word/document.xml" else v)
+        return path
+    a = kd.section_hashes(with_risks("First risk.", "Second risk."))
+    b = kd.section_hashes(with_risks("First risk, edited.", "Second risk."))
+    ok("Risks" in a and "Risks #2" in a and kd.diff(a, b)[0] == ["Risks"],
+       "N13: a heading used twice keeps its place, and an edit to the first is seen", (sorted(a), kd.diff(a, b)))
+    # N27: a damaged history stops plan and push; save keeps the last good one
+    stfiles = [f for f in (T / "derive").glob("*.json")]
+    ok(stfiles and all(f.with_name(f.name + ".prev").exists() for f in stfiles),
+       "each save keeps the last good history beside it (.prev)", [f.name for f in (T / "derive").iterdir()])
+    (LIB / "Payments GDS (master).derive.json").write_text(good_manifest)
+    for f in stfiles:
+        f.write_text('{"copies": ')
+    code, out = run("plan", master)
+    ok(code != 0 and "can't be read" in out and ".prev" in out, "a damaged history: plan stops and names the good copy",
+       out[-300:])
+    before_exec = exec_copy.read_bytes()
+    code, out = run("push", master, "--yes")
+    ok(code != 0 and exec_copy.read_bytes() == before_exec, "and push writes nothing", out[-300:])
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

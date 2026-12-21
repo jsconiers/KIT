@@ -116,8 +116,13 @@ ok("Not done yet" not in sett and "Write notes for the released 2.0 deck" not in
 ok(not any(e["kind"] == "stale" and e["item"]["title"] in sett for e in h["entries"]),
    "a settled item isn't listed twice as stale")
 state = json.loads(AUTO.read_text())
-ok(len(state["proposed"]) == 2 and all(v["first"] == TODAY.isoformat() for v in state["proposed"].values()),
-   "the saved run remembers the day each was first proposed", state)
+ok(len(state.get("staged", {})) == 2 and not state["proposed"],
+   "a saved run stages them: no count starts until the brief goes out (1.8.40)", state)
+ok("nothing proposed" in run("auto").stdout, "a run that never delivered (canceled) starts no count", state)
+run("promote")
+state = json.loads(AUTO.read_text())
+ok(len(state["proposed"]) == 2 and all(v["first"] == TODAY.isoformat() for v in state["proposed"].values())
+   and not state.get("staged"), "once the brief went (promote), each counts from today", state)
 ok(sett[fix]["auto"] is True and sett[fix]["auto_from"] == (TODAY + dt.timedelta(days=3)).isoformat(),
    "each settled entry says auto drops it, and from which day", sett[fix])
 saved = json.loads((KIT / "briefs/hygiene.json").read_text())
@@ -162,6 +167,7 @@ Q.write_text(FIXTURE.replace(f"(added {d(12)}, updated {d(12)})", f"(added {d(12
 AUTO.unlink()
 (KIT / "briefs/phone-approvals.md").unlink()
 run("hygiene", "--json")
+run("promote")
 state = json.loads(AUTO.read_text())
 for v in state["proposed"].values():
     v["first"] = iso(4)
@@ -179,6 +185,55 @@ ok(r.returncode == 0 and not any(e["kind"] == "settled" for e in h["entries"]), 
 (KIT / ".install/shared/morning/config").write_text('QUEUE_AUTO="off"\n')
 r = run("auto")
 ok("auto is off" in r.stdout, "QUEUE_AUTO=off turns it off", r.stdout)
+
+# 1.8.40 (N04): of two items with one title, the settled one goes and the open one stays; two alike, neither goes.
+(KIT / ".install/shared/morning/config").write_text('QUEUE_AUTO_DAYS="3"\n')
+TWO = f"""# Queue
+
+## Owner
+
+- [ ] **Publish deck** (added {d(10)})
+  - client A: still drafting
+- [ ] **Publish deck**: shipped {d(4)} (added {d(10)})
+  - client B: sent
+
+## Done
+"""
+Q.write_text(TWO)
+AUTO.unlink(missing_ok=True)
+h = json.loads(run("hygiene", "--json").stdout)
+sett = [e for e in h["entries"] if e["kind"] == "settled"]
+ok(len(sett) == 1 and sett[0]["item"]["occurrence"] == 2 and sett[0]["item"]["of"] == 2 and sett[0]["item"]["digest"],
+   "the settled entry names its exact row: the second of two with that title", sett)
+run("promote")
+state = json.loads(AUTO.read_text())
+for v in state["proposed"].values():
+    v["first"] = iso(3)
+AUTO.write_text(json.dumps(state))
+r = run("auto", "--brief")
+open_part, done_part = Q.read_text().split("## Done")
+ok("client A: still drafting" in open_part and "client B" not in open_part and "Publish deck" in done_part,
+   "auto drops the settled row (client B) and leaves the open one (client A)", (r.stdout, Q.read_text()))
+SAME = f"""# Queue
+
+## Owner
+
+- [ ] **Publish deck**: shipped {d(4)} (added {d(10)})
+- [ ] **Publish deck**: shipped {d(4)} (added {d(10)})
+
+## Done
+"""
+Q.write_text(SAME)
+AUTO.unlink(missing_ok=True)
+run("hygiene", "--json")
+run("promote")
+state = json.loads(AUTO.read_text())
+for v in state["proposed"].values():
+    v["first"] = iso(3)
+AUTO.write_text(json.dumps(state))
+r = run("auto", "--brief")
+ok(Q.read_text() == SAME and "neither was dropped" in r.stdout, "two rows alike: neither is dropped, and it says so",
+   r.stdout)
 
 shutil.rmtree(S, ignore_errors=True)
 print(f"\nqueue auto tests: {P} passed, {F} failed")

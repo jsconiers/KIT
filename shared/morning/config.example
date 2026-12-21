@@ -206,6 +206,11 @@ SECOND_OPINION_ASK="off"
 COOLOFF="on"
 COOLOFF_HOURS="24"
 COOLOFF_SCORE="4"
+# The draft-to-thread check (1.8.40): before a reply draft opens, kitmail checks it against the thread you give with
+# --thread FILE: someone on the thread's last message left off (or added who wasn't on it; you aren't counted:
+# KITMAIL_ME, OWNER_NAME, --from), a question it may not answer, and an attachment it promises but can't carry. It only
+# says so; the draft opens either way. THREADCHECK="off" turns it off.
+THREADCHECK="on"
 # Home upkeep (kit-upkeep): UPKEEP="on" has the morning run list what's due from upkeep.md in Kit's folder (filters,
 # smoke and CO alarms, gutters, seasonal checks; start it with kit-upkeep init) and add each due task to your to-dos.
 UPKEEP="off"
@@ -390,6 +395,9 @@ WRAP_CALENDAR_SIDE="work"
 # day, the files they changed, Kit commands run, what ran after your yes, and decisions made) and saves the details as
 # briefs/sessions-YYYY-MM-DD.md. Files in Kit's private folders are counted, never named; never in the short texts.
 WRAP_SESSIONS="on"
+# Before you close (1.8.40): the wrap's five-minute walk-through of follow-ups not yet filed, promises not settled, and
+# drafts waiting on a decision; the combined short text counts them. "off" leaves it out.
+WRAP_UNFINISHED="on"
 
 # PPM Express pulse (kit-ppmx pulse): "on" adds what changed in PPM Express since last week to the morning
 # brief on PPMX_PULSE_DAY (1 = Monday): projects turned At Risk or Critical, key dates slipped, overdue, or
@@ -512,6 +520,13 @@ SELFTEST_STALE_HOURS="36"
 # Cost-of-delay ordering (kit-wsjf, 1.8.33): WSJF_BRIEF="on" puts the demand register's proposed order (value, time
 # and risk over size, with the reasons) in the weekly review when it differs from the register's own.
 WSJF_BRIEF="on"
+# CMDB counts (kit-cmdb, 1.8.40): the counts a document cites, kept with their filters and counted again against each
+# week's export: CMDB_EXPORT is a CSV (or a folder whose newest CSV is used), CMDB_EXPORT_CMD a command that prints one.
+# The weekly review flags a cited count off by CMDB_DRIFT_PCT percent or more; CMDB_KEEP snapshots are kept.
+CMDB_EXPORT=""
+CMDB_EXPORT_CMD=""
+CMDB_DRIFT_PCT="5"
+CMDB_KEEP="12"
 
 # Local model fallback (kit-degraded): "on" has a model on your own hardware write the summary at the top of the brief
 # Kit writes without a model (a usage limit, the budget's stop, a failed run). LOCAL_FALLBACK_PROFILE names its profile

@@ -254,6 +254,63 @@ ok("Nothing of yours checked off today." in r.stdout or (briefs / "eod-2026-11-1
 ok(t["eod-text-personal.txt"].splitlines()[1] == "Nothing today." and t["eod-text-work.txt"].splitlines()[1] == "Nothing today.",
    "an empty side says Nothing today.")
 
+# ---- 1.8.40: unfinished business at closing time -------------------------------------------------------------
+for m in ("kit_commitments", "kit_cooloff"):
+    shutil.copy(SHARED / f"{m}.py", kit / f".install/shared/{m}.py")
+(briefs / "pending-actions.md").write_text(
+    "# Pending meeting actions\n\n"
+    "- [action] Send the payments failover runbook | owner: owner | due: 10-Nov-2026 | project: payments | source: [PM]\n"
+    "- [action] Book the room | owner: PM | due: no date | project: other | source: [PM] confirmed\n")
+(briefs / "pending-commitments.md").write_text(
+    "# Pending commitments\n\n| ID | Status | Action | Role | Due | Source | Found |\n|---|---|---|---|---|---|---|\n"
+    "| C1 | proposed | [work] Send the vendor scorecard to the PMO | PMO lead | 06-Nov-2026 | mail | 04-Nov-2026 |\n"
+    "| C2 | proposed | Call the plumber back | self | no date | session 2026-11-04 | 04-Nov-2026 |\n"
+    "| C3 | proposed | Waiting on network team: the firewall change | network team | no date | chat | 03-Nov-2026 |\n"
+    "| C4 | confirmed | Old promise | PM | no date | mail | 01-Nov-2026 |\n")
+proj = tmp / "home/.claude/projects/p1"
+proj.mkdir(parents=True)
+(proj / "s1.jsonl").write_text(json.dumps({"type": "user", "timestamp": "2026-11-05T15:00:00", "sessionId": "s1",
+                                          "message": {"content": "Remind me to renew the domain on Friday."}}) + "\n")
+cool = kit / ".install/state/cooloff"
+cool.mkdir(parents=True)
+(cool / "C1.json").write_text(json.dumps({"id": "C1", "held_at": "2026-11-04T09:00:00", "ready_at": "2026-11-05T09:00:00"}))
+(cool / "C2.json").write_text(json.dumps({"id": "C2", "held_at": "2026-11-05T16:00:00", "ready_at": "2026-11-06T16:00:00"}))
+(briefs / "drafts").mkdir(exist_ok=True)
+dr = briefs / "drafts/declutter-standup.md"
+dr.write_text("# draft\n")
+import time as _time  # noqa: E402
+stamp = _time.mktime((2026, 11, 5, 12, 0, 0, 0, 0, -1))
+os.utime(dr, (stamp, stamp))
+r = wrap("--no-calendar", CLAUDE_CONFIG_DIR=str(tmp / "home/.claude"))
+sec = r.stdout.split("## Before you close: five minutes")[1].split("\n## ")[0] if "## Before you close" in r.stdout else ""
+ok("1. **File the follow-ups** (3)" in sec and "Send the payments failover runbook (a meeting action)" in sec
+   and "Call the plumber back (a loose end you noted, C2)" in sec
+   and "Renew the domain on Friday (said today in a session)" in sec
+   and "said today in a session" in sec and "Book the room" not in sec, "before you close: the follow-ups not filed: "
+   "meeting actions, loose ends noted, and what was said today", r.stdout)
+ok("2. **Answer your promises** (1, 1 due by tomorrow)" in sec
+   and "C1 [work] Send the vendor scorecard to the PMO, to PMO lead, due 06-Nov-2026 (by tomorrow)" in sec
+   and "firewall" not in sec and "Old promise" not in sec, "before you close: your open promises, the ones due soon "
+   "marked; others' promises and settled ones left out", sec)
+ok("3. **Decide the drafts** (3): 1 held to cool off and ready to reread (`kit-cooloff show C1`" in sec
+   and "1 still cooling" in sec and "1 Kit drafted today" in sec, "before you close: the drafts waiting on you", sec)
+r = wrap("--write", "--no-calendar", CLAUDE_CONFIG_DIR=str(tmp / "home/.claude"))
+t = texts()
+ok("Unfinished: 3 to file, 1 promise, 3 drafts" in t["eod-text.txt"]
+   and "plumber" not in t["eod-text.txt"] and "Unfinished" not in t["eod-text-personal.txt"],
+   "the combined text counts them, naming nothing", t["eod-text.txt"])
+r = wrap("--no-calendar", CLAUDE_CONFIG_DIR=str(tmp / "home/.claude"), WRAP_UNFINISHED="off")
+ok("Before you close" not in r.stdout, "WRAP_UNFINISHED=off leaves it out", r.stdout)
+for f in ("pending-commitments.md",):
+    (briefs / f).unlink()
+shutil.rmtree(cool)
+dr.unlink()
+shutil.rmtree(tmp / "home/.claude")
+(briefs / "pending-actions.md").write_text("# Pending meeting actions\n")
+r = wrap("--no-calendar", CLAUDE_CONFIG_DIR=str(tmp / "home/.claude"))
+ok("Nothing unfinished: every follow-up is filed, no promise is open, and no draft waits on you." in r.stdout,
+   "nothing unfinished: one line", r.stdout)
+
 # ---- todo keeps a done work item's [work] tag ----------------------------------------------------------------
 (kit / "QUEUE.md").write_text("# Queue\n\n## Alex\n\n- [ ] **Ship it** [work]: due 05-Nov-2026 (added 01-Nov-2026)\n"
                               "- [ ] **Groceries** (added 01-Nov-2026)\n\n## Done\n")

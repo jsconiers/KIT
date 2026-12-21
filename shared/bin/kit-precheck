@@ -19,9 +19,11 @@ PROJECT is a folder under <library root>/artifacts/ or a path. The checks, each 
   figures       kit-legibility      figure text that prints under 7 pt                                    note
 
 A check that doesn't apply (no facts sheet, no page budget, a Markdown draft for the Word-only ones, no IA for the
-drift check) is skipped with the reason. Exit 0 when nothing must be fixed first, 1 when something must, 2 a usage
-problem. --write saves the checklist as PROJECT/reviews/precheck-<draft>-YYYY-MM-DD.md, where the reviewer finds it.
-It changes no document. The GDS and IA writers run it before they hand a draft on, and report what's left.
+drift check) is skipped with the reason. A check that applies but couldn't run (it timed out, or its command isn't
+installed) is "unavailable", and the draft isn't ready for review while a blocking one is (1.8.40). Exit 0 when nothing
+must be fixed first, 1 when something must or a blocking check couldn't run, 2 a usage problem. --write saves the
+checklist as PROJECT/reviews/precheck-<draft>-YYYY-MM-DD.md, where the reviewer finds it. It changes no document.
+The GDS and IA writers run it before they hand a draft on, and report what's left.
 """
 import argparse
 import json
@@ -110,11 +112,14 @@ def precheck(project, draft, kind, ia):
             rows.append({"check": name, "command": cmd, "result": "skipped", "detail": skip})
             continue
         code, out = run([cmd] + args)
+        # A check that applies but couldn't run (it timed out, or isn't installed) is "unavailable", not skipped
+        # (1.8.40): a blocking one leaves the draft not ready, since nothing checked it.
         if code is None:
-            rows.append({"check": name, "command": cmd, "result": "skipped", "detail": out})
+            rows.append({"check": name, "command": cmd, "result": "unavailable", "detail": out,
+                         "blocking": weight != "note"})
         elif code == 0:
             rows.append({"check": name, "command": cmd, "result": "pass", "detail": ""})
-        elif code == 2:
+        elif code == 2:      # the command's own "nothing to check against" (no template set up): it doesn't apply
             rows.append({"check": name, "command": cmd, "result": "skipped",
                          "detail": "couldn't check: " + (first(out) or f"{cmd} exit 2")})
         else:
@@ -124,14 +129,18 @@ def precheck(project, draft, kind, ia):
     return rows
 
 
-MARK = {"pass": "ok  ", "fix": "FIX ", "note": "note", "skipped": "skip"}
+MARK = {"pass": "ok  ", "fix": "FIX ", "note": "note", "skipped": "skip", "unavailable": "N/A "}
 
 
 def render(project, draft, rows):
     fixes = [r for r in rows if r["result"] == "fix"]
     notes = [r for r in rows if r["result"] == "note"]
+    unchecked = [r for r in rows if r["result"] == "unavailable" and r.get("blocking")]
     head = (f"Self-check of {draft.name} ({project.name}), {kd.fmt(kd.today())}: "
-            + (f"{len(fixes)} to fix before review" if fixes else "nothing blocks review")
+            + (f"{len(fixes)} to fix before review" if fixes else "not complete" if unchecked
+               else "nothing blocks review")
+            + (f", {len(unchecked)} check{'s' if len(unchecked) != 1 else ''} couldn't run, so it isn't ready yet"
+               if unchecked else "")
             + (f", {len(notes)} worth a look" if notes else ""))
     lines = [head, ""]
     for r in rows:
@@ -167,17 +176,19 @@ def main(argv):
         ia = find_ia(project, draft)
     rows = precheck(project, draft, kind, ia)
     fixes = sum(1 for r in rows if r["result"] == "fix")
+    unchecked = sum(1 for r in rows if r["result"] == "unavailable" and r.get("blocking"))
     if a.json:
         print(json.dumps({"project": str(project), "draft": str(draft), "type": kind or None,
-                          "ia": str(ia) if ia else None, "checks": rows, "fix": fixes,
-                          "ready_for_review": not fixes}, indent=2))
+                          "ia": str(ia) if ia else None, "checks": rows, "fix": fixes, "unavailable": unchecked,
+                          "ready_for_review": not fixes and not unchecked,
+                          "complete": not unchecked}, indent=2))
     else:
         text = render(project, draft, rows)
         print(text, end="")
         if a.write:
             out = dtx.save_report(project, draft.stem, "precheck", "# " + text)
             print(f"Saved: {out}")
-    return 1 if fixes else 0
+    return 1 if fixes or unchecked else 0
 
 
 if __name__ == "__main__":

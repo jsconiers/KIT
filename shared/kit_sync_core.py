@@ -95,14 +95,17 @@ class _Seen:
         self.path = pathlib.Path(kit) / ".install" / "state" / "inbox-seen.json"
         self.prefix = prefix
         self.ok = True
+        self.busy = False
         self.problem = ""
         try:
             if kit_ledger is not None:
-                data = kit_ledger.load(self.path, {"items": {}}, desk="phone sync")
+                # Held to the end of the sync (1.8.40): a second sync waits, then reads what this one filed.
+                data = kit_ledger.load(self.path, {"items": {}}, desk="phone sync", for_update=True)
             else:
                 data = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {"items": {}}
         except (SystemExit, OSError, ValueError) as ex:   # kit_ledger.LedgerError is a SystemExit
             self.ok, self.problem, data = False, str(ex), {"items": {}}
+            self.busy = kit_ledger is not None and isinstance(ex, getattr(kit_ledger, "LedgerBusy", ()))
         items = data.get("items") if isinstance(data, dict) else None
         self.data = {"items": dict(items) if isinstance(items, dict) else {}}
 
@@ -126,6 +129,11 @@ class _Seen:
             del self.data["items"][k]
         if stale:
             self.save()
+
+    def close(self):
+        """Let another sync have the seen IDs (1.8.40: held from the read until the filed items are marked done)."""
+        if kit_ledger is not None and hasattr(kit_ledger, "release"):
+            kit_ledger.release(self.path, desk="phone sync")
 
     def save(self):
         if not self.ok:   # an unreadable file is left as it is for doctor to report, not written over
@@ -166,6 +174,10 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
     acks = hasattr(backend, "complete")    # an older backend marks items done as it reads them
     seen = _Seen(getattr(todo, "KIT", pathlib.Path(todo.QUEUE).parent),
                  f"{type(backend).__name__}|{side or 'all'}|{inbox_name}") if acks else None
+    if seen is not None and seen.busy:
+        # Another sync is filing the inbox right now (1.8.40): this one leaves it to that one rather than file twice.
+        changed.append("another sync is filing the inbox; this one filed nothing")
+        return changed
     if seen is not None and not seen.ok:
         changed.append(f"inbox-seen.json can't be read ({seen.problem}); filing without it")
     pulled = backend.pull_open(inbox_name)
@@ -200,7 +212,9 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
             filed(r)
             continue
         if kind == "pray":      # a prayer request: kept for the prayer desk, owner-only, never a to-do (1.8.29)
-            inbox.keep_prayer(inbox.classify(title)[1])
+            # The phone's item ID goes with it (1.8.40), so a sync that files it twice files it once.
+            inbox.keep_prayer(inbox.classify(title)[1],
+                              source=seen.key(rid) if seen is not None and rid is not None else None)
             changed.append("prayer request from phone: kept for the prayer desk")
             filed(r)
             continue
@@ -258,6 +272,7 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
             ack_error = ex
     if seen is not None:
         seen.prune([r.get("id") for r in pulled if r.get("id") is not None])
+        seen.close()
 
     # 2) QUEUE.md -> "Kit: <name>" list; completions on the device come back as done.
     lines = _queue_lines(todo)

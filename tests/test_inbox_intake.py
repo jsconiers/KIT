@@ -283,7 +283,62 @@ def main():
     ok("item.Complete = True" not in pull and '"id": item.EntryID' in pull,
        "Outlook for Windows: pull_open takes EntryIDs and completes nothing")
 
+    # ---- 9. 1.8.40 (N05): a prayer line carries the phone item's own ID, the same each time it's filed, so the
+    # prayer desk files it once; and a second sync while one is filing leaves the inbox to that one.
+    reset()
+    prayer = kit / ".install/inbox/prayer.jsonl"
+    prayer.unlink(missing_ok=True)
+    dev = Device(["pray: Ann Example (VOH): her surgery Tuesday"])
+    sync(dev)
+    first = [json.loads(x) for x in prayer.read_text().splitlines()]
+    seen_file.unlink()
+    dev.items[0]["done"] = False                     # the sync stopped before the phone heard it was filed
+    sync(dev)
+    both = [json.loads(x) for x in prayer.read_text().splitlines()]
+    ok(len(both) == 2 and both[0]["id"] == both[1]["id"] and both[0]["id"].startswith("p-")
+       and "x-dev" not in both[0]["id"], "a prayer line filed twice carries the same ID (from the phone's item)",
+       str([b.get("id") for b in both]))
+    ki.keep_prayer("Bo Example: a job", kit=kit)
+    ok(json.loads(prayer.read_text().splitlines()[-1])["id"] != first[0]["id"],
+       "a line with no phone item gets its own ID")
+    import subprocess
+    import time
+    reset()
+    holder = subprocess.Popen([sys.executable, "-c", (
+        "import sys, time, pathlib; sys.path.insert(0, sys.argv[1]); import kit_ledger as kl; "
+        "kl.load(pathlib.Path(sys.argv[2]), {}, desk='phone sync', for_update=True); "
+        "pathlib.Path(sys.argv[3]).write_text('held'); time.sleep(3)"),
+        str(SHARED), str(seen_file), str(tmp / "held")], env=dict(os.environ))
+    for _ in range(200):
+        if (tmp / "held").exists():
+            break
+        time.sleep(0.02)
+    reset_q = queue.read_text()
+    os.environ["KIT_LEDGER_WAIT"] = "0.5"
+    dev = Device(["Pick up the badge"])
+    changed = sync(dev)
+    os.environ.pop("KIT_LEDGER_WAIT")
+    holder.wait(timeout=30)
+    ok(any("another sync is filing the inbox" in c for c in changed) and dev.open_names() == ["Pick up the badge"]
+       and queue.read_text() == reset_q, "a second sync while one is filing files nothing and leaves the item open",
+       str(changed))
+    changed = sync(dev)
+    ok(dev.open_names() == [] and queue.read_text().count("**Pick up the badge**") == 1,
+       "and once the first is done, the next sync files it once", f"{dev.open_names()} {changed}")
+
     shutil.rmtree(tmp)
+    # 1.8.40 (N10): a prayer request waiting for its desk never goes into Kit's own history.
+    import subprocess
+    if shutil.which("git"):
+        subprocess.run(["git", "init", "-q", str(kit)], check=True)
+        ki.keep_prayer("Jane Q. Example, VOH: pray for her surgery", kit=kit)
+        subprocess.run(["git", "-C", str(kit), "add", "-A"], check=True)
+        listed = subprocess.run(["git", "-C", str(kit), "ls-files"], capture_output=True, text=True).stdout
+        ok("inbox/prayer.jsonl" not in listed and (kit / ".install/inbox/prayer.jsonl").is_file()
+           and (kit / ".install/inbox/.gitignore").is_file() and "Jane" not in listed,
+           "a prayer request waiting in the inbox stays out of a Git snapshot of the Kit folder", listed[-400:])
+    else:
+        print("skip  git isn't here: the history check")
     print(f"\ninbox intake tests: {PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 

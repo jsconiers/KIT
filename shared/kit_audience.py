@@ -50,6 +50,7 @@ BUILTIN_EXTRAS = {
     "homelab": "personal",
     "queue-auto": "mixed", "timemap": "work", "archradar": "work",   # 1.8.32
     "selftest": "kit", "cooloff": "mixed", "wsjf": "work", "vendor-claims": "work", "lane": "kit",   # 1.8.33
+    "vendor-exits": "work", "cmdb": "work",   # 1.8.40
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.
@@ -61,11 +62,23 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 
 
 def norm(title):
-    """A heading's words, for matching: no markdown, no counts in brackets, no trailing colon, lower case."""
+    """A heading's words, for matching: no markdown, no count in brackets, no trailing colon, lower case. Words in
+    brackets stay (1.8.40): "Handoffs (church)" and "Handoffs (personal)" are other sections than "Handoffs", and
+    dropping the brackets let the work one's audience stand for all three."""
     t = re.sub(r"[*_`]", "", title or "")
-    t = re.sub(r"\s*[(\[][^)\]]*[)\]]\s*$", "", t)       # "Prayer list (3)" -> "prayer list"
+    t = re.sub(r"\s*[(\[]\s*\d+[^)\]]*[)\]]\s*$", "", t)       # "Prayer list (3)" -> "prayer list"
     t = re.sub(r"[:.\s]+$", "", t.strip())
     return re.sub(r"\s+", " ", t).lower()
+
+
+def audiences_by_key(extras):
+    """{norm(title): audience} for the extra sections; a title two of them declare for different audiences is
+    "conflict" (1.8.40), which nothing publishes until the hooks agree."""
+    out = {}
+    for t, a in (extras or {}).items():
+        k = norm(t)
+        out[k] = a if out.get(k, a) == a else "conflict"
+    return out
 
 
 def hook_audience(path):
@@ -100,14 +113,15 @@ def extra_sections(kit):
             continue
         title = re.sub(r"^#+\s*", "", first).strip()
         if title:
-            out[title] = extra_audience(kit, f.stem[len("extra-"):])
+            a = extra_audience(kit, f.stem[len("extra-"):])
+            out[title] = a if out.get(title, a) == a else "conflict"     # two hooks, one title (1.8.40)
     return out
 
 
 def section_kind(title, extras):
     """"whole" (all of it is work), "lines" (only its [work] lines), or "drop"."""
     key = norm(title)
-    aud = {norm(t): a for t, a in (extras or {}).items()}.get(key)
+    aud = audiences_by_key(extras).get(key)
     if aud is not None:
         return "whole" if aud == "work" else "lines" if aud == "mixed" else "drop"
     if PERSONAL_HEADING.search(title):
@@ -153,8 +167,11 @@ def work_only(md, extras=None):
     return re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
 
 
-# The runs whose prompts write a work and a personal version beside the text (<text>-work.txt, -personal.txt).
-SPLIT_TEXTS = ("latest-text.txt", "weekly-text.txt", "eod-text.txt", "worklist-text.txt")
+# The runs whose prompts write a work and a personal version beside the text (<text>-work.txt, -personal.txt), and
+# the copy a run keeps when its text didn't go (briefs/unsent-MODE.txt, 1.8.40: a resend from that copy lost the sign
+# that the run writes both, so a missing personal version let the whole text, work items and all, go to the phone).
+SPLIT_TEXTS = ("latest-text.txt", "weekly-text.txt", "eod-text.txt", "worklist-text.txt",
+               "unsent-morning.txt", "unsent-weekly.txt", "unsent-eod.txt", "unsent-worklist.txt")
 
 
 def side_text(path):

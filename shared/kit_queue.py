@@ -579,6 +579,28 @@ def settled(lines, it, releases=()):
     return None
 
 
+def row_identity(lines, it):
+    """{"occurrence", "digest"} for an item: which of the open items with its section, title, and parent it is, and
+    a hash of its own lines (1.8.40), so kit-queue auto drops that row and no other with the same title."""
+    import hashlib
+    same = [o for o in open_items(lines) if (o["section"], o["title"], o["parent"]) == (it["section"], it["title"],
+                                                                                         it["parent"])]
+    text = "\n".join(lines[it["line"]:it["end"] if not it["parent"] else it["line"] + 1])
+    return {"occurrence": next((k for k, o in enumerate(same, 1) if o["line"] == it["line"]), 1),
+            "of": len(same), "digest": hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]}
+
+
+def exact_row(lines, r):
+    """The open item a settled entry's ref names, by its identity (row_identity): the one row with the section,
+    title, parent, and the same lines; None when there's none, or more than one alike (ambiguous: leave them)."""
+    same = [o for o in open_items(lines) if (o["section"], o["title"], o["parent"]) == (r.get("section"), r["title"],
+                                                                                         r.get("parent"))]
+    if not r.get("digest"):
+        return same[0] if len(same) == 1 else None
+    hits = [o for o in same if row_identity(lines, o)["digest"] == r["digest"]]
+    return hits[0] if len(hits) == 1 else None
+
+
 def settled_key(r):
     """The key a settled item is remembered by (kit-queue auto's proposals, a kept verdict)."""
     return "settled||" + "||".join([r.get("section") or "", r.get("parent") or "", r["title"]])
@@ -597,7 +619,8 @@ def hygiene(lines, stale_days=7, ignore=(), changelog=None):
         ev = settled(lines, it, releases)
         if ev and settled_key(ref(it)) not in ignore:
             k += 1
-            entries.append({"id": f"H{k}", "kind": "settled", "item": ref(it), "how": ev["how"],
+            entries.append({"id": f"H{k}", "kind": "settled", "item": dict(ref(it), **row_identity(lines, it)),
+                            "how": ev["how"],
                             "evidence": ev["text"], "proposed": "drop", "auto": True,
                             "days": (t - last).days if last else None,
                             "last_touched": fmt(last) if last else None, "verdict": None})

@@ -79,6 +79,34 @@ rc, got = deliver_run(name="failure-morning.txt", personal=None, work=None)
 check(got.get("personal") == WHOLE and "work" not in got,
       "a text with no versions at all (a failure notice) still goes to the personal side as it is")
 
+# 1.8.40 (F02): a resend from the kept copy (briefs/unsent-eod.txt, its versions gone) still never sends the whole text
+# to the personal side; and a personal Outlook draft carries the personal text, not the whole brief.
+rc, got = deliver_run(name="unsent-eod.txt", personal=None, work=None)
+check("WORKMARK" not in got.get("personal", "") and "wasn't written" in got.get("personal", ""),
+      "a resend of an end-of-day text from its kept copy gets the notice, not the whole text")
+for mode in ("morning", "weekly", "worklist"):
+    rc, got = deliver_run(name=f"unsent-{mode}.txt", personal=None, work=None)
+    check("WORKMARK" not in got.get("personal", ""), f"and the same for a kept {mode} text")
+drafts = []
+real_outlook = deliver.CHANNELS.get("outlook-drafts")
+deliver.CHANNELS["outlook-drafts"] = lambda ctx: drafts.append((ctx.get("side"), ctx["brief"], ctx["text"])) or True
+(briefs / "2026-12-14.md").parent.mkdir(exist_ok=True)
+cfg2 = tmp / "config-outlook"
+cfg2.write_text('DELIVERY_PERSONAL="outlook-drafts"\nDELIVERY_WORK="stub"\nPHONE_APPROVALS="off"\n')
+for f in briefs.glob("*"):
+    f.unlink()
+(briefs / "latest-text.txt").write_text(WHOLE)
+(briefs / "latest-text-personal.txt").write_text("Kit · Mon 14-Dec\nPERSONALMARK call the roofer")
+(briefs / "latest-text-work.txt").write_text("Kit · Mon 14-Dec\nWORKMARK review the ADR")
+(briefs / "2026-12-14.md").write_text("# Brief\n\n## Work\n- WORKMARK review the ADR [work]\n\n## Home\n- PERSONALMARK\n")
+deliver.main(["--mode", "morning", "--text", str(briefs / "latest-text.txt"), "--brief", str(briefs / "2026-12-14.md"),
+              "--config", str(cfg2)])
+check(drafts and drafts[0][0] == "personal" and drafts[0][1] == "" and "WORKMARK" not in drafts[0][2]
+      and "PERSONALMARK" in drafts[0][2], "a personal Outlook draft gets the personal text, never the whole brief",
+      drafts)
+if real_outlook:
+    deliver.CHANNELS["outlook-drafts"] = real_outlook
+
 # One side goes and the other doesn't (1.8.26): exit 3, a receipt per side and channel, and a resend of that side only.
 def badstub(ctx):
     sent.append((ctx.get("side"), "FAILED:" + ctx["text"]))
@@ -146,6 +174,54 @@ check(kr.failed_sides(kit, "morning") == {"work"} and kr.resend_refusal(kit, spl
     {"sides": {"personal": {"state": "failed"}, "work": {"state": "sent"}}}))
 check(kr.resend_refusal(kit, split_cfg, "morning") is not None,
       "replay: when the personal side is the one to resend, its version is still required")
+
+# 1.8.40 (F21): a resend merges what it did into the receipt it was given, so a later resend never sends a side twice.
+import json as _json  # noqa: E402
+failing = set()
+
+
+def flaky(ctx):
+    if ctx.get("side") in failing:
+        return False
+    sent.append((ctx.get("side"), ctx["text"]))
+    return True
+
+
+deliver.CHANNELS["stub"] = flaky
+for f in briefs.glob("*"):
+    f.unlink()
+txt = briefs / "latest-text.txt"
+txt.write_text(WHOLE)
+(briefs / "latest-text-work.txt").write_text("Kit · Mon 14-Dec\nWORKMARK review the ADR\nFull brief")
+(briefs / "latest-text-personal.txt").write_text("Kit · Mon 14-Dec\nPERSONALMARK call the roofer\nFull brief")
+first = tmp / "delivery-morning.json"
+kept = briefs / "unsent-morning.receipt.json"
+failing.update({"personal", "work"})
+sent.clear()
+rc = deliver.main(["--mode", "morning", "--text", str(txt), "--config", str(cfg), "--receipt", str(first)])
+check(rc == 1 and not sent and {k: v["state"] for k, v in _json.loads(first.read_text())["sides"].items()}
+      == {"personal": "failed", "work": "failed"}, "both sides fail: the receipt says so", rc)
+kept.write_text(first.read_text())                       # what the runner keeps for kit-replay --resend
+failing.clear()
+failing.add("personal")
+sent.clear()
+rc = deliver.main(["--mode", "morning", "--text", str(txt), "--config", str(cfg), "--only-failed", str(kept)])
+r1 = _json.loads(kept.read_text())["sides"]
+check(rc == 3 and [s for s, _ in sent] == ["work"] and r1["work"]["state"] == "sent" and r1["work"]["attempts"] == 2
+      and r1["personal"]["state"] == "failed" and r1["personal"]["attempts"] == 2,
+      "a resend where only work goes: merged into the kept receipt before it returns (work sent, two attempts)", r1)
+failing.clear()
+sent.clear()
+rc = deliver.main(["--mode", "morning", "--text", str(txt), "--config", str(cfg), "--only-failed", str(kept)])
+check(rc == 0 and [s for s, _ in sent] == ["personal"] and "WORKMARK" not in sent[0][1],
+      "a second resend sends only the personal text: work never goes twice", sent)
+r2 = _json.loads(kept.read_text())["sides"]
+check(r2["personal"]["state"] == "sent" and r2["personal"]["attempts"] == 3 and r2["work"]["state"] == "sent",
+      "and the receipt records it", r2)
+sent.clear()
+rc = deliver.main(["--mode", "morning", "--text", str(txt), "--config", str(cfg), "--only-failed", str(kept),
+                   "--test"])
+check(_json.loads(kept.read_text())["sides"] == r2, "a test send leaves the kept receipt as it was")
 
 print()
 print("split delivery tests: " + ("all passed" if not fails else f"{len(fails)} FAILED"))

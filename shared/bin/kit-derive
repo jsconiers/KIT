@@ -42,6 +42,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -211,6 +212,164 @@ def rels_without(rels, rel_type):
     return re.sub(rb'<Relationship\b[^>]*Type="' + re.escape(rel_type.encode()) + rb'"[^>]*/>', b"", rels)
 
 
+# ---------------------------------------------------------------- what the copy leaves out stays out (1.8.40)
+# The body is filtered by section, but the master's other parts came across whole: a dropped section's comments, its
+# footnotes and endnotes, and its pictures and charts stayed inside the file. Parts nothing in the copy refers to now
+# go too, and leftovers() checks the result: a copy that still carries one isn't written.
+NOTE_TYPES = (b"separator", b"continuationSeparator", b"continuationNotice")
+PRUNED_DIRS = ("word/media/", "word/charts/", "word/embeddings/", "word/diagrams/", "word/drawings/")
+PRUNED_RELS = ("/image", "/chart", "/hyperlink", "/oleObject", "/package", "/diagramData", "/diagramLayout",
+               "/diagramQuickStyle", "/diagramColors", "/diagramDrawing", "/video", "/audio", "/media")
+
+
+def _ids(pattern, *texts):
+    return {m for t in texts if t for m in re.findall(pattern, t)}
+
+
+def _prune_notes(xml, tag, keep_ids):
+    """XML without the w:TAG notes (footnote or endnote) whose ids aren't in KEEP_IDS; separators always stay."""
+    def keep(m):
+        attrs = m.group(1)
+        t = re.search(rb'\bw:type="([^"]+)"', attrs)
+        nid = re.search(rb'\bw:id="(-?\d+)"', attrs)
+        if (t and t.group(1) in NOTE_TYPES) or (nid and nid.group(1) in keep_ids):
+            return m.group(0)
+        return b""
+    return re.sub(rb"<w:" + tag + rb"\b([^>]*)>.*?</w:" + tag + rb">", keep, xml, flags=re.S)
+
+
+def _resolve(source, target):
+    """A relationship's target as a part name, from the part whose .rels it's in."""
+    if target.startswith("/"):
+        return target.lstrip("/")
+    base = source.rsplit("/", 1)[0] if "/" in source else ""
+    parts = (base.split("/") if base else []) + target.split("/")
+    out = []
+    for x in parts:
+        if x == "..":
+            if out:
+                out.pop()
+        elif x and x != ".":
+            out.append(x)
+    return "/".join(out)
+
+
+def _rels_of(part):
+    d, f = part.rsplit("/", 1) if "/" in part else ("", part)
+    return (d + "/" if d else "") + "_rels/" + f + ".rels"
+
+
+def prune_package(out):
+    """Drop from OUT (part name: bytes) what the filtered document.xml no longer refers to. Returns what went."""
+    doc = out["word/document.xml"]
+    gone = {"comments": 0, "footnotes": 0, "endnotes": 0, "parts": []}
+    for name, tag, ref in (("word/footnotes.xml", b"footnote", rb"<w:footnoteReference\b[^>]*\bw:id=\"(-?\d+)\""),
+                           ("word/endnotes.xml", b"endnote", rb"<w:endnoteReference\b[^>]*\bw:id=\"(-?\d+)\"")):
+        if name in out:
+            before = len(re.findall(rb"<w:" + tag + rb"\b", out[name]))
+            out[name] = _prune_notes(out[name], tag, _ids(ref, doc))
+            gone[tag.decode() + "s"] = before - len(re.findall(rb"<w:" + tag + rb"\b", out[name]))
+    if "word/comments.xml" in out:
+        used = _ids(rb"<w:comment(?:Reference|RangeStart|RangeEnd)\b[^>]*\bw:id=\"(-?\d+)\"", doc,
+                    out.get("word/footnotes.xml"), out.get("word/endnotes.xml"))
+        dropped_para = set()
+
+        def keep_comment(m):
+            cid = re.search(rb'\bw:id="(-?\d+)"', m.group(1))
+            if cid and cid.group(1) in used:
+                return m.group(0)
+            dropped_para.update(re.findall(rb'w14:paraId="([0-9A-Fa-f]+)"', m.group(0)))
+            gone["comments"] += 1
+            return b""
+        out["word/comments.xml"] = re.sub(rb"<w:comment\b([^>]*)>.*?</w:comment>", keep_comment,
+                                          out["word/comments.xml"], flags=re.S)
+        durable = set()
+        if "word/commentsIds.xml" in out:
+            def keep_id(m):
+                para = re.search(rb'paraId="([0-9A-Fa-f]+)"', m.group(0))
+                if para and para.group(1) in dropped_para:
+                    durable.update(re.findall(rb'durableId="([0-9A-Fa-f]+)"', m.group(0)))
+                    return b""
+                return m.group(0)
+            out["word/commentsIds.xml"] = re.sub(rb"<w16cid:commentId\b[^>]*/>", keep_id, out["word/commentsIds.xml"])
+        if "word/commentsExtended.xml" in out:
+            out["word/commentsExtended.xml"] = re.sub(
+                rb"<w15:commentEx\b[^>]*/>", lambda m: b"" if any(b'paraId="' + p + b'"' in m.group(0)
+                                                                  for p in dropped_para) else m.group(0),
+                out["word/commentsExtended.xml"])
+        if "word/commentsExtensible.xml" in out and durable:
+            out["word/commentsExtensible.xml"] = re.sub(
+                rb"<w16cex:commentExtensible\b[^>]*?(?:/>|>.*?</w16cex:commentExtensible>)",
+                lambda m: b"" if any(b'durableId="' + d + b'"' in m.group(0) for d in durable) else m.group(0),
+                out["word/commentsExtensible.xml"], flags=re.S)
+    # the document's own links to pictures, charts, embedded files, and web addresses it no longer uses
+    rels_name = "word/_rels/document.xml.rels"
+    if rels_name in out:
+        refs_in = doc + out.get("word/footnotes.xml", b"") + out.get("word/endnotes.xml", b"") + \
+            out.get("word/comments.xml", b"")
+
+        def keep_rel(m):
+            rid = re.search(rb'\bId="([^"]+)"', m.group(0))
+            rtype = re.search(rb'\bType="([^"]+)"', m.group(0))
+            if rid and rtype and rtype.group(1).decode().endswith(PRUNED_RELS) \
+                    and not re.search(rb'="' + re.escape(rid.group(1)) + rb'"', refs_in):
+                return b""
+            return m.group(0)
+        out[rels_name] = re.sub(rb"<Relationship\b[^>]*/>", keep_rel, out[rels_name])
+    # then every part under the media folders that no relationship reaches any more
+    reach, todo = set(), ["_rels/.rels"]
+    seen_rels = set()
+    while todo:
+        rel = todo.pop()
+        if rel in seen_rels or rel not in out:
+            continue
+        seen_rels.add(rel)
+        src = rel.replace("_rels/", "").rsplit(".rels", 1)[0]
+        src = src[:-1] if src.endswith("/") else src
+        for m in re.finditer(rb"<Relationship\b[^>]*/>", out[rel]):
+            if b'TargetMode="External"' in m.group(0):
+                continue
+            t = re.search(rb'\bTarget="([^"]+)"', m.group(0))
+            if not t:
+                continue
+            part = _resolve(src if rel != "_rels/.rels" else "", t.group(1).decode())
+            if part not in reach:
+                reach.add(part)
+                todo.append(_rels_of(part))
+    ct = out.get("[Content_Types].xml", b"")
+    for n in sorted(out):
+        if n.startswith(PRUNED_DIRS) and "/_rels/" not in n and n not in reach:
+            del out[n]
+            out.pop(_rels_of(n), None)
+            ct = re.sub(rb'<Override\b[^>]*PartName="/' + re.escape(n.encode()) + rb'"[^>]*/>', b"", ct)
+            gone["parts"].append(n)
+    if ct:
+        out["[Content_Types].xml"] = ct
+    return gone
+
+
+def leftovers(out):
+    """What the copy still carries that its body doesn't refer to (empty when clean): checked before a copy is
+    written."""
+    doc = out.get("word/document.xml", b"")
+    problems = []
+    for name, tag, ref in (("word/footnotes.xml", b"footnote", rb"<w:footnoteReference\b[^>]*\bw:id=\"(-?\d+)\""),
+                           ("word/endnotes.xml", b"endnote", rb"<w:endnoteReference\b[^>]*\bw:id=\"(-?\d+)\"")):
+        used = _ids(ref, doc)
+        for m in re.finditer(rb"<w:" + tag + rb"\b([^>]*)>", out.get(name, b"")):
+            t = re.search(rb'\bw:type="([^"]+)"', m.group(1))
+            nid = re.search(rb'\bw:id="(-?\d+)"', m.group(1))
+            if not (t and t.group(1) in NOTE_TYPES) and nid and nid.group(1) not in used:
+                problems.append(f"{tag.decode()} {nid.group(1).decode()}")
+    used = _ids(rb"<w:comment(?:Reference|RangeStart|RangeEnd)\b[^>]*\bw:id=\"(-?\d+)\"", doc,
+                out.get("word/footnotes.xml"), out.get("word/endnotes.xml"))
+    for m in re.finditer(rb"<w:comment\b([^>]*)>", out.get("word/comments.xml", b"")):
+        cid = re.search(rb'\bw:id="(-?\d+)"', m.group(1))
+        if cid and cid.group(1) not in used:
+            problems.append(f"comment {cid.group(1).decode()}")
+    return problems
+
+
 def build(master, copy, spec):
     """(the copy's new package as bytes, kept, dropped): the master's content filtered for the copy, in the master's
     package, with the copy's own properties and SharePoint columns."""
@@ -226,6 +385,12 @@ def build(master, copy, spec):
     doc, kept, dropped = filter_body(m["word/document.xml"].decode("utf-8"), styles, spec.get("keep"), spec.get("drop"))
     out = dict(m)
     out["word/document.xml"] = doc.encode("utf-8")
+    prune_package(out)
+    left = leftovers(out)
+    if left:
+        raise Stop(f"the copy would still carry what its sections don't refer to ({', '.join(left[:5])}), so it "
+                   "isn't written")
+    order = [n for n in order if n in out]
     # the copy's identity: its own customXml (SharePoint's columns, the Document ID among them) instead of the master's
     for n in [n for n in out if n.startswith("customXml/")]:
         del out[n]
@@ -294,11 +459,14 @@ def section_hashes(data_or_path):
             return section_hashes(tmp)
         finally:
             os.unlink(tmp)
-    out, cur, buf = {}, "(cover)", []
+    out, cur, buf, seen = {}, "(cover)", [], {}
     for b in dtx.blocks(data_or_path):
         if b.kind == "heading" and b.level == 1:
             out[cur] = hashlib.sha1("\n".join(buf).encode()).hexdigest()[:16]
-            cur, buf = b.text, []
+            # A heading used twice keeps its place (1.8.40): the second "Risks" is "Risks #2", so an edit to the first
+            # isn't hidden behind the second's hash.
+            seen[b.text] = seen.get(b.text, 0) + 1
+            cur, buf = b.text if seen[b.text] == 1 else f"{b.text} #{seen[b.text]}", []
         elif b.kind != "heading" or b.level != 0:
             buf.append(re.sub(r"\s+", " ", b.text).strip())
     out[cur] = hashlib.sha1("\n".join(buf).encode()).hexdigest()[:16]
@@ -352,15 +520,34 @@ def state_path(master):
 
 
 def load_state(master):
+    """The pushes so far. None yet: a fresh record. There but unreadable (1.8.40): Stop, since an empty history would
+    make every copy look new and skip the check for direct edits; the last good one is kept beside it (.prev)."""
+    p = state_path(master)
     try:
-        return json.loads(state_path(master).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        st = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(st, dict) or not isinstance(st.get("copies", {}), dict):
+            raise ValueError("not a derive record")
+        return st
+    except FileNotFoundError:
         return {"master": str(master), "copies": {}}
+    except (OSError, ValueError) as e:
+        prev = p.with_name(p.name + ".prev")
+        raise Stop(f"the derive history for {pathlib.Path(master).name} ({p}) can't be read ({e}), so nothing is "
+                   "compared or pushed: without it every copy looks new and direct edits in them go unseen. "
+                   + (f"Its last good copy is {prev.name}: put it back (cp \"{prev}\" \"{p}\"), or "
+                      if prev.exists() else "There's no earlier copy: ")
+                   + "move it aside and push with --force once you've compared the copies yourself") from None
 
 
 def save_state(master, st):
     p = state_path(master)
     p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists():
+        try:
+            json.loads(p.read_text(encoding="utf-8"))
+            shutil.copy2(p, p.with_name(p.name + ".prev"))      # the last good history, for a damaged one (1.8.40)
+        except (OSError, ValueError):
+            pass
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(st, indent=1), encoding="utf-8")
     os.replace(tmp, p)

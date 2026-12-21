@@ -1096,6 +1096,8 @@ def cmd_more(args, ctx):
         return (f"{len(recs)} held; they go when " + ("the rest day ends." if w[2] == "rest day" else
                                                       "quiet hours end."))
     text, batch, remaining = kr.next_page(recs)
+    if DRY:      # kit-textback test: the page it would send, and the held alerts left as they are (1.8.40)
+        return text + f"\n(test: nothing cleared; {len(recs)} still held)"
     kr.clear(batch)
     kr.set_pages_state(remaining)
     return text
@@ -1106,6 +1108,8 @@ def cmd_tune(verb, args, ctx):
     month Kit proposes changes to the brief, and nothing changes until you say yes in a session (kit-tuning)."""
     if not args:
         return "Tell me the section, like: skip upkeep, less trading, more calendar."
+    if DRY:      # kit-textback test: no vote is counted (1.8.40)
+        return f"(test: would count “{verb} {' '.join(args)}” toward the brief's monthly tuning; nothing recorded)"
     if str(SHARED) not in sys.path:
         sys.path.insert(0, str(SHARED))
     import kit_tuning

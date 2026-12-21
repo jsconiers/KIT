@@ -32,7 +32,9 @@ be running; this script never launches it. Each channel's result goes to stdout,
 records it (each side, each channel, whether it went; no text). Exit 0 when every side with something
 to send went (one channel of a side is enough), 3 when one side went and another didn't (1.8.26: the
 runner keeps the one that didn't for kit-replay --resend, and --only-failed RECEIPT sends only that
-side), and 1 when nothing went. --test prefixes "[Test]" to the notification and "Kit TEST" to the
+side), and 1 when nothing went. A resend merges what it did into that RECEIPT before it returns (1.8.40): a side that
+went is marked sent, with the attempts counted, so the next resend never sends it twice, whichever runner (run.sh,
+run.ps1, kit-unsent) called it. --test prefixes "[Test]" to the notification and "Kit TEST" to the
 draft subject. --channels overrides DELIVERY and --config reads another settings file (both for
 testing).
 """
@@ -557,9 +559,10 @@ def main(argv=None):
                 say(f"{side}: nothing to send")
                 sides[side] = {"state": "nothing", "channels": {}}
                 continue
-            # Work channels never carry the full brief, which has personal sections.
-            side_ctx = dict(ctx, text=text, brief="" if side == "work" else ctx["brief"],
-                            side=side)
+            # Neither side's channels carry the full brief when the sides go different ways: it has work and
+            # personal sections both. Each side gets its own approved text, an Outlook draft included (1.8.40: the
+            # personal Outlook draft still used the whole brief).
+            side_ctx = dict(ctx, text=text, brief="", side=side)
             got = deliver_group(names, side_ctx, label=f"{side}/")
             results.update(got)
             sides[side] = {"state": "sent" if any(got.values()) else "failed",
@@ -581,6 +584,8 @@ def main(argv=None):
         write_receipt(a.receipt, {"mode": a.mode, "date": dt.date.today().isoformat(),
                                   "time": dt.datetime.now().isoformat(timespec="seconds"), "split": split,
                                   "test": a.test, "sides": sides})
+    if a.only_failed and not a.test:
+        merge_receipt(a.only_failed, sides)
     if failed and went:
         say(f"delivered in part: {', '.join(failed)} didn't go ({', '.join(went)} did)")
         return 3
@@ -597,6 +602,32 @@ def sides_that_went(receipt):
                 if isinstance(v, dict) and v.get("state") in ("sent", "sent before")}
     except (OSError, ValueError, AttributeError):
         return set()
+
+
+def merge_receipt(path, sides):
+    """A resend's results merged into the receipt it was given (--only-failed), before it returns (1.8.40): each side
+    that went now is "sent", one that failed again stays "failed", "sent before" keeps what it was, and each side
+    tried counts an attempt. The runners keep this receipt until every side went, so a later resend reads it."""
+    p = pathlib.Path(path)
+    try:
+        old = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(old, dict):
+            old = {}
+    except (OSError, ValueError):
+        old = {}
+    merged = dict(old.get("sides") or {})
+    for side, now in sides.items():
+        prev = merged.get(side) if isinstance(merged.get(side), dict) else {}
+        if now["state"] == "sent before":
+            continue
+        if now["state"] == "nothing" and prev:
+            continue
+        tried = now["state"] in ("sent", "failed")
+        merged[side] = {"state": now["state"], "channels": now["channels"] or prev.get("channels", {}),
+                        "attempts": int(prev.get("attempts") or 1) + (1 if tried else 0)}
+    old["sides"] = merged
+    old["retried"] = dt.datetime.now().isoformat(timespec="seconds")
+    write_receipt(p, old)
 
 
 def write_receipt(path, data):

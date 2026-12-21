@@ -305,7 +305,8 @@ def _iso(s):
 
 def load():
     """The pending proposals. A missing file is an empty list; one that can't be read stops the command (1.8.25)."""
-    data = kit_ledger.load(STORE, {"next": 1, "proposals": []}, desk=PROG)
+    # Held to the end of the command (1.8.40): a proposal's number and its save are one change.
+    data = kit_ledger.load(STORE, {"next": 1, "proposals": []}, desk=PROG, for_update=True)
     data.setdefault("proposals", [])
     # Numbers only go up, past every proposal already numbered, so a number is never given twice.
     after = []

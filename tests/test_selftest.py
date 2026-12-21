@@ -81,6 +81,12 @@ try:
     rec2 = json.loads((KIT / ".install/logs/selftest.json").read_text())
     ok(code == 0 and rec2 == rec and (KIT / ".install/logs/selftest-partial.json").exists(),
        "a run of some tests is kept apart from the full one", (out, rec2))
+    code, out = st("show", "test_bad.py")
+    ok(kept.exists() and "bad tests: 1 passed, 2 failed" in out,
+       "and its passing run leaves the full run's failure lines for show (1.8.40)", out)
+    code, out = st("run", "--only", "test_shell")
+    code, out = st("show")
+    ok("bad tests: 1 passed, 2 failed" in out, "two selective runs later, show still has them", out)
 
     code, out = st("run", "--quiet")
     ok(code == 0 and "4 of 4 passed" in out and "ok   test_good" not in out

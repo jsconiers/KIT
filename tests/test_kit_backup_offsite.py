@@ -106,8 +106,24 @@ try:
     ok(code == 1 and "not there yet: kit-backup-20261206-123000.tar.gz.enc" in out
        and sorted(p.name for p in away.iterdir()) == before, "--check reports what's missing and changes nothing", out)
 
+    # 1.8.40 (N07): a backup the status record says failed its check isn't copied, and retires no good copy.
+    good = sorted(bk.glob("*.enc"))[-1]
+    bad_one = fake("20261208-123000")
+    (kit / ".install/logs/backup-status.json").write_text(json.dumps({"newest": bad_one.name, "ok": False}))
+    run("offsite", BACKUP_OFFSITE_DIR=str(away), BACKUP_OFFSITE_KEEP="1")
+    have = sorted(p.name for p in away.glob("kit-backup-*"))
+    ok(bad_one.name not in have and good.name in have,
+       "keep one, and a newer backup that failed its check: the good copy stays, the failed one isn't copied", have)
+    bad_one.unlink()
+    (kit / ".install/logs/backup-status.json").unlink()
     for p in bk.glob("*.enc"):
         p.unlink()
+    # 1.8.40 (N28): a look (--check) with nothing to copy writes no failure into the status or the log.
+    st_before, log_before = STATUS.read_bytes(), (kit / ".install/logs/backup-offsite.log").read_bytes()
+    code, out = run("offsite", "--check", BACKUP_OFFSITE_DIR=str(away))
+    ok(code == 1 and "no encrypted backups" in out and STATUS.read_bytes() == st_before
+       and (kit / ".install/logs/backup-offsite.log").read_bytes() == log_before,
+       "--check with nothing to copy says so and changes neither the status nor the log", out)
     code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away))
     st = status()
     ok(code == 1 and "no encrypted backups" in out and st["last_error"] and st["failed_at"],
@@ -138,6 +154,25 @@ try:
            "with BACKUP_OFFSITE on, an encrypted backup goes off the computer right after it checks out", out)
     else:
         print("skip encrypted backup with BACKUP_OFFSITE on (no openssl)")
+    # 1.8.40 (N07): a backup that fails its check is set aside under a name no copier takes.
+    import importlib.machinery
+    import importlib.util
+    os.environ.update(KIT_DIR=str(kit), HOME=str(home), BACKUP_DIR=str(bk), BACKUP_ENCRYPT="off")
+    ld = importlib.machinery.SourceFileLoader("kb_n07", str(TOOL))
+    kb = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(kb)
+    kb.check = lambda archive: ["a planted problem"]
+    before = sorted(p.name for p in bk.iterdir())
+    import contextlib
+    import io
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        rc = kb.make(encrypt=False, allow_plain=True)
+    aside = [p.name for p in bk.glob("kit-backup-*.failed")]
+    ok(rc == 1 and len(aside) == 1 and not [n for n in (p.name for p in bk.iterdir()) if n not in before
+                                             and not n.endswith(".failed")]
+       and "set aside" in said.getvalue() and all(p.name != aside[0][:-7] for p in kb.archives()),
+       "a backup that fails its check is set aside (.failed), so neither copier counts it", said.getvalue()[-400:])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

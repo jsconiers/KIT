@@ -30,6 +30,11 @@ stops the run.
                                  (weekly; kit-wsjf; work; WSJF_BRIEF, on; 1.8.33)
       briefs/extra-vendor-claims.txt  vendors' claims to raise: due, a meeting with the vendor soon, or a renewal
                                  coming (weekly; kit-vendors claims; work; 1.8.33)
+      briefs/extra-vendor-exits.txt  exit plans to review: a contract ending within a quarter whose plan wasn't
+                                 reviewed in that time, or one already past (weekly; kit-vendors exits; work; 1.8.40)
+      briefs/extra-cmdb.txt      the CMDB counts a document cites that drifted from the latest export, after taking
+                                 the week's snapshot when CMDB_EXPORT or CMDB_EXPORT_CMD is set (weekly; kit-cmdb;
+                                 work; 1.8.40)
       briefs/extra-lane.txt      last month's model lane in one line, in the first weekly review of a month: the
                                  jobs by lane and the cloud use saved (weekly; kit-lane; 1.8.33)
       (a test run keeps no state and marks nothing as shown)
@@ -99,6 +104,8 @@ def before(mode, test):
         run(["kit-archradar", "--brief"], out="extra-archradar.txt", timeout=300)
         run(["kit-wsjf", "brief"], out="extra-wsjf.txt")
         run(["kit-vendors", "claims", "brief"], out="extra-vendor-claims.txt")
+        run(["kit-vendors", "exits", "brief"], out="extra-vendor-exits.txt")      # 1.8.40
+        run(["kit-cmdb", "brief"], out="extra-cmdb.txt", timeout=600)             # 1.8.40
         run(["kit-lane", "brief"], out="extra-lane.txt")
     return 0
 
@@ -115,6 +122,7 @@ def delivered(mode, test):
     run(["kit-sections", "keep", mode])
     if mode == "morning":
         run(["kit-changes", "promote"])
+    run(["kit-queue", "promote"])        # what the brief proposed dropping starts its count now (1.8.40)
     return 0
 
 

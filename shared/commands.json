@@ -145,7 +145,7 @@
     {
       "name": "kit-cooloff",
       "area": "day",
-      "help": "The cool-off queue (1.8.33): a reply kitmail draft is asked to open on a heated thread (anger, blame, escalation, sarcasm, shouting, urgency, a long back-and-forth; scored on your draft and `--thread FILE`) waits COOLOFF_HOURS with a prompt to reread it before it opens as a draft; `list` and `show` the held ones, `check FILE` scores a draft without holding it, `release ID` opens one once its time is up (`--early` sooner), `drop ID` lets it go; the brief counts them. Nothing is ever sent",
+      "help": "The cool-off queue (1.8.33): a reply kitmail draft is asked to open on a heated thread (anger, blame, escalation, sarcasm, shouting, urgency, a long back-and-forth; scored on your draft and `--thread FILE`) waits COOLOFF_HOURS with a prompt to reread it before it opens as a draft; `list` and `show` the held ones, `check FILE` scores a draft without holding it, `release ID` opens one once its time is up (`--early` sooner), `drop ID` lets it go; the brief counts them. Before any reply draft opens, kitmail also checks it against its thread (1.8.40, kit_threadcheck; THREADCHECK): who's left off or added, a question it may not answer, and an attachment it promises but can't carry. Nothing is ever sent",
       "changes": {
         "release": "your mail app (it opens a held draft)",
         "drop": "the cool-off queue"
@@ -182,7 +182,7 @@
     {
       "name": "kit-author",
       "area": "day",
-      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); `blurbs` (1.8.33): the endorsements for each book, who was asked and when, the reply, and the quote approved, with the ask, the follow-up, and the thank-you drafted (never sent; counts only in briefs); personal, never tagged work",
+      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); `blurbs` (1.8.33): the endorsements for each book, who was asked and when, the reply, and the quote approved, with the ask, the follow-up, and the thank-you drafted (never sent; counts only in briefs); `freeze` (1.8.40): the manuscript locked at a named milestone, and every paragraph changed since listed by chapter as a second-proof checklist; `rights` (1.8.40): the rights and permissions log, the quotations, songs and poems, images, and each Bible translation's verses and share of the text against its publisher's limit, each permission's edition, uses, languages, and expiry, with a use outside them flagged; personal, never tagged work",
       "session": {
         "allow": ["", "*"],
         "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.",
@@ -348,7 +348,7 @@
     {
       "name": "kit-signoff",
       "area": "arch",
-      "help": "Sign-off ledger: who approved which version of each IA or GDS (by role), when, and how, with each approved file's SHA-256; `status` per document (approved, still needed, edited since approval) and `check FILE` (is this exactly the approved copy?)",
+      "help": "Sign-off ledger: who approved which version of each IA or GDS (by role), when, and how, with each approved file's SHA-256; `status` per document (approved, still needed, edited since approval) and `check FILE` (is this exactly the approved copy?); `packet PROJECT ADR` (1.8.40): the decision evidence packet, one export per architecture decision with the ADR, the source versions it cites and their SHA-256 now, the reviewers' verdicts, the sign-offs and their hashes, and the gaps, sealed with its own SHA-256",
       "session": {
         "allow": ["list *", "status *", "check *"],
         "allow_why": "The ledger's reading commands; add and require change it only with --write."
@@ -640,7 +640,7 @@
     {
       "name": "kit-review-loop",
       "area": "arch",
-      "help": "The review loop for a draft IA or GDS: `plan` shows the steps, agent commands, and cost; `run` runs the reviewer, then the red team, threat modeler, and standards checker side by side, unattended, and reports the cost (Claude Code asks first); `merge` puts every finding in one table ranked must fix, should fix, nit, for your accept, change, or reject; `feedback` turns your decisions into the writer's `feedback-v<next>.md`; `score` gives one \"ready for ARB\" score from the latest reviewer, red team, threat model, and standards notes, and `status` lists every project's. With `SECOND_OPINION=\"on\"`, `run` also asks another model for a second opinion (kit-second-opinion) and `merge` puts its SO- findings in the same table. One click in `kit-settings ui` (Review loop) runs it, and the dashboard's Reviews panel links each result",
+      "help": "The review loop for a draft IA or GDS: `plan` shows the steps, agent commands, and cost; `run` runs the reviewer, then the red team, threat modeler, and standards checker side by side, unattended, and reports the cost (Claude Code asks first); `merge` puts every finding in one table ranked must fix, should fix, nit, for your accept, change, or reject; `feedback` turns your decisions into the writer's `feedback-v<next>.md`; `score` gives one \"ready for ARB\" score from the latest reviewer, red team, threat model, and standards notes, and `status` lists every project's; `disagree` (1.8.40) is the reviewer disagreement register: where the notes pull opposite ways on the same thing, grouped, with the decision needed (merge says when there are some). With `SECOND_OPINION=\"on\"`, `run` also asks another model for a second opinion (kit-second-opinion) and `merge` puts its SO- findings in the same table. One click in `kit-settings ui` (Review loop) runs it, and the dashboard's Reviews panel links each result",
       "session": {
         "allow": ["plan *", "score *", "status", "status *"],
         "allow_why": "The plan only reads (it prints the steps, the agent commands, and the cost), and so do the readiness score and status.",
@@ -740,7 +740,7 @@
     {
       "name": "kit-exceptions",
       "area": "arch",
-      "help": "Policy exception register: list, add, and what's expired, expiring, or overdue for review (with a morning alert)"
+      "help": "Policy exception register: list, add, and what's expired, expiring, or overdue for review (with a morning alert); `exit` (1.8.40) keeps measurable conditions for retiring an exception, each met only with its evidence, and `propose-close` drafts the closure proposal for the approver when they all are (the register's status stays the approver's to change)"
     },
     {
       "name": "kit-pbc",
@@ -750,12 +750,24 @@
     {
       "name": "kit-vendors",
       "area": "arch",
-      "help": "Vendor evaluation desk for a buy decision: RFP questions with must-haves and weights, the questionnaire to send, vendors' answers imported from CSV, XLSX, Markdown, or DOCX, scores side by side, dodged questions, failed must-haves, and a one-page recommendation for your review; `claims` (1.8.33) is the vendor claims log: what vendors promised in meetings and mail (dates, features, prices, SLAs) beside what the contract and their roadmap say, with `due` listing the ones to raise (past due, a meeting with the vendor coming up, the renewal within 90 days) and `extract` proposing claims from minutes or a saved mail; never sends anything",
+      "help": "Vendor evaluation desk for a buy decision: RFP questions with must-haves and weights, the questionnaire to send, vendors' answers imported from CSV, XLSX, Markdown, or DOCX, scores side by side, dodged questions, failed must-haves, and a one-page recommendation for your review; `claims` (1.8.33) is the vendor claims log: what vendors promised in meetings and mail (dates, features, prices, SLAs) beside what the contract and their roadmap say, with `due` listing the ones to raise (past due, a meeting with the vendor coming up, the renewal within 90 days) and `extract` proposing claims from minutes or a saved mail; `sensitivity` (1.8.40) moves each section's weight alone and says at what weight another vendor ties the winner, and the closest call; `claims test` (1.8.40) turns a claim into a proposed acceptance test (the demonstration, a measurable pass condition, the evidence, and who judges it, never the vendor); `exits` (1.8.40) is the exit-plan register: each vendor's contract end, how the data gets out, the switching cost, and the last review, flagged a quarter before the contract ends (the weekly review lists them); never sends anything",
       "session": {
         "allow": ["", "list", "list *", "due", "due *", "show *", "gaps *", "claims", "claims list", "claims list *",
-                  "claims due", "claims due *", "claims brief", "claims brief *"],
-        "allow_why": "The vendor evaluation desk's reading commands, and the claims log's list, due, and brief; the rest change an evaluation or the claims log in the library, or write a file you name, so Claude Code asks."
+                  "claims due", "claims due *", "claims brief", "claims brief *", "sensitivity *", "exits",
+                  "exits list", "exits list *", "exits due", "exits due *", "exits brief"],
+        "allow_why": "The vendor evaluation desk's reading commands, and the claims log's and the exit-plan register's list, due, and brief; the rest change an evaluation, the claims log, or the register in the library, or write a file you name, so Claude Code asks."
       }
+    },
+    {
+      "name": "kit-cmdb",
+      "area": "arch",
+      "help": "The CMDB counts a document cites (1.8.40), each kept with the filter that gives it (`cite`), counted again against each new export of the CMDB (`snapshot` a CSV, or CMDB_EXPORT or CMDB_EXPORT_CMD each week), with the change since the document and since the last snapshot flagged at CMDB_DRIFT_PCT (`check`), and `diff` between two snapshots: rows added, removed, and changed, and the counts by a column; the weekly review says which cited counts drifted. Work content in the library; the CMDB is never changed",
+      "session": {
+        "allow": ["cites", "cites *", "check", "diff", "diff *", "brief"],
+        "allow_why": "Its reading commands: the counts cited, the check against the latest snapshot, and the difference between snapshots; cite, uncite, snapshot, and check --write change the library, so they ask."
+      },
+      "changes": {"cite": "the project's cited CMDB counts", "uncite": "the project's cited CMDB counts",
+                  "snapshot": "the library's CMDB snapshots"}
     },
     {
       "name": "kit-wsjf",
@@ -1097,7 +1109,7 @@
     {
       "name": "kit-unsent",
       "area": "ops",
-      "help": "Every text Kit wrote but couldn't send, in one place, oldest first with its age: a run's text whose delivery failed, a text-back reply that didn't go, and texts held for the rest day or quiet hours; `resend MODE --yes` sends a run's kept text again (through kit-replay --resend for the morning and weekly runs)",
+      "help": "Every text Kit wrote but couldn't send, in one place, oldest first with its age: a run's text whose delivery failed, a text-back reply that didn't go, and texts held for the rest day or quiet hours; `resend MODE --yes` sends a run's kept text again (through kit-replay --resend for the morning and weekly runs), and only the side still waiting: each resend marks the side that went in the kept receipt before it returns (1.8.40), so a side never goes twice",
       "changes": {
         "resend": "a text to you"
       },
@@ -1125,6 +1137,16 @@
         "allow": ["", "*"],
         "allow_why": "It only reads; --write keeps the preview in briefs/."
       }
+    },
+    {
+      "name": "kit-sandbox",
+      "area": "ops",
+      "help": "A synthetic Kit home for tests and demos (1.8.40): `new` builds one beside Kit's folder with invented projects, to-dos, a brief and its texts, a care note and a journal entry, and fake calendar and mail, sharing the way you do now (your sharing settings and models.json copied in); `try KEY=VALUE` tries a change to a sharing setting on it first and says what the change would newly let out or hold back (the brief's texts by channel, OneDrive, the drafts a second opinion may take, the files a texted question may read). Your own config is never touched. `dryrun` is the dry-run side-effect detector: every preview and test mode (Kit's, and your desks' in .install/dryrun.d) run against a throwaway Kit of its own, naming any file one created, changed, or removed there; the self-test runs it each night",
+      "session": {
+        "allow": ["try *", "dryrun", "dryrun *"],
+        "allow_why": "try reads the sandbox and your config and changes neither; dryrun works only in throwaway folders of its own and deletes them after; new and remove build or delete a folder, so they ask."
+      },
+      "changes": {"new": "a sandbox folder beside Kit's", "remove": "the sandbox folder"}
     },
     {
       "name": "kit-quietday",
@@ -1244,7 +1266,7 @@
     {
       "name": "kit-wrap",
       "area": "ops",
-      "help": "The end-of-day wrap from Kit's files with no model call: what got done, what moves to the next working day, and that day's first meeting and what it needs (related to-dos, pending actions, a pre-read, where it is), and the session journal (kit-sessions; WRAP_SESSIONS); hooks in `.install/wrap.d/` add your own sections",
+      "help": "The end-of-day wrap from Kit's files with no model call: what got done, what moves to the next working day, and that day's first meeting and what it needs (related to-dos, pending actions, a pre-read, where it is), and the session journal (kit-sessions; WRAP_SESSIONS); a five-minute walk-through before you close (1.8.40; WRAP_UNFINISHED): follow-ups not yet filed, promises not settled, and drafts waiting on a decision; hooks in `.install/wrap.d/` add your own sections",
       "session": {
         "allow": ["", "*"],
         "allow_why": "The end-of-day wrap reads Kit's files and writes only its own wrap file."
@@ -1436,7 +1458,7 @@
       "name": "kit-briefprep",
       "area": "internal",
       "path": false,
-      "help": "The runner's three calls for Kit's own parts of the brief: `before` (what changed, texts that didn't go, decisions waiting, brief tuning, the sent-text audit, the principles waived most, settled queue items dropped, and in the weekly review the time map and the architecture radar), `after-model` (\"Not in this brief\" and the audience preview), and `delivered` (the state the next brief compares with)",
+      "help": "The runner's three calls for Kit's own parts of the brief: `before` (what changed, texts that didn't go, decisions waiting, brief tuning, the sent-text audit, the principles waived most, settled queue items dropped, and in the weekly review the time map, the architecture radar, vendor exit plans, and the CMDB counts that drifted), `after-model` (\"Not in this brief\" and the audience preview), and `delivered` (the state the next brief compares with)",
       "changes": "the brief's extra sections, Kit's brief state, and (with QUEUE_AUTO on) settled queue items"
     }
   ]

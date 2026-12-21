@@ -102,6 +102,49 @@ before=$(shasum "$REG"); python3 "$HERE/shared/morning/monitor_exceptions.py" --
 [ "$before" = "$(shasum "$REG")" ] && ok "monitor never edits the register" || bad "monitor wrote"
 
 
+# 1.8.40: the conditions for retiring an exception, met only with evidence, and the closure proposal.
+EX="$L/compliance/exception-exit"
+r=$(X exit 2>&1); echo "$r" | grep -q "no exception has exit conditions yet" && ok "exit: none yet" || bad "exit none: $r"
+X exit EXC-0004 --add "risk is lower" >/dev/null 2>&1 && bad "a vague condition accepted" || ok "exit: a condition must be measurable"
+r=$(X exit EXC-0004 --add "Hosts without the vendor patch = 0" 2>&1)
+echo "$r" | grep -q "EXC-0004: 0 of 1 exit condition(s) met" && [ -f "$EX/EXC-0004.md" ] \
+  && ok "exit --add: the checklist kept beside the register" || bad "exit add: $r"
+X exit EXC-0004 --add "Every host scanned after the freeze ends" >/dev/null
+X exit EXC-0004 --add "pass""word: hunter-two-x is 0" >/dev/null 2>&1 && bad "credential-like condition accepted" \
+  || ok "exit: credential-like text refused"
+X exit EXC-0004 --met 1 >/dev/null 2>&1 && bad "met without evidence accepted" || ok "exit: met only with its evidence"
+r=$(X exit EXC-0004 --met 1 --evidence "patch report 12-Oct-2026" 2>&1)
+echo "$r" | grep -q "1 of 2 exit condition(s) met" \
+  && echo "$r" | grep -qF "1. [met] Hosts without the vendor patch = 0 (evidence: patch report 12-Oct-2026; 23-Oct-2026)" \
+  && ok "exit --met: the evidence and the day kept" || bad "exit met: $r"
+r=$(X propose-close EXC-0004 2>&1)
+echo "$r" | grep -q "not ready: 1 of 2 conditions met (not yet: 2)" && ok "propose-close: not until every condition is met" \
+  || bad "not ready: $r"
+X exit EXC-0004 --met 2 --evidence "scan ticket CHG-1" >/dev/null
+r=$(X exit EXC-0004)
+echo "$r" | grep -q "Every condition is met: kit-exceptions propose-close EXC-0004 drafts the closure proposal for the security officer." \
+  && ok "exit: says when it's ready" || bad "ready: $r"
+r=$(X due); echo "$r" | grep -q "EXC-0004  every exit condition met: propose closing it" && ok "due: names the one ready to close" \
+  || bad "due ready: $r"
+r=$(X due --json)
+python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d['ready_to_close'] == ['EXC-0004'], d" "$r" \
+  && ok "due --json: ready_to_close" || bad "due json ready: $r"
+r=$(X propose-close EXC-0004 2>&1)
+echo "$r" | grep -q "^# Closure proposal: EXC-0004" && echo "$r" | grep -q "^To: security officer" \
+  && echo "$r" | grep -qF "| 2 | Every host scanned after the freeze ends | scan ticket CHG-1 | 23-Oct-2026 |" \
+  && echo "$r" | grep -q "read-only; --write saves it" && [ ! -f "$EX/EXC-0004-closure-proposal.md" ] \
+  && ok "propose-close: the proposal, read-only by default" || bad "proposal: $r"
+X propose-close EXC-0004 --write >/dev/null && grep -q "Approver's decision" "$EX/EXC-0004-closure-proposal.md" \
+  && ok "propose-close --write saves it beside the checklist" || bad "proposal write"
+grep -q "| EXC-0004 |.*| granted |" "$REG" && ok "the register's status is left to the approver" || bad "register changed"
+printf -- '- [x] Retention job runs nightly on 100%% of stores\n  - Evidence: job log\n' > "$EX/EXC-0002.md"
+X exit EXC-0004 --unmet 2 >/dev/null
+r=$(X exit)
+echo "$r" | grep -q "EXC-0004  1 of 2 met" && echo "$r" | grep -q "EXC-0002  1 of 1 met: ready to propose closing" \
+  && ok "exit --unmet; a checklist ticked by hand is read" || bad "summary: $r"
+r=$(X propose-close EXC-0005 2>&1); echo "$r" | grep -q "has no exit conditions" && ok "propose-close: none set, says so" \
+  || bad "none set: $r"
+
 # Regression (03-Nov-2026): the shipped compliance.md lines describe each field, and their first
 # backticked word is a command or an example, not a path. Those lines must leave the defaults in place.
 SHIP="$(cd "$HERE" && sed -n '/^- \*\*Exception register:\*\*/,/^- \*\*[A-Z]/p;/^- \*\*PBC tracker:\*\*/p;/^- \*\*Regulatory watch folder:\*\*/,/^- \*\*[A-Z]/p' kit/memory/context/compliance.md)"

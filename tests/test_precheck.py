@@ -97,6 +97,30 @@ try:
        res)
     code, out, err = run("nowhere")
     ok(code == 2 and "no project folder" in err, "an unknown project: exit 2", (out, err))
+    # 1.8.40 (N26): a blocking check that applies but couldn't run leaves the draft not ready.
+    import contextlib
+    import importlib.machinery
+    import importlib.util
+    import io
+    os.environ.update(ENV)
+    ld = importlib.machinery.SourceFileLoader("kit_precheck_n26", str(TOOL))
+    pc = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(pc)
+    real_run = pc.run
+    pc.run = lambda args: (None, f"{args[0]} took more than 300s") if args[0] == "kit-templatecheck" else real_run(args)
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        rc = pc.main(["ledger", "Ledger GDS v0.1.md", "--json"])
+    d = json.loads(said.getvalue())
+    res = {c["check"]: c for c in d["checks"]}
+    ok(rc == 1 and d["ready_for_review"] is False and d["complete"] is False and d["unavailable"] == 1
+       and res["template"]["result"] == "unavailable" and res["cover"]["result"] == "skipped",
+       "a timed-out template check: not ready, not complete, exit 1; a check that doesn't apply still skipped", d)
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        pc.main(["ledger", "Ledger GDS v0.1.md"])
+    ok("couldn't run, so it isn't ready yet" in said.getvalue() and "N/A" in said.getvalue(),
+       "and the checklist says so", said.getvalue())
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

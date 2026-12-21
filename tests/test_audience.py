@@ -171,6 +171,36 @@ got = ka.work_only(md, {"Prayer list": "church"})
 check("MARKER-A" not in got and "MARKER-B" not in got and "WORKB" in got,
       "a near-match title is still its section; a renamed one keeps only [work] lines", got)
 
+# ---- 1.8.40 (N01): the three handoff sections keep their sides, in every combination and order -------------------
+import itertools  # noqa: E402
+SIDES = {"work": ("Handoffs", "WORK-HANDOFF [work]"), "church": ("Handoffs (church)", "CHURCH-HANDOFF"),
+         "personal": ("Handoffs (personal)", "PERSONAL-HANDOFF")}
+hk = tmp / "handoffs-kit"
+(hk / "briefs").mkdir(parents=True)
+(hk / ".install/brief.d").mkdir(parents=True)
+bad = []
+for n in (1, 2, 3):
+    for combo in itertools.permutations(SIDES, n):
+        for f in (hk / "briefs").glob("extra-*.txt"):
+            f.unlink()
+        for side in combo:
+            title, marker = SIDES[side]
+            (hk / "briefs" / f"extra-handoffs-{side}.txt").write_text(f"{title}\n- {marker} line\n")
+        md = "# Kit brief\n\n" + "".join(f"## {SIDES[s][0]}\n\n- {SIDES[s][1]} line\n\n" for s in combo)
+        got = ka.work_only(md, ka.extra_sections(hk))
+        if "CHURCH-HANDOFF" in got or "PERSONAL-HANDOFF" in got or (("work" in combo) != ("WORK-HANDOFF" in got)):
+            bad.append((combo, got))
+check(not bad, "N01: church and personal handoffs never reach a work-only publish, whatever the combination or order "
+      "(the work one does)", str(bad[:2]))
+check(ka.norm("Handoffs (church)") != ka.norm("Handoffs") and ka.norm("Prayer list (3)") == "prayer list",
+      "titles keep words in brackets; a count in brackets still goes")
+two = ka.audiences_by_key({"Handoffs": "work", "Handoffs:": "church"})
+check(two.get("handoffs") == "conflict" and ka.section_kind("Handoffs", {"Handoffs": "work", "Handoffs:": "church"})
+      == "drop", "two hooks declaring one title for different audiences: a conflict, and nothing of it is published")
+(hk / "briefs/extra-handoffs-work.txt").write_text("Shared title\n- x\n")
+(hk / "briefs/extra-handoffs-church.txt").write_text("Shared title\n- y\n")
+check(ka.extra_sections(hk).get("Shared title") == "conflict", "the same title from two producers is a conflict")
+
 shutil.rmtree(tmp, ignore_errors=True)
 print()
 print("audience tests: " + ("all passed" if not fails else f"{len(fails)} FAILED"))

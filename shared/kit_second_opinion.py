@@ -605,9 +605,12 @@ def prepare(proj, draft, profile=None, data_class=None, ia=None, kit=None, kind=
     """Everything up to the send: the draft's text and class, the profile, and the gate. PROJ is None for a
     document outside the review loop. Returns a dict; raises Refused."""
     proj, draft = (pathlib.Path(proj) if proj else None), pathlib.Path(draft)
-    why = protected(draft, kit)
-    if why:
-        raise Refused(why)
+    # Every file that would go is checked before any of them is read (1.8.40): the supporting IA was read and sent
+    # without the confidential-folder check the draft gets, so a care note given as the IA went out.
+    for role, path in (("the draft", draft), ("the IA", pathlib.Path(ia) if ia else None)):
+        why = protected(path, kit) if path is not None else None
+        if why:
+            raise Refused(why if role == "the draft" else f"{why} (it was given as {role})")
     if kind not in ROLES:
         raise Refused(f"unknown kind of work '{kind}' (use {', '.join(KINDS_OF_WORK)})")
     text = draft_text(draft)
@@ -703,6 +706,18 @@ def run(proj, draft, profile=None, data_class=None, ia=None, via="kit-second-opi
         kit_usage.record(NAME, choice, res.usage if res else {}, rc=rc, duration_ms=int((time.time() - start) * 1000),
                          kit=kit)
     usage = res.usage or {}
+    # A refusal, or an answer with no text, isn't a review with no findings (1.8.40): nothing is saved as one, and
+    # the audit says which it was. A review that says it found nothing still has text, so it's saved as before.
+    if res.stop == "refusal" or not (res.text or "").strip():
+        outcome = "refused" if res.stop == "refusal" else "empty"
+        audit(_entry(via, "send", outcome, choice, p["draft"], p["proj"], p["chars"],
+                     input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"),
+                     reason=kd.clip(getattr(res, "refusal", "") or "no review text came back", 300),
+                     ms=int((time.time() - start) * 1000)), kit)
+        what = "declined to review it" if outcome == "refused" else "sent back no review"
+        detail = getattr(res, "refusal", "")
+        raise Failed(f"{choice['provider_name']} {what}" + (f" ({kd.clip(detail, 200)})" if detail else "")
+                     + "; nothing was saved as a second opinion")
     cut = res.stop == "max_tokens"
     if cut:
         meta["cut_off"] = limit

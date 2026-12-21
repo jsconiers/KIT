@@ -3,7 +3,8 @@
 
   log_text(text, source)   a copy of each text Kit sends (deliver.py, kit-restday, kit-textback), kept for
                            SENT_TEXTS_DAYS (14) days in .install/textback/sent-texts.jsonl, readable only by you, for
-                           the weekly audit. It never leaves this computer, and it's trimmed as it's written.
+                           the weekly audit. It never leaves this computer: backups leave it out, and it's trimmed
+                           every day, not only when a text is written (1.8.40).
   sent(days)               the texts sent in the last `days` days: [{"t", "source", "text"}]
   unsent()                 every text Kit wrote but couldn't send, oldest first, each with its age and the command
                            that sends it: a run's text (briefs/unsent-MODE.txt), a text-back reply that didn't go
@@ -56,12 +57,29 @@ def keep_days():
 
 def log_text(text, source=""):
     """Keep a copy of a text that went (owner-only); trims what's older than SENT_TEXTS_DAYS. Never raises."""
+    _rewrite({"t": int(time.time()), "source": str(source or "")[:40], "text": str(text)})
+
+
+def expire():
+    """Trim the log to SENT_TEXTS_DAYS with nothing added (1.8.40): it was trimmed only when the next text was
+    written, so a quiet fortnight kept old texts on. unsent() and sent() call it, and the morning run reads unsent().
+    Never raises."""
+    _rewrite(None)
+
+
+def _rewrite(add):
     try:
         path = sent_log()
+        if add is None and not path.exists():
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         cutoff = time.time() - keep_days() * 86400
-        keep = [r for r in _read(path) if r.get("t", 0) >= cutoff]
-        keep.append({"t": int(time.time()), "source": str(source or "")[:40], "text": str(text)})
+        rows = _read(path)
+        keep = [r for r in rows if r.get("t", 0) >= cutoff]
+        if add is None and len(keep) == len(rows):
+            return
+        if add is not None:
+            keep.append(add)
         tmp = path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -89,6 +107,7 @@ def _read(path):
 
 
 def sent(days=7):
+    expire()
     cutoff = time.time() - days * 86400
     return [r for r in _read(sent_log()) if r.get("t", 0) >= cutoff]
 
@@ -105,6 +124,7 @@ def age(seconds):
 
 def unsent(now=None):
     """[{"kind", "what", "since" (epoch), "age", "how"}], oldest first."""
+    expire()
     kit, now = kit_dir(), now or time.time()
     out = []
     for p in sorted((kit / "briefs").glob("unsent-*.txt")):

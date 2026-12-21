@@ -150,6 +150,15 @@ for prov in ("homebox", "gateway"):
 code, out, err = lane("run", "summarize", "--text", "[work] The ARB moved to Tuesday.")
 req = requests()[-1]
 ok(code == 0 and req["body"]["model"] == "gateway-model", "a [work] text goes to the work lane's model", (out, err))
+long_text = "plain words " * 200 + "[work] The ARB moved."         # the tag past the first 2,000 characters
+code, out, err = lane("run", "summarize", "--text", long_text)
+req = requests()[-1]
+ok(code == 0 and req["body"]["model"] == "gateway-model" and len(long_text) > 2050,
+   "a [work] tag past the first 2,000 characters still sends it to the work lane (1.8.40)", (out, err))
+before = len(requests())
+code, out, err = lane("run", "summarize", "--text", "[work] Budget call moved.", "--audience", "personal")
+ok(code == 2 and "tagged [work]" in err and len(requests()) == before,
+   "a [work] text with --audience personal is refused, nothing sent: you decide (1.8.40)", err)
 
 m = json.loads(json.dumps(MODELS))
 m["lanes"]["work"] = "local"
@@ -180,6 +189,9 @@ ledger = (KIT / ".install/logs" / f"lane-{dt.date.today():%Y-%m}.jsonl").read_te
 recs = [json.loads(x) for x in ledger.splitlines()]
 ok("Prayed with" not in ledger and "ARB" not in ledger and all("job" in r and "outcome" in r for r in recs),
    "the ledger keeps no text", ledger[:300])
+bad = [r for r in recs if r["job"] == "extract" and r["outcome"] != "ok"]
+ok(len(bad) == 1 and bad[0].get("saved_usd") is None and "JSON" in bad[0].get("why", ""),
+   "an extraction that returned no JSON is a failure in the ledger, with no savings credited (1.8.40)", bad)
 good = [r for r in recs if r["outcome"] == "ok"]
 ok(good and abs(good[0]["saved_usd"] - (1000 * 3 + 200 * 15) / 1e6) < 1e-9 and good[0]["compare"] == "standard",
    "the savings are priced at the compare profile", good[:1])

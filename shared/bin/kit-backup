@@ -77,6 +77,8 @@ KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents
 CONFIG = KIT / ".install/shared/morning/config"
 SKIP_DIRS = {".git", "__pycache__", ".install/logs", ".install/library"}   # library: the catalog, rebuilt by kit-library index
 SKIP_NAMES = {".DS_Store"}
+# Copies that are local and kept for days only (1.8.40): a backup would keep them for as long as the backup lasts.
+SKIP_FILES = {".install/textback/sent-texts.jsonl", ".install/textback/sent-texts.tmp"}
 SKIP_SUFFIXES = (".pyc",)
 PATTERN = re.compile(r"^kit-backup-\d{8}-\d{6}\.tar\.gz(\.enc)?$")
 MAGIC = b"KITBAK1\n"
@@ -265,7 +267,7 @@ def walk(root, skip_under=None):
             if f in SKIP_NAMES or f.endswith(SKIP_SUFFIXES):
                 continue
             p = pathlib.Path(dirpath, f)
-            if p.is_symlink() or not p.is_file():
+            if p.is_symlink() or not p.is_file() or (rel_dir / f).as_posix() in SKIP_FILES:
                 continue
             out.append((rel_dir / f).as_posix())
     return sorted(out)
@@ -278,6 +280,15 @@ def archives():
 
 
 STATUS = KIT / ".install/logs/backup-status.json"
+
+
+def failed_archive():
+    """The archive the status record says failed its check, or "" (1.8.40)."""
+    try:
+        data = json.loads(STATUS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(data.get("newest") or "") if isinstance(data, dict) and data.get("ok") is False else ""
 
 
 def made_at(name):
@@ -461,6 +472,20 @@ def make(encrypt=None, allow_plain=False):
         print(f"kit-backup: made {archive}, but it didn't check out:")
         for p in problems:
             print("  " + p)
+        # Set aside under a name no copier takes (1.8.40): with its usual name the off-computer copies counted it as
+        # the newest backup and retired a good one to make room for it.
+        aside = archive.with_name(archive.name + ".failed")
+        try:
+            archive.rename(aside)
+            print(f"It's set aside as {aside.name}, so no copy off this computer takes it for a good one.")
+        except OSError as e:
+            print(f"It couldn't be set aside ({e.strerror or type(e).__name__}); delete {archive.name} before the next "
+                  "off-computer copy.")
+        for old in sorted(backup_dir().glob("kit-backup-*.failed"), reverse=True)[3:]:
+            try:
+                old.unlink()                     # the three newest failures are kept to look at
+            except OSError:
+                pass
         print("Older backups were kept.")
         return 1
     size = archive.stat().st_size
@@ -626,13 +651,19 @@ def offsite(to=None, check_only=False, allow_plain=False):
             return 2
 
     def failed(msg):
+        if check_only:          # a look writes nothing: the status and the log stay as they were (1.8.40)
+            print(f"kit-backup: {label}: {msg}")
+            return 1
         _offsite_log("FAILED: " + msg)
         _offsite_status({"failed_at": datetime.datetime.now().isoformat(timespec="seconds"), "last_error": msg,
                          "label": label})
         print(f"kit-backup: off-computer copy to {label} failed: {msg}")
         return 1
 
-    local = [a for a in archives() if a.name.endswith(".enc") or allow_plain]
+    # Only backups that passed their check go off this computer (1.8.40): a failed one is set aside when it's made,
+    # and one the status record says failed (made before that) is skipped too.
+    bad = failed_archive()
+    local = [a for a in archives() if (a.name.endswith(".enc") or allow_plain) and a.name != bad]
     if not local:
         return failed(f"no {'' if allow_plain else 'encrypted '}backups in {src} to copy"
                       + ("" if allow_plain else " (only encrypted ones go off this computer; --allow-plain for others)"))

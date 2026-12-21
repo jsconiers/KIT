@@ -99,6 +99,18 @@ old = int(time.time()) - 20 * 86400
 log.write_text(json.dumps({"t": old, "source": "x", "text": "old one"}) + "\n" + log.read_text())
 py(kit, "import kit_texts; kit_texts.log_text('a new one', 'morning')")
 ok("old one" not in log.read_text() and "a new one" in log.read_text(), "copies older than 14 days are trimmed")
+# 1.8.40 (N22): trimmed every day even when nothing new is written, and never in a backup.
+log.write_text(json.dumps({"t": old, "source": "x", "text": "quiet-fortnight one"}) + "\n" + log.read_text())
+cmd(kit, "kit-unsent", "brief")
+ok("quiet-fortnight one" not in log.read_text() and "a new one" in log.read_text(),
+   "a quiet fortnight: the morning's kit-unsent trims the log with no new text")
+r = py(kit, "import importlib.machinery, importlib.util, os, sys; "
+            f"ld = importlib.machinery.SourceFileLoader('kb', {str(BIN / 'kit-backup')!r}); "
+            "m = importlib.util.module_from_spec(importlib.util.spec_from_loader('kb', ld)); ld.exec_module(m); "
+            "print('\\n'.join(m.walk(m.KIT)))")
+listed = r[1] if isinstance(r, tuple) else str(r)
+ok(".install/textback/sent-texts.jsonl" not in listed and listed.strip(),
+   "the sent-texts log is left out of backups", listed[-300:])
 
 # ---- B. kit-unsent: every text that didn't go
 kit = fresh()
@@ -296,6 +308,22 @@ rc, out, err = cmd(kit, "kit-changes", "check", "--write")
 ok(not (kit / "briefs/extra-changes.txt").exists() and "Nothing changed" in out, "after it went: nothing new", out)
 st = kit / ".install/state/brief-changes.json"
 ok(oct(st.stat().st_mode & 0o777) == "0o600", "the state is owner-only")
+# 1.8.40 (N16): two meetings with one title and no IDs: a move of the first is seen; two moved, said as uncertain.
+two = [{"title": "Standup", "start": f"{today}T09:00:00", "end": f"{today}T09:15:00"},
+       {"title": "Standup", "start": f"{today}T11:30:00", "end": f"{today}T11:45:00"}]
+calendar(today, two)
+cmd(kit, "kit-changes", "check", "--write")
+cmd(kit, "kit-changes", "promote")
+calendar(today, [dict(two[0], start=f"{today}T10:00:00", end=f"{today}T10:15:00"), two[1]])
+rc, out, err = cmd(kit, "kit-changes", "check", "--write")
+ex = (kit / "briefs/extra-changes.txt").read_text() if (kit / "briefs/extra-changes.txt").exists() else ""
+ok("Moved: Standup, now" in ex and "10:00 (was" in ex and "09:00)" in ex,
+   "of two Standups with no IDs, a move of the first is reported", ex or out + err)
+calendar(today, [dict(two[0], start=f"{today}T11:30:00"), dict(two[1], start=f"{today}T12:00:00")])
+rc, out, err = cmd(kit, "kit-changes", "check", "--write")
+ex = (kit / "briefs/extra-changes.txt").read_text() if (kit / "briefs/extra-changes.txt").exists() else ""
+ok("Changed: Standup" in ex and "isn't certain" in ex and "11:30, 12:00 (was 09:00, 11:30" in ex,
+   "both moved: one line, said as uncertain", ex or out + err)
 
 # ---- G. kit-audience preview
 kit = fresh()

@@ -585,6 +585,12 @@ def main(argv):
             raise Stop("there are uncommitted changes; commit or stash them first:\n" + dirty[:600])
         if git(repo, "tag", "--list", f"v{version}"):
             raise Stop(f"tag v{version} already exists")
+        if a.build_docs:     # anything untracked in docs/ would ride into the release commit with the build (1.8.40)
+            stray = git(repo, "ls-files", "--others", "--exclude-standard", "--", "docs").splitlines()
+            if stray:
+                raise Stop("--build-docs: docs/ has files git doesn't track, which the release commit would take in "
+                           "with the build: " + ", ".join(stray[:5]) + (" ..." if len(stray) > 5 else "")
+                           + ". Commit them, move them out, or ignore them first")
         cur, body, bullets, edits = plan(repo, version, date)
         claims_gate(repo, a.remote, version)
     except (Stop, ValueError, OSError) as ex:
@@ -618,9 +624,11 @@ def main(argv):
             r = subprocess.run(a.build_docs, shell=True, cwd=str(repo), capture_output=True, text=True)
             if r.returncode != 0:
                 raise Stop(f"--build-docs failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-300:]}")
-            changed = [ln[3:] for ln in git(repo, "status", "--porcelain", "--", "docs").splitlines() if ln[3:]]
-            built = [c for c in changed if c not in edits]
-            git(repo, "add", "--", "docs")
+            changed = (git(repo, "diff", "--name-only", "--", "docs").splitlines()
+                       + git(repo, "ls-files", "--others", "--exclude-standard", "--", "docs").splitlines())
+            built = [c for c in dict.fromkeys(changed) if c and c not in edits]
+            if built:        # only what the build changed or made (nothing else was untracked there: checked above)
+                git(repo, "add", "--", *built)
             stale_docs.clear()
             print(f"  rebuilt {len(built)} file(s) in docs/")
         git(repo, "add", "--", *edits)

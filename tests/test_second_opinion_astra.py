@@ -241,5 +241,41 @@ models_with(PORT)
 code, out = so("check", DOC, "--kind", "letter", "--yes")
 ok(code == 3 and "refused for billing" in out, "with no fallback, a billing refusal is a failure that says why", out)
 
+# ---- 1.8.40: a refusal or an empty answer isn't a review; the IA gets the confidential-folder check -------------
+REFUSAL = {"id": "resp_9", "object": "response", "model": "gpt-6.3-astra", "status": "completed",
+           "output": [{"type": "message", "role": "assistant",
+                       "content": [{"type": "refusal", "refusal": "I can't help with that request."}]}],
+           "usage": {"input_tokens": 900, "output_tokens": 12}}
+for label, resp, words, outcome in (("a refusal", REFUSAL, "declined to review it", '"refused"'),
+                                    ("an empty answer", response(""), "sent back no review", '"empty"')):
+    PORT = script(responses=[resp])
+    models_with(PORT)
+    if note.exists():
+        note.unlink()
+    code, out = so("check", DOC, "--kind", "letter", "--yes")
+    audit = "".join(p.read_text() for p in (KIT / "audit").glob("models-*.jsonl"))
+    ok(code == 3 and words in out and not note.exists() and outcome in audit.splitlines()[-1],
+       f"{label} isn't saved as a review with no findings: the command fails and the audit says {outcome}",
+       (code, out, audit.splitlines()[-1][:300]))
+PORT = script(responses=[response("I found nothing to change: the letter is ready to send.")])
+models_with(PORT)
+code, out = so("check", DOC, "--kind", "letter", "--yes")
+ok(code == 0 and note.exists() and "0 findings" in out, "a review that says it found nothing is still saved", out)
+c = kit_providers.client_for({"kind": "openai-compatible", "base_url": BASE}, Cred(), {})
+PORT = script(openai=[{"choices": [{"message": {"role": "assistant", "content": None, "refusal": "No."},
+                                    "finish_reason": "stop"}], "usage": {"prompt_tokens": 5, "completion_tokens": 1}}])
+c = kit_providers.client_for({"kind": "openai-compatible", "base_url": f"http://127.0.0.1:{PORT}/v1"}, Cred(), {})
+res = c.complete("m", "s", [{"role": "user", "content": "u"}])
+ok(res.stop == "refusal" and res.refusal == "No." and res.text == "", "chat completions: a refusal is a refusal",
+   (res.stop, res.refusal))
+import kit_second_opinion  # noqa: E402
+for label, draft, ia in (("as the IA", DOC, CARE), ("as the draft", CARE, DOC)):
+    try:
+        kit_second_opinion.prepare(None, draft, ia=ia, kit=KIT, kind="letter")
+        ok(False, f"a care note {label} is refused before anything is read", "no refusal")
+    except kit_second_opinion.Refused as e:
+        ok("care/" in str(e) and (label == "as the draft" or "given as the IA" in str(e)),
+           f"a care note {label} is refused before anything is read (1.8.40)", str(e))
+
 print(f"\nsecond opinion (Astra) tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

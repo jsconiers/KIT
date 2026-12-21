@@ -5,6 +5,120 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- A second opinion checks every file it would send before reading any: a supporting IA (`--ia`) from one of Kit's
+  confidential folders is refused like a draft from one, where it used to be read and sent.
+- A refusal or an empty answer isn't a result. A model's refusal (Anthropic's `stop_reason`, OpenAI's `refusal`) or an
+  empty answer leaves no second opinion saved and no note claiming zero findings; the model lane logs it as failed,
+  with no savings counted, and says which profile and provider refused.
+- The model lane reads the whole input for `[work]`, not its first lines, and refuses `--audience personal` on text
+  tagged work (exit 2).
+- A handoff's section keeps its side: a work, church, and personal section with the same title, or a title with a
+  count in brackets, are told apart, and two producers of one title mark it a conflict rather than one winning.
+- Personal texts never carry work on a retry: in split delivery a personal Outlook draft gets the personal text, and
+  the unsent morning, weekly, end-of-day, and work-list texts are split like the rest.
+- Text-back's test mode changes nothing: `more` doesn't clear what's held and `tune` doesn't count; each says what it
+  would have done.
+- `kit-release --build-docs` commits only the documents it built, and stops when `docs/` has files it didn't make.
+- The new-tool alarm's holds survive a missing or partial record: a tool held before stays held after its record is
+  rebuilt, instead of being taken as the new baseline.
+- A derived Word copy leaves out the comments, footnotes, and endnotes of the sections it omits, and stops when
+  anything still points at them.
+- The sent-texts log stays on this computer and expires on time: it's left out of backups and pruned whenever it's
+  read.
+- Queue cleanup closes the exact item: each settled entry keeps which open item it was (its place among same-titled
+  ones and a fingerprint), the brief's proposals become settled only once the brief went (`kit-queue promote`), and two
+  open items with one title are both kept and named.
+- A backup that fails its check is kept as `.failed` (the newest three), never replaces a good copy, and the off-site
+  copy skips it; a check-only run writes no status.
+- `kit-precheck` waits for every blocking check: a check that couldn't run (timed out, not installed) leaves the draft
+  not ready (exit 1), shown as N/A.
+- `kit-selftest --only` runs keep their own diagnostics (`show --partial`), so a partial run can't overwrite the
+  nightly run's.
+- A damaged derive history stops `kit-derive` instead of starting over (it names the `.prev` copy to restore).
+- `kit-changes` matches repeated calendar titles one by one, saying a move only when it's certain, and the derive
+  history keys a repeated heading by its place.
+- With `KITMAIL_APP="both"`, two different messages with the same subject and time aren't merged: only Outlook's copy
+  of the same account's message is (accounts matched by address), and searching sent mail says it's Outlook's alone.
+- The handoff planner's check-in moves to the next allowed day when the ideal one has passed (never the rest day).
+- A prayer request's raw text from the phone is kept out of Kit's history (`.install/inbox/` ignored).
+- A resend picks up from what the last one did: when both sides of a run's text failed and a resend got only the work
+  side out, a second resend sent work again. Each resend now marks the side that went in the kept receipt before it
+  returns, whichever runner called it (run.sh, run.ps1, `kit-unsent`), so the next sends only the personal text; the
+  run's record says "resent in part".
+- One change to a desk's records at a time. A desk command that read its ledger and saved it later could lose another
+  command's change made in between, or give two additions the same ID. Now each desk command holds its ledger from
+  the read to the end of the command (the desk's commands take turns): a second one waits up to two minutes
+  (`KIT_LEDGER_WAIT`), then reads what the first saved, so two additions made at once both stay, each with its own ID.
+  And every save checks that the file is still the one the command read: a change made since, by a command that
+  didn't hold it, is never saved over (the command says so and saves nothing; run it again). The phone sync files
+  inbox items one sync at a time too.
+- A prayer request that arrives from the phone while the prayer desk files the others is no longer lost: the desk
+  claims the inbox as one batch under the lock the phone sync writes under, so a new arrival starts a fresh inbox for
+  the next intake; each line carries the phone item's ID, so a request written twice, or a batch left by an intake
+  that stopped part way, is filed once.
+
+### Added
+- The dry-run side-effect detector (`kit-sandbox dryrun`): every preview and test mode (a text-back test, an offsite
+  check, a resend without --yes, the audience preview, a writer's self-check, an exception or project shown before
+  it's made, and your own desks' previews listed in `.install/dryrun.d`) run against a throwaway Kit of its own with
+  its own home, delivering only to a file inside it, and every file compared before and after: any change to a
+  queue, a vote, a draft, a receipt, a log, or a status file is named (the path, never the content). The nightly
+  self-test runs it (`test_dryrun`). Against 1.8.39 it catches the text-back test that cleared held alerts and counted
+  a tuning vote, and the offsite check that wrote a failure status.
+- A rehearsal of the desk change on copies (`kit_ledger.py rehearse --all`): each ledger Kit has saved is copied,
+  read and saved through the new path in a scratch folder, and compared with what it held before (records per list,
+  ID counters, links between records, balance figures, and a digest of the whole), the ledgers themselves untouched
+  and nothing in them printed.
+- `kit-sandbox`: a synthetic Kit home for tests and demos, built beside Kit's folder (`new`) from invented records
+  (projects, to-dos, a brief and its texts, a care note, a journal entry) with a fake calendar and mail, sharing the way
+  you do now. `try KEY=VALUE` tries a sharing change on it first (DELIVERY, DELIVERY_PERSONAL, DELIVERY_WORK,
+  ONEDRIVE_PUBLISH_DIR, PUBLISH_PERSONAL, SECOND_OPINION_PROFILE, SECOND_OPINION_DATA_CLASS, TEXTBACK, TEXTBACK_ASK)
+  and says what it would newly let out or hold back: the brief's texts by channel, OneDrive, the drafts a second
+  opinion may take, the files a texted question may read (exit 1 when something new gets out). Your config is never
+  touched.
+- The end-of-day wrap's five-minute walk-through, "Before you close": the follow-ups not yet filed (meeting actions,
+  loose ends noted, and what you said in today's sessions), the promises you made that aren't settled (the ones due by
+  the next working day marked), and the drafts waiting on a decision; the combined text counts them
+  (`WRAP_UNFINISHED`).
+- The draft-to-thread check (`shared/kit_threadcheck.py`): before a reply draft opens, kitmail checks it against its
+  `--thread FILE`: someone on the last message left off, someone added who wasn't on the thread, a question it may
+  not answer, and an attachment it promises (a Kit draft never carries one). It only says so (`THREADCHECK`); you're
+  never counted (`KITMAIL_ME`, `OWNER_NAME`, `--from`).
+- `kit-signoff packet PROJECT ADR`: the decision evidence packet, one export per architecture decision with the ADR,
+  the document versions it cites and their SHA-256 now, the minutes, the reviewers' verdicts (kit-review-loop), the
+  sign-offs and their hashes, and the gaps, sealed with its own SHA-256 (`--write` saves it in
+  `decision-packets/`).
+- `kit-review-loop disagree PROJECT`: the reviewer disagreement register, where the latest notes pull opposite ways on
+  the same thing (increase against reduce, 365 days against 90, synchronous against asynchronous), grouped with the
+  decision needed; `merge` says when there are some.
+- `kit-author freeze`: a manuscript locked at a named milestone, and every paragraph changed, added, or removed since
+  listed by chapter as a second-proof checklist (the frozen text is owner-only and out of Kit's history).
+- `kit-author rights`: the rights and permissions log. A scan finds Bible references with their translation (the
+  copyright page's default, or tagged), quotations of 25 words or more, block-quoted songs and poems, and images; each
+  translation's verses and share of the text are checked against its publisher's current notice (NIV, ESV, NKJV, NLT,
+  and The Message: 500 verses and under a quarter of the text; NASB and CSB: 1,000 and under half; KJV public domain
+  in the US; `author/rights/limits.json` adds or overrides). Decisions and permissions keep their terms (edition,
+  uses, languages, territory, expiry), and a use outside them is flagged: a format the grant doesn't cover, another
+  language or edition, an expiry before the launch, an item granted for another book. The weekly review counts what's
+  left to clear for a book launching within 90 days. `kit-author book set` takes `--edition` and `--language`.
+- `kit-exceptions exit`: measurable conditions for retiring a policy exception, each met only with its evidence, in a
+  checklist beside the register the team may edit; `propose-close ID` drafts the closure proposal for the approver when
+  they're all met, and `due` names the ones ready.
+- `kit-vendors sensitivity SLUG`: each section's weight moved alone, with the weight at which another vendor ties the
+  winner, the side it wins on, and the closest call.
+- `kit-vendors claims test ID`: a claim turned into a proposed acceptance test (the demonstration, a measurable pass
+  condition, the evidence to collect, and who judges it, never the vendor); `--write` keeps it on the claim.
+- `kit-vendors exits`: the exit-plan register, each major vendor's contract end (else its renewal in the claims log),
+  how the data gets out, the switching cost, and the last review, flagged a quarter before the contract ends; the
+  weekly review lists them.
+- `kit-cmdb`: the CMDB counts a document cites, each kept with the filter that gives it, counted again against each
+  week's export (`CMDB_EXPORT`, `CMDB_EXPORT_CMD`), with drift flagged at `CMDB_DRIFT_PCT`; `diff` shows the rows
+  added, removed, and changed between two exports and the counts that moved by a column. The weekly review says which
+  cited counts drifted.
+
 ## [1.8.39] - 2026-12-18
 
 ### Fixed

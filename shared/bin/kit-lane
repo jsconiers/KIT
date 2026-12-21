@@ -55,9 +55,24 @@ def emit(text, out):
         print(text)
 
 
+def audience_of(text, given):
+    """Whose content TEXT is: the whole of it is read for the [work] tag (1.8.40: only the first 2,000 characters
+    were, so a longer work document went to the personal lane). --audience personal on tagged text is a conflict,
+    and you decide: Refused, nothing sent."""
+    tagged = bool(re.search(r"(?i)\[work\]", text or ""))
+    if given == "personal" and tagged:
+        raise kl.Refused("the text is tagged [work] but --audience personal was given; say --audience work, or take "
+                         "the tag out if it really is personal")
+    return given or ("work" if tagged else "personal")
+
+
 def cmd_run(a):
     text, source = read_input(a)
-    audience = a.audience or ("work" if re.search(r"(?i)\[work\]", text[:2000]) else "personal")
+    try:
+        audience = audience_of(text, a.audience)
+    except kl.Refused as e:
+        print(f"{PROG}: refused: {e}", file=sys.stderr)
+        return 2
     fields = [f.strip() for f in (a.fields or "").split(",") if f.strip()]
     try:
         r = kl.run(a.job, text, audience, fields, a.n, a.prompt, source)

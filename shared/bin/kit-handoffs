@@ -98,7 +98,9 @@ def allowed(day, side, rest):
 
 def default_check(by, side):
     """Two days before the by-date, on a day that suits the side (a weekday for work, never the rest day), and never
-    before today. A by-date that's today or already past: today."""
+    before today. When that day has already passed, the next suitable day from today up to the by-date (1.8.40: today
+    was taken as it was, so a check-in made on a Saturday for a Tuesday deadline landed on the Saturday). No suitable
+    day before the by-date, or a by-date that's today or past: today."""
     t = kd.today()
     rest = rest_day()
     day = by - dt.timedelta(days=2)
@@ -106,7 +108,16 @@ def default_check(by, side):
         if allowed(day, side, rest):
             break
         day -= dt.timedelta(days=1)
-    return max(day, t) if by > t else t
+    if by <= t:
+        return t
+    if day >= t:
+        return day
+    d = t
+    while d < by:
+        if allowed(d, side, rest):
+            return d
+        d += dt.timedelta(days=1)
+    return t
 
 
 def parse_day(s, what):

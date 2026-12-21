@@ -77,6 +77,9 @@ def cmd_resend(mode, yes):
             str(SHARED) + "/", "") + ". Add --yes to send it.")
         return 0
     rc = subprocess.run(cmd, cwd=str(KIT)).returncode
+    if rc == 3 and mode not in ("morning", "weekly"):
+        # deliver.py marked the side that went in the kept receipt (1.8.40): the next resend sends only the other.
+        print(f"Sent in part: the side that didn't go waits in briefs/unsent-{mode}.txt for the next resend.")
     if rc == 0 and mode not in ("morning", "weekly"):
         for name in (f"unsent-{mode}.txt", f"unsent-{mode}-work.txt", f"unsent-{mode}-personal.txt",
                      f"unsent-{mode}.receipt.json"):

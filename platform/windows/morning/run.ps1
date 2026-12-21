@@ -949,6 +949,11 @@ if ($Resend) {
             }
             Add-Step "delivery" "delivered" "resent by kit-replay"
             Write-Log "== resent"
+        } elseif ($part) {
+            # One side went this time (1.8.40): deliver.py marked it in the kept receipt before it returned, so the
+            # next resend sends only the side still waiting, and the one that went never goes twice.
+            Add-Step "delivery" "failed" "resent in part; the side that didn't go is still waiting in briefs\unsent-$RR.txt"
+            Write-Log "== resent in part"
         } else {
             Add-Step "delivery" "failed" "resend failed; the text is still in briefs\unsent-$RR.txt"
             Write-Log "== resend failed"

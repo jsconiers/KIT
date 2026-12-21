@@ -15,6 +15,12 @@ covers only today and tomorrow. WRAP_CALENDAR_SIDE says which short text the cal
 words with its title, meeting actions and commitments waiting on it, a pre-read (or how to make one, for
 a design review), and where it is.
 
+Before you close (1.8.40): a five-minute walk-through of the day's unfinished business: the follow-ups not yet
+filed (meeting actions proposed and not confirmed, and what you said today in your sessions that isn't on the list),
+the promises you made that aren't settled (with the ones due by the next working day marked), and the drafts waiting
+on a decision (held to cool off, ready to reread or still cooling, and the ones Kit drafted today). The combined
+short text counts them. WRAP_UNFINISHED="off" leaves it out.
+
 The session journal (1.8.15): a "Session journal" section with what today's Claude Code sessions did (sessions,
 files changed, Kit commands, approvals, decisions; see kit-sessions), and --write saves its details as
 briefs/sessions-YYYY-MM-DD.md. WRAP_SESSIONS="off" leaves it out. It never goes in the short texts.
@@ -169,6 +175,87 @@ def pending_counts():
     def count(name):
         return sum(1 for ln in kd.read(kd.BRIEFS / name).splitlines() if open_proposal(ln))
     return {"meeting actions": count("pending-actions.md"), "commitments": count("pending-commitments.md")}
+
+
+def action_text(line):
+    """The action of a proposal line: "- [action] TEXT | ..." or a table row's first text cell."""
+    s = line.strip()
+    m = re.match(r"[-*]\s*\[action\]\s*([^|]+)", s, re.I)
+    if m:
+        return m.group(1).strip()
+    cells = [c.strip() for c in s.strip("|").split("|")]
+    return next((c for c in cells if c and not re.fullmatch(r"[A-Z]?\d+|proposed|confirmed|dropped|owner", c, re.I)),
+                s)[:120]
+
+
+def unfinished(t, n):
+    """The five-minute walk-through at closing time (1.8.40): {"file": [(text, where)], "promises": [(text, due, role)],
+    "ready": [IDs], "cooling": [IDs], "drafted": N}."""
+    out = {"file": [], "promises": [], "ready": [], "cooling": [], "drafted": 0}
+    for ln in kd.read(kd.BRIEFS / "pending-actions.md").splitlines():
+        if open_proposal(ln):
+            out["file"].append((action_text(ln), "a meeting action"))
+    for ln in kd.read(kd.BRIEFS / "pending-commitments.md").splitlines():
+        m = re.match(r"^\| (C\d+) \| (\w+) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \|$", ln)
+        if not m or m.group(2) != "proposed" or m.group(3).startswith("Waiting on"):
+            continue
+        cid, action, role, due = m.group(1), m.group(3), m.group(4), m.group(5)
+        if role.strip().lower() == "self":
+            out["file"].append((action, f"a loose end you noted, {cid}"))
+        else:
+            out["promises"].append((action, kd.parse_date(due), role, cid))
+    try:
+        import kit_commitments as kcm
+        found = kcm.loose_ends(kcm.session_messages(1, t))
+        _rows, new, _skipped = kcm.new_proposals(found)
+        out["file"] += [(r["action"], "said today in a session") for r in new]
+    except Exception:  # noqa: BLE001 - no transcripts or no module: the rest of the walk-through still shows
+        pass
+    try:
+        import kit_cooloff as kco
+        now = kd.now()
+        for d in kco.held():
+            ready = dt.datetime.fromisoformat(d.get("ready_at", "")) if d.get("ready_at") else None
+            (out["ready"] if ready and ready <= now else out["cooling"]).append(d.get("id", "?"))
+    except Exception:  # noqa: BLE001
+        pass
+    for folder in (kd.BRIEFS / "drafts", kd.KIT / "handoffs" / "drafts"):
+        if folder.is_dir():
+            out["drafted"] += sum(1 for f in folder.glob("*.md")
+                                  if dt.date.fromtimestamp(f.stat().st_mtime) == t)
+    return out
+
+
+def unfinished_lines(u, n, word):
+    total = len(u["file"]) + len(u["promises"]) + len(u["ready"]) + len(u["cooling"]) + u["drafted"]
+    if not total:
+        return ["Nothing unfinished: every follow-up is filed, no promise is open, and no draft waits on you."], 0
+    md = []
+    if u["file"]:
+        md.append(f"1. **File the follow-ups** ({len(u['file'])}): confirm or drop each with Kit in a session "
+                  "(`kit-approvals` lists them).")
+        md += [f"   - {kd.clip(x, 90)} ({where})" for x, where in u["file"][:6]]
+        if len(u["file"]) > 6:
+            md.append(f"   - and {len(u['file']) - 6} more")
+    if u["promises"]:
+        soon = sum(1 for _x, d, _r, _c in u["promises"] if d and d <= n)
+        md.append(f"2. **Answer your promises** ({len(u['promises'])}" + (f", {soon} due by {word}" if soon else "")
+                  + "): what you said you'd do, not yet on your list or dropped (`kit-commitments mark C# confirmed`).")
+        for x, d, role, cid in sorted(u["promises"], key=lambda p: (p[1] is None, p[1] or dt.date.max))[:6]:
+            md.append(f"   - {cid} {kd.clip(x, 80)}" + (f", to {role}" if role else "")
+                      + (f", due {kd.fmt(d)}" + (" (by " + word + ")" if d <= n else "") if d else ""))
+    nd = len(u["ready"]) + len(u["cooling"]) + u["drafted"]
+    if nd:
+        bits = []
+        if u["ready"]:
+            bits.append(f"{len(u['ready'])} held to cool off and ready to reread (`kit-cooloff show {u['ready'][0]}`, "
+                        "then release or drop)")
+        if u["cooling"]:
+            bits.append(f"{len(u['cooling'])} still cooling")
+        if u["drafted"]:
+            bits.append(f"{u['drafted']} Kit drafted today for you to send or let go (briefs/drafts, handoffs/drafts)")
+        md.append(f"3. **Decide the drafts** ({nd}): " + "; ".join(bits) + ".")
+    return md, total
 
 
 # ------------------------------------------------------------------ the calendar
@@ -410,6 +497,11 @@ def build(args):
         if allday:
             md.append("- All day: " + "; ".join(kd.clip(e["title"], 60) for e in allday[:4]))
 
+    unf_total = 0
+    if setting("WRAP_UNFINISHED", "on").lower() != "off":
+        unf = unfinished(t, n)
+        lines, unf_total = unfinished_lines(unf, n, word)
+        md += ["", "## Before you close: five minutes", ""] + lines
     waiting = q["waiting"]
     if waiting or any(pend.values()):
         md += ["", "## Waiting", ""]
@@ -464,6 +556,11 @@ def build(args):
     if meet:
         combined.append(meet)
     combined += [x.replace(WORK, "").strip() for x in hook_texts if WORK not in x]
+    if unf_total:
+        combined.append(f"Unfinished: {len(unf['file'])} to file, {len(unf['promises'])} promise"
+                        f"{'s' if len(unf['promises']) != 1 else ''}, "
+                        f"{len(unf['ready']) + len(unf['cooling']) + unf['drafted']} draft"
+                        f"{'s' if len(unf['ready']) + len(unf['cooling']) + unf['drafted'] != 1 else ''}")
     texts = {"eod-text.txt": [head] + combined + [tail],
              "eod-text-work.txt": [head] + (work or ["Nothing today."]) + [tail],
              "eod-text-personal.txt": [head] + (pers or ["Nothing today."]) + [tail]}

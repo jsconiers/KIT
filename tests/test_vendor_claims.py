@@ -97,6 +97,60 @@ try:
 
     code, out = v("claims", "brief", "--calendar", cal)
     ok(out.startswith("Vendor claims to raise [work]:") and "Acme Storage" in out, "the weekly review's line", out)
+    # 1.8.40: a claim as a proposed acceptance test
+    code, out = v("claims", "test", "VC-0003")
+    ok(code == 0 and "Pass condition: the measured figure is at least 99.95% over the 30 days." in out
+       and "Judged by: the service owner (never the vendor)." in out and "our monitoring export" in out
+       and "read-only; --write keeps it on VC-0003" in out, "test: an SLA claim measured by us, with its pass mark", out)
+    code, out = v("claims", "test", "VC-0002", "--judge", "Acme Storage account team")
+    ok(code == 1 and "the judge can't be the vendor" in out, "the vendor can't judge its own claim", out)
+    code, out = v("claims", "test", "VC-0002", "--write")
+    data = json.loads((LIB / "vendor-evaluations/claims.json").read_text())
+    c2 = next(c for c in data["claims"] if c["id"] == "VC-0002")
+    ok(code == 0 and "the quoted price is no more than $42 per seat" in out and "Judged by: procurement" in out
+       and "The contract: Order form 3.2" in out and c2.get("test", {}).get("judge") == "procurement",
+       "test --write: a price claim against a written quote, kept on the claim", out)
+    code, out = v("claims", "test", "VC-0001", "--days", "45")
+    ok("generally available (not beta or preview) on or before 31-Mar-2027" in out
+       and "the claim isn't in it yet: put the pass condition in it" in out, "test: a date claim", out)
+    code, out = v("claims", "list", "Acme Storage")
+    ok("acceptance test: the quoted price is no more than $42 per seat" in out, "list shows the test kept", out)
+
+    # 1.8.40: the exit-plan register
+    code, out = v("exits")
+    ok(code == 0 and "no exit plans yet" in out, "exits: none yet", out)
+    code, out = v("exits", "add", "Globex", "--platform", "managed database", "--data-out",
+                  "nightly export to our bucket, CSV and a SQL dump", "--switching-cost",
+                  "about three months of two engineers; no exit fee")
+    ok(code == 0 and "Globex (managed database): renewal (claims log) 15-Feb-2027; never reviewed" in out
+       and "! the renewal (claims log) is 15-Feb-2027, in 60 days: review the exit plan before it" in out,
+       "exits add: the claims log's renewal is the contract end; a quarter before it, flagged", out)
+    code, out = v("exits", "add", "Acme Storage", "--contract-end", "2028-06-30", "--reviewed", "2026-01-10")
+    ok(code == 0 and "how the data gets out isn't written down" in out and "switching cost isn't written down" in out
+       and "!" not in out, "exits add: what's missing said, nothing urgent", out)
+    code, out = v("exits", "add", "Globex")
+    ok(code == 1 and "already has an exit plan" in out, "exits add twice is refused", out)
+    code, out = v("exits", "set", "Acme Storage", "--data-out", "api key sk-" + "b" * 24)
+    ok(code == 1 and "looks like a credential" in out, "credential-like text refused", out)
+    code, out = v("exits", "due")
+    ok(code == 0 and "Globex" in out and "Acme Storage" not in out, "exits due: only the one ending within a quarter",
+       out)
+    code, out = v("exits", "brief")
+    ok(out.startswith("Exit plans to review [work]: 1 (Globex): a contract ends within 91 days"), "the weekly line",
+       out)
+    code, out = v("exits", "reviewed", "Globex")
+    code, out = v("exits", "due")
+    ok("no exit plan needs a look" in out, "reviewed within the quarter: no longer flagged", out)
+    code, out = v("exits", "set", "Acme Storage", "--contract-end", "2026-12-01")
+    ok("! the contract end 01-Dec-2026 has passed: set the new one" in out, "a contract end passed is flagged", out)
+    code, out = v("exits", "--json")
+    rows = json.loads(out)
+    ok({r["vendor"]: r["urgent"] for r in rows} == {"Globex": False, "Acme Storage": True}
+       and next(r for r in rows if r["vendor"] == "Globex")["contract_end_used"] == "2027-02-15", "exits --json", out)
+    ok(os.name == "nt" or oct((LIB / "vendor-evaluations/exits.json").stat().st_mode & 0o777) == "0o600",
+       "the register is owner-only")
+    code, out = v("exits", "remove", "Acme Storage")
+    ok("removed" in out and "Acme Storage" not in v("exits")[1], "exits remove", out)
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

@@ -96,7 +96,7 @@ def calendar_snapshot():
     except ValueError:
         return {}, []
     days = [(a + dt.timedelta(days=i)).isoformat() for i in range((b - a).days + 1)]
-    out = {}
+    out, by_title = {}, {}
     for e in doc.get("events") or []:
         if not isinstance(e, dict) or e.get("all_day") or str(e.get("my_response") or "").lower().startswith("decline"):
             continue
@@ -104,8 +104,24 @@ def calendar_snapshot():
         start = str(e.get("start") or "")
         if not title or not start:
             continue
-        key = str(e.get("uid") or e.get("id") or "") or title.lower()
-        out[key] = {"title": title, "start": start[:16], "end": str(e.get("end") or "")[:16]}
+        rec = {"title": title, "start": start[:16], "end": str(e.get("end") or "")[:16]}
+        ident = str(e.get("uid") or e.get("id") or "")
+        if ident:
+            out[ident] = rec
+        else:
+            by_title.setdefault(title.lower(), []).append(rec)
+    # Meetings with no ID are keyed by title; a title used more than once is keyed by its day and its place that day
+    # (1.8.40: one key per title kept only the last, so of two "Standup" meetings a move of the first went unseen).
+    for t, recs in by_title.items():
+        if len(recs) == 1:
+            out[t] = recs[0]
+            continue
+        recs.sort(key=lambda r: r["start"])
+        seen = {}
+        for r in recs:
+            day = r["start"][:10]
+            seen[day] = seen.get(day, 0) + 1
+            out[f"{t}|{day}#{seen[day]}"] = r
     return out, days
 
 
@@ -121,6 +137,38 @@ def when(iso):
     except ValueError:
         return iso
     return f"{v:%a %d-%b %H:%M}"
+
+
+def repeated_titles(before, now, shared_days, side_work):
+    """Moves among meetings with no ID that share a title on a day (1.8.40): one time changed is a move; more than
+    that is said as it is, since which meeting went where isn't certain."""
+    def groups(cal):
+        g = {}
+        for key, e in cal.items():
+            if "|" in key:
+                t, rest = key.split("|", 1)
+                g.setdefault((t, rest.split("#")[0]), []).append(e)
+        return g
+    a, b = groups(before), groups(now)
+    out = []
+    for (t, day) in sorted(set(a) | set(b)):
+        if day not in shared_days:
+            continue
+        was = sorted(e["start"] for e in a.get((t, day), []))
+        got = sorted(e["start"] for e in b.get((t, day), []))
+        if was == got or not was or not got:
+            continue
+        title = (b.get((t, day)) or a.get((t, day)))[0]["title"]
+        tag = " [work]" if side_work else ""
+        diff = [(x, y) for x, y in zip(was, got) if x != y]
+        if len(was) == len(got) and len(diff) == 1:
+            out.append(("meeting", f"Moved: {title}, now {when(diff[0][1])} (was {when(diff[0][0])}){tag} "
+                                   "(the calendar)", side_work))
+        else:
+            out.append(("meeting", f"Changed: {title} on {when(got[0])[:10]}: now {', '.join(x[11:16] for x in got)} "
+                                   f"(was {', '.join(x[11:16] for x in was)}; which moved isn't certain){tag} "
+                                   "(the calendar)", side_work))
+    return out
 
 
 def compare(before, now):
@@ -142,12 +190,15 @@ def compare(before, now):
                                     f"({src})", r["work"]))
     shared_days = set(before.get("days", [])) & set(now["days"])
     for key, e in now["calendar"].items():
+        if "|" in key:
+            continue                     # a title used more than once a day: compared by day, below
         was = before.get("calendar", {}).get(key)
         if not was or e["start"][:10] not in shared_days and was["start"][:10] not in shared_days:
             continue
         if was["start"] != e["start"] or (was.get("end") and e.get("end") and was["end"] != e["end"]):
             out.append(("meeting", f"Moved: {e['title']}, now {when(e['start'])} (was {when(was['start'])})"
                                    f"{' [work]' if side_work else ''} (the calendar)", side_work))
+    out += repeated_titles(before.get("calendar", {}), now["calendar"], shared_days, side_work)
     old_blockers = before.get("blockers", {})
     for key, r in now["blockers"].items():
         if key not in old_blockers:

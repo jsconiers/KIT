@@ -15,6 +15,12 @@
         opinion's SO- findings) and writes PROJECT/review-decisions-YYYY-MM-DD.md: one table ranked must fix,
         should fix, nit, with an empty Decision column (accept, change, or reject) and a Notes column for the
         owner
+  kit-review-loop disagree PROJECT [--write] [--force] [--json]
+        the reviewer disagreement register (1.8.40): where the latest notes pull opposite ways on the same thing
+        (one says increase the log retention to 365 days, the other reduce it to 90; synchronous against
+        asynchronous replication), the opposing recommendations grouped by what they're about, with the
+        decision needed to settle each; --write saves PROJECT/review-disagreements-YYYY-MM-DD.md with a line for
+        the decision. Read-only otherwise; merge says when there are some
   kit-review-loop feedback PROJECT [--decisions FILE] [--version V] [--partial] [--force]
         turns the filled-in decisions file into PROJECT/feedback-v<next>.md for the writer: the accepted and
         changed items only, by ID. Stops while a row has no decision, or a change has no note (--partial
@@ -656,6 +662,173 @@ def cmd_merge(a):
           f"should fix, {counts['nit']} nit)")
     if missing:
         print(f"{PROG}: no note from: {', '.join(missing)}")
+    split = disagreements(rows)
+    if split:
+        print(f"{PROG}: the reviewers pull opposite ways on {len(split)} point(s): kit-review-loop disagree {proj.name}")
+    return 0
+
+
+# ---- disagreements (1.8.40) -------------------------------------------------------------------------------------
+OPPOSITES = [
+    (r"increase|raise|extend|lengthen|longer|more", r"reduce|decrease|lower|shorten|shorter|less|fewer|limit"),
+    (r"add|introduce", r"remove|drop|eliminate"),
+    (r"enable|allow|permit", r"disable|deny|block|forbid|prohibit"),
+    (r"synchronous|sync", r"asynchronous|async"),
+    (r"centrali[sz]e|central|centrally", r"decentrali[sz]e|local|locally"),
+    (r"require|requires|mandatory|mandate|enforce", r"optional|waive|exempt|relax"),
+    (r"active-active", r"active-passive"),
+    (r"keep|retain", r"delete|purge|discard"),
+    (r"encrypt|encrypted", r"plaintext|unencrypted"),
+    (r"buy", r"build"),
+]
+UNIT = re.compile(r"(?i)\b(\d+(?:\.\d+)?)\s*(%|ms|milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|"
+                  r"gb|tb|mb|zones?|sites?|regions?|replicas?|copies|nodes?)\b")
+STOP = set("""the a an and or of to in on for with by from at as is are be it its this that these those than then
+into over under not no all any each per via must should would could will can may also same both one two their our
+your they them make use keep add more less""".split())
+
+
+def tokens(text):
+    return [w for w in re.findall(r"[a-z0-9][a-z0-9-]*", (text or "").lower())]
+
+
+UNIT_WORDS = re.compile(r"(?:ms|milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|gb|tb|mb|zones?|"
+                        r"sites?|regions?|replicas?|copies|nodes?)$")
+
+
+def near(words, i, span=4):
+    return {w for w in words[max(0, i - span):i + span + 1]
+            if len(w) >= 4 and w not in STOP and not w.isdigit() and not UNIT_WORDS.match(w)}
+
+
+def opposed(a, b):
+    """(why, the shared words) when two recommendations pull opposite ways on the same thing, else None."""
+    wa, wb = tokens(a), tokens(b)
+    whys, shared = [], set()
+    for up, down in OPPOSITES:
+        for x, y in ((up, down), (down, up)):
+            ia = [i for i, w in enumerate(wa) if re.fullmatch(x, w)]
+            ib = [i for i, w in enumerate(wb) if re.fullmatch(y, w)]
+            if not ia or not ib or any(re.fullmatch(y, w) for w in wa):
+                continue
+            for i in ia:
+                for j in ib:
+                    common = (near(wa, i) & near(wb, j)) - {wa[i], wb[j]}
+                    common = {c for c in common if not re.fullmatch(f"{up}|{down}", c)}
+                    if common:
+                        whys.append(f"{wa[i]} against {wb[j]}")
+                        shared |= common
+                        break
+                else:
+                    continue
+                break
+    va = [(float(m.group(1)), m.group(2).lower().rstrip("s"), m.start()) for m in UNIT.finditer(a)]
+    vb = [(float(m.group(1)), m.group(2).lower().rstrip("s"), m.start()) for m in UNIT.finditer(b)]
+    for x, ux, pa in va:
+        for y, uy, pb in vb:
+            if ux != uy or x == y:
+                continue
+            ka = near(tokens(a[max(0, pa - 60):pa + 30]), len(tokens(a[max(0, pa - 60):pa])), 6)
+            kb = near(tokens(b[max(0, pb - 60):pb + 30]), len(tokens(b[max(0, pb - 60):pb])), 6)
+            common = ka & kb
+            if common:
+                n = lambda v: f"{v:g}"  # noqa: E731
+                whys.append(f"{n(x)} {ux}{'' if ux == '%' else 's' if x != 1 else ''} against "
+                            f"{n(y)} {uy}{'' if uy == '%' else 's' if y != 1 else ''}")
+                shared |= common
+    return (whys, shared) if whys else None
+
+
+def disagreements(rows):
+    """[{"about", "rows", "why"}] for the recommendations from different sources that pull opposite ways."""
+    def text(r):          # what each recommends: its fix, else its finding
+        return r.get("fix") or r.get("finding") or ""
+    parent = list(range(len(rows)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    why, about = {}, {}
+    order = sorted(range(len(rows)), key=lambda k: (RANKS.index(rows[k]["rank"]), ORDER[rows[k]["kind"]]))
+    for x, i in enumerate(order):          # in the order they're shown, so "why" reads the same way
+        for j in order[x + 1:]:
+            if rows[i]["source"] == rows[j]["source"]:
+                continue
+            got = opposed(text(rows[i]), text(rows[j]))
+            if got:
+                parent[find(i)] = find(j)
+                why.setdefault((i, j), got[0])
+                about.setdefault((i, j), got[1])
+    groups = {}
+    for (i, j) in why:
+        groups.setdefault(find(i), set()).update((i, j))
+    out = []
+    for root, members in groups.items():
+        ms = sorted(members, key=lambda k: (RANKS.index(rows[k]["rank"]), ORDER[rows[k]["kind"]]))
+        words, whys = set(), []
+        for (i, j), w in why.items():
+            if i in members and j in members:
+                words |= about[(i, j)]
+                whys += [x for x in w if x not in whys]
+        locs = [rows[k]["location"] for k in ms if rows[k]["location"] and rows[k]["location"] != "not stated"]
+        loc = max(set(locs), key=locs.count) if locs else ""
+        topic = " ".join(sorted(words, key=lambda w: (-len(w), w))[:3])
+        out.append({"about": topic + (f" ({loc})" if loc else ""), "topic": topic, "rows": [rows[k] for k in ms],
+                    "why": whys})
+    return out
+
+
+def latest_rows(proj, chosen=None):
+    notes = latest_notes(proj, chosen)
+    rows = []
+    for kind in KINDS:
+        if kind in notes:
+            path, text = notes[kind]
+            rows += findings(kind, path, text)
+    return notes, rows
+
+
+def cmd_disagree(a):
+    import json
+    proj = project_dir(a.project)
+    notes, rows = latest_rows(proj)
+    if not notes:
+        raise Stop(f"no review notes in {proj / 'reviews'}")
+    found = disagreements(rows)
+    if a.json:
+        print(json.dumps({"project": proj.name, "disagreements": [
+            {"id": f"D{i}", "about": d["about"], "why": d["why"],
+             "rows": [{k: r[k] for k in ("source", "id", "rank", "location", "finding", "fix")} for r in d["rows"]]}
+            for i, d in enumerate(found, 1)]}, indent=2))
+        return 0
+    if not found:
+        print(f"{PROG}: the latest notes don't pull opposite ways on anything ({len(rows)} finding(s) from "
+              f"{len(notes)} note(s))")
+        return 0
+    lines = [f"# Reviewer disagreements: {proj.name}", "", f"Date: {kd.fmt(kd.today())}", "",
+             "Where the latest review notes pull opposite ways on the same thing. Each needs one decision: record it "
+             "in the decisions file's Notes for every row named (an ADR too, if it sets a precedent).", ""]
+    for i, d in enumerate(found, 1):
+        lines += [f"## D{i}: {d['about']}", "", "| Source | ID | Rank | Recommends |", "|---|---|---|---|"]
+        for r in d["rows"]:
+            lines.append(f"| {r['source']} | {cell(r['id'])} | {r['rank']} | {cell(r['fix'] or r['finding'])} |")
+        ids = ", ".join(r["id"] for r in d["rows"])
+        lines += ["", f"Why they pull apart: {'; '.join(d['why'])}.",
+                  f"Decision needed: which way for {d['topic'] or 'this'}, or a third way that meets both; then "
+                  f"accept one and change or reject the other in the decisions file ({ids}).", "",
+                  "Decision: ________  Decided by: ________  Date: ________", ""]
+    text = "\n".join(lines)
+    if a.write:
+        out = proj / f"review-disagreements-{kd.today().isoformat()}.md"
+        if out.exists() and not a.force:
+            raise Stop(f"{out.name} is already there (--force writes it again)")
+        kd.write(out, text)
+        print(f"{PROG}: wrote {out} ({len(found)} disagreement(s))")
+    else:
+        print(text.rstrip())
+        print(f"{PROG}: read-only; --write saves it in the project")
     return 0
 
 
@@ -959,6 +1132,11 @@ def main(argv):
     p.add_argument("project")
     p.add_argument("--notes", nargs="+", help="these notes instead of the latest of each kind in reviews/")
     p.add_argument("--force", action="store_true")
+    p = sub.add_parser("disagree")
+    p.add_argument("project")
+    p.add_argument("--write", action="store_true")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("feedback")
     p.add_argument("project")
     p.add_argument("--decisions", help="a decisions file other than the latest")
@@ -974,7 +1152,7 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         return {"plan": cmd_plan, "run": cmd_run, "merge": cmd_merge, "feedback": cmd_feedback,
-                "score": cmd_score, "status": cmd_status}[a.cmd](a)
+                "score": cmd_score, "status": cmd_status, "disagree": cmd_disagree}[a.cmd](a)
     except Stop as e:
         print(f"{PROG}: {e}", file=sys.stderr)
         return e.code

@@ -90,19 +90,21 @@ RECORD_COMMANDS = [
     ("kit-principles tag", "the principles ledger in the decisions folder"),
     ("kit-revisit add", "the revisit ledger in the decisions folder"), ("kit-revisit drop", "the revisit ledger"),
     ("kit-revisit seen", "the revisit ledger"), ("kit-revisit measure", "the revisit ledger"),
-    ("kit-revisit ack", "the revisit ledger"), ("kit-peer-lessons accept", "your lessons"),
-    ("kit-peer-lessons decline", "your decisions on peer lessons"), ("kit-models", "Kit's model choices"),
-    ("kit-homelab add", "the lab list"), ("kit-homelab set", "the lab list"), ("kit-homelab remove", "the lab list"),
-    ("kit-homelab models", "the lab list"), ("kit-homelab serve", "the lab list"),
-    ("kit-homelab unserve", "the lab list"), ("kit-homelab check", "the lab list's last check"),
-    ("kit-homelab drivers", "the newest known drivers"),
+    ("kit-revisit ack", "the revisit ledger"), ("kit-cmdb cite", "the project's cited CMDB counts"),
+    ("kit-cmdb uncite", "the project's cited CMDB counts"), ("kit-cmdb snapshot", "the library's CMDB snapshots"),
+    ("kit-peer-lessons accept", "your lessons"), ("kit-peer-lessons decline", "your decisions on peer lessons"),
+    ("kit-models", "Kit's model choices"), ("kit-homelab add", "the lab list"), ("kit-homelab set", "the lab list"),
+    ("kit-homelab remove", "the lab list"), ("kit-homelab models", "the lab list"),
+    ("kit-homelab serve", "the lab list"), ("kit-homelab unserve", "the lab list"),
+    ("kit-homelab check", "the lab list's last check"), ("kit-homelab drivers", "the newest known drivers"),
     ("kit-homelab kit-model", "models.json (a provider's address)"),
     ("kit-lane run", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-lane transcribe", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-chat", "Kit's spend (a paid run of one of its agents)"),
     ("kit-reportcard mark", "your verdicts on agents' drafts"), ("kit-pause", "Kit's schedule"),
     ("kit-selftest run", "the self-test results"), ("kit-restday release", "texts held for the end of the rest day"),
-    ("kit-unsent resend", "a text to you"),
+    ("kit-unsent resend", "a text to you"), ("kit-sandbox new", "a sandbox folder beside Kit's"),
+    ("kit-sandbox remove", "the sandbox folder"),
     ("kit-quietday check", "Kit's briefs (quiet-day.json and .txt) and its own state, with --write"),
     ("kit-changes check", "the brief's changes block and its candidate state, with --write"),
     ("kit-changes promote", "the state the next brief's changes are measured from"),
@@ -382,7 +384,9 @@ def _held_list(path):
         return "isn't valid JSON"
     if not isinstance(d, dict):
         return "isn't a tool-watch record"
-    held = d.get("held", [])
+    if "held" not in d:          # every save writes it (1.8.40: a record without one read as nothing held)
+        return "has no held list"
+    held = d["held"]
     if not isinstance(held, list):
         return "has a held list that isn't a list"
     return [r for r in held if isinstance(r, str) and HELD_RULE.match(r)]

@@ -515,6 +515,35 @@ ok(b["SEC-03"]["text"] == "SOC 2 Type II, May 2026, all production.",
 
 # ---- Kit's permission rules ------------------------------------------------------------------------------------------
 sys.path.insert(0, str(SHARED))
+# ---- 1.8.40: how much the weights decide it --------------------------------------------------------------------------
+LIBMD.write_text(f"- **Library root:** `{lib}`\n")
+rc, o, e = kv("new", "sens", "--title", "Sensitivity", "--vendors", "Alpha, Beta")
+for vend, sec, integ in (("Alpha", "5", "1"), ("Beta", "3", "5")):
+    kv("score", "sens", vend, "SEC-01", sec)
+    kv("score", "sens", vend, "INT-01", integ)
+rc, o, e = kv("sensitivity", "sens")
+ok(rc == 0 and "(Beta wins with 75.0, Alpha next with 70.0)" in o
+   and "Security        25: Alpha ties Beta at 30.0 (+5.0) and wins above it" in o
+   and "Integration     15: Alpha ties Beta at 12.5 (-2.5) and wins below it" in o
+   and "The closest call: Integration. Moving its weight from 15 to 12.5 (-2.5) makes Alpha tie Beta." in o
+   and "Partial totals" in o and "Resilience" not in o,
+   "sensitivity: each weight moved alone, the tie point, the side the challenger wins on, the closest call", o + e)
+rc, o, e = kv("sensitivity", "sens", "--json")
+js = json.loads(o) if rc == 0 else {}
+ok(js.get("winner") == "Beta" and {s["section"]: s["tie_at"] for s in js.get("sections", [])}
+   == {"security": 30.0, "integration": 12.5}, "sensitivity --json", o + e)
+kv("weights", "sens", "integration=12")
+rc, o, e = kv("sensitivity", "sens")
+ok(rc == 0 and o.startswith("kit-vendors: how much the weights decide sens (Alpha wins") and "Beta ties Alpha at 12.5"
+   in o, "past the tie point the other vendor wins, and the tie is found from its side", o + e)
+rc, o, e = kv("new", "solo", "--title", "One vendor", "--vendors", "Only")
+kv("score", "solo", "Only", "SEC-01", "4")
+rc, o, e = kv("sensitivity", "solo")
+ok(rc == 0 and "no weight changes the winner" in o, "one vendor: nothing to change", o + e)
+rc, o, e = kv("new", "none", "--title", "Nothing scored", "--vendors", "A, B")
+rc, o, e = kv("sensitivity", "none")
+ok(rc == 1 and "nothing to weigh yet" in e, "nothing scored: one message", e)
+
 import kit_setup  # noqa: E402
 ok({"Bash(kit-vendors)", "Bash(kit-vendors list)", "Bash(kit-vendors show *)", "Bash(kit-vendors gaps *)",
     "Bash(kit-vendors due *)"} <= set(kit_setup.ALLOW)

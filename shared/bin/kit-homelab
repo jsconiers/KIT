@@ -81,7 +81,7 @@ def prepare():
 
 
 def load():
-    d = kit_ledger.load(LAB, {"machines": []}, desk=PROG)
+    d = kit_ledger.load(LAB, {"machines": []}, desk=PROG, for_update=True)   # held to the end (1.8.40)
     d.setdefault("machines", [])
     return d
 

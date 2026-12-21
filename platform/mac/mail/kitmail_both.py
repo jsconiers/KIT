@@ -22,7 +22,9 @@ itself (the Apple Mail kitmail, with its quick inbox, and the Outlook one), so e
                                                          Outlook's (kitmail has none of these for Apple Mail)
 
 A message both apps have (an account set up in each) is listed once, as Apple Mail's (1.8.39): Outlook's copy is the
-one with the same sender and subject, received within two minutes of it.
+one with the same sender and subject, received within two minutes of it, in the same account (the two apps' accounts
+matched by an address they share), and each Apple Mail message stands for one Outlook copy at most (1.8.40). A
+search of sent mail needs Outlook: with Outlook not answering, it fails rather than finding nothing (1.8.40).
 
 Outlook: kitmail doesn't start it to list or read mail. When it isn't open, its half is left out and kitmail says so on
 standard error (the JSON stays a plain list), unless KITMAIL_START_OUTLOOK="on", which opens it in the background
@@ -212,21 +214,55 @@ def when(m):
         return None
 
 
-def without_twins(got):
+def subject_key(m):
+    return " ".join(str(m.get("subject") or "").lower().split())
+
+
+def shared_accounts():
+    """{Outlook account name: Apple Mail account name} for each account set up in both apps, matched by an address
+    they share (1.8.40); None when either app's accounts can't be read."""
+    try:
+        mail = as_list("mail", *ask("mail", ["accounts"]))
+        outlook = as_list("outlook", *ask("outlook", ["accounts"]))
+    except Fail:
+        return None
+    by_addr = {str(e).strip().lower(): str(a.get("name") or "") for a in mail for e in (a.get("emails") or [])}
+    pairs = {}
+    for a in outlook:
+        for e in a.get("emails") or []:
+            hit = by_addr.get(str(e).strip().lower())
+            if hit is not None:
+                pairs[str(a.get("name") or "")] = hit
+    return pairs
+
+
+def without_twins(got, pairs=None):
     """GOT with Outlook's copy of each message Apple Mail has too dropped (1.8.39): an account set up in both apps
     gets each message twice. A copy is the same sender and subject (case and spacing aside), received within two
-    minutes; Apple Mail's is the one kept."""
+    minutes, in the same account (1.8.40: PAIRS, from shared_accounts(), says which Outlook account is which Apple
+    Mail one; an account only Outlook has never has copies, and with the accounts unknown only one with the same name
+    in both apps counts), one to one: an Apple Mail message stands for one Outlook copy at most, so two distinct
+    notifications to two accounts both stay. Apple Mail's is the one kept."""
     mail = dict(got).get("mail")
-    if not mail:
+    if not mail or "outlook" not in dict(got):
         return got
-    seen = {}
+    pool = {}
     for m in mail:
-        seen.setdefault((sender(m), " ".join(str(m.get("subject") or "").lower().split())), []).append(when(m))
+        pool.setdefault((str(m.get("account") or ""), sender(m), subject_key(m)), []).append([when(m), False])
 
     def twin(m):
         w = when(m)
-        times = seen.get((sender(m), " ".join(str(m.get("subject") or "").lower().split())), [])
-        return w is not None and any(t is not None and abs((w - t).total_seconds()) <= TWIN_SECONDS for t in times)
+        if w is None:
+            return False
+        acct = str(m.get("account") or "")
+        target = acct if pairs is None else pairs.get(acct)
+        if target is None:
+            return False
+        for slot in pool.get((target, sender(m), subject_key(m)), []):
+            if not slot[1] and slot[0] is not None and abs((w - slot[0]).total_seconds()) <= TWIN_SECONDS:
+                slot[1] = True
+                return True
+        return False
     return [(app, [m for m in items if not twin(m)] if app == "outlook" else items) for app, items in got]
 
 
@@ -289,7 +325,7 @@ def cmd_inbox(args, text):
     each = ["inbox", "--hours", str(hours), "--limit", str(limit)] + (["--unread"] if unread else [])
     got, missed = gather(lambda app: as_list(app, *ask(app, each)))
     say_missed(missed, "inbox is")
-    show(merged(without_twins(got), limit), text)
+    show(merged(without_twins(got, shared_accounts() if len(got) == 2 else None), limit), text)
 
 
 def cmd_search(args, text):
@@ -308,15 +344,22 @@ def cmd_search(args, text):
         if app == "outlook":
             return as_list(app, *ask(app, ["search", words, "--folder", folder, "--days", str(days),
                                            "--limit", str(limit)]))
-        if folder == "sent":
-            return []
         msgs = as_list(app, *ask(app, ["inbox", "--hours", str(days * 24), "--limit", str(SEARCH_SCAN)]))
         return [m for m in msgs if want in str(m.get("subject") or "").lower()]
+    if folder == "sent":
+        # Only Outlook's sent items can be searched here (1.8.40): with Outlook not answering, that's a failure, not an
+        # empty list that looks like no sent mail matched.
+        opened, why = outlook_open()
+        if not opened:
+            raise Fail(f"no sent mail searched: only Outlook's sent items can be searched here, and {why}")
+        print("kitmail: Outlook's sent items only (kitmail doesn't read Apple Mail's sent mail)", file=sys.stderr)
+        show(merged([("outlook", job("outlook"))], limit), text)
+        return
     got, missed = gather(job)
     if folder != "inbox":
         print("kitmail: Apple Mail's inbox only (kitmail doesn't read its sent mail)", file=sys.stderr)
     say_missed(missed, "mail is")
-    show(merged(without_twins(got), limit), text)
+    show(merged(without_twins(got, shared_accounts() if len(got) == 2 else None), limit), text)
 
 
 def resolve(args):

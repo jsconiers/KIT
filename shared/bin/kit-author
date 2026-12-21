@@ -6,6 +6,7 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
   kit-author book add "TITLE" [--series S] [--launch DATE] [--formats ebook,paperback,hardcover]
                   [--platform kdp|ingramspark|both]
   kit-author book set "TITLE" [--launch DATE] [--status writing|editing|production|launched] [--series S]
+                  [--formats F] [--edition E] [--language L]
   kit-author books                    every book, with its series, status, and launch date
   kit-author launch "TITLE"           its launch checklist, dated from the launch day (from 90 days before to 30
                                       after); launch "TITLE" done N... | undo N... | add "ITEM" --offset -14
@@ -76,10 +77,38 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                                       asks with no reply after BLURB_FOLLOWUP_DAYS (14), and yeses with no quote yet;
                                       --draft writes each follow-up. The quote is needed by the launch less 60 days
                                       (or BLURB_NEEDED_BY)
+  kit-author freeze "TITLE" --file MANUSCRIPT [--milestone "after copyediting"]
+                                      the editorial freeze (1.8.40): the manuscript locked at a named milestone
+                                      (its paragraphs kept in author/freeze/, owner-only, never in Kit's history)
+  kit-author freeze ["TITLE"] | freeze "TITLE" changes [--milestone M] [--file F] [--write]
+                                      the freezes kept; changes lists every paragraph changed, added, or removed
+                                      since the lock, by chapter, as a checklist to decide what needs a second proof
+                                      (--write saves it beside the freeze)
+  kit-author rights ["TITLE"] | rights limits
+                                      the rights and permissions log (1.8.40): each book's quotations, songs and
+                                      poems, images, and Bible translations, with what needs permission; each
+                                      translation's verses and share of the text against its publisher's
+                                      quotation limit; each permission granted with its edition, uses, languages,
+                                      and expiry, and a use outside it flagged (a format the grant doesn't cover,
+                                      another language or edition, a grant that expires before the launch, an item
+                                      granted for another book). limits shows the translations' limits
+  kit-author rights "TITLE" scan FILE [--translation NIV] [--write]
+                                      read the manuscript for them (Bible references with their translation, the
+                                      default from the copyright page's "Scripture quotations ... from the ..." or
+                                      --translation; quotations of 25 words or more; block-quoted lines of a song or
+                                      poem; images); --write keeps them in author/rights/, a decision already made
+                                      kept
+  kit-author rights "TITLE" set ID STATUS [--note T]
+                                      to-check, needs-permission, requested, public-domain, fair-use, own, licensed,
+                                      or removed
+  kit-author rights "TITLE" grant ID --from WHO [--edition E] [--uses print,ebook,audio] [--languages English]
+                  [--territory T] [--expires DATE] [--note T]
+                                      a permission granted, and its terms
   kit-author brief [morning|weekly]   launch tasks due in the next three days or overdue, and readers to ask for
                                       a review once a book is out; the weekly review adds launches in the next 60
                                       days, last month's royalties, each book's copies out and reviews in, and
-                                      each writing goal's pace (the morning brief only counts the words, quietly)
+                                      each writing goal's pace (the morning brief only counts the words, quietly),
+                                      and, for a book launching within 90 days, the rights not yet cleared
 
 Everything is in author/ in Kit's folder; the royalties are totals only (author/royalties/, owner-only, never
 in Kit's history), with no customer or account details, and never in a text. The reader team (author/readers/:
@@ -131,6 +160,8 @@ BLURBS = DIR / "blurbs"
 BLURB_FILE = BLURBS / "blurbs.json"
 BLURB_DRAFTS = BLURBS / "drafts"
 PACE = DIR / "pace.json"
+FREEZE = DIR / "freeze"
+RIGHTS = DIR / "rights"
 CHAPTER = re.compile(r"^\s*(?:chapter|ch\.)\s+([0-9]+|[ivxlcdm]+|[a-z]+(?:-[a-z]+)?)\b", re.I)
 MS_SUFFIXES = (".docx", ".md", ".txt")
 FORMATS = ("ebook", "paperback", "hardcover", "audio", "pdf")
@@ -254,7 +285,7 @@ def write(path, text, private=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     if private:
         os.chmod(path.parent, 0o700)
-        for top in (ROYAL, READERS, BLURBS):
+        for top in (ROYAL, READERS, BLURBS, FREEZE):
             if (path.parent == top or top in path.parent.parents) and not (top / ".gitignore").exists():
                 # Keeps the royalties, the reader team, and the endorsements out of Kit's folder history, whatever
                 # the folder's own .gitignore says.
@@ -331,6 +362,7 @@ def cmd_book(argv):
     sub = argv.pop(0) if argv else ""
     series, launch, formats = opt(argv, "--series"), opt(argv, "--launch"), opt(argv, "--formats")
     platform, status = opt(argv, "--platform"), opt(argv, "--status")
+    edition, language = opt(argv, "--edition"), opt(argv, "--language")
     d = books()
     if sub == "add":
         title = " ".join(argv).strip()
@@ -361,6 +393,10 @@ def cmd_book(argv):
             b["status"] = status.lower()
         if formats:
             b["formats"] = [f.strip().lower() for f in formats.split(",") if f.strip()]
+        if edition is not None:
+            b["edition"] = edition.strip()[:60]
+        if language is not None:
+            b["language"] = language.strip()[:40]
         save_books(d)
         print(f"{b['title']}: {b['status']}" + (f", launching {fmt(b['launch'])}" if b.get("launch") else "") + ".")
         return 0
@@ -1685,6 +1721,600 @@ def cmd_printcheck(argv):
 
 
 # ------------------------------------------------------------------ writing pace (1.8.31)
+# ------------------------------------------------------------------ the editorial freeze (1.8.40)
+def labelled(path):
+    """[(chapter, paragraph number in it, text)] of a manuscript: a heading or a "Chapter ..." line starts a chapter."""
+    path = pathlib.Path(os.path.expanduser(str(path)))
+    if not path.is_file():
+        raise Fail(f"the manuscript isn't there: {path}")
+    if path.suffix.lower() not in MS_SUFFIXES:
+        raise Fail(f"{path.name}: a manuscript is .docx, .md, or .txt")
+    blocks = []
+    if path.suffix.lower() == ".docx":
+        sys.path.insert(0, str(SHARED))
+        import kit_doctext
+        for b in kit_doctext.blocks(path):
+            if b.kind in ("para", "heading", "row", "caption") and b.text.strip():
+                blocks.append((b.kind == "heading", b.text.strip()))
+    else:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for para in re.split(r"\n\s*\n", text):
+            para = para.strip()
+            if not para:
+                continue
+            m = re.match(r"^#{1,6}\s+(.*)$", para)
+            blocks.append((bool(m), (m.group(1) if m else para).strip()))
+    out, chapter, n = [], "the opening", 0
+    for heading, text in blocks:
+        if heading or (len(text) <= 80 and CHAPTER.match(text)):
+            chapter, n = text[:80], 0
+            continue
+        n += 1
+        out.append((chapter, n, " ".join(text.split())))
+    return out
+
+
+def freeze_dir(b):
+    return FREEZE / slug(b["title"])
+
+
+def freezes(b):
+    out = []
+    for f in sorted(freeze_dir(b).glob("*.json")) if freeze_dir(b).is_dir() else []:
+        d = jload(f, {})
+        if d.get("paragraphs") is not None:
+            out.append((f, d))
+    return sorted(out, key=lambda t: (t[1].get("date", ""), t[1].get("milestone", "")))
+
+
+def word_diff(a, b):
+    """A short '…context [-old-]{+new+} context…' for the first changes between two paragraphs."""
+    import difflib
+    wa, wb = a.split(), b.split()
+    sm = difflib.SequenceMatcher(None, wa, wb, autojunk=False)
+    bits = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        pre = " ".join(wa[max(0, i1 - 3):i1])
+        post = " ".join(wa[i2:i2 + 3])
+        old = " ".join(wa[i1:i2])
+        new = " ".join(wb[j1:j2])
+        mid = (f"[-{old[:80]}-]" if old else "") + (f"{{+{new[:80]}+}}" if new else "")
+        bits.append(f"…{pre} {mid} {post}…".replace("  ", " "))
+        if len(bits) == 2:
+            break
+    more = sum(1 for op in sm.get_opcodes() if op[0] != "equal") - len(bits)
+    return "; ".join(bits) + (f" (and {more} more)" if more > 0 else "")
+
+
+def freeze_changes(old, new):
+    """[(chapter, line)] of every paragraph changed, added, or removed from old to new ([(chapter, n, text)])."""
+    import difflib
+    ta, tb = [t for _, _, t in old], [t for _, _, t in new]
+    sm = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
+    out = []
+
+    def snip(t):
+        w = t.split()
+        return "\u201c" + " ".join(w[:12]) + ("…" if len(w) > 12 else "") + f"\u201d ({len(w)} words)"
+
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        pairs = min(i2 - i1, j2 - j1) if tag == "replace" else 0
+        for k in range(pairs):
+            ch, n, t = new[j1 + k]
+            out.append((ch, n, f"paragraph {n}, changed: {word_diff(ta[i1 + k], t)}"))
+        for k in range(i1 + pairs, i2):
+            ch, n, t = old[k]
+            out.append((ch, n, f"paragraph {n} (as frozen), removed: {snip(t)}"))
+        for k in range(j1 + pairs, j2):
+            ch, n, t = new[k]
+            out.append((ch, n, f"paragraph {n}, added: {snip(t)}"))
+    return out
+
+
+def cmd_freeze(argv):
+    argv = list(argv)
+    file, milestone, wr = opt(argv, "--file"), opt(argv, "--milestone"), "--write" in argv
+    argv = [a for a in argv if a != "--write"]
+    d = books()
+    if not argv:
+        any_ = False
+        for b in d["books"]:
+            for _f, fz in freezes(b):
+                any_ = True
+                print(f"{b['title']}: frozen {fz['milestone']} ({fmt(fz['date'])}), {fz.get('words', 0):,} words")
+        if not any_:
+            print('No freezes yet: kit-author freeze "TITLE" --file MANUSCRIPT --milestone "after copyediting"')
+        return 0
+    changes = len(argv) > 1 and argv[-1] == "changes"
+    b = find_book(d, " ".join(argv[:-1] if changes else argv))
+    if changes:
+        have = freezes(b)
+        if not have:
+            raise Fail(f'{b["title"]} has no freeze yet: kit-author freeze "{b["title"][:40]}" --file MANUSCRIPT')
+        if milestone:
+            pick = [t for t in have if t[1]["milestone"].lower() == milestone.strip().lower()]
+            if not pick:
+                raise Fail(f"no freeze {milestone!r} for {b['title']} (" + ", ".join(t[1]["milestone"] for t in have) + ")")
+            _f, fz = pick[-1]
+        else:
+            _f, fz = have[-1]
+        src = file or fz.get("file")
+        new = labelled(src)
+        old = [tuple(x) for x in fz["paragraphs"]]
+        found = freeze_changes(old, new)
+        words = sum(len(t.split()) for _, _, t in new)
+        head = (f"{b['title']}: {len(found)} change{'s' if len(found) != 1 else ''} since it was frozen "
+                f"{fz['milestone']} ({fmt(fz['date'])}); {fz.get('words', 0):,} words then, {words:,} now.")
+        lines = [f"# {b['title']}: changes since the freeze ({fz['milestone']})", "", head]
+        if found:
+            lines += ["", "Decide which need a second proof:"]
+            last = None
+            for ch, _n, line in found:
+                if ch != last:
+                    lines += ["", f"## {ch}"]
+                    last = ch
+                lines.append(f"- [ ] {line}")
+        text = "\n".join(lines) + "\n"
+        if wr:
+            dest = freeze_dir(b) / f"changes-{slug(fz['milestone'], 40)}-{today().isoformat()}.md"
+            write(dest, text, private=True)
+            print(head + f" Saved: {dest}")
+        else:
+            print(text.split("\n", 2)[2].rstrip())
+        return 0
+    if not file:
+        if milestone:
+            raise Fail(f'freeze "{b["title"][:40]}" --file MANUSCRIPT --milestone "{milestone}"')
+        have = freezes(b)
+        if not have:
+            print(f'{b["title"]}: no freeze yet (kit-author freeze "{b["title"][:40]}" --file MANUSCRIPT --milestone '
+                  '"after copyediting")')
+        for _f, fz in have:
+            print(f"{b['title']}: frozen {fz['milestone']} ({fmt(fz['date'])}), {fz.get('words', 0):,} words, from "
+                  f"{pathlib.Path(fz.get('file', '')).name}")
+        return 0
+    paras = labelled(file)
+    if not paras:
+        raise Fail(f"{pathlib.Path(file).name} has no paragraphs to freeze")
+    name = (milestone or "the freeze").strip()[:60]
+    dest = freeze_dir(b) / f"{slug(name, 40)}.json"
+    if dest.exists():
+        was = jload(dest, {})
+        raise Fail(f"{b['title']} was already frozen {was.get('milestone', name)} "
+                   f"({fmt(was.get('date', today().isoformat()))}): name another milestone")
+    data = {"book": b["title"], "milestone": name, "date": today().isoformat(),
+            "file": str(pathlib.Path(os.path.expanduser(file)).resolve()),
+            "words": sum(len(t.split()) for _, _, t in paras), "paragraphs": [list(x) for x in paras]}
+    write(dest, json.dumps(data, ensure_ascii=False) + "\n", private=True)
+    print(f"{b['title']}: frozen {name} ({fmt(today())}): {len(paras):,} paragraphs, {data['words']:,} words. "
+          f'kit-author freeze "{b["title"][:40]}" changes lists what changes from here.')
+    return 0
+
+
+# ------------------------------------------------------------------ the rights and permissions log (1.8.40)
+# Each translation's quotation limit without written permission, from the publisher's own notice, checked 21-Dec-2026:
+# (verses, the share of the work's text it may reach, the publisher, the page). A notice changes (the ESV's and the
+# NKJV's both went from 1,000 verses and half the work to 500 and a quarter), so check it before print;
+# author/rights/limits.json may add a translation or override one: {"ABBR": {"verses": N, "share": 0.25, "by": "..."}}.
+LIMITS = {
+    "NIV": (500, 0.25, "Biblica", "biblica.com/permissions"),
+    "ESV": (500, 0.25, "Crossway", "crossway.org/rights-and-permissions/esv"),
+    "NKJV": (500, 0.25, "HarperCollins Christian (Thomas Nelson)", "harpercollinschristian.com/permissions"),
+    "NLT": (500, 0.25, "Tyndale", "tyndale.com/permissions"),
+    "MSG": (500, 0.25, "NavPress (through Tyndale)", "NavPress's notice, granted through Tyndale"),
+    "NASB": (1000, 0.50, "The Lockman Foundation", "lockman.org, Permission to Quote"),
+    "CSB": (1000, 0.50, "Holman Bible Publishers", "the CSB's own copyright page"),
+}
+PUBLIC_DOMAIN = {"KJV": "public domain in the US (Crown copyright in the UK, where Cambridge University Press's terms "
+                        "apply)", "ASV": "public domain", "WEB": "public domain", "YLT": "public domain",
+                 "DRA": "public domain", "BSB": "public domain (dedicated by its publisher)"}
+TRANSLATION_NAMES = {"new international version": "NIV", "english standard version": "ESV",
+                     "new king james version": "NKJV", "new living translation": "NLT", "the message": "MSG",
+                     "new american standard bible": "NASB", "christian standard bible": "CSB",
+                     "king james version": "KJV", "authorized version": "KJV", "american standard version": "ASV",
+                     "new revised standard version": "NRSV", "revised standard version": "RSV",
+                     "amplified bible": "AMP", "world english bible": "WEB", "berean standard bible": "BSB",
+                     "legacy standard bible": "LSB", "new english translation": "NET"}
+ABBRS = ("NIV|NIrV|NIRV|ESV|NKJV|KJV|NLT|MSG|NASB(?:1995|95|2020)?|CSB|HCSB|NRSVUE|NRSV|RSV|AMPC|AMP|NET|CEV|GNT|GNB|"
+         "TLB|ASV|WEB|BSB|LSB|NCV|ERV|NABRE|NAB|NJB|JB|ISV|TPT|MEV|YLT|DRA|CJB|TEV|Phillips")
+BOOKNAMES = """genesis gen ge gn exodus exod exo ex leviticus lev le lv numbers num nu nm deuteronomy deut dt joshua josh
+jos judges judg jdg ruth ru samuel sam sa kings kgs ki chronicles chron chr ezra ezr nehemiah neh ne esther esth est
+job jb psalms psalm ps psa pss proverbs prov pr prv ecclesiastes eccl eccles ecc qoh song songs sos isaiah isa is
+jeremiah jer je lamentations lam la ezekiel ezek eze daniel dan da hosea hos ho joel jl amos am obadiah obad ob jonah
+jon micah mic nahum nah habakkuk hab zephaniah zeph zep haggai hag zechariah zech zec malachi mal matthew matt mt
+mark mk mr luke lk lu john jn jhn acts ac romans rom ro rm corinthians cor co galatians gal ga ephesians eph philippians
+phil php colossians col thessalonians thess th timothy tim ti titus tit philemon philem phm hebrews heb james jas jm
+peter pet pe pt jude jud revelation rev re""".split()
+REF = re.compile(r"(?<![A-Za-z])((?:[1-3]|I{1,3})\s?)?([A-Z][a-z]{1,14})\.?(?:\s+of\s+Solomon)?\s+(\d{1,3}):(\d{1,3})"
+                 r"(?:\s?[-\u2013\u2014]\s?(\d{1,3})(?::(\d{1,3}))?)?")
+TAG = re.compile(r"^[\s,;(]*\b(" + ABBRS + r")\b", re.I)
+RIGHTS_STATUS = ("to-check", "needs-permission", "requested", "granted", "public-domain", "fair-use", "own", "licensed",
+                 "removed", "not-in-it-now")
+CLEAR = ("granted", "public-domain", "fair-use", "own", "licensed", "removed", "not-in-it-now")
+USE_OF = {"ebook": "ebook", "pdf": "ebook", "paperback": "print", "hardcover": "print", "audio": "audio"}
+
+
+def limits():
+    out = {k: {"verses": v, "share": sh, "by": by, "source": src} for k, (v, sh, by, src) in LIMITS.items()}
+    mine = jload(RIGHTS / "limits.json", {})
+    for k, v in (mine.items() if isinstance(mine, dict) else []):
+        if isinstance(v, dict) and v.get("verses"):
+            out[k.upper()] = {"verses": int(v["verses"]), "share": float(v.get("share") or 0.25),
+                              "by": str(v.get("by") or "your limits.json"), "source": "author/rights/limits.json"}
+    return out
+
+
+def tag_of(raw):
+    t = raw.upper()
+    return {"NIRV": "NIrV", "NASB1995": "NASB", "NASB95": "NASB", "NASB2020": "NASB", "GNB": "GNT",
+            "PHILLIPS": "Phillips"}.get(t, t)
+
+
+def default_translation(text):
+    m = re.search(r"(?i)scripture\s+(?:quotations?|taken|is taken|references?)[^.]{0,120}?(?:from|in)\s+(?:the\s+)?"
+                  r"(?:holy\s+bible,?\s+)?([a-z ]{5,40}?(?:version|translation|bible|message))", text)
+    if m:
+        name = " ".join(m.group(1).lower().split())
+        for full, ab in TRANSLATION_NAMES.items():
+            if full in name:
+                return ab
+    m = re.search(r"(?i)unless otherwise (?:noted|indicated|marked)[^.]{0,80}?\b(" + ABBRS + r")\b", text)
+    return tag_of(m.group(1)) if m else ""
+
+
+def words_in(t):
+    return len(re.findall(r"[A-Za-z0-9\u00c0-\u024f]+(?:['\u2019-][A-Za-z0-9\u00c0-\u024f]+)*", t))
+
+
+def quoted_before(text, at):
+    """The words of the quotation that closes just before position at in text, or None."""
+    head = text[:at].rstrip(" (\u00a0\u2014\u2013-")
+    if not head or head[-1] not in "\u201d\"'\u2019":
+        if not (len(head) > 1 and head[-1] in ".,;!?" and head[-2] in "\u201d\""):
+            return None
+    close = head.rstrip(".,;!?")
+    q = close[-1]
+    opener = {"\u201d": "\u201c", "\u2019": "\u2018"}.get(q, q)
+    start = close.rfind(opener, 0, len(close) - 1)
+    if start < 0:
+        return None
+    return close[start + 1:-1]
+
+
+def scan_rights(path, translation=""):
+    """{"words", "default", "bible": {ABBR: {verses, refs, words, about}}, "items": [...]} from a manuscript."""
+    import hashlib as _h
+    path = pathlib.Path(os.path.expanduser(str(path)))
+    paras = labelled(path)
+    raw = path.read_text(encoding="utf-8", errors="replace") if path.suffix.lower() != ".docx" else \
+        "\n\n".join(t for _, _, t in paras)
+    total = sum(words_in(t) for _, _, t in paras)
+    default = translation.upper() if translation else default_translation(raw)
+    bible, items = {}, []
+    names = set(BOOKNAMES)
+
+    def item(kind, where, text, extra=""):
+        fp = _h.sha1(re.sub(r"\W+", " ", text.lower()).strip().encode("utf-8")).hexdigest()[:16]
+        if any(i["fingerprint"] == fp for i in items):
+            return
+        items.append({"kind": kind, "where": where, "text": " ".join(text.split())[:160], "words": words_in(text),
+                      "fingerprint": fp, "attribution": extra})
+
+    blocks = []
+    if path.suffix.lower() != ".docx":            # block quotes (">" lines) keep their line breaks
+        chapter = "the opening"
+        for para in re.split(r"\n\s*\n", raw):
+            lines = [ln for ln in para.strip().splitlines() if ln.strip()]
+            if not lines:
+                continue
+            m = re.match(r"^#{1,6}\s+(.*)$", lines[0])
+            if m or (len(lines[0]) <= 80 and CHAPTER.match(lines[0])):
+                chapter = (m.group(1) if m else lines[0]).strip()[:80]
+                continue
+            if all(ln.lstrip().startswith(">") for ln in lines):
+                blocks.append((chapter, [ln.lstrip()[1:].strip() for ln in lines]))
+    block_text = {" ".join(" ".join(b).split()) for _, b in blocks}
+    for chapter, n, text in paras:
+        where = f"{chapter}, paragraph {n}"
+        in_block = text.lstrip("> ").strip() in block_text or text.startswith(">")
+        bible_spans = []
+        for m in REF.finditer(text):
+            name = m.group(2).lower()
+            if name not in names:
+                continue
+            tag = TAG.match(text[m.end():m.end() + 14])
+            quoted = quoted_before(text, m.start())
+            if not (tag or quoted is not None or in_block):
+                continue
+            ab = tag_of(tag.group(1)) if tag else (default or "unknown")
+            v1, v2, v3 = int(m.group(4)), m.group(5), m.group(6)
+            about = False
+            if v3:                      # across chapters: the verses of the last one, and one for the start
+                verses, about = int(v3) + 1, True
+            elif v2:
+                verses = max(1, int(v2) - v1 + 1)
+            else:
+                verses = 1
+            qw = words_in(quoted) if quoted is not None else (words_in(text) if in_block else 25 * verses)
+            e = bible.setdefault(ab, {"verses": 0, "refs": 0, "words": 0, "about": False})
+            e["verses"] += verses
+            e["refs"] += 1
+            e["words"] += qw
+            e["about"] = e["about"] or about or quoted is None and not in_block
+            bible_spans.append((m.start(), m.end()))
+        if bible_spans:
+            continue
+        for m in re.finditer(r"[\u201c\"]([^\u201c\u201d\"]{40,}?)[\u201d\"]", text):
+            q = m.group(1)
+            if words_in(q) < 25:
+                continue
+            after = text[m.end():m.end() + 70]
+            att = re.match(r"^\s*[\u2014\u2013-]+\s*([^.;\u201c\"]{3,60})", after)
+            item("quotation", where, q, att.group(1).strip() if att else "")
+    for chapter, lines in blocks:
+        joined = " ".join(lines)
+        if REF.search(joined) and any(x.group(2).lower() in names for x in REF.finditer(joined)):
+            continue
+        att = ""
+        if lines and re.match(r"^[\u2014\u2013-]+\s*\S", lines[-1]):
+            att, lines = lines[-1].lstrip("\u2014\u2013- ").strip(), lines[:-1]
+        short = [ln for ln in lines if len(ln) <= 60]
+        if len(lines) >= 2 and len(short) >= max(2, int(len(lines) * 0.75)):
+            item("song or poem", chapter, " / ".join(lines), att)
+        elif words_in(" ".join(lines)) >= 25:
+            item("quotation", chapter, " ".join(lines), att)
+    imgs = []
+    if path.suffix.lower() == ".docx":
+        try:
+            with zipfile.ZipFile(path) as z:
+                xml = z.read("word/document.xml").decode("utf-8", "replace")
+            imgs = [(m.group(2) or m.group(1) or "an image") for m in
+                    re.finditer(r'<wp:docPr[^>]*?name="([^"]*)"(?:[^>]*?descr="([^"]*)")?', xml)]
+        except (KeyError, zipfile.BadZipFile, OSError):
+            imgs = []
+        for k, name in enumerate(imgs, 1):
+            item("image", f"image {k}", html.unescape(name) + f" (image {k})")
+    else:
+        for chapter, n, text in paras:
+            for m in re.finditer(r"!\[([^\]]*)\]\(([^)\s]+)", text):
+                item("image", f"{chapter}, paragraph {n}", (m.group(1) or pathlib.Path(m.group(2)).name)
+                     + f" ({pathlib.Path(m.group(2)).name})")
+    return {"words": total, "default": default, "bible": bible, "items": items}
+
+
+def rights_path(b):
+    return RIGHTS / f"{slug(b['title'])}.json"
+
+
+def rights_log(b):
+    d = jload(rights_path(b), {})
+    d.setdefault("items", [])
+    d.setdefault("bible", {})
+    return d
+
+
+def bible_lines(bible, total):
+    lim, out = limits(), []
+    for ab, e in sorted(bible.items(), key=lambda kv: -kv[1]["verses"]):
+        share = e["words"] / total if total else 0
+        vv = f"{'about ' if e['about'] else ''}{e['verses']} verse{'s' if e['verses'] != 1 else ''}"
+        if ab in PUBLIC_DOMAIN:
+            out.append((False, f"{ab}: {vv} ({PUBLIC_DOMAIN[ab]})"))
+        elif ab in lim:
+            L = lim[ab]
+            over = []
+            if e["verses"] > L["verses"]:
+                over.append(f"over {L['verses']} verses")
+            if share >= L["share"]:
+                over.append(f"{share:.0%} of the text, at or over its {L['share']:.0%}")
+            note = (f"over its limit ({'; '.join(over)}): written permission from {L['by']} is needed" if over else
+                    f"within {L['by']}'s limit of {L['verses']} verses and under {L['share']:.0%} of the text "
+                    f"({share:.0%}); the copyright notice still goes on the copyright page")
+            out.append((bool(over), f"{ab}: {vv}, {note}"))
+        elif ab == "unknown":
+            out.append((True, f"{vv} quoted with no translation named: tag them, or scan with --translation"))
+        else:
+            out.append((True, f"{ab}: {vv}, {share:.0%} of the text; its limit isn't in Kit's table: check the "
+                              "publisher's notice (or add it to author/rights/limits.json)"))
+    return out
+
+
+def grant_flags(b, it, logs):
+    """[why] a use outside the grant, or a grant missing for an item granted for another book."""
+    out = []
+    g = it.get("grant")
+    if it.get("status") == "granted" and g:
+        uses = {u.strip().lower() for u in (g.get("uses") or "").split(",") if u.strip()}
+        if uses:
+            need = {USE_OF.get(f, f) for f in b.get("formats") or []}
+            missing = sorted(need - uses)
+            if missing:
+                out.append(f"the grant covers {', '.join(sorted(uses))}; the book is also {', '.join(missing)}")
+        langs = {x.strip().lower() for x in (g.get("languages") or "").split(",") if x.strip()}
+        lang = (b.get("language") or "English").lower()
+        if langs and lang not in langs:
+            out.append(f"the grant is for {g['languages']}; the book is in {b.get('language') or 'English'}")
+        if g.get("edition") and b.get("edition") and g["edition"].lower() != b["edition"].lower():
+            out.append(f"the grant is for the {g['edition']} edition; this is the {b['edition']}")
+        exp = dt.date.fromisoformat(g["expires"]) if g.get("expires") else None
+        if exp and exp < today():
+            out.append(f"the grant expired {fmt(exp)}")
+        elif exp and b.get("launch") and exp < dt.date.fromisoformat(b["launch"]):
+            out.append(f"the grant expires {fmt(exp)}, before the launch {fmt(b['launch'])}")
+    elif it.get("status") not in CLEAR:
+        for title, other in logs:
+            if title == b["title"]:
+                continue
+            for o in other["items"]:
+                if o["fingerprint"] == it["fingerprint"] and o.get("status") == "granted":
+                    out.append(f"granted for {title}, not for this book: a permission is for the book it names")
+    return out
+
+
+def all_logs(d):
+    return [(b["title"], rights_log(b)) for b in d["books"] if rights_path(b).exists()]
+
+
+def rights_summary(b, log, logs):
+    """(lines, how many need attention)."""
+    lines, n = [], 0
+    for urgent, line in bible_lines(log["bible"], log.get("words") or 0):
+        n += urgent
+        lines.append(("! " if urgent else "  ") + line)
+    for it in log["items"]:
+        flags = grant_flags(b, it, logs)
+        open_ = it.get("status", "to-check") not in CLEAR
+        n += open_ or bool(flags)
+        g = it.get("grant") or {}
+        terms = ""
+        if it.get("status") == "granted" and g:
+            terms = " — from " + g.get("from", "?") + "".join(
+                f"; {k} {g[k]}" for k in ("edition", "uses", "languages", "territory") if g.get(k)) + (
+                f"; expires {fmt(g['expires'])}" if g.get("expires") else "")
+        lines.append(f"{'! ' if open_ or flags else '  '}{it['id']} {it['kind']} ({it['where']}): "
+                     f"\u201c{it['text'][:70]}{'…' if len(it['text']) > 70 else ''}\u201d"
+                     + (f" — {it['attribution']}" if it.get("attribution") else "")
+                     + f" [{it.get('status', 'to-check')}]{terms}")
+        for f in flags:
+            lines.append(f"      ! {f}")
+    return lines, n
+
+
+def cmd_rights(argv):
+    argv = list(argv)
+    if argv and argv[0] == "limits":
+        lim = limits()
+        print("Quotation limits without written permission (the publisher's notice; check it before print):")
+        for ab, L in sorted(lim.items()):
+            print(f"  {ab:<5} {L['verses']:>5} verses, under {L['share']:.0%} of the work's text, and not a whole book "
+                  f"({L['by']}; {L['source']})")
+        for ab, why in sorted(PUBLIC_DOMAIN.items()):
+            print(f"  {ab:<5} {why}")
+        return 0
+    note, frm = opt(argv, "--note"), opt(argv, "--from")
+    terms = {k: opt(argv, f"--{k}") for k in ("edition", "uses", "languages", "territory", "expires")}
+    translation, wr = opt(argv, "--translation"), "--write" in argv
+    argv = [a for a in argv if a != "--write"]
+    d = books()
+    logs = all_logs(d)
+    if not argv:
+        if not logs:
+            print('No rights logs yet: kit-author rights "TITLE" scan MANUSCRIPT --write')
+            return 0
+        for title, log in logs:
+            b = find_book(d, title)
+            _lines, n = rights_summary(b, log, logs)
+            print(f"{title}: {len(log['items'])} item(s), {len(log['bible'])} translation(s); "
+                  + (f"{n} to clear" if n else "all clear") + (f" before the launch {fmt(b['launch'])}"
+                                                               if n and b.get("launch") else ""))
+        return 0
+    acts = ("scan", "set", "grant")
+    i = next((k for k, a in enumerate(argv) if a in acts), None)
+    title = " ".join(argv[:i] if i is not None else argv)
+    b = find_book(d, title)
+    log = rights_log(b)
+    if i is None:
+        if not log["items"] and not log["bible"]:
+            print(f'{b["title"]}: no rights log yet (kit-author rights "{b["title"][:40]}" scan MANUSCRIPT --write)')
+            return 0
+        lines, n = rights_summary(b, log, logs)
+        sc = log.get("scanned", {})
+        print(f"{b['title']}: rights and permissions" + (f" (scanned {fmt(sc['date'])} from {sc.get('file', '')}, "
+                                                          f"{log.get('words', 0):,} words)" if sc else "")
+              + (f"; {n} to clear" if n else "; all clear"))
+        print("\n".join(lines))
+        return 0
+    act, rest = argv[i], argv[i + 1:]
+    if act == "scan":
+        if len(rest) != 1:
+            raise Fail(f'kit-author rights "{b["title"][:40]}" scan MANUSCRIPT [--translation NIV] [--write]')
+        found = scan_rights(rest[0], translation or "")
+        old = {it["fingerprint"]: it for it in log["items"]}
+        nxt = max([int(it["id"][1:]) for it in log["items"]] + [0])
+        items, seen = [], set()
+        for it in found["items"]:
+            prev = old.get(it["fingerprint"])
+            if prev:
+                prev.update(where=it["where"], text=it["text"], words=it["words"])
+                if prev.get("status") == "not-in-it-now":
+                    prev["status"] = prev.get("was", "to-check")
+                items.append(prev)
+            else:
+                nxt += 1
+                items.append(dict(it, id=f"R{nxt}", status="to-check"))
+            seen.add(it["fingerprint"])
+        gone = [dict(it, was=it.get("status", "to-check"), status="not-in-it-now") for fp, it in old.items()
+                if fp not in seen and it.get("status") != "not-in-it-now"]
+        new_log = {"book": b["title"], "words": found["words"], "default": found["default"], "bible": found["bible"],
+                   "items": items + gone + [it for fp, it in old.items() if fp not in seen
+                                            and it.get("status") == "not-in-it-now"],
+                   "scanned": {"file": pathlib.Path(rest[0]).name, "date": today().isoformat()}}
+        lines, n = rights_summary(b, new_log, [(t, lg) for t, lg in logs if t != b["title"]] + [(b["title"], new_log)])
+        print(f"{b['title']}: {found['words']:,} words; Scripture "
+              + (f"in the {found['default']} unless tagged" if found["default"] else "translation not named")
+              + f"; {len(found['items'])} quotation(s), song(s) or poem(s), and image(s)"
+              + (f"; {len(gone)} no longer in it" if gone else ""))
+        print("\n".join(lines))
+        if wr:
+            write(rights_path(b), json.dumps(new_log, indent=1, ensure_ascii=False) + "\n")
+            print(f"Kept in {rights_path(b)}" + (f": {n} to clear." if n else "."))
+        else:
+            print("Read-only: --write keeps it in the rights log (a decision already made stays).")
+        return 0
+    if not rest:
+        raise Fail(f'kit-author rights "{b["title"][:40]}" {act} ID ...')
+    ident = rest[0].upper()
+    it = next((x for x in log["items"] if x["id"] == ident), None)
+    if it is None:
+        raise Fail(f"no {ident} in {b['title']}'s rights log (kit-author rights \"{b['title'][:40]}\")")
+    if act == "set":
+        if len(rest) < 2 or rest[1].lower() not in RIGHTS_STATUS:
+            raise Fail(f"set {ident} STATUS: one of {', '.join(RIGHTS_STATUS)}")
+        if rest[1].lower() == "granted":
+            raise Fail(f"a permission granted keeps its terms: kit-author rights \"{b['title'][:40]}\" grant {ident} "
+                       "--from WHO [--uses print,ebook] [--expires DATE]")
+        it["status"] = rest[1].lower()
+        if note:
+            it["note"] = note[:300]
+    else:
+        if not frm:
+            raise Fail("grant needs --from (who granted it)")
+        g = {"from": frm.strip()[:120], "date": today().isoformat()}
+        for k, v in terms.items():
+            if v:
+                g[k] = parse_day(v).isoformat() if k == "expires" else v.strip()[:120]
+        if note:
+            g["note"] = note[:300]
+        it["status"], it["grant"] = "granted", g
+    write(rights_path(b), json.dumps(log, indent=1, ensure_ascii=False) + "\n")
+    flags = grant_flags(b, it, all_logs(d))
+    print(f"{b['title']}: {ident} {it['status']}" + "".join(f"\n  ! {f}" for f in flags))
+    return 0
+
+
+def rights_brief(mode):
+    if mode != "weekly":
+        return []
+    d = books()
+    logs = all_logs(d)
+    out = []
+    for title, log in logs:
+        b = find_book(d, title)
+        if not b.get("launch"):
+            continue
+        days = (dt.date.fromisoformat(b["launch"]) - today()).days
+        if not 0 <= days <= 90:
+            continue
+        _lines, n = rights_summary(b, log, logs)
+        if n:
+            out.append(f"Rights to clear before print for {title}: {n} (kit-author rights \"{title[:40]}\")")
+    return out
+
+
 def pace_data():
     d = jload(PACE, {"goals": {}})
     d.setdefault("goals", {})
@@ -1947,6 +2577,7 @@ def cmd_brief(argv):
     lines += readers_brief(mode)
     lines += blurbs_brief(mode)
     lines += pace_brief(mode)
+    lines += rights_brief(mode)
     if lines:
         print("Author (personal)")                  # "(personal)" keeps it out of OneDrive with PUBLISH_PERSONAL off
         print("\n".join(lines))
@@ -1961,7 +2592,7 @@ def main(argv):
             pass
     cmds = {"book": cmd_book, "books": cmd_books, "launch": cmd_launch, "bible": cmd_bible, "royalties": cmd_royalties,
             "dashboard": cmd_dashboard, "brief": cmd_brief, "readers": cmd_readers, "printcheck": cmd_printcheck,
-            "pace": cmd_pace, "blurbs": cmd_blurbs}
+            "pace": cmd_pace, "blurbs": cmd_blurbs, "freeze": cmd_freeze, "rights": cmd_rights}
     try:
         if not argv:
             return cmd_overview([])

@@ -413,6 +413,69 @@ BENV = dict(RENV, COST_BUDGET_MONTHLY="1")
 rc, out, err = run("run", "payments-hub", "Payments hub IA v0.2.md", "--yes", env=BENV)
 ok(rc == 75 and not list(CALLS.iterdir()) and "budget" in out, "run: over Kit's budget, nothing runs (exit 75)", out + err)
 
+# ---- 1.8.40: the reviewer disagreement register -------------------------------------------------------------
+rc, out, err = run("disagree", "payments-hub")
+ok(rc == 0 and "don't pull opposite ways on anything" in out, "disagree: none in notes that don't contradict", out + err)
+LEDG = LIB / "artifacts/ledger-hub"
+(LEDG / "reviews").mkdir(parents=True)
+(LEDG / "reviews/ledger-hub-red-team-v1.md").write_text("""# Red-team review: Ledger hub
+Date: 21-Oct-2026
+
+## Findings, most consequential first
+
+| ID | Consequence | Likelihood | Area | Failure scenario | Evidence | Mitigation | Status |
+|---|---|---|---|---|---|---|---|
+| RT-01 | critical | likely | audit | Audit logs kept 30 days are gone before an investigation starts. | IA 7 Logging | Increase the log retention to 365 days. | open |
+| RT-02 | major | possible | latency | Synchronous writes to the far zone break the 200 ms target. | IA 5 Replication | Keep the replication asynchronous between zones. | open |
+| RT-03 | minor | unlikely | operations | Certificates expire unnoticed. | not stated | Monitor expiry. | open |
+""", encoding="utf-8")
+(LEDG / "reviews/ledger-hub-threat-model-v1.md").write_text("""# Threat model: Ledger hub
+Date: 21-Oct-2026
+
+## Threats
+
+| ID | Flow or element | STRIDE | Threat | ATT&CK | Existing control (evidence) | Gap | 800-53 | L | I | Risk | Mitigation (owner if another team) | Test case ID |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| T-01 | IA 5 Replication | Tampering | A zone lost mid-write leaves the ledgers apart. | | none | Writes can be lost. | CP-9 | 2 | 3 | high | Make the replication synchronous to the second zone. | TC-01 |
+""", encoding="utf-8")
+(LEDG / "reviews/ledger-hub-standards-check-v1.md").write_text("""# Standards check: Ledger hub
+Date: 22-Oct-2026
+
+## 3. Conformance table
+
+| # | Standard, clause | Result | Evidence (standard) | Evidence (draft) |
+|---|---|---|---|---|
+| A-1 | Data minimisation standard v1 §3 | Gap | Personal data in logs kept no longer than needed. | IA 7 Logging |
+| A-2 | Encryption standard v3 §4.1 | Conforms | TLS 1.2+ | IA 6 |
+
+## 7. Suggested fixes for the writers
+
+1. A-1: reduce the log retention to 90 days and mask personal data.
+""", encoding="utf-8")
+rc, out, err = run("disagree", "ledger-hub")
+ok(rc == 0 and out.count("## D") == 2 and "retention" in out and "replication" in out
+   and "| red team | RT-01 | must fix | Increase the log retention to 365 days. |" in out
+   and "| standards | A-1 | must fix | reduce the log retention to 90 days and mask personal data. |" in out
+   and "increase against reduce" in out and "365 days against 90 days" in out
+   and "| threat model | T-01 | must fix | Make the replication synchronous to the second zone. |" in out
+   and "synchronous against asynchronous" in out and "RT-03" not in out and "A-2" not in out
+   and "Decision: ________" in out and "read-only; --write saves it" in out,
+   "disagree: the opposing recommendations grouped by what they're about, why, and the decision needed", out + err)
+rc, out, err = run("disagree", "ledger-hub", "--json")
+d = json.loads(out)
+ok(rc == 0 and [sorted(r["id"] for r in x["rows"]) for x in d["disagreements"]] == [["A-1", "RT-01"], ["RT-02", "T-01"]]
+   or [sorted(r["id"] for r in x["rows"]) for x in d["disagreements"]] == [["RT-02", "T-01"], ["A-1", "RT-01"]],
+   "disagree --json: the rows of each", out)
+rc, out, err = run("disagree", "ledger-hub", "--write")
+reg = LEDG / "review-disagreements-2026-11-03.md"
+ok(rc == 0 and reg.is_file() and reg.read_text(encoding="utf-8").startswith("# Reviewer disagreements: ledger-hub"),
+   "disagree --write: the register in the project", out + err)
+rc, out, err = run("disagree", "ledger-hub", "--write")
+ok(rc == 1 and "--force" in err, "disagree --write won't replace it without --force", err)
+rc, out, err = run("merge", "ledger-hub")
+ok(rc == 0 and "the reviewers pull opposite ways on 2 point(s): kit-review-loop disagree ledger-hub" in out,
+   "merge says when the reviewers disagree", out + err)
+
 src = TOOL.read_text(encoding="utf-8")
 ok("Bash(kit-review-loop run *)" in (REPO / "shared/kit_setup.py").read_text(encoding="utf-8"),
    "the installer makes Claude Code ask before kit-review-loop run (a paid run)")

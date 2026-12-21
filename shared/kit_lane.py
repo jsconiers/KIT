@@ -168,12 +168,26 @@ def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit
     if len(text) > limit:
         raise Refused(f"the text is {len(text):,} characters, over LANE_MAX_CHARS ({limit:,})")
     system, user = prompt_for(job, text, fields, n, prompt, source)
-    start, res, outcome, why = time.time(), None, "ok", ""
+    start, res, outcome, why, out = time.time(), None, "ok", "", ""
     try:
         cred = kit_secrets.resolve(ch["provider"], ch["provider_name"])
         client = (client_for or kit_providers.client_for)(ch["provider"], cred, ch["entry"])
         res = client.complete(ch["model"], system, [{"role": "user", "content": user}], tools=None,
                               max_output=max_output)
+        # The answer is checked before the job counts as done (1.8.40): a refusal, an empty answer, or an extraction
+        # that isn't JSON is a failure in the ledger and the month's report, with no savings credited.
+        out = (res.text or "").strip()
+        if getattr(res, "stop", "") == "refusal":
+            outcome, why = "failed", "the model declined" + (f": {res.refusal[:150]}" if res.refusal else "")
+        elif not out:
+            outcome, why = "failed", "the model sent back nothing"
+        elif job == "extract":
+            m = re.search(r"\{.*\}", out, re.S)
+            try:
+                json.loads(m.group(0) if m else "")
+                out = m.group(0)
+            except ValueError:
+                outcome, why = "failed", "it didn't return a JSON object"
     except (kit_secrets.CredentialError, kit_providers.ProviderError) as e:
         outcome, why = "failed", str(e)[:200]
     finally:
@@ -196,15 +210,8 @@ def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit
         except Exception:  # noqa: BLE001 - the cost ledger is best effort here
             pass
     if outcome != "ok":
-        raise Failed(f"{ch['profile']} ({ch['provider_name']}) didn't answer: {why}")
-    out = (res.text or "").strip()
-    if job == "extract":
-        m = re.search(r"\{.*\}", out, re.S)
-        try:
-            json.loads(m.group(0) if m else "")
-            out = m.group(0)
-        except ValueError:
-            raise Failed(f"{ch['profile']} didn't return a JSON object") from None
+        raise Failed(f"{ch['profile']} ({ch['provider_name']}) didn't answer: {why}" if res is None
+                     else f"{ch['profile']} ({ch['provider_name']}): {why}")
     return {"text": out, "lane": ch["lane"], "profile": ch["profile"], "model": ch["model"],
             "usage": res.usage, "seconds": rec["seconds"], "saved_usd": rec["saved_usd"]}
 

@@ -35,6 +35,7 @@ publishing). Three parts:
    is ever published, and the full dashboard copy (which lists personal to-dos) is published only
    with PUBLISH_PERSONAL="on".
 """
+import contextlib
 import datetime as dt
 import hashlib
 import hmac
@@ -134,12 +135,38 @@ def tags(text):
     return clean, work, kit
 
 
-def keep_prayer(text, kit=None):
-    """A prayer request from the phone, for the prayer desk: owner-only, never a to-do or a request."""
-    p = _paths(kit)["kit"] / ".install/inbox/prayer.jsonl"
+def keep_prayer(text, kit=None, source=None):
+    """A prayer request from the phone, for the prayer desk: owner-only, never a to-do or a request. Each line has an
+    ID (1.8.40), from the phone's own item when the sync gives one (`source`), so a line written twice (a sync that
+    stopped before it marked the item done) is filed once; and it goes in under the lock the prayer desk claims the
+    inbox under, so a request that arrives while the desk files the others waits for the next intake, never lost."""
+    k = _paths(kit)["kit"]
+    p = k / ".install/inbox/prayer.jsonl"
     clean = re.sub(r"\s+", " ", text or "").strip()[:500]
-    _append(p, json.dumps({"at": _now().isoformat(timespec="seconds"), "text": clean}), "")
+    keep_out_of_history(p.parent)
+    sid = "p-" + (hashlib.sha1(source.encode("utf-8")).hexdigest()[:16] if source else secrets.token_hex(8))
+    with shared_lock(p, k):
+        _append(p, json.dumps({"id": sid, "at": _now().isoformat(timespec="seconds"), "text": clean}), "")
     return clean
+
+
+def shared_lock(path, kit=None):
+    """The short lock a phone inbox file is written and claimed under (kit_ledger.locked), shared with its desk."""
+    try:
+        import kit_ledger
+    except ImportError:
+        return contextlib.nullcontext()
+    return kit_ledger.locked(path, kit=_paths(kit)["kit"], desk="phone sync")
+
+
+def keep_out_of_history(folder):
+    """The phone's intake waits in FOLDER for its desk, raw text and all, so Kit's own history never takes it in
+    (1.8.40): a .gitignore of "*" there, whatever ignores the Kit folder has."""
+    folder.mkdir(parents=True, exist_ok=True)
+    ig = folder / ".gitignore"
+    if not ig.exists():
+        ig.write_text("# What the phone sent, waiting for its desk: never in Kit's history (kit_inbox).\n*\n",
+                      encoding="utf-8")
 
 
 def keep_trade_note(text, kit=None):

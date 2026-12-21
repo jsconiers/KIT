@@ -237,8 +237,13 @@ try:
        and ["outlook", "search", "draft", "--folder", "inbox", "--days", "10", "--limit", "50"] in calls,
        "Apple Mail's from its inbox over the days asked; Outlook's from its own search", calls)
     code, out, err, calls = run("search", "draft", "--folder", "sent")
-    ok(code == 0 and [m["id"] for m in json.loads(out)] == ["5003"] and "Apple Mail's inbox only" in err
+    ok(code == 0 and [m["id"] for m in json.loads(out)] == ["5003"] and "Outlook's sent items only" in err
        and not [c for c in calls if c[0] == "mail"], "--folder sent: Outlook's alone, and said", (out, err, calls))
+    fixture(outlook_open="no")
+    code, out, err, calls = run("search", "draft", "--folder", "sent")
+    ok(code == 1 and out.strip() == "" and "no sent mail searched" in err and "KITMAIL_START_OUTLOOK" in err,
+       "--folder sent with Outlook closed: a failure that says why, not an empty success (1.8.40)", (code, out, err))
+    fixture()
     code, out, err, _ = run("search", "--folder", "trash", "x")
     ok(code == 1 and "--folder is inbox, sent, or all" in err, "a folder kitmail doesn't know", err)
     code, out, err, _ = run("search")
@@ -246,6 +251,8 @@ try:
 
     # ---- a message both apps have (an account set up in each) is listed once, as Apple Mail's (1.8.39)
     twins = json.loads(json.dumps(BASE))
+    SHARED_ACCT = {"name": "Shared", "emails": ["PAT@example.com"], "enabled": True}   # iCloud's address, in Outlook
+    twins["accounts"]["outlook"].append(SHARED_ACCT)
     twins["inbox"]["outlook"] += [
         msg("5010", "Shared", "SAM LEE <SAM@example.com>", "dinner   FRIDAY", "2026-12-18 09:31"),
         msg("5011", "Shared", "Bank <alerts@example.com>", "Statement ready", "2026-12-17 07:05"),
@@ -261,6 +268,23 @@ try:
     code, out, err, _ = run("search", "draft", "--days", "10")
     ok(code == 0 and [m["id"] for m in json.loads(out)] == ["iCloud|103", "5003"], "search drops the copies too",
        (out, err))
+    # 1.8.40 (N14): one to one, and by account
+    two = json.loads(json.dumps(BASE))
+    two["accounts"]["outlook"].append(SHARED_ACCT)
+    two["inbox"]["outlook"] += [
+        msg("5020", "Shared", "Notify <noreply@example.com>", "Your code", "2026-12-18 09:00"),
+        msg("5021", "Shared", "Notify <noreply@example.com>", "Your code", "2026-12-18 09:01"),
+        msg("5022", "School", "Alerts <alerts@example.com>", "Storm closing", "2026-12-18 08:00")]
+    two["inbox"]["mail"] += [msg("iCloud|120", "iCloud", "Notify <noreply@example.com>", "Your code", "2026-12-18 09:00"),
+                             msg("iCloud|121", "iCloud", "Alerts <alerts@example.com>", "Storm closing",
+                                 "2026-12-18 08:00")]
+    FIX.write_text(json.dumps(two))
+    code, out, err, _ = run("inbox")
+    ids = [m["id"] for m in json.loads(out)] if code == 0 else []
+    ok(code == 0 and len([i for i in ("5020", "5021") if i in ids]) == 1 and "iCloud|120" in ids,
+       "one Apple Mail message stands for one Outlook copy: of two notifications a minute apart, one stays", ids)
+    ok("5022" in ids and "iCloud|121" in ids,
+       "a message in an account only Outlook has is never taken for a copy, whatever the sender and time", ids)
     twins["mail_fail"] = "Mail: broken"
     FIX.write_text(json.dumps(twins))
     code, out, err, _ = run("inbox")

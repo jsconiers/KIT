@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+"""kit-cmdb: the CMDB counts a document cites, kept with the filter behind each one and rechecked against each new
+export, and the difference between two exports (1.8.40). Work content: it lives in the library, never in Kit's folder.
+
+  kit-cmdb cite PROJECT "LABEL" --count N --query "FILTER" [--doc "IA v0.3"] [--as-of DATE] [--write]
+        a count the project's document cites ("Windows servers on 2016": 250), with the filter that gives it, so it can
+        be counted again. Shows it and writes nothing without --write
+  kit-cmdb cites [PROJECT] [--json]          the counts cited, by project
+  kit-cmdb uncite PROJECT ID --write         take one off
+  kit-cmdb snapshot [FILE] [--write]         keep an export of the CMDB (a CSV with a header row) as today's snapshot:
+                                             FILE, else CMDB_EXPORT (a CSV, or a folder whose newest CSV is used), else
+                                             what CMDB_EXPORT_CMD prints; an export the same as the last one is noted,
+                                             not kept twice. CMDB_KEEP (12) snapshots are kept
+  kit-cmdb check [PROJECT] [--write] [--json]
+                                             each cited count against the latest snapshot (and the one before): the
+                                             count now, the change since the document's figure and since the last
+                                             snapshot, and a flag when it's off by CMDB_DRIFT_PCT (5) percent or more;
+                                             --write saves PROJECT/cmdb-check-YYYY-MM-DD.md. Exit 1 when one drifted
+  kit-cmdb diff [OLD NEW] [--key COLUMN] [--by COLUMN] [--json]
+                                             two snapshots (the latest two by default): rows added, removed, and
+                                             changed by their key (the first column, or --key), and the counts by a
+                                             column (--by) with what moved
+  kit-cmdb brief                             for the weekly review: a snapshot of the export when it's new, then the
+                                             cited counts that drifted (work, counts only)
+
+FILTER: clauses joined by ";" or " and ": COLUMN=VALUE (VALUE may use * and | for "or"), COLUMN!=VALUE, COLUMN~TEXT
+(contains), COLUMN!~TEXT. Columns are matched by name, case and spaces aside; values case aside. For example:
+"class=Server; os~2016; status!=Retired". Snapshots live in <library root>/cmdb/snapshots/, citations in the project's
+cmdb-counts.json; nothing is sent anywhere and nothing in the CMDB is changed. KIT_TODAY sets the day (for tests).
+"""
+import argparse
+import csv
+import datetime as dt
+import fnmatch
+import hashlib
+import io
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+
+PROG = "kit-cmdb"
+CITES = "cmdb-counts.json"
+
+
+class Stop(Exception):
+    def __init__(self, msg, code=2):
+        super().__init__(msg)
+        self.code = code
+
+
+def setting(key, default=""):
+    m = re.search(rf'^\s*{key}="?([^"\n]*)"?\s*$', kd.read(kd.CONFIG), re.M)
+    return os.environ.get(key) or (m.group(1).strip() if m and m.group(1).strip() else default)
+
+
+def number_setting(key, default):
+    try:
+        return float(setting(key, str(default)))
+    except ValueError:
+        return float(default)
+
+
+def root():
+    r = kd.library_root()
+    if not r:
+        raise Stop("no library root: set Library root in memory/context/library.md (CMDB counts are work content and "
+                   "stay in the library)")
+    return r
+
+
+def snapdir():
+    return root() / "cmdb" / "snapshots"
+
+
+def project_dir(name):
+    p = pathlib.Path(os.path.expanduser(name))
+    if p.is_dir() and (p.is_absolute() or os.sep in name or "/" in name):
+        return p.resolve()
+    p = root() / "artifacts" / name
+    if not p.is_dir():
+        raise Stop(f"no project folder {p}")
+    return p
+
+
+def projects():
+    base = root() / "artifacts"
+    return sorted(p for p in base.iterdir() if (p / CITES).is_file()) if base.is_dir() else []
+
+
+def load_cites(proj):
+    try:
+        d = json.loads((proj / CITES).read_text(encoding="utf-8"))
+    except OSError:
+        d = {}
+    except ValueError as e:
+        raise Stop(f"can't read {proj / CITES}: {e}")
+    d.setdefault("cites", [])
+    return d
+
+
+def save_cites(proj, d):
+    kd.write(proj / CITES, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+
+
+# ------------------------------------------------------------------ the filter
+def norm(h):
+    return re.sub(r"[^a-z0-9]+", "", (h or "").lower())
+
+
+def parse_query(q):
+    """[(column, op, value)] from "class=Server; os~2016; status!=Retired"."""
+    out = []
+    for part in re.split(r"\s*;\s*|\s+and\s+", (q or "").strip()):
+        if not part:
+            continue
+        m = re.match(r"^\s*(.+?)\s*(!~|!=|~|=)\s*(.*?)\s*$", part)
+        if not m or not m.group(1):
+            raise Stop(f"can't read the filter at {part!r}: COLUMN=VALUE, COLUMN!=VALUE, COLUMN~TEXT, or COLUMN!~TEXT")
+        out.append((m.group(1), m.group(2), m.group(3)))
+    if not out:
+        raise Stop("an empty filter: give at least one COLUMN=VALUE")
+    return out
+
+
+def matches(row, clauses):
+    for col, op, val in clauses:
+        cell = (row.get(norm(col)) or "").strip().lower()
+        v = val.lower()
+        if op in ("=", "!="):
+            hit = any(fnmatch.fnmatchcase(cell, alt.strip()) for alt in v.split("|"))
+            if (op == "=") != hit:
+                return False
+        else:
+            hit = v in cell
+            if (op == "~") != hit:
+                return False
+    return True
+
+
+def count(rows, clauses, columns):
+    missing = sorted({c for c, _, _ in clauses if norm(c) not in columns})
+    if missing:
+        return None, missing
+    return sum(1 for r in rows if matches(r, clauses)), []
+
+
+# ------------------------------------------------------------------ snapshots
+def read_csv(text):
+    """(columns {norm: header}, rows [{norm: value}]) from a CSV with a header row."""
+    reader = csv.reader(io.StringIO(text.lstrip("\ufeff")))
+    head = next(reader, None)
+    if not head:
+        return {}, []
+    keys = [norm(h) for h in head]
+    rows = [dict(zip(keys, r)) for r in reader if any(c.strip() for c in r)]
+    return dict(zip(keys, head)), rows
+
+
+def snapshots():
+    d = snapdir()
+    return sorted(d.glob("*.csv")) if d.is_dir() else []
+
+
+def load_snapshot(path):
+    try:
+        return read_csv(pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace"))
+    except OSError as e:
+        raise Stop(f"can't read {path} ({e.strerror or e})")
+
+
+def export_text(file=None):
+    """(text, where) of the export: FILE, else CMDB_EXPORT (a file or a folder's newest CSV), else CMDB_EXPORT_CMD."""
+    src = file or setting("CMDB_EXPORT")
+    if src:
+        p = pathlib.Path(os.path.expanduser(src))
+        if p.is_dir():
+            cands = sorted(p.glob("*.csv"), key=lambda f: f.stat().st_mtime)
+            if not cands:
+                raise Stop(f"no CSV in {p}")
+            p = cands[-1]
+        try:
+            return p.read_text(encoding="utf-8-sig", errors="replace"), p.name
+        except OSError as e:
+            raise Stop(f"can't read {p} ({e.strerror or e})")
+    cmd = setting("CMDB_EXPORT_CMD")
+    if cmd:
+        try:
+            r = subprocess.run([os.path.expanduser(w) for w in shlex.split(cmd)], capture_output=True, text=True,
+                               timeout=600)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Stop(f"CMDB_EXPORT_CMD didn't run ({type(e).__name__})")
+        if r.returncode != 0 or not r.stdout.strip():
+            raise Stop(f"CMDB_EXPORT_CMD failed (exit {r.returncode})")
+        return r.stdout, "CMDB_EXPORT_CMD"
+    raise Stop("no export: give a FILE, or set CMDB_EXPORT (a CSV or a folder of them) or CMDB_EXPORT_CMD")
+
+
+def take_snapshot(file=None, write=False):
+    """(path or None, rows, same-as-last?, where)."""
+    text, where = export_text(file)
+    cols, rows = read_csv(text)
+    if not cols:
+        raise Stop(f"{where}: no header row")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    have = snapshots()
+    same = bool(have) and hashlib.sha256(have[-1].read_text(encoding="utf-8-sig", errors="replace")
+                                         .encode("utf-8")).hexdigest() == digest
+    if not write or same:
+        return None, rows, same, where
+    dest = snapdir() / f"{kd.today().isoformat()}.csv"
+    kd.write(dest, text if text.endswith("\n") else text + "\n")
+    keep = int(number_setting("CMDB_KEEP", 12))
+    for old in snapshots()[:-keep] if keep > 0 else []:
+        old.unlink()
+    return dest, rows, False, where
+
+
+# ------------------------------------------------------------------ commands
+def cmd_cite(a):
+    proj = project_dir(a.project)
+    clauses = parse_query(a.query)
+    if a.count is None or a.count < 0:
+        raise Stop("--count N: the number the document gives")
+    d = load_cites(proj)
+    n = max([int(c["id"][1:]) for c in d["cites"]] + [0]) + 1
+    as_of = kd.parse_date(a.as_of) if a.as_of else kd.today()
+    if a.as_of and not as_of:
+        raise Stop("--as-of must be DD-Mmm-YYYY or YYYY-MM-DD")
+    c = {"id": f"Q{n}", "label": " ".join(a.label.split())[:120], "count": a.count, "query": a.query.strip(),
+         "doc": (a.doc or "").strip()[:120], "as_of": as_of.isoformat()}
+    if any(x["label"].lower() == c["label"].lower() for x in d["cites"]):
+        raise Stop(f"{proj.name} already cites {c['label']!r}")
+    line = (f"{c['id']} {c['label']}: {c['count']:,}" + (f" in {c['doc']}" if c["doc"] else "")
+            + f" (as of {kd.fmt(as_of)}); filter: {c['query']}")
+    have = snapshots()
+    if have:
+        cols, rows = load_snapshot(have[-1])
+        now, missing = count(rows, clauses, cols)
+        line += (f"\n  The latest snapshot ({have[-1].stem}) has no column {', '.join(missing)}" if missing else
+                 f"\n  The latest snapshot ({have[-1].stem}) counts {now:,}")
+    print(line)
+    if not a.write:
+        print(f"{PROG}: nothing written (add --write)")
+        return 0
+    d["cites"].append(c)
+    save_cites(proj, d)
+    print(f"{PROG}: kept in {proj / CITES}")
+    return 0
+
+
+def cmd_cites(a):
+    projs = [project_dir(a.project)] if a.project else projects()
+    out = {p.name: load_cites(p)["cites"] for p in projs}
+    if a.json:
+        print(json.dumps(out, indent=1))
+        return 0
+    if not any(out.values()):
+        print(f"{PROG}: no counts cited yet (kit-cmdb cite PROJECT \"LABEL\" --count N --query \"FILTER\" --write)")
+        return 0
+    for name, cs in out.items():
+        for c in cs:
+            print(f"{name} {c['id']}: {c['label']} = {c['count']:,}" + (f" ({c['doc']})" if c.get("doc") else "")
+                  + f"; {c['query']}")
+    return 0
+
+
+def cmd_uncite(a):
+    proj = project_dir(a.project)
+    d = load_cites(proj)
+    c = next((x for x in d["cites"] if x["id"].upper() == a.id.upper()), None)
+    if not c:
+        raise Stop(f"no {a.id} in {proj.name}")
+    if not a.write:
+        print(f"{PROG}: would take off {c['id']} {c['label']} (add --write)")
+        return 0
+    d["cites"].remove(c)
+    save_cites(proj, d)
+    print(f"{PROG}: took off {c['id']} {c['label']}")
+    return 0
+
+
+def cmd_snapshot(a):
+    dest, rows, same, where = take_snapshot(a.file, a.write)
+    if same:
+        print(f"{PROG}: {where} is the same as the latest snapshot ({snapshots()[-1].stem}); nothing new to keep")
+    elif dest:
+        print(f"{PROG}: kept {where} as {dest} ({len(rows):,} rows)")
+    else:
+        print(f"{PROG}: {where}: {len(rows):,} rows; nothing written (add --write)")
+    return 0
+
+
+def check(proj, snaps):
+    """[{cite..., now, before, drift_pct, since_last, flag, missing}] for a project's citations."""
+    latest = load_snapshot(snaps[-1]) if snaps else None
+    prev = load_snapshot(snaps[-2]) if len(snaps) > 1 else None
+    limit = number_setting("CMDB_DRIFT_PCT", 5)
+    out = []
+    for c in load_cites(proj)["cites"]:
+        r = dict(c, now=None, before=None, drift_pct=None, since_last=None, flag=False, missing=[])
+        if latest:
+            clauses = parse_query(c["query"])
+            r["now"], r["missing"] = count(latest[1], clauses, latest[0])
+            if prev and not r["missing"]:
+                b, miss = count(prev[1], clauses, prev[0])
+                r["before"] = None if miss else b
+            if r["now"] is not None:
+                base = c["count"]
+                r["drift_pct"] = round((r["now"] - base) / base * 100, 1) if base else (0.0 if r["now"] == 0 else None)
+                r["flag"] = r["drift_pct"] is None or abs(r["drift_pct"]) >= limit
+                if r["before"] is not None:
+                    r["since_last"] = r["now"] - r["before"]
+        out.append(r)
+    return out
+
+
+def check_lines(name, rows, snaps):
+    lines = []
+    for r in rows:
+        head = f"{r['id']} {r['label']}: the document says {r['count']:,}" + (f" ({r['doc']})" if r.get("doc") else "")
+        if r["missing"]:
+            lines.append(f"! {head}; the latest snapshot has no column {', '.join(r['missing'])}: fix the filter")
+        elif r["now"] is None:
+            lines.append(f"  {head}; no snapshot yet to count it again")
+        else:
+            d = r["drift_pct"]
+            tail = f"; {r['since_last']:+,} since {snaps[-2].stem}" if r["since_last"] is not None else ""
+            lines.append(f"{'!' if r['flag'] else ' '} {head}; the CMDB now counts {r['now']:,}"
+                         + (f" ({d:+.1f}%)" if d is not None else "") + tail
+                         + (": the document's figure is out of date" if r["flag"] else ""))
+    return lines
+
+
+def cmd_check(a):
+    snaps = snapshots()
+    projs = [project_dir(a.project)] if a.project else projects()
+    res = {p.name: check(p, snaps) for p in projs}
+    flagged = sum(r["flag"] for rows in res.values() for r in rows)
+    if a.json:
+        print(json.dumps({"snapshot": snaps[-1].stem if snaps else None, "projects": res, "flagged": flagged},
+                         indent=1))
+        return 1 if flagged else 0
+    if not any(res.values()):
+        print(f"{PROG}: no counts cited yet")
+        return 0
+    head = (f"{PROG}: cited counts against the snapshot of {snaps[-1].stem}" if snaps else
+            f"{PROG}: no snapshot yet (kit-cmdb snapshot FILE --write)")
+    print(head + (f"; {flagged} out of date by {number_setting('CMDB_DRIFT_PCT', 5):g}% or more" if flagged else ""))
+    for name, rows in res.items():
+        if not rows:
+            continue
+        lines = check_lines(name, rows, snaps)
+        print(f"{name}:")
+        print("\n".join("  " + ln for ln in lines))
+        if a.write:
+            p = project_dir(name)
+            dest = p / f"cmdb-check-{kd.today().isoformat()}.md"
+            kd.write(dest, f"# CMDB counts: {name}\n\nChecked {kd.fmt(kd.today())} against the snapshot of "
+                           f"{snaps[-1].stem if snaps else 'none'}.\n\n" + "\n".join(f"- {ln.strip()}" for ln in lines)
+                     + "\n")
+            print(f"  saved {dest}")
+    return 1 if flagged else 0
+
+
+def cmd_diff(a):
+    snaps = snapshots()
+    if a.old and a.new:
+        olds, news = pathlib.Path(a.old), pathlib.Path(a.new)
+    elif len(snaps) >= 2:
+        olds, news = snaps[-2], snaps[-1]
+    else:
+        raise Stop("two snapshots are needed (kit-cmdb snapshot FILE --write each week), or give OLD and NEW")
+    (oc, orows), (nc, nrows) = load_snapshot(olds), load_snapshot(news)
+    key = norm(a.key) if a.key else (next(iter(nc)) if nc else "")
+    if key not in nc or key not in oc:
+        raise Stop(f"no column {a.key or key!r} in both snapshots")
+    ob = {r.get(key, ""): r for r in orows}
+    nb = {r.get(key, ""): r for r in nrows}
+    added = sorted(k for k in nb if k not in ob)
+    removed = sorted(k for k in ob if k not in nb)
+    changed = []
+    for k in sorted(set(ob) & set(nb)):
+        diffs = [(nc.get(c, c), ob[k].get(c, ""), nb[k].get(c, "")) for c in nc if c != key
+                 and ob[k].get(c, "") != nb[k].get(c, "")]
+        if diffs:
+            changed.append((k, diffs))
+    by = norm(a.by) if a.by else None
+    moved = []
+    if by:
+        if by not in nc:
+            raise Stop(f"no column {a.by!r} in {news.name}")
+        cnt_o, cnt_n = {}, {}
+        for r in orows:
+            cnt_o[r.get(by, "")] = cnt_o.get(r.get(by, ""), 0) + 1
+        for r in nrows:
+            cnt_n[r.get(by, "")] = cnt_n.get(r.get(by, ""), 0) + 1
+        moved = sorted(((v, cnt_o.get(v, 0), cnt_n.get(v, 0)) for v in set(cnt_o) | set(cnt_n)
+                        if cnt_o.get(v, 0) != cnt_n.get(v, 0)), key=lambda t: -abs(t[2] - t[1]))
+    if a.json:
+        print(json.dumps({"old": olds.name, "new": news.name, "key": nc.get(key, key), "rows": [len(orows), len(nrows)],
+                          "added": added, "removed": removed,
+                          "changed": [{"key": k, "changes": [{"column": c, "was": o, "now": n} for c, o, n in ds]}
+                                      for k, ds in changed],
+                          "by": [{"value": v, "was": o, "now": n} for v, o, n in moved]}, indent=1))
+        return 0
+    print(f"{PROG}: {olds.stem} to {news.stem}, by {nc.get(key, key)}: {len(orows):,} rows to {len(nrows):,}; "
+          f"{len(added)} added, {len(removed)} removed, {len(changed)} changed")
+    for title, items in (("Added", added), ("Removed", removed)):
+        if items:
+            print(f"  {title}: " + ", ".join(items[:10]) + (f" and {len(items) - 10} more" if len(items) > 10 else ""))
+    for k, ds in changed[:10]:
+        print(f"  Changed {k}: " + "; ".join(f"{c} {o or '(blank)'} -> {n or '(blank)'}" for c, o, n in ds[:4]))
+    if len(changed) > 10:
+        print(f"  and {len(changed) - 10} more changed")
+    if by:
+        print(f"  By {nc.get(by, by)}: " + ("; ".join(f"{v or '(blank)'} {o:,} -> {n:,} ({n - o:+,})"
+                                                     for v, o, n in moved[:10]) or "no counts moved"))
+    return 0
+
+
+def cmd_brief(a):
+    try:
+        projs = projects()
+    except Stop:
+        return 0                     # no library here: nothing to say
+    if not any(load_cites(p)["cites"] for p in projs):
+        return 0
+    try:
+        if setting("CMDB_EXPORT") or setting("CMDB_EXPORT_CMD"):
+            take_snapshot(None, write=True)
+    except Stop:
+        pass
+    snaps = snapshots()
+    flagged = [(p.name, r) for p in projs for r in check(p, snaps) if r["flag"] or r["missing"]]
+    if flagged:
+        names = sorted({n for n, _ in flagged})
+        print(f"CMDB counts to update [work]: {len(flagged)} cited count(s) in {', '.join(names[:4])}"
+              + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+              + f" differ from the CMDB by {number_setting('CMDB_DRIFT_PCT', 5):g}% or more; kit-cmdb check.")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("cite")
+    p.add_argument("project"); p.add_argument("label"); p.add_argument("--count", type=int)
+    p.add_argument("--query", required=True); p.add_argument("--doc"); p.add_argument("--as-of")
+    p.add_argument("--write", action="store_true")
+    p = sub.add_parser("cites"); p.add_argument("project", nargs="?"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("uncite"); p.add_argument("project"); p.add_argument("id")
+    p.add_argument("--write", action="store_true")
+    p = sub.add_parser("snapshot"); p.add_argument("file", nargs="?"); p.add_argument("--write", action="store_true")
+    p = sub.add_parser("check"); p.add_argument("project", nargs="?"); p.add_argument("--write", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("diff"); p.add_argument("old", nargs="?"); p.add_argument("new", nargs="?")
+    p.add_argument("--key"); p.add_argument("--by"); p.add_argument("--json", action="store_true")
+    sub.add_parser("brief")
+    a = ap.parse_args(argv)
+    try:
+        return {"cite": cmd_cite, "cites": cmd_cites, "uncite": cmd_uncite, "snapshot": cmd_snapshot,
+                "check": cmd_check, "diff": cmd_diff, "brief": cmd_brief}[a.cmd](a)
+    except Stop as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

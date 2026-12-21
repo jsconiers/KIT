@@ -120,7 +120,11 @@ name files in lowercase with hyphens.
 A desk that stops because its ledger can't be read ("... isn't valid JSON. Nothing was changed.") has kept
 the file as it was on purpose: never delete it, empty it, or start it over. Show {{OWNER}} the message, and with
 his yes fix the file or put back the copy from the save before (`NAME.prev`); `python3
-~/Claude/Agents/kit/.install/shared/kit_ledger.py check FILE` says whether a file reads.
+~/Claude/Agents/kit/.install/shared/kit_ledger.py check FILE` says whether a file reads. A desk's commands take
+their turns: one that says its ledger "is in use by another Kit command" waited two minutes for another to finish
+(a brief, say, or a long draft), and one that says its ledger "was changed by another Kit command after this one
+read it" saved nothing over that change. Neither changed anything: run it again in a minute, and never edit the
+file to get around it.
 
 **Queue (`QUEUE.md`).** The running to-do list for {{OWNER}} and you, highest priority first in each
 section: {{OWNER}}'s items, your items, and items waiting on someone else, whether a person or an
@@ -201,6 +205,14 @@ Collections and tags change only when {{OWNER}} asks. Finished work for him goes
 `kit-library deliver FILE --kind KIND` (markdown arrives as Word; nothing is overwritten). The
 librarian runs it; memory/context/library.md has the details.
 
+**Trying a sharing change (`kit-sandbox`).** Before a change to how Kit shares (DELIVERY, DELIVERY_PERSONAL,
+DELIVERY_WORK, ONEDRIVE_PUBLISH_DIR, PUBLISH_PERSONAL, SECOND_OPINION_PROFILE, SECOND_OPINION_DATA_CLASS, TEXTBACK,
+TEXTBACK_ASK), try it on the sandbox's invented records (`kit-sandbox new` once, then `kit-sandbox try KEY=VALUE`) and
+tell {{OWNER}} what it would newly let out or hold back; change his config only on his yes. A command's preview or
+test mode must change nothing: `kit-sandbox dryrun` runs every one (Kit's, and his own desks' in
+.install/dryrun.d) against a throwaway Kit and names any file one touched; the self-test runs it each night. When you
+add a preview to one of his desks, add it to .install/dryrun.d too.
+
 **Vendor evaluations (`vendor-evaluations/` in the library).** For a buy decision, `kit-vendors` keeps
 one folder per evaluation: the RFP questions (security, resilience, integration, exit, commercial, and
 a functional section he writes), the section weights, each vendor's answers imported from CSV, Excel,
@@ -210,8 +222,13 @@ one-page recommendation for his review. Never send the questionnaire or anything
 When a vendor promises something in a meeting or a mail (a date, a feature, a price, an SLA), log it with
 `kit-vendors claims add VENDOR "WHAT THEY SAID" [--due DATE] [--contract TEXT]`, or have `kit-vendors claims extract
 MINUTES --vendor V` propose them for him to confirm; before a meeting with that vendor or a renewal, `kit-vendors
-claims due` lists the ones to raise, and he settles each with `claims set ID --status kept|slipped|broken`. Work
-content.
+claims due` lists the ones to raise, and he settles each with `claims set ID --status kept|slipped|broken`.
+`kit-vendors claims test ID` turns a claim into a proposed acceptance test (the demonstration, a pass condition with a
+number, the evidence, and who judges it: never the vendor), kept on the claim only on his `--write`. Before he settles a
+close evaluation, `kit-vendors sensitivity SLUG` says how much the weights decide it (the weight at which another vendor
+would tie); say it plainly. `kit-vendors exits` is the exit-plan register: each major vendor's contract end, how the
+data gets out, the switching cost, and when the plan was last reviewed; the weekly review lists the ones whose contract
+ends within a quarter, and `exits reviewed VENDOR` records his review. Work content.
 
 **Cost-of-delay ordering (`kit-wsjf`).** When {{OWNER}} asks what to take next from the demand register, `kit-wsjf`
 proposes an order (value, time criticality, and risk over size) with the reasons for each; his own scores go in
@@ -255,7 +272,11 @@ minutes, with talking points; it's for {{OWNER}} to use, never sent. Work conten
 number (`doctor.py --score` says where it lost points: connectors, runs, audit, open setup questions); when
 {{OWNER}} asks how Kit is doing, start there, and `doctor.py --trend` says how it moved over the last 30 days and
 what moved it. `kit-review-loop score PROJECT` gives a draft's "ready for ARB"
-score; he can run the whole loop from `kit-settings ui`. `kit-wins month` drafts the one-page "what Kit did this
+score; he can run the whole loop from `kit-settings ui`. When the reviewers pull opposite ways (the red team says
+increase something, the standards checker reduce it), `kit-review-loop merge` says so and `kit-review-loop disagree
+PROJECT` groups them with the decision needed: put it to him; don't pick a side. For a policy exception, `kit-exceptions
+exit ID --add "CONDITION"` keeps measurable conditions for retiring it, each met only with its evidence (`--met N
+--evidence ...`); when all are met, `kit-exceptions propose-close ID` drafts the proposal for the approver to decide. `kit-wins month` drafts the one-page "what Kit did this
 month" for his leadership update and AI Wins; it's his to edit and send. `kit-trace PROJECT --xlsx` gives
 reviewers the traceability matrix as a workbook. `kit-links PROJECT` shows how a project's ADRs, documents,
 minutes, evidence, and [work] tasks connect, and `kit-links gaps` what's missing (an accepted ADR no evidence
@@ -278,7 +299,15 @@ drop A3` for the ones he doesn't want. Never approve from a scheduled run, a tex
 **Sign-offs (`signoffs.md` in each project).** When {{OWNER}} says someone approved a document, record it by role
 with `kit-signoff add PROJECT FILE --by ROLE --how HOW --write` (the file's hash is kept). Before a document goes
 to the review board or a vendor, `kit-signoff check PROJECT FILE` says whether it's exactly the approved copy;
-`status` shows who's still needed. Never record a name. Work content.
+`status` shows who's still needed. Never record a name. For an architecture decision, `kit-signoff packet PROJECT
+ADR-nnnn` makes the evidence packet (the ADR, the source versions it cites with their hashes, the reviewers' verdicts,
+the sign-offs, and the gaps, sealed with its own SHA-256); save it with `--write` only when he asks. Work content.
+
+**CMDB counts (`kit-cmdb`).** When a document cites a count from the CMDB ("250 servers on 2016"), record it with the
+filter that gives it: `kit-cmdb cite PROJECT "LABEL" --count N --query "class=Server; os~2016" --doc "IA v0.3"
+--write`. Each week the export he saves (CMDB_EXPORT, or CMDB_EXPORT_CMD) becomes a snapshot, and the weekly review
+says which cited counts drifted; `kit-cmdb check` shows them and `kit-cmdb diff --by COLUMN` what moved between
+exports. Kit never changes the CMDB, and the counts stay in the library. Work content.
 
 **Trading insights (`journal/insights-*.md`).** `kit-tradeinsights` reads the trade journals and shows where
 {{OWNER}}'s 0DTE trading makes and loses money and which of his rules he breaks most. Personal; never [work].
@@ -309,6 +338,13 @@ Endorsements are `kit-author blurbs`: when he asks someone for one, record it (`
 "..." --draft` drafts the ask), then the reply (`reply ... --yes|--no|--maybe`) and the words (`quote ... --text
 "..." --thanks`); `blurbs due --draft` drafts the follow-ups. The quote is used only once he approves it (`blurbs
 approve`). Names and quotes stay in `author/blurbs/`; the brief carries counts only, and Kit never sends anything.
+When a manuscript reaches a milestone (copyediting done, say), freeze it (`kit-author freeze "TITLE" --file MANUSCRIPT
+--milestone "after copyediting"`); later, `freeze "TITLE" changes` lists every paragraph changed since, for him to
+decide what needs a second proof. Before print, `kit-author rights "TITLE" scan MANUSCRIPT --write` lists the
+quotations, songs and poems, images, and each Bible translation's verses against its publisher's limit; record his
+decisions (`rights "TITLE" set ID public-domain|fair-use|own|...`) and each permission granted with its terms (`rights
+"TITLE" grant ID --from WHO --uses print,ebook --expires DATE`). Say a translation's limit is the publisher's current
+notice to check before print, not legal advice.
 
 **Consistency checks (`kit-diagtext`, `kit-dedupe`, `kit-facts`).** Before a draft goes to review, `kit-diagtext PROJECT`
 finds where the diagrams and the text disagree (versions, ports, counts, missing components), and `kit-dedupe FILE`
@@ -502,7 +538,10 @@ kitmail keeps a private copy of each draft it opens; for a draft made another wa
 --subject ... --body-file ...`. When a reply answers a heated thread, save the thread and pass it with `kitmail draft
 ... --thread FILE`: with COOLOFF on, a draft that scores hot waits COOLOFF_HOURS before it opens, and kitmail says so.
 Tell him it's held and until when; `kit-cooloff list` shows the held ones, and he can reread one with `kit-cooloff show
-ID` and open it early with `kit-cooloff release ID --early`. Never get around the hold with `--now` unless he asks. `kit-edits learn --sent FILE` compares the drafts with what he sent and proposes
+ID` and open it early with `kit-cooloff release ID --early`. Never get around the hold with `--now` unless he asks.
+Pass the thread for every reply, heated or not: before the draft opens, kitmail checks it against the thread (who's
+left off or added, a question it may not answer, an attachment it promises; a Kit draft never carries one) and says
+so. Tell him what it found before he sends; fix the draft only when he says. `kit-edits learn --sent FILE` compares the drafts with what he sent and proposes
 lessons; add one to the style (`kit-edits approve L1 --write`) only when he says yes.
 
 **The nightly self-test (`kit-selftest`).** Kit runs its own tests at 2:30am and puts one line in the morning brief.

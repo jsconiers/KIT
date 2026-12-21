@@ -516,6 +516,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `CONNECTION_CHECK`, `CONNECTION_WAIT` | on, 300 s | Before each run's model call, check the API can be reached; wait up to this long, then skip the model run (the morning still gets its degraded brief) |
 | `CONNECTION_URL` | unset | The address the connection check probes; unset uses `ANTHROPIC_BASE_URL`, else the Anthropic API, through `HTTPS_PROXY` when set |
 | `WRAP_WORKDAYS` | "1 2 3 4 5" | The end-of-day wrap's working days (1 = Monday), for "the next working day" |
+| `WRAP_UNFINISHED` | on | The end-of-day wrap's five-minute walk-through (1.8.40): follow-ups not yet filed, promises not settled, and drafts waiting on a decision; `off` leaves it out |
 | `RUN_TIMEOUT_EOD` | 300 s | macOS: time limit for `kit-wrap` in the end-of-day run (with `EOD_MODEL="on"`, `RUN_TIMEOUT` applies instead) |
 | `PPMX_PULSE`, `PPMX_PULSE_DAY`, `PPMX_PULSE_SCOPE`, `PPMX_PULSE_TIMEOUT` | off, 1, all, 300 s | The PPM Express pulse in the morning brief on this weekday (1 = Monday), for all projects, `mine`, or named portfolios and programs, and its time limit |
 | `PPMX_TASK_DUE_FIELD` | FinishDate | The task field a meeting action's due date goes in when a project has no tasks to copy it from |
@@ -530,6 +531,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `SECOND_OPINION_ASK` | off | `on`: when Kit has written a new document in a session, it asks you once whether to get a second opinion (`kit-second-opinion offer`), and sends one only on your yes |
 | `LANE_PERSONAL_CLASS`, `LANE_WORK_CLASS`, `LANE_MAX_CHARS`, `LANE_BRIEF` | confidential, internal, 120000, on | The model lane (`kit-lane`): the most a personal and a work job may carry (models.json's ceilings still apply), the longest job, and last month's savings in the weekly review |
 | `COOLOFF`, `COOLOFF_HOURS`, `COOLOFF_SCORE` | on, 24, 4 | The cool-off queue (`kit-cooloff`): a draft on a heated thread that scores `COOLOFF_SCORE` or more waits `COOLOFF_HOURS` before it opens |
+| `THREADCHECK` | on | Before a reply draft opens, kitmail checks it against its `--thread FILE` (1.8.40): who's left off or added (you aren't counted: `KITMAIL_ME`, `OWNER_NAME`, `--from`), a question it may not answer, and an attachment it promises but can't carry. It only says so; `off` turns it off |
+| `CMDB_EXPORT`, `CMDB_EXPORT_CMD` | empty | The CMDB export `kit-cmdb` keeps each week: a CSV (or a folder whose newest CSV is used), or a command that prints one |
+| `CMDB_DRIFT_PCT`, `CMDB_KEEP` | 5, 12 | How far a cited CMDB count may drift from the latest export before `kit-cmdb check` and the weekly review flag it, and how many snapshots are kept |
 | `SELFTEST`, `SELFTEST_STALE_HOURS` | on, 36 | The nightly self-test (`kit-selftest`) and when its last result counts as stale |
 | `WSJF_BRIEF` | on | The demand register's cost-of-delay order (`kit-wsjf`) in the weekly review when it differs |
 | `UPKEEP` | off | `on`: the morning run lists what's due on the home upkeep calendar (`kit-upkeep`, `upkeep.md`) and adds each due task to your to-dos |
