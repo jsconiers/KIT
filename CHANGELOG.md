@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.40] - 2026-12-21
 
 ### Fixed
 - A second opinion checks every file it would send before reading any: a supporting IA (`--ia`) from one of Kit's
