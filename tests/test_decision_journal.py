@@ -114,7 +114,7 @@ rc, out, err = run("add", "X", "--chose", "Y", "--confidence", "140")
 ok(rc == 2 and "0 to 100" in err, "confidence is 0 to 100", err)
 
 for name in ("kit-textback", "kit-library"):
-    src = (REPO / "shared/bin" / name).read_text()
+    src = (REPO / "shared/bin" / name).read_text(encoding="utf-8")
     closed = src.split("TEXT_CLOSED = (")[1].split(")")[0]
     ok('"decision-journal"' in closed, f"{name} keeps the journal from texts")
 

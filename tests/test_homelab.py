@@ -160,7 +160,7 @@ ok(rc == 2 and "http(s)" in out, "a bad address is refused", out)
 rc, out = run("list")
 ok(rc != 0 and "lab.json" in out, "an unreadable lab file stops the command", out)
 for name in ("kit-textback", "kit-library"):
-    src = (REPO / "shared/bin" / name).read_text()
+    src = (REPO / "shared/bin" / name).read_text(encoding="utf-8")
     ok('"homelab"' in src.split("TEXT_CLOSED = (")[1].split(")")[0], f"{name} keeps the lab from texts")
 
 vllm.shutdown()

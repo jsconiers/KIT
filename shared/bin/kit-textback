@@ -1109,7 +1109,7 @@ def cmd_tune(verb, args, ctx):
     if not args:
         return "Tell me the section, like: skip upkeep, less trading, more calendar."
     if DRY:      # kit-textback test: no vote is counted (1.8.40)
-        return f"(test: would count “{verb} {' '.join(args)}” toward the brief's monthly tuning; nothing recorded)"
+        return f"(test: would count \"{verb} {' '.join(args)}\" toward the brief's monthly tuning; nothing recorded)"
     if str(SHARED) not in sys.path:
         sys.path.insert(0, str(SHARED))
     import kit_tuning

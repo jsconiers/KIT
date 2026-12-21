@@ -130,7 +130,7 @@ ok(rc == 2 and "no handoff W9" in out, "an unknown ID is refused", out)
 rc, out = run("list", "--personal")
 ok(rc != 0 and "personal.json" in out, "an unreadable ledger stops the command", out)
 for name in ("kit-textback", "kit-library"):
-    src = (REPO / "shared/bin" / name).read_text()
+    src = (REPO / "shared/bin" / name).read_text(encoding="utf-8")
     ok('"handoffs"' in src.split("TEXT_CLOSED = (")[1].split(")")[0], f"{name} keeps handoffs from texts")
 
 shutil.rmtree(TMP, ignore_errors=True)
