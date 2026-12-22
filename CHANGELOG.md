@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.47] - 2026-12-21
 
 ### Added
 - Messages for signing books (`kit-author sign`): say who it's for (a reader, a colleague, a friend, a gift, a birthday,
