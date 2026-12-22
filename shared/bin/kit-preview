@@ -73,6 +73,7 @@ def cmd_prompt(a):
         print("It can only read them; nothing is sent, saved, or changed. Add --yes to go ahead.")
         return 0
     import kit_claude
+    from kit_permissions import rule_path
     owner = kit_producers.reader(KIT)("OWNER_NAME", "")
     got = []
     with tempfile.TemporaryDirectory(prefix="kit-preview-") as tmp:
@@ -81,8 +82,8 @@ def cmd_prompt(a):
             (copy / f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(KIT / f, copy / f)
         for which, text in (("as it is", old_text), ("changed", new_text)):
-            rc, answer = kit_claude.ask_claude(kp.ready(text, KIT, copy, owner), "preview", allowed=[f"Read(/{copy.as_posix()}/**)"],
-                                               deny=kit_claude.DENY + [f"Read(/{KIT.resolve().as_posix()}/**)"], model=a.model,
+            rc, answer = kit_claude.ask_claude(kp.ready(text, KIT, copy, owner), "preview", allowed=[f"Read({rule_path(copy)}/**)"],
+                                               deny=kit_claude.DENY + [f"Read({rule_path(KIT)}/**)", f"Read({rule_path(KIT.resolve())}/**)"], model=a.model,
                                                timeout=900, cwd=copy, prompt_stdin=True)
             if rc or not answer.strip():
                 print(f"kit-preview: the run with the prompt {which} didn't finish (" + (

@@ -183,7 +183,7 @@ def apply(rows, kit, now=None):
         raise Stop("changed while this was being worked out, so nothing was written: " + ", ".join(moved[:5]))
     stamp = (now or dt.datetime.now()).strftime("%Y%m%d-%H%M%S")
     root = kit / BACKUPS / f"update-{stamp}"
-    root.mkdir(parents=True, mode=0o700)
+    root.mkdir(parents=True, mode=0o700 if os.name != "nt" else 0o777)
     kept = []
     for i, r in enumerate(rows):
         to = pathlib.Path(r["to"])

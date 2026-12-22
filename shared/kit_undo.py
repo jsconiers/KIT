@@ -28,6 +28,8 @@ import threading
 import time
 
 MAX_FILE, MAX_RUN, KEEP = 5_000_000, 60_000_000, 400
+# On Windows a folder made with 0o700 gets its own access list instead of its parent's, which is already yours alone.
+OWNER = 0o700 if os.name != "nt" else 0o777
 SKIP_TOP = {".git", "node_modules"}
 SKIP_INSTALL = {"undo", "logs", "cache", "tmp", "backups", "releases", "snapshots", "PAUSED", "library", "tests"}
 SKIP_NAME = re.compile(r"(?:\.tmp|\.lock|\.pyc|\.db|\.db-\w+|\.sqlite\d?|\.log|\.pid|\.sock|~)$|\.tmp\.|^\.~|__pycache__")
@@ -109,7 +111,7 @@ class Run:
             else:
                 with open(real, "rb") as f:
                     raw = f.read()
-                os.makedirs(self.dir, mode=0o700, exist_ok=True)
+                os.makedirs(self.dir, mode=OWNER, exist_ok=True)
                 row.update(before=hashlib.sha256(raw).hexdigest(), copy=f"{len(self.seen) + 1:04d}", mode=st.st_mode & 0o777)
                 with open(os.open(os.path.join(self.dir, row["copy"]), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
                     f.write(raw)
@@ -153,7 +155,7 @@ class Run:
             if not rows:
                 shutil.rmtree(self.dir, ignore_errors=True)
                 return
-            os.makedirs(self.dir, mode=0o700, exist_ok=True)
+            os.makedirs(self.dir, mode=OWNER, exist_ok=True)
             top = folder(self.kit)
             if not os.path.exists(os.path.join(top, ".gitignore")):
                 os.chmod(top, 0o700)

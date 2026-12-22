@@ -117,7 +117,7 @@ if os.name != "nt":           # the stand-in is a script; Windows would need a .
     allowed = a[a.index("--allowedTools") + 1:a.index("--disallowedTools")]
     denied = a[a.index("--disallowedTools") + 1:]
     check(len(allowed) == 1 and allowed[0].startswith("Read(") and str(kit) not in allowed[0] and "Bash" in denied and "Write" in denied
-          and any(x.startswith("Read(") and str(kit) in x for x in denied), "it may read the copies and nothing else", a)
+          and any(x.startswith("Read(") and x.endswith("Claude/Agents/kit/**)") for x in denied), "it may read the copies and nothing else", a)
     check("for Sam" in asked[0][1] and "~/Claude/Agents/kit/QUEUE.md" not in asked[0][1] and "practice run" in asked[0][1], "the prompt points at the copies")
     check(all(p.read_bytes() == b for p, b in before.items()), "nothing of yours changed")
 check(run("kit-preview", "prompt", "--with", str(kit / ".install/shared/morning/prompt.md"))[1].startswith("The two prompts are the same"), "the same prompt")
