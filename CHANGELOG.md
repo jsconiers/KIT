@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.9.0] - 2026-12-22
 
 ### Added
 - Undo (`kit-undo`): Kit's commands keep a copy of each file in Kit's folder just before changing it, for 14 days. `kit-undo last`
