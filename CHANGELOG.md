@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.49] - 2026-12-22
 
 ### Added
 - Mail that pretends to be you (`kit-imposter`): `check` a message someone forwards, and each morning Kit names the ones in your
