@@ -13,6 +13,14 @@
                                   settings page may change it), setup (each setup file's fields with a fixed form),
                                   or a JSON file's schema (connector-guard, models, ...); KEY for one key or field
 
+  kit-schema extensions [--against RELEASE] [--json]
+                                  your own commands, brief hooks, previews, and MCP servers against the shared code
+                                  they call (1.8.46): each kit_ module, function, argument, command, and option they
+                                  use, checked against the installed release, or before an update against RELEASE (a
+                                  clone or an unpacked release, or its zip). Names the first thing in each file that
+                                  no longer fits. Read from the source, nothing is run; exit 1 when something doesn't
+                                  fit. kit-update shows the same before it installs
+
 --kit DIR checks another Kit folder (default ~/Claude/Agents/kit, or KIT_DIR). Private keys for tools of your own
 go in .install/schema.d/*.json (shared/schema/README.md shows the form). Read only.
 """
@@ -195,6 +203,22 @@ def cmd_show(args):
     return 0
 
 
+def cmd_extensions(args):
+    import kit_extensions as kx
+    kit = pathlib.Path(os.path.expanduser(args.kit or os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    try:
+        rows = kx.check(kit, args.against or BIN.parent)
+    except kx.Fail as e:
+        print(f"kit-schema: {e}", file=sys.stderr)
+        return 2
+    bad = [r for r in rows if r["problems"]]
+    if args.json:
+        print(json.dumps({"against": str(args.against or "installed"), "files": rows}, indent=1))
+        return 1 if bad else 0
+    print("\n".join(kx.lines(rows)))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="kit-schema", description="Kit's configuration files against their schemas.")
     ap.add_argument("--kit", help="another Kit folder (default ~/Claude/Agents/kit, or KIT_DIR)")
@@ -205,12 +229,16 @@ def main():
     s = sp.add_parser("show")
     s.add_argument("name")
     s.add_argument("key", nargs="?")
+    x = sp.add_parser("extensions")
+    x.add_argument("--against")
+    x.add_argument("--json", action="store_true")
     args = ap.parse_args()
     if not args.cmd:
         ap.print_help()
         return 2
     try:
-        return {"check": cmd_check, "list": cmd_list, "show": cmd_show}[args.cmd](args)
+        return {"check": cmd_check, "list": cmd_list, "show": cmd_show,
+                "extensions": cmd_extensions}[args.cmd](args)
     except ksch.SchemaError as e:
         print(f"kit-schema: {e}", file=sys.stderr)
         return 1

@@ -96,7 +96,7 @@ def calendar_snapshot():
     except ValueError:
         return {}, []
     days = [(a + dt.timedelta(days=i)).isoformat() for i in range((b - a).days + 1)]
-    out, by_title = {}, {}
+    by_id, by_title = {}, {}
     for e in doc.get("events") or []:
         if not isinstance(e, dict) or e.get("all_day") or str(e.get("my_response") or "").lower().startswith("decline"):
             continue
@@ -106,22 +106,24 @@ def calendar_snapshot():
             continue
         rec = {"title": title, "start": start[:16], "end": str(e.get("end") or "")[:16]}
         ident = str(e.get("uid") or e.get("id") or "")
-        if ident:
-            out[ident] = rec
-        else:
-            by_title.setdefault(title.lower(), []).append(rec)
+        rec["name"] = title.lower() + (f" ({ident})" if ident else "")
+        (by_id.setdefault(ident, []) if ident else by_title.setdefault(title.lower(), [])).append(rec)
     # Meetings with no ID are keyed by title; a title used more than once is keyed by its day and its place that day
     # (1.8.40: one key per title kept only the last, so of two "Standup" meetings a move of the first went unseen).
-    for t, recs in by_title.items():
-        if len(recs) == 1:
-            out[t] = recs[0]
-            continue
-        recs.sort(key=lambda r: r["start"])
-        seen = {}
-        for r in recs:
-            day = r["start"][:10]
-            seen[day] = seen.get(day, 0) + 1
-            out[f"{t}|{day}#{seen[day]}"] = r
+    # So are the days of a repeating meeting that share its series' ID (1.8.46: one key per ID kept only the last). Each
+    # says so itself ("repeats"), so a title with a bar in it ("IT | Standup") is compared like any other.
+    out = {}
+    for kind, groups in (("id", by_id), ("title", by_title)):
+        for t, recs in groups.items():
+            if len(recs) == 1:
+                out[f"{kind}:{t}"] = recs[0]
+                continue
+            recs.sort(key=lambda r: (r["start"], r["end"]))
+            seen = {}
+            for r in recs:
+                day = r["start"][:10]
+                seen[day] = seen.get(day, 0) + 1
+                out[f"{kind}:{t}|{day}#{seen[day]}"] = dict(r, repeats=True)
     return out, days
 
 
@@ -139,35 +141,51 @@ def when(iso):
     return f"{v:%a %d-%b %H:%M}"
 
 
-def repeated_titles(before, now, shared_days, side_work):
-    """Moves among meetings with no ID that share a title on a day (1.8.40): one time changed is a move; more than
-    that is said as it is, since which meeting went where isn't certain."""
+def span(x):
+    return x[0][11:16] + (f"-{x[1][11:16]}" if x[1] else "")
+
+
+def move_line(title, was, now, tag):
+    """A meeting's new time against its old one, (start, end) each; when only its end changed, that."""
+    if was[0] == now[0]:
+        return (f"Moved: {title} on {when(now[0])[:10]}, now {span(now)} (was {span(was)}){tag} (the calendar)")
+    return f"Moved: {title}, now {when(now[0])} (was {when(was[0])}){tag} (the calendar)"
+
+
+def repeated_titles(before, now, names, shared_days, side_work):
+    """Moves among meetings that share a title, or a series' ID, on a day (1.8.40): one time changed, its start or its
+    end (1.8.46), is a move; more than that is said as it is, since which meeting went where isn't certain."""
     def groups(cal):
         g = {}
-        for key, e in cal.items():
-            if "|" in key:
-                t, rest = key.split("|", 1)
-                g.setdefault((t, rest.split("#")[0]), []).append(e)
+        for e in cal.values():
+            if e.get("name"):
+                g.setdefault((e["name"], e["start"][:10]), []).append(e)
         return g
     a, b = groups(before), groups(now)
-    out = []
+    out, gone, came = [], {}, {}
     for (t, day) in sorted(set(a) | set(b)):
-        if day not in shared_days:
+        if day not in shared_days or t not in names:
             continue
-        was = sorted(e["start"] for e in a.get((t, day), []))
-        got = sorted(e["start"] for e in b.get((t, day), []))
-        if was == got or not was or not got:
+        was = sorted((e["start"], e["end"]) for e in a.get((t, day), []))
+        got = sorted((e["start"], e["end"]) for e in b.get((t, day), []))
+        if was == got:
+            continue
+        if not was or not got:
+            (gone if was else came).setdefault(t, []).extend(was or got)
             continue
         title = (b.get((t, day)) or a.get((t, day)))[0]["title"]
         tag = " [work]" if side_work else ""
         diff = [(x, y) for x, y in zip(was, got) if x != y]
         if len(was) == len(got) and len(diff) == 1:
-            out.append(("meeting", f"Moved: {title}, now {when(diff[0][1])} (was {when(diff[0][0])}){tag} "
-                                   "(the calendar)", side_work))
+            out.append(("meeting", move_line(title, *diff[0], tag), side_work))
         else:
-            out.append(("meeting", f"Changed: {title} on {when(got[0])[:10]}: now {', '.join(x[11:16] for x in got)} "
-                                   f"(was {', '.join(x[11:16] for x in was)}; which moved isn't certain){tag} "
+            out.append(("meeting", f"Changed: {title} on {when(got[0][0])[:10]}: now {', '.join(span(x) for x in got)} "
+                                   f"(was {', '.join(span(x) for x in was)}; which moved isn't certain){tag} "
                                    "(the calendar)", side_work))
+    for t in sorted(gone):       # one day's gone and one came: that one moved to another day
+        if len(gone[t]) == len(came.get(t, [])) == 1:
+            title = next(e["title"] for e in now.values() if e.get("name") == t)
+            out.append(("meeting", move_line(title, gone[t][0], came[t][0], " [work]" if side_work else ""), side_work))
     return out
 
 
@@ -189,16 +207,20 @@ def compare(before, now):
             out.append(("deadline", f"New deadline: {r['title']}, due {due}{moved}{' [work]' if r['work'] else ''} "
                                     f"({src})", r["work"]))
     shared_days = set(before.get("days", [])) & set(now["days"])
+    # A baseline from before 1.8.46 has other keys and no names: its meetings are taken as they are, with no moves said
+    # until the next brief goes.
+    old_cal = {k: v for k, v in before.get("calendar", {}).items() if v.get("name")}
+    names = {e["name"] for e in list(old_cal.values()) + list(now["calendar"].values()) if e.get("repeats")}
     for key, e in now["calendar"].items():
-        if "|" in key:
-            continue                     # a title used more than once a day: compared by day, below
-        was = before.get("calendar", {}).get(key)
+        if e["name"] in names:
+            continue                     # a title or a series on more than one line: compared by day, below
+        was = old_cal.get(key)
         if not was or e["start"][:10] not in shared_days and was["start"][:10] not in shared_days:
             continue
         if was["start"] != e["start"] or (was.get("end") and e.get("end") and was["end"] != e["end"]):
-            out.append(("meeting", f"Moved: {e['title']}, now {when(e['start'])} (was {when(was['start'])})"
-                                   f"{' [work]' if side_work else ''} (the calendar)", side_work))
-    out += repeated_titles(before.get("calendar", {}), now["calendar"], shared_days, side_work)
+            out.append(("meeting", move_line(e["title"], (was["start"], was.get("end") or ""), (e["start"], e["end"]),
+                                             " [work]" if side_work else ""), side_work))
+    out += repeated_titles(old_cal, now["calendar"], names, shared_days, side_work)
     old_blockers = before.get("blockers", {})
     for key, r in now["blockers"].items():
         if key not in old_blockers:

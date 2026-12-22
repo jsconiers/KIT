@@ -29,10 +29,23 @@ change it (1.8.40).
         inside it, and has no phone, mail, or model of its own, so nothing a preview did could leave it. The
         previews are listed here (PREVIEWS) and, for your own desks, in .install/dryrun.d/*.json (a list of
         {"name", "run": [command, args...], "setup": [[command, args...], ...], "config": {"KEY": "VALUE"},
-        "env": {"NAME": "VALUE"}, "files": {"path in Kit": "text"}, "allow": [path patterns], "posix": true};
+        "env": {"NAME": "VALUE"}, "files": {"path in Kit": "text"}, "allow": [path patterns], "posix": true,
+        "exits": [0], "says": "words"}; "exits" are the exit statuses that mean it ran (just 0 unless you say), and
+        "says" is something it prints once it gets there, so a wrong option or a preview that stopped early is
+        reported as not run, never as ok (1.8.46);
         {scratch} in a value is the throwaway folder). --list names them without running any; --keep leaves the
         throwaway Kits (in your temporary folder) to look at. The self-test runs it each night (test_dryrun). Exit
         1 when a preview changed something or couldn't run
+
+  kit-sandbox bundle "WHAT WENT WRONG" --run "kit-x ARG ..." [--file PATH]... [--expect "TEXT"] [--keep WORD,...]
+              [--write]
+        a support bundle with made-up data (1.8.46): the files a failure needs (--file, a path in Kit's folder), each
+        value in them replaced by an invented one of the same length, the same one each time, so the dates, the order,
+        the duplicates, and any damage that matter stay; then the command run on them in a throwaway Kit, to see that
+        it still fails the same way. It shows the files, every word that came through unchanged (the ones the command
+        itself looks for), and both results. --write saves a zip in support/ (yours only) with the files, the command,
+        what you expected, and the versions of Kit, the command, and Python. Look it over before you send it: Kit never
+        does. --keep keeps a word the failure turns on
 
 Everything in it is invented (names, projects, notes); nothing in it is real, and nothing leaves this computer.
 """
@@ -45,14 +58,17 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 BIN = pathlib.Path(__file__).resolve().parent
 SHARED = BIN.parent
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+sys.path.insert(0, str(SHARED))
 PROG = "kit-sandbox"
 MARK = ".kit-sandbox"
 SHARING = ("DELIVERY", "DELIVERY_PERSONAL", "DELIVERY_WORK", "ONEDRIVE_PUBLISH_DIR", "PUBLISH_PERSONAL",
@@ -411,26 +427,29 @@ SEED = {
     ".install/logs/sample.log": "== a sample log line\n",
 }
 PREVIEWS = [
-    {"name": "text-back test: Kit more (held alerts stay held)", "run": ["kit-textback", "test", "Kit more"],
+    {"name": "text-back test: Kit more (held alerts stay held)", "run": ["kit-textback", "test", "Kit more"], "says": "nothing cleared",
      "config": {"TEXTBACK": "on"}, "posix": True},
     {"name": "text-back test: Kit skip upkeep (no vote counted)", "run": ["kit-textback", "test", "Kit skip upkeep"],
+     "says": "nothing recorded",
      "config": {"TEXTBACK": "on"}, "posix": True},
     {"name": "offsite backup check with nothing to copy (no status, no log)",
-     "run": ["kit-backup", "offsite", "--check"], "config": {"BACKUP_OFFSITE_DIR": "{scratch}/away"}},
-    {"name": "resend without --yes", "run": ["kit-unsent", "resend", "eod"]},
-    {"name": "audience preview", "run": ["kit-audience", "preview"]},
-    {"name": "writer's self-check", "run": ["kit-precheck", "ledger-hub"]},
-    {"name": "changes since the last brief", "run": ["kit-changes"]},
+     "run": ["kit-backup", "offsite", "--check"], "exits": [1], "says": "no encrypted backups", "config": {"BACKUP_OFFSITE_DIR": "{scratch}/away"}},
+    {"name": "resend without --yes", "run": ["kit-unsent", "resend", "eod"], "says": "Would send"},
+    {"name": "audience preview", "run": ["kit-audience", "preview"], "says": "What each place gets"},
+    {"name": "writer's self-check", "run": ["kit-precheck", "ledger-hub"], "exits": [0, 1],
+     "says": "Self-check of"},
+    {"name": "changes since the last brief", "run": ["kit-changes"], "says": "No brief to compare"},
     {"name": "an exception shown before it's made",
      "run": ["kit-exceptions", "add", "--policy", "Patch within 30 days", "--system", "ledger hub", "--reason",
-             "the vendor's fix is pending"]},
-    {"name": "a project shown before it's made", "run": ["kit-project", "new", "poc", "sample-poc"]},
-    {"name": "answers shown before they're recorded", "run": ["kit-answers", "apply", "all"],
+             "the vendor's fix is pending"], "says": "read-only"},
+    {"name": "a project shown before it's made", "run": ["kit-project", "new", "poc", "sample-poc"],
+     "says": "Nothing was written"},
+    {"name": "answers shown before they're recorded", "run": ["kit-answers", "apply", "all"], "says": "Read-only",
      "files": {".install/state/answers/pending.json": json.dumps({"next": 2, "proposals": [{
          "n": 1, "project": "ledger-hub", "folder": "{scratch}/kit/library/artifacts/ledger-hub", "id": "Q1",
          "question": "Which zone is primary?", "answer": "Zone A", "source": "sample minutes", "by": "Sam",
          "how": "pasted", "added": "2026-12-20"}]}, indent=2)}},
-    {"name": "superseded documents shown before they move", "run": ["kit-docs-archive"],
+    {"name": "superseded documents shown before they move", "run": ["kit-docs-archive"], "says": "Nothing changed",
      "env": {"KIT_DOCS_DIR": "{scratch}/kit/docs"},
      "files": {"docs/Cutover-plan-v1.0.pdf": "sample v1.0\n", "docs/Cutover-plan-v1.1.pdf": "sample v1.1\n"}},
 ]
@@ -544,9 +563,13 @@ def run_preview(entry, day, keep=False):
     changed = sorted(k for k in after if k in before and after[k] != before[k] and not ok_path(k))
     res.update(exit=r.returncode, created=created, changed=changed, removed=removed,
                result="changed something" if created or changed or removed else "ok")
-    if r.returncode not in (0, 1, 2, 3):
+    exits = entry.get("exits") if isinstance(entry.get("exits"), list) and entry["exits"] else [0]
+    if r.returncode not in exits:
         res.update(result="couldn't run" if res["result"] == "ok" else res["result"],
                    why=f"exit {r.returncode}: " + ((r.stderr or r.stdout).strip().splitlines() or [""])[-1][:200])
+    elif entry.get("says") and str(entry["says"]) not in r.stdout + r.stderr:
+        res.update(result="couldn't run" if res["result"] == "ok" else res["result"],
+                   why=f"it ended without saying \"{entry['says']}\"")
     return res
 
 
@@ -583,6 +606,106 @@ def cmd_dryrun(a):
     return 0 if all(x["result"] in ("ok", "skipped") for x in got) else 1
 
 
+def result_of(step, scratch, kit, env):
+    r = subprocess.run(argv_for(step, scratch), cwd=str(kit), env=env, capture_output=True, text=True, timeout=300,
+                       stdin=subprocess.DEVNULL)
+    clean = lambda t: re.sub(r"0x[0-9a-f]+", "0x...", t.replace(str(kit), "KIT").replace(str(scratch), "SCRATCH")  # noqa: E731
+                             .replace(str(BIN.parent.parent), "INSTALL").replace(str(pathlib.Path.home()), "~"))
+    return {"exit": r.returncode, "out": clean(r.stdout), "err": clean(r.stderr)}
+
+
+def shape(res, inventor):
+    """A result as its shape: the exit status, and the last line of the error with its values left out."""
+    last = ([ln for ln in res["err"].splitlines() if ln.strip()] or [""])[-1]
+    return res["exit"], re.sub(r"\s+", " ", " ".join(w for w in re.findall(r"[A-Za-z]+|[^\w\s]", last)
+                                                      if w.lower() in inventor.keep or not w[0].isalpha()))[:300]
+
+
+def cmd_bundle(a):
+    import kit_invent
+    step = shlex.split(a.run)
+    if not step or tool_path(step[0]) is None:
+        raise Stop(f"--run starts with one of Kit's commands, not {step[0] if step else 'nothing'!r}")
+    tool = tool_path(step[0])
+    files = {}
+    for f in a.file or []:
+        p = (KIT / os.path.expanduser(f)).resolve()
+        try:
+            rel = p.relative_to(KIT.resolve()).as_posix()
+        except ValueError:
+            raise Stop(f"{f} isn't in Kit's folder")
+        shut = [c for c in text_closed() if not c.startswith(".install")] + ["care", "letters", "binder", "credit",
+                                                                             ".install/shared/morning/config"]
+        if any(rel.lower() == c or rel.lower().startswith(c + "/") for c in shut) or rel.endswith((".key", ".pem")):
+            raise Stop(f"{rel} is private: it never goes in a bundle, even with its values replaced")
+        try:
+            files[rel] = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            raise Stop(f"can't read {rel} as text ({type(e).__name__})")
+    source = tool.read_text(encoding="utf-8", errors="replace")
+    for m in sorted(set(re.findall(r"\b(kit_[a-z_]+)\b", source))):
+        lib = BIN.parent / f"{m}.py"
+        source += lib.read_text(encoding="utf-8", errors="replace") if lib.is_file() else ""
+    inv = kit_invent.Inventor(kit_invent.words_of(source), [w for w in (a.keep or "").split(",") if w.strip()],
+                              seed=len(source))
+    inv.learn(files.values())
+    made = {}
+    for rel, text in files.items():
+        name = "/".join(w if set(re.findall("[a-z]+", w.lower())) <= inv.keep else inv.plain(w) for w in rel.split("/"))
+        made[name] = inv.text(text, rel)
+    step_made = [step[0]] + [w if w.startswith("-") or set(re.findall("[a-z]+", w.lower())) <= inv.keep
+                             else inv.plain(w) for w in step[1:]]
+    day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    got = {}
+    for which, these, cmd in (("yours", files, step), ("made", made, step_made)):
+        scratch, kit, env = scratch_kit({"files": these}, day)
+        try:
+            for rel, text in these.items():             # as it is, damage and all
+                write(kit / rel, text)
+            got[which] = result_of(cmd, scratch, kit, env)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+    same = shape(got["yours"], inv) == shape(got["made"], inv)
+    kept = inv.kept(made.values())
+    try:
+        version = json.loads((KIT / ".install/VERSION.json").read_text(encoding="utf-8")).get("version", "")
+    except (OSError, ValueError, AttributeError):
+        version = ""
+    clone = BIN.parent.parent / "VERSION"
+    version = version or (clone.read_text(encoding="utf-8").strip() if clone.is_file() else "unknown")
+    readme = "\n".join([
+        f"# {a.what.strip()}", "", "Every value in these files is invented. The dates, the order, the "
+        "duplicates, and the lengths are the real ones'.", "", "## To see it", "",
+        "1. `kit-sandbox new TRY`", "2. Copy what's in `files/` into it, over what's there.",
+        f"3. `KIT_DIR=TRY KIT_TODAY={day.isoformat()} {' '.join(shlex.quote(w) for w in step_made)}`", "", "## What happens", "",
+        f"Exit {got['made']['exit']}.", "", "```", (got["made"]["out"] + got["made"]["err"]).strip()[-4000:], "```", "",
+        "## What should happen", "", a.expect or "Not said.", "", "## Versions", "",
+        f"- Kit {version}", f"- {step[0]}: SHA-256 {hashlib.sha256(tool.read_bytes()).hexdigest()}",
+        f"- Python {sys.version.split()[0]} on {sys.platform}", ""])
+    for name, text in made.items():
+        print(f"== {name}\n{text.rstrip()[:2500]}\n")
+    print(f"With your files: exit {got['yours']['exit']}. With the made-up ones: exit {got['made']['exit']}.")
+    print("It fails the same way." if same else "It does NOT behave the same way with the made-up values: something the "
+          "failure turns on was replaced. Keep that word (--keep WORD), or add the file it's in (--file).")
+    print(f"Words that came through as they are ({len(kept)}): " + (", ".join(kept) or "none"))
+    if not a.write:
+        print("Nothing saved: --write makes the zip.")
+        return 0 if same else 1
+    out = KIT / "support"
+    out.mkdir(parents=True, exist_ok=True)
+    os.chmod(out, 0o700)
+    if not (out / ".gitignore").exists():
+        (out / ".gitignore").write_text("*\n", encoding="utf-8")
+    dest = out / f"{re.sub(r'[^a-z0-9]+', '-', step[0].lower())}-{dt.datetime.now():%Y-%m-%d-%H%M%S}.zip"
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("README.md", readme)
+        for name, text in made.items():
+            z.writestr(f"files/{name}", text)
+    os.chmod(dest, 0o600)
+    print(f"Saved {dest}. Read it through before you send it to anyone; Kit doesn't send it.")
+    return 0 if same else 1
+
+
 def cmd_remove(a):
     d = pathlib.Path(os.path.expanduser(a.dir)) if a.dir else default_dir()
     if not (d / MARK).is_file():
@@ -604,9 +727,12 @@ def main(argv):
     p = sub.add_parser("remove"); p.add_argument("dir", nargs="?"); p.add_argument("--yes", action="store_true")
     p = sub.add_parser("dryrun"); p.add_argument("--only"); p.add_argument("--list", action="store_true")
     p.add_argument("--json", action="store_true"); p.add_argument("--keep", action="store_true")
+    p = sub.add_parser("bundle"); p.add_argument("what"); p.add_argument("--run", required=True)
+    p.add_argument("--file", action="append"); p.add_argument("--expect"); p.add_argument("--keep")
+    p.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
     try:
-        return {"new": cmd_new, "try": cmd_try, "remove": cmd_remove, "dryrun": cmd_dryrun}[a.cmd](a)
+        return {"bundle": cmd_bundle, "new": cmd_new, "try": cmd_try, "remove": cmd_remove, "dryrun": cmd_dryrun}[a.cmd](a)
     except Stop as e:
         print(f"{PROG}: {e}", file=sys.stderr)
         return e.code

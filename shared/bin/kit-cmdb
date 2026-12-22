@@ -202,20 +202,25 @@ def export_text(file=None):
     raise Stop("no export: give a FILE, or set CMDB_EXPORT (a CSV or a folder of them) or CMDB_EXPORT_CMD")
 
 
+def as_kept(text):
+    """An export's text the way a snapshot keeps it, so the two compare alike (1.8.46): no byte-order mark, one kind of
+    line ending, and one at the end."""
+    return text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").rstrip("\n") + "\n"
+
+
 def take_snapshot(file=None, write=False):
     """(path or None, rows, same-as-last?, where)."""
     text, where = export_text(file)
     cols, rows = read_csv(text)
     if not cols:
         raise Stop(f"{where}: no header row")
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    text = as_kept(text)
     have = snapshots()
-    same = bool(have) and hashlib.sha256(have[-1].read_text(encoding="utf-8-sig", errors="replace")
-                                         .encode("utf-8")).hexdigest() == digest
+    same = bool(have) and as_kept(have[-1].read_text(encoding="utf-8-sig", errors="replace")) == text
     if not write or same:
         return None, rows, same, where
     dest = snapdir() / f"{kd.today().isoformat()}.csv"
-    kd.write(dest, text if text.endswith("\n") else text + "\n")
+    kd.write(dest, text)
     keep = int(number_setting("CMDB_KEEP", 12))
     for old in snapshots()[:-keep] if keep > 0 else []:
         old.unlink()
@@ -378,16 +383,42 @@ def cmd_diff(a):
     else:
         raise Stop("two snapshots are needed (kit-cmdb snapshot FILE --write each week), or give OLD and NEW")
     (oc, orows), (nc, nrows) = load_snapshot(olds), load_snapshot(news)
-    key = norm(a.key) if a.key else (next(iter(nc)) if nc else "")
-    if key not in nc or key not in oc:
-        raise Stop(f"no column {a.key or key!r} in both snapshots")
-    ob = {r.get(key, ""): r for r in orows}
-    nb = {r.get(key, ""): r for r in nrows}
+    whole = norm(a.key) if a.key else (next(iter(nc)) if nc else "")
+    parts = [whole] if whole in nc or not a.key else [norm(x) for x in a.key.split(",") if x.strip()]
+    for key in parts or [""]:
+        if key not in nc or key not in oc:
+            raise Stop(f"no column {a.key or key!r} in both snapshots")
+    shown = " + ".join(nc.get(k, k) for k in parts)
+
+    def by_key(rows):
+        out = {}
+        for r in rows:
+            out.setdefault(tuple((r.get(k) or "").strip() for k in parts), []).append(r)
+        return out
+    og, ng = by_key(orows), by_key(nrows)
+    # A key that's blank, or on more than one row in either, can't say which row is which (1.8.46: the last row won,
+    # and a change to an earlier one went unseen). Those rows are compared as a set, and said apart.
+    unsure = sorted(k for k in set(og) | set(ng) if len(og.get(k, [])) > 1 or len(ng.get(k, [])) > 1 or not all(k))
+    unresolved, same_cols = [], [c for c in nc if c in oc]
+    for k in unsure:
+        o = sorted(tuple(r.get(c) or "" for c in same_cols) for r in og.get(k, []))
+        n = sorted(tuple(r.get(c) or "" for c in same_cols) for r in ng.get(k, []))
+        gone, came = list(o), []
+        for x in n:
+            if x in gone:
+                gone.remove(x)
+            else:
+                came.append(x)
+        unresolved.append({"key": " / ".join(x or "(blank)" for x in k), "rows": [len(o), len(n)],
+                           "gone": len(gone), "new": len(came)})
+    differ = [u for u in unresolved if u["gone"] or u["new"]]
+    ob = {" / ".join(k): v[0] for k, v in og.items() if k not in unsure}
+    nb = {" / ".join(k): v[0] for k, v in ng.items() if k not in unsure}
     added = sorted(k for k in nb if k not in ob)
     removed = sorted(k for k in ob if k not in nb)
     changed = []
     for k in sorted(set(ob) & set(nb)):
-        diffs = [(nc.get(c, c), ob[k].get(c, ""), nb[k].get(c, "")) for c in nc if c != key
+        diffs = [(nc.get(c, c), ob[k].get(c, ""), nb[k].get(c, "")) for c in nc if c not in parts
                  and ob[k].get(c, "") != nb[k].get(c, "")]
         if diffs:
             changed.append((k, diffs))
@@ -404,14 +435,20 @@ def cmd_diff(a):
         moved = sorted(((v, cnt_o.get(v, 0), cnt_n.get(v, 0)) for v in set(cnt_o) | set(cnt_n)
                         if cnt_o.get(v, 0) != cnt_n.get(v, 0)), key=lambda t: -abs(t[2] - t[1]))
     if a.json:
-        print(json.dumps({"old": olds.name, "new": news.name, "key": nc.get(key, key), "rows": [len(orows), len(nrows)],
-                          "added": added, "removed": removed,
+        print(json.dumps({"old": olds.name, "new": news.name, "key": shown, "rows": [len(orows), len(nrows)],
+                          "added": added, "removed": removed, "unresolved": unresolved,
                           "changed": [{"key": k, "changes": [{"column": c, "was": o, "now": n} for c, o, n in ds]}
                                       for k, ds in changed],
                           "by": [{"value": v, "was": o, "now": n} for v, o, n in moved]}, indent=1))
         return 0
-    print(f"{PROG}: {olds.stem} to {news.stem}, by {nc.get(key, key)}: {len(orows):,} rows to {len(nrows):,}; "
-          f"{len(added)} added, {len(removed)} removed, {len(changed)} changed")
+    print(f"{PROG}: {olds.stem} to {news.stem}, by {shown}: {len(orows):,} rows to {len(nrows):,}; "
+          f"{len(added)} added, {len(removed)} removed, {len(changed)} changed"
+          + (f", {len(unresolved)} key(s) on more than one row or blank" if unresolved else ""))
+    if unresolved:
+        print(f"  Not told apart by {shown}: " + ("; ".join(
+            f"{u['key']}: {u['gone']} row(s) gone or changed, {u['new']} new or changed" for u in differ[:6])
+            or "their rows are the same in both") + (f" and {len(differ) - 6} more" if len(differ) > 6 else "")
+            + ". Name columns that together are unique: --key \"COLUMN, COLUMN\"")
     for title, items in (("Added", added), ("Removed", removed)):
         if items:
             print(f"  {title}: " + ", ".join(items[:10]) + (f" and {len(items) - 10} more" if len(items) > 10 else ""))

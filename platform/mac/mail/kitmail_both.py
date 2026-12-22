@@ -240,11 +240,12 @@ def without_twins(got, pairs=None):
     """GOT with Outlook's copy of each message Apple Mail has too dropped (1.8.39): an account set up in both apps
     gets each message twice. A copy is the same sender and subject (case and spacing aside), received within two
     minutes, in the same account (1.8.40: PAIRS, from shared_accounts(), says which Outlook account is which Apple
-    Mail one; an account only Outlook has never has copies, and with the accounts unknown only one with the same name
-    in both apps counts), one to one: an Apple Mail message stands for one Outlook copy at most, so two distinct
-    notifications to two accounts both stay. Apple Mail's is the one kept."""
+    Mail one; an account only Outlook has never has copies, and with the accounts unknown nothing is dropped,
+    1.8.46: two accounts can both be called "Exchange", and a message shown twice is better than one lost), one to one:
+    an Apple Mail message stands for one Outlook copy at most, so two distinct notifications to two accounts both stay.
+    Apple Mail's is the one kept."""
     mail = dict(got).get("mail")
-    if not mail or "outlook" not in dict(got):
+    if not mail or "outlook" not in dict(got) or pairs is None:
         return got
     pool = {}
     for m in mail:
@@ -254,8 +255,7 @@ def without_twins(got, pairs=None):
         w = when(m)
         if w is None:
             return False
-        acct = str(m.get("account") or "")
-        target = acct if pairs is None else pairs.get(acct)
+        target = pairs.get(str(m.get("account") or ""))
         if target is None:
             return False
         for slot in pool.get((target, sender(m), subject_key(m)), []):

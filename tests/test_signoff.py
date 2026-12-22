@@ -186,6 +186,50 @@ text = (REAL / "artifacts/pay/signoffs.md").read_text()
 ok(rc == 0 and "| Payments IA v1.0.md |" in text and "payments/drafts" not in text and "../" not in text,
    "a file in a project whose name starts with this one's is recorded by name only", out + err + text)
 
+# 1.8.46: the consent agenda
+(KIT / "memory/context/library.md").write_text(f"- **Library root:** `{LIB}`\n")
+shutil.rmtree(LIB / "artifacts")
+
+
+def paper(project, name, *votes, required=("CISO", "ARB chair")):
+    f = LIB / "artifacts" / project / "drafts" / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"# {name}\n")
+    for role, how in votes:
+        run("add", project, name, "--by", role, "--how", "email", "--evidence", how, "--write")
+    if required:
+        run("require", project, *required, "--write")
+    return f
+
+
+paper("clean-one", "Clean one IA v1.0.md", ("CISO", "email"))
+paper("with-condition", "With condition IA v1.0.md", ("CISO", "approved with conditions"))
+paper("open-vote", "Open vote IA v1.0.md", ("CISO", "email"), required=("CISO", "Data steward", "ARB chair"))
+edited = paper("edited-since", "Edited since IA v1.0.md", ("CISO", "email"))
+edited.write_text("# changed\n")
+paper("new-version", "New version IA v1.0.md", ("CISO", "email"))
+(LIB / "artifacts/new-version/drafts/New version IA v1.1.md").write_text("# newer\n")
+paper("all-done", "All done IA v1.0.md", ("CISO", "email"), ("ARB chair", "meeting"))
+paper("no-required", "No required IA v1.0.md", ("CISO", "email"), required=())
+paper("has-finding", "Has finding IA v1.0.md", ("CISO", "email"))
+(LIB / "artifacts/has-finding/reviews").mkdir()
+(LIB / "artifacts/has-finding/reviews/review-notes-2026-12-20.md").write_text(
+    "# Review\n\n| ID | Severity | Location | Finding | Fix |\n|---|---|---|---|---|\n"
+    "| F-1 | must fix | 2 | No recovery target | Add one |\n")
+rc, out, err = run("consent", "--json")
+got = json.loads(out)
+why = {r["project"]: "; ".join(r["why"]) for r in got["discuss"]}
+ok(rc == 0 and [r["project"] for r in got["consent"]] == ["clean-one"], "consent: only the unchanged one, waiting on the "
+   "board alone", got)
+ok("with conditions" in why["with-condition"] and "votes still open: Data steward" in why["open-vote"]
+   and "changed after it was signed" in why["edited-since"] and "v1.1 is new" in why["new-version"]
+   and "no Required line" in why["no-required"] and "all-done" not in why, "the rest go to discussion, each with why", why)
+ok("open review finding" in why.get("has-finding", ""), "an open must-fix finding keeps one off the consent list", why)
+rc, out, err = run("consent", "clean-one", "--write")
+ok(rc == 0 and "To approve together (1)" in out and list(LIB.glob("consent-agenda-*.md")), "--write saves it", out + err)
+rc, out, err = run("consent", "clean-one", "--for", "Design council", "--json")
+ok(not json.loads(out)["consent"], "for another board: not on its list", out)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-signoff tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

@@ -266,6 +266,29 @@ rc, out, err = cmd(kit, "kit-shortcuts", PRAYER_CHURCHES="NG,VOH")
 ok("with NG, VOH" in out and "pray: [Provided Input 1] ([Menu Result])" in out, "PRAYER_CHURCHES offers the churches",
    out)
 
+# 1.8.46 (R13): a text logged while another run trims the log is kept, once
+kit = fresh()
+log = kit / ".install/textback/sent-texts.jsonl"
+log.write_text(json.dumps({"t": old, "source": "x", "text": "expired"}) + "\n")
+rc, out, err = py(kit, """
+import subprocess, time, json, kit_texts
+real = kit_texts._read
+def slow(path):
+    rows = real(path)
+    p = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import kit_texts; "
+                          "kit_texts.log_text('logged meanwhile', 'morning')" % sys.path[0]])
+    time.sleep(1.5)
+    slow.p = p
+    return rows
+kit_texts._read = slow
+kit_texts.expire()
+slow.p.wait()
+kit_texts._read = real
+print([r["text"] for r in kit_texts.sent(7)])
+""")
+ok(out.strip() == "['logged meanwhile']", "an append during a trim isn't lost", out + err)
+ok(not list(log.parent.glob("*.tmp")), "and no temporary file is left")
+
 # ---- F. kit-changes: since the last brief that went
 kit = fresh()
 q0 = ("# Queue\n\n## Sprint\n\n## Alex\n\n- [ ] **Existing item** (added 01-Dec-2026)\n"
@@ -322,8 +345,41 @@ ok("Moved: Standup, now" in ex and "10:00 (was" in ex and "09:00)" in ex,
 calendar(today, [dict(two[0], start=f"{today}T11:30:00"), dict(two[1], start=f"{today}T12:00:00")])
 rc, out, err = cmd(kit, "kit-changes", "check", "--write")
 ex = (kit / "briefs/extra-changes.txt").read_text() if (kit / "briefs/extra-changes.txt").exists() else ""
-ok("Changed: Standup" in ex and "isn't certain" in ex and "11:30, 12:00 (was 09:00, 11:30" in ex,
+ok("Changed: Standup" in ex and "isn't certain" in ex and "now 11:30-" in ex and "12:00-" in ex and "(was 09:00-" in ex,
    "both moved: one line, said as uncertain", ex or out + err)
+
+
+# 1.8.46 (N16): a changed end, a series whose days share an ID, a title with a bar in it
+def cal_moves(was, now):
+    ev = lambda rows: [dict({"title": t, "start": f"{d}T{a}:00", "end": f"{d}T{b}:00"}, **({"uid": u} if u else {}))  # noqa: E731
+                       for t, d, a, b, u in rows]
+    calendar(today, ev(was))
+    cmd(kit, "kit-changes", "check", "--write")
+    cmd(kit, "kit-changes", "promote")
+    calendar(today, ev(now))
+    got = cmd(kit, "kit-changes", "check")[1]
+    return [ln for ln in got.splitlines() if "(the calendar)" in ln]
+
+
+for name, uid in (("with no ID", ""), ("sharing a series ID", "series-1")):
+    a, b = ("Sync", today, "09:00", "09:30", uid), ("Sync", today, "14:00", "14:30", uid)
+    got = cal_moves([a, b], [a, ("Sync", today, "14:00", "15:00", uid)])
+    ok(len(got) == 1 and "now 14:00-15:00 (was 14:00-14:30)" in got[0], f"two meetings {name}: a longer second one", got)
+    got = cal_moves([a, b], [("Sync", today, "10:00", "10:30", uid), b])
+    ok(len(got) == 1 and "Moved: Sync, now" in got[0] and "10:00 (was" in got[0], f"two meetings {name}: the first moved",
+       got)
+    ok(not cal_moves([a, b], [a, b]), f"two meetings {name}: nothing changed, nothing said")
+for uid in ("", "bar-1"):
+    got = cal_moves([("IT | Standup", today, "09:00", "09:15", uid)], [("IT | Standup", today, "09:30", "09:45", uid)])
+    ok(len(got) == 1 and "Moved: IT | Standup, now" in got[0], "a title with a bar in it", got)
+stp = kit / ".install/state"
+old = [p for p in stp.rglob("*.json") if "\"baseline\"" in p.read_text() and "\"todos\"" in p.read_text()]
+if old:
+    d = json.loads(old[0].read_text())
+    d["baseline"]["calendar"] = {"sync|" + str(today) + "#1": {"title": "Sync", "start": f"{today}T01:00", "end": ""}}
+    old[0].write_text(json.dumps(d))
+    rc, out, err = cmd(kit, "kit-changes", "check")
+    ok(rc == 0 and "(the calendar)" not in out, "a state saved before 1.8.46 is read, with no moves made up", out + err)
 
 # ---- G. kit-audience preview
 kit = fresh()

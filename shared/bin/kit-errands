@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""kit-errands: errands by opening hours (1.8.46). What you need to do out of the house, grouped by where it is and when
+the place closes, with a warning when one will have to wait for the next opening.
+
+  kit-errands                         every open errand, by place, with when it's next open
+  kit-errands place add NAME --hours "Mon-Fri 9:00-17:00; Sat 10:00-14:00" [--area AREA] [--closed DATE,DATE]
+                                      a place and its hours (your own small list: Kit looks nothing up); the same
+                                      command again changes them. --hours "always" for one that never closes
+  kit-errands place remove NAME       (only when no open errand needs it)   | kit-errands places
+  kit-errands add "WHAT" --at PLACE [--by DATE] [--minutes 20]
+  kit-errands done ID | drop ID
+  kit-errands plan [--date DATE] [--from HH:MM] [--to HH:MM]
+                                      one trip: the errands that can be done in that time, area by area and earliest
+                                      closing first, with the time each place closes; then the ones that can't, with
+                                      the next opening, and whether that's past the day it's needed by
+  kit-errands brief                   the morning: errands needed by today or tomorrow, and any whose place won't open
+                                      again before it's needed
+
+Hours are the ones you gave, so check a holiday. The rest day (REST_DAY) is left out of every opening. Kept in
+errands.json in Kit's folder, readable only by you. Kit books, orders, and pays for nothing. Personal: never [work].
+KIT_DIR sets Kit's folder; KIT_TODAY and KIT_NOW the day and time (for tests). Standard library only.
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_ledger  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+DATA = KIT / "errands.json"
+PROG = "kit-errands"
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+AHEAD = 21                     # days looked ahead for the next opening
+
+
+class Fail(Exception):
+    pass
+
+
+def opt(argv, name, default=None):
+    if name in argv:
+        i = argv.index(name)
+        if i + 1 >= len(argv):
+            raise Fail(f"{name} needs a value")
+        v = argv[i + 1]
+        del argv[i:i + 2]
+        return v
+    return default
+
+
+def load(write=False):
+    d = kit_ledger.load(DATA, {}, desk=PROG, for_update=write)
+    d.setdefault("places", [])
+    d.setdefault("errands", [])
+    return d
+
+
+def save(d):
+    kit_ledger.save(DATA, d, desk=PROG)
+
+
+def day_of(s):
+    """A day to come: today, tomorrow, a weekday, or a date (one with no year is the next one)."""
+    s = (s or "").strip().lower()
+    t = kd.today()
+    if s in ("today", "tomorrow"):
+        return t + dt.timedelta(days=s == "tomorrow")
+    if s[:3] in DAYS and "monday tuesday wednesday thursday friday saturday sunday".find(s) >= 0:
+        return t + dt.timedelta(days=(DAYS.index(s[:3]) - t.weekday()) % 7)
+    d = kd.parse_date(s.title())
+    if d:
+        return d
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    for fmt in ("%m/%d", "%d-%b"):
+        for y in (t.year, t.year + 1):
+            try:
+                d = dt.datetime.strptime(f"{s} {y}", fmt + " %Y").date()
+            except ValueError:
+                continue
+            if d >= t:
+                return d
+    raise Fail(f"not a date: {s!r}")
+
+
+def clock(s):
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?(?:m\.?)?", (s or "").strip().lower())
+    if not m:
+        raise Fail(f"not a time: {s!r} (like 9:00, 17:30, or 5 pm)")
+    h, mins = int(m.group(1)), int(m.group(2) or 0)
+    if m.group(3):
+        h = h % 12 + (12 if m.group(3) == "p" else 0)
+    if h > 24 or mins > 59 or h * 60 + mins > 24 * 60:
+        raise Fail(f"not a time: {s!r}")
+    return h * 60 + mins
+
+
+def hours_of(text):
+    """{"0": [[540, 1020]], ...} (Monday is 0) from "Mon-Fri 9:00-17:00; Sat 10:00-14:00"."""
+    if text.strip().lower() in ("always", "24/7", "24 hours"):
+        return {str(i): [[0, 1440]] for i in range(7)}
+    out = {}
+    for part in re.split(r"\s*;\s*", text.strip().strip(";")):
+        m = re.fullmatch(r"([A-Za-z, -]+?)\s+(.+)", part)
+        days = []
+        for bit in re.split(r"\s*,\s*", m.group(1)) if m else []:
+            ends = [x.strip()[:3].lower() for x in bit.split("-")]
+            if len(ends) > 2 or any(e not in DAYS for e in ends):
+                days = []
+                break
+            a, b = DAYS.index(ends[0]), DAYS.index(ends[-1])
+            days += [(a + i) % 7 for i in range((b - a) % 7 + 1)]
+        if not days:
+            raise Fail(f'--hours can\'t be read at {part!r}: like "Mon-Fri 9:00-17:00; Sat 10:00-14:00"')
+        if m.group(2).strip().lower() == "closed":
+            for d in days:
+                out.pop(str(d), None)
+            continue
+        spans = []
+        for s in re.split(r"\s*,\s*", m.group(2)):
+            ends = re.split(r"\s*(?:-|to)\s*", s)
+            a, b = (clock(ends[0]), clock(ends[1])) if len(ends) == 2 else (0, 0)
+            if a >= b:
+                raise Fail(f"--hours: {s!r} doesn't end after it starts (past midnight: give each day its own part)")
+            spans.append([a, b])
+        for d in days:
+            out[str(d)] = sorted(spans)
+    return out
+
+
+def rest_windows(start, end):
+    """The rest day's windows (REST_DAY) between two dates, as naive local datetimes."""
+    try:
+        import kit_restday
+        rs = kit_restday.Settings()
+        if not rs.day or rs.problem():
+            return []
+        out, at, stop = [], kit_restday.midnight(start), kit_restday.midnight(end)
+        for _ in range(8):
+            w = rs.window(at)
+            if not w or w[0] is None or w[0] >= stop:
+                break
+            out.append((w[0].astimezone().replace(tzinfo=None), w[1].astimezone().replace(tzinfo=None)))
+            at = w[1] + dt.timedelta(minutes=1)
+        return out
+    except Exception:  # noqa: BLE001 - the errands still list without the rest day
+        return []
+
+
+def openings(p, start, days, rest):
+    """[(opens, closes)] of a place from START for DAYS days, the rest day and the days it's closed taken out."""
+    out = []
+    for i in range(days + 1):
+        day = start.date() + dt.timedelta(days=i)
+        if day.isoformat() in p.get("closed", []):
+            continue
+        for a, b in p["hours"].get(str(day.weekday()), []):
+            base = dt.datetime.combine(day, dt.time())
+            spans = [(base + dt.timedelta(minutes=a), base + dt.timedelta(minutes=b))]
+            for s, e in rest:
+                spans = [x for x1, x2 in spans for x in ((x1, min(x2, s)), (max(x1, e), x2)) if x[0] < x[1]] \
+                    if any(x1 < e and s < x2 for x1, x2 in spans) else spans
+            out += [(max(s, start), e) for s, e in spans if e > start]
+    return sorted(set(out))
+
+
+def when(t, on):
+    return f"{t:%H:%M}" if t.date() == on else f"{t:%a %d-%b %H:%M}"
+
+
+def find_place(d, name):
+    n = (name or "").strip().lower()
+    hit = [p for p in d["places"] if p["name"].lower() == n] or [p for p in d["places"] if n and n in p["name"].lower()]
+    if len(hit) != 1:
+        raise Fail(f'no place {name!r}: {PROG} place add "{name}" --hours "Mon-Fri 9:00-17:00"' if not hit else
+                   f"{name!r} fits more than one: {', '.join(p['name'] for p in hit)}")
+    return hit[0]
+
+
+def cmd_place(argv):
+    argv = list(argv)
+    sub = argv.pop(0) if argv else ""
+    if sub == "remove":
+        d = load(True)
+        p = find_place(d, " ".join(argv))
+        if any(x["place"] == p["name"] for x in d["errands"]):
+            raise Fail(f"{p['name']} still has open errands: finish or drop them first")
+        d["places"].remove(p)
+        save(d)
+        print(f"Took {p['name']} off the places.")
+        return 0
+    if sub != "add":
+        raise Fail('place add NAME --hours "..." [--area A] [--closed DATE,...] | place remove NAME')
+    hours, area, closed = opt(argv, "--hours"), opt(argv, "--area"), opt(argv, "--closed")
+    name = " ".join(" ".join(argv).split())[:60]
+    if not name:
+        raise Fail("which place?")
+    d = load(True)
+    p = next((x for x in d["places"] if x["name"].lower() == name.lower()), None)
+    if not p and not hours:
+        raise Fail('a new place needs its hours: --hours "Mon-Fri 9:00-17:00; Sat 10:00-14:00"')
+    if not p:
+        p = {"name": name, "area": "", "closed": []}
+        d["places"].append(p)
+    if hours:
+        p["hours"], p["said"] = hours_of(hours), " ".join(hours.split())
+    if area is not None:
+        p["area"] = area.strip()[:40]
+    if closed is not None:
+        p["closed"] = sorted(day_of(x).isoformat() for x in closed.split(",") if x.strip())
+    save(d)
+    print(place_line(p))
+    return 0
+
+
+def place_line(p):
+    return (f"{p['name']}" + (f" ({p['area']})" if p.get("area") else "") + f": {p.get('said', '')}"
+            + (f"; closed {', '.join(p['closed'])}" if p.get("closed") else ""))
+
+
+def cmd_places(_argv):
+    d = load()
+    for p in sorted(d["places"], key=lambda p: (p.get("area", ""), p["name"])):
+        print(place_line(p))
+    if not d["places"]:
+        print(f'No places yet: {PROG} place add "Post office" --hours "Mon-Fri 9:00-17:00; Sat 9:00-12:00"')
+    return 0
+
+
+def cmd_add(argv):
+    argv = list(argv)
+    at, by, mins = opt(argv, "--at"), opt(argv, "--by"), opt(argv, "--minutes")
+    what = " ".join(" ".join(argv).split())[:160]
+    if not what or not at:
+        raise Fail('add "WHAT" --at PLACE [--by DATE] [--minutes N]')
+    d = load(True)
+    p = find_place(d, at)
+    if mins and not (mins.isdigit() and 1 <= int(mins) <= 480):
+        raise Fail("--minutes is a number from 1 to 480")
+    x = {"id": kit_ledger.next_id(d, "E", "errands", counter="last_E"), "what": what, "place": p["name"],
+         "by": day_of(by).isoformat() if by else "", "minutes": int(mins or 15), "added": kd.today().isoformat()}
+    d["errands"].append(x)
+    save(d)
+    print(errand_line(d, x, kd.now()))
+    return 0
+
+
+def cmd_end(argv, word):
+    d = load(True)
+    key = (argv[0] if argv else "").upper()
+    hit = [x for x in d["errands"] if x["id"] == key]
+    if not hit:
+        raise Fail(f"no open errand {key or '?'} ({PROG} lists them)")
+    d["errands"].remove(hit[0])
+    save(d)
+    print(f"{word}: {hit[0]['what']}.")
+    return 0
+
+
+def next_open(d, x, at, need=None):
+    """(opens, closes, too late) for an errand: the next opening with time enough for it."""
+    p = next((p for p in d["places"] if p["name"] == x["place"]), None)
+    if not p:
+        return None, None, False
+    need = dt.timedelta(minutes=need if need is not None else x.get("minutes", 15))
+    for s, e in openings(p, at, AHEAD, rest_windows(at.date(), at.date() + dt.timedelta(days=AHEAD + 1))):
+        if e - s >= need:
+            return s, e, bool(x.get("by")) and s.date().isoformat() > x["by"]
+    return None, None, bool(x.get("by"))
+
+
+def errand_line(d, x, at, place=True):
+    s, e, late = next_open(d, x, at)
+    on = at.date()
+    bits = [f"{x['id']} {x['what']}" + (f" ({x['place']})" if place else "")]
+    if x.get("by"):
+        by = dt.date.fromisoformat(x["by"])
+        bits.append(f"needed by {by:%a %d-%b}" + (" (past)" if by < on else ""))
+    if s is None:
+        bits.append(f"no opening in the next {AHEAD} days")
+    elif s <= at:
+        bits.append(f"open until {when(e, on)}")
+    else:
+        bits.append(f"opens {when(s, on)}, closes {e:%H:%M}")
+    if late and s is not None:
+        bits.append("AFTER it's needed")
+    return "; ".join(bits)
+
+
+def by_place(d, rows):
+    area = {p["name"]: p.get("area") or "" for p in d["places"]}
+    out = {}
+    for x in rows:
+        out.setdefault((area.get(x["place"], ""), x["place"]), []).append(x)
+    return out
+
+
+def cmd_list(_argv):
+    d, at = load(), kd.now()
+    if not d["errands"]:
+        print(f'No errands: {PROG} add "WHAT" --at PLACE --by DATE')
+        return 0
+    for (area, place), rows in sorted(by_place(d, d["errands"]).items()):
+        print(f"{place}" + (f" ({area})" if area else "") + ":")
+        for x in sorted(rows, key=lambda x: (x.get("by") or "9999", x["id"])):
+            print("  " + errand_line(d, x, at, place=False))
+    return 0
+
+
+def cmd_plan(argv):
+    argv = list(argv)
+    date, frm, to = opt(argv, "--date"), opt(argv, "--from"), opt(argv, "--to")
+    d, now = load(), kd.now()
+    day = day_of(date) if date else now.date()
+    if day < now.date():
+        raise Fail("that day has passed")
+    start = dt.datetime.combine(day, dt.time()) + dt.timedelta(minutes=clock(frm)) if frm else \
+        now if day == now.date() else dt.datetime.combine(day, dt.time())
+    stop = dt.datetime.combine(day, dt.time()) + dt.timedelta(minutes=clock(to) if to else 24 * 60)
+    if stop <= start:
+        raise Fail("--to is before the trip starts")
+    can, wait = {}, []
+    for x in d["errands"]:
+        s, e, _late = next_open(d, x, start)
+        ends = min(e, stop) if e else None
+        if s and s < stop and ends - s >= dt.timedelta(minutes=x.get("minutes", 15)):
+            can.setdefault(x["place"], [s, e, []])[2].append(x)
+        else:
+            wait.append(x)
+    if not d["errands"]:
+        print("No errands to plan.")
+        return 0
+    area = {p["name"]: p.get("area") or "" for p in d["places"]}
+    groups = {}
+    for place, (s, e, rows) in can.items():
+        groups.setdefault(area.get(place, ""), []).append((e, s, place, rows))
+    print(f"Errands, {day:%a %d-%b-%Y}" + (f" from {start:%H:%M}" if start.time() != dt.time() else "")
+          + (f" to {stop:%H:%M}" if to else "") + ":")
+    total = 0
+    for name, stops in sorted(groups.items(), key=lambda g: min(x[0] for x in g[1])):
+        print(f"{name or 'No area given'}:")
+        for e, s, place, rows in sorted(stops, key=lambda t: t[:3]):
+            hours = f"closes {e:%H:%M}" if e.date() == day and e.time() != dt.time() else "open late"
+            print(f"  {place} ({'opens ' + format(s, '%H:%M') + ', ' if s > start else ''}{hours}): "
+                  + "; ".join(f"{x['id']} {x['what']}" + (f" (by {dt.date.fromisoformat(x['by']):%a %d-%b})" if x.get("by") else "")
+                              for x in sorted(rows, key=lambda x: (x.get("by") or "9999", x["id"]))))
+            total += sum(x.get("minutes", 15) for x in rows)
+    if not groups:
+        print("  nothing can be done then")
+    else:
+        print(f"About {total} min at the counters, without the driving.")
+    late = 0
+    if wait:
+        print("These wait:")
+        for x in wait:
+            _s, _e, too = next_open(d, x, stop)
+            late += too
+            print("  " + errand_line(d, x, max(stop, now)))
+    return 1 if late else 0
+
+
+def cmd_brief(_argv):
+    if not DATA.exists():
+        return 0
+    d, at = load(), kd.now()
+    soon = (at.date() + dt.timedelta(days=1)).isoformat()
+    rows = [x for x in d["errands"] if x.get("by") and (x["by"] <= soon or next_open(d, x, at)[2])]
+    if rows:
+        print("Errands (personal)")
+        for x in sorted(rows, key=lambda x: (x["by"], x["id"]))[:8]:
+            print("- " + errand_line(d, x, at))
+    return 0
+
+
+def main(argv):
+    cmds = {"place": cmd_place, "places": cmd_places, "add": cmd_add, "plan": cmd_plan, "brief": cmd_brief,
+            "list": cmd_list, "done": lambda a: cmd_end(a, "Done"), "drop": lambda a: cmd_end(a, "Dropped")}
+    try:
+        if not argv:
+            return cmd_list([])
+        if argv[0] in ("-h", "--help", "help"):
+            print(__doc__)
+            return 0
+        if argv[0] not in cmds:
+            raise Fail(f"no command {argv[0]!r} ({PROG} --help)")
+        return cmds[argv[0]](argv[1:])
+    except (Fail, kit_ledger.LedgerError) as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

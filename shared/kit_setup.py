@@ -99,9 +99,9 @@ ALLOW += [
     # style, so Claude Code asks.
     "Bash(kit-edits record *)", "Bash(kit-edits learn *)", "Bash(kit-edits list)", "Bash(kit-edits list *)",
     "Bash(kit-edits compare *)",
-    # kit-cooloff: It reads the held drafts and scores a draft you give it.
+    # kit-cooloff: It reads the held drafts and scores a draft you give it, or compares one with its thread.
     "Bash(kit-cooloff)", "Bash(kit-cooloff list)", "Bash(kit-cooloff list *)", "Bash(kit-cooloff show *)",
-    "Bash(kit-cooloff check *)", "Bash(kit-cooloff brief)",
+    "Bash(kit-cooloff check *)", "Bash(kit-cooloff brief)", "Bash(kit-cooloff crossed *)",
     # kit-meetload: It reads the calendar and the minutes; it writes only Kit's own files: the report with
     # --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes with
     # --draft. Nothing reaches the calendar or anyone's mail.
@@ -115,6 +115,8 @@ ALLOW += [
     "Bash(kit-dates *)",
     # kit-touch: Kit's own keep-in-touch list.
     "Bash(kit-touch *)",
+    # kit-errands: Kit's own errand list, in Kit's folder; nothing is looked up, booked, or sent.
+    "Bash(kit-errands)", "Bash(kit-errands *)",
     # kit-library: Finding and reading cataloged documents, refreshing the catalog, and delivering finished work
     # to the output folder (which never overwrites without --replace); the reading commands are listed with
     # nothing after them too.
@@ -153,7 +155,8 @@ ALLOW += [
     # kit-refarch: The conformance check reads the design and the reference and writes, only with --write, a
     # report of its own.
     "Bash(kit-refarch conform *)",
-    # kit-signoff: The ledger's reading commands; add and require change it only with --write.
+    # kit-signoff: The ledger's reading commands; add, require, and consent can write (with --write), so they
+    # ask.
     "Bash(kit-signoff list *)", "Bash(kit-signoff status *)", "Bash(kit-signoff check *)",
     # kit-inplace: Its reading commands (history-row only drafts a row; diff writes only its own report in Kit's
     # briefs); begin and write change a shared document, so Claude Code asks.

@@ -136,6 +136,30 @@ ok(rc == 0 and "took off Q4" in o, "uncite", o + e)
 rc, o, e = run("brief")
 ok(rc == 0 and o == "", "brief: no library here, nothing to say", o + e)
 
+# 1.8.46 (R34): the same export with and without its last line ending is one snapshot
+(KIT / "memory/context/library.md").write_text(f"- **Library root:** `{LIB}`\n")
+bare = TMP / "bare.csv"
+for n, (day, end) in enumerate((("2026-12-01", ""), ("2026-12-02", ""), ("2026-12-03", "\n"), ("2026-12-04", "\r\n")), 1):
+    bare.write_bytes(b"ID,Zone" + (end or "\n").encode() + b"1,A" + end.encode())
+    rc, o, e = run("snapshot", bare, "--write", KIT_TODAY=day)
+    ok((LIB / f"cmdb/snapshots/{day}.csv").exists() == (n == 1), f"snapshot {n} of the same data, ending {end!r}", o + e)
+# 1.8.46 (R24): rows a key can't tell apart are never a clean report
+a, b = TMP / "a.csv", TMP / "b.csv"
+a.write_text("ID,Zone,OS\n10,A,x\n10,B,x\n11,A,x\n,Z,x\n")
+b.write_text("ID,Zone,OS\n10,B,x\n10,C,x\n11,A,y\n,Z,x\n")
+rc, o, e = run("diff", a, b)
+ok("1 changed" in o and "2 key(s) on more than one row or blank" in o and "10: 1 row(s) gone or changed, 1 new" in o
+   and "Changed 11" in o, "a repeated ID: the change is said", o + e)
+d = json.loads(run("diff", a, b, "--json")[1])
+ok(d["unresolved"] == [{"key": "(blank)", "rows": [1, 1], "gone": 0, "new": 0},
+                       {"key": "10", "rows": [2, 2], "gone": 1, "new": 1}], "--json: unresolved", d)
+b.write_text("ID,Zone,OS\n,Z,x\n11,A,x\n10,B,x\n10,A,x\n")
+rc, o, e = run("diff", a, b)
+ok("0 changed" in o and "their rows are the same in both" in o, "the same rows in another order: no change", o)
+b.write_text("ID,Zone,OS\n10,A,x\n10,B,y\n11,A,x\n5,Z,x\n")
+rc, o, e = run("diff", a, b, "--key", "ID, Zone")
+ok("by ID + Zone" in o and "Changed 10 / B: OS x -> y" in o and "Added: 5 / Z" in o, "--key with two columns", o + e)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-cmdb tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

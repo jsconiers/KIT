@@ -10,6 +10,12 @@ with a prompt to reread them before Kit offers them as final; releasing one open
   kit-cooloff release ID [--early]
                               open it as a draft in the mail app (kitmail draft ... --cooled); refused before it's
                               ready unless --early. Kit never sends: you do, from the mail app
+  kit-cooloff crossed (ID | --draft FILE) --thread FILE [--since "2026-12-21 14:05"] [--json]
+                              crossed replies (1.8.46): what came in on the thread while you were drafting (after
+                              --since; else when the held draft was held, or the draft file was last changed): the
+                              questions in your draft it already answers, and the paragraphs it may have put out of
+                              date, side by side. By the words they share, for you to judge; exit 1 when there are
+                              some. The draft isn't changed
   kit-cooloff drop ID         let it go without opening it
   kit-cooloff brief           for the morning brief: how many are ready to reread and how many are still cooling,
                               counts and IDs only (no subjects or names)
@@ -141,6 +147,38 @@ def cmd_release(a):
     return 0
 
 
+def cmd_crossed(a):
+    import kit_threadcheck as tc
+    thread = pathlib.Path(a.thread).expanduser().read_text(encoding="utf-8", errors="replace")
+    since = None
+    if a.id:
+        _path, d = find(a.id)
+        draft, since = d.get("body") or "", dt.datetime.fromisoformat(d["held_at"]) if d.get("held_at") else None
+    elif a.draft:
+        p = pathlib.Path(a.draft).expanduser()
+        draft, since = p.read_text(encoding="utf-8", errors="replace"), dt.datetime.fromtimestamp(p.stat().st_mtime)
+    else:
+        sys.exit("kit-cooloff: crossed needs a held draft's ID, or --draft FILE")
+    if a.since:
+        since = tc.when(a.since)
+        if not since:
+            sys.exit("kit-cooloff: --since looks like \"2026-12-21 14:05\" (or 21-Dec-2026 14:05)")
+    since = since.replace(tzinfo=None, second=0, microsecond=0)
+    got = tc.crossed(draft, thread, since)
+    if a.json:
+        print(json.dumps(dict(got, since=since.isoformat()), indent=1))
+    elif not got["new"]:
+        print(f"Nothing new on the thread since {since:%d-%b-%Y %H:%M}.")
+    else:
+        print(f"{got['new']} new on the thread since {since:%d-%b-%Y %H:%M}: {len(got['answered'])} of your questions may be "
+              f"answered, {len(got['outdated'])} paragraph(s) may be out of date.")
+        for q, s in got["answered"]:
+            print(f"- You ask: \u201c{q[:160]}\u201d\n  They say: \u201c{s[:240]}\u201d")
+        for n, start, s, why in got["outdated"]:
+            print(f"- Your paragraph {n} (\u201c{start}\u2026\u201d): {why}\n  They say: \u201c{s[:240]}\u201d")
+    return 1 if got["answered"] or got["outdated"] else 0
+
+
 def cmd_drop(a):
     path, d = find(a.id)
     path.unlink()
@@ -180,12 +218,18 @@ def main(argv):
     r = sub.add_parser("release")
     r.add_argument("id")
     r.add_argument("--early", action="store_true")
+    x = sub.add_parser("crossed")
+    x.add_argument("id", nargs="?")
+    x.add_argument("--draft")
+    x.add_argument("--thread", required=True)
+    x.add_argument("--since")
+    x.add_argument("--json", action="store_true")
     d = sub.add_parser("drop")
     d.add_argument("id")
     sub.add_parser("brief")
     a = ap.parse_args(argv)
     fn = {"check": cmd_check, "list": cmd_list, "show": cmd_show, "release": cmd_release, "drop": cmd_drop,
-          "brief": cmd_brief}.get(a.cmd)
+          "brief": cmd_brief, "crossed": cmd_crossed}.get(a.cmd)
     if not fn:
         return cmd_list(argparse.Namespace(json=False))
     return fn(a)

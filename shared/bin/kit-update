@@ -689,6 +689,18 @@ def zip_update(args):
         if len(changed) + len(added) > len(main_files):
             print(f"  ... and {len(changed) + len(added) - len(main_files)} more")
 
+        # Your own commands and hooks against the release's shared code (1.8.46): said, never a stop.
+        try:
+            sys.path.insert(0, str(INSTALL / "shared"))
+            import kit_extensions
+            own = kit_extensions.lines(kit_extensions.check(INSTALL.parent, root))
+            if any(ln.startswith("  ") for ln in own):
+                print("\nYour own commands and hooks against this release: " + "\n".join(own))
+                print("  Fix these first, or they stop working once it's installed (kit-schema extensions --against "
+                      + str(zpath) + ").")
+        except Exception as e:  # noqa: BLE001 - the check is a help, never what stops an update
+            print(f"\n(Your own commands and hooks weren't checked against it: {type(e).__name__}.)")
+
         if state == "older" and not args.allow_downgrade:
             print("\nkit-update: refused: the zip is older than the install. Nothing changed. "
                   "To go back anyway: --allow-downgrade.")

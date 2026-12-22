@@ -34,6 +34,7 @@ for d in (".install/shared/bin", ".install/shared/morning", ".install/logs"):
     (kit / d).mkdir(parents=True, exist_ok=True)
 shutil.copy(ROOT / "shared/bin/kit-author", kit / ".install/shared/bin/kit-author")
 shutil.copy(ROOT / "shared/kit_doctext.py", kit / ".install/shared/kit_doctext.py")
+shutil.copy(ROOT / "shared/kit_manuscript.py", kit / ".install/shared/kit_manuscript.py")
 TOOL = kit / ".install/shared/bin/kit-author"
 env = dict(os.environ, KIT_DIR=str(kit), KIT_TODAY="2026-12-10", PYTHONUTF8="1")
 
@@ -479,6 +480,104 @@ check("1 no longer in it" in o and st[ids["song or poem"]] == "not-in-it-now" an
 rc, o, e = run("rights", "limits")
 check(rc == 0 and "NIV     500 verses, under 25% of the work's text" in o and "NASB   1000 verses, under 50%" in o
       and "KJV   public domain in the US" in o, "limits: the translations' notices", o)
+
+# ---------------------------------------------------------------- 1.8.46: narration, chapters, editions, style
+ms = tmp / "dawn-v1.md"
+ms.write_text("""# Dedication
+
+For the readers.
+
+# Chapter 1: Dawn
+
+The sun rose over the valley. Eliah walked down to the well with 12 jars. Everyone was asleep.
+
+He counted them twice. Then he sat and waited for his father. The dog slept.
+
+# Chapter 2: Noon
+
+By noon the heat was heavy on the road. No one spoke of the letter until the wind came up from the river.
+
+# Chapter 3: Dusk
+
+At dusk they reached the gate and the watchman let them in without a word to anyone.
+""")
+run("book", "add", "Dawn Rising", "--series", "Valley")
+srt = tmp / "ch1.srt"
+srt.write_text("""1
+00:00:01,000 --> 00:00:05,000
+Chapter one. Dawn. The sun rose over the valley. Eliah walked to the well with twelve jars.
+
+2
+00:01:06,000 --> 00:01:12,000
+Every one was asleep. He counted them twice. He counted them twice. Then he sat and waited for his brother.
+""")
+rc, o, e = run("narration", "Dawn Rising", str(srt), "--file", str(ms), "--chapter", "1", "--write")
+check(rc == 1 and "4 to listen to" in o and "left out: \u201cdown\u201d" in o
+      and "[1:06] paragraph 2: read twice: \u201cHe counted them twice\u201d" in o
+      and "the book has \u201cfather\u201d, the reader \u201cbrother\u201d" in o
+      and "left out: the sentence \u201cThe dog slept\u201d" in o,
+      "narration: words and sentences left out, a line read twice, a substitution; 12 and twelve are the same", o + e)
+saved = list((kit / "author/audio").glob("pickups-*.md"))
+check(saved and oct(saved[0].stat().st_mode & 0o777) == "0o600" and (kit / "author/audio/.gitignore").exists(),
+      "the pickup list is saved for you only", saved)
+good = tmp / "good.txt"
+good.write_text(ms.read_text().replace("#", "").replace("For the readers.", "For the readers"))
+rc, o, e = run("narration", "Dawn Rising", str(good), "--file", str(ms))
+check(rc == 0 and "0 to listen to; 100.0%" in o, "a clean reading: nothing to pick up", o + e)
+rc, o, e = run("narration", "Dawn Rising", str(srt), "--file", str(ms))
+check("Not in the transcript: Dedication; Chapter 2: Noon; Chapter 3: Dusk" in o, "chapters not in it, named once", o)
+rc, o, e = run("narration", "Dawn Rising", str(srt))
+check(rc == 1 and "which manuscript" in e, "no manuscript named and no freeze: it asks", o + e)
+aud, tr = tmp / "audio", tmp / "transcripts"
+aud.mkdir()
+tr.mkdir()
+for n in ("00_Opening Credits", "01_Dedication", "02_Chapter 1", "03_Chapter 2", "10_Chapter 3", "11_Closing Credits"):
+    (aud / f"{n}.mp3").write_bytes(b"x")
+rc, o, e = run("chapters", "Dawn Rising", str(aud), "--file", str(ms))
+check(rc == 0 and "all there and in order" in o and "no retail sample" in o, "chapters: a whole set", o + e)
+(aud / "10_Chapter 3.mp3").rename(aud / "02b_Chapter Three.mp3")
+(aud / "11_Closing Credits.mp3").rename(aud / "02c_Closing Credits.mp3")
+(aud / "04_Chapter 2 take 2.mp3").write_bytes(b"x")
+(aud / "01_Dedication.mp3").unlink()
+rc, o, e = run("chapters", "Dawn Rising", str(aud), "--file", str(ms))
+check(rc == 1 and "'Chapter 2: Noon' comes after 'Chapter 3: Dusk'" in o and "Chapter 2: Noon: twice" in o
+      and "missing: Dedication" in o and "should come last" in o,
+      "chapters: out of order, twice, missing, and credits in the wrong place", o + e)
+(tr / "02_Chapter 1.txt").write_text("Chapter two. Noon. By noon the heat")
+rc, o, e = run("chapters", "Dawn Rising", str(aud), "--file", str(ms), "--transcripts", str(tr))
+check("the name says 'Chapter 1: Dawn', and the reader says 'Chapter 2: Noon'" in o, "chapters: what the reader says", o)
+run("freeze", "Dawn Rising", "--file", str(ms), "--milestone", "first edition")
+v2 = tmp / "dawn-v2.md"
+v2.write_text(ms.read_text().replace("heavy on the road", "heavy upon the road").replace("# Chapter 3: Dusk", "# Chapter 3: Evening")
+              .replace("He counted them twice. Then he sat and waited for his father. The dog slept.\n\n", "")
+              + "\nHe counted them twice. Then he sat and waited for his father. The dog slept.\n\n# Chapter 4: Night\n\n"
+              "That night the letter was read aloud for the first time, and nobody slept.\n")
+rc, o, e = run("editions", "Dawn Rising", "--from", "first edition", "--to", str(v2), "--write")
+check(rc == 0 and "1 corrected, 0 rewritten, 1 new, 1 moved, 0 taken out" in o and "[-on-]{+upon+}" in o
+      and "New chapters: Chapter 4: Night" in o and "Chapter 3: Dusk is now Chapter 3: Evening" in o
+      and "moved here from Chapter 1: Dawn" in o, "editions: corrected, moved, new, and renamed, told apart", o + e)
+guide = next((kit / "author/editions").glob("*.md")).read_text().split("\n---\n")[0]
+check("New chapter: Chapter 4: Night" in guide and "material from Chapter 1: Dawn is now in Chapter 3: Evening" in guide
+      and "1 small ones" in guide and "nobody slept" not in guide, "the reader's guide: no passage in it", guide)
+for a in (["spelling", "judgement=judgment"], ["capital", "Promised Land"], ["numerals", "words-under-100"],
+          ["scripture", "full"], ["range", "en"]):
+    rc, o, e = run("style", "Valley", "set", *a)
+    check(rc == 0, "style set " + a[0], o + e)
+sty = tmp / "style.md"
+sty.write_text("""# Chapter 1
+
+Judgement came to the promised land after 40 years, at 7 a.m., as Gen. 12:1-3 and page 12 say. \u201cThe judgement of 12
+men,\u201d he said, "in the promised land." The Promised Land had 144 springs.
+""")
+rc, o, e = run("style", "Valley", "check", str(sty))
+check(rc == 1 and "4 to look at" in o and "\u201cJudgement\u201d \u2192 \u201cJudgment\u201d" in o
+      and "\u201c40\u201d \u2192 \u201cforty\u201d" in o and "\u201cGenesis 12:1\u20133\u201d" in o
+      and "\u201cpromised land\u201d \u2192 \u201cPromised Land\u201d" in o,
+      "style check: spelling, capitals, numerals, scripture; nothing inside quotation marks", o + e)
+rc, o, e = run("style", "Valley", "set", "numerals", "sometimes")
+check(rc == 1 and "numerals words-under-100" in e, "a rule it doesn't know is refused", e)
+rc, o, e = run("style", "Valley")
+check("Spelling: judgment, not judgement" in o and "Capitals: Promised Land" in o, "the sheet, shown", o)
 
 shutil.rmtree(tmp)
 print(f"\n{'FAILED' if fails else 'passed'}: kit-author, {len(fails)} failure(s)")

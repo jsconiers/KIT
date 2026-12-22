@@ -170,6 +170,36 @@ r = subprocess.run([sys.executable, str(REPO / "shared/bin/todo"), "due", "2", "
                    text=True, env=ENV, timeout=60)
 ok(r.returncode != 0 and "isn't a date" in r.stderr, "a word that isn't a date changes nothing", r.stderr)
 
+# -- 1.8.46: a to-do that needs one unbroken stretch
+ENV["KIT_TODAY"], ENV["KIT_NOW"] = "2026-12-21", "2026-12-21T07:00:00"
+(KIT / "QUEUE.md").write_text("# Queue\n\n## Sam\n\n- [ ] **Write the design** [work] [unbroken]: due 21-Dec-2026 ~2h\n"
+                              "- [ ] **Read** : due 21-Dec-2026 ~20m [unbroken 45m]\n\n## Done\n", encoding="utf-8")
+owner = [ln for ln in CONFIG.read_text(encoding="utf-8").splitlines() if ln.startswith("OWNER_NAME")]
+if owner:
+    name = owner[0].split("=", 1)[1].strip('"')
+    q = KIT / "QUEUE.md"
+    q.write_text(q.read_text(encoding="utf-8").replace("## Sam", f"## {name}"), encoding="utf-8")
+
+
+def day_of(rows, d="2026-12-21"):
+    return [{"title": f"m{i}", "start": f"{d}T{a}:00", "end": f"{d}T{b}:00", "all_day": False, "attendees": 3}
+            for i, (a, b) in enumerate(rows)]
+
+
+quarters = [(f"{h:02d}:15", f"{h + 1:02d}:00") for h in range(9, 17)]          # eight free quarters, two hours in all
+EVENTS.write_text(json.dumps(day_of(quarters) + day_of([("09:00", "12:00")], "2026-12-22")), encoding="utf-8")
+p = json.loads(fit("--as-json").stdout or "{}")
+u = {x["title"]: x for x in p.get("unbroken", [])}
+ok(p.get("free") == 120 and u["Write the design"]["at"] is None and u["Write the design"]["longest_open"] == 15
+   and u["Write the design"]["next"] == "2026-12-22T12:00:00", "eight free quarters don't hold two hours", p)
+r = fit("brief")
+ok("needs 2h in one stretch, and the longest open one is 15m; Tue 22-Dec has it from 12:00" in r.stdout
+   and "**Write the design** [work]" in r.stdout, "the brief says so, with the next day that has it", r.stdout)
+EVENTS.write_text(json.dumps(day_of([("09:00", "11:00"), ("13:00", "16:15")])), encoding="utf-8")
+p = json.loads(fit("--as-json").stdout or "{}")
+u = {x["title"]: x["at"] for x in p.get("unbroken", [])}
+ok(u == {"Write the design": "11:00", "Read": "16:15"}, "two hours in a row do; each in the smallest that holds it", p)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nday fit tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

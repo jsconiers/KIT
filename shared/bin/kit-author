@@ -62,6 +62,32 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                                       decoded with ffmpeg if it's installed, else macOS's own afconvert; WAV masters
                                       are read as they are. --write saves the report in author/audio/. Exits 1 when
                                       something must be fixed. The files are only read
+  kit-author narration "TITLE" TRANSCRIPT... [--file MANUSCRIPT | --milestone M] [--chapter N] [--write]
+                                      the audiobook's transcript (.txt, .srt, .vtt; one you made, on this computer)
+                                      against the manuscript, or against a freeze of it (1.8.46): a pickup list by
+                                      chapter of sentences left out, lines read twice, likely substitutions, and
+                                      extra words, with the time in the recording when the transcript has times.
+                                      --chapter checks one chapter's file; --write saves it in author/audio/. Exits 1
+                                      when there's something to pick up
+  kit-author chapters "TITLE" FILE...|FOLDER [--file MANUSCRIPT] [--transcripts FOLDER]
+                                      the audiobook's files, in name order, against the book's table of contents
+                                      (1.8.46): a chapter missing, there twice, or out of order, and credits in the
+                                      wrong place; with --transcripts (a transcript named like each file), what the
+                                      reader says first is checked against the file's name. Exits 1 when something's
+                                      wrong
+  kit-author editions "TITLE" --from OLD --to NEW [--write]
+                                      what changed between two editions, by chapter (1.8.46; OLD and NEW are files, or
+                                      the names of freezes): corrections, rewritten passages, new material, passages
+                                      moved, and passages taken out, for you; --write also drafts the reader's guide
+                                      in author/editions/ (never a passage in full), for you to finish
+  kit-author style SERIES             a series' style sheet (1.8.46): spellings, capitals, numerals, and how scripture
+                                      is cited
+  kit-author style SERIES set spelling "judgement=judgment" | set capital "Promised Land"
+                  | set numerals words-under-100|digits|off | set scripture full|short|off | set range en|hyphen|off
+                  | unset spelling "judgement" | unset capital "Promised Land"
+  kit-author style SERIES check FILE... [--write]
+                                      where the manuscripts depart from it, each with the change to make; words
+                                      inside quotation marks are left alone. The manuscript is never changed
   kit-author pace "TITLE" --target WORDS --deadline DATE [--file PATH] [--chapters N]
                                       a manuscript's writing goal (1.8.31): the words to reach by a date (the draft
                                       due to your editor, say), the manuscript Kit counts (a .docx, .md, or .txt, or
@@ -295,7 +321,7 @@ def write(path, text, private=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     if private:
         os.chmod(path.parent, 0o700)
-        for top in (ROYAL, READERS, BLURBS, FREEZE):
+        for top in (ROYAL, READERS, BLURBS, FREEZE, DIR / "audio", DIR / "editions", DIR / "style" / "checks"):
             if (path.parent == top or top in path.parent.parents) and not (top / ".gitignore").exists():
                 # Keeps the royalties, the reader team, and the endorsements out of Kit's folder history, whatever
                 # the folder's own .gitignore says.
@@ -1756,6 +1782,291 @@ def cmd_printcheck(argv):
     return 1 if rep["fails"] else 0
 
 
+# ------------------------------------------------------------------ the audiobook, two editions, a style (1.8.46)
+def manuscripts():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_manuscript
+    return kit_manuscript
+
+
+def edition(b, which):
+    """(paragraphs, what it's called) of a manuscript file, or of a freeze by its milestone's name."""
+    p = pathlib.Path(os.path.expanduser(which))
+    if p.suffix.lower() in MS_SUFFIXES or p.is_file():
+        return labelled(p), p.name
+    hit = [fz for _f, fz in freezes(b) if fz["milestone"].lower() == which.strip().lower()]
+    if not hit:
+        raise Fail(f"{which!r} isn't a file, or a freeze of {b['title']}"
+                   + (f" ({', '.join(fz['milestone'] for _f, fz in freezes(b))})" if freezes(b) else ""))
+    return [tuple(x) for x in hit[-1]["paragraphs"]], f"the freeze {hit[-1]['milestone']}"
+
+
+def the_manuscript(b, file, milestone):
+    if file or milestone:
+        return edition(b, file or milestone)
+    have = freezes(b)
+    if have:
+        return edition(b, have[-1][1]["milestone"])
+    raise Fail(f"which manuscript of {b['title']}? --file MANUSCRIPT (or freeze it first: kit-author freeze)")
+
+
+def chapter_pick(paras, want):
+    """The paragraphs of the chapters WANT names: a number, or words of the title."""
+    km = manuscripts()
+    toc = list(dict.fromkeys(c for c, _n, _t in paras))
+    got = km.section_of(f"chapter {want}" if km.number_of(want) else want, toc)
+    if not got or got[0] != "chapter":
+        raise Fail(f"no chapter {want!r} ({'; '.join(toc[:12])})")
+    return [p for p in paras if p[0] == toc[got[1]]]
+
+
+def read_text(path):
+    path = pathlib.Path(os.path.expanduser(path))
+    try:
+        return path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as e:
+        raise Fail(f"can't read {path} ({e.strerror or type(e).__name__})")
+
+
+def cmd_narration(argv):
+    argv = list(argv)
+    file, milestone, chapter = opt(argv, "--file"), opt(argv, "--milestone"), opt(argv, "--chapter")
+    save, as_json = "--write" in argv, "--json" in argv
+    argv = [a for a in argv if a not in ("--write", "--json")]
+    if len(argv) < 2:
+        raise Fail('narration "TITLE" TRANSCRIPT... [--file MANUSCRIPT | --milestone M] [--chapter N] [--write]')
+    b = find_book(books(), argv[0])
+    km = manuscripts()
+    paras, name = the_manuscript(b, file, milestone)
+    if chapter:
+        paras = chapter_pick(paras, chapter)
+    heard = [w for f in argv[1:] for w in km.transcript_words(read_text(f))]
+    if not heard:
+        raise Fail("the transcript has no words in it")
+    many_files = len(argv) > 2
+    rep = km.narration(paras, heard)
+    if as_json:
+        print(json.dumps(rep, indent=1, ensure_ascii=False))
+        return 1 if rep["found"] else 0
+    share = 100 * rep["matched"] / max(1, rep["words"])
+    lines = [f"{b['title']}: the narration against {name}: {len(rep['found'])} to listen to; {share:.1f}% of the words "
+             "line up."]
+    if rep["matched"] * 5 < rep["words"] and not chapter:
+        lines.append("Most of the book isn't in this transcript: for one chapter's recording, add --chapter N.")
+    if rep["missing"]:
+        lines.append("Not in the transcript: " + "; ".join(rep["missing"]))
+    last = None
+    for f in rep["found"]:
+        if f["chapter"] != last:
+            last = f["chapter"]
+            lines += ["", f"## {last}"]
+        when = f" [{km.clock(f['at'])}]" if f["at"] is not None and not many_files else ""
+        what = {"left out": f"left out: {f['book']}", "read twice": f"read twice: \u201c{f['read']}\u201d",
+                "extra": f"not in the book: \u201c{f['read']}\u201d",
+                "substitution": f"the book has \u201c{f['book']}\u201d, the reader \u201c{f['read']}\u201d"}[f["kind"]]
+        lines.append(f"- [ ]{when} paragraph {f['para']}: {what}")
+    text = "\n".join(lines)
+    print(text)
+    if save:
+        out = DIR / "audio" / f"pickups-{slug(b['title'], 40)}-{today().isoformat()}.md"
+        write(out, f"# Pickup list: {b['title']}\n\n{text}\n", private=True)
+        print(f"Saved: {out}")
+    return 1 if rep["found"] or rep["missing"] and not chapter else 0
+
+
+AUDIO_SUFFIXES = (".mp3", ".wav", ".m4a", ".m4b", ".aac", ".flac", ".aif", ".aiff")
+
+
+def cmd_chapters(argv):
+    argv = list(argv)
+    file, milestone, heard, as_json = opt(argv, "--file"), opt(argv, "--milestone"), opt(argv, "--transcripts"), \
+        "--json" in argv
+    argv = [a for a in argv if a != "--json"]
+    if len(argv) < 2:
+        raise Fail('chapters "TITLE" FILE...|FOLDER [--file MANUSCRIPT] [--transcripts FOLDER]')
+    b = find_book(books(), argv[0])
+    km = manuscripts()
+    paras, name = the_manuscript(b, file, milestone)
+    toc = [c for c in dict.fromkeys(c for c, _n, _t in paras) if c != "the opening"]
+    if not toc:
+        raise Fail(f"{name} has no chapters Kit can see (a heading, or a line that starts with Chapter)")
+    files = []
+    for a in argv[1:]:
+        p = pathlib.Path(os.path.expanduser(a))
+        if p.is_dir():
+            files += [x for x in p.iterdir() if x.suffix.lower() in AUDIO_SUFFIXES and not x.name.startswith(".")]
+        elif p.is_file():
+            files.append(p)
+        else:
+            raise Fail(f"no such file: {a}")
+    if not files:
+        raise Fail("no audio files there")
+    files.sort(key=lambda p: km.natural(p.name))
+    spoken = {}
+    if heard:
+        folder = pathlib.Path(os.path.expanduser(heard))
+        for p in files:
+            t = next((folder / (p.stem + s) for s in (".txt", ".srt", ".vtt") if (folder / (p.stem + s)).is_file()), None)
+            if t:
+                spoken[p.stem] = read_text(t)
+    rep = km.chapter_order(toc, [p.stem for p in files], spoken)
+    if heard and len(spoken) < len(files):
+        rep["notes"].append(f"{len(files) - len(spoken)} file(s) with no transcript in {folder.name}: checked by name only")
+    if as_json:
+        print(json.dumps(rep, indent=1, ensure_ascii=False))
+        return 1 if rep["problems"] else 0
+    print(f"{b['title']}: {len(files)} file(s) against the {len(toc)} chapters in {name}")
+    for f, what in rep["rows"]:
+        print(f"  {f}: {what}")
+    for p in rep["problems"]:
+        print(f"FIX   {p}")
+    for p in rep["notes"]:
+        print(f"note  {p}")
+    if not rep["problems"]:
+        print("The files are all there and in order.")
+    return 1 if rep["problems"] else 0
+
+
+def cmd_editions(argv):
+    argv = list(argv)
+    was, now, save, as_json = opt(argv, "--from"), opt(argv, "--to"), "--write" in argv, "--json" in argv
+    argv = [a for a in argv if a not in ("--write", "--json")]
+    if not argv or not was or not now:
+        raise Fail('editions "TITLE" --from OLD --to NEW [--write] (a file, or a freeze\'s name)')
+    b = find_book(books(), " ".join(argv))
+    km = manuscripts()
+    (old, old_name), (new, new_name) = edition(b, was), edition(b, now)
+    rep = km.editions(old, new)
+    if as_json:
+        print(json.dumps(rep, indent=1, ensure_ascii=False))
+        return 0
+    say = lambda t: "\u201c" + km.clip(t.split(), 12) + f"\u201d ({len(t.split())} words)"  # noqa: E731
+    lines = [f"{b['title']}: {old_name} to {new_name}: {len(rep['corrected'])} corrected, {len(rep['rewritten'])} "
+             f"rewritten, {len(rep['added'])} new, {len(rep['moved'])} moved, {len(rep['removed'])} taken out "
+             "(paragraphs)."]
+    for title, key in (("New chapters", "chapters_added"), ("Chapters taken out", "chapters_removed")):
+        if rep[key]:
+            lines.append(f"{title}: " + "; ".join(rep[key]))
+    if rep["chapters_renamed"]:
+        lines.append("Chapters renamed: " + "; ".join(f"{x} is now {y}" for x, y in rep["chapters_renamed"]))
+    chapters = list(dict.fromkeys(c for c, _n, _t in new))
+    for c in chapters:
+        rows = [f"corrected, paragraph {n}: {word_diff(x, y)}" for ch, n, x, y in rep["corrected"] if ch == c] \
+            + [f"rewritten, paragraph {n}: now {say(y)}" for ch, n, _x, y in rep["rewritten"] if ch == c] \
+            + [f"new, paragraph {n}: {say(t)}" for ch, n, t in rep["added"] if ch == c] \
+            + [f"moved here from {'earlier or later in it' if x == c else x}: {say(t)}" for x, y, t in rep["moved"] if y == c]
+        if rows:
+            lines += ["", f"## {c}"] + [f"- {r}" for r in rows]
+    if rep["removed"]:
+        lines += ["", "## Taken out"] + [f"- from {ch}: {say(t)}" for ch, _n, t in rep["removed"]]
+    print("\n".join(lines))
+    if save:
+        guide = [f"# What's new in this edition of {b['title']}", "",
+                 "_A draft from the two manuscripts. Say why in your own words, and take out what readers don't need._", ""]
+        new_words = {}
+        for ch, _n, t in rep["added"]:
+            new_words[ch] = new_words.get(ch, 0) + len(t.split())
+        for ch in rep["chapters_added"]:
+            guide.append(f"- **New chapter: {ch}.** [What it adds.]")
+        for ch, n in new_words.items():
+            if ch not in rep["chapters_added"]:
+                guide.append(f"- **New in {ch}:** about {n:,} words. [What they add.]")
+        for x, y in rep["chapters_renamed"]:
+            guide.append(f"- **{x}** is now called **{y}**.")
+        for ch in dict.fromkeys(ch for ch, *_ in rep["rewritten"]):
+            guide.append(f"- **Revised in {ch}:** {sum(1 for r in rep['rewritten'] if r[0] == ch)} passage(s). [What "
+                         "changed, and why.]")
+        for x, y in dict.fromkeys((x, y) for x, y, _t in rep["moved"]):
+            guide.append(f"- **Moved:** " + (f"material within {y} is in a new order." if x == y else
+                                             f"material from {x} is now in {y}."))
+        for ch in dict.fromkeys(ch for ch, _n, _t in rep["removed"]):
+            guide.append(f"- **Taken out of {ch}:** [what, and why].")
+        if rep["corrected"]:
+            guide.append(f"- **Corrections:** {len(rep['corrected'])} small ones, in "
+                         + ", ".join(dict.fromkeys(ch for ch, *_ in rep["corrected"])) + ".")
+        out = DIR / "editions" / f"{slug(b['title'], 40)}-{today().isoformat()}.md"
+        write(out, "\n".join(guide) + "\n\n---\n\nFor you, not for readers:\n\n" + "\n".join(lines) + "\n", private=True)
+        print(f"Saved: {out}")
+    return 0
+
+
+STYLES = DIR / "style"
+
+
+def cmd_style(argv):
+    argv = list(argv)
+    if not argv:
+        have = sorted(p.stem for p in STYLES.glob("*.json")) if STYLES.is_dir() else []
+        print("Style sheets: " + (", ".join(have) if have else 'none yet (kit-author style SERIES set spelling "a=b")'))
+        return 0
+    series, sub, rest = argv[0], argv[1] if len(argv) > 1 else "show", argv[2:]
+    path = STYLES / f"{slug(series)}.json"
+    d = jload(path, {"series": series})
+    if sub in ("set", "unset"):
+        kind, value = (rest[0].lower() if rest else ""), " ".join(rest[1:]).strip()
+        choices = {"numerals": r"words-under-\d+|digits|off", "scripture": "full|short|off", "range": "en|hyphen|off"}
+        if kind == "spelling" and value:
+            other, _, want = (x.strip() for x in value.partition("="))
+            if sub == "unset":
+                d.get("spelling", {}).pop(other, None)
+            elif not other or not want or other == want:
+                raise Fail('set spelling "the one to change=the one you use"')
+            else:
+                d.setdefault("spelling", {}).pop(want, None)
+                d["spelling"][other] = want
+        elif kind == "capital" and value:
+            d["capitals"] = sorted({c for c in d.get("capitals", []) if c.lower() != value.lower()}
+                                   | ({value} if sub == "set" else set()))
+        elif kind in choices and sub == "set" and re.fullmatch(choices[kind], value):
+            d[kind] = "" if value == "off" else value
+        else:
+            raise Fail('style SERIES set spelling "a=b" | capital "Words" | numerals words-under-100|digits|off | '
+                       "scripture full|short|off | range en|hyphen|off")
+        write(path, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+        print(f"{series}: {kind} {'set' if sub == 'set' else 'taken off'}: {value}")
+        return 0
+    if sub == "check":
+        save = "--write" in rest
+        files = [f for f in rest if not f.startswith("--")]
+        if not files:
+            raise Fail("style SERIES check FILE... [--write]")
+        if not path.exists():
+            raise Fail(f'no style sheet for {series} yet: kit-author style {series} set spelling "a=b"')
+        total, lines = 0, []
+        for f in files:
+            got = manuscripts().style_check(d, labelled(f))
+            total += len(got)
+            lines += ["", f"## {pathlib.Path(f).name}: {len(got)} to look at"]
+            last = None
+            for x in got:
+                if x["chapter"] != last:
+                    last = x["chapter"]
+                    lines.append(f"{last}:")
+                lines.append(f"- [ ] paragraph {x['para']}: \u201c{x['found']}\u201d \u2192 \u201c{x['want']}\u201d "
+                             f"({x['why']}): \u2026{x['near']}\u2026")
+        text = "\n".join(lines).strip()
+        print(text)
+        if save:
+            out = STYLES / "checks" / f"{slug(series, 40)}-{today().isoformat()}.md"
+            write(out, f"# Style check: {series}\n\n{text}\n", private=True)
+            print(f"Saved: {out}")
+        return 1 if total else 0
+    if sub != "show":
+        raise Fail("style SERIES [show] | set ... | unset ... | check FILE...")
+    if not path.exists():
+        print(f'No style sheet for {series} yet: kit-author style {series} set spelling "judgement=judgment"')
+        return 0
+    print(f"{series}: style sheet")
+    for other, want in sorted((d.get("spelling") or {}).items()):
+        print(f"  Spelling: {want}, not {other}")
+    if d.get("capitals"):
+        print("  Capitals: " + ", ".join(d["capitals"]))
+    for k, name in (("numerals", "Numerals"), ("scripture", "Scripture references"), ("range", "Verse ranges")):
+        if d.get(k):
+            print(f"  {name}: {d[k].replace('-', ' ') if k == 'numerals' else d[k]}")
+    return 0
+
+
 # ------------------------------------------------------------------ writing pace (1.8.31)
 # ------------------------------------------------------------------ the editorial freeze (1.8.40)
 def labelled(path):
@@ -2629,7 +2940,8 @@ def main(argv):
     cmds = {"book": cmd_book, "books": cmd_books, "launch": cmd_launch, "bible": cmd_bible, "royalties": cmd_royalties,
             "dashboard": cmd_dashboard, "brief": cmd_brief, "readers": cmd_readers, "printcheck": cmd_printcheck,
             "audiocheck": cmd_audiocheck,
-            "pace": cmd_pace, "blurbs": cmd_blurbs, "freeze": cmd_freeze, "rights": cmd_rights}
+            "pace": cmd_pace, "blurbs": cmd_blurbs, "freeze": cmd_freeze, "rights": cmd_rights,
+            "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "style": cmd_style}
     try:
         if not argv:
             return cmd_overview([])

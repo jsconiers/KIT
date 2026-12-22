@@ -124,6 +124,51 @@ ok(r.returncode == 0 and "kitmail: before you send this draft, check:" in r.stdo
    and "attached" in r.stdout and "who owns the rollback runbook" in r.stdout,
    "the gate says what it found and still lets the draft open (exit 0)", r.stdout + r.stderr)
 
+# 1.8.46: crossed replies
+from datetime import datetime  # noqa: E402
+DRAFT = """Hi Pat,
+
+Who owns the rollback runbook for the cutover?
+
+The cutover window is Saturday 02:00, and I'll have the firewall rules in by Friday.
+
+Thanks for the lab notes, they were clear.
+"""
+THREAD = """From: Pat Lee <pat@example.com>
+To: alex@example.com
+Date: 21-Dec-2026 09:00
+Subject: Cutover plan
+
+What window works for you?
+=== message
+From: Alex Rivera <alex@example.com>
+To: pat@example.com
+Date: 21-Dec-2026 10:30
+Subject: Re: Cutover plan
+
+The cutover window moved to Monday 01:00 on my side.
+=== message
+From: Pat Lee <pat@example.com>
+To: alex@example.com
+Date: 21-Dec-2026 11:00
+Subject: Re: Cutover plan
+
+Dana owns the rollback runbook for the cutover. The cutover window is now Sunday 03:00. Can you confirm?
+"""
+c = tc.crossed(DRAFT, THREAD, datetime(2026, 12, 21, 10, 0))
+ok(c["new"] == 1 and len(c["answered"]) == 1 and "Dana owns" in c["answered"][0][1]
+   and [(n, w) for n, _s, _t, w in c["outdated"]] == [(3, "it gives another date or figure")],
+   "a message that landed: the question it answers, the paragraph it dates; your own message isn't news", c)
+ok(tc.crossed(DRAFT, THREAD, datetime(2026, 12, 21, 12, 0)) == {"new": 0, "answered": [], "outdated": []},
+   "nothing newer: nothing said")
+df, tf2 = TMP / "draft.txt", TMP / "thread2.txt"
+df.write_text(DRAFT)
+tf2.write_text(THREAD)
+r = subprocess.run([sys.executable, str(REPO / "shared/bin/kit-cooloff"), "crossed", "--draft", str(df), "--thread",
+                    str(tf2), "--since", "21-Dec-2026 10:00"], capture_output=True, text=True, env=env, timeout=60)
+ok(r.returncode == 1 and "You ask: \u201cWho owns the rollback runbook" in r.stdout and "Your paragraph 3" in r.stdout
+   and df.read_text() == DRAFT, "kit-cooloff crossed shows both sides, and leaves the draft alone", r.stdout + r.stderr)
+
 import shutil  # noqa: E402
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nthread check tests: {P} passed, {F} failed")

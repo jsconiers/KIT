@@ -70,7 +70,7 @@ events.write_text(json.dumps([
     ev("Lunch", "11:30", "12:30", "Riverside church hall"),                       # same place: fine
     ev("Pastoral visit", "13:00", "14:00", "Memorial Hospital, room 4"),           # 30 min gap, 70 + 10 needed
     ev("Vendor call", "14:00", "14:30", "https://example.com/meet/123"),           # online: no drive
-    ev("Staff meeting", "14:30", "15:30", "Office"),                               # online then office: no hop
+    ev("Staff meeting", "15:10", "15:40", "Office"),                               # 40 min free after the call: fine
     ev("Dentist", "16:00", "17:00", "Elm Street Dental"),                          # a place not named
     ev("Team offsite", "09:00", "17:00", "Office", all_day=True),                   # all-day: never counts
     ev("Declined thing", "15:30", "16:00", "Riverside", my_response="declined"),
@@ -113,6 +113,23 @@ check("MYEDIT" in mine.read_text() and len(names) == 3 and mine.name.replace(".m
 rc, out = run("--json", str(events), "--days", "1", "--draft")
 check(sorted(p.name for p in (kit / "briefs/drafts").glob("travel-*.md")) == names, "and again: no pile of copies")
 check(events.read_text() == before, "the calendar is never changed")
+
+# 1.8.46 (R22): a call between two places doesn't move you, and uses up the drive's time
+def hops(*evs):
+    events.write_text(json.dumps(list(evs)))
+    return json.loads(run("--json", str(events), "--days", "1", "--as-json")[1])["hops"]
+
+
+a, b = ev("One", "09:00", "10:00", "Office"), ev("Two", "10:15", "11:00", "Riverside church")
+zoom = ev("Call", "10:00", "10:15", "https://example.com/zoom")
+one, two = hops(a, b), hops(a, zoom, b)
+check(len(one) == len(two) == 1 and two[0]["taken"] == 15 and two[0]["short"] == one[0]["short"] + 15,
+      "a call in the gap: the warning stays, and says more", (one, two))
+late = ev("Two", "11:10", "12:00", "Riverside church")
+check(not hops(a, late) and len(hops(a, ev("Call", "10:10", "10:40", "Zoom"), ev("Call 2", "10:30", "10:50", "Zoom"),
+                                     late)) == 1, "enough time, until two calls take it")
+check(hops(a, ev("Somewhere", "10:00", "10:15", "Elm Street"), b)[0]["taken"] == 15, "a place not named: the same")
+check(not hops(a, zoom, ev("Back", "10:15", "11:00", "Office")), "a call, then the same place: nothing")
 
 shutil.rmtree(tmp, ignore_errors=True)
 print()

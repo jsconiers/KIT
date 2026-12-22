@@ -5,6 +5,48 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- `kit-errands`: errands by opening hours. You give each place its hours once; `kit-errands plan` makes one trip in the
+  time you have, area by area and earliest closing first, and says which errands will have to wait, and whether
+  that's too late. The morning brief lists the ones needed by today or tomorrow.
+- A to-do that needs one stretch: "[unbroken 90m]" in its line. When the day has the hours but not in one piece,
+  `kit-meetload fit` and the brief name the meeting that splits them, or the next day with the stretch.
+- A call sheet (`kit-touch call`, `calls`, `called`): who to call now, why, what you promised, and their good hours in
+  your time.
+- Crossed replies (`kit-cooloff crossed`): what came in on the thread while you were writing, beside the questions in
+  your draft it already answers and the paragraphs it may have put out of date.
+- Meeting quorum (`kit-meetprep --quorum`): the roles each decision meeting needs, from memory/context/quorum.md,
+  against who has accepted. The morning brief names one that can't decide as it stands, by role, never by name.
+- A consent agenda for a review board (`kit-signoff consent`): the documents that need only the board's approval, and
+  the ones to discuss, each with its reason.
+- For authors: `kit-author narration` compares an audiobook's transcript with the manuscript and lists what to record
+  again; `chapters` checks its files against the table of contents; `editions` lists what changed between two
+  editions and drafts the reader's guide to it; `style` keeps a series' style sheet and checks manuscripts against it,
+  quotations left alone.
+- The brief as a page for a screen reader (`kit-audio-brief screen`): headings in order, links to what's overdue and
+  what needs a decision, and tables read out as sentences.
+- A support bundle with made-up data (`kit-sandbox bundle`): the files a failure needs with every value replaced, run to
+  see that it still fails the same way, and zipped for you to look over and send.
+- `kit-schema extensions` checks your own commands, brief hooks, previews, and MCP servers against the shared code they
+  call, in this release or the one you're about to install. `kit-update` shows the same before it installs.
+
+### Changed
+- With mail from both Apple Mail and Outlook, when Kit can't tell which account is which it shows a message twice
+  instead of dropping one as a copy. Two different accounts called "Exchange" could lose one.
+- `kit-sandbox dryrun` reports a preview that stopped with an error as not run. It counted as having changed nothing. A
+  preview of your own can say which exit statuses are right for it ("exits") and what it prints ("says").
+
+### Fixed
+- `kit-changes` sees a meeting whose end time alone changed, and tells the days of a repeating meeting apart. Its first
+  run after this update takes a new baseline.
+- A text logged while old ones are being cleared from the text log is kept.
+- The travel check no longer misses a drive you can't make because an online meeting sits between the two places, and
+  counts that meeting's time.
+- `kit-cmdb diff` says when a key is on more than one row instead of comparing only the last of them, and takes two
+  columns as a key. An export that differs only in line endings or a byte-order mark is the same snapshot.
+
 ## [1.8.45] - 2026-12-21
 
 ### Changed

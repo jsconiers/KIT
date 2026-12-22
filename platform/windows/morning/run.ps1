@@ -1186,6 +1186,24 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         $rrrc = Invoke-KitPy $kitMeetprep @("--reviews", "--brief", "--days", (Cfg "REVIEW_READINESS_DAYS" "14")) 240 $rrTxt
         if ($rrrc -ne 0 -or -not (Test-NonEmpty $rrTxt)) { Remove-Item -LiteralPath $rrTxt -Force -ErrorAction SilentlyContinue }
     }
+    # Meeting quorum (kit-meetprep --quorum, once memory\context\quorum.md names your decision meetings; 1.8.46): on the
+    # morning run, the ones in the next week where a role the decision needs hasn't accepted. Roles only, never names.
+    # Nothing when every one can decide. Read-only on the calendar, no model call, [work].
+    if ($Mode -eq "morning" -and (Test-Path -LiteralPath (Join-Path $KitHome "memory\context\quorum.md")) -and
+        (Test-Path -LiteralPath $kitMeetprep)) {
+        $quTxt = Join-Path $briefsDir "extra-quorum.txt"
+        $qurc = Invoke-KitPy $kitMeetprep @("--quorum", "--brief", "--days", "7") 120 $quTxt
+        if ($qurc -ne 0 -or -not (Test-NonEmpty $quTxt)) { Remove-Item -LiteralPath $quTxt -Force -ErrorAction SilentlyContinue }
+    }
+    # Errands (kit-errands brief, once there are some; 1.8.46): on the morning run, the ones needed by today or tomorrow,
+    # and any whose place won't open again before it's needed. Personal, never [work], no "Text:" line. No model call.
+    $kitErrands = Join-Path $binDir "kit-errands"
+    if ($Mode -eq "morning" -and (Test-Path -LiteralPath (Join-Path $KitHome "errands.json")) -and
+        (Test-Path -LiteralPath $kitErrands)) {
+        $erTxt = Join-Path $briefsDir "extra-errands.txt"
+        $errc = Invoke-KitPy $kitErrands @("brief") 60 $erTxt
+        if ($errc -ne 0 -or -not (Test-NonEmpty $erTxt)) { Remove-Item -LiteralPath $erTxt -Force -ErrorAction SilentlyContinue }
+    }
     # Decision journal (DECISION_JOURNAL_BRIEF, default on; 1.8.15): on the weekly review, the decisions whose look-back
     # date has come: work ones ([work]) and personal ones ("(personal)") in sections of their own. No model call.
     $kitDj = Join-Path $binDir "kit-decision-journal"

@@ -855,6 +855,21 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
       || rm -f briefs/extra-review-readiness.txt
     [ -s briefs/extra-review-readiness.txt ] || rm -f briefs/extra-review-readiness.txt
   fi
+  # Meeting quorum (kit-meetprep --quorum, once memory/context/quorum.md names your decision meetings; 1.8.46): on the
+  # morning run, the ones in the next week where a role the decision needs hasn't accepted. Roles only, never names.
+  # Nothing when every one can decide. Read-only on the calendar, no model call, [work].
+  if [ "$MODE" = "morning" ] && [ -f "$KIT/memory/context/quorum.md" ] && [ -f "$KIT/.install/shared/bin/kit-meetprep" ]; then
+    perl -e 'alarm shift; exec @ARGV' 120 python3 "$KIT/.install/shared/bin/kit-meetprep" --quorum --brief --days 7 \
+      > briefs/extra-quorum.txt 2>> "$LOG" || rm -f briefs/extra-quorum.txt
+    [ -s briefs/extra-quorum.txt ] || rm -f briefs/extra-quorum.txt
+  fi
+  # Errands (kit-errands brief, once there are some; 1.8.46): on the morning run, the ones needed by today or tomorrow,
+  # and any whose place won't open again before it's needed. Personal, never [work], no "Text:" line. No model call.
+  if [ "$MODE" = "morning" ] && [ -f "$KIT/errands.json" ] && [ -f "$KIT/.install/shared/bin/kit-errands" ]; then
+    perl -e 'alarm shift; exec @ARGV' 60 python3 "$KIT/.install/shared/bin/kit-errands" brief \
+      > briefs/extra-errands.txt 2>> "$LOG" || rm -f briefs/extra-errands.txt
+    [ -s briefs/extra-errands.txt ] || rm -f briefs/extra-errands.txt
+  fi
   # Decision journal (DECISION_JOURNAL_BRIEF, default on; 1.8.15): on the weekly review, the decisions whose look-back
   # date has come: work ones ([work]) and personal ones ("(personal)") in sections of their own. No model call.
   if [ "$MODE" = "weekly" ] && [ "${DECISION_JOURNAL_BRIEF:-on}" != "off" ] && [ -f "$KIT/decision-journal/journal.md" ] \

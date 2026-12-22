@@ -60,7 +60,7 @@ NEVER_OUTSIDE = ["~/.claude/", "~/.claude.json", "~/.local/bin/", "~/Library/Lau
                  "~/Library/Application Support/Claude/", "~/AppData/Roaming/Claude/"]
 RUN_WRITABLE = ["briefs", "journal"]
 # Protected even before they exist, so that a run can't start one either.
-PROTECTED_IN_KIT = ["QUEUE.md", "STATUS.md", "dates.json", "expiry.json", "touch.json", "letters/", "feedback/",
+PROTECTED_IN_KIT = ["QUEUE.md", "STATUS.md", "dates.json", "expiry.json", "touch.json", "errands.json", "letters/", "feedback/",
                     "author/", "library/", "audit/", "outbox/"]
 SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 # Kit's commands that change its records or settings. The owner's allow rules name them this way (Kit's installer
@@ -77,15 +77,15 @@ RECORD_COMMANDS = [
     ("kit-tradeinsights tag", "the setup ledger (journal/setups.json)"),
     ("kit-tradeinsights conditions", "the setup ledger (journal/setups.json)"),
     ("kit-author", "the author's records"), ("kit-dates", "the important dates list"),
-    ("kit-touch", "the keep-in-touch list"), ("kit-library deliver", "the library's output folder"),
-    ("kit-library index", "the library's catalog"), ("kit-library flush", "the library's catalog"),
-    ("kit-letter", "letters and the saved signature"), ("kit-settings", "Kit's settings"),
-    ("kit-config", "Kit's settings"), ("kit-answers apply", "the question trackers"),
-    ("kit-bundle", "shared documents"), ("kit-fitness add", "the register (fitness/register.json)"),
-    ("kit-fitness measure", "the register"), ("kit-fitness set", "the register"),
-    ("kit-fitness retire", "the register"), ("kit-fitness restore", "the register"),
-    ("kit-inplace", "shared documents"), ("kit-derive build", "the copies' files"),
-    ("kit-derive push", "shared documents"),
+    ("kit-touch", "the keep-in-touch list"), ("kit-errands", "the errand list"),
+    ("kit-library deliver", "the library's output folder"), ("kit-library index", "the library's catalog"),
+    ("kit-library flush", "the library's catalog"), ("kit-letter", "letters and the saved signature"),
+    ("kit-settings", "Kit's settings"), ("kit-config", "Kit's settings"),
+    ("kit-answers apply", "the question trackers"), ("kit-bundle", "shared documents"),
+    ("kit-fitness add", "the register (fitness/register.json)"), ("kit-fitness measure", "the register"),
+    ("kit-fitness set", "the register"), ("kit-fitness retire", "the register"),
+    ("kit-fitness restore", "the register"), ("kit-inplace", "shared documents"),
+    ("kit-derive build", "the copies' files"), ("kit-derive push", "shared documents"),
     ("kit-comments", "a new copy of a document (never the original), and the project's comment list"),
     ("kit-glossary", "the project's glossary, and a new copy of a document (never the original)"),
     ("kit-upkeep", "the home upkeep list"), ("kit-selfeval", "review drafts from Kit's notes"),

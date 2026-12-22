@@ -8,6 +8,12 @@
   kit-audio-brief --script [--named | --counts] [--date D]
                                     print what it would say, and make no audio
   kit-audio-brief voices            the voices this computer has
+  kit-audio-brief screen [--date D] [--side work] [--file BRIEF.md] [--print]
+                                    the brief as a page for a screen reader (1.8.46), briefs/screen/brief-DATE.html:
+                                    headings in order, links at the top to what's overdue and what needs a decision,
+                                    links that say where they go, and each table read out as sentences. It's your whole
+                                    brief, so it stays on this computer, readable only by you; --side work makes it
+                                    from the work copy
 
 What it says. By default (AUDIO_BRIEF_DETAIL="counts"), today's personal text (briefs/latest-text-personal.txt:
 the counts and pointers your phone already gets), made to read aloud. With --named (or AUDIO_BRIEF_DETAIL=
@@ -353,7 +359,49 @@ def voices():
     return []
 
 
+def cmd_screen(argv):
+    import kit_readable
+    ap = argparse.ArgumentParser(prog=f"{PROG} screen")
+    ap.add_argument("--date")
+    ap.add_argument("--side", choices=("all", "work"), default="all")
+    ap.add_argument("--file")
+    ap.add_argument("--print", action="store_true", dest="show")
+    a = ap.parse_args(argv)
+    try:
+        on = dt.date.fromisoformat(a.date) if a.date else today()
+    except ValueError:
+        print(f"{PROG}: --date {a.date!r}: use YYYY-MM-DD", file=sys.stderr)
+        return 2
+    src = pathlib.Path(a.file).expanduser() if a.file else KIT / f"briefs/{on.isoformat()}.md"
+    try:
+        md = src.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        print(f"{PROG}: no brief at {src}", file=sys.stderr)
+        return 1
+    if a.side == "work":
+        import kit_audience
+        md = kit_audience.work_only(md)
+    text = kit_readable.page(md, on, f"Brief for {on:%A}, {MONTHS[on.month - 1]} {on.day}")
+    if a.show:
+        print(text)
+        return 0
+    out = KIT / "briefs/screen"
+    out.mkdir(parents=True, exist_ok=True)
+    os.chmod(out, 0o700)
+    if not (out / ".gitignore").exists():
+        (out / ".gitignore").write_text("*\n", encoding="utf-8")
+    dest = out / f"brief-{on.isoformat()}{'-work' if a.side == 'work' else ''}.html"
+    dest.write_text(text, encoding="utf-8")
+    os.chmod(dest, 0o600)
+    for old in sorted(out.glob("brief-*.html"))[:-14]:
+        old.unlink()
+    print(f"{PROG}: {dest.relative_to(KIT).as_posix()}")
+    return 0
+
+
 def main(argv):
+    if argv[:1] == ["screen"]:
+        return cmd_screen(argv[1:])
     if argv[:1] == ["voices"]:
         names = voices()
         print("\n".join(names) if names else f"{PROG}: no speech engine here")

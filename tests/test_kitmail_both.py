@@ -414,6 +414,16 @@ elif key == "draft":
         (plat / "kitmail_both.py").unlink()
         code, out, err = km("inbox")
         ok(code == 1 and "kitmail_both.py isn't installed" in err, "\"both\" without kitmail_both.py: said", err)
+    # Which account is which isn't known (a lookup failed): nothing is taken for a copy (1.8.46).
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("kmb", str(REPO / "platform/mac/mail/kitmail_both.py"))
+    kmb = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kmb)
+    row = {"account": "Exchange", "from": "Pat <pat@example.com>", "subject": "Same", "received": "2026-12-01 09:00"}
+    pair = [("mail", [dict(row, id="1")]), ("outlook", [dict(row, id="2")])]
+    ok([len(r) for _a, r in kmb.without_twins(pair, None)] == [1, 1], "accounts unknown: both are shown, none lost")
+    ok([len(r) for _a, r in kmb.without_twins(pair, {"Exchange": "Exchange"})] == [1, 0],
+       "the same account by address: Outlook's copy is dropped", kmb.without_twins(pair, {"Exchange": "Exchange"}))
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

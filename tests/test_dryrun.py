@@ -85,7 +85,11 @@ fake.chmod(0o755)
     {"name": "fake test mode", "run": ["kit-fakecheck", "test"]},
     {"name": "fake well-behaved preview", "run": ["kit-fakecheck", "show"]},
     {"name": "fake preview writing to home", "run": ["kit-fakecheck", "home"]},
-    {"name": "fake preview, its log allowed", "run": ["kit-fakecheck", "check"], "allow": ["kit/.install/logs/*"]},
+    {"name": "fake preview, its log allowed", "run": ["kit-fakecheck", "check"], "allow": ["kit/.install/logs/*"],
+     "exits": [1]},
+    {"name": "stops early", "run": ["kit-fakecheck", "nothing"], "says": "this is what would happen"},
+    {"name": "an option since taken out", "run": ["kit-lane", "--no-such-option"]},
+    {"name": "a note is fine", "run": ["kit-fakecheck", "show"], "exits": [0, 1], "says": "this is what would happen"},
 ]))
 (live / ".install/dryrun.d/broken.json").write_text("{not json")
 rc, out, err = run("--only", "fake", "--json")
@@ -105,6 +109,14 @@ rc, out, err = run("--only", "fake")
 check("CHANGED SOMETHING: fake check-only run" in out and "kit/.install/logs/fake-status.json (new)" in out
       and "kit/.install/state/restday-held.jsonl (gone)" in out and "- ok: fake well-behaved preview" in out,
       "the plain report says what changed, preview by preview", out[-900:])
+# 1.8.46 (R20): a preview that never got there is no clean result
+rc, out, err = run("--only", "option", "--json")
+got = json.loads(out)
+check(rc == 1 and got[0]["result"] == "couldn't run" and "exit 2" in got[0]["why"], "a wrong option: not run, not ok", got)
+rc, out, err = run("--only", "early", "--json")
+check(rc == 1 and json.loads(out)[0]["result"] == "couldn't run", "one that ends early, exit 0: not run", out)
+rc, out, err = run("--only", "a note", "--json")
+check(rc == 0 and json.loads(out)[0]["result"] == "ok", "one that says its piece: ok", out)
 rc, out, err = run("--only", "broken")
 check(rc == 1 and "couldn't run" in out and "broken.json" in out, "a dryrun.d file that can't be read is reported",
       out)

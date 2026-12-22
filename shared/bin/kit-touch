@@ -15,6 +15,15 @@
                                      read the calendar: "Call with NAME", "Lunch with NAME", "Coffee with
                                      NAME" (and dinner, breakfast, FaceTime, Zoom, visit) update when you last
                                      talked; --add starts tracking the people found there
+  kit-touch call NAME --about "PURPOSE" [--by DATE] [--promised "WHAT YOU SAID YOU'D DO"]
+                [--zone America/Chicago] [--window "10:00-12:00, 14:00-16:00"] [--work]
+                                     a call you mean to make (1.8.46), to anyone, tracked or not; their time zone and
+                                     the hours they like (theirs, not yours) are kept for next time
+  kit-touch calls [--work | --personal] [--json]
+                                     the call sheet: who to call now, then who's next, each with the purpose, what you
+                                     promised, your last note, and their good hours in your time
+  kit-touch called NAME [--note TEXT] | calls drop NAME
+                                     it's made (a tracked person's last contact is noted too), or it isn't needed
   kit-touch brief [--weekly]         lines for the brief ("Keep in touch"); the first "Text:" line is for
                                      the short text
   kit-touch --check                  one line for kit doctor
@@ -425,17 +434,213 @@ def cmd_scan(argv):
     return 0
 
 
+def zone(name):
+    """A time zone by name (America/Chicago) or offset (UTC-6); Fail when it isn't one."""
+    m = re.fullmatch(r"(?i)(?:utc|gmt)([+-]\d{1,2})(?::?(\d{2}))?", name.strip())
+    if m:
+        h = int(m.group(1))
+        return dt.timezone(dt.timedelta(hours=h, minutes=int(m.group(2) or 0) * (-1 if h < 0 else 1)))
+    try:
+        import zoneinfo
+        return zoneinfo.ZoneInfo(name.strip())
+    except ImportError:
+        raise Fail("this Python can't look up time zones by name: give the offset, like UTC-6")
+    except Exception:  # noqa: BLE001 - zoneinfo raises several kinds for a name it doesn't have
+        raise Fail(f"no time zone {name!r}: use a name like America/Chicago, or an offset like UTC-6")
+
+
+def window_spans(text):
+    out = []
+    for part in re.split(r"\s*[,;]\s*", text.strip()):
+        m = re.fullmatch(r"(\d{1,2}):?(\d{2})?\s*-\s*(\d{1,2}):?(\d{2})?", part)
+        a, b = ((int(m.group(1)) * 60 + int(m.group(2) or 0), int(m.group(3)) * 60 + int(m.group(4) or 0)) if m
+                else (0, 0))
+        if not m or not 0 <= a < b <= 24 * 60:
+            raise Fail('--window is their good hours, like "10:00-12:00, 14:00-16:00"')
+        out.append((a, b))
+    return out
+
+
+def now_here():
+    at = os.environ.get("KIT_NOW")
+    return (dt.datetime.fromisoformat(at) if at else dt.datetime.now()).astimezone()
+
+
+def good_hours(c, at):
+    """(open now, start, end) of the call's window now or next, in your time; (True, None, None) when none is set."""
+    if not c.get("window"):
+        return True, None, None
+    tz = zone(c["zone"]) if c.get("zone") else at.tzinfo
+    there = at.astimezone(tz)
+    for add in range(0, 8):
+        day = there.date() + dt.timedelta(days=add)
+        if day.weekday() >= 5 and c.get("work"):
+            continue
+        for a, b in window_spans(c["window"]):
+            s, e = (dt.datetime.combine(day, dt.time()).replace(tzinfo=tz) + dt.timedelta(minutes=m) for m in (a, b))
+            if e > there:
+                return s <= there, s.astimezone(), e.astimezone()
+    return False, None, None
+
+
+def find_call(d, name):
+    n = norm(name)
+    hit = [c for c in d.get("calls", []) if norm(c["name"]) == n] or \
+        [c for c in d.get("calls", []) if n and norm(c["name"]).split(" ")[0] == n.split(" ")[0]]
+    if len(hit) != 1:
+        raise Fail(f"no call to {name!r} on the sheet" if not hit else
+                   f"more than one: {', '.join(c['name'] for c in hit)}")
+    return hit[0]
+
+
+def cmd_call(argv):
+    argv = list(argv)
+    about, by, promised = opt(argv, "--about"), opt(argv, "--by"), opt(argv, "--promised")
+    tz, window, work = opt(argv, "--zone"), opt(argv, "--window"), flag(argv, "--work")
+    name = re.sub(r"\s+", " ", " ".join(argv)).strip()[:60]
+    if not name or not about:
+        raise Fail('kit-touch call NAME --about "PURPOSE" [--by DATE] [--promised TEXT] [--zone Z] [--window HOURS]')
+    if tz:
+        zone(tz)
+    if window:
+        window_spans(window)
+    d = load()
+    p = find(d, name, required=False)
+    habits = d.setdefault("hours", {})
+    known = habits.get(norm(p["name"] if p else name), {})
+    c = {"name": p["name"] if p else name, "about": about.strip()[:200], "added": today().isoformat(),
+         "promised": (promised or "").strip()[:200], "by": by_day(by).isoformat() if by else "",
+         "zone": tz or known.get("zone", ""), "window": window or known.get("window", ""),
+         "work": bool(work or (p or {}).get("work"))}
+    if c["zone"] or c["window"]:
+        habits[norm(c["name"])] = {"zone": c["zone"], "window": c["window"]}
+    calls = d.setdefault("calls", [])
+    same = [x for x in calls if norm(x["name"]) == norm(c["name"])]
+    if same:
+        same[0].update({k: v for k, v in c.items() if v and k != "added"})
+        c = same[0]
+    else:
+        calls.append(c)
+    save(d)
+    print("On the call sheet: " + call_line(d, c, now_here()))
+    return 0
+
+
+def by_day(s):
+    """A day to come: "friday", "12/24", or a full date (a day with no year is the next one)."""
+    s = s.strip().lower()
+    days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    for i, n in enumerate(days):
+        if len(s) >= 3 and n.startswith(s):
+            return today() + dt.timedelta(days=(i - today().weekday()) % 7)
+    if s == "tomorrow":
+        return today() + dt.timedelta(days=1)
+    d = parse_day(s)
+    if d < today() and re.fullmatch(r"\d{1,2}[/-](?:\d{1,2}|[a-z]{3})", s):
+        try:
+            d = d.replace(year=d.year + 1)
+        except ValueError:
+            d = dt.date(d.year + 1, 2, 28)
+    return d
+
+
+def call_line(d, c, at):
+    now, s, e = good_hours(c, at)
+    p = find(d, c["name"], required=False)
+    bits = [c["about"]]
+    if c.get("by"):
+        b = dt.date.fromisoformat(c["by"])
+        bits.append(f"by {b:%a %d-%b}" + (" (past)" if b < at.date() else ""))
+    if s:
+        day = "" if s.date() == at.date() else f"{s:%a %d-%b} "
+        bits.append(f"good until {e:%H:%M} your time" if now else f"good {day}{s:%H:%M}-{e:%H:%M} your time")
+    if c.get("promised"):
+        bits.append(f"you promised: {c['promised']}")
+    if p and p.get("last"):
+        since = due_info(p)[0]
+        bits.append(f"last {p.get('last_how') or 'contact'} {ago(since)}" + (f": {p['note']}" if p.get("note") else ""))
+    elif p and p.get("note"):
+        bits.append(f"note: {p['note']}")
+    return ("[work] " if c.get("work") else "") + f"{c['name']}: " + "; ".join(bits)
+
+
+def sheet(d, at):
+    """(to call now, later): each [(sort key, call)]."""
+    now, later = [], []
+    for c in d.get("calls", []):
+        try:
+            is_now, s, e = good_hours(c, at)
+        except Fail:
+            is_now, s, e = True, None, None
+        by = c.get("by") or "9999"
+        (now if is_now else later).append(((by if is_now else (s.isoformat() if s else "9999"), (e or at).isoformat(),
+                                            c["name"].lower()), c))
+    return [c for _k, c in sorted(now, key=lambda t: t[0])], [c for _k, c in sorted(later, key=lambda t: t[0])]
+
+
+def cmd_calls(argv):
+    argv = list(argv)
+    if argv[:1] == ["drop"]:
+        d = load()
+        c = find_call(d, " ".join(argv[1:]))
+        d["calls"].remove(c)
+        save(d)
+        print(f"Took {c['name']} off the call sheet.")
+        return 0
+    as_json, work, mine = flag(argv, "--json"), flag(argv, "--work"), flag(argv, "--personal")
+    d, at = load(), now_here()
+    now, later = ([c for c in x if not (work and not c.get("work") or mine and c.get("work"))] for x in sheet(d, at))
+    if as_json:
+        print(json.dumps({"now": now, "later": later}, indent=2))
+        return 0
+    if not now and not later:
+        print('No calls on the sheet (kit-touch call NAME --about "PURPOSE").')
+    for title, rows in (("Call now", now), ("Later", later)):
+        if rows:
+            print(f"{title}:")
+            for c in rows:
+                print("  " + call_line(d, c, at))
+    return 0
+
+
+def cmd_called(argv):
+    argv = list(argv)
+    note = opt(argv, "--note")
+    d = load()
+    c = find_call(d, " ".join(argv))
+    d["calls"].remove(c)
+    p = find(d, c["name"], required=False)
+    if p:
+        p["last"], p["last_how"] = today().isoformat(), "call"
+        p.pop("snooze", None)
+        if note:
+            p["note"] = note[:200]
+    save(d)
+    print(f"Called {c['name']}: off the sheet" + (", and noted as your last contact." if p else ".")
+          + (f" You promised: {c['promised']}. Done, or a to-do?" if c.get("promised") else ""))
+    return 0
+
+
+def calls_due(d):
+    """The brief's lines: the calls due today or before (a work one tagged)."""
+    return [("[work] " if c.get("work") else "") + f"{c['name']}: {c['about']}" for c in d.get("calls", [])
+            if c.get("by") and c["by"] <= today().isoformat()]
+
+
 def cmd_brief(argv):
     weekly = flag(argv, "--weekly")
     d = load()
-    if not d["people"]:
+    calls = calls_due(d)
+    if not d["people"] and not calls:
         return 0
     rows = [(due_info(p), p) for p in d["people"]]
     want = ("overdue", "due", "soon") if weekly else ("overdue", "due")
     show = sorted([r for r in rows if r[0][2] in want], key=lambda r: (r[0][1] or today()))
-    if not show:
+    if not show and not calls:
         return 0
     print("Keep in touch")
+    for ln in calls[:6]:
+        print(("[work] " if ln.startswith("[work] ") else "") + "Call to make: " + ln.replace("[work] ", "", 1) + ".")
     for (since, due, status), p in show[:8]:
         tag = "[work] " if p.get("work") else ""
         print(f"{tag}{p['name']}: last {p.get('last_how') or 'contact'} {ago(since)}; you aim for every "
@@ -455,7 +660,8 @@ def cmd_check(argv):
 
 def main(argv):
     cmds = {"list": cmd_list, "add": cmd_add, "set": cmd_set, "talked": cmd_talked, "spoke": cmd_talked,
-            "snooze": cmd_snooze, "remove": cmd_remove, "scan": cmd_scan, "brief": cmd_brief, "--check": cmd_check}
+            "snooze": cmd_snooze, "remove": cmd_remove, "scan": cmd_scan, "call": cmd_call,
+            "calls": cmd_calls, "called": cmd_called, "brief": cmd_brief, "--check": cmd_check}
     try:
         if not argv:
             return cmd_due([])

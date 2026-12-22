@@ -20,7 +20,11 @@ import json
 import os
 import pathlib
 import re
+import sys
+import tempfile
 import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 DAYS_DEFAULT = 14
 
@@ -68,8 +72,29 @@ def expire():
 
 
 def _rewrite(add):
+    """The trim and the append as one change, under one lock (1.8.46): a text logged while another run trimmed was
+    lost with the old copy that run wrote back. A text whose turn doesn't come is put at the end of the file as it
+    is."""
     try:
+        import kit_ledger
         path = sent_log()
+        if add is None and not path.exists():
+            return
+        try:
+            with kit_ledger.locked(path, kit=kit_dir(), desk="kit_texts", wait=10):
+                _rewrite_held(path, add)
+        except kit_ledger.LedgerBusy:
+            if add is not None:
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                with os.fdopen(fd, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(add) + "\n")
+    except Exception:  # noqa: BLE001 - keeping a copy never stops a text
+        pass
+
+
+def _rewrite_held(path, add):
+    tmp = None
+    try:
         if add is None and not path.exists():
             return
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -80,15 +105,16 @@ def _rewrite(add):
             return
         if add is not None:
             keep.append(add)
-        tmp = path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".sent-texts-", suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write("".join(json.dumps(r) + "\n" for r in keep))
         os.replace(tmp, path)
+        tmp = None
         if os.name != "nt":
             os.chmod(path, 0o600)
-    except Exception:  # noqa: BLE001 - keeping a copy never stops a text
-        pass
+    finally:
+        if tmp and os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def _read(path):

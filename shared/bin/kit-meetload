@@ -74,7 +74,11 @@
         one without counts DAYFIT_DEFAULT_MIN (30). When the day is overfull, a shortlist of what to move: the
         lowest of the day's to-dos first (never an overdue one, or one marked "(firm)"), each to the next day with
         room (weekdays for [work] items, never the rest day), with the `todo due` command that moves it. It changes
-        nothing. brief prints the morning brief's section only when the day is overfull.
+        nothing. brief prints the morning brief's section only when the day is overfull, or a stretch is missing.
+        A to-do that needs one unbroken stretch says so in its line (1.8.46): [unbroken] for all of its estimate, or
+        [unbroken 90m]. The day's open time is then looked at stretch by stretch, longest need first: two free
+        hours in a row hold it and eight free quarters don't; a day without the stretch says which meeting splits
+        it, or the next day (of the coming seven) that has one.
 
 Declined meetings, events marked free, and all-day events never count. Meeting titles stay on this
 computer: the report is a local file, and the brief lines give counts, not titles. Settings in
@@ -259,6 +263,12 @@ def from_ics(path, start, end):
                     cur["uid"] = value
                 elif name == "ATTENDEE":
                     cur["attendees"] = cur.get("attendees", 0) + 1
+                    cn = re.search(r'(?i)(?:^|;)CN=(?:"([^"]*)"|([^;]*))', params)
+                    answer = re.search(r"(?i)(?:^|;)PARTSTAT=([^;]*)", params)
+                    cur.setdefault("replies", []).append({
+                        "name": (cn.group(1) or cn.group(2) or "") if cn else "",
+                        "email": re.sub(r"(?i)^mailto:", "", value).strip(),
+                        "response": answer.group(1).lower() if answer else ""})
                 elif name == "TRANSP" and value.strip().upper() == "TRANSPARENT":
                     cur["show_as"] = "free"
                 elif name == "X-MICROSOFT-CDO-BUSYSTATUS" and value.strip().upper() in ("OOF", "BUSY"):
@@ -280,7 +290,8 @@ def from_ics(path, start, end):
             out.append({"title": e.get("title", ""), "start": s.isoformat(sep=" ", timespec="minutes"),
                         "end": (s + length).isoformat(sep=" ", timespec="minutes"), "all_day": e.get("all_day", False),
                         "recurring": bool(e.get("rrule") or e.get("recurrence_id")),
-                        "attendees": e.get("attendees", 0), "show_as": e.get("show_as")})
+                        "attendees": e.get("attendees", 0), "show_as": e.get("show_as"),
+                        **({"replies": e["replies"]} if e.get("replies") else {})})
     return out
 
 
@@ -1210,8 +1221,10 @@ def travel_events(raw, start, end):
 
 
 def tight_hops(evs, where, drives, buffer_min):
-    """[{a, b, from, to, drive, gap, short}] for consecutive appointments the same day at two places where the gap
-    is shorter than the drive (plus the buffer), and the counts of events at no named place."""
+    """[{a, b, from, to, drive, gap, taken, short}] for each move the same day from one place to the next where the free
+    time is shorter than the drive (plus the buffer), and the count of events at no named place. An online meeting
+    between the two doesn't move you, and takes its own time out of the gap (1.8.46); so does one at a place Kit
+    doesn't know, since it leaves no more time for the drive."""
     hops, unknown = [], 0
     for ev in evs:
         ev["place"] = place_of(ev, where)
@@ -1221,17 +1234,28 @@ def tight_hops(evs, where, drives, buffer_min):
         by_day.setdefault(ev["s"].date(), []).append(ev)
     for day, rows in sorted(by_day.items()):
         rows.sort(key=lambda r: r["s"])
-        for a, b in zip(rows, rows[1:]):
-            if not a["place"] or not b["place"] or "online" in (a["place"], b["place"]) or a["place"] == b["place"]:
+        a, between = None, []
+        for b in rows:
+            if b["place"] in ("", "online"):
+                between.append(b)
                 continue
-            mins = drive_minutes(a["place"], b["place"], drives)
-            if mins is None:
-                continue
-            need = mins + buffer_min
-            gap = int((b["s"] - a["e"]).total_seconds() // 60)
-            if gap < need:
-                hops.append({"a": a, "b": b, "from": a["place"], "to": b["place"], "drive": mins, "need": need,
-                             "gap": gap, "short": need - gap})
+            if a is not None and a["place"] != b["place"]:
+                mins = drive_minutes(a["place"], b["place"], drives)
+                gap = int((b["s"] - a["e"]).total_seconds() // 60)
+                taken, at = 0, a["e"]
+                for c in between:
+                    s, e = max(c["s"], at), min(c["e"], b["s"])
+                    if e > s:
+                        taken += int((e - s).total_seconds() // 60)
+                        at = e
+                free = gap - taken
+                if mins is not None and free < mins + buffer_min:
+                    hops.append({"a": a, "b": b, "from": a["place"], "to": b["place"], "drive": mins,
+                                 "need": mins + buffer_min, "gap": gap, "taken": taken,
+                                 "short": mins + buffer_min - free})
+            if a is None or a["place"] != b["place"] or b["e"] > a["e"]:
+                a = b
+            between = []
     return hops, unknown
 
 
@@ -1245,6 +1269,8 @@ def proposals(h):
 def hop_line(h, titles=True):
     a, b = h["a"], h["b"]
     gap = f"{h['gap']} min between" if h["gap"] >= 0 else f"they overlap by {-h['gap']} min"
+    if h.get("taken"):
+        gap += f", {h['taken']} of them in another meeting"
     what = (f"{a['title']} ({h['from']}, ends {a['e']:%H:%M}) then {b['title']} ({h['to']}, {b['s']:%H:%M})" if titles
             else f"{a['e']:%H:%M} at {h['from']} to {b['s']:%H:%M} at {h['to']}")
     return (f"{b['s']:%a %d-%b}: {what}: a {h['drive']}-min drive (with the buffer, {h['need']}), {gap}: "
@@ -1299,7 +1325,7 @@ def cmd_travel(argv):
     if as_json:
         print(json.dumps({"hops": [{"day": h["b"]["s"].date().isoformat(), "from": h["from"], "to": h["to"],
                                     "ends": h["a"]["e"].strftime("%H:%M"), "starts": h["b"]["s"].strftime("%H:%M"),
-                                    "drive": h["drive"], "gap": h["gap"], "short": h["short"]} for h in hops],
+                                    "drive": h["drive"], "gap": h["gap"], "taken": h["taken"], "short": h["short"]} for h in hops],
                           "unknown_places": unknown}, indent=1))
         return 0
     if brief:
@@ -1327,6 +1353,7 @@ def cmd_travel(argv):
 
 # ------------------------------------------------------------------ 1.8.42: a day that fits
 EFFORT = re.compile(r"(?i)(?:~\s*|\(\s*(?:est\.?\s*)?)(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)\b\)?")
+UNBROKEN = re.compile(r"(?i)\[unbroken(?:\s+(\d+(?:\.\d+)?)\s*(h|hrs?|hours?|m|mins?|minutes?))?\]")
 FIRM = re.compile(r"(?i)\((?:firm|hard deadline)\)")
 
 
@@ -1361,8 +1388,14 @@ def due_todos(day):
         due = kd.due_of(ln)
         if not due or due > day:
             continue
-        minutes, said = effort_of(ln)
-        out.append({"n": n, "title": title.strip(), "due": due, "minutes": minutes, "said": said,
+        minutes, said = effort_of(UNBROKEN.sub("", ln))
+        u, whole = UNBROKEN.search(ln), 0
+        if u:
+            whole = int(round(float(u.group(1)) * (60 if u.group(2).lower().startswith("h") else 1))) if u.group(1) else minutes
+            minutes = max(minutes, whole)
+            said = said or bool(u.group(1))
+            title = UNBROKEN.sub("", title).strip()
+        out.append({"n": n, "title": title.strip(), "due": due, "minutes": minutes, "said": said, "unbroken": whole,
                     "work": bool(re.search(r"(?i)\[work\]", ln)), "firm": bool(FIRM.search(ln))})
     return out
 
@@ -1378,6 +1411,36 @@ def open_minutes(day, meetings, spans, wh, start_at=None):
     busy = [(max(s, a), min(e, b)) for s, e in merged([m for m in meetings if m["s"] < b and m["e"] > a])]
     taken = sum(max(0, (e - s).total_seconds() / 60) for s, e in busy)
     return max(0, int((b - a).total_seconds() / 60 - taken)), (a, b), int(taken)
+
+
+def stretches(day, meetings, spans, wh, start_at=None):
+    """[(start, end)] of the day's open stretches inside working hours, longest first."""
+    _free, (a, b), _taken = open_minutes(day, meetings, spans, wh, start_at)
+    if any(sp["s"] <= dt.datetime.combine(day, dt.time(12)) < sp["e"] for sp in spans):
+        return []
+    out, at = [], a
+    for s, e in merged([m for m in meetings if m["s"] < b and m["e"] > a]):
+        if s > at:
+            out.append((at, min(s, b)))
+        at = max(at, e)
+    if at < b:
+        out.append((at, b))
+    return sorted(out, key=lambda x: (x[0] - x[1], x[0]))
+
+
+def one_stretch(todos, spaces):
+    """({n: (start, end)}, [the to-dos no stretch holds]): each to-do that needs an unbroken stretch, longest first, in
+    the smallest open one that holds it."""
+    spaces, got, none = [list(x) for x in spaces], {}, []
+    for t in sorted((t for t in todos if t["unbroken"]), key=lambda t: -t["unbroken"]):
+        need = dt.timedelta(minutes=t["unbroken"])
+        fits = sorted((x for x in spaces if x[1] - x[0] >= need), key=lambda x: (x[1] - x[0], x[0]))
+        if not fits:
+            none.append(t)
+            continue
+        got[t["n"]] = (fits[0][0], fits[0][0] + need)
+        fits[0][0] += need
+    return got, none
 
 
 def hm(minutes):
@@ -1456,7 +1519,22 @@ def fit_plan(day, raw, profile, wh, now=None):
                     moves.append({**t, "to": d})
                     over -= t["minutes"]
                     break
-    return {"day": day, "todos": todos, "load": load, "free": free, "usable": usable, "taken": taken,
+    moved = {m["n"] for m in moves}
+    here = [t for t in todos if t["n"] not in moved]
+    open_now = [] if day in away else stretches(day, meetings, spans, wh, now)
+    held, broken = one_stretch(here, open_now)
+    for t in broken:
+        t["longest"] = int((open_now[0][1] - open_now[0][0]).total_seconds() // 60) if open_now else 0
+        t["next"] = None
+        for d in (day + dt.timedelta(days=i) for i in range(1, 8)):
+            if d in away or any(a <= dt.datetime.combine(d, dt.time(12)) < b for a, b in rest) \
+                    or t["work"] and d.weekday() >= 5:
+                continue
+            got, _none = one_stretch([t], stretches(d, meetings, spans, wh))
+            if got:
+                t["next"] = got[t["n"]]
+                break
+    return {"held": held, "broken": broken, "day": day, "todos": todos, "load": load, "free": free, "usable": usable, "taken": taken,
             "window": window, "over": load - usable, "after": over, "moves": moves,
             "overdue": sum(1 for t in todos if t["due"] < day),
             "overdue_minutes": sum(t["minutes"] for t in todos if t["due"] < day), "pct": int(pct * 100)}
@@ -1470,8 +1548,21 @@ def fit_lines(p, brief=False):
             + (f", {p['overdue']} of them overdue" if p["overdue"] else "") + f") and {hm(p['usable'])} to do them in "
             f"({hm(p['free'])} open in {p['window'][0]:%H:%M}-{p['window'][1]:%H:%M} after {hm(p['taken'])} of "
             f"meetings, {p['pct']}% of it counted as usable)")
+    # The to-dos that need one stretch (1.8.46), whether or not the hours add up
+    whole = []
+    for t in p["broken"]:
+        tag = " [work]" if t["work"] and "[work]" not in t["title"] else ""
+        whole.append(f"**{t['title']}**{tag} needs {hm(t['unbroken'])} in one stretch, and the longest open one is "
+                     + (hm(t["longest"]) if t["longest"] else "none") + (
+                         f"; {t['next'][0]:%a %d-%b} has it from {t['next'][0]:%H:%M}" if t["next"] else
+                         "; no day in the coming week has one") + ".")
+    if not brief:
+        for t in p["todos"]:
+            if t["n"] in p["held"]:
+                a, b = p["held"][t["n"]]
+                whole.append(f"**{t['title']}** needs one stretch: {a:%H:%M}-{b:%H:%M} holds it.")
     if p["over"] <= 0:
-        return [] if brief else [head + ": it fits."]
+        return whole if brief else [head + ": it fits" + (", in hours." if p["broken"] else ".")] + whole
     out.append(head + f": {hm(p['over'])} too much.")
     for m in p["moves"]:
         # One move to a line (1.8.43): the work copy keeps a mixed section's [work] lines, so a personal to-do on
@@ -1483,6 +1574,7 @@ def fit_lines(p, brief=False):
         out.append(f"Even then it's {hm(p['after'])} over" + (
             f": the overdue items alone need {hm(p['overdue_minutes'])}" if p["overdue_minutes"] else "")
             + ". Say which to drop or hand off.")
+    out += whole
     guessed = sum(1 for t in p["todos"] if not t["said"])
     if guessed:
         out.append(f"{guessed} of the to-dos have no estimate, so each counts "
@@ -1517,7 +1609,11 @@ def cmd_fit(argv):
     wh0, wh1, _ = working_hours()
     p = fit_plan(day, raw, profile, (wh0, wh1), kd.now() if day == today() else None)
     if as_json:
-        print(json.dumps({"day": day.isoformat(), "load": p["load"], "free": p["free"], "usable": p["usable"],
+        print(json.dumps({"day": day.isoformat(), "unbroken": [
+            {"n": t["n"], "title": t["title"], "minutes": t["unbroken"],
+             "at": p["held"][t["n"]][0].strftime("%H:%M") if t["n"] in p["held"] else None,
+             "longest_open": t.get("longest"), "next": t["next"][0].isoformat() if t.get("next") else None}
+            for t in p["todos"] if t["unbroken"]], "load": p["load"], "free": p["free"], "usable": p["usable"],
                           "over": p["over"], "after": p["after"], "overdue": p["overdue"],
                           "moves": [{"n": m["n"], "title": m["title"], "minutes": m["minutes"],
                                      "to": m["to"].isoformat()} for m in p["moves"]]}, indent=1))

@@ -10,6 +10,9 @@ body (--body or --body-file), and Kit's --thread FILE (the thread as kitmail rea
   - an attachment the draft promises ("attached", "please find", "enclosed"): a Kit draft never carries one, so it's
     yours to add in the mail app before you send.
 
+crossed() (1.8.46) is for a reply you were writing when another message landed: what the new one answers, and which of
+your paragraphs it may have put out of date (kit-cooloff crossed).
+
 It never stops a draft: kitmail prints what it found and the draft opens as usual. Without --thread, only the
 attachment is checked. THREADCHECK="off" in Kit's config turns it off. Text only; nothing is sent or stored.
 """
@@ -201,6 +204,59 @@ def check(d):
                           f"{len(asked)} questions in the thread may be unanswered: ")
                          + "; ".join(f"\u201c{q[:120]}\u201d" for q in asked[:3]))
     return notes
+
+
+SETTLED = re.compile(r"(?i)\b(?:no longer|already|resolved|sorted(?: out)?|cancel+ed|never ?mind|disregard|ignore my|"
+                     r"moved to|now (?:on|at|due|planned)|instead|has been|have been|is done|completed|approved|declined|"
+                     r"withdrawn|postponed|rescheduled|update[d:])\b")
+FIGURE = re.compile(r"\b\d[\d,.:/%-]*\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|"
+                    r"sep|oct|nov|dec)[a-z]*\b", re.I)
+
+
+def crossed(draft, thread, since):
+    """What arrived on the thread after SINCE, from anyone but you, against a reply you were writing (1.8.46):
+    {"new": how many messages, "answered": [(your question, their words)], "outdated": [(paragraph number, how it
+    starts, their words, why)]}. By the words they share: for you to read again, not a verdict."""
+    mine = me()
+    fresh = [m for m in messages(thread) if m["date"] and m["date"] > since
+             and not (m["from"] and all(is_me(p, mine) for p in m["from"]))]
+    body = own_words(draft)
+    paras = [" ".join(p.split()) for p in re.split(r"\n\s*\n", body) if p.strip()]
+    said = []
+    for m in fresh:
+        for s in re.split(r"(?<=[.!?])\s+|\n\s*\n", own_words(m["body"])):
+            s = " ".join(s.split())
+            if len(s.split()) >= 3 and not s.endswith("?"):
+                said.append(s)
+    answered, outdated, asked = [], [], set()
+    for p in paras:
+        for q in re.findall(r"[^.!?]*\?", p):
+            q = q.strip()
+            words = significant(q)
+            best = max(((len(words & significant(s)), s) for s in said), default=(0, ""))
+            if len(words) >= 2 and best[0] * 2 >= len(words) and best[0] >= 2:
+                answered.append((q, best[1]))
+                asked.add(q)
+    for n, p in enumerate(paras, 1):
+        words = significant(re.sub(r"[^.!?]*\?", "", p))
+        for s in said:
+            both = words & significant(s)
+            if len(both) < 2 or len(both) * 4 < min(len(words), len(significant(s))):
+                continue
+            theirs, yours = ({x.lower() for x in FIGURE.findall(t)} for t in (s, p))
+            why = ("it gives another date or figure" if theirs - yours and yours - theirs else
+                   "it says something changed" if SETTLED.search(s) and not SETTLED.search(p) else "")
+            if why:
+                outdated.append((n, " ".join(p.split()[:9]), s, why))
+                break
+    return {"new": len(fresh), "answered": answered, "outdated": outdated}
+
+
+def last_mine(thread):
+    """When you last wrote on the thread, or None."""
+    mine = me()
+    dates = [m["date"] for m in messages(thread) if m["date"] and any(is_me(p, mine) for p in m["from"])]
+    return max(dates, default=None)
 
 
 def report(d, out):

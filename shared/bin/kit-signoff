@@ -23,6 +23,17 @@ the approved version?" has one answer.
                                                  with its own SHA-256. --write saves PROJECT/decision-packets/
                                                  ADR-nnnn-YYYY-MM-DD.md
 
+  kit-signoff consent [PROJECT ...] [--for ROLE] [--write] [--json]
+                                                 a consent agenda for a review board (1.8.46), from every project with
+                                                 a ledger or the ones named: a document goes on the consent list, to
+                                                 approve together, when the board (--for, default the ARB chair) is the
+                                                 only sign-off left, everyone else signed exactly the file that's
+                                                 there now, and the reviews left nothing to fix. The rest go to
+                                                 discussion with the reason: changed since it was signed, a new
+                                                 version, a vote still open or given with a condition or an
+                                                 objection, open review findings, or an exception on the register.
+                                                 --write saves <library root>/consent-agenda-YYYY-MM-DD.md
+
 PROJECT is a folder under <library root>/artifacts/ (the library root in memory/context/library.md), or a path to
 one. FILE is a file in the project (its drafts/ folder is looked in too), or a path. ADR is its ID (ADR-0007, or 7) in
 the decisions folder (memory/context/decisions.md's Folder, else decisions/ in the library root) or the project's
@@ -514,6 +525,105 @@ def cmd_packet(a):
     return 0
 
 
+QUALIFIED = re.compile(r"(?i)\b(?:condition\w*|subject to|object\w*|reject\w*|declin\w*|abstain\w*|defer\w*|pending|"
+                       r"provided that|with changes|except)\b")
+
+
+def exceptions_for(names):
+    """{project: [exception IDs still open]} from kit-exceptions' register, matched by the project's name in the row."""
+    import subprocess
+    tool = pathlib.Path(__file__).resolve().parent / "kit-exceptions"
+    try:
+        r = subprocess.run([sys.executable, str(tool), "list", "--json"], capture_output=True, text=True, timeout=60)
+        rows = json.loads(r.stdout).get("exceptions", []) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+    out = {}
+    for x in rows:
+        if str(x.get("status", "")).lower() in ("closed", "revoked"):
+            continue
+        text = " ".join(str(v) for v in x.values()).lower()
+        for n in names:
+            if n.lower() in text or n.replace("-", " ").lower() in text:
+                out.setdefault(n, []).append(x.get("id") or "?")
+    return out
+
+
+def consent(proj, board, exceptions):
+    """[{document, version, consent, why: [...]}] for a project's documents that the board hasn't approved."""
+    required, docs = status(proj)
+    _req, rows = read_ledger(proj)
+    rv = verdicts(proj)
+    out = []
+    for d in docs:
+        if d["approved"] and required:
+            continue
+        why = []
+        signed = [r for r in rows if r["document"] == d["document"] and r["version"] == d["latest"]]
+        others = [x for x in d["still_needed"] if x.lower() != board.lower()]
+        if not required:
+            why.append("no Required line, so who must approve it isn't recorded")
+        elif board.lower() not in {x.lower() for x in d["still_needed"]} and not others:
+            why.append(f"the {board} has signed; what's open is below" if d["latest_edited_since_approval"] else
+                       f"the {board} isn't one of its required roles")
+        if others:
+            why.append("votes still open: " + ", ".join(others))
+        if d["latest_edited_since_approval"]:
+            why.append("the file changed after it was signed")
+        elif not d["latest_file"]:
+            why.append(f"the file for v{d['latest'] or '?'} isn't in the project")
+        elif not signed:
+            why.append(f"v{d['latest']} is new: nobody has signed it" + (
+                f" ({', '.join(d['approved_older_only'])} signed an older version)" if d["approved_older_only"] else ""))
+        elif any(not r["sha256"] for r in signed):
+            why.append("a sign-off has no SHA-256, so the file can't be matched to it")
+        for r in signed:
+            if QUALIFIED.search(f"{r['how']} {r['evidence']}"):
+                why.append(f"{r['role']}: \"{(r['how'] + ' ' + r['evidence']).strip()[:80]}\"")
+        if rv:
+            o = rv.get("open", {})
+            n = o.get("must fix", 0) + o.get("should fix", 0)
+            if n:
+                why.append(f"{n} open review finding(s)")
+            if rv.get("stale"):
+                why.append("changed since its reviews (" + ", ".join(rv["stale"]) + ")")
+        if exceptions:
+            why.append("exceptions on the register: " + ", ".join(exceptions[:5]))
+        out.append({"project": proj.name, "document": d["document"], "version": d["latest"], "consent": not why,
+                    "signed": d["approved_latest_by"], "why": why})
+    return out
+
+
+def cmd_consent(a):
+    root = kd.library_root()
+    projs = [project_dir(p) for p in a.projects] if a.projects else sorted(
+        p.parent for p in ((root / "artifacts").glob(f"*/{LEDGER}") if root and (root / "artifacts").is_dir() else []))
+    if not projs:
+        raise Stop("no project has a sign-off ledger yet (kit-signoff add)")
+    exc = exceptions_for([p.name for p in projs])
+    rows = [r for p in projs for r in consent(p, a.board, exc.get(p.name, []))]
+    yes, no = [r for r in rows if r["consent"]], [r for r in rows if not r["consent"]]
+    if a.json:
+        print(json.dumps({"for": a.board, "consent": yes, "discuss": no}, indent=2))
+        return 0
+    out = [f"# Consent agenda, {kd.fmt(kd.today())}", "", f"For the {a.board}, from the sign-off ledgers.", "",
+           f"## To approve together ({len(yes)})", ""]
+    out += [f"- {r['project']}: {r['document']} v{r['version']} (signed as it is by {', '.join(r['signed'])})"
+            for r in yes] or ["- nothing"]
+    out += ["", f"## To discuss ({len(no)})", ""]
+    out += [f"- {r['project']}: {r['document']} v{r['version'] or '?'}: {'; '.join(r['why'])}" for r in no] or ["- nothing"]
+    out += ["", "Any member may ask for an item to move from the first list to the second."]
+    text = "\n".join(out)
+    print(text)
+    if a.write:
+        if not root:
+            raise Stop("no library root to save it in (memory/context/library.md)")
+        dest = root / f"consent-agenda-{kd.today().isoformat()}.md"
+        kd.write(dest, text + "\n")
+        print(f"\n{PROG}: saved {dest}")
+    return 0
+
+
 def cmd_require(a):
     proj = project_dir(a.project)
     required, rows = read_ledger(proj)
@@ -545,9 +655,12 @@ def main(argv):
     p = sub.add_parser("packet")
     p.add_argument("project"); p.add_argument("adr"); p.add_argument("--write", action="store_true")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("consent")
+    p.add_argument("projects", nargs="*"); p.add_argument("--for", dest="board", default="ARB chair")
+    p.add_argument("--write", action="store_true"); p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
-        return {"add": cmd_add, "list": cmd_list, "status": cmd_status, "check": cmd_check,
+        return {"consent": cmd_consent, "add": cmd_add, "list": cmd_list, "status": cmd_status, "check": cmd_check,
                 "require": cmd_require, "packet": cmd_packet}[a.cmd](a)
     except Stop as e:
         print(f"{PROG}: {e}", file=sys.stderr)

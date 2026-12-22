@@ -516,6 +516,19 @@ fresh; run weekly
 grep -q "args: brief weekly" "$KIT/briefs/extra-author.txt" 2>/dev/null \
   && ok "author: the weekly review gets kit-author brief weekly" || bad "author in the weekly review"
 rm -rf "$KIT/author" "$KIT/.install/shared/bin/kit-author"
+# ---- errands and the meeting quorum, each once its own file is there (1.8.46) --------------------------------
+printf 'import sys\nprint("Errands (personal)")\nprint("args: " + " ".join(sys.argv[1:]))\n' > "$KIT/.install/shared/bin/kit-errands"
+had_mp=""; [ -f "$KIT/.install/shared/bin/kit-meetprep" ] && { had_mp=1; cp "$KIT/.install/shared/bin/kit-meetprep" "$KIT/.mp-kept"; }
+printf 'import sys\nprint("Quorum [work]")\nprint("args: " + " ".join(sys.argv[1:]))\n' > "$KIT/.install/shared/bin/kit-meetprep"
+fresh; run morning
+{ [ ! -f "$KIT/briefs/extra-errands.txt" ] && [ ! -f "$KIT/briefs/extra-quorum.txt" ]; } \
+  && ok "errands and quorum: nothing without a list" || bad "errands or quorum without a list"
+mkdir -p "$KIT/memory/context"; echo '{}' > "$KIT/errands.json"; echo '## Meetings' > "$KIT/memory/context/quorum.md"
+fresh; run morning
+{ grep -q "args: brief" "$KIT/briefs/extra-errands.txt" && grep -q "args: --quorum --brief --days 7" "$KIT/briefs/extra-quorum.txt"; } 2>/dev/null \
+  && ok "errands and quorum: the morning brief gets both" || bad "errands or quorum in the morning brief"
+rm -f "$KIT/errands.json" "$KIT/memory/context/quorum.md" "$KIT/.install/shared/bin/kit-errands" "$KIT/.install/shared/bin/kit-meetprep"
+[ -n "$had_mp" ] && mv "$KIT/.mp-kept" "$KIT/.install/shared/bin/kit-meetprep"
 rm -f "$KIT/.install/shared/bin/kit-ppmx"
 
 # ---- Monthly architecture digest on the first weekly review of the month ---------------------------------------------

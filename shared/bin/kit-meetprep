@@ -16,6 +16,21 @@
                                    reviews whose document isn't ready, for the morning brief ([work]); --json-out
                                    gives the result as JSON
 
+  kit-meetprep --quorum [--days 14] [--json FILE | --ics FILE] [--brief] [--json-out]
+                                   the meeting quorum check (1.8.46): for each decision meeting named in
+                                   memory/context/quorum.md, the roles it needs against who has accepted, with an
+                                   approver missing, or a delegate with no recorded authority, flagged. Replies come
+                                   from an invitation's .ics export (--ics) or a JSON calendar that has them, and
+                                   from the yeses you write down there; a calendar that only counts people can't say,
+                                   and Kit says so. Exit 1 when a decision can't be made as it stands. Roles only,
+                                   never names. The file:
+                                       ## Meetings
+                                       - Architecture review board: ARB chair, CISO, 2 of (Network, Storage, Identity)
+                                       ## Roles
+                                       - CISO: ciso@example.com; delegate: deputy@example.com (authority: memo of 1-Dec-2026)
+                                       ## Said yes
+                                       - 22-Dec-2026 Architecture review board: Network, CISO delegate
+
 Each pack goes to briefs/meetprep/<date>-<HHMM>-<slug>.md: the title and time, who's there by role
 (the organizer, invited attendees, and the roles in a matching project's stakeholder map; never
 names or addresses), related queue items, pending meeting actions and commitments, who's waiting on
@@ -511,6 +526,175 @@ def pack(e):
     return "\n".join(out)
 
 
+# ---------------------------------------------------------------- the quorum check (1.8.46)
+QUORUM = kd.CONTEXT / "quorum.md"
+YES = {"accepted", "accept", "yes", "organizer"}
+REPLY = {"declined": "declined", "decline": "declined", "no": "declined", "tentative": "tentative",
+         "tentativelyaccepted": "tentative", "maybe": "tentative", "delegated": "passed it on"}
+
+
+def quorum_rules(text):
+    """({meeting: [(how many, [roles])]}, {role: {"who": [keys], "delegates": [(keys, authority)]}}, {(day, meeting):
+    [roles that said yes]}) from quorum.md."""
+    meetings, roles, said, part = {}, {}, {}, ""
+    for ln in text.splitlines():
+        h = re.match(r"^#{1,4}\s+(.*?)\s*$", ln)
+        if h:
+            part = h.group(1).lower()
+            continue
+        m = re.match(r"^\s*[-*]\s+(.+?):\s*(.+?)\s*$", ln)
+        if not m:
+            continue
+        name, rest = m.group(1).strip(), m.group(2)
+        if part.startswith("meeting"):
+            needs = []
+            for g in re.finditer(r"\s*(\d+)\s+of\s+\(([^)]*)\)|([^,()]+)", rest):
+                if g.group(1):
+                    needs.append((int(g.group(1)), [x.strip() for x in g.group(2).split(",") if x.strip()]))
+                elif g.group(3).strip():
+                    needs.append((1, [g.group(3).strip()]))
+            meetings[name] = needs
+        elif part.startswith("role"):
+            r = roles.setdefault(name.lower(), {"who": [], "delegates": []})
+            for i, bit in enumerate(rest.split(";")):
+                d = re.match(r"(?i)\s*delegates?:\s*(.+)$", bit)
+                if d:
+                    a = re.search(r"(?i)\(authority:\s*([^)]+)\)", d.group(1))
+                    r["delegates"].append((keys_of(re.sub(r"\([^)]*\)", "", d.group(1))), a.group(1).strip() if a else ""))
+                elif bit.strip():
+                    r["who"] += keys_of(bit)
+        elif part.startswith("said"):
+            d = re.match(r"(\d{1,2}-[A-Za-z]{3}-\d{4}|\d{4}-\d{2}-\d{2})\s+(.+)$", name)
+            day = kd.parse_date(d.group(1)) if d else None
+            if day:
+                said.setdefault((day, d.group(2).strip().lower()), []).extend(
+                    x.strip().lower() for x in rest.split(",") if x.strip())
+    return meetings, roles, said
+
+
+def keys_of(text):
+    """What finds a person in an invitation: an address, or the words of a name."""
+    out = []
+    for x in text.split(","):
+        x = x.strip()
+        if "@" in x:
+            out.append(x.lower())
+        elif x:
+            out.append(frozenset(re.findall(r"[a-z]+", x.lower())))
+    return [k for k in out if k]
+
+
+def reply_of(keys, replies):
+    """"yes", "declined", "tentative", "passed it on", "no reply", or None when nobody with these keys is invited."""
+    found = None
+    for r in replies:
+        mail, words = str(r.get("email") or "").lower(), set(re.findall(r"[a-z]+", str(r.get("name") or "").lower()))
+        if not any(k == mail if isinstance(k, str) else k <= words for k in keys):
+            continue
+        a = re.sub(r"[^a-z]", "", str(r.get("response") or r.get("status") or "").lower())
+        got = "yes" if a in YES else REPLY.get(a, "no reply")
+        found = got if found in (None, "no reply") or got == "yes" else found
+    return found
+
+
+def quorum(e, title, needs, roles, said):
+    """One meeting's record: {"ready", "roles": [{role, state, by, note}], "missing": [...]}."""
+    replies = [r for r in (e.get("replies") or (e["attendees"] if isinstance(e.get("attendees"), list) else []))
+               if isinstance(r, dict)]
+    known = any(str(r.get("response") or r.get("status") or "") for r in replies)
+    yes = said.get((e["start"].date(), title.lower()), [])
+    rows, missing, unsure = [], [], False
+
+    def role(name):
+        r = roles.get(name.lower(), {"who": [], "delegates": []})
+        mine = reply_of(r["who"], replies) if r["who"] else None
+        if name.lower() in yes or mine == "yes":
+            return {"role": name, "state": "yes", "by": "the role", "note": ""}
+        for keys, authority in r["delegates"]:
+            if f"{name.lower()} delegate" in yes or reply_of(keys, replies) == "yes":
+                return {"role": name, "state": "yes" if authority else "delegate without authority", "by": "a delegate",
+                        "note": f"authority: {authority}" if authority else "no authority recorded for the delegate"}
+        if f"{name.lower()} delegate" in yes:
+            return {"role": name, "state": "delegate without authority", "by": "a delegate",
+                    "note": "no authority recorded for the delegate"}
+        if not r["who"]:
+            return {"role": name, "state": "unknown", "by": "", "note": "quorum.md doesn't say who holds it"}
+        if not known:
+            return {"role": name, "state": "unknown", "by": "", "note": "the calendar gives no replies"}
+        return {"role": name, "state": mine or "not invited", "by": "", "note": ""}
+    for n, names in needs:
+        got = [role(x) for x in names]
+        rows += got
+        have = sum(1 for g in got if g["state"] == "yes")
+        if have < n:
+            unsure = unsure or have + sum(1 for g in got if g["state"] == "unknown") >= n
+            missing.append((f"{n} of ({', '.join(names)}): {have} so far" if len(names) > 1 else names[0])
+                           + ("" if len(names) > 1 else f": {got[0]['note'] or got[0]['state']}"))
+    return {"title": title, "start": e["start"].isoformat(timespec="minutes"), "ready": not missing, "roles": rows,
+            "missing": missing, "unsure": bool(missing) and unsure}
+
+
+def cmd_quorum(args):
+    meetings, roles, said = quorum_rules(kd.read(QUORUM))
+    if not meetings:
+        if args.brief:
+            return 0
+        sys.exit(f"kit-meetprep: no meetings in {QUORUM} yet (kit-meetprep --help shows the form)")
+    days = max(1, min(args.days, 60))
+    if args.ics:
+        import importlib.machinery
+        import importlib.util
+        ld = importlib.machinery.SourceFileLoader("kit_meetload", str(BIN / "kit-meetload"))
+        ml = importlib.util.module_from_spec(importlib.util.spec_from_loader("kit_meetload", ld))
+        old, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            ld.exec_module(ml)
+        finally:
+            sys.dont_write_bytecode = old
+        t0 = kd.now()
+        events = [dict(e, start=dt.datetime.fromisoformat(e["start"]), end=dt.datetime.fromisoformat(e["end"]))
+                  for e in ml.from_ics(args.ics, t0, t0 + dt.timedelta(days=days))]
+        note = ""
+    elif args.json or args.from_config:
+        events, note = load_events(args), ""
+    else:
+        events, note = calendar_events(days)
+    t0 = kd.now()
+    recs = []
+    for e in sorted(events, key=lambda e: e["start"]):
+        if not t0 - dt.timedelta(minutes=15) <= e["start"] <= t0 + dt.timedelta(days=days) or e.get("all_day"):
+            continue
+        words = str(e.get("subject") or e.get("title") or "").lower()
+        hit = [m for m in meetings if m.lower() in words]
+        if hit:
+            name = max(hit, key=len)
+            recs.append(quorum(e, name, meetings[name], roles, said))
+    short = [r for r in recs if not r["ready"]]
+    if args.json_out:
+        print(json.dumps({"days": days, "note": note, "meetings": recs}, indent=2))
+        return 1 if short else 0
+    if args.brief:
+        if short:
+            print("Decision meetings without a quorum [work]")
+            for r in short:
+                print(f"- [work] {r['title']}, {dt.datetime.fromisoformat(r['start']):%a %d-%b %H:%M}: "
+                      f"{'not known yet' if r['unsure'] else 'short'}: {'; '.join(r['missing'])}")
+        return 0
+    if note:
+        print(note)
+    if not recs:
+        print(f"No meeting named in quorum.md in the next {days} days.")
+    for r in recs:
+        print(f"{r['title']}, {dt.datetime.fromisoformat(r['start']):%a %d-%b-%Y %H:%M}: "
+              + ("it can decide" if r["ready"] else "can't tell yet" if r["unsure"] else "it can't decide as it stands"))
+        for x in r["roles"]:
+            print(f"  {x['role']}: {x['state']}" + (f" (by {x['by']})" if x["by"] == "a delegate" else "")
+                  + (f"; {x['note']}" if x["note"] else ""))
+        for m in r["missing"]:
+            print(f"  Needed: {m}")
+    return 1 if short else 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-meetprep", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", metavar="FILE")
@@ -519,10 +703,14 @@ def main(argv):
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--today", action="store_true")
     ap.add_argument("--reviews", action="store_true")
+    ap.add_argument("--quorum", action="store_true")
+    ap.add_argument("--ics", metavar="FILE")
     ap.add_argument("--days", type=int, default=14)
     ap.add_argument("--brief", action="store_true")
     ap.add_argument("--json-out", action="store_true")
     args = ap.parse_args(argv)
+    if args.quorum:
+        return cmd_quorum(args)
     if args.reviews:
         days = max(1, min(args.days, 60))
         if args.json or args.from_config:

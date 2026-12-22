@@ -587,6 +587,11 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   date for an age; `--work` for work dates); `kit-touch add NAME --every 30`, `kit-touch talked NAME`,
   and `kit-touch scan --add` to read "Call with NAME" and "Lunch with NAME" events. Both feed brief
   lines; nothing is ever sent.
+- **A call sheet (1.8.46):** `kit-touch call NAME --about "PURPOSE" --zone America/Chicago --window "10:00-12:00"`, then
+  `kit-touch calls` for who to call now, in your time, and `kit-touch called NAME --note TEXT`.
+- **Errands (1.8.46):** `kit-errands place add "Post office" --hours "Mon-Fri 9:00-17:00; Sat 9:00-12:00" --area
+  downtown`, `kit-errands add "Mail the forms" --at "Post office" --by 2027-01-15`, then `kit-errands plan --from 15:00`
+  for one trip. The hours are the ones you give it, so check a holiday.
 - **Expiry list:** `kit-expiry add NAME --date YYYY-MM-DD --warn 30` for tokens, logins, domains,
   certificates, and renewals; `kit-expiry` lists them soonest first. It looks certificates and domains
   up over the network only with `--live`; the health check and the brief read the saved results.
@@ -607,7 +612,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **A day that fits (1.8.42):** give a to-do an estimate in its text ("~45m", "(2h)"; otherwise DAYFIT_DEFAULT_MIN,
   30) and mark one that can't move "(firm)". When today's to-dos don't fit the open time on your calendar
   (DAYFIT_USABLE_PCT, 75, of it counts as usable), the morning brief proposes what to move; `kit-meetload fit` shows
-  the day any time, and `todo due N DATE` moves one.
+  the day any time, and `todo due N DATE` moves one. "[unbroken 90m]" (1.8.46) asks for one free stretch that long.
 - **Library:** `kit-library add NAME FOLDER --about "TEXT"`, then `kit-library index` and `kit-library
   search WORDS`; `kit-library deliver FILE --kind reports` puts finished work in the output folder
   (Markdown arrives as Word). Mark a collection `"classification": "work"` in `library/collections.json`
@@ -722,6 +727,17 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   each draft's readiness, sign-offs, and cover; `kit-iadrift PROJECT` shows where the GDS has drifted from its IA;
   `kit-questions sync --project P` checks the tracker, the draft's open questions, and the open-questions document
   agree (exit 1 when they don't).
+- **Quorum and consent agenda (1.8.46):** list your decision meetings and the roles each needs in
+  `memory/context/quorum.md` (`kit-meetprep --help` shows the form), and `kit-meetprep --quorum` says which can't decide
+  with who has accepted; a calendar that only counts people can't say, so save the invitation as an .ics file (`--ics`)
+  or write the yeses in the file. `kit-signoff consent` drafts a review board's consent agenda from the sign-off
+  ledgers.
+- **Your own desks and hooks (1.8.46):** `kit-schema extensions` checks them against the shared code they call;
+  `--against` a new release's zip or clone checks before you install it, and kit-update does that for you.
+- **Asking for help (1.8.46):** `kit-sandbox bundle "WHAT WENT WRONG" --run "kit-x ..." --file PATH --write` zips a
+  failure with invented values in place of yours. Look it over before you send it.
+- **The brief for a screen reader (1.8.46):** `kit-audio-brief screen` writes briefs/screen/brief-DATE.html, on this
+  computer only.
 - **Before a document goes out:** `kit-legibility FILE.docx` flags figures whose text prints under 7 pt;
   `kit-glossary insert PROJECT DOC --out NEW.docx` puts the glossary terms DOC uses into a copy; `kit-comments harvest
   PROJECT --write` keeps every comment thread in `comments.md` with your Decision and Reply columns.
@@ -777,6 +793,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   ACX's audio requirements before you upload; `--write` saves the report in author/audio/. MP3s are decoded with
   ffmpeg when it's installed, else macOS's own afconvert; on Windows without ffmpeg, an MP3's encoding is checked
   and its levels are skipped.
+- **Audiobook against the book (1.8.46):** `kit-author chapters "TITLE" FOLDER --file BOOK.docx` checks the files' order
+  and names; `kit-author narration "TITLE" TRANSCRIPT.srt --file BOOK.docx` lists what to record again. Kit makes no
+  transcript: use one made on your own computer. `kit-author editions` and `kit-author style` cover a new edition's
+  changes and a series' style sheet.
 - **New connector tools:** `kit-toolwatch scan` lists your MCP servers' tools (the weekly run does it); a new tool that
   writes is held from the scheduled runs until `kit-toolwatch approve SERVER TOOL --yes`.
 - **Publishing a release (maintainers):** `kit-release VERSION --publish` cuts, scans, pushes the branch, and only
