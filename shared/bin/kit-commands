@@ -13,6 +13,11 @@ run without asking.
       What one command needs (1.8.48), read from its code: the files it reads and writes in Kit's folder, the settings,
       the programs it calls and the ones it can do without, and the other commands and shared code it uses. It can miss
       what's put together as it runs; DEPENDENCIES.md says what to do without a program.
+  kit-commands contracts [--root DIR] [--update NAME|all]
+      The JSON each command promises to the ones that read it (1.8.49): every example in shared/contracts.json run on
+      invented records in a throwaway Kit, its keys, kinds, and exit code compared with what's written there. Exit 1
+      when something a reader counts on is gone or changed kind, or when Kit's code reads a command's JSON that has no
+      example. A new key is fine; --update (in a clone) writes an example's answer again. Kit's tests run it.
   kit-commands check [--root DIR]
       Exit 1, with each problem, when the registry has a mistake, a command in shared/bin isn't registered (or a
       registered one is missing), a generated list has drifted from the registry (the README's tables, the
@@ -262,6 +267,44 @@ def cmd_usage(reg, args):
     return 0
 
 
+def cmd_contracts(root, args):
+    import kit_contracts as kx
+    shared = pathlib.Path(root) / "shared"
+    path = shared / "contracts.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"kit-commands: {path}: {e}", file=sys.stderr)
+        return 1
+    import shutil
+    box, bad, skipped = kx.sandbox(shared), [], []
+    for e in doc["examples"]:
+        if e.get("program") and not shutil.which(e["program"]):
+            skipped.append(f"{e['name']} (needs {e['program']})")
+            continue
+        real = json.loads(json.dumps(e).replace("{repo}", pathlib.Path(root).as_posix()))
+        rc, got, said = kx.run(real, shared, box)
+        update = args.update and (args.update == "all" or args.update.lower() in e["name"].lower())
+        if got is None:
+            bad.append(f"{e['name']}: {' '.join(e['run'][:2])} gave no JSON (exit {rc}: {said[-200:]})")
+        elif update:
+            e["shape"], e["exits"] = kx.shape(got), sorted(set(e.get("exits") or []) | {rc})
+        else:
+            if rc not in e.get("exits", [0]):
+                bad.append(f"{e['name']}: {' '.join(e['run'][:2])} exits {rc}; it promises {', '.join(map(str, e['exits']))}")
+            bad += [f"{e['name']}: {' '.join(e['run'][:2])}: {b}" for b in kx.breaks(e.get("shape"), kx.shape(got))]
+    if args.update:
+        path.write_text(kx.written(doc), encoding="utf-8")
+        print(f"Wrote {path}.")
+    for line, who in kx.missing(doc["examples"], kx.callers(shared)):
+        bad.append(f"{', '.join(who)} read{'s' if len(who) == 1 else ''} {line}'s JSON, and it has no example in contracts.json")
+    for b in bad:
+        print(b, file=sys.stderr)
+    print(f"{len(doc['examples']) - len(skipped)} example{'s' if len(doc['examples']) != 1 else ''} run, {len(bad)} problem{'s' if len(bad) != 1 else ''}."
+          + (f" Skipped: {'; '.join(skipped)}." if skipped else ""))
+    return 1 if bad else 0
+
+
 def cmd_needs(root, args):
     import kit_needs
     got = kit_needs.needs(args.name, root / "shared")
@@ -299,6 +342,9 @@ def main():
     n.add_argument("name")
     n.add_argument("--json", action="store_true")
     n.add_argument("--root")
+    k = sp.add_parser("contracts")
+    k.add_argument("--root")
+    k.add_argument("--update", metavar="NAME|all")
     c = sp.add_parser("check")
     c.add_argument("--root")
     y = sp.add_parser("sync")
@@ -315,6 +361,8 @@ def main():
         ap.print_help()
         return 2
     root = pathlib.Path(args.root).resolve() if args.root else kc.ROOT
+    if args.cmd == "contracts":
+        return cmd_contracts(root, args)
     if args.cmd == "needs":
         return cmd_needs(root, args)
     if args.cmd == "check":

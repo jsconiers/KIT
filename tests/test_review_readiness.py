@@ -125,6 +125,31 @@ ok(out.startswith("[work] Reviews coming up that aren't ready") and "Payments hu
    and "Mystery" not in out and out.count("[work]") == 2, "--brief: only what isn't ready", out)
 rc, out, _ = run(MP, "--reviews", "--json", cal, "--days", "3")
 ok("2 review meetings in the next 3 days" in out, "--days", out)
+# ---- the review board's calendar (1.8.49)
+(sh / "bin/kit-review-loop").write_text("#!/usr/bin/env python3\n" + STUBS["kit-review-loop"].replace(
+    '"headline": "Not ready: 62/100 (2 must fix)"}', '"headline": "Not ready: 62/100 (2 must fix)", "open": {"must fix": 2, "should fix": 4, "nit": 9}, '
+    '"missing": ["threat model"], "stale": [], "notes": {"reviewer": "x"}}').replace(
+    '"headline": "Ready for ARB: 91/100"}', '"headline": "Ready for ARB: 91/100", "open": {"must fix": 0, "should fix": 0, "nit": 1}, "missing": [], '
+    '"stale": [], "notes": {"reviewer": "x"}}'))
+(lib / "artifacts/fresh-start/drafts/Fresh GDS v0.1.docx").write_bytes((lib / "artifacts/ledger-modernization/drafts/Ledger IA v1.0.docx").read_bytes())
+boards = tmp / "boards.json"
+boards.write_text(json.dumps([ev("Architecture review board", 7), ev("Architecture review board", 21), ev("Lunch", 8)]))
+(kit / "memory/context/board-dates.md").write_text("# Board\n\n- 15-Jan-2027 Architecture review board; papers 13-Jan-2027\n")
+rc, out, err = run(MP, "--board", "--json", boards, "--json-out")
+got = json.loads(out) if out.startswith("{") else {}
+ok([(b["date"], b["papers"]) for b in got.get("boards", [])] == [("2026-12-18", "2026-12-11"), ("2027-01-01", "2026-12-25"), ("2027-01-15", "2027-01-13")],
+   "the dates, from the calendar and the file, and when papers are due", (got.get("boards"), err))
+rows = {r["project"]: r for r in got.get("drafts", [])}
+ok(rows["ledger-modernization"]["board"] == "2026-12-18" and rows["ledger-modernization"]["need"] == 0, "a ready draft makes the next one", rows)
+ph = rows["payments-hub"]
+ok(ph["need"] == 6.25 and ph["ready_by"] == "2026-12-22" and ph["board"] == "2027-01-01", "the time left, from what the review found", ph)
+ok(any("sign-off from CISO delegate" in w for w in ph["blocking"]) and "2 must fix" in ph["blocking"], "what's blocking it", ph)
+ok(rows["fresh-start"]["blocking"][0] == "its first review", "one nobody has reviewed", rows["fresh-start"])
+rc, out, err = run(MP, "--board", "--json", boards)
+ok("payments-hub can't make this one" in out and "ready now" in out and "start by" in out, "the page", out + err)
+(kit / "memory/context/board-dates.md").unlink()
+rc, out, err = run(MP, "--board", "--json", boards, "--weeks", "1")
+ok(out.count("Architecture review board") == 1, "--weeks", out)
 quiet = tmp / "quiet.json"
 quiet.write_text(json.dumps([ev("Ledger modernization design review", 3)]))
 rc, out, _ = run(MP, "--reviews", "--json", quiet, "--brief")

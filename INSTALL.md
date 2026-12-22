@@ -527,6 +527,13 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `DECISIONS_ONLY_BRIEF` | off | With each brief, also write briefs/decisions-only.md: only what needs a yes, a no, or a date (`kit-approvals short`; 1.8.48) |
 | `POWER_SAVER` | on | On battery, the library's nightly index and the restore rehearsal wait for the charger (`kit-power`; 1.8.48); `off` lets everything run |
 | `STORAGE_RESERVE_GB`, `STORAGE_WARN_DAYS` | 25, 45 | The free space to keep, and how many days ahead the brief warns it's running short (`kit-storage`; 1.8.48) |
+| `IMPOSTER_WATCH` | on | Each morning, name the mail in your inbox that uses your name from an address that isn't yours (`kit-imposter`; 1.8.49). It needs your addresses first |
+| `IMPOSTER_NAMES`, `IMPOSTER_ADDRESSES` | empty | The other ways you're known ("Pastor Lee; Sam Lee"), and every address you write from, separated by semicolons; OWNER_NAME's and KITMAIL_ME's count already |
+| `IMPOSTER_WARN`, `IMPOSTER_SIGN` | empty | The groups `kit-imposter warn` drafts a warning for, and the name that signs it (empty: OWNER_NAME). Kit never sends one |
+| `MEMO_DIR` | empty | The folder you share voice memos to (empty: inbox/memos in Kit's folder; `kit-memo`; 1.8.49) |
+| `MEMO_TOPICS` | empty | The words that make a thought in a memo a note, and its file: "Sermon: sermon, preach; Book: chapter, manuscript" (that's the default) |
+| `MEMO_TRANSCRIBE` | empty | For a recording the phone didn't transcribe: the command that does it on this computer, with {file} and {out} in it. `mlx_whisper` and `whisper` are found by themselves |
+| `BOARD_PAPERS_DAYS`, `BOARD_SIGNOFF_DAYS` | 5, 3 | Working days before a review board that its papers are due, and to allow for sign-offs (`kit-meetprep --board`; 1.8.49) |
 | `WRAP_START` | on | The end-of-day wrap's one thing to start on next, with its document and where you stopped (1.8.47); `off` leaves it out |
 | `RUN_TIMEOUT_EOD` | 300 s | macOS: time limit for `kit-wrap` in the end-of-day run (with `EOD_MODEL="on"`, `RUN_TIMEOUT` applies instead) |
 | `PPMX_PULSE`, `PPMX_PULSE_DAY`, `PPMX_PULSE_SCOPE`, `PPMX_PULSE_TIMEOUT` | off, 1, all, 300 s | The PPM Express pulse in the morning brief on this weekday (1 = Monday), for all projects, `mine`, or named portfolios and programs, and its time limit |
@@ -605,6 +612,19 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Saved for a conversation (1.8.48):** `kit-touch topic "Lee Poe" "the reading group" --not-with Pat`; `kit-touch topics`.
 - **Settings profiles (1.8.48):** `kit-settings profile save traveling EOD=off QUIET_HOURS=21:00-08:00`, then `kit-settings profile
   on traveling --until 2027-01-15`. It switches back with the first brief after that day.
+- **A gap that opens up (1.8.49):** `kit-meetload gap` when a meeting ends early or is canceled; `--at office` when you know where
+  you are. Put `@office` or `@home` in a to-do that can only be done there.
+- **One week two ways (1.8.49):** `kit-meetload versions --office "Mon,Wed" --change "office Tue,Thu"`, with "- Home to Office: 40"
+  under Drives in memory/context/places.md for the commute.
+- **Voice memos (1.8.49):** share a memo to MEMO_DIR from the phone (with Voice Memos' transcript on, there's nothing to install),
+  then `kit-memo`, and `kit-memo yes M1.2` for the ones you want.
+- **The review board's calendar (1.8.49):** `kit-meetprep --board`; dates that aren't on your calendar go in
+  memory/context/board-dates.md, like "- 12-Jan-2027 Architecture review board; papers 05-Jan-2027".
+- **Mail that pretends to be you (1.8.49):** set IMPOSTER_ADDRESSES first; then `kit-imposter check FILE` for one someone forwards,
+  and `kit-imposter warn --to "First Church; Hope Church"` for the drafts.
+- **See a change before you save it (1.8.49):** `kit-settings look PUBLISH_PERSONAL=off`, or "See what it does first" on the settings
+  page's Review step. `kit-settings desks` lists everything that puts a section in the brief.
+- **Allow rules nothing uses (1.8.49):** `kit-permissions prune` lists them, `--remove 3,5 --yes` takes some out.
 - **Tables that add up (1.8.48):** `kit-tables DOCUMENT.docx` before a cost table goes out.
 - **One agenda, two lengths (1.8.48):** a file of lines like "- Choose the vendor ~10m [must] (Dana, Lee)", then
   `kit-meetprep --lengths AGENDA.md`.
@@ -817,6 +837,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   changes and a series' style sheet.
 - **Studio time (1.8.47):** read a page or two aloud and time it, then `kit-author studio "TITLE" --sample PAGE.txt --took
   4:05 --file BOOK.docx`, with `--retakes 25%`, `--break 10m --every 50m`, and `--session 2h` when they differ.
+- **A series on one timeline (1.8.49):** `kit-author bible SERIES scene "The feast" --when "year 20, month 3, day 4" --who Eli --ref
+  "Judges 14:10"`, then `kit-author bible SERIES timeline`; `kit-author bible SERIES refs MANUSCRIPT.docx`.
+- **Proof corrections (1.8.49):** `kit-author proofs "TITLE" start --file proof1.pdf`, `add "READER" corrections.txt`, start the next
+  proof, then `check`.
 - **Your own copies and orders (1.8.48):** `kit-author copies "TITLE" ordered 50 --cost 212.40`, `kit-author price --list 14.99
   --pages 240`, `kit-author table "Book fair" --date 2027-02-06 --bring "TITLE=20@15"`, and `kit-author order "TITLE" --to NAME
   --price 18 --shipping 5`. KDP's rates are the published US ones; author/print-rates.json overrides them.

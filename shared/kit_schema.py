@@ -290,6 +290,10 @@ def check_kind(t, value, platform=None, policy=True):
         raise Invalid("must be a profile name from models.json: letters, digits, dots, hyphens, and underscores")
     if kind == "email" and not EMAIL.match(value):
         raise Invalid("must be an email address")
+    if kind == "emails" and value and not all(EMAIL.match(x.strip()) for x in value.split(";") if x.strip()):
+        raise Invalid("must be email addresses separated by semicolons (or empty)")
+    if kind == "phrases" and any(len(x) > 120 for x in value.split(";")):
+        raise Invalid("must be short names or phrases separated by semicolons, each 120 characters at most (or empty)")
     if kind == "phone_or_email" and value and not (EMAIL.match(value) or PHONE.match(value.replace(" ", ""))):
         raise Invalid("must be a phone number like +15551234567 or an email address")
     if kind == "days":

@@ -131,6 +131,8 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-touch`, `kit-feedback`, `kit-meetload` | Python 3.8; a calendar command (kitcal) for calendar reads, or `--json`/`--ics` files for kit-meetload; the demand register for `timemap`; your places and drives in memory/context/places.md for `travel`; QUEUE.md for `fit` (1.8.42) | Same code | No keep-in-touch, feedback, meeting-load, or travel lines |
 | `kit-tables` | Python 3.8 (standard library only) | Same code | Add up a document's tables by hand |
 | `kit-a11y` | Python 3.8 (standard library only) | Same code | Try the page with a screen reader and the Tab key |
+| `kit-memo` | Python 3.8 (standard library only) for a recording the phone transcribed; `mlx_whisper` or `whisper`, a command of yours (MEMO_TRANSCRIBE), or the lane's speech model for one it didn't | Same code | Share the memo's text as a .txt |
+| `kit-imposter` | Python 3.8 (standard library only); `kitmail` for `scan` | Same code | `check` a message you save or paste |
 | `kit-power` | Python 3.8; `pmset` on a Mac (part of macOS) | Same code, through Windows' own power status | Set POWER_SAVER to off: everything runs on battery too |
 | `kit-storage` | Python 3.8 (standard library only) | Same code | Look at the disk's free space now and then |
 | `kit-errands` | Python 3.8 (standard library only); your own list of places and hours in errands.json; for `bring`, the calendar as kit-meetload reads it (`--no-calendar` without) | Same code | Keep the list on paper: no other part of Kit needs it |

@@ -479,7 +479,13 @@ def glance(state, items):
     except Exception as ex:  # noqa: BLE001
         jobs = []
         problems.append(f"The schedule couldn't be read ({type(ex).__name__})")
-    return {"schedule": jobs, "new": kg.whats_new(state.kit, items), "profile": kit_profiles.load(state.kit),
+    import kit_producers
+    try:
+        desks = kit_producers.table(state.kit)
+    except Exception as ex:  # noqa: BLE001
+        desks = []
+        problems.append(f"The desks couldn't be read ({type(ex).__name__})")
+    return {"desks": desks, "schedule": jobs, "new": kg.whats_new(state.kit, items), "profile": kit_profiles.load(state.kit),
             "theme": kg.state(state.kit).get("theme") or "", "last": kg.last_change(state.kit), "problems": problems,
             "models": kg.models(state.kit), "rules": kg.permissions()}
 
@@ -793,6 +799,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                    "snapshot first, and commits where the file is in Kit's history." if good else
                    "Fix the changes marked above first; nothing has been saved.")
             return self._json(200, {"ok": good, "items": plan, "message": msg})
+        if path == "/api/batch/look":                  # what it would do (1.8.49): run settings only, nothing saved
+            import kit_lookahead
+            names = {s["id"]: s for s in ks.collect(self.st.kit)}
+            run = {names[p["id"]]["name"]: p["value"] for p in plan if p["ok"] and names[p["id"]]["kind"] == "config"}
+            if not good:
+                return self._json(400, {"ok": False, "error": "Fix the changes marked above first."})
+            if not run:
+                return self._json(200, {"ok": True, "lines": ["These are answers Kit's agents read, not run settings: they change what an agent "
+                                                              "knows, not where anything goes."]})
+            return self._json(200, {"ok": True, "lines": kit_lookahead.text(kit_lookahead.look(self.st.kit, run))})
         if path != "/api/batch/apply":
             return self._json(404, {"ok": False, "error": "not found"})
         if not good:

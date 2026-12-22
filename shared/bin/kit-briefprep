@@ -49,6 +49,10 @@ stops the run.
                                  kit-meetload fit; to-do titles, [work] ones tagged; 1.8.42)
       briefs/extra-back.txt      back from leave: on your first two working days back, what happened while you were
                                  away and what's still yours (morning; kit-timeoff back; TIMEOFF_BACK; 1.8.42)
+      briefs/extra-imposter.txt  mail in your inbox using your name from an address that isn't yours, each once
+                                 (morning; kit-imposter; IMPOSTER_WATCH; personal; 1.8.49)
+      briefs/extra-memos.txt     voice memos turned into proposals, waiting for your yes: a count (morning; kit-memo;
+                                 personal; 1.8.49)
       briefs/extra-power.txt     jobs of Kit's own that have waited a day or more for the charger (kit-power; 1.8.48)
       briefs/extra-storage.txt   when free space will reach your reserve, if that's soon (kit-storage; 1.8.48)
       briefs/audience-RUN.json   once they're all written, who each section is for and what each place gets of it
@@ -128,6 +132,8 @@ def before(mode, test):
         run(["kit-meetload", "fit", "brief"], out="extra-dayfit.txt", timeout=120)      # 1.8.42
         if setting("TIMEOFF_BACK", "on") != "off":
             run(["kit-timeoff", "back", "--brief", "--write"], out="extra-back.txt", timeout=240)   # 1.8.42
+        run(["kit-imposter", "brief"], out="extra-imposter.txt", timeout=300)      # 1.8.49
+        run(["kit-memo", "brief"], out="extra-memos.txt", timeout=900)            # 1.8.49
     run(["kit-power", "brief"], out="extra-power.txt")                          # 1.8.48
     run(["kit-storage", "brief"], out="extra-storage.txt", timeout=120)          # 1.8.48
     run(["kit-unsent", "brief"], out="extra-unsent.txt")
@@ -139,6 +145,8 @@ def before(mode, test):
             out=f"extra-handoffs-{side}.txt")
     if mode == "weekly":
         run(["kit-textaudit", "brief"], out="extra-text-audit.txt")
+        if not test:
+            run(["kit-permissions", "prune", "--note"], timeout=600)             # 1.8.49: which rules were used
         run(["kit-principles", "brief"], out="extra-principles.txt")
         run(["kit-revisit", "brief"], out="extra-revisit.txt")
         run(["kit-homelab", "brief", "weekly"] + (["--no-check"] if test else []), out="extra-homelab.txt")

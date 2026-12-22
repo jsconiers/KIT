@@ -78,7 +78,9 @@ RECORD_COMMANDS = [
     ("kit-tradeinsights tag", "the setup ledger (journal/setups.json)"),
     ("kit-tradeinsights conditions", "the setup ledger (journal/setups.json)"),
     ("kit-author", "the author's records"), ("kit-dates", "the important dates list"),
-    ("kit-touch", "the keep-in-touch list"), ("kit-errands", "the errand list"),
+    ("kit-touch", "the keep-in-touch list"),
+    ("kit-memo yes", "your to-do list, call sheet, and notes, from voice memos"),
+    ("kit-memo no", "which memo proposals were set aside"), ("kit-errands", "the errand list"),
     ("kit-library deliver", "the library's output folder"), ("kit-library index", "the library's catalog"),
     ("kit-library flush", "the library's catalog"), ("kit-letter", "letters and the saved signature"),
     ("kit-settings", "Kit's settings"), ("kit-config", "Kit's settings"),
@@ -106,8 +108,9 @@ RECORD_COMMANDS = [
     ("kit-lane transcribe", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-chat", "Kit's spend (a paid run of one of its agents)"),
     ("kit-reportcard mark", "your verdicts on agents' drafts"), ("kit-pause", "Kit's schedule"),
-    ("kit-selftest run", "the self-test results"), ("kit-restday release", "texts held for the end of the rest day"),
-    ("kit-unsent resend", "a text to you"), ("kit-unsent confirm", "the record of a kept text's delivery"),
+    ("kit-permissions prune", "Claude Code's allow rules"), ("kit-selftest run", "the self-test results"),
+    ("kit-restday release", "texts held for the end of the rest day"), ("kit-unsent resend", "a text to you"),
+    ("kit-unsent confirm", "the record of a kept text's delivery"),
     ("kit-power resume", "the jobs that waited for power"), ("kit-sandbox new", "a sandbox folder beside Kit's"),
     ("kit-sandbox remove", "the sandbox folder"),
     ("kit-sync-doctor scrub", "the sync's logs (sync.log, sync.err), with the copies before kept"),
@@ -530,7 +533,7 @@ CHAT_BASE_DENY = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearc
 # leaves this computer, for the chat's transcript. ALLOW_TOOLS_CHAT opens one only by naming its Read rule exactly.
 CHAT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing", "author/sales")
+               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos")
 CHAT_SECRETS = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.azure/**)", "Read(~/.gnupg/**)", "Read(~/.kube/**)",
                 "Read(~/.docker/**)", "Read(~/.config/**)", "Read(~/.netrc)", "Read(~/.claude/**)",
                 "Read(~/.claude.json)", "Read(~/Library/Keychains/**)", "Read(~/AppData/Roaming/Microsoft/**)"]

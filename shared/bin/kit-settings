@@ -28,6 +28,11 @@
   kit-settings profile on NAME [--until DATE] | profile off | profile remove NAME
                                             switched on together, with the day it switches back by itself (the next
                                             brief after it); off puts each back, but one you've changed since stays
+  kit-settings look KEY=VALUE...            what a change would do, before you make it (1.8.49): what each place would get of the
+                                            last brief, now and with the change, and the sections it turns on or off
+  kit-settings desks [--all] [--json]       everything that puts a section in the brief (1.8.49), yours and Kit's: on or off
+                                            and by which setting, who sees it, when it last had something to say, and when
+                                            its command's records last changed. Counts and dates only, never what's inside
   kit-settings ui [--no-open] [--idle MINUTES]
                                             open a local page to change settings (127.0.0.1 only, a one-time
                                             link, stops after 15 minutes idle); Claude Code asks before it runs
@@ -479,6 +484,69 @@ def cmd_ui(args):
     return kit_settings_ui.main(KIT, idle=idle * 60, open_browser="--no-open" not in args)
 
 
+def cmd_look(args):
+    _settings_module()
+    import kit_lookahead
+    import kit_settings as ks
+    known = {s["name"]: s for s in ks.collect(KIT) if s["kind"] == "config"}
+    changes = {}
+    for pair in args:
+        k, sep, v = pair.partition("=")
+        k = k.strip().upper()
+        if not sep or k not in known:
+            sys.exit(f"kit-settings look KEY=VALUE: {k or pair!r} " + ("isn't one of Kit's run settings (kit-settings find WORDS)" if sep else "has no value"))
+        if not known[k].get("editable") and k.startswith(("DELIVERY", "PUBLISH_", "ONEDRIVE_")):
+            changes[k] = v.strip()                       # not changed here, but what it would let out can be looked at
+            continue
+        try:
+            changes[k] = ks.validate(known[k], v.strip())
+        except (ks.Refused, ks.Invalid) as e:
+            sys.exit(f"{k}: {e}")
+    if not changes:
+        sys.exit("kit-settings look KEY=VALUE, like PUBLISH_PERSONAL=off")
+    print("\n".join(kit_lookahead.text(kit_lookahead.look(KIT, changes))))
+    print("Nothing was saved.")
+    return 0
+
+
+def desk_line(r):
+    who = {"work": "work", "mixed": "work lines go to work", "personal": "only you", "church": "only you (church)", "care": "only you (care)",
+           "kit": "only you (Kit's own)", "private": "only you"}[r["audience"]]
+    bits = [who]
+    if r["on"]:
+        bits.append(f"last said something {r['said'][:10]} ({r['lines']} line{'s' if r['lines'] != 1 else ''})" if r["said"] else "nothing to say lately")
+    if r["why"]:
+        bits.append(r["why"])
+    if r.get("trouble"):
+        bits.append({"failed": "it failed the last time", "timeout": "it ran out of time the last time"}[r["trouble"]])
+    if r["used"]:
+        bits.append(f"records last changed {r['used']}")
+    return f"{'on ' if r['on'] else 'off'}  {r['about']}: " + "; ".join(bits)
+
+
+def cmd_desks(args):
+    _settings_module()
+    import json
+    import kit_producers
+    if [a for a in args if a not in ("--all", "--json")]:
+        sys.exit("kit-settings desks [--all] [--json]")
+    rows = kit_producers.table(KIT)
+    if "--json" in args:
+        print(json.dumps(rows, indent=1))
+        return 0
+    yours = [r for r in rows if r["yours"]]
+    kits = [r for r in rows if not r["yours"] and ("--all" in args or r["said"] or not r["on"])]
+    for title, part in (("Your own desks", yours), ("Kit's", kits)):
+        if part:
+            print(f"{title}:")
+            for r in part:
+                print("  " + desk_line(r))
+    hidden = len(rows) - len(yours) - len(kits)
+    if hidden:
+        print(f"{hidden} more of Kit's are on with nothing to say lately (--all).")
+    return 0
+
+
 def main(argv):
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
@@ -506,6 +574,10 @@ def main(argv):
         return cmd_ui(rest)
     if cmd == "profile":
         return cmd_profile(rest)
+    if cmd == "look":
+        return cmd_look(rest)
+    if cmd == "desks":
+        return cmd_desks(rest)
     if cmd == "find" and rest:
         return cmd_find(rest)
     if cmd == "questions":

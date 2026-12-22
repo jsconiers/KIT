@@ -18,6 +18,27 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                                       name in it (Elliah for Eliah), facts the text contradicts (her eyes,
                                       his father, the town), ages that don't agree, and names the text uses
                                       often that the bible doesn't have yet; --write saves the report
+  kit-author bible SERIES scene "WHAT" [--book B] [--chapter N] [--when "year 20, month 3"] [--after S1,S2]
+                  [--by "year 20, month 6"] [--who A,B] [--where PLACE] [--ref "Judges 14:5"] | scene S3 [--when ...] |
+                  scene remove S3
+                                      a scene on the series' story timeline (1.8.49): when it happens in the story
+                                      (years, months, and days counted your way, or a real date, as loose as you
+                                      like), what it depends on, and the deadline the story gives it
+  kit-author bible SERIES timeline    the scenes in story order, with what can't be right: a scene set before what
+                                      it depends on or after its deadline, one person in two places at once, and
+                                      passages that come in the other order in scripture. Exits 1 when something is
+  kit-author bible SERIES refs FILE...
+                                      every scripture reference in the manuscripts (1.8.49): the ones that can't exist
+                                      (no such chapter or verse), and which books and chapters each passage is cited in
+  kit-author proofs "TITLE" start --file PROOF [--name "proof 1"]
+  kit-author proofs "TITLE" add "READER" (FILE | -) [--name "proof 1"]
+  kit-author proofs ["TITLE" [check | drop N]] [--write]
+                                      each proofreader's corrections by page and paragraph (1.8.49), one to a line:
+                                      "p. 12, para 3: teh => the", "p. 9: delete very", "ch 4, para 2: insert not after
+                                      did". Each is found in that proof as it's added. Start the next proof, and check
+                                      lists the corrections still missing from it, the ones to look at yourself, and
+                                      two readers who want different things. A proof is a PDF (needs Poppler), .docx,
+                                      .md, or .txt. It's all in author/proofs/, owner-only and out of Kit's history
   kit-author royalties import FILE [--platform kdp|ingramspark]
                                       a KDP or IngramSpark report (.csv or .xlsx): kept as totals by month,
                                       book, format, and marketplace; a later report for the same months
@@ -355,7 +376,7 @@ def write(path, text, private=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     if private:
         os.chmod(path.parent, 0o700)
-        for top in (ROYAL, READERS, BLURBS, FREEZE, DIR / "signing", DIR / "sales", DIR / "audio", DIR / "editions", DIR / "style" / "checks"):
+        for top in (ROYAL, READERS, BLURBS, FREEZE, DIR / "signing", DIR / "sales", DIR / "audio", DIR / "editions", DIR / "proofs", DIR / "style" / "checks"):
             if (path.parent == top or top in path.parent.parents) and not (top / ".gitignore").exists():
                 # Keeps the royalties, the reader team, and the endorsements out of Kit's folder history, whatever
                 # the folder's own .gitignore says.
@@ -585,6 +606,12 @@ def cmd_bible(argv):
         return 0
     if sub == "check":
         return bible_check(series, d, argv)
+    if sub == "scene":
+        return bible_scene(series, d, argv)
+    if sub == "timeline":
+        return bible_timeline(series, d)
+    if sub == "refs":
+        return bible_refs(series, d, argv)
     if not d["entries"]:
         print(f"No bible for {series} yet: kit-author bible {series} add NAME --kind character --fact ...")
         return 0
@@ -597,6 +624,123 @@ def cmd_bible(argv):
                 print(f"  {e['name']}" + (f" (also {', '.join(e['aliases'])})" if e.get("aliases") else "")
                       + (f": {'; '.join(bits)}" if bits else ""))
     return 0
+
+
+def scenes_module():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_scenes
+    return kit_scenes
+
+
+def bible_scene(series, d, argv):
+    ks = scenes_module()
+    scenes = d.setdefault("scenes", [])
+    if argv[:1] == ["remove"]:
+        ids = [a.upper() for a in argv[1:]]
+        gone = [s for s in scenes if s["id"] in ids]
+        if not ids or len(gone) != len(ids):
+            raise Fail(f"kit-author bible {series} scene remove S3 (kit-author bible {series} timeline lists them)")
+        d["scenes"] = [s for s in scenes if s["id"] not in ids]
+        write(bible_path(series), json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+        left = sorted({s["id"] for s in d["scenes"] for a in s.get("after") or [] if a in ids})
+        print(f"Removed {', '.join(ids)}." + (f" {', '.join(left)} still say{'s' if len(left) == 1 else ''} it comes first."
+                                              if left else ""))
+        return 0
+    given = {k: opt(argv, "--" + k) for k in ("book", "chapter", "when", "after", "by", "who", "where", "ref")}
+    what = " ".join(argv).strip()
+    s = next((x for x in scenes if x["id"] == what.upper()), None)
+    if not what or not s and re.fullmatch(r"(?i)s\d+", what):
+        raise Fail(f'kit-author bible {series} scene "WHAT" [--when "year 20, month 3"] [--after S1] ...'
+                   + (f" ({what} isn't on the timeline)" if what else ""))
+    if not s:
+        s = {"id": f"S{max([int(x['id'][1:]) for x in scenes] + [0]) + 1}", "what": what[:160]}
+    for k, v in given.items():
+        if v is None:
+            continue
+        v = " ".join(v.split())
+        if k in ("when", "by") and v:
+            try:
+                ks.when(v)
+            except ValueError as e:
+                raise Fail(str(e))
+        if k == "after":
+            v = [x.strip().upper() for x in v.split(",") if x.strip()]
+            known = {x["id"] for x in scenes}
+            off = [x for x in v if x not in known or x == s["id"]]
+            if off:
+                raise Fail(f"no scene {', '.join(off)} to come after")
+        if k == "who":
+            v = [x.strip() for x in v.split(",") if x.strip()]
+        if k == "ref" and v:
+            refs = ks.references(v)
+            if not refs or ks.problem(refs[0]):
+                raise Fail(f"not a passage: {v!r}" + (f" ({ks.problem(refs[0])})" if refs else ""))
+        s[k] = v
+        if not v:
+            s.pop(k)
+    if s not in scenes:
+        scenes.append(s)
+    write(bible_path(series), json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+    print(f"{s['id']}: {s['what']}" + (f", {s['when']}" if s.get("when") else ", with no time yet"))
+    for _kind, ids, line in ks.check(scenes):
+        if s["id"] in ids:
+            print(f"  Look at this: {line}.")
+    return 0
+
+
+def bible_timeline(series, d):
+    ks = scenes_module()
+    scenes = d.get("scenes") or []
+    if not scenes:
+        print(f'No scenes yet: kit-author bible {series} scene "WHAT" --when "year 1, month 3"')
+        return 0
+    print(f"{series}, in story order:")
+    for s in ks.order(scenes):
+        spot = ", ".join(x for x in (s.get("book", ""), f"chapter {s['chapter']}" if s.get("chapter") else "") if x)
+        bits = [spot, s.get("where", ""), ", ".join(s.get("who") or []), s.get("ref", ""),
+                "after " + ", ".join(s["after"]) if s.get("after") else "", f"by {s['by']}" if s.get("by") else ""]
+        print(f"  {s['id']:<4} {s.get('when') or 'no time yet'}: {s['what']}" + "".join(f"; {b}" for b in bits if b))
+    found = ks.check(scenes)
+    wrong = [x for x in found if x[0] != "scripture"]
+    print()
+    if not found:
+        print("Nothing out of order.")
+    for _kind, _ids, line in wrong:
+        print(f"- {line}.")
+    for _kind, _ids, line in [x for x in found if x[0] == "scripture"]:
+        print(f"- To check: {line}.")
+    return 1 if wrong else 0
+
+
+def bible_refs(series, d, argv):
+    ks = scenes_module()
+    files = [pathlib.Path(os.path.expanduser(a)) for a in argv] or [pathlib.Path(p) for p in d.get("files", [])]
+    if not files:
+        raise Fail(f"kit-author bible {series} refs FILE... (the manuscripts: .docx, .md, or .txt)")
+    bad, cited = [], {}
+    for f in files:
+        for chapter, n, text in labelled(f):
+            for r in ks.references(text):
+                spot = f"{f.stem}, {chapter}"
+                why = ks.problem(r)
+                if why:
+                    bad.append(f"- {spot}, paragraph {n}: \u201c{r[4]}\u201d can't be right: {why}.")
+                else:
+                    cited.setdefault((r[0], r[1]), {}).setdefault(spot, []).append(r[2])
+    total = sum(len(v) for x in cited.values() for v in x.values())
+    print(f"{series}: {total + len(bad)} scripture reference{'s' if total + len(bad) != 1 else ''} in {len(files)} "
+          f"manuscript{'s' if len(files) != 1 else ''}; {len(bad) or 'none'} can't be right.")
+    for line in bad:
+        print(line)
+    names = [r[0] for r in json.loads(ks.DATA.read_text(encoding="utf-8"))["books"]]
+    shared_ = sorted((k for k, v in cited.items() if len(v) > 1), key=lambda k: (names.index(k[0]), k[1]))
+    if shared_:
+        print("Cited in more than one place:")
+        for k in shared_:
+            print(f"- {k[0]} {k[1]}: " + "; ".join(
+                spot + (" (v. " + ", ".join(str(x) for x in sorted({v for v in vs if v})) + ")" if any(vs) else "")
+                for spot, vs in cited[k].items()))
+    return 1 if bad else 0
 
 
 def lev(a, b):
@@ -1906,6 +2050,150 @@ def cmd_narration(argv):
         write(out, f"# Pickup list: {b['title']}\n\n{text}\n", private=True)
         print(f"Saved: {out}")
     return 1 if rep["found"] or rep["missing"] and not chapter else 0
+
+
+# ------------------------------------------------------------------ proofreaders' corrections by location (1.8.49)
+def proofs_file(b):
+    return DIR / "proofs" / f"{slug(b['title'], 40)}.json"
+
+
+def cmd_proofs(argv):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_proofs as kp
+    argv = list(argv)
+    file, name, save = opt(argv, "--file"), opt(argv, "--name"), "--write" in argv
+    argv = [a for a in argv if a != "--write"]
+    d = books()
+    if not argv:
+        shown = 0
+        for b in d["books"]:
+            pf = jload(proofs_file(b), {})
+            for p in pf.get("proofs", []):
+                shown += 1
+                print(f"{b['title']}: {p['name']} ({fmt(p['date'])}), {len(p['fixes'])} corrections")
+        if not shown:
+            print('No proofs yet: kit-author proofs "TITLE" start --file PROOF.pdf')
+        return 0
+    b = find_book(d, argv.pop(0))
+    f = proofs_file(b)
+    pf = jload(f, {"proofs": []})
+    keep = lambda: write(f, json.dumps(pf, ensure_ascii=False) + "\n", private=True)  # noqa: E731
+    sub = argv.pop(0) if argv else "list"
+
+    def pick():
+        if not pf["proofs"]:
+            raise Fail(f'start with the proof they read: kit-author proofs "{b["title"][:40]}" start --file PROOF')
+        hit = [p for p in pf["proofs"] if not name or p["name"].lower() == name.lower()]
+        if not hit:
+            raise Fail(f"no proof {name!r} ({', '.join(p['name'] for p in pf['proofs'])})")
+        return hit[-1]
+    if sub == "start":
+        if not file:
+            raise Fail(f'kit-author proofs "{b["title"][:40]}" start --file PROOF [--name "proof 2"]')
+        src = pathlib.Path(os.path.expanduser(file))
+        if not src.is_file():
+            raise Fail(f"no file {src}")
+        try:
+            paras = kp.pdf_paragraphs(src) if src.suffix.lower() == ".pdf" else [list(x) for x in labelled(src)]
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            raise Fail(str(e))
+        if not paras:
+            raise Fail(f"{src.name} has no words Kit can read" + (" (a scan?)" if src.suffix.lower() == ".pdf" else ""))
+        name = name or f"proof {len(pf['proofs']) + 1}"
+        if any(p["name"].lower() == name.lower() for p in pf["proofs"]):
+            raise Fail(f"{name} is already there: give this one another --name")
+        pf["proofs"].append({"name": name, "date": today().isoformat(), "file": src.name, "paragraphs": paras, "fixes": []})
+        keep()
+        waiting_ = len(pf["proofs"]) > 1 and sum(len(p["fixes"]) for p in pf["proofs"][:-1])
+        print(f"{b['title']}: {name} is in ({len(paras):,} paragraphs)." + (
+            f' kit-author proofs "{b["title"][:40]}" check says which of the {waiting_} corrections made it.' if waiting_ else ""))
+        return 0
+    if sub == "add":
+        if len(argv) != 2:
+            raise Fail(f'kit-author proofs "{b["title"][:40]}" add "READER" (FILE | -)')
+        p, who = pick(), argv[0].strip()[:60]
+        good, bad = kp.parse(sys.stdin.read() if argv[1] == "-" else read_text(argv[1]))
+        number_of = manuscripts().number_of
+        added, unsure = 0, []
+        for c in good:
+            i, why = kp.locate(p["paragraphs"], c, number_of)
+            if any(x["at"] == c["at"] and x.get("para") == c.get("para") and x["old"] == c["old"] and x["new"] == c["new"]
+                   and x["who"] == who for x in p["fixes"]):
+                continue
+            c.update(who=who, i=i, n=max([x["n"] for x in p["fixes"]] + [0]) + 1)
+            p["fixes"].append(c)
+            added += 1
+            if i is None:
+                unsure.append(f"- {c['n']}. {c['at']}" + (f", para {c['para']}" if c.get("para") else "") + f": {why}")
+        keep()
+        print(f"{b['title']}, {p['name']}: {added} correction{'s' if added != 1 else ''} from {who}.")
+        if unsure:
+            print("Not found where they say (fix the line and add it again, or it's checked by hand):")
+            print("\n".join(unsure))
+        if bad:
+            print(f"{len(bad)} line{'s' if len(bad) != 1 else ''} Kit can't read (they look like \"p. 12, para 3: teh => the\"):")
+            print("\n".join(f"- {x[:120]}" for x in bad))
+        return 1 if unsure or bad else 0
+    if sub == "drop":
+        p = pick()
+        ns = {int(a) for a in argv if a.isdigit()}
+        if not ns or not ns <= {c["n"] for c in p["fixes"]}:
+            raise Fail("drop N: the correction's number, from the list")
+        p["fixes"] = [c for c in p["fixes"] if c["n"] not in ns]
+        keep()
+        print(f"Dropped {len(ns)}.")
+        return 0
+
+    def say(c):
+        want = f"\u201c{c['old']}\u201d should be \u201c{c['new']}\u201d" if c["new"] else f"take out \u201c{c['old']}\u201d"
+        return f"{c['at']}" + (f", para {c['para']}" if c.get("para") else "") + f": {want} ({c['who']})"
+    if sub == "list":
+        for p in pf["proofs"]:
+            print(f"{p['name']} ({p['file']}, {fmt(p['date'])}): {len(p['fixes'])} corrections")
+            for c in p["fixes"]:
+                print(f"  {c['n']}. {say(c)}")
+        if not pf["proofs"]:
+            print(f'{b["title"]}: no proof yet (kit-author proofs "{b["title"][:40]}" start --file PROOF)')
+        return 0
+    if sub != "check" or argv:
+        raise Fail("proofs TITLE start | add | check | drop N")
+    if len(pf["proofs"]) < 2:
+        raise Fail("check compares a proof's corrections with the next proof: start that one first")
+    new, km = pf["proofs"][-1], manuscripts()
+    out = {"made": [], "missing": [], "look": []}
+    clash = []
+    # Each proof's own corrections, followed from that proof to the newest one
+    for p in pf["proofs"][:-1]:
+        to = kp.follow(p["paragraphs"], new["paragraphs"], km.alike)
+        spots = {}
+        for c in p["fixes"]:
+            spots.setdefault((c["i"], c["old"].lower()), []).append(c)
+        for (i, _old), cs in spots.items():
+            wants = {c["new"] for c in cs}
+            if i is not None and len(wants) > 1:
+                clash.append(f"{cs[0]['at']}: " + "; ".join(sorted({f"{c['who']} wants \u201c{c['new'] or 'nothing'}\u201d for "
+                                                                    f"\u201c{c['old']}\u201d" for c in cs})))
+        for c in p["fixes"]:
+            j = to.get(c["i"]) if c["i"] is not None else None
+            got = kp.status(p["paragraphs"][c["i"]][2], new["paragraphs"][j][2] if j is not None else None, c) \
+                if c["i"] is not None else "look"
+            line = say(c) if p is pf["proofs"][-2] else f"[{p['name']}] {say(c)}"
+            if got == "missing":
+                line += f"; still there, now {new['paragraphs'][j][0]}, para {new['paragraphs'][j][1]}"
+            out[got].append(line)
+    total = sum(len(v) for v in out.values())
+    lines = [f"{b['title']}: {len(out['made'])} of {total} corrections are in {new['name']}; {len(out['missing'])} still missing, "
+             f"{len(out['look'])} to look at yourself."]
+    for title, rows in (("Still missing", out["missing"]), ("Look at these yourself (the passage changed, or wasn't found)", out["look"]),
+                        ("Readers who want different things", clash)):
+        if rows:
+            lines += ["", f"## {title}"] + [f"- [ ] {r}" for r in rows]
+    print("\n".join(lines))
+    if save:
+        dest = DIR / "proofs" / f"missing-{slug(b['title'], 40)}-{today().isoformat()}.md"
+        write(dest, f"# Corrections against {new['name']}: {b['title']}\n\n" + "\n".join(lines) + "\n", private=True)
+        print(f"Saved: {dest}")
+    return 1 if out["missing"] or out["look"] or clash else 0
 
 
 AUDIO_SUFFIXES = (".mp3", ".wav", ".m4a", ".m4b", ".aac", ".flac", ".aif", ".aiff")
@@ -3456,7 +3744,7 @@ def main(argv):
             "audiocheck": cmd_audiocheck,
             "pace": cmd_pace, "blurbs": cmd_blurbs, "freeze": cmd_freeze, "rights": cmd_rights,
             "studio": cmd_studio, "sign": cmd_sign, "copies": cmd_copies,
-            "price": cmd_price, "table": cmd_table, "order": cmd_order, "orders": cmd_order, "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "style": cmd_style}
+            "price": cmd_price, "table": cmd_table, "order": cmd_order, "orders": cmd_order, "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "proofs": cmd_proofs, "style": cmd_style}
     try:
         if not argv:
             return cmd_overview([])

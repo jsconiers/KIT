@@ -71,6 +71,8 @@ BIN = pathlib.Path(__file__).resolve().parent
 SHARED = BIN.parent
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 sys.path.insert(0, str(SHARED))
+import kit_lookahead  # noqa: E402  (reads a preview the same way kit-settings look does)
+
 PROG = "kit-sandbox"
 MARK = ".kit-sandbox"
 SHARING = ("DELIVERY", "DELIVERY_PERSONAL", "DELIVERY_WORK", "ONEDRIVE_PUBLISH_DIR", "PUBLISH_PERSONAL",
@@ -267,42 +269,11 @@ def env_for(d, meta, changes=None):
     return e
 
 
-def channels(value):
-    return [c for c in re.split(r"[,\s]+", (value or "local").strip()) if c] or ["local"]
-
-
 def places(d, meta, changes):
     """({(channel, item)}, [flags]) from kit-audience preview of the sandbox's morning brief."""
     r = subprocess.run([sys.executable, str(BIN / "kit-audience"), "preview", "--run", "morning"], capture_output=True,
                        text=True, env=env_for(d, meta, changes), timeout=120)
-    got, flags, chans, section, in_flags = set(), [], [], "", False
-    for ln in r.stdout.splitlines():
-        m = re.match(r"^## (.*)$", ln)
-        if m:
-            head = m.group(1)
-            in_flags = head == "Flagged"
-            v = re.search(r"\((?:DELIVERY(?:_PERSONAL|_WORK)?): ([^)]*)\)", head)
-            chans = channels(v.group(1)) if v else (["onedrive"] if head.startswith("OneDrive") else
-                                                   ["handouts"] if head.startswith("Church handouts") else [])
-            section = ""
-            continue
-        if in_flags:
-            if ln.startswith("- "):
-                flags.append(ln[2:].strip())
-            continue
-        if not chans or not ln.strip() or ln.strip() == "(nothing)" or ln.lstrip().startswith("_"):
-            continue
-        sm = re.match(r"^- \*\*(.+?)\*\*", ln)
-        if sm:
-            section = sm.group(1)
-            continue
-        item = re.sub(r"\s+_.*$", "", ln.strip()[2:] if ln.strip().startswith("- ") else ln.strip()).strip()
-        if ln.startswith("  - ") and section:
-            bare = re.sub(r"^[-*]\s+", "", item)          # the brief's own bullet
-            item = f"{section}: {bare}"
-        for c in chans:
-            got.add((c, item))
-    return got, flags
+    return kit_lookahead.read_preview(r.stdout)
 
 
 def second_opinions(d, meta, changes):

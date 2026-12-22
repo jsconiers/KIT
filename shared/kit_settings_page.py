@@ -13,6 +13,7 @@ server as you type, until you press Review & save in the bar at the bottom: that
 Confirm saves them all in one step (a configuration snapshot first). Nothing is sent anywhere else: no external
 script, style, font, or image, and everything inline carries the page's nonce, so the Content-Security-Policy holds.
 """
+import datetime as dt
 import html
 import json
 import re
@@ -91,6 +92,17 @@ thead .kline{background:none}.kline text{font-size:15px;fill:var(--muted)}
 .kline line{stroke:var(--line);stroke-width:1}.kline line.kev{stroke:var(--accent);stroke-width:3;stroke-dasharray:2 6}
 .kline circle{fill:var(--accent)}.kline circle.kc{fill:var(--card);stroke:var(--warn);stroke-width:3}.kline .kq{fill:var(--muted);opacity:.22}
 .ktime{display:flex;gap:.4rem;margin:.15rem 0}
+.kdesks{list-style:none;padding:0;margin:0 0 1.2rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(17rem,1fr));gap:.8rem}
+.kdesk{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem}
+.kdesk h4{margin:0 0 .45rem;display:flex;justify-content:space-between;gap:.6rem;align-items:flex-start}
+.kdesk dl{display:grid;grid-template-columns:auto 1fr;gap:.15rem .8rem;margin:0;font-size:.92rem}
+.kdesk dt{color:var(--muted)}
+.kdesk dd{margin:0}
+.klook{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:.7rem 1rem;margin:.8rem 0}
+.klook h4{margin:0 0 .4rem}
+.klook li{margin:.2rem 0}
+.klook .kadd,.klook .kcut{margin-left:1.2rem}
+.klook .kcut{color:var(--muted)}
 .kchips{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1rem}
 .kchips button{border-radius:999px;font-size:.9rem;min-height:2.2rem;padding:.2rem .85rem}
 details.ksub{border:1px solid var(--line);border-radius:14px;margin:0 0 .9rem;background:var(--card);box-shadow:var(--shadow)}
@@ -287,9 +299,16 @@ if(!j.items){rvw.textContent='';rvw.appendChild(el('div','kmsg bad',j.error||'Re
 diffs(rvw,j.items,'Review '+j.items.length+' change'+(j.items.length===1?'':'s'));
 rvw.appendChild(el('p','note',j.message||''));
 if(j.ok){var c=el('button','primary','Confirm and save all');c.type='button';c.setAttribute('data-act','batch-apply');rvw.appendChild(c);
+rvw.appendChild(document.createTextNode(' '));
+var k=el('button',null,'See what it does first');k.type='button';k.setAttribute('data-act','batch-look');rvw.appendChild(k);
 rvw.appendChild(document.createTextNode(' '));}
 var x=el('button',null,'Keep editing');x.type='button';x.setAttribute('data-act','batch-close');rvw.appendChild(x);
 var h=$('h3',rvw);h.setAttribute('tabindex','-1');h.focus();});return;}
+if(act==='batch-look'){b.disabled=true;post('/api/batch/look',{changes:changes()}).then(function(j){b.disabled=false;var o=$('#klook');if(o)o.remove();
+o=el('div','klook');o.id='klook';o.appendChild(el('h4',null,'With this change'));
+if(!j.ok){o.appendChild(el('div','kmsg bad',j.error||'Refused'));}else{var u=el('ul');(j.lines||[]).forEach(function(t){
+var add=/^  \+ /.test(t),cut=/^  - /.test(t);var li=el('li',add?'kadd':(cut?'kcut':null),add?'Added: '+t.slice(4):(cut?'Gone: '+t.slice(4):t));u.appendChild(li);});o.appendChild(u);}
+rvw.appendChild(o);o.setAttribute('tabindex','-1');o.focus();});return;}
 if(act==='batch-close'){rvw.hidden=true;rvw.textContent='';return;}
 if(act==='batch-apply'){b.disabled=true;post('/api/batch/apply',{changes:changes()}).then(function(j){rvw.textContent='';rvw.hidden=false;
 rvw.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error||'Refused'));
@@ -442,6 +461,7 @@ def sub_title(src, items):
 
 
 ICONS = {
+    "desks": "M4 5h16v5H4zM4 14h7v5H4zM13 14h7v5h-7z",
     "schedule": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2",
     "start": "M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6", "setup": "M9 9a3 3 0 1 1 4 2.8c-.8.4-1 1-1 2.2M12 17.5v.01M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18",
     "delivery": "M4 12l16-8-6 16-3-6-7-2zM11 14l9-10", "briefs": "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5",
@@ -659,6 +679,43 @@ def sees_panel(items):
             f"<tbody>{rows}</tbody></table></div></section>")
 
 
+AUDIENCE = {"work": "Work", "mixed": "Its [work] lines go to work; the rest only to you", "personal": "Only you", "church": "Only you (church)",
+            "care": "Only you (care)", "kit": "Only you (about Kit itself)", "private": "Only you"}
+
+
+def desks_panel(rows, items):
+    """A card for each thing that puts a section in the brief: on or off, who sees it, when it last spoke. Counts and dates only."""
+    by = {s["name"]: s["label"] for s in items if s["kind"] == "config"}
+
+    def day(t):
+        try:
+            return f"{dt.datetime.fromisoformat(t):%a %d-%b}"
+        except ValueError:
+            return ""
+
+    def one(r):
+        facts = [("In the brief", (f'{r["lines"]} line{"s" if r["lines"] != 1 else ""} on {day(r["said"])}' if r["said"] else "nothing to say lately")
+                  if r["on"] else "left out"), ("Who sees it", AUDIENCE[r["audience"]])]
+        if r["used"]:
+            facts.append(("Records last changed", day(r["used"])))
+        if r.get("trouble"):
+            facts.append(("Last run", "it failed" if r["trouble"] == "failed" else "it ran out of time"))
+        if r["why"] and r["on"]:
+            facts.append(("Waiting", r["why"]))
+        go = f'<button type="button" class="link" data-act="go" data-key="{e(r["switch"])}">{e(by[r["switch"]])}</button>' if r["switch"] in by else ""
+        return (f'<li class="kdesk"><h4>{e(r["about"])} <span class="kbadge {"on" if r["on"] else "ro"}">{"on" if r["on"] else "off"}</span></h4><dl>'
+                + "".join(f"<dt>{e(a)}</dt><dd>{e(b)}</dd>" for a, b in facts) + (f"<dt>Setting</dt><dd>{go}</dd>" if go else "") + "</dl></li>")
+    parts = ""
+    for title, part in (("Your own", [r for r in rows if r["yours"]]), ("Kit's, morning", [r for r in rows if not r["yours"] and "morning" in r["runs"]]),
+                        ("Kit's, weekly review only", [r for r in rows if not r["yours"] and r["runs"] == ["weekly"]])):
+        if part:
+            parts += f'<h3>{e(title)}: {sum(r["on"] for r in part)} of {len(part)} on</h3><ul class="kdesks">{"".join(map(one, part))}</ul>'
+    return ('<section class="kpanel" id="p-desks" aria-labelledby="h-desks" hidden><h2 id="h-desks">Desks</h2>'
+            '<p class="note kgroup-help">Everything that can put a section in the brief. Only counts and dates are shown here, never what a desk holds. '
+            'Your own desks are files in <code>.install/brief.d</code>; one that isn\'t marked executable is off.</p>'
+            + (parts or '<p class="note">The desks couldn\'t be read.</p>') + "</section>")
+
+
 def models_panel(rows, problem):
     def table(kind, title):
         got = "".join(f'<tr><th scope="row">{e(n)}</th><td>{e(m)}</td><td>{e(p)}</td><td class="note">{e(str(why))}</td></tr>'
@@ -718,7 +775,7 @@ def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css=
     nav = ('<nav id="knav" aria-label="Settings sections" data-first="' + ("setup" if 'id="kwiz" open' in wizard else "start") + '"><ul>' + nav_button("start", "Start")
            + (nav_button("setup", "Setup questions", wiz_left) if wiz_left else nav_button("setup", "Setup questions"))
            + '<li class="kh">Settings</li>' + "".join(navs) + '<li class="kh">At a glance</li>'
-           + nav_button("schedule", "Schedule") + nav_button("sees", "Who sees what") + nav_button("models", "Models") + nav_button("rules", "Permissions")
+           + nav_button("desks", "Desks") + nav_button("schedule", "Schedule") + nav_button("sees", "Who sees what") + nav_button("models", "Models") + nav_button("rules", "Permissions")
            + '<li class="kh">Tools</li>' + nav_button("snapshots", "Snapshots", len(snaps)) + nav_button("review", "Review loop")
            + (nav_button("second", "Second opinion") if second_html else "") + "</ul></nav>")
     top = (f'<header class="ktop"><h1>Kit settings</h1>'
@@ -735,7 +792,7 @@ def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css=
     review = f'<section class="kpanel" id="p-review" aria-labelledby="krev-h" hidden>{review_html}</section>'
     if second_html:
         review += f'<section class="kpanel" id="p-second" aria-labelledby="kso-h" hidden>{second_html}</section>'
-    glance = schedule_panel(more.get("schedule") or [], items) + sees_panel(items) + models_panel(*more.get("models", ([], "Not looked up"))) \
+    glance = desks_panel(more.get("desks") or [], items) + schedule_panel(more.get("schedule") or [], items) + sees_panel(items) + models_panel(*more.get("models", ([], "Not looked up"))) \
         + rules_panel(*more.get("rules", ({}, "Not looked up")))
     foot = (f'<p class="note">{c["set"]} changed from the shipped default, {c["not set"]} not set. This page is on this computer only, '
             f'and stops after {idle_text} idle.</p>')

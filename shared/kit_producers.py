@@ -1,0 +1,209 @@
+"""kit_producers: everything that can put a section in the brief, in one table (1.8.49): Kit's own parts, in the order they
+run, and your own hooks. kit-settings desks and the settings page's Desks panel read it, and so does the preview of a change.
+
+  PRODUCERS               [P(...)] Kit's own, each with
+      name      its file, briefs/extra-NAME.txt          about     what it is, in a few words
+      run       the command, as a list                   modes     the runs it's in: morning, weekly
+      switch    (KEY, what it is when unset) of the setting that turns it on or off, or None (it speaks only when it
+                has something to say)                     needs     a file in Kit's folder it waits for, or ""
+      when      "", "first-week" (days 1 to 7), or "KEY:default" (a weekday number, Monday 1)
+      timeout   seconds, or (KEY, default)
+  is_on(p, value)         whether it's on, VALUE(key, default) giving a setting
+  hooks(kit)              [{"name", "on", "audience"}] your own, from .install/brief.d
+  table(kit, value)       [{"name", "about", "command", "on", "why", "switch", "audience", "yours", "lines", "said", "used"}]: a desk
+                          to a row, with counts and dates only, never what's inside
+
+Standard library only.
+"""
+import datetime as dt
+import os
+import pathlib
+import re
+
+import kit_audience as ka
+
+BOTH, AM, WEEK = ("morning", "weekly"), ("morning",), ("weekly",)
+
+
+class P:
+    def __init__(self, name, about, run, modes=BOTH, switch=None, needs="", when="", timeout=60):
+        self.name, self.about, self.run, self.modes = name, about, run, modes
+        self.switch, self.needs, self.when, self.timeout = switch, needs, when, timeout
+
+
+PRODUCERS = [
+    P("mcp-watch", "Connectors whose sign-in lapsed", ["kit-mcp-watch", "brief"], switch=("MCP_WATCH", "on")),
+    P("docsite", "Your how-to site, when its build finds something", ["kit-docsite", "build", "--brief"], AM, ("DOCSITE_REFRESH", "off"), timeout=300),
+    P("upkeep", "Home upkeep that's due", ["kit-upkeep", "due", "--brief"], AM, ("UPKEEP", "off")),
+    P("ppmx-pulse", "What changed in PPM Express", ["kit-ppmx", "pulse", "--brief", "--save"], AM, ("PPMX_PULSE", "off"), when="PPMX_PULSE_DAY:1",
+      timeout=("PPMX_PULSE_TIMEOUT", 300)),
+    P("arch-digest", "The monthly architecture digest", ["kit-digest", "--write", "--month", "last", "--brief"], WEEK, ("ARCH_DIGEST", "off"),
+      when="first-week", timeout=("ARCH_DIGEST_TIMEOUT", 300)),
+    P("techdebt", "Technical debt past its date", ["kit-techdebt", "brief", "weekly"], WEEK, ("TECH_DEBT_BRIEF", "on"), timeout=120),
+    P("templates", "Drafts on an old template", ["kit-templatecheck", "scan", "--brief"], WEEK, ("TEMPLATE_CHECK_BRIEF", "on"),
+      timeout=("TEMPLATE_CHECK_TIMEOUT", 300)),
+    P("feedback", "The team feedback log", ["kit-feedback", "brief", "{mode}"], needs="feedback/people.json"),
+    P("author", "The author's desk", ["kit-author", "brief", "{mode}"], needs="author/books.json"),
+    P("timeoff", "Leave and travel coming", ["kit-timeoff", "auto", "--write", "--brief"], AM, ("TIMEOFF_AUTO", "on"), timeout=180),
+    P("review-readiness", "Reviews whose document isn't ready", ["kit-meetprep", "--reviews", "--brief"], AM, ("REVIEW_READINESS_BRIEF", "on"), timeout=240),
+    P("quorum", "Decision meetings missing a role", ["kit-meetprep", "--quorum", "--brief", "--days", "7"], AM, needs="memory/context/quorum.md", timeout=120),
+    P("errands", "Errands needed soon", ["kit-errands", "brief"], AM, needs="errands.json"),
+    P("decisions-work", "Work decisions due a look back", ["kit-decision-journal", "due", "--brief", "work"], WEEK, ("DECISION_JOURNAL_BRIEF", "on"),
+      "decision-journal/journal.md"),
+    P("decisions-personal", "Personal decisions due a look back", ["kit-decision-journal", "due", "--brief", "personal"], WEEK,
+      ("DECISION_JOURNAL_BRIEF", "on"), "decision-journal/journal.md"),
+    P("reference-facts", "Reference facts expiring", ["kit-facts", "library", "due", "--brief"], WEEK, ("FACTS_LIBRARY_BRIEF", "on")),
+    P("loose-ends", "Things you said you'd do", ["kit-commitments", "sweep", "--days", "7", "--write", "--brief"], WEEK, ("LOOSE_ENDS_WEEKLY", "on"), timeout=120),
+    P("whatsnew", "What Kit can do now", ["kit-whatsnew", "--month", "last", "--write", "--brief"], WEEK, ("WHATSNEW_MONTHLY", "on"), when="first-week"),
+    P("replies-owed", "Replies you owe", ["kit-heatmap", "--write", "--brief"], WEEK, ("REPLIES_OWED_WEEKLY", "on"), timeout=120),
+    P("meeting-closure", "Meeting actions, done or open", ["kit-closure", "list", "--write", "--brief"], WEEK, ("MEETING_CLOSURE_WEEKLY", "on"),
+      ".install/actions/log.jsonl", timeout=180),
+    P("dependency-radar", "Designs on a platform that's ending", ["kit-depradar", "--write", "--brief"], WEEK, ("DEPENDENCY_RADAR_BRIEF", "on"), timeout=300),
+    P("peer-lessons", "Lessons other Kits share", ["kit-peer-lessons", "brief"], WEEK, ("PEER_LESSONS_BRIEF", "on"), ".install/cache/team.db"),
+    P("health-trend", "Kit's health over the month", ["doctor.py", "--trend", "--brief"], WEEK, ("HEALTH_TREND_WEEKLY", "on")),
+    P("toolwatch", "New tools held for your yes", ["kit-toolwatch", "brief", "{mode}"], switch=("TOOLWATCH_SCAN", "weekly")),
+    # kit-briefprep's
+    P("changes", "What changed since the last brief", ["kit-changes", "check", "--write"], AM, ("CHANGES", "on")),
+    P("tuning", "Brief tuning to consider", ["kit-tuning", "brief"], AM),
+    P("queue-auto", "To-dos dropped or proposed to drop", ["kit-queue", "auto", "--brief"], AM, ("QUEUE_AUTO", "on")),
+    P("selftest", "Last night's self-test", ["kit-selftest", "brief"], AM, ("SELFTEST", "on")),
+    P("cooloff", "Drafts ready to reread", ["kit-cooloff", "brief"], AM, ("COOLOFF", "on")),
+    P("travel", "Appointments too far apart", ["kit-meetload", "travel", "brief"], AM, needs="memory/context/places.md", timeout=120),
+    P("dayfit", "When today's list doesn't fit", ["kit-meetload", "fit", "brief"], AM, timeout=120),
+    P("back", "Back from leave", ["kit-timeoff", "back", "--brief", "--write"], AM, ("TIMEOFF_BACK", "on"), timeout=240),
+    P("imposter", "Mail pretending to be you", ["kit-imposter", "brief"], AM, ("IMPOSTER_WATCH", "on"), timeout=300),
+    P("memos", "Voice memos waiting for your yes", ["kit-memo", "brief"], AM, timeout=900),
+    P("power", "Jobs waiting for the charger", ["kit-power", "brief"], switch=("POWER_SAVER", "on")),
+    P("storage", "Disk space running short", ["kit-storage", "brief"], timeout=120),
+    P("unsent", "Texts that didn't go", ["kit-unsent", "brief"]),
+    P("approvals", "Decisions waiting for your yes", ["kit-approvals", "brief"]),
+    P("handoffs-work", "Work you've handed off", ["kit-handoffs", "brief", "{mode}", "--work"]),
+    P("handoffs-church", "Church work you've handed off", ["kit-handoffs", "brief", "{mode}", "--church"]),
+    P("handoffs-personal", "Personal things you've handed off", ["kit-handoffs", "brief", "{mode}", "--personal"]),
+    P("text-audit", "The sent-text audit", ["kit-textaudit", "brief"], WEEK),
+    P("principles", "Principles waived most", ["kit-principles", "brief"], WEEK),
+    P("revisit", "Decisions to revisit", ["kit-revisit", "brief"], WEEK),
+    P("homelab", "The home lab", ["kit-homelab", "brief", "weekly"], WEEK),
+    P("timemap", "Last week's hours by project", ["kit-meetload", "timemap", "brief", "--auto"], WEEK, ("TIMEMAP_BRIEF", "off"), timeout=300),
+    P("archradar", "The architecture radar", ["kit-archradar", "--brief"], WEEK, ("ARCH_RADAR", "on"), timeout=300),
+    P("wsjf", "Demands by cost of delay", ["kit-wsjf", "brief"], WEEK, ("WSJF_BRIEF", "on")),
+    P("vendor-claims", "Vendors' claims to raise", ["kit-vendors", "claims", "brief"], WEEK),
+    P("vendor-exits", "Exit plans to review", ["kit-vendors", "exits", "brief"], WEEK),
+    P("cmdb", "Documents' counts that drifted", ["kit-cmdb", "brief"], WEEK, timeout=600),
+    P("lane", "Last month's model lane", ["kit-lane", "brief"], WEEK, ("LANE_BRIEF", "on")),
+    P("sync-doctor", "To-do sync failures", ["kit-sync-doctor", "brief"], WEEK),
+    P("rehearsal", "The restore rehearsal", ["kit-backup", "rehearse", "--brief"], WEEK, timeout=120),
+    P("hook-times", "Slow brief hooks", ["kit-hooks", "brief"], WEEK),
+    P("fitness", "Fitness functions due", ["kit-fitness", "brief"], WEEK),
+]
+BY_NAME = {p.name: p for p in PRODUCERS}
+OFF = ("off", "no", "0", "false", "never")
+
+
+def reader(kit, over=None):
+    """VALUE(key, default) for a Kit's config, with OVER's values on top."""
+    try:
+        text = (pathlib.Path(kit) / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    over = over or {}
+
+    def value(key, default=""):
+        if key in over:
+            return over[key] or default
+        got = re.findall(rf'^\s*{key}=(?:"([^"\n]*)"|\'([^\'\n]*)\'|([^\s#]*))', text, re.M)
+        return next((x for x in got[-1] if x), "") or default if got else default
+    return value
+
+
+def is_on(p, value):
+    return p.switch is None or value(*p.switch).strip().lower() not in OFF
+
+
+def hooks(kit):
+    d = pathlib.Path(kit) / ".install" / "brief.d"
+    out = []
+    for h in sorted(d.iterdir()) if d.is_dir() else []:
+        if h.is_file() and not h.name.startswith("."):
+            out.append({"name": h.name, "on": os.access(str(h), os.X_OK), "audience": ka.hook_audience(h) or "private",
+                        "path": h})
+    return out
+
+
+def _said(kit, name):
+    """(lines, when) of the section it last wrote: a count and a date, never the words."""
+    p = pathlib.Path(kit) / "briefs" / f"extra-{name}.txt"
+    try:
+        n = sum(1 for x in p.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()) - 1
+        return max(n, 0), dt.datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="minutes")
+    except OSError:
+        return 0, ""
+
+
+def _history(kit):
+    """{section: the last day it was in a run}, from the runs' own notes (briefs/sections-*.tsv only names them)."""
+    out = {}
+    for f in (pathlib.Path(kit) / "briefs").glob("sections-*.tsv"):
+        try:
+            day = dt.datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="minutes")
+            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                name, _, rest = line.partition("\t")
+                if name:
+                    out[name] = (rest.split("\t")[0], day)
+        except OSError:
+            continue
+    return out
+
+
+def _used(kit, files):
+    """The last day anything the command keeps for itself changed, or ""."""
+    last = 0.0
+    for rel in files:
+        if "..." in rel or rel.split("/")[0] in ("briefs", "QUEUE.md", "memory", ".install"):
+            continue
+        p = pathlib.Path(kit) / rel
+        try:
+            last = max(last, p.stat().st_mtime)
+        except OSError:
+            continue
+    return dt.datetime.fromtimestamp(last).date().isoformat() if last else ""
+
+
+def table(kit, value=None, shared=None):
+    value = value or reader(kit)
+    shared = pathlib.Path(shared or pathlib.Path(__file__).resolve().parent)
+    import kit_needs
+    seen, rows = {}, []
+
+    def used(cmd, folder):
+        if cmd not in seen:
+            try:
+                need = kit_needs.needs(cmd, folder)
+            except (OSError, ValueError, RecursionError):
+                need = None
+            seen[cmd] = _used(kit, (need["reads"] + need["writes"]) if need else [])
+        return seen[cmd]
+    for p in PRODUCERS:
+        n, when = _said(kit, p.name)
+        on = is_on(p, value)
+        why = "" if on else f"{p.switch[0]} is {value(*p.switch)}"
+        if on and p.needs and not (pathlib.Path(kit) / p.needs).exists():
+            why = "nothing to say until it has something in it"
+        rows.append({"name": p.name, "about": p.about, "command": p.run[0], "on": on, "why": why, "switch": p.switch[0] if p.switch else "",
+                     "audience": ka.BUILTIN_EXTRAS.get(p.name, "private"), "yours": False, "lines": n, "said": when,
+                     "used": used(p.run[0], shared), "runs": list(p.modes)})
+    past = _history(kit)
+    for h in hooks(kit):
+        n, when = _said(kit, h["name"])
+        try:
+            text = h["path"].read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        cmd = next(iter(re.findall(r"\bkit-[a-z0-9]+(?:-[a-z0-9]+)*\b", re.sub(r"(?m)^\s*#(?!!).*$", "", text))), "")
+        state = past.get(h["name"], ("", ""))[0]
+        about = re.sub(r"^\d+-", "", h["name"]).replace("-", " ").capitalize()
+        rows.append({"name": h["name"], "about": about, "command": cmd, "on": h["on"],
+                     "why": "" if h["on"] else "turned off", "switch": "", "audience": h["audience"], "yours": True, "lines": n, "said": when,
+                     "used": used(cmd, pathlib.Path(kit) / ".install") if cmd else "", "runs": ["morning", "weekly"],
+                     "trouble": state if state in ("failed", "timeout") else ""})
+    return rows

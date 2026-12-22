@@ -16,6 +16,11 @@ install still checks out (1.8.33). The selftest job runs it overnight.
                                  run; --partial: from the last run with --only, which keeps its own (1.8.40)
   kit-selftest brief             one line for the morning brief: all passed, which failed, or that it hasn't run
                                  for SELFTEST_STALE_HOURS (36); nothing when SELFTEST is off
+  kit-selftest dates [--year YYYY] [--json]
+                         Kit against a run of awkward dates (1.8.49), with a pretend clock in a throwaway Kit: the next leap
+                         day, both clock changes, the minutes around midnight, and month and year ends. Lists each part of
+                         a brief or daily command that fails or gets the day wrong, and which of your scheduled runs start
+                         in an hour a clock change skips or repeats, or so late they finish the next day. About a minute
 
 The tests build their own throwaway Kits (their own HOME or KIT_DIR), so a run never touches the live one. A test
 that needs something this computer lacks says so and passes. KIT_SELFTEST_DIR names another folder of tests (for
@@ -226,6 +231,29 @@ def cmd_brief(a):
     return 0
 
 
+def cmd_dates(a):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_awkward
+    import kit_schedule
+    shared = pathlib.Path(__file__).resolve().parent.parent
+    rep = kit_awkward.report(shared, a.year or now().year, kit_schedule.jobs())
+    if a.json:
+        print(json.dumps(rep, indent=1))
+        return 1 if rep["problems"] else 0
+    print(f"{len(rep['moments'])} awkward moments, {rep['moments'][0][1][:10]} to {rep['moments'][-1][1][:10]}: "
+          + ("everything ran, on the right day." if not rep["problems"] else f"{len(rep['problems'])} problem(s)."))
+    for what, when, step, why in rep["problems"]:
+        print(f"- {what} ({when}): {step}: {why}")
+    for name, at, how, day in rep["clock"]:
+        print(f"- {name} starts at {at}, " + (f"an hour that isn't there on {day}: it may not run that day" if how == "skipped"
+                                              else f"an hour that comes twice on {day}: it may run twice") + ". Another time avoids it.")
+    for name, at in rep["late"]:
+        print(f"- {name} starts at {at}: what it writes can carry the next day's date.")
+    if not rep["clock"] and not rep["late"]:
+        print("None of your scheduled runs starts in an hour a clock change skips or repeats, or just before midnight.")
+    return 1 if rep["problems"] else 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-selftest", description="Kit runs its own tests (1.8.33).")
     sub = ap.add_subparsers(dest="cmd")
@@ -241,7 +269,12 @@ def main(argv):
     sh.add_argument("name", nargs="?")
     sh.add_argument("--partial", action="store_true", help="the last run with --only")
     sub.add_parser("brief")
+    d = sub.add_parser("dates")
+    d.add_argument("--year", type=int)
+    d.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "dates":
+        return cmd_dates(a)
     if a.cmd == "run":
         return cmd_run(a)
     if a.cmd == "status":

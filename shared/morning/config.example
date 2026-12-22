@@ -420,6 +420,24 @@ POWER_SAVER="on"
 # The free space to keep, and how many days ahead the brief warns that it's running short (kit-storage; 1.8.48).
 STORAGE_RESERVE_GB="25"
 STORAGE_WARN_DAYS="45"
+# Mail that pretends to be you (kit-imposter; 1.8.49): each morning, inbox messages using your name from an address that isn't
+# yours are named in the brief. List every address you write from (KITMAIL_ME's count too) and the other ways you're known,
+# separated by semicolons; IMPOSTER_WARN names the groups `kit-imposter warn` drafts a warning for. Kit never sends one.
+IMPOSTER_WATCH="on"
+IMPOSTER_NAMES=""
+IMPOSTER_ADDRESSES=""
+IMPOSTER_WARN=""
+IMPOSTER_SIGN=""
+# Voice memos to to-dos (kit-memo; 1.8.49): the folder you share recordings to (empty: inbox/memos in Kit's folder), the words
+# that make a thought a note (Sermon: sermon, preach; Book: chapter, manuscript), and, for a recording the phone didn't
+# transcribe, the command that does it on this computer (mlx_whisper and whisper are found by themselves).
+MEMO_DIR=""
+MEMO_TOPICS=""
+MEMO_TRANSCRIBE=""
+# The review board's calendar (kit-meetprep --board; 1.8.49): working days before a board that its papers are due, and to
+# allow for sign-offs.
+BOARD_PAPERS_DAYS="5"
+BOARD_SIGNOFF_DAYS="3"
 # The wrap's one thing to start on next, with its document and where you stopped (todo stopped N WHERE; 1.8.47).
 WRAP_START="on"
 

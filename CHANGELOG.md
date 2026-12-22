@@ -5,6 +5,37 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- Mail that pretends to be you (`kit-imposter`): `check` a message someone forwards, and each morning Kit names the ones in your
+  inbox that use your name from an address that isn't yours, with what they ask for. `warn` drafts a warning for each of your
+  groups; you send it. Set IMPOSTER_ADDRESSES first. No model reads the message, and no link in it is opened.
+- Voice memos to to-dos (`kit-memo`): share a memo to Kit's folder, and Kit reads the phone's own transcript, or makes one on this
+  computer, and proposes to-dos, calls, and notes. Nothing reaches a list until you say yes.
+- For authors: a series' scenes on one timeline (`kit-author bible SERIES scene` and `timeline`), with a scene set before what it
+  depends on, after its deadline, or with someone in two places flagged; `refs`, which finds scripture references that can't
+  exist; and `proofs`, each proofreader's corrections by page and paragraph, checked against the next proof.
+- A use for a gap that opens up (`kit-meetload gap`): the ready to-dos that fit the time and the place, an overdue one first with
+  its document.
+- One week two ways (`kit-meetload versions`): other office days, other hours, or a meeting moved, with the open time, the
+  driving, and the deadlines that stop fitting.
+- The review board's calendar (`kit-meetprep --board`): which drafts can make which date, and what's blocking the rest.
+- See a settings change before you save it (`kit-settings look`, and "See what it does first" on the settings page): what the phone,
+  the work channels, and the published page would get, beside today's.
+- Your desks (`kit-settings desks`, and the settings page): everything that puts a section in the brief, on or off, who sees it, and
+  when it last had something to say. Counts and dates only.
+- Allow rules nothing uses (`kit-permissions prune`): the ones no session has needed in 90 days and the ones broader than what was
+  ever run, taken out only when you say. One of Kit's own that you take out stays out through updates.
+- Output contracts (`kit-commands contracts`): every JSON answer another command reads has an example that Kit's tests run, so a
+  change that would break a reader shows before release.
+- A run of awkward dates (`kit-selftest dates`): Kit against a pretend clock through a leap day, both clock changes, midnight, and
+  the year end, with any scheduled run a clock change would skip or repeat.
+
+### Changed
+- `memos/`, the memo inbox, and `author/proofs/` are closed to texted questions, chats, and other models, like Kit's other
+  private folders.
+
 ## [1.8.48] - 2026-12-22
 
 ### Added

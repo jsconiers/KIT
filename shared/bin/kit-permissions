@@ -20,6 +20,20 @@
                                                  has them, and the tools the new-tool alarm still holds from
                                                  unattended runs (.install/state/permission-changes.json)
 
+  kit-permissions prune [--days 90] [--all] [--json]
+                                                 the allow rules nothing in Claude Code's sessions has used in that
+                                                 long, and the ones that let through more than was ever run, each
+                                                 numbered, with the narrower rules that would do (1.8.49). Kit keeps
+                                                 the last day each rule was used, since Claude Code deletes its old
+                                                 sessions; until that goes back far enough, it says so and proposes
+                                                 no unused ones. A rule it can't judge (a file path, a site) is
+                                                 counted, not listed
+  kit-permissions prune --remove N[,N...] | --remove-unused [--days 90] --yes
+                                                 takes those out of ~/.claude/settings.json, after a copy of it in
+                                                 .install/backups/. Without --yes it only shows them. One of Kit's own
+                                                 stays out through updates
+  kit-permissions prune --note                   only bring the record of use up to date (the weekly review does)
+
 JOB is a scheduled run: morning, open, weekly, worklist, eod, journal, or a run of your own (its prompt is
 .install/prompts/prompt-JOB.md); or chat, the jobs kit-chat starts for a chat in the Claude app linked to this
 computer (1.8.37), which run closed: only their own list applies (reading Kit's folder, and ALLOW_TOOLS_CHAT). The
@@ -400,6 +414,88 @@ def cmd_drift(files, show_all, as_json, write, installer=False):
     return 1 if report["status"] == "drift" else 0
 
 
+def cmd_prune(a):
+    import datetime as dt
+    import kit_commands
+    import kit_prune as pr
+    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    home = pathlib.Path(os.environ.get("HOME") or os.environ.get("USERPROFILE") or str(pathlib.Path.home()))
+    settings = home / ".claude" / "settings.json"
+    try:
+        rules = [r for r in json.loads(settings.read_text(encoding="utf-8-sig")).get("permissions", {}).get("allow", []) if isinstance(r, str)]
+    except (OSError, ValueError, AttributeError) as e:
+        if a.note and not settings.exists():
+            return 0
+        print(f"kit-permissions: {settings} can't be read ({type(e).__name__})", file=sys.stderr)
+        return 1
+    rec, parts = pr.note(kp.KIT, rules, home / ".claude" / "projects", today, a.days)
+    if a.note:
+        return 0
+    try:
+        reg = kit_commands.commands(kit_commands.load())
+    except kit_commands.RegistryError:
+        reg = []
+    if len(parts) and rec["to"] != rec["from"]:
+        since = today - dt.timedelta(days=a.days)
+        parts = pr.uses(home / ".claude" / "projects", since, today)[0]
+    have = pr.covered_days(rec, today)
+    old, wide = pr.unused(rec, rules, a.days, today), pr.broad(rules, parts, reg)
+    rows = [{"n": i, "rule": r, "why": f"last used {d}" if d else "never used since Kit started looking", "kind": "unused", "narrower": []}
+            for i, (r, d) in enumerate(old, 1)]
+    rows += [{"n": len(rows) + i, "rule": r, "why": w, "kind": "broad", "narrower": n} for i, (r, w, n) in
+             enumerate([x for x in wide if x[0] not in {r for r, _d in old}], 1)]
+    if a.remove or a.remove_unused:
+        try:
+            want = {int(x) for x in (a.remove or "").split(",") if x.strip()}
+        except ValueError:
+            want = {0}
+        if want - {r["n"] for r in rows}:
+            print("kit-permissions: --remove takes the numbers prune lists, like 3,5", file=sys.stderr)
+            return 2
+        pick = [r["rule"] for r in rows if r["n"] in want or a.remove_unused and r["kind"] == "unused"]
+        if not pick:
+            print("Nothing to take out.")
+            return 0
+        print(f"{'Taking' if a.yes else 'Would take'} out {len(pick)} of {len(rules)} allow rules:")
+        for r in pick:
+            print(f"  {r}")
+        if not a.yes:
+            print("Nothing was changed. Add --yes to do it; Claude Code then asks each time for what they covered.")
+            return 0
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        copy = kp.KIT / ".install" / "backups" / f"{stamp}-before-prune" / "settings.json"
+        try:
+            gone = pr.take_out(settings, kp.KIT / ".install" / "manifest.json", pick, copy)
+        except (OSError, ValueError, KeyError) as e:
+            print(f"kit-permissions: {e}", file=sys.stderr)
+            return 1
+        print(f"Took out {len(gone)}. The file as it was: {copy}")
+        return 0
+    cant = sum(rec["last"].get(r) is None for r in rules)
+    if a.json:
+        print(json.dumps({"rules": len(rules), "days": a.days, "record_from": rec["from"], "days_seen": have, "cant_judge": cant, "proposals": rows}, indent=1))
+        return 0
+    print(f"{len(rules)} allow rules. Kit has seen what they're used for since {rec['from']} ({have} day{'s' if have != 1 else ''}).")
+    if have < a.days:
+        n = sum(1 for r in rules if rec["last"].get(r) == "")
+        print(f"That's short of {a.days} days, so none is proposed as unused yet ({n} haven't been used in that time). It fills in by itself.")
+    for kind, title in (("unused", f"Not used in {a.days} days"), ("broad", "Broader than what was run")):
+        part = [r for r in rows if r["kind"] == kind]
+        if part:
+            print(f"\n{title} ({len(part)}):")
+            for r in part if a.all else part[:30]:
+                print(f"  {r['n']}. {r['rule']}: {r['why']}")
+                if r["narrower"]:
+                    print(f"       what was run would fit: {', '.join(r['narrower'])}")
+            if len(part) > 30 and not a.all:
+                print(f"  and {len(part) - 30} more (--all)")
+    if cant:
+        print(f"\n{cant} rule{'s' if cant != 1 else ''} (file paths and sites) can't be judged from the sessions, so they're left alone.")
+    if rows:
+        print("Nothing was changed. `kit-permissions prune --remove N,N --yes` takes some out.")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-permissions", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -422,7 +518,19 @@ def main(argv):
                     help="the installers' short form: skipped when POLICY_DRIFT is off, always exits 0")
     ch = sub.add_parser("changes")
     ch.add_argument("--json", action="store_true")
+    pr = sub.add_parser("prune")
+    pr.add_argument("--days", type=int, default=90)
+    pr.add_argument("--all", action="store_true")
+    pr.add_argument("--json", action="store_true")
+    pr.add_argument("--note", action="store_true")
+    pr.add_argument("--remove", metavar="N,N")
+    pr.add_argument("--remove-unused", action="store_true")
+    pr.add_argument("--yes", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "prune":
+        if not 7 <= a.days <= 730:
+            ap.error("--days is 7 to 730")
+        return cmd_prune(a)
     if a.cmd == "changes":
         return cmd_changes(a.json)
     if a.cmd in ("explain", "deny") and not known(a.job):

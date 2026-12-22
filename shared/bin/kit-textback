@@ -104,7 +104,7 @@ PREFIX = "Kit · "
 # Kit's folders closed to texted questions; kit-library's text-safe mode keeps the same list.
 TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing", "author/sales")
+               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos")
 SAFE_ENV = {"KIT_LIBRARY_SAFE": "1"}
 DRY = False          # kit-textback test: nothing is sent, confirmed, or changed
 # Subcommands that only read; under a dry run anything else is described instead of run.

@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""kit-imposter: mail that pretends to be you: caught, and a warning drafted (1.8.49).
+
+  kit-imposter check (FILE | -)       one message someone forwarded you: an .eml, or its text pasted with the From line. Is it
+                                      using your name from an address that isn't yours, and what does it ask for (gift
+                                      cards, codes, money, a favor with no details, secrecy)? Exits 1 when it is
+  kit-imposter scan [--hours 24]      your own inbox, by kitmail: messages using your name from another address. Only those
+                                      are opened
+  kit-imposter warn [--to "GROUP; GROUP"] [--address BAD]
+                                      a warning drafted for each group (IMPOSTER_WARN, like "First Church; Hope Church"), in
+                                      briefs/drafts/, for you to read and send. Kit never sends it
+  kit-imposter seen                   what's been caught: the day, the address it came from, and what it asked for
+  kit-imposter brief                  the scan's result for the morning brief, when something was caught
+
+Your names are OWNER_NAME and IMPOSTER_NAMES ("Pastor Lee; Sam Lee"); your addresses, KITMAIL_ME and IMPOSTER_ADDRESSES. A
+message from an address in neither list is what it goes by, so list every address you write from. It reads words and
+addresses only: no model sees the message, no link in it is opened, and nothing is answered. IMPOSTER_WATCH="off" stops
+the morning scan.
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_drafts  # noqa: E402
+import kit_imposter as ki  # noqa: E402
+
+KIT = kd.KIT
+SEEN = KIT / ".install" / "state" / "imposters.json"
+MAX_OPEN = 12
+
+
+class Fail(Exception):
+    pass
+
+
+def setting(key, default=""):
+    m = re.search(rf'^\s*{key}="?([^"\n]*)"?', kd.read(kd.CONFIG), re.M)
+    return os.environ.get(key) or (m.group(1).strip() if m else "") or default
+
+
+def me():
+    who = ki.mine(kd.read(kd.CONFIG))
+    if not who["names"]:
+        raise Fail("set OWNER_NAME (and IMPOSTER_NAMES, for the other ways you're known) in Kit's config first")
+    if not who["addresses"]:
+        raise Fail('list the addresses you write from first: IMPOSTER_ADDRESSES="you@example.com; ..." in Kit\'s config')
+    return who
+
+
+def seen():
+    try:
+        d = json.loads(SEEN.read_text(encoding="utf-8"))
+        return [r for r in d if isinstance(r, dict) and r.get("address")] if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def keep(msg, got, source):
+    rows = seen()
+    key = (msg["address"], msg["subject"][:80].lower())
+    if any((r["address"], r.get("subject", "").lower()) == key for r in rows):
+        return False
+    rows.append({"date": kd.today().isoformat(), "address": msg["address"], "subject": msg["subject"][:80], "asks": got["asks"],
+                 "level": got["level"], "source": source})
+    SEEN.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SEEN.with_name(f".{SEEN.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(rows[-200:], indent=1) + "\n", encoding="utf-8")
+    os.replace(str(tmp), str(SEEN))
+    return True
+
+
+def say(msg, got):
+    if got["level"] == "clear":
+        return ["Nothing here says it's pretending to be you" + (f" (from {msg['address']})" if msg["address"] else "")
+                + (f", though it asks for {', '.join(got['asks'])}: be careful with it" if got["asks"] else "") + "."]
+    out = [("Someone is pretending to be you." if got["level"] == "imposter" else "This may be someone pretending to be you.")]
+    out += [f"- {w[0].upper() + w[1:]}." for w in got["why"]]
+    if got["asks"]:
+        out.append(f"- It asks for: {', '.join(got['asks'])}.")
+    return out
+
+
+def cmd_check(argv):
+    if len(argv) != 1:
+        raise Fail("kit-imposter check (FILE | -)")
+    if argv[0] == "-":
+        text = sys.stdin.read()
+    else:
+        p = pathlib.Path(os.path.expanduser(argv[0]))
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            raise Fail(f"can't read {p} ({e.strerror or type(e).__name__})")
+    msg = ki.parse(text)
+    if not msg["address"]:
+        raise Fail("there's no From line with an address in it: forward or paste the message with its From line")
+    got = ki.judge(msg, me())
+    print("\n".join(say(msg, got)))
+    if got["level"] == "clear":
+        return 0
+    keep(msg, got, "forwarded")
+    print("Don't answer it. Ask anyone who sent codes or money to call the card's company or their bank now, and report the "
+          "address to the mail service it came from.\n`kit-imposter warn` drafts the warning for your people.")
+    return 1
+
+
+def kitmail(*args):
+    exe = shutil.which("kitmail") or str(pathlib.Path.home() / ".local/bin/kitmail")
+    win = KIT / ".install/platform/windows/mail/kitmail.py"
+    cmd = [sys.executable, str(win)] if os.name == "nt" and win.exists() else [exe]
+    try:
+        r = subprocess.run(cmd + list(args), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Fail(f"the mail couldn't be read ({type(e).__name__})")
+    if r.returncode:
+        raise Fail(f"the mail couldn't be read ({(r.stderr or r.stdout).strip().splitlines()[-1][:120] if (r.stderr or r.stdout).strip() else r.returncode})")
+    return r.stdout
+
+
+def scan(hours):
+    who = me()
+    try:
+        rows = json.loads(kitmail("inbox", "--hours", str(hours), "--limit", "300") or "[]")
+    except ValueError:
+        raise Fail("the mail's list isn't one Kit can read")
+    found = []
+    for m in rows if isinstance(rows, list) else []:
+        name, address = ki._who(str(m.get("from") or ""))
+        if not ki.poses(name, address, who):
+            continue
+        msg = {"name": name, "address": address, "reply_to": "", "subject": str(m.get("subject") or ""), "body": "", "auth": ""}
+        if len(found) < MAX_OPEN and m.get("id"):
+            try:
+                full = ki.parse(kitmail("read", "--id", str(m["id"]), "--text"))
+                if full["address"] == address:
+                    msg.update(body=full["body"], reply_to=full["reply_to"])
+            except Fail:
+                pass                                    # its name and address are enough to say so
+        got = ki.judge(msg, who)
+        if got["level"] != "clear":
+            found.append((msg, got))
+    return found, len(rows)
+
+
+def cmd_scan(argv):
+    hours = 24
+    if argv[:1] == ["--hours"] and len(argv) == 2 and argv[1].isdigit():
+        hours = int(argv[1])
+    elif argv:
+        raise Fail("kit-imposter scan [--hours 24]")
+    found, n = scan(hours)
+    if not found:
+        print(f"None of the {n} message{'s' if n != 1 else ''} in the last {hours} hours uses your name from another address.")
+        return 0
+    for msg, got in found:
+        keep(msg, got, "inbox")
+        print("\n".join(say(msg, got) + [f"  Subject: {msg['subject'][:100]}", ""]))
+    print("`kit-imposter warn` drafts the warning for your people.")
+    return 1
+
+
+WARN = """# A warning for {group}, about messages using {name}'s name
+
+Subject: A message that isn't from me
+
+Friends,
+
+Someone is sending messages with my name on them{where}. They aren't from me.{asked}
+
+I will never ask you by email or text for gift cards, codes, or money, or ask you to keep a request quiet. If a message says it's from me and asks for any of those:
+
+- Don't answer it, and don't open anything in it.
+- Call me at the number you already have, or speak to me in person.
+- If you've already sent a card's codes or money, call the card's company or your bank right away, then tell me. You did nothing wrong; these messages are made to fool people.
+
+Please tell anyone who may not see this, above all those who don't use email often.
+
+{name}
+
+_Kit drafted this and never sends it. Read it, change what you like, and send it yourself._
+"""
+
+
+def cmd_warn(argv):
+    to, bad = "", ""
+    argv = list(argv)
+    for key in ("--to", "--address"):
+        if key in argv:
+            i = argv.index(key)
+            if i + 1 >= len(argv):
+                raise Fail(f"{key} needs a value")
+            v = argv[i + 1]
+            del argv[i:i + 2]
+            to, bad = (v, bad) if key == "--to" else (to, v)
+    if argv:
+        raise Fail('kit-imposter warn [--to "GROUP; GROUP"] [--address BAD]')
+    groups = [g.strip() for g in (to or setting("IMPOSTER_WARN")).split(";") if g.strip()]
+    if not groups:
+        raise Fail('who should be warned? --to "First Church; Hope Church" (or IMPOSTER_WARN in Kit\'s config)')
+    last = next((r for r in reversed(seen()) if not bad or r["address"] == bad.lower()), None)
+    if bad and not ki.ADDRESS.fullmatch(bad):
+        raise Fail(f"not an address: {bad}")
+    address = bad or (last or {}).get("address", "")
+    asks = [a for a in (last or {}).get("asks", []) if a in ("gift cards", "the codes off a card", "money sent", "a payroll or bank change")]
+    said = {"gift cards": "gift cards", "the codes off a card": "the codes off them", "money sent": "money", "a payroll or bank change": "a change to a bank account"}
+    folder = KIT / "briefs" / "drafts"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = setting("IMPOSTER_SIGN") or me()["names"][0]
+    for g in groups:
+        text = WARN.format(group=g, name=name, where=f", from {address}" if address else "",
+                           asked=" The one I've seen asks for " + " and ".join(said[a] for a in asks) + "." if asks else "")
+        slug = re.sub(r"[^a-z0-9]+", "-", g.lower()).strip("-")[:40] or "group"
+        print(f"Drafted for {g}: {kit_drafts.save(KIT, folder / f'imposter-warning-{slug}-{kd.today().isoformat()}.md', text)}")
+    print("Read each one, then send it yourself. Kit never does.")
+    return 0
+
+
+def cmd_seen(argv):
+    rows = seen()
+    for r in reversed(rows[-40:]):
+        print(f"{dt.date.fromisoformat(r['date']):%a %d-%b-%Y}  {r['address']}  " + (", ".join(r["asks"]) or "asks for nothing yet"))
+    if not rows:
+        print("Nothing caught yet.")
+    return 0
+
+
+def cmd_brief(argv):
+    if setting("IMPOSTER_WATCH", "on").lower() == "off":
+        return 0
+    try:
+        found, _n = scan(26)
+    except Fail:
+        return 0                                        # not set up, or the mail didn't answer: the mail's own check says so
+    new = [(m, g) for m, g in found if keep(m, g, "inbox")]
+    if new:
+        print("Pretending to be you")
+        for m, g in new[:5]:
+            print(f"- A message in your inbox uses your name from {m['address']}"
+                  + (f" and asks for {', '.join(g['asks'][:3])}" if g["asks"] else "")
+                  + ". Don't answer it; `kit-imposter warn` drafts a warning for your people.")
+        if len(new) > 5:
+            print(f"- And {len(new) - 5} more (`kit-imposter seen`).")
+    return 0
+
+
+def main(argv):
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    cmds = {"check": cmd_check, "scan": cmd_scan, "warn": cmd_warn, "seen": cmd_seen, "brief": cmd_brief}
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    if argv[0] not in cmds:
+        print("kit-imposter: no such command (kit-imposter --help)", file=sys.stderr)
+        return 2
+    try:
+        return cmds[argv[0]](argv[1:])
+    except Fail as e:
+        print(f"kit-imposter: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,153 @@
+{
+ "about": "What each command's JSON looks like to the commands that read it. kit-commands contracts runs every example in a throwaway Kit and compares; --update writes one again after a change you mean.",
+ "examples": [
+  {
+   "name": "the budget, for the dashboard's banner",
+   "run": ["kit-cost", "check", "--json"],
+   "config": {"COST_BUDGET_MONTHLY": "100"},
+   "setup": [["kit-cost", "record-usage", "--source", "kit-run", "--provider", "sample", "--model", "m", "--input", "1000", "--output", "200", "--cost", "1.25"]],
+   "exits": [0],
+   "shape": {"allowed": "true/false", "budget_usd": "number", "essential": ["text"], "level": "text", "mode": "nothing", "month": "text", "pct_used": "number", "projection_usd": "number", "runs": "number", "spend_usd": "number", "stop_pct": "number", "usage_limit_pct": "nothing", "usage_limit_projected_pct": "nothing", "usage_limit_usd": "nothing", "warn_pct": "number"}
+  },
+  {
+   "name": "the month's cost, for the weekly review",
+   "run": ["kit-cost", "report", "--json"],
+   "setup": [["kit-cost", "record-usage", "--source", "kit-run", "--provider", "sample", "--model", "m", "--input", "1000", "--output", "200", "--cost", "1.25"]],
+   "exits": [0],
+   "shape": {"budget_usd": "nothing", "by_day": {"*": "number"}, "by_mode": {"*": {"runs": "number", "spend_usd": "number"}}, "by_model": {"m": {"runs": "number", "spend_usd": "number", "unpriced": "number"}}, "change_pct": "nothing", "essential": ["text"], "level": "text", "month": "text", "pct_used": "nothing", "previous_month": "text", "previous_spend_usd": "number", "projection_usd": "number", "runs": "number", "spend_usd": "number", "stop_pct": "number", "usage_limit_pct": "nothing", "usage_limit_projected_pct": "nothing", "usage_limit_usd": "nothing", "warn_pct": "number"}
+  },
+  {
+   "name": "dates coming, for a texted answer",
+   "run": ["kit-dates", "--json", "--days", "14"],
+   "setup": [["kit-dates", "add", "Pat Sample", "1980-01-20", "--what", "birthday", "--action", "card"]],
+   "exits": [0],
+   "shape": [{"action": "text", "date": "text", "days_left": "number", "label": "text", "name": "text", "relation": "nothing", "side": "text", "what": "text"}]
+  },
+  {
+   "name": "decisions since a day",
+   "run": ["kit-decisions", "--json", "--brief"],
+   "files": {"library/decisions/ADR-0001-active-passive.md": "# ADR-0001: Active-passive\n\n- **Status:** Accepted\n- **Date:** 02-Nov-2026\n\n## Decision\n\nActive-passive.\n\n## Revisit when\n\n- January 2027\n- Kafka 4 is out\n"},
+   "exits": [0],
+   "shape": {"decisions": [{"adr": "text", "architectural": "true/false", "by": "text", "date": "nothing", "file": "text", "id": "text", "path": "text", "project": "text", "reason": "text", "rel": "text", "row": "number", "scope": "text", "source": "text", "text": "text", "title": "text", "verdict": "text"}], "decisions_folder": "text", "next_number": "text", "template": "text", "written": "true/false"}
+  },
+  {
+   "name": "exceptions coming due",
+   "run": ["kit-exceptions", "due", "--days", "60", "--json", "--register", "{scratch}/kit/library/register.md"],
+   "files": {"library/register.md": "# Exceptions\n\n## Register\n\n| ID | Policy and section | System or design | Status | Expiry | Granted | Approver (role) |\n|---|---|---|---|---|---|---|\n| EXC-0001 | Patch within 30 days | ledger hub | granted | 2027-02-01 | 2026-08-01 | risk lead |\n"},
+   "exits": [0],
+   "shape": {"days": "number", "due": [{"date": "text", "days": "number", "id": "text", "kind": "text", "owner": "text", "policy": "text", "status": "text", "system": "text"}], "ready_to_close": [], "register": "text", "today": "text"}
+  },
+  {
+   "name": "renewals, for a texted answer",
+   "run": ["kit-expiry", "--json", "--cached"],
+   "setup": [["kit-expiry", "add", "Sample certificate", "--date", "2027-01-30"]],
+   "exits": [0],
+   "shape": [{"date": "text", "days_left": "number", "health": "true/false", "kind": "text", "name": "text", "note": "text", "renew": "nothing", "side": "text", "state": "text"}]
+  },
+  {
+   "name": "a document sent to the phone",
+   "run": ["kit-library", "fetch", "1", "--to-phone", "--json"],
+   "setup": [["kit-library", "add", "docs", "{repo}/docs"], ["kit-library", "index"]],
+   "config": {"ONEDRIVE_PUBLISH_DIR": "{scratch}/phone"},
+   "exits": [0],
+   "shape": {"id": "number", "path": "text", "size": "number", "title": "text"}
+  },
+  {
+   "name": "platforms near their end",
+   "run": ["kit-lifecycle", "--today", "2027-01-12", "--json"],
+   "files": {"library/radar/inventory.csv": "system,product,version,environment,owner,instances\nledger hub,Postgres,12,prod,platform,4\npayroll,Java,8,prod,apps,2\n", "library/radar/eol.json": "[{\"product\": \"Postgres\", \"cycle\": \"12\", \"eol\": \"2024-11-14\", \"source\": \"https://example.org/pg\", \"checked\": \"2026-12-01\"}, {\"product\": \"Java\", \"cycle\": \"8\", \"eol\": \"2027-06-30\", \"extended\": \"2030-12-31\", \"source\": \"https://example.org/java\", \"checked\": \"2026-12-15\"}]"},
+   "exits": [0],
+   "shape": {"counts": {"extended": "number", "ok": "number", "past": "number", "unknown": "number", "urgent": "number", "warning": "number"}, "extended_note": "text", "generated": "text", "items": [{"checked": "text", "cycle": "text", "duplicates": "number", "environments": ["text"], "eol": "text", "extended": {"or": ["nothing", "text"]}, "extended_months_left": {"or": ["nothing", "number"]}, "extended_urgency": "nothing", "flag": "text", "instances": "number", "months_left": "number", "owners": ["text"], "product": "text", "source": "text", "systems": ["text"], "version": "text"}], "notes": [], "policy": "text", "quality": {"blank_environment": "number", "blank_owner": "number", "duplicates": "number", "imported": "nothing", "possible_mislabel": "number", "records": "number", "skipped_no_os": "number", "skipped_unknown_os": "number", "source": "text"}, "researcher_lookups": []}
+  },
+  {
+   "name": "what a chat's job may do",
+   "run": ["kit-permissions", "explain", "chat", "--json"],
+   "exits": [0],
+   "shape": {"closed": "true/false", "closed_folders": ["text"], "commands": [], "deny": ["text"], "edits": [], "job": "text", "other": [], "own": [{"rule": "text", "source": "text"}], "problem": "text", "refused": [], "report": [{"declared_by": [], "rule": "text", "status": "text", "tier": "text", "why": "text"}], "settings": [{"file": "text", "path": "text", "state": "text"}]}
+  },
+  {
+   "name": "open questions across projects",
+   "run": ["kit-questions", "register", "--json"],
+   "files": {"library/artifacts/ledger-hub/drafts/Ledger hub IA v1.0.md": "# Ledger hub IA v1.0\n\n## 1 Scope\nOne ledger service.\n\n## Open questions\n\n1. Which zone is primary? (SRE)\n2. Who signs the cutover?\n"},
+   "setup": [["kit-questions", "extract", "{scratch}/kit/library/artifacts/ledger-hub/drafts/Ledger hub IA v1.0.md", "--project", "{scratch}/kit/library/artifacts/ledger-hub", "--write"]],
+   "exits": [0],
+   "shape": {"as_of": "text", "open": [{"asked": "text", "due": "text", "holds": "text", "id": "text", "overdue": "true/false", "owner": "text", "project": "text", "question": "text", "status": "text", "waited": "nothing"}]}
+  },
+  {
+   "name": "stale and finished-looking to-dos",
+   "run": ["kit-queue", "hygiene", "--json"],
+   "files": {"QUEUE.md": "# Queue\n\n## Sam\n\n- [ ] **Send the cutover plan** [work]: due 04-Jan-2027 (added 01-Dec-2026)\n- [ ] **Renew the car registration** (added 01-Dec-2026)\n- [ ] **Renew car registration** (added 02-Dec-2026)\n\n## Kit\n\n- [ ] **Draft the agenda** (added 03-Dec-2026)\n\n## Done\n- [x] **Call the vendor** (done 05-Jan-2027)\n"},
+   "exits": [0],
+   "shape": {"date": "text", "entries": [{"a": {"or": ["missing", {"core": "text", "digest": "text", "occurrence": "number", "of": "number", "parent": "nothing", "section": "text", "title": "text", "work": "true/false"}]}, "b": {"or": ["missing", {"core": "text", "digest": "text", "occurrence": "number", "of": "number", "parent": "nothing", "section": "text", "title": "text", "work": "true/false"}]}, "common": {"or": ["missing", ["text"]]}, "days": {"or": ["missing", "number"]}, "id": "text", "item": {"or": ["missing", {"core": "text", "digest": "text", "occurrence": "number", "of": "number", "parent": "nothing", "section": "text", "title": "text", "work": "true/false"}]}, "kind": "text", "last_touched": {"or": ["missing", "text"]}, "score": {"or": ["missing", "number"]}, "verdict": "nothing"}], "open_items": "number", "open_sub_items": "number", "size": {"*": {"items": "number", "sub_items": "number"}}, "stale_days": "number", "trend": [{"added": "number", "closed": "number", "week": "text"}]}
+  },
+  {
+   "name": "a draft's readiness for the board",
+   "run": ["kit-review-loop", "score", "{scratch}/kit/library/artifacts/ledger-hub", "--json"],
+   "files": {"library/artifacts/ledger-hub/reviews/Ledger hub IA v1.0-review-2027-01-05.md": "# Review: Ledger hub IA v1.0\nDate: 05-Jan-2027\n\n## Findings\n\n| ID | Severity | Category | Template | Section | Finding | Fix |\n|---|---|---|---|---|---|---|\n| F-01 | critical | template | IA | 3 | The RTO is missing. | Add it. |\n| F-02 | minor | style | IA | 2 Scope | Passive voice. | Use active voice. |\n"},
+   "exits": [0],
+   "shape": {"decisions": "nothing", "draft": "text", "findings": [{"finding": "text", "id": "text", "location": "text", "rank": "text", "source": "text"}], "folder": "text", "headline": "text", "missing": ["text"], "notes": {"reviewer": "text"}, "open": {"must fix": "number", "nit": "number", "should fix": "number"}, "pages_over": [], "project": "text", "rejected_left_out": "number", "score": "number", "stale": [], "threshold": "number", "verdict": "text"}
+  },
+  {
+   "name": "readiness of every reviewed project",
+   "run": ["kit-review-loop", "status", "--json"],
+   "files": {"library/artifacts/ledger-hub/reviews/Ledger hub IA v1.0-review-2027-01-05.md": "# Review: Ledger hub IA v1.0\nDate: 05-Jan-2027\n\n## Findings\n\n| ID | Severity | Category | Template | Section | Finding | Fix |\n|---|---|---|---|---|---|---|\n| F-01 | critical | template | IA | 3 | The RTO is missing. | Add it. |\n| F-02 | minor | style | IA | 2 Scope | Passive voice. | Use active voice. |\n"},
+   "exits": [0],
+   "shape": [{"folder": "text", "last": "text", "last_iso": "text", "links": [{"label": "text", "path": "text"}], "project": "text", "score": {"headline": "text", "missing": ["text"], "open": {"must fix": "number", "nit": "number", "should fix": "number"}, "score": "number", "stale": [], "verdict": "text"}}]
+  },
+  {
+   "name": "decisions whose revisit conditions came up",
+   "run": ["kit-revisit", "--all", "--json"],
+   "files": {"library/decisions/ADR-0001-active-passive.md": "# ADR-0001: Active-passive\n\n- **Status:** Accepted\n- **Date:** 02-Nov-2026\n\n## Decision\n\nActive-passive.\n\n## Revisit when\n\n- January 2027\n- Kafka 4 is out\n"},
+   "exits": [0],
+   "shape": [{"adr": "text", "from": "text", "kind": "text", "n": "number", "state": "text", "text": "text", "title": "text", "why": "text"}]
+  },
+  {
+   "name": "whether a file is what was signed off",
+   "run": ["kit-signoff", "check", "{scratch}/kit/library/artifacts/ledger-hub", "{scratch}/kit/library/artifacts/ledger-hub/drafts/Ledger hub IA v1.0.md", "--json"],
+   "exits": [0, 1],
+   "setup": [["kit-signoff", "add", "{scratch}/kit/library/artifacts/ledger-hub", "{scratch}/kit/library/artifacts/ledger-hub/drafts/Ledger hub IA v1.0.md", "--by", "ARB chair", "--write"]],
+   "shape": {"approved_by": ["text"], "approved_versions": ["text"], "document": "text", "file": "text", "sha256": "text", "verdict": "text", "version": "text"}
+  },
+  {
+   "name": "who has signed a project's documents",
+   "run": ["kit-signoff", "status", "{scratch}/kit/library/artifacts/ledger-hub", "--json"],
+   "setup": [["kit-signoff", "add", "{scratch}/kit/library/artifacts/ledger-hub", "{scratch}/kit/library/artifacts/ledger-hub/drafts/Ledger hub IA v1.0.md", "--by", "ARB chair", "--write"]],
+   "exits": [0],
+   "shape": {"documents": [{"approved": "true/false", "approved_latest_by": ["text"], "approved_older_only": [], "document": "text", "latest": "text", "latest_edited_since_approval": "true/false", "latest_file": "text", "still_needed": []}], "project": "text", "required": []}
+  },
+  {
+   "name": "a month of technical debt",
+   "run": ["kit-techdebt", "month", "--month", "2027-01", "--json"],
+   "setup": [["kit-techdebt", "add", "Unpatched agent", "--system", "ledger hub", "--risk", "high", "--write"]],
+   "exits": [0],
+   "shape": {"accepted": [], "added": [{"date": "text", "id": "text", "item": "text", "risk": "text", "system": "text"}], "closed": [], "exists": "true/false", "from": "text", "month": "text", "notes": ["text"], "open": {"as_of": "text", "high": "number", "low": "number", "medium": "number", "past_target": "number", "total": "number", "unset": "number"}, "register": "text", "to": "text", "top": [{"id": "text", "item": "text", "reasons": ["text"], "score": "number", "system": "text"}]}
+  },
+  {
+   "name": "a document's cover check",
+   "run": ["kit-cover", "{repo}/docs/OVERVIEW.docx", "--json"],
+   "exits": [0, 1],
+   "shape": {"fail": ["text"], "file": "text", "info": ["text"], "ok": [], "title": "text", "title_property": "text", "version": "nothing", "warn": ["text"]}
+  },
+  {
+   "name": "a document rendered to PDF",
+   "run": ["kit-render", "{repo}/docs/OVERVIEW.docx", "--pdf-only", "--out", "{scratch}/out", "--json"],
+   "program": "soffice",
+   "exits": [0],
+   "shape": {"checks": {"blank": [], "notes": ["text"]}, "engine": "text", "file": "text", "images": [], "pages": "number", "pdf": "text", "sheet": "nothing"}
+  },
+  {
+   "name": "who's due a call or a visit",
+   "run": ["kit-touch", "list", "--json"],
+   "setup": [["kit-touch", "add", "Pat Sample", "--every", "30", "--how", "call"]],
+   "exits": [0],
+   "shape": [{"added": "text", "days_since": "nothing", "due": "nothing", "every": "number", "how": "text", "name": "text", "status": "text"}]
+  },
+  {
+   "name": "a day that fits",
+   "run": ["kit-meetload", "fit", "--json", "{scratch}/kit/cal.json", "--as-json"],
+   "files": {"cal.json": "[]", "QUEUE.md": "# Queue\n\n## Sam\n\n- [ ] **Send the cutover plan** ~20h [work]: due 12-Jan-2027\n- [ ] **Write it up** ~2h [unbroken]: due 12-Jan-2027\n\n## Done\n"},
+   "exits": [0],
+   "shape": {"after": "number", "day": "text", "free": "number", "load": "number", "moves": [{"minutes": "number", "n": "number", "title": "text", "to": "text"}], "over": "number", "overdue": "number", "unbroken": [{"at": "nothing", "longest_open": "nothing", "minutes": "number", "n": "number", "next": "nothing", "title": "text"}], "usable": "number"}
+  }
+ ]
+}

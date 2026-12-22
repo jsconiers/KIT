@@ -38,6 +38,16 @@
                                    isn't, and what moves to later. The file is a list, one item a line:
                                        - Choose the vendor ~10m [must] (Dana, Lee)
 
+  kit-meetprep --board [--weeks 10] [--json FILE] [--json-out]
+                                   the review board's calendar (1.8.49): each board meeting coming, the day its papers are due,
+                                   and which draft in the library can make it, with what's blocking each one that can't
+                                   make the next. The dates are the board meetings on your calendar and the ones in
+                                   memory/context/board-dates.md ("- 12-Jan-2027 Architecture review board; papers
+                                   05-Jan-2027"); with no papers day, it's BOARD_PAPERS_DAYS (5) working days before. The
+                                   time a draft still needs is counted from what its review found: half a working day for
+                                   each must fix, a quarter for each should fix, a day for each review note missing or
+                                   older than the draft, two for a first review, and BOARD_SIGNOFF_DAYS (3) for sign-offs
+
 Each pack goes to briefs/meetprep/<date>-<HHMM>-<slug>.md: the title and time, who's there by role
 (the organizer, invited attendees, and the roles in a matching project's stakeholder map; never
 names or addresses), related queue items, pending meeting actions and commitments, who's waiting on
@@ -277,6 +287,123 @@ def reviews(events, days):
             rec["readiness"] = readiness(proj)
         out.append(rec)
     return out
+
+
+BOARD = re.compile(r"\b(arb|(?:architecture |design )?review board|change board|design authority)\b", re.I)
+BOARD_DATES = kd.CONTEXT / "board-dates.md"
+
+
+def number(key, default):
+    raw = os.environ.get(key) or (re.search(rf'^\s*{key}="?(\d+)"?', kd.read(kd.CONFIG), re.M) or [None, ""])[1]
+    return int(raw) if str(raw).isdigit() else default
+
+
+def working(day, n):
+    """N working days from DAY (Monday to Friday; before it when N is negative)."""
+    step = dt.timedelta(days=1 if n >= 0 else -1)
+    n = abs(n)
+    while n:
+        day += step
+        n -= day.weekday() < 5
+    while day.weekday() >= 5:
+        day += step
+    return day
+
+
+def board_dates(events, t0, t1):
+    """[{date, title, papers}] of the board meetings between two days, from the calendar and board-dates.md."""
+    got = {}
+    for e in events:
+        if wanted(e) and BOARD.search(title_of(e)) and t0 <= e["start"].date() <= t1:
+            got.setdefault(e["start"].date(), {"title": title_of(e), "papers": None})
+    for line in kd.read(BOARD_DATES).splitlines():
+        m = re.match(r"^\s*[-*]\s+(.*)$", line)
+        d = kd.parse_date(m.group(1)) if m else None
+        if not d or not t0 <= d <= t1:
+            continue
+        head, _, rest = m.group(1).partition(";")
+        title = re.sub(r"^\S*\d{4}\S*\s*", "", head).strip() or "Review board"
+        p = kd.parse_date(rest)
+        got[d] = {"title": got.get(d, {}).get("title") or title, "papers": p if p and p <= d else None}
+    days = number("BOARD_PAPERS_DAYS", 5)
+    return [{"date": d, "title": v["title"], "papers": v["papers"] or working(d, -days)} for d, v in sorted(got.items())]
+
+
+def still_needs(r, score):
+    """(working days, [what's blocking]) for a draft, from its readiness and its review score."""
+    need, why = 0.0, []
+    if not score:
+        need, why = 2.0, ["its first review"]
+    else:
+        n = score.get("open") or {}
+        for kind, each in (("must fix", 0.5), ("should fix", 0.25)):
+            if n.get(kind):
+                need += each * n[kind]
+                why.append(f"{n[kind]} {kind}")
+        late = sorted(set(score.get("missing") or []) | set(score.get("stale") or []))
+        if late:
+            need += len(late)
+            why.append("review again: " + ", ".join(late))
+        elif need:
+            need += 1                                   # what's fixed is looked at once more
+    if (r.get("cover") or {}).get("fail"):
+        need += 0.25
+        why.append("its cover")
+    so = r.get("signoff")
+    if not so or so["still_needed"] or so["edited_since"]:
+        need += number("BOARD_SIGNOFF_DAYS", 3)
+        why.append("sign-off from " + ", ".join(so["still_needed"]) if so and so["still_needed"] else
+                   "sign-off again, since it changed" if so else "sign-offs (none recorded)")
+    return need, why
+
+
+def board_calendar(events, weeks):
+    t0 = kd.today()
+    boards = board_dates(events, t0, t0 + dt.timedelta(weeks=weeks))
+    root = kd.library_root()
+    base = root / "artifacts" if root else None
+    rows = []
+    for proj in sorted(base.iterdir(), key=lambda p: p.name.lower()) if base and base.is_dir() else []:
+        folder = proj / "drafts"
+        if not folder.is_dir() or not any(f.is_file() and not f.name.startswith(".") for f in folder.iterdir()):
+            continue
+        r = readiness(proj)
+        score = run_json(["kit-review-loop", "score", str(proj), "--json"])
+        if score and not any((score.get("notes") or {}).values()) and len(score.get("missing") or []) >= 4:
+            score = None                                # nothing has reviewed it yet
+        need, why = still_needs(r, score)
+        done = working(t0, int(-(-need // 1))) if need else t0
+        fits = next((b for b in boards if b["papers"] >= done), None)
+        rows.append({"project": proj.name, "draft": pathlib.Path(r["draft"]).name if r.get("draft") else None, "need": need,
+                     "blocking": why, "ready_by": done, "board": fits["date"] if fits else None})
+    return boards, sorted(rows, key=lambda x: (x["board"] or dt.date.max, x["need"], x["project"].lower()))
+
+
+def render_board(boards, rows, weeks, note=""):
+    if not boards:
+        return (f"No review board date in the next {weeks} weeks, on your calendar or in memory/context/board-dates.md"
+                f"{f' ({note})' if note and 'read only' not in note else ''}.\n")
+    out = [f"The review board, next {weeks} weeks: {len(boards)} date{'s' if len(boards) != 1 else ''}, {len(rows)} "
+           f"draft{'s' if len(rows) != 1 else ''}"]
+    for i, b in enumerate(boards):
+        late = b["papers"] < kd.today()
+        out += ["", f"{b['date']:%a %d-%b-%Y}  {b['title']} (papers {'were ' if late else ''}due {b['papers']:%a %d-%b})"]
+        mine = [r for r in rows if r["board"] == b["date"]]
+        for r in mine:
+            out.append(f"  - {r['project']}: " + ("ready now" if not r["need"] else
+                       f"can make it, {r['need']:g} working day{'s' if r['need'] != 1 else ''} of work left ({'; '.join(r['blocking'])}); "
+                       f"start by {working(b['papers'], -int(-(-r['need'] // 1))):%a %d-%b}"))
+        if not mine:
+            out.append("  - nothing yet")
+        if i == 0:
+            for r in [r for r in rows if r["board"] != b["date"]]:
+                out.append(f"  - {r['project']} can't make this one: {'; '.join(r['blocking'])} ({r['need']:g} working days, so "
+                           f"{r['ready_by']:%a %d-%b} at the soonest)")
+    left = [r["project"] for r in rows if not r["board"]]
+    if left:
+        out += ["", "No date in this window works for: " + ", ".join(left)]
+    out.append("\nThe days are an estimate from what the reviews found. Nothing was changed, booked, or sent.")
+    return "\n".join(out) + "\n"
 
 
 def when_text(r):
@@ -751,6 +878,8 @@ def main(argv):
     ap.add_argument("--today", action="store_true")
     ap.add_argument("--reviews", action="store_true")
     ap.add_argument("--quorum", action="store_true")
+    ap.add_argument("--board", action="store_true")
+    ap.add_argument("--weeks", type=int, default=10)
     ap.add_argument("--ics", metavar="FILE")
     ap.add_argument("--lengths", metavar="FILE")
     ap.add_argument("--minutes-at", default="15,30")
@@ -762,6 +891,19 @@ def main(argv):
         return cmd_lengths(args)
     if args.quorum:
         return cmd_quorum(args)
+    if args.board:
+        weeks = max(1, min(args.weeks, 52))
+        if args.json or args.from_config:
+            events, note = load_events(args), ""
+        else:
+            events, note = calendar_events(weeks * 7)
+        boards, rows = board_calendar(events, weeks)
+        if args.json_out:
+            print(json.dumps({"boards": [{k: str(v) for k, v in b.items()} for b in boards],
+                              "drafts": [dict(r, ready_by=str(r["ready_by"]), board=r["board"] and str(r["board"])) for r in rows]}, indent=1))
+        else:
+            print(render_board(boards, rows, weeks, note), end="")
+        return 0
     if args.reviews:
         days = max(1, min(args.days, 60))
         if args.json or args.from_config:

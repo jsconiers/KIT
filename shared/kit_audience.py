@@ -72,6 +72,7 @@ BUILTIN_EXTRAS = {
     "fitness": "work",   # 1.8.42
     "quorum": "work", "errands": "personal",   # 1.8.46
     "power": "kit", "storage": "kit",   # 1.8.48
+    "imposter": "personal", "memos": "personal",   # 1.8.49
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.
@@ -360,7 +361,7 @@ def day_of(name):
 # Kit's confidential folders: nothing in them goes to another model (a second opinion, a model lane). One list for
 # every place a file could leave by (1.8.41: kit-lane read any file it was given, and prayer requests weren't on it).
 PROTECTED_FOLDERS = ("care", "church/prayer", "letters/signature", "feedback", "memory/personal", "journal",
-                     "receipts", "binder", "credit", ".install", "decision-journal")
+                     "receipts", "binder", "credit", ".install", "decision-journal", "memos", "inbox/memos")
 
 
 def file_decision(path, kit):

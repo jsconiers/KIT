@@ -361,6 +361,126 @@
         "edit": true
       }
     },
+    "IMPOSTER_WATCH": {
+      "type": "string",
+      "description": "The morning look through your inbox for mail using your name from an address that isn't yours (kit-imposter).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Mail pretending to be you: watch the inbox",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "IMPOSTER_NAMES": {
+      "type": "string",
+      "description": "The other ways you're known, separated by semicolons (Pastor Lee; Sam Lee). OWNER_NAME counts already.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Mail pretending to be you: your names",
+        "value": {
+          "kind": "phrases"
+        },
+        "edit": true
+      }
+    },
+    "IMPOSTER_ADDRESSES": {
+      "type": "string",
+      "description": "Every address you write from, separated by semicolons. Mail using your name from any other address is flagged. The addresses in KITMAIL_ME count already.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Mail pretending to be you: your addresses",
+        "value": {
+          "kind": "emails"
+        },
+        "edit": true
+      }
+    },
+    "IMPOSTER_WARN": {
+      "type": "string",
+      "description": "The groups a warning is drafted for, separated by semicolons (kit-imposter warn). Kit never sends one.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Mail pretending to be you: who to warn",
+        "value": {
+          "kind": "phrases"
+        },
+        "edit": true
+      }
+    },
+    "IMPOSTER_SIGN": {
+      "type": "string",
+      "description": "The name that signs the warning (empty: OWNER_NAME).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Mail pretending to be you: name on the warning",
+        "value": {
+          "kind": "phrases"
+        },
+        "edit": true
+      }
+    },
+    "MEMO_DIR": {
+      "type": "string",
+      "description": "The folder voice memos are shared to (empty: inbox/memos in Kit's folder).",
+      "x-kit": {
+        "group": "todos",
+        "label": "Voice memos: folder",
+        "value": {
+          "kind": "path"
+        },
+        "edit": true
+      }
+    },
+    "MEMO_TOPICS": {
+      "type": "string",
+      "description": "Which words make a thought in a memo a note, and what the note is called: Sermon: sermon, preach; Book: chapter, manuscript.",
+      "x-kit": {
+        "group": "todos",
+        "label": "Voice memos: topics for notes",
+        "value": {
+          "kind": "phrases"
+        },
+        "edit": true
+      }
+    },
+    "MEMO_TRANSCRIBE": {
+      "type": "string",
+      "description": "The command that turns a recording into text on this computer, with {file} and {out} in it, for one the phone didn't transcribe.",
+      "x-kit": {
+        "group": "todos",
+        "label": "Voice memos: speech command"
+      }
+    },
+    "BOARD_PAPERS_DAYS": {
+      "type": "string",
+      "description": "Working days before a review board meeting that its papers are due, when board-dates.md doesn't say (kit-meetprep --board).",
+      "x-kit": {
+        "group": "documents",
+        "label": "Review board: papers due (working days before)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 30
+        },
+        "edit": true
+      }
+    },
+    "BOARD_SIGNOFF_DAYS": {
+      "type": "string",
+      "description": "Working days to allow for a design's sign-offs when working out which board date it can make.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Review board: days for sign-offs",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 30
+        },
+        "edit": true
+      }
+    },
     "STORAGE_RESERVE_GB": {
       "type": "string",
       "description": "The free space you want to keep, in GB; the brief says when it will run short of it.",

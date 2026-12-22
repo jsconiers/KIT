@@ -115,6 +115,11 @@ ALLOW += [
     "Bash(kit-dates *)",
     # kit-touch: Kit's own keep-in-touch list.
     "Bash(kit-touch *)",
+    # kit-memo: They read the memos you shared to Kit and propose; adding to a list is yes, which asks.
+    "Bash(kit-memo)", "Bash(kit-memo show *)", "Bash(kit-memo brief)",
+    # kit-imposter: It reads mail and writes drafts in Kit's folder; nothing is sent.
+    "Bash(kit-imposter check *)", "Bash(kit-imposter scan)", "Bash(kit-imposter seen)", "Bash(kit-imposter brief)",
+    "Bash(kit-imposter warn)", "Bash(kit-imposter warn *)",
     # kit-errands: Kit's own errand list, in Kit's folder; nothing is looked up, booked, or sent.
     "Bash(kit-errands)", "Bash(kit-errands *)",
     # kit-library: Finding and reading cataloged documents, refreshing the catalog, and delivering finished work
@@ -131,8 +136,9 @@ ALLOW += [
     "Bash(kit-textback status *)", "Bash(kit-textback log *)",
     # kit-letter: Building a letter leaves room for a pen signature and changes nothing else.
     "Bash(kit-letter build *)",
-    # kit-settings: The setup questions only read; answering one asks.
-    "Bash(kit-settings questions)", "Bash(kit-settings questions *)",
+    # kit-settings: The setup questions, look, and desks only read; answering or changing one asks.
+    "Bash(kit-settings questions)", "Bash(kit-settings questions *)", "Bash(kit-settings look *)",
+    "Bash(kit-settings desks)", "Bash(kit-settings desks *)",
     # kit-config: The inspector, the snapshot list, a snapshot, and a diff only read; snapshot, restore, and
     # prune change Kit's snapshots or settings, so they ask.
     "Bash(kit-config inspect)", "Bash(kit-config inspect *)", "Bash(kit-config list)", "Bash(kit-config list *)",
@@ -307,16 +313,17 @@ ALLOW += [
     # kit-reportcard: The cards only read; mark changes the verdicts only with --write, so Claude Code asks.
     "Bash(kit-reportcard)", "Bash(kit-reportcard --month *)", "Bash(kit-reportcard --agent *)",
     "Bash(kit-reportcard --json)", "Bash(kit-reportcard --json *)",
-    # kit-permissions: It only reads the config, Kit's folder, and these settings.
+    # kit-permissions: It reads the config, Kit's folder, and these settings; taking rules out with prune
+    # --remove asks.
     "Bash(kit-permissions)", "Bash(kit-permissions *)",
     # kit-ppmx: The connection check, the tool list, and the setup steps change nothing; the portfolio pulse and
     # the proposals for meeting actions only read PPM Express.
     "Bash(kit-ppmx check)", "Bash(kit-ppmx check *)", "Bash(kit-ppmx tools)", "Bash(kit-ppmx tools *)",
     "Bash(kit-ppmx setup)", "Bash(kit-ppmx setup *)", "Bash(kit-ppmx pulse)", "Bash(kit-ppmx pulse *)",
     "Bash(kit-ppmx actions)", "Bash(kit-ppmx actions *)",
-    # kit-selftest: It reads the last self-test's results.
+    # kit-selftest: It reads the last self-test's results; dates runs in a throwaway Kit of its own.
     "Bash(kit-selftest status)", "Bash(kit-selftest status *)", "Bash(kit-selftest show)",
-    "Bash(kit-selftest show *)", "Bash(kit-selftest brief)",
+    "Bash(kit-selftest show *)", "Bash(kit-selftest brief)", "Bash(kit-selftest dates)", "Bash(kit-selftest dates *)",
     # kit-restday: Status, sunset, and the list only read.
     "Bash(kit-restday)", "Bash(kit-restday status)", "Bash(kit-restday status *)", "Bash(kit-restday sunset)",
     "Bash(kit-restday sunset *)", "Bash(kit-restday list)",
@@ -384,7 +391,7 @@ ALLOW += [
     # from it, and your session and shell history; sync writes a clone's files, so Claude Code asks.
     "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
     "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
-    "Bash(kit-commands usage *)",
+    "Bash(kit-commands usage *)", "Bash(kit-commands contracts)",
     # kit-sign: verify and fingerprint only read; sign uses your key, so Claude Code asks.
     "Bash(kit-sign verify *)", "Bash(kit-sign fingerprint *)",
     # kit-printpatch: check only reads; print and rebuild write files, so Claude Code asks.
@@ -443,6 +450,8 @@ ASK += [
     "Bash(kit-lane run *)", "Bash(kit-lane transcribe *)",
     # kit-chat: A chat job runs Claude (a paid run), so it asks first.
     "Bash(kit-chat *)",
+    # kit-permissions: It takes allow rules out of Claude Code's settings.
+    "Bash(*kit-permissions prune*--remove*)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
@@ -1043,7 +1052,8 @@ def merge_rules(perms, s):
     # An ask rule the owner has moved to their own allow list (one Kit didn't add) is the owner's decision: an ask
     # rule beats an allow rule, so adding it back would undo that decision on every install. Leave it out, say so.
     owner_allowed = [r for r in ASK if r in (perms.get("allow") or []) and r not in s["added"]["allow"]]
-    for key, wanted in (("allow", ALLOW), ("ask", ASK), ("additionalDirectories", [str(KIT)])):
+    declined = [r for r in ALLOW if r in (s.get("declined") or []) and r not in (perms.get("allow") or [])]      # 1.8.49
+    for key, wanted in (("allow", [r for r in ALLOW if r not in declined]), ("ask", ASK), ("additionalDirectories", [str(KIT)])):
         if key not in perms:
             perms[key] = []
             if key not in s["created_lists"]:
@@ -1061,6 +1071,9 @@ def merge_rules(perms, s):
                     changes["added"].append(f"{key} {item}")
             elif key != "additionalDirectories":
                 changes["kept"] += 1
+    if declined:
+        changes["declined"] = [f"allow {r}" for r in declined]
+        print(f"Left out {len(declined)} allow rule{'s' if len(declined) != 1 else ''} you took out with kit-permissions prune.")
     left_out = [r for r in owner_allowed if r not in perms["ask"]]
     changes["left_out"] = [f"ask {r}" for r in left_out]
     if left_out:

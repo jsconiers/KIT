@@ -86,6 +86,19 @@
         hours in a row hold it and eight free quarters don't; a day without the stretch says which meeting splits
         it, or the next day (of the coming seven) that has one.
 
+  kit-meetload gap [--minutes N | --until HH:MM] [--at PLACE] [--profile P] [--json FILE | --ics FILE] [--as-json]
+        a gap that just opened up (1.8.49): how long you have before the next thing on your calendar (less the drive to
+        it, when both places are in places.md), and up to three to-dos that fit, an overdue one first, with its document
+        when the line names one. A to-do that's waiting on someone, or can only be done somewhere else (@office, @home
+        in its line), isn't offered as ready. Nothing on the calendar or the list changes
+  kit-meetload versions --change "..." [--change "..."] [--office "Mon,Wed"] [--week this|next|DATE] [--profile P]
+               [--json FILE | --ics FILE] [--as-json]
+        one week two ways (1.8.49): as it is, and with your changes, on the same commitments: "office Tue,Thu", "hours
+        08:00-16:00", "move TITLE to Wed 14:00", "drop TITLE", "add TITLE Thu 10:00 60m". It compares the open hours,
+        the focus blocks (MEETLOAD_FOCUS_MIN), the drives (Home to Office in places.md, for the office days), the
+        meetings you'd have to join from the wrong place or can't reach in time, and the to-dos that stop fitting before
+        they're due. The calendar is only read
+
 Declined meetings, events marked free, and all-day events never count. Meeting titles stay on this
 computer: the report is a local file, and the brief lines give counts, not titles. Settings in
 memory/context/calendar.md; MEETLOAD_FOCUS_MIN (default 90) and MEETLOAD_BUFFER_MIN (default 5, the gap
@@ -1778,6 +1791,282 @@ def cmd_start(argv):
     return 1 if late else 0
 
 
+BLOCKED = re.compile(r"(?i)\b(?:waiting (?:on|for)|blocked|on hold|once [\w' ]{2,40} (?:replies|answers|sends|confirms|signs)|"
+                     r"when [\w' ]{2,40} (?:replies|answers|sends|confirms|signs)|after [\w' ]{2,40} (?:replies|answers|confirms|signs))\b|\[wait")
+SPOT = re.compile(r"(?<![\w.])@([A-Za-z][\w-]*)(?![\w.]*\.\w)")
+DOC = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)|`([^`]+\.\w{2,5})`|((?:~|\.{0,2})?/?[\w./-]+\.(?:docx|md|pdf|pptx|xlsx|vsdx|txt))\b")
+
+
+def open_todos():
+    """Every open to-do of yours: due_todos' rows, with no due date too, and whether it's ready, where, and its file."""
+    far = dt.date.max
+    lines = kd.queue_lines()
+    name = kd.owner_section(lines)
+    dated, out, n = {t["n"]: t for t in due_todos(far)}, [], 0
+    for ln in kd.section(lines, name) if name else []:
+        if not ln.startswith("- [ ]"):
+            continue
+        n += 1
+        if n in dated:
+            t = dict(dated[n])
+        else:
+            m = re.match(r"- \[ \] \*\*(.+?)\*\*", ln)
+            minutes, said = effort_of(UNBROKEN.sub("", ln))
+            u = UNBROKEN.search(ln)
+            t = {"n": n, "title": UNBROKEN.sub("", m.group(1) if m else ln[6:]).strip(), "due": None, "minutes": minutes,
+                 "said": said, "unbroken": minutes if u else 0, "work": bool(re.search(r"(?i)\[work\]", ln))}
+        doc = DOC.search(ln)
+        t.update(blocked=bool(BLOCKED.search(ln)), at=[x.lower() for x in SPOT.findall(ln)],
+                 doc=next((g for g in doc.groups() if g), "") if doc else "")
+        out.append(t)
+    return out
+
+
+def cmd_gap(argv):
+    argv = list(argv)
+    minutes, until, at = opt(argv, "--minutes"), opt(argv, "--until"), opt(argv, "--at")
+    profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
+    js, ics, as_json = opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--as-json")
+    if argv or minutes and until:
+        raise Fail("kit-meetload gap [--minutes N | --until HH:MM] [--at PLACE]")
+    now = kd.now().replace(second=0, microsecond=0)
+    if any(a <= now < b for a, b in rest_windows(now.date() - DAY, now.date() + 2 * DAY)):
+        print("It's your rest day: nothing to fill the time with.")
+        return 0
+    where, drives = places()
+    here = next((n for n, ws in where.items() if at and at.lower() in [w.lower() for w in ws]), at or "")
+    why, end = "", None
+    if minutes:
+        if not re.fullmatch(r"\d{1,3}", minutes) or not int(minutes):
+            raise Fail("--minutes is a number, like 45")
+        end = now + dt.timedelta(minutes=int(minutes))
+    elif until:
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", until)
+        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+            raise Fail("--until is a time, like 14:30")
+        end = now.replace(hour=int(m.group(1)), minute=int(m.group(2)))
+        if end <= now:
+            raise Fail(f"{until} has passed")
+    else:
+        s_dt, e_dt = dt.datetime.combine(now.date(), dt.time()), dt.datetime.combine(now.date() + DAY, dt.time())
+        raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig")) if js else from_ics(ics, s_dt, e_dt) if ics \
+            else from_kitcal(now.date(), now.date() + DAY)
+        coming = [ev for ev in travel_events(raw, s_dt, e_dt) if ev["s"] > now]
+        _a, close = day_bounds(now.date(), profile, working_hours()[:2])
+        if coming and coming[0]["s"] < max(close, now):
+            nxt = coming[0]
+            end, why = nxt["s"], f"{nxt['title']} is at {nxt['s']:%H:%M}"
+            place = place_of(nxt, where)
+            mins = drive_minutes(here, place, drives) if here and place not in ("", "online") else None
+            if mins and here.lower() != place.lower():
+                mins += int(number_setting("TRAVEL_BUFFER_MIN", 10, 0, 120))
+                end -= dt.timedelta(minutes=mins)
+                why += f", {mins} min away"
+        else:
+            end, why = max(close, now), "nothing else is on the calendar today"
+    have = int((end - now).total_seconds() // 60)
+    if have < 10:
+        print(f"{'No' if have <= 0 else f'Only {have}'} minutes free" + (f" ({why})" if why else "") + ": take the break.")
+        return 0
+    rows = open_todos()
+    spot = {here.lower(), at.lower() if at else ""} - {""}
+    ready = [t for t in rows if not t["blocked"] and (not t["at"] or spot & set(t["at"]))
+             and max(t["minutes"], t["unbroken"]) <= have]
+    late = sorted((t for t in ready if t["due"] and t["due"] < now.date()), key=lambda t: t["due"])
+    soon = sorted((t for t in ready if t not in late), key=lambda t: (t["due"] or dt.date.max, t["n"]))
+    pick = (late[:1] + soon + late[1:])[:3]
+    waiting = sum(t["blocked"] for t in rows)
+    elsewhere = sum(1 for t in rows if not t["blocked"] and t["at"] and not spot & set(t["at"]))
+    if as_json:
+        print(json.dumps({"minutes": have, "until": end.strftime("%H:%M"), "why": why, "waiting": waiting, "elsewhere": elsewhere,
+                          "todos": [{"n": t["n"], "title": t["title"], "minutes": t["minutes"], "said": t["said"],
+                                     "due": t["due"] and t["due"].isoformat(), "doc": t["doc"], "work": t["work"]} for t in pick]}, indent=1))
+        return 0
+    print(f"You have {hm(have)}, until {end:%H:%M}" + (f" ({why})" if why else "") + ".")
+    for t in pick:
+        tag = " [work]" if t["work"] and "[work]" not in t["title"].lower() else ""
+        due = "" if not t["due"] else f", overdue since {t['due']:%a %d-%b}" if t["due"] < now.date() else \
+            ", due today" if t["due"] == now.date() else f", due {t['due']:%a %d-%b}"
+        print(f"- {t['n']}. {t['title']}{tag} ({hm(t['minutes'])}{'' if t['said'] else ', a guess'}{due})"
+              + (f": {t['doc']}" if t["doc"] else ""))
+    if not pick:
+        print("Nothing on your list that's ready fits." if rows else "Your list is empty.")
+    left = [f"{waiting} waiting on someone" if waiting else "", f"{elsewhere} for another place" if elsewhere else ""]
+    if any(left):
+        print("Left out: " + " and ".join(x for x in left if x) + ".")
+    return 0
+
+
+DAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+
+def weekdays(text):
+    got = [w[:3].lower() for w in re.split(r"[\s,]+", text or "") if w]
+    if any(w not in DAYS for w in got):
+        raise Fail(f"not days: {text!r} (Mon,Wed)")
+    return {DAYS[w] for w in got}
+
+
+def changed_week(raw, changes, monday):
+    """(events, office days or None, hours or None) with CHANGES made to a copy of RAW."""
+    evs, office, wh = [dict(ev) for ev in raw], None, None
+    end = monday + dt.timedelta(days=7)
+
+    def named(title):
+        hits = [ev for ev in evs if title.lower() in str(ev.get("title") or ev.get("subject") or "").lower()
+                and not ev.get("all_day") and (parse_when(ev.get("start")) or dt.datetime.min).date() >= monday
+                and parse_when(ev.get("start")).date() < end]
+        names = {str(ev.get("title") or ev.get("subject")) for ev in hits}
+        if not hits or len(names) > 1:
+            raise Fail(f"{title!r} " + ("isn't on that week's calendar" if not hits else "fits more than one meeting: " + "; ".join(sorted(names))))
+        return hits
+
+    def at(day, clock):
+        h, m = clock.split(":")
+        if day[:3].lower() not in DAYS or int(h) > 23 or int(m) > 59:
+            raise Fail(f"not a time: {day} {clock}")
+        return dt.datetime.combine(monday + dt.timedelta(days=DAYS[day[:3].lower()]), dt.time(int(h), int(m)))
+    for c in changes:
+        c = c.strip()
+        off = re.fullmatch(r"(?i)office\s+(.+)", c)
+        hrs = re.fullmatch(r"(?i)hours\s+(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", c)
+        move = re.fullmatch(r'(?i)move\s+"?(.+?)"?\s+to\s+([a-z]{3,9})\s+(\d{1,2}:\d{2})', c)
+        drop = re.fullmatch(r'(?i)drop\s+"?(.+?)"?', c)
+        add = re.fullmatch(r'(?i)add\s+"?(.+?)"?\s+([a-z]{3,9})\s+(\d{1,2}:\d{2})\s+(\d+)\s*(h|m)\w*', c)
+        if off:
+            office = set() if off.group(1).strip().lower() == "none" else weekdays(off.group(1))
+        elif hrs:
+            a, b, x, y = map(int, hrs.groups())
+            if a > 23 or x > 23 or b > 59 or y > 59 or (a, b) >= (x, y):
+                raise Fail(f"not working hours: {c!r}")
+            wh = dt.time(a, b), dt.time(x, y)
+        elif move:
+            hits = named(move.group(1))
+            if len(hits) > 1:
+                raise Fail(f"{move.group(1)!r} meets {len(hits)} times that week: move one by dropping it and adding it again")
+            s, e = parse_when(hits[0].get("start")), parse_when(hits[0].get("end"))
+            to = at(move.group(2), move.group(3))
+            hits[0].update(start=to.isoformat(), end=(to + (e - s)).isoformat())
+        elif drop:
+            gone = named(drop.group(1))
+            evs = [ev for ev in evs if not any(ev is g for g in gone)]
+        elif add:
+            s = at(add.group(2), add.group(3))
+            long = int(add.group(4)) * (60 if add.group(5).lower() == "h" else 1)
+            evs.append({"title": add.group(1), "start": s.isoformat(), "end": (s + dt.timedelta(minutes=long)).isoformat(),
+                        "attendees": 2, "i_organize": True})
+        else:
+            raise Fail(f'can\'t read the change {c!r} (office Tue,Thu | hours 08:00-16:00 | move TITLE to Wed 14:00 | drop TITLE | '
+                       "add TITLE Thu 10:00 60m)")
+    return evs, office, wh
+
+
+def week_as(raw, monday, profile, wh, office):
+    """One version of the week: {"days": {date: {...}}, "late": [to-dos that don't fit before they're due], ...}."""
+    end = monday + dt.timedelta(days=7)
+    s_dt, e_dt = dt.datetime.combine(monday, dt.time()), dt.datetime.combine(end, dt.time())
+    meetings, _blocks, spans = normalize(raw, s_dt, e_dt, profile)
+    focus = int(number_setting("MEETLOAD_FOCUS_MIN", 90, 15, 480))
+    pct = number_setting("DAYFIT_USABLE_PCT", 75, 10, 100) / 100
+    away, rest = away_days(raw), rest_windows(monday, end)
+    where, drives = places()
+    commute = drives.get(frozenset(("home", "office")))
+    out, slots = {"days": {}, "wrong": []}, []
+    for i in range(7):
+        d = monday + dt.timedelta(days=i)
+        noon = dt.datetime.combine(d, dt.time(12))
+        if d in away or any(a <= noon < b for a, b in rest) or d.weekday() >= 5 and profile == "work":
+            continue
+        free = stretches(d, meetings, spans, wh)
+        slots += free
+        out["days"][d] = {"open": kit_slots.minutes(free), "focus": sum(1 for a, b in free if b - a >= dt.timedelta(minutes=focus)),
+                          "meetings": sum(1 for m in meetings if m["s"].date() == d), "office": d.weekday() in office}
+    evs = travel_events(raw, s_dt, e_dt)
+    hops, _unknown = tight_hops(evs, where, drives, int(number_setting("TRAVEL_BUFFER_MIN", 10, 0, 120)))
+    out["short"] = [(h["b"]["s"], h["b"]["title"], h["short"]) for h in hops]
+    if "office" in [n.lower() for n in where]:
+        out["wrong"] = [(ev["s"], ev["title"]) for ev in evs if ev["place"].lower() == "office" and ev["s"].weekday() not in office]
+    office_days = sum(1 for d in out["days"] if d.weekday() in office)
+    out["drive"] = None if commute is None and office_days else (commute or 0) * 2 * office_days
+    out["office_days"] = office_days
+    # The deadlines, soonest first, each in the open time left before it's due
+    left, late = kit_slots.merged(slots), []
+    for t in sorted((t for t in due_todos(end - DAY)), key=lambda t: (t["due"] < monday, t["due"], t["n"])):
+        by = dt.datetime.combine(t["due"] + DAY, dt.time()) if t["due"] >= monday else e_dt      # already late: any time that week
+        early = kit_slots.within(left, [(dt.datetime.min, by)])
+        ok, rest_of = reserve(sorted(early, key=lambda x: (x[0] - x[1], x[0])), dict(t, minutes=int(-(-t["minutes"] // pct))))
+        if ok:
+            left = kit_slots.merged(rest_of + kit_slots.within(left, [(by, dt.datetime.max)]))
+        else:
+            late.append(t)
+    out["late"] = late
+    return out
+
+
+def cmd_versions(argv):
+    argv = list(argv)
+    changes = []
+    while "--change" in argv:
+        changes.append(opt(argv, "--change"))
+    office, week = weekdays(opt(argv, "--office", "")), opt(argv, "--week", "next")
+    profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
+    js, ics, as_json = opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--as-json")
+    if argv or not changes:
+        raise Fail('kit-meetload versions --change "office Tue,Thu" [--change "move TITLE to Wed 14:00"] [--office "Mon,Wed"]')
+    now = today()
+    try:
+        d = now if week == "this" else now + dt.timedelta(days=7) if week == "next" else kd.parse_date(week) or dt.date.fromisoformat(week)
+    except ValueError:
+        raise Fail(f"not a week: {week!r}")
+    monday = d - dt.timedelta(days=d.weekday())
+    s_dt, e_dt = dt.datetime.combine(monday, dt.time()), dt.datetime.combine(monday + dt.timedelta(days=7), dt.time())
+    raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig")) if js else from_ics(ics, s_dt, e_dt) if ics \
+        else from_kitcal(monday, monday + dt.timedelta(days=7))
+    wh = working_hours()[:2]
+    new, office2, wh2 = changed_week(raw, changes, monday)
+    a = week_as(raw, monday, profile, wh, office)
+    b = week_as(new, monday, profile, wh2 or wh, office if office2 is None else office2)
+    ids = lambda w: {t["n"] for t in w["late"]}  # noqa: E731
+    worse, better = [t for t in b["late"] if t["n"] not in ids(a)], [t for t in a["late"] if t["n"] not in ids(b)]
+    if as_json:
+        def shape(w):
+            return {"open": sum(x["open"] for x in w["days"].values()), "focus": sum(x["focus"] for x in w["days"].values()),
+                    "meetings": sum(x["meetings"] for x in w["days"].values()), "drive": w["drive"], "office_days": w["office_days"],
+                    "late": [{"n": t["n"], "title": t["title"], "due": t["due"].isoformat()} for t in w["late"]],
+                    "too_short": len(w["short"]), "wrong_place": len(w["wrong"])}
+        print(json.dumps({"week": monday.isoformat(), "changes": changes, "as_it_is": shape(a), "changed": shape(b)}, indent=1))
+        return 0
+    print(f"The week of {monday:%a %d-%b-%Y}, as it is and with: {'; '.join(changes)}\n")
+    print(f"  {'':<10} {'as it is':<26} changed")
+    for d in sorted(set(a["days"]) | set(b["days"])):
+        def cell(w):
+            x = w["days"].get(d)
+            return "off" if not x else f"{hm(x['open'])} open, {x['focus']} focus" + (", office" if x["office"] else "")
+        mark = " *" if cell(a) != cell(b) else ""
+        print(f"  {d:%a %d-%b} {cell(a):<26} {cell(b)}{mark}")
+    total = lambda w, k: sum(x[k] for x in w["days"].values())  # noqa: E731
+    print(f"\nOpen time: {hm(total(a, 'open'))}, then {hm(total(b, 'open'))}. Focus blocks: {total(a, 'focus')}, then {total(b, 'focus')}.")
+    if a["office_days"] or b["office_days"]:
+        said = lambda w: "not known" if w["drive"] is None else hm(w["drive"])  # noqa: E731
+        print(f"Commuting: {said(a)}, then {said(b)}." + (" Add \"- Home to Office: MINUTES\" under Drives in places.md."
+                                                          if None in (a["drive"], b["drive"]) else ""))
+    for t in worse:
+        print(f"- No longer fits before it's due {t['due']:%a %d-%b}: {t['title']} ({hm(t['minutes'])}).")
+    for t in better:
+        print(f"- Now fits before it's due {t['due']:%a %d-%b}: {t['title']}.")
+    still = [t for t in b["late"] if t not in worse and t["n"] in ids(a)]
+    if still:
+        print(f"- {len(still)} to-do{'s' if len(still) != 1 else ''} won't fit before the due date either way.")
+    for when_, title in [x for x in b["wrong"] if x not in a["wrong"]]:
+        print(f"- {title} ({when_:%a %H:%M}) is at the office on a day you wouldn't be there.")
+    for when_, title, short in [x for x in b["short"] if x not in a["short"]]:
+        print(f"- {title} ({when_:%a %H:%M}) would be {short} minutes too far from the one before it.")
+    if not worse and not better:
+        print("- No deadline changes either way.")
+    print("Nothing on the calendar changed.")
+    return 0
+
+
 def opt(argv, name, default=None):
     if name in argv:
         i = argv.index(name)
@@ -1812,6 +2101,10 @@ def main(argv):
             return cmd_travel(argv[1:])
         if argv and argv[0] == "start":
             return cmd_start(argv[1:])
+        if argv and argv[0] == "gap":
+            return cmd_gap(argv[1:])
+        if argv and argv[0] == "versions":
+            return cmd_versions(argv[1:])
         if argv and argv[0] == "fit":
             return cmd_fit(argv[1:])
         brief = bool(argv) and argv[0] == "brief"

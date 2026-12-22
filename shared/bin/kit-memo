@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""kit-memo: voice memos to to-dos (1.8.49). Talk in the car; Kit turns the memo into text on this computer, and proposes what to
+do with it. Nothing reaches a list until you say yes.
+
+  kit-memo                            what's new: each memo's proposals, numbered (M3.1, M3.2, ...)
+  kit-memo add FILE...                read these recordings (.m4a, .mp3, .wav) or transcripts (.txt) now
+  kit-memo show M3                    a memo's words, tidied, with what each proposal came from
+  kit-memo yes M3.1 [M3.2 ...] | yes M3 [--due DATE] [--as todo|call|note] [--work]
+                                      do it: a to-do is added (todo), a call goes on the call sheet (kit-touch), and a
+                                      thought for a sermon or a book goes in memos/notes-TOPIC.md
+  kit-memo no M3.1 [M3 ...]           set it aside
+  kit-memo brief                      the morning: how many proposals are waiting
+
+Memos are read from MEMO_DIR (inbox/memos in Kit's folder unless you say otherwise): share one there from the phone, by iCloud
+Drive or OneDrive. When the phone already transcribed it (Voice Memos does), Kit reads the words out of the recording; else
+it uses a speech program on this computer (mlx_whisper or whisper, or MEMO_TRANSCRIBE, a command with {file} and {out} in it),
+or your own speech model (kit-lane). A recording never goes to a cloud service. MEMO_TOPICS ("Sermon: sermon, preach; Book:
+chapter, manuscript") says which words make a thought a note, and where it's kept. The recording is left where it is. Memos,
+transcripts, and notes stay in memos/, readable only by you and out of Kit's history, briefs, and texts.
+"""
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+SHARED = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SHARED))
+import kit_daily as kd  # noqa: E402
+import kit_ledger  # noqa: E402
+import kit_memos as km  # noqa: E402
+
+KIT = kd.KIT
+DIR = KIT / "memos"
+DATA = DIR / "memos.json"
+AUDIO = (".m4a", ".mp3", ".wav", ".aac", ".aif", ".aiff", ".qta", ".caf")
+
+
+class Fail(Exception):
+    pass
+
+
+def setting(key, default=""):
+    m = re.search(rf'^\s*{key}="?([^"\n]*)"?', kd.read(kd.CONFIG), re.M)
+    return os.environ.get(key) or (m.group(1).strip() if m else "") or default
+
+
+def load():
+    d = kit_ledger.load(DATA, {"memos": []}) if DATA.exists() else {"memos": []}
+    d.setdefault("memos", [])
+    return d
+
+
+def _private(path, text):
+    DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(DIR, 0o700)
+    if not (DIR / ".gitignore").exists():
+        (DIR / ".gitignore").write_text("*\n", encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def save(d):
+    _private(DATA, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+
+
+def words_of(path):
+    """(the memo's words, where they came from)."""
+    if path.suffix.lower() == ".txt":
+        return path.read_text(encoding="utf-8-sig", errors="replace"), "its transcript"
+    got = km.embedded(path)
+    if got:
+        return got, "the phone's own transcript"
+    if setting("MEMO_TRANSCRIBE"):
+        os.environ["MEMO_TRANSCRIBE"] = setting("MEMO_TRANSCRIBE")
+    t = km.tool()
+    with tempfile.TemporaryDirectory(prefix="kit-memo-") as out:
+        if t:
+            cmd = [a.replace("{file}", str(path)).replace("{out}", out) for a in shlex.split(t[1], posix=os.name != "nt")]
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800)
+            except (OSError, subprocess.SubprocessError) as e:
+                raise Fail(f"{t[0]} didn't run ({type(e).__name__})")
+            made = sorted(pathlib.Path(out).glob("*.txt"))
+            text = made[0].read_text(encoding="utf-8", errors="replace") if made else r.stdout if "{out}" not in t[1] else ""
+            if r.returncode or not text.strip():
+                raise Fail(f"{t[0]} couldn't transcribe it")
+            return text, t[0]
+        dest = pathlib.Path(out) / "memo.txt"
+        r = subprocess.run([sys.executable, str(SHARED / "bin/kit-lane"), "transcribe", str(path), "--audience", "personal", "--out", str(dest)],
+                           capture_output=True, text=True, timeout=1800)
+        if r.returncode == 0 and dest.is_file() and dest.read_text(encoding="utf-8").strip():
+            return dest.read_text(encoding="utf-8"), "your own speech model"
+    raise Fail("the phone put no transcript in it, and there's no speech program here to make one: turn on transcripts in Voice "
+               "Memos, or share the memo's text instead")
+
+
+def folder():
+    return pathlib.Path(os.path.expanduser(setting("MEMO_DIR") or str(KIT / "inbox/memos")))
+
+
+def read_new(files=None, quiet=False):
+    d = load()
+    have = {m["sha"] for m in d["memos"]}
+    paths = [pathlib.Path(os.path.expanduser(f)) for f in files] if files else \
+        sorted(p for p in folder().glob("*") if p.suffix.lower() in AUDIO + (".txt",) and not p.name.startswith(".")) if folder().is_dir() else []
+    failed = d.setdefault("failed", {})
+    added, trouble = [], []
+    for p in paths:
+        if not p.is_file():
+            raise Fail(f"no file {p}")
+        if p.suffix.lower() not in AUDIO + (".txt",):
+            raise Fail(f"{p.name}: a memo is {', '.join(AUDIO)}, or .txt")
+        sha = hashlib.sha256(p.read_bytes()).hexdigest()
+        if sha in have:
+            if files:
+                print(f"{p.name} was read already.")
+            continue
+        if quiet and sha in failed:                     # said once in the brief; kit-memo itself tries again
+            continue
+        try:
+            text, source = words_of(p)
+        except Fail as e:
+            trouble.append(f"{p.name}: {e}")
+            failed[sha] = {"file": p.name, "why": str(e)}
+            continue
+        failed.pop(sha, None)
+        n = max([m["n"] for m in d["memos"]] + [0]) + 1
+        m = {"n": n, "sha": sha, "file": p.name, "when": dt.datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="minutes"),
+             "source": source, "text": km.clean(text), "items": km.propose(text, km.topics_of(setting("MEMO_TOPICS")) or None)}
+        for r in m["items"]:
+            r["state"] = "new"
+        d["memos"].append(m)
+        have.add(sha)
+        added.append(m)
+    if added or trouble:
+        save(d)
+    if not quiet:
+        for t in trouble:
+            print(t, file=sys.stderr)
+    return d, added, trouble
+
+
+def line(m, i):
+    r = m["items"][i]
+    by = km.day_of(r["by"], kd.today())
+    due = f", by {by:%a %d-%b}" if by else ""
+    what = {"todo": "to-do", "call": f"call {r['who']}", "note": f"note ({r['topic']})"}[r["kind"]]
+    return f"  M{m['n']}.{i + 1}  {what}: {r['text'][:220]}{' [work]' if r['work'] else ''}{due}"
+
+
+def show_new(d, only=None):
+    n = 0
+    for m in d["memos"]:
+        open_ = [i for i, r in enumerate(m["items"]) if r["state"] == "new"]
+        if open_ and (only is None or m in only):
+            print(f"M{m['n']}, {dt.datetime.fromisoformat(m['when']):%a %d-%b %H:%M}:")
+            for i in open_:
+                print(line(m, i))
+            n += len(open_)
+    return n
+
+
+def pick(d, refs):
+    out = []
+    for a in refs:
+        m = re.fullmatch(r"(?i)m?(\d+)(?:\.(\d+))?", a)
+        memo = next((x for x in d["memos"] if m and x["n"] == int(m.group(1))), None)
+        if not memo or m.group(2) and not 1 <= int(m.group(2)) <= len(memo["items"]):
+            raise Fail(f"no {a} (kit-memo lists them)")
+        got = [int(m.group(2)) - 1] if m.group(2) else [i for i, r in enumerate(memo["items"]) if r["state"] == "new"]
+        out += [(memo, i) for i in got if (memo, i) not in out]
+    if not out:
+        raise Fail("which one? kit-memo yes M3.1")
+    return out
+
+
+def tool(name, *args):
+    r = subprocess.run([sys.executable, str(SHARED / "bin" / name), *args], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=120)
+    if r.returncode:
+        raise Fail(((r.stderr or r.stdout).strip().splitlines() or [f"{name} stopped"])[0][:300])
+    return (r.stdout.strip().splitlines() or [""])[0]
+
+
+def cmd_yes(argv):
+    argv = list(argv)
+    due, kind, work = None, None, "--work" in argv
+    argv = [a for a in argv if a != "--work"]
+    for key in ("--due", "--as"):
+        if key in argv:
+            i = argv.index(key)
+            if i + 1 >= len(argv):
+                raise Fail(f"{key} needs a value")
+            due, kind = (argv[i + 1], kind) if key == "--due" else (due, argv[i + 1])
+            del argv[i:i + 2]
+    if kind and kind not in ("todo", "call", "note"):
+        raise Fail("--as todo, call, or note")
+    d, bad = load(), 0
+    for m, i in pick(d, argv):
+        r = m["items"][i]
+        ref = f"M{m['n']}.{i + 1}"
+        if r["state"] != "new":
+            print(f"{ref} was settled already ({r['state']}).")
+            continue
+        as_, is_work = kind or r["kind"], work or r["work"]
+        day = km.day_of(r["by"], kd.today())
+        when = due or (day.isoformat() if day else "")
+        try:
+            if as_ == "call" and not r["who"]:
+                raise Fail("it doesn't say who to call: add it with kit-touch call NAME --about ...")
+            if as_ == "todo":
+                text = r["text"] if r["kind"] != "call" else f"Call {r['who']}: {r['text']}"
+                print(f"{ref}: " + tool("todo", *(["work"] if is_work else []), text, *([when] if when else [])))
+            elif as_ == "call":
+                print(f"{ref}: " + tool("kit-touch", "call", r["who"], "--about", r["text"], *(["--by", when] if when else []),
+                                        *(["--work"] if is_work else [])))
+            else:
+                name = re.sub(r"[^a-z0-9]+", "-", (r["topic"] or "notes").lower()).strip("-") or "notes"
+                f = DIR / ("notes.md" if name == "notes" else f"notes-{name}.md")
+                old = f.read_text(encoding="utf-8") if f.is_file() else f"# {r['topic'] or 'Notes'}, from voice memos\n"
+                _private(f, old.rstrip("\n") + f"\n\n- {dt.datetime.fromisoformat(m['when']):%d-%b-%Y}: {r['text']}\n")
+                print(f"{ref}: kept in memos/{f.name}")
+            r["state"] = f"{as_}, {kd.today():%d-%b-%Y}"
+            save(d)                                     # each as it's done, so a stop halfway never adds one twice
+        except Fail as e:
+            print(f"{ref}: {e}", file=sys.stderr)
+            bad = 1
+    return bad
+
+
+def main(argv):
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    if argv[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__)
+        return 0
+    try:
+        if not argv or argv[0] == "add":
+            if argv and len(argv) < 2:
+                raise Fail("kit-memo add FILE...")
+            d, added, trouble = read_new(argv[1:] if argv else None)
+            n = show_new(d, added if argv else None)
+            if n:
+                print("Say yes to the ones you want (kit-memo yes M3.1), and no to the rest.")
+            elif not trouble:
+                print("Nothing new." + ("" if folder().is_dir() else f" Share voice memos to {folder()}."))
+            return 1 if trouble else 0
+        if argv[0] == "show" and len(argv) == 2:
+            m, _i = pick(load(), [argv[1].split(".")[0] + ".1"])[0]
+            print(f"M{m['n']}, {m['file']}, from {m['source']}:\n\n{m['text']}\n")
+            for i, r in enumerate(m["items"]):
+                print(line(m, i) + ("" if r["state"] == "new" else f"  ({r['state']})"))
+            return 0
+        if argv[0] == "yes":
+            return cmd_yes(argv[1:])
+        if argv[0] == "no":
+            d = load()
+            for m, i in pick(d, argv[1:]):
+                if m["items"][i]["state"] == "new":
+                    m["items"][i]["state"] = f"set aside, {kd.today():%d-%b-%Y}"
+            save(d)
+            print("Set aside.")
+            return 0
+        if argv[0] == "brief" and len(argv) == 1:
+            d, _added, trouble = read_new(quiet=True)
+            n = sum(r["state"] == "new" for m in d["memos"] for r in m["items"])
+            if n or trouble:
+                print("Voice memos")
+            if n:
+                print(f"- {n} thing{'s' if n != 1 else ''} from your voice memos wait{'s' if n == 1 else ''} for your yes: `kit-memo`.")
+            if trouble:
+                print(f"- {len(trouble)} memo{'s' if len(trouble) != 1 else ''} couldn't be turned into text: `kit-memo` says why.")
+            return 0
+        print("kit-memo: no such command (kit-memo --help)", file=sys.stderr)
+        return 2
+    except Fail as e:
+        print(f"kit-memo: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
