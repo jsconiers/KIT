@@ -121,7 +121,8 @@ def run(shared, when, box=None, steps=None):
             r = subprocess.run(box.argv_for(cmd, scratch), cwd=str(kit), env=env, capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=300, stdin=subprocess.DEVNULL)
             said = r.stderr.strip().splitlines()
-            bad = [ln for ln in said if "Traceback" in ln or " exited " in ln and "kitcal" not in " ".join(said) or "didn't run" in ln]
+            no_calendar = "kitcal" in " ".join(said).lower()          # the throwaway Kit has none, even where this computer does
+            bad = [ln for ln in said if "Traceback" in ln or " exited " in ln and not no_calendar or "didn't run" in ln]
             if r.returncode not in (0, 1) or bad:
                 out.append((name, f"exit {r.returncode}: {(bad + said[-1:] or [''])[0][:200]}" if not any("Traceback" in b for b in bad) else said[-1][:200]))
         if steps is None:
