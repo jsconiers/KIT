@@ -35,8 +35,8 @@ versions follow [semantic versioning](https://semver.org).
 
 ### Fixed
 - The binder and the credit desk were closed to other models but not to texted questions or chats. They're closed to all three.
-- Two of Kit's tests failed on computers where Kit was right: one on a Mac whose temp folder is yours alone, and one on Python 3.12.4,
-  whose `inspect.Signature.bind` takes a call that Python refuses. The test runner now gives each run a private temp folder.
+- Three of Kit's tests failed on computers where Kit was right: one on a Mac whose temp folder is yours alone, one on Python 3.12.4, whose
+  `inspect.Signature.bind` takes a call that Python refuses, and one on a laptop running on battery. The test runner now gives each run a private temp folder.
 
 ## [1.9.0] - 2026-12-22
 

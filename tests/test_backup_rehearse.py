@@ -68,7 +68,8 @@ if GIT:
 PHRASE = "purple elephant riverbank"
 ENV = dict(os.environ, KIT_DIR=str(kit), HOME=str(home), USERPROFILE=str(home), BACKUP_DIR=str(home / "bk"),
            KIT_TEST_PHRASE=PHRASE, BACKUP_KEY_ENV="KIT_TEST_PHRASE", BACKUP_ENCRYPT="off", PYTHONUTF8="1",
-           TMPDIR=str(scratch_base), TEMP=str(scratch_base), TMP=str(scratch_base), BACKUP_REHEARSE_DAYS="off")
+           TMPDIR=str(scratch_base), TEMP=str(scratch_base), TMP=str(scratch_base), BACKUP_REHEARSE_DAYS="off",
+           KIT_POWER="ac")          # on battery, the rehearsal rightly waits for the charger
 for k in list(ENV):
     if k.startswith("GIT_CONFIG"):
         ENV.pop(k)
