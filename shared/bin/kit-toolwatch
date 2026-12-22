@@ -232,18 +232,32 @@ def load():
     d = kit_ledger.load(STATE, {}, desk="kit-toolwatch", for_update=True)   # held to the end (1.8.40)
     d.setdefault("servers", {})
     d.setdefault("events", [])
+    lost = recovered_holds()
     d.setdefault("held", [])
+    for srv, tools in ((s, v.get("tools", {})) for s, v in d["servers"].items()):
+        for tn, rec in tools.items():
+            if rule(srv, tn) in lost and rec.get("state") != "held":
+                rec["state"] = "held"
+    d["recovered"] = sorted(set(d.get("recovered", [])) | set(lost))      # save keeps the ones no scan has listed
     return d
 
 
 def recovered_holds():
-    """The holds in toolwatch-held.json, for a scan with no record (1.8.40): it starts from them, so a tool held
-    before is held again rather than taken into a new baseline. [] when there's no copy or it can't be read."""
-    try:
-        held = json.loads(HELD_COPY.read_text(encoding="utf-8")).get("held")
-    except (OSError, ValueError, AttributeError):
+    """The holds in toolwatch-held.json when the record can't say what's held: there's none (1.8.40), or it has no
+    held list or one that isn't a list (1.8.43's review, F05: the runs took the copy, and a scan then saved an empty
+    list over both). The record is read by the runs' own rule (kit_permissions), so the two never disagree. A copy
+    that can't be read either, or isn't there for a record without its list, stops the command."""
+    import kit_permissions as kp
+    said = kp._held_list(STATE)
+    if isinstance(said, list):
         return []
-    return [r for r in held if isinstance(r, str) and r.startswith("mcp__")] if isinstance(held, list) else []
+    copy = kp._held_list(HELD_COPY)
+    if isinstance(copy, list):
+        return copy
+    if said is None and copy is None:
+        return []                       # the first scan ever
+    raise Fail(f"the record {said or 'is gone'}, and its copy of the held list {copy or 'is not there'}, so Kit can't "
+               "tell which tools are held. Nothing was changed: put back .install/state/toolwatch.json.prev")
 
 
 def save(d):
@@ -271,9 +285,7 @@ def event(d, what, server, tool, cls=None, state=None):
 def scan(names=(), quiet=False, as_json=False):
     d = load()
     first = not d.get("scanned")
-    recovered = set(recovered_holds()) if first else set()
-    if recovered:
-        d["recovered"] = sorted(recovered)
+    recovered = set(d.get("recovered", []))
     policy = setting("TOOLWATCH_HOLD", "writes") or "writes"
     if policy not in ("writes", "all", "none"):
         policy = "writes"

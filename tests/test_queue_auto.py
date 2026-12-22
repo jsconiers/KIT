@@ -92,7 +92,33 @@ Q.write_text(FIXTURE)
 AUTO = KIT / ".install/cache/queue-auto.json"
 
 
+LOGS = KIT / ".install/logs"
+
+
+def lock(mode):
+    """The run that's going, as the runners' lock says it."""
+    d = LOGS / ".run.lock"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "mode").write_text(mode + "\n")
+
+
+def went(mode="morning", brief=None, states=("sent",), date=None):
+    """MODE's brief written (naming every open item unless BRIEF says otherwise) and its delivery's receipt."""
+    name = f"weekly-{iso(0)}.md" if mode == "weekly" else f"{iso(0)}.md"
+    (KIT / "briefs").mkdir(exist_ok=True)
+    (KIT / "briefs" / name).write_text(Q.read_text() if brief is None else brief)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    later = (dt.datetime.now() + dt.timedelta(seconds=2)).isoformat(timespec="seconds")
+    (LOGS / f"delivery-{mode}.json").write_text(json.dumps({"mode": mode, "date": date or iso(0), "time": later,
+        "test": False, "sides": dict(zip(("all",) if len(states) == 1 else ("personal", "work"),
+                                         ({"state": s} for s in states)))}))
+
+
 def run(*args):
+    if args == ("hygiene", "--json"):
+        lock("morning")
+    if args == ("promote",):
+        went()
     env = dict(os.environ, KIT_DIR=str(KIT))
     for k in ("QUEUE_AUTO", "QUEUE_AUTO_DAYS"):
         env.pop(k, None)
@@ -234,6 +260,60 @@ AUTO.write_text(json.dumps(state))
 r = run("auto", "--brief")
 ok(Q.read_text() == SAME and "neither was dropped" in r.stdout, "two rows alike: neither is dropped, and it says so",
    r.stdout)
+
+# 1.8.44 (N12): the wait starts only after this run's text went, with a brief that names the item
+def proposed():
+    return json.loads(AUTO.read_text())["proposed"]
+
+
+Q.write_text(TWO)
+AUTO.unlink(missing_ok=True)
+lock("weekly")
+subprocess.run(KQ + ["hygiene", "--json"], capture_output=True, env=dict(os.environ, KIT_DIR=str(KIT)), timeout=120)
+went("morning")
+run("promote", "--run", "morning")
+ok(not proposed(), "another run's brief starts no count", AUTO.read_text())
+went("weekly", states=("failed", "sent"))
+run("promote", "--run", "weekly")
+ok(not proposed(), "a text that didn't reach the personal side starts none")
+went("weekly", date=iso(1))
+run("promote", "--run", "weekly")
+ok(not proposed(), "nor does yesterday's receipt (a run with nothing to send leaves it)")
+went("weekly", brief="# Weekly review\n\nNothing about the queue.\n")
+run("promote", "--run", "weekly")
+ok(not proposed(), "nor a brief that doesn't name it")
+went("weekly", states=("sent", "failed"))
+run("promote", "--run", "weekly")
+ok(len(proposed()) == 1, "its own brief, delivered and naming it, does", AUTO.read_text())
+
+# (N04) the notice belongs to the row: another with the same title settles later, and waits its own days
+state = json.loads(AUTO.read_text())
+for v in state["proposed"].values():
+    v["first"] = iso(4)
+AUTO.write_text(json.dumps(state))
+swapped = TWO.replace("- [ ] **Publish deck** (added", f"- [ ] **Publish deck**: shipped {d(4)} (added").replace(
+    f"- [ ] **Publish deck**: shipped {d(4)} (added {d(10)})\n  - client B", f"- [ ] **Publish deck** (added {d(10)})\n  - client B")
+Q.write_text(swapped)
+r = run("auto")
+ok(Q.read_text() == swapped, "a newly settled row never uses the other's old notice", (r.stdout, Q.read_text()))
+
+# (R06) a verdict acts on the row the list showed, before and after a reorder, or on none
+Q.write_text(TWO)
+AUTO.unlink(missing_ok=True)
+h = json.loads(run("hygiene", "--json").stdout)
+hid = next(e["id"] for e in h["entries"] if e["kind"] == "settled")
+top, bottom = TWO.split("## Done")
+rows = top.split("- [ ] ")
+Q.write_text(rows[0] + "- [ ] " + rows[2].rstrip() + "\n- [ ] " + rows[1].rstrip() + "\n\n## Done" + bottom)
+r = run("apply", f"{hid} drop")
+open_part, done_part = Q.read_text().split("## Done")
+ok("client A" in open_part and "client B" not in open_part, "H-number drop: the settled row, reordered, and not its "
+   "namesake", (r.stdout, Q.read_text()))
+Q.write_text(TWO.replace("client B: sent", "client B: sent, then recalled"))
+before = Q.read_text()
+r = run("apply", f"{hid} drop")
+ok(Q.read_text() == before and "skipped drop" in r.stdout and "run hygiene again" in r.stdout,
+   "a row that changed since is refused", r.stdout)
 
 shutil.rmtree(S, ignore_errors=True)
 print(f"\nqueue auto tests: {P} passed, {F} failed")

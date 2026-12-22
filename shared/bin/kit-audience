@@ -227,6 +227,14 @@ def preview(run, day):
     else:
         lines += ["## Who each section is for", "", "No record for this run today (kit-audience record writes one): "
                   "decided from briefs/ as it is now.", ""]
+    try:
+        import kit_inbox
+        old = kit_inbox.personal_pages({k: v for k, v in cfg.items() if k.startswith(("ONEDRIVE", "PUBLISH"))}, KIT)
+    except Exception:  # noqa: BLE001 - a look at the publish folder never stops the preview
+        old = []
+    if old:
+        flags.append(f"the publish folder still holds {len(old)} page(s) from when personal items were published; "
+                     f"they're no longer linked, and only you delete them: {', '.join(old)}")
     lines += ["## Flagged", ""] + ([f"- {f}" for f in flags] or ["Nothing."]) + [""]
     return "\n".join(lines), flags
 

@@ -166,6 +166,18 @@ def main():
     ok("Dentist" in out and (od / "Kit/dashboard.html").exists(), "PUBLISH_PERSONAL=on includes personal and the dashboard")
     pb = kit / "memory/personal/secret-notes.md"
     pb.write_text("# private\n")
+    # 1.8.44 (R11): back to work only: the pages from while it was on are named and no longer linked, never deleted
+    target = pathlib.Path(cfg["ONEDRIVE_PUBLISH_DIR"])
+    (target / "mine.txt").write_text("yours")
+    ki.publish(brief, "weekly", dict(cfg, PUBLISH_PERSONAL="on"))
+    okp, msg = ki.publish(brief, "morning", cfg)
+    index = (target / "index.html").read_text()
+    ok("latest-morning.html" in index and "latest-weekly.html" not in index and (target / "latest-weekly.html").exists()
+       and (target / "mine.txt").exists() and "latest-weekly.html" in msg and "dashboard.html" in msg,
+       "work only again: older personal pages are unlinked and listed for you", (msg, index[-400:]))
+    okp, msg = ki.publish(brief, "weekly", cfg)
+    ok("latest-weekly.html" in (target / "index.html").read_text() and "latest-weekly.html" not in msg.split(";")[-1],
+       "a page written work only is linked again", msg)
     okp, msg = ki.publish(pb, "morning", cfg)
     ok(not okp and "memory/personal" in msg, "nothing from memory/personal is published", msg)
 

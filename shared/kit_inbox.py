@@ -395,6 +395,29 @@ def work_summary(queue_text, personal=False):
     return "\n".join(body)
 
 
+def _published(kit):
+    """What each page Kit put in a publish folder holds: {folder: {page: "work" | "all"}} (1.8.44)."""
+    try:
+        d = json.loads((kit / ".install/state/published.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def personal_pages(cfg, kit=None):
+    """With PUBLISH_PERSONAL off: the pages in the publish folder that were written while it was on, or that Kit
+    can't say were work only. They're no longer linked; Kit names them and never deletes them (1.8.44, R11)."""
+    k = pathlib.Path(kit) if kit else KIT
+    target, _why = check_publish_dir(cfg, k)
+    if not target or not target.is_dir() or (cfg.get("PUBLISH_PERSONAL") or "off").lower() == "on":
+        return []
+    know = _published(k).get(str(target), {})
+    found = [p.name for p in target.glob("latest-*.html")] + [f"briefs/{p.name}" for p in target.glob("briefs/*.html")]
+    if (target / "dashboard.html").exists():
+        found.append("dashboard.html")
+    return sorted(n for n in found if know.get(n) != "work")
+
+
 def publish(brief_path, mode, cfg, kit=None, keep=14):
     """Write the brief (HTML), a work summary page, and (only with PUBLISH_PERSONAL=on) a copy of
     the dashboard to the OneDrive publish folder. Returns (ok, message)."""
@@ -428,16 +451,29 @@ def publish(brief_path, mode, cfg, kit=None, keep=14):
         old = sorted(bdir.glob("*.html"), key=lambda p: p.stat().st_mtime, reverse=True)[keep:]
         for p in old:
             p.unlink()
+    book = _published(k)
+    pages = book.setdefault(str(target), {})
+    pages.update({n: "all" if personal else "work" for n in written})
+    dash = k / "dashboard.html"
+    if personal and dash.is_file():
+        pages["dashboard.html"] = "all"
+    for n in [n for n in pages if not (target / n).exists() and n != "dashboard.html"]:
+        del pages[n]
+    state = k / ".install/state/published.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    _private_write(state, json.dumps(book, indent=1, sort_keys=True) + "\n")
+    old_personal = personal_pages(cfg, k)
     queue = k / "QUEUE.md"
     summary = work_summary(queue.read_text(encoding="utf-8"), personal) if queue.exists() else "<p>No queue.</p>"
     links = "".join(f"<li><a href=\"latest-{m}.html\">Latest {m}</a></li>"
-                    for m in ("morning", "worklist", "weekly", "eod") if (target / f"latest-{m}.html").exists())
+                    for m in ("morning", "worklist", "weekly", "eod") if (target / f"latest-{m}.html").exists() and f"latest-{m}.html" not in old_personal)
     _private_write(target / "index.html", _page("Kit", f"<h1>Kit</h1><p class=\"meta\">Updated {_now():%d-%b-%Y %H:%M}. "
                    "Work items only" + ("" if not personal else " (personal publishing is on)") + ".</p>"
                    + (f"<ul>{links}</ul>" if links else "") + summary))
     written.append("index.html")
-    dash = k / "dashboard.html"
     if personal and dash.is_file():
         _private_write(target / "dashboard.html", dash.read_text(encoding="utf-8", errors="replace"))
         written.append("dashboard.html")
-    return True, "published " + ", ".join(written)
+    return True, "published " + ", ".join(written) + (
+        f"; {len(old_personal)} older page(s) with personal items are still in the folder, no longer linked, for you "
+        f"to delete: {', '.join(old_personal)}" if old_personal else "")

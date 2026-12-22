@@ -10,6 +10,7 @@ carried across, Word's prefixes left as they were, the contents list set to upda
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -272,6 +273,36 @@ try:
     bad["word/footnotes.xml"] = got["word/footnotes.xml"].replace(b"</w:footnotes>",
                                                                   b'<w:footnote w:id="9"><w:p/></w:footnote></w:footnotes>')
     ok(kd.leftovers(bad) == ["footnote 9"], "a note nothing refers to is caught", kd.leftovers(bad))
+    # 1.8.44 (N09): a dropped comment's own link, and the same comments under another prefix with single quotes
+    HL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
+    RNS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+
+    def variant(swap):
+        v = dict(parts)
+        v["word/comments.xml"] = v["word/comments.xml"].replace(b"<w:comments ", f"<w:comments {RNS} ".encode()).replace(
+            b"<w:r><w:t>SECRETCOMMENT", b'<w:hyperlink r:id="rId9"/><w:r><w:t>SECRETCOMMENT').replace(
+            b"<w:r><w:t>KEPTCOMMENT", b'<w:hyperlink r:id="rId2"/><w:r><w:t>KEPTCOMMENT')
+        v["word/_rels/comments.xml.rels"] = (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f'<Relationship Id="rId9" Type="{HL}" Target="https://example.com/SECRETLINK" TargetMode="External"/>'
+            f'<Relationship Id="rId2" Type="{HL}" Target="https://example.com/keptlink" TargetMode="External">'
+            '</Relationship></Relationships>').encode()
+        if swap:
+            c = v["word/comments.xml"].decode().replace("<w:", "<x:").replace("</w:", "</x:").replace(" w:", " x:")
+            v["word/comments.xml"] = re.sub(r'x:id="(\d+)"', r"x:id='\1'", c.replace("xmlns:w=", "xmlns:x=")).encode()
+        path = LIB / f"rich{swap}.docx"
+        with zipfile.ZipFile(path, "w") as z:
+            for n, d in v.items():
+                z.writestr(n, d)
+        out, _k, _d = kd.build(path, LIB / "nope.docx", {"drop": ["Appendix C*"]})
+        with zipfile.ZipFile(__import__("io").BytesIO(out)) as z:
+            return {i.filename: z.read(i.filename) for i in z.infolist()}
+    for swap in (0, 1):
+        got2 = variant(swap)
+        blob = b"".join(got2.values())
+        ok(b"SECRET" not in blob and b"KEPTCOMMENT" in blob and b"keptlink" in blob and not kd.leftovers(got2),
+           "N09: a dropped comment and its private link are nowhere in the copy, and a kept one's stays"
+           + (" (another XML prefix, single quotes)" if swap else ""), [n for n in got2 if b"SECRET" in got2[n]])
     # N13: two sections with one heading
     twice = LIB / "Twice.docx"
     package(twice, "1", "DOC-T", "Twice", extra="")

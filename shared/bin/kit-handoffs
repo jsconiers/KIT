@@ -97,10 +97,12 @@ def allowed(day, side, rest):
 
 
 def default_check(by, side):
-    """Two days before the by-date, on a day that suits the side (a weekday for work, never the rest day), and never
-    before today. When that day has already passed, the next suitable day from today up to the by-date (1.8.40: today
-    was taken as it was, so a check-in made on a Saturday for a Tuesday deadline landed on the Saturday). No suitable
-    day before the by-date, or a by-date that's today or past: today."""
+    """(day, why): two days before the by-date, on a day that suits the side (a weekday for work, never the rest day),
+    and never before today. When that day has already passed, the next suitable day from today up to the by-date
+    (1.8.40: today was taken as it was, so a check-in made on a Saturday for a Tuesday deadline landed on the
+    Saturday). WHY is set when no day before the by-date suits (1.8.44): then the next one that isn't the rest day
+    (Sunday, for work made on Saturday and due Monday), else the by-date itself. A by-date that's today or past:
+    today."""
     t = kd.today()
     rest = rest_day()
     day = by - dt.timedelta(days=2)
@@ -109,15 +111,15 @@ def default_check(by, side):
             break
         day -= dt.timedelta(days=1)
     if by <= t:
-        return t
+        return t, ""
     if day >= t:
-        return day
-    d = t
-    while d < by:
+        return day, ""
+    left = [t + dt.timedelta(days=i) for i in range((by - t).days)]
+    for d in left:
         if allowed(d, side, rest):
-            return d
-        d += dt.timedelta(days=1)
-    return t
+            return d, ""
+    why = "no weekday comes before it's due" if side == "work" else "only the rest day comes before it's due"
+    return next((d for d in left if d.strftime("%A").lower() != rest), by), why
 
 
 def parse_day(s, what):
@@ -241,7 +243,7 @@ def cmd_add(a):
         raise Stop(f"work handoffs keep a role (the release manager, the DBA team), not a person's name: {who!r}. "
                    "--as-is keeps it as typed")
     by = parse_day(a.by, "--by")
-    check = parse_day(a.check, "--check") if a.check else default_check(by, side)
+    check, why = (parse_day(a.check, "--check"), "") if a.check else default_check(by, side)
     if check > by:
         raise Stop("--check comes on or before --by")
     what = " ".join(a.what.split())
@@ -252,7 +254,8 @@ def cmd_add(a):
         h = {"id": hid, "what": what[:200], "to": who[:60], "given": kd.today().isoformat(), "by": by.isoformat(),
              "check": check.isoformat(), "status": "open", "checked": [], "note": (a.note or "")[:300]}
         d["handoffs"].append(h)
-    print(f"{hid} ({side}): {what}, to {who}, by {kd.fmt(by)}; a check-in comes due {kd.fmt(check)}.")
+    print(f"{hid} ({side}): {what}, to {who}, by {kd.fmt(by)}; a check-in comes due {kd.fmt(check)}"
+          + (f" ({check:%A}: {why})" if why else "") + ".")
     return 0
 
 
@@ -310,7 +313,7 @@ def cmd_push(a):
 
     def fn(h):
         side = BY_PREFIX[h["id"][0]]
-        check = parse_day(a.check, "--check") if a.check else default_check(by, side)
+        check, _why = (parse_day(a.check, "--check"), "") if a.check else default_check(by, side)
         if check > by:
             raise Stop("--check comes on or before the new date")
         h.setdefault("pushed", []).append({"from": h["by"], "on": kd.today().isoformat()})

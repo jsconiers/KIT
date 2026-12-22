@@ -200,7 +200,7 @@ keep_unsent() {
   else rm -f "briefs/unsent-$MODE.receipt.json"; fi
 }
 clear_unsent() { rm -f "briefs/unsent-$MODE.txt" "briefs/unsent-$MODE-work.txt" "briefs/unsent-$MODE-personal.txt" \
-                       "briefs/unsent-$MODE.receipt.json" "briefs/unsent-$MODE.job.json"; }
+                       "briefs/unsent-$MODE.receipt.json"; }   # deliver.py removes the job itself once every side went
 # deliver.py's exit 3: one side went and another didn't, or a side may have gone and needs checking (1.8.41). The run
 # is done (running it again would send what went a second time), and what didn't go is kept for kit-replay --resend
 # (1.8.26), in its delivery job.
@@ -646,7 +646,7 @@ fi
 if [ -n "$RESEND" ]; then
   U="briefs/unsent-$RR.txt"; RB="briefs/$RD.md"; [ "$RR" = "weekly" ] && RB="briefs/weekly-$RD.md"
   echo "== $(date) resend of the $RR run of $RD" >> "$LOG"
-  if [ ! -s "$U" ]; then
+  if [ ! -s "$U" ] && [ ! -f "briefs/unsent-$RR.job.json" ]; then   # (the job alone is enough, 1.8.44)
     step_rec delivery failed "resend: no saved text in $U"
   else
     if [ -f "briefs/unsent-$RR.job.json" ]; then
@@ -660,7 +660,7 @@ if [ -n "$RESEND" ]; then
     fi
     rrc=0; python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}" >> "$LOG" 2>&1 || rrc=$?
     if [ "$rrc" = 0 ]; then
-      mv -f "$U" "briefs/resent-$RR-$RD.txt"
+      [ -f "$U" ] && mv -f "$U" "briefs/resent-$RR-$RD.txt"
       for side in work personal; do
         if [ -f "briefs/unsent-$RR-$side.txt" ]; then mv -f "briefs/unsent-$RR-$side.txt" "briefs/resent-$RR-$RD-$side.txt"; fi
       done

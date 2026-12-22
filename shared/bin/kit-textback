@@ -212,6 +212,7 @@ def resend_unsent(st, cfg):
             reply = f"(Your text from {dt.datetime.fromtimestamp(u['asked']):%H:%M}) " + reply
         sent = deliver(reply, st, cfg)
         if sent:
+            clear_held(u.get("held"))
             st["last_answer"] = {"time": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "text": u.get("text", ""),
                                  "reply": sent[:120], "sent": True}
             log(f"resent after {u['tries']} tries: {u.get('text', '')!r}")
@@ -1098,9 +1099,27 @@ def cmd_more(args, ctx):
     text, batch, remaining = kr.next_page(recs)
     if DRY:      # kit-textback test: the page it would send, and the held alerts left as they are (1.8.40)
         return text + f"\n(test: nothing cleared; {len(recs)} still held)"
-    kr.clear(batch)
-    kr.set_pages_state(remaining)
+    # They're cleared only once this page has gone (1.8.44, N08); until then they stay held. An earlier page still
+    # waiting to be sent again is dropped, so none comes twice.
+    st = ctx.get("state") or {}
+    st["unsent"] = [u for u in st.get("unsent") or [] if not u.get("held")]
+    ctx["held"] = [held_key(r) for r in batch]
     return text
+
+
+def held_key(rec):
+    return hashlib.sha256(json.dumps(rec, sort_keys=True).encode()).hexdigest()
+
+
+def clear_held(keys):
+    """A page of held alerts went: those alerts, and no others, leave the hold."""
+    if not keys:
+        return
+    if str(SHARED) not in sys.path:
+        sys.path.insert(0, str(SHARED))
+    import kit_restday as kr
+    kr.clear([r for r in kr.held() if held_key(r) in keys])
+    kr.set_pages_state(len(kr.held()))
 
 
 def cmd_tune(verb, args, ctx):
@@ -1352,6 +1371,7 @@ def answer(text, m, st, cfg, ctx):
         log(f"rate limit; skipped: {text[:60]}")
         return
     late = time.time() - m.get("date", time.time())
+    ctx.pop("held", None)
     try:
         reply = handle(text, ctx)
     except Exception as e:  # noqa: BLE001
@@ -1362,9 +1382,12 @@ def answer(text, m, st, cfg, ctx):
     if late > 600:
         reply = f"(Your text from {dt.datetime.fromtimestamp(m['date']):%H:%M}) " + reply
     sent = deliver(reply, st, cfg)
+    if sent:
+        clear_held(ctx.get("held"))
     if not sent:   # kept, finished, for the next polls to send; its command isn't run again
         st.setdefault("unsent", []).append({"reply": reply, "text": text[:80], "asked": m.get("date", time.time()),
-                                            "first": time.time(), "last": time.time(), "tries": 1})
+                                            "first": time.time(), "last": time.time(), "tries": 1,
+                                            **({"held": ctx["held"]} if ctx.get("held") else {})})
     st["last_answer"] = {"time": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "text": text[:80],
                          "reply": (sent or reply)[:120], "sent": bool(sent)}
     if not sent:

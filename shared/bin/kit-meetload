@@ -1254,13 +1254,15 @@ def hop_line(h, titles=True):
 def draft_note(h, n):
     b = h["b"]
     later = (b["s"] + dt.timedelta(minutes=h["short"])).strftime("%H:%M")
-    path = KIT / "briefs" / "drafts" / f"travel-{b['s']:%Y-%m-%d}-{n}.md"
+    # Named for the meeting, not its place in the list, and never written over once you change it (1.8.44, R10)
+    import kit_drafts
+    name = re.sub(r"[^a-z0-9]+", "-", b["title"].lower()).strip("-")[:40] or "meeting"
+    path = KIT / "briefs" / "drafts" / f"travel-{b['s']:%Y-%m-%d-%H%M}-{name}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"# A draft about {b['title']} ({b['s']:%a %d-%b %H:%M})\n\n"
+    return kit_drafts.save(KIT, path, f"# A draft about {b['title']} ({b['s']:%a %d-%b %H:%M})\n\n"
                     f"Hi,\n\nI'm coming from another appointment that ends at {h['a']['e']:%H:%M} and it's a "
                     f"{h['drive']}-minute drive. Could I join {b['title']} remotely, or could we start at {later}?\n\n"
-                    "Thank you.\n\n_Kit never sends this. Send it yourself, or not._\n", encoding="utf-8")
-    return path
+                    "Thank you.\n\n_Kit never sends this. Send it yourself, or not._\n")
 
 
 def cmd_travel(argv):

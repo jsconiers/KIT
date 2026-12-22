@@ -96,6 +96,43 @@ def save(path, job):
     os.replace(str(tmp), str(p))
 
 
+ASIDE_DAYS = 7
+
+
+def set_aside(path):
+    """A new run is about to keep its job at PATH: an unfinished one there moves to unsent-MODE@WHEN (.job.json), texts,
+    states, and attempts whole, so kit-unsent still lists it and it can be resent or confirmed (1.8.44, R05: the new
+    run wrote over it, or removed it when it had nothing to send). One set aside over a week ago is dropped."""
+    p = pathlib.Path(path)
+    head = p.name[:-len(".job.json")]
+    for old in p.parent.glob(f"{head}@*.job.json"):
+        try:
+            if dt.datetime.now().timestamp() - old.stat().st_mtime > ASIDE_DAYS * 86400:
+                old.unlink()
+        except OSError:
+            pass
+    job = load(p)
+    if job is None or not left(job):
+        return None
+    try:
+        made = dt.datetime.fromisoformat(job["made"]).strftime("%Y-%m-%d-%H%M%S")
+    except (KeyError, TypeError, ValueError):
+        made = dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    dest = p.with_name(f"{head}@{made}.job.json")
+    n = 1
+    while dest.exists():
+        n += 1
+        dest = p.with_name(f"{head}@{made}-{n}.job.json")
+    os.replace(str(p), str(dest))
+    return dest
+
+
+def key_of(path):
+    """What kit-unsent calls the job at PATH: MODE, or MODE@WHEN for one a later run set aside."""
+    name = pathlib.Path(path).name
+    return name[len("unsent-"):-len(".job.json")] if name.startswith("unsent-") and name.endswith(".job.json") else ""
+
+
 def remove(path):
     try:
         pathlib.Path(path).unlink()

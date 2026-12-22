@@ -259,6 +259,59 @@ def _rels_of(part):
     return (d + "/" if d else "") + "_rels/" + f + ".rels"
 
 
+# Word's own prefixes for the namespaces the filter reads. Another program may write the same XML with other prefixes,
+# single quotes, or a separate closing tag; plain() writes it Word's way first, so nothing slips past (1.8.44, N09).
+PREFIXES = {b"http://schemas.openxmlformats.org/wordprocessingml/2006/main": b"w",
+            b"http://schemas.microsoft.com/office/word/2010/wordml": b"w14",
+            b"http://schemas.microsoft.com/office/word/2012/wordml": b"w15",
+            b"http://schemas.microsoft.com/office/word/2016/wordml/cid": b"w16cid",
+            b"http://schemas.microsoft.com/office/word/2018/wordml/cex": b"w16cex",
+            b"http://schemas.openxmlformats.org/package/2006/relationships": b""}
+ANY_TAG = re.compile(rb"<(?![?!])[^<>]*>", re.S)
+
+
+def plain(xml, name):
+    """One part's XML with Word's prefixes, double quotes, and self-closed Relationship tags. Its content is the same."""
+    def quotes(m):
+        return re.sub(rb"=\s*'([^'\"]*)'", rb'="\1"', m.group(0))
+    if re.search(rb"<[^<>]*='", xml):
+        xml = ANY_TAG.sub(quotes, xml)
+    for pfx, uri in re.findall(rb'\bxmlns(?::([\w.-]+))?="([^"]+)"', xml):
+        want = PREFIXES.get(uri)
+        if want is None or pfx == want:
+            continue
+        if not pfx or (want and re.search(rb"\bxmlns:" + want + rb'="(?!' + re.escape(uri) + rb'")', xml)):
+            raise Stop(f"{name} names its parts in a way Kit can't filter safely, so the copy isn't written")
+        colon = want + b":" if want else b""
+
+        def rename(m, pfx=pfx, want=want, colon=colon):
+            t = re.sub(rb"^(</?)" + re.escape(pfx) + rb":", rb"\1" + colon, m.group(0))
+            t = re.sub(rb"(\s)" + re.escape(pfx) + rb":([\w.-]+=)", rb"\1" + colon + rb"\2", t)
+            t = re.sub(rb"\bxmlns:" + re.escape(pfx) + rb"=", b"xmlns:" + want + b"=" if want else b"xmlns=", t)
+            return re.sub(rb'(Ignorable=")([^"]*)(")', lambda g: g.group(1) + b" ".join(
+                want if x == pfx else x for x in g.group(2).split()) + g.group(3), t)
+        xml = ANY_TAG.sub(rename, xml)
+    return re.sub(rb"<Relationship\b([^>]*?)\s*(?<!/)>\s*</Relationship>", rb"<Relationship\1/>", xml)
+
+
+FILTERED = ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml", "word/comments.xml")
+
+
+def _unused_rels(out):
+    """[(rels part, the Relationship)] for each picture, chart, file, or web address one of the filtered parts links to
+    and no longer uses. A part's relationship IDs are its own, so each is read against that part alone."""
+    found = []
+    for part in FILTERED:
+        rels = _rels_of(part)
+        for m in re.finditer(rb"<Relationship\b[^>]*/>", out.get(rels, b"")):
+            rid = re.search(rb'\bId="([^"]+)"', m.group(0))
+            rtype = re.search(rb'\bType="([^"]+)"', m.group(0))
+            if rid and rtype and rtype.group(1).decode().endswith(PRUNED_RELS) \
+                    and not re.search(rb'="' + re.escape(rid.group(1)) + rb'"', out.get(part, b"")):
+                found.append((rels, m.group(0)))
+    return found
+
+
 def prune_package(out):
     """Drop from OUT (part name: bytes) what the filtered document.xml no longer refers to. Returns what went."""
     doc = out["word/document.xml"]
@@ -302,20 +355,9 @@ def prune_package(out):
                 rb"<w16cex:commentExtensible\b[^>]*?(?:/>|>.*?</w16cex:commentExtensible>)",
                 lambda m: b"" if any(b'durableId="' + d + b'"' in m.group(0) for d in durable) else m.group(0),
                 out["word/commentsExtensible.xml"], flags=re.S)
-    # the document's own links to pictures, charts, embedded files, and web addresses it no longer uses
-    rels_name = "word/_rels/document.xml.rels"
-    if rels_name in out:
-        refs_in = doc + out.get("word/footnotes.xml", b"") + out.get("word/endnotes.xml", b"") + \
-            out.get("word/comments.xml", b"")
-
-        def keep_rel(m):
-            rid = re.search(rb'\bId="([^"]+)"', m.group(0))
-            rtype = re.search(rb'\bType="([^"]+)"', m.group(0))
-            if rid and rtype and rtype.group(1).decode().endswith(PRUNED_RELS) \
-                    and not re.search(rb'="' + re.escape(rid.group(1)) + rb'"', refs_in):
-                return b""
-            return m.group(0)
-        out[rels_name] = re.sub(rb"<Relationship\b[^>]*/>", keep_rel, out[rels_name])
+    # each part's own links to pictures, charts, embedded files, and web addresses it no longer uses
+    for rels, one in _unused_rels(out):
+        out[rels] = out[rels].replace(one, b"", 1)
     # then every part under the media folders that no relationship reaches any more
     reach, todo = set(), ["_rels/.rels"]
     seen_rels = set()
@@ -367,7 +409,7 @@ def leftovers(out):
         cid = re.search(rb'\bw:id="(-?\d+)"', m.group(1))
         if cid and cid.group(1) not in used:
             problems.append(f"comment {cid.group(1).decode()}")
-    return problems
+    return problems + [f"a link in {rels}" for rels, _one in _unused_rels(out)]
 
 
 def build(master, copy, spec):
@@ -379,6 +421,9 @@ def build(master, copy, spec):
         raise Stop(f"{pathlib.Path(master).name} isn't a Word document")
     if c and "word/document.xml" not in c:
         raise Stop(f"{pathlib.Path(copy).name} isn't a Word document")
+    for n in m:
+        if n.endswith(".rels") or (n.startswith("word/") and n.endswith(".xml")):
+            m[n] = plain(m[n], n)
     with zipfile.ZipFile(str(master)) as z:
         styles = styles_of(z)
         order = [i.filename for i in z.infolist()]

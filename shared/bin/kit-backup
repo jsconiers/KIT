@@ -695,8 +695,12 @@ def offsite(to=None, check_only=False, allow_plain=False):
             return failed(f"{why}, and some backups aren't encrypted")
     keep = max(1, int(setting("BACKUP_OFFSITE_KEEP", "7") or 7))
     want = local[:keep]
+    # One that failed its check may be there already, from before a failed one was skipped (1.8.44, N07): it never
+    # counts as one of the copies kept, so it can't push out a good one. It's set aside there too, not deleted.
+    knownbad = {bad} | {p.name[:-len(".failed")] for p in src.glob("kit-backup-*.failed")} - {""}
+    aside = [p for p in (dest.glob("kit-backup-*") if dest.is_dir() else []) if p.name in knownbad]
     if check_only:
-        have = sorted((p for p in dest.glob("kit-backup-*") if PATTERN.match(p.name)),
+        have = sorted((p for p in dest.glob("kit-backup-*") if PATTERN.match(p.name) and p not in aside),
                       key=lambda p: p.name.replace(".enc", ""), reverse=True) if dest.is_dir() else []
         names = {p.name for p in have}
         missing = [a.name for a in want if a.name not in names]
@@ -721,6 +725,13 @@ def offsite(to=None, check_only=False, allow_plain=False):
                   "so it won't survive losing this computer")
     except OSError:
         pass
+    for p in aside:
+        try:
+            os.replace(p, p.with_name(p.name + ".failed"))
+            _offsite_log(f"{p.name} failed its check when it was made, so its copy is set aside")
+        except OSError as e:
+            return failed(f"{p.name} there failed its check, and it couldn't be set aside "
+                          f"({e.strerror or type(e).__name__}), so nothing was copied or removed")
     prev = _offsite_status()
     copied = []
     for a in want:

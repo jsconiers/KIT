@@ -114,6 +114,18 @@ try:
     have = sorted(p.name for p in away.glob("kit-backup-*"))
     ok(bad_one.name not in have and good.name in have,
        "keep one, and a newer backup that failed its check: the good copy stays, the failed one isn't copied", have)
+    # 1.8.44 (N07): one already there from before is set aside, and never pushes out the good copy
+    for by in ("status", "name"):
+        (away / bad_one.name).write_bytes(b"bad")
+        if by == "name":
+            (kit / ".install/logs/backup-status.json").write_text("{}")
+            os.rename(bad_one, str(bad_one) + ".failed")
+        code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away), BACKUP_OFFSITE_KEEP="1")
+        have = sorted(p.name for p in away.glob("kit-backup-*"))
+        ok(code == 0 and good.name in have and bad_one.name not in have and bad_one.name + ".failed" in have
+           and status()["newest"] == good.name, f"a failed copy already there (known by its {by}): set aside, the good "
+           "one kept", (out, have))
+    os.rename(str(bad_one) + ".failed", bad_one)
     bad_one.unlink()
     (kit / ".install/logs/backup-status.json").unlink()
     for p in bk.glob("*.enc"):

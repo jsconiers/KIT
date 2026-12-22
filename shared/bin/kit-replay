@@ -318,7 +318,14 @@ def resend(kit, cfg, day, run, records, today, as_json, uncertain=False):
     (1.8.41), the same deliver.py --resend every door runs. UNCERTAIN: also the sides that need checking."""
     date = day.isoformat()
     last = ks.latest(records).get("delivery")
-    if not last or last["status"] != "failed":
+    # A delivery cut off before the runner could record it (1.8.44, R04): its job, from that day and not finished, is
+    # enough. deliver.py sends what never started, and leaves what may have gone for you to say.
+    cut = kept_job(kit, run)
+    if cut is not None:
+        import kit_job
+        if cut.get("date") != date or not kit_job.left(cut):
+            cut = None
+    if cut is None and (not last or last["status"] != "failed"):
         st = last["status"] if last else "not recorded"
         why = " (it was already resent)" if last and last.get("replay") and st == "delivered" else ""
         print(f"kit-replay: nothing to resend: the {run} run of {fmt(day)} didn't fail to deliver "
@@ -417,6 +424,8 @@ def main(argv):
         return 2
     date = day.isoformat()
     records = ks.load(kit, date, a.run)
+    if records is None and a.resend and kept_job(kit, a.run) is not None:
+        records = []             # cut off before any step was recorded: the delivery's own job says enough (1.8.44)
     if records is None:
         other = "weekly" if a.run == "morning" else "morning"
         hint = f" There is one for the {other} run: kit-replay {fmt(day)} --run {other}." \

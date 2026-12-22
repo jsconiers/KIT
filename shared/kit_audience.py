@@ -150,9 +150,25 @@ def section_kind(title, extras):
     return "lines"
 
 
+MARKED = re.compile(r"(?i)[(\[](?:personal|church|care|private|pastoral)[)\]]|pastoral")
+
+
+def nested_kind(title, extras, parent):
+    """A heading's kind under a heading of kind PARENT ("" at the top), at any depth (1.8.44, N01: a church handoff
+    one level under a work section went with it). What a section declares holds for everything under it unless a
+    heading there says otherwise, and nothing under a dropped one comes back."""
+    if parent == "drop":
+        return "drop"
+    if parent == "whole":
+        aud = audiences_by_key(extras).get(norm(title))
+        if aud is None:
+            return "drop" if MARKED.search(title) else "whole"
+    return section_kind(title, extras)
+
+
 def work_only(md, extras=None):
     """The brief with only what's known to be work (see the module's notes)."""
-    out, kind, pending, titled = [], "lines", None, False
+    out, kind, pending, titled, above = [], "lines", None, False, []
     for line in md.splitlines():
         h = HEADING.match(line)
         if h:
@@ -162,16 +178,15 @@ def work_only(md, extras=None):
                 titled = True
                 kind, pending = "lines", None
                 continue
-            if level <= 2 or kind == "lines" or pending is not None:
-                kind = section_kind(title, extras)
-                pending = None
-                if kind == "whole":
-                    out += ["", line] if out and out[-1].strip() else [line]
-                elif kind == "lines":
-                    pending = line             # shown only above a [work] line
-                continue
-            if kind == "whole":                # a sub-heading inside a work section
-                out.append(line)
+            while above and above[-1][0] >= level:
+                above.pop()
+            parent = above[-1][1] if above else ""
+            kind, pending = nested_kind(title, extras, parent), None
+            above.append((level, kind))
+            if kind == "whole":
+                out += ["", line] if parent != "whole" and out and out[-1].strip() else [line]
+            elif kind == "lines":
+                pending = line                 # shown only above a [work] line
             continue
         if kind == "drop" or PERSONAL_LINE.search(line):
             continue

@@ -593,7 +593,7 @@ def resend(a, cfg):
                     when = kit_job.last_try(job, side)
                     say(f"{'the text' if side == 'all' else side}: needs checking: it may have gone"
                         + (f" at {when}" if when else "") + "; it isn't sent again. If it arrived, kit-unsent confirm "
-                        f"{job['mode']}; if it didn't, resend with --include-uncertain")
+                        f"{kit_job.key_of(path) or job['mode']}; if it didn't, resend with --include-uncertain")
             bad = [s for s in sides if not kit_job.intact(job["sides"][s])]
             for side in bad:
                 say(f"{side}: its kept text isn't the one the run wrote (its SHA-256 differs), so it isn't sent")
@@ -757,6 +757,10 @@ def main(argv=None):
                     "its text)")
                 job_path = None
         if job_path:
+            kept = kit_job.set_aside(job_path)   # an earlier run's, unfinished: this one never writes over it
+            if kept:
+                say(f"an earlier {a.mode} text hasn't all gone, so it's kept: kit-unsent lists it as "
+                    f"{kit_job.key_of(kept)}")
             kit_job.save(job_path, job)      # frozen before anything goes: a resend sends exactly these
         sent = send_sides(job, [s for s, v in job["sides"].items() if v["state"] == "pending"], cfg,
                           a.channels if not split else None, ctx, job_path, "run")

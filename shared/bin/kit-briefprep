@@ -166,7 +166,7 @@ def delivered(mode, test):
     if mode == "morning":
         run(["kit-changes", "promote"])
         run(["kit-version", "notes-shown"])    # the release notes it showed appear once (1.8.41)
-    run(["kit-queue", "promote"])        # what the brief proposed dropping starts its count now (1.8.40)
+    run(["kit-queue", "promote", "--run", mode])        # what the brief proposed dropping starts its count now (1.8.40)
     return 0
 
 

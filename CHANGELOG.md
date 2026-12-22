@@ -5,6 +5,39 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+- `kit-queue apply` acts on exactly the row the hygiene list showed. One that changed since, or that another row
+  matches word for word, is skipped, and it says so. It went by the title, so a verdict could close another item with
+  the same one.
+- A work handoff with no weekday left before it's due gets its check-in on the next day that isn't the rest day
+  (Sunday, for one made on Saturday and due Monday), and `kit-handoffs` says why. It was the rest day itself.
+
+### Fixed
+- A private heading nested under a work section (a church handoff under Commitments, say) stays out of the work copy,
+  at any depth, and the work after it comes back.
+- `kit-derive`: a comment left out of a copy takes its web links with it, and comments written with another XML prefix
+  or single quotes are left out too. Each part's links are checked on their own before the copy is written.
+- When publishing goes back to work items only, older pages with personal items are no longer linked from the index.
+  The delivery log and `kit-audience` name them; you delete them, never Kit.
+- `kit-toolwatch`: a tool held in the backup list stays held when the main record has lost its held list, even after a
+  scan that finds no servers. When neither can be read, the scan stops and changes nothing.
+- A delivery cut off part way can be sent again even when the run never recorded a failure (`kit-replay --resend`, from
+  the delivery's own job).
+- A new run no longer writes over an earlier run's unfinished delivery, or removes it when it has nothing to send. The
+  earlier one is set aside for a week with its texts and attempts, and `kit-unsent` lists it with how to send or
+  confirm it.
+- Held alerts sent page by page leave the hold only once their page has gone. A page that never went took them with it
+  after 12 hours.
+- Queue cleanup's notice belongs to one row and its evidence, so an item that settles later never uses the notice of
+  another with the same title.
+- And its days of waiting start only when the run that proposed it delivered a brief that names it: not after a run
+  with nothing to send, another run's brief, or a text that didn't reach you.
+- A backup that failed its check and is already in the off-computer folder is set aside there (.failed), so it no
+  longer counts as a kept copy and pushes out a good one.
+- `kit-meetload travel --draft` names each note for its meeting and never writes over one you changed.
+
 ## [1.8.43] - 2026-12-21
 
 ### Fixed

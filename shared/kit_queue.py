@@ -602,8 +602,15 @@ def exact_row(lines, r):
 
 
 def settled_key(r):
-    """The key a settled item is remembered by (kit-queue auto's proposals, a kept verdict)."""
+    """The key a kept verdict is remembered by."""
     return "settled||" + "||".join([r.get("section") or "", r.get("parent") or "", r["title"]])
+
+
+def notice_key(e):
+    """The key a settled entry's notice is remembered by (kit-queue auto): this row, as it reads now, and the evidence
+    that it's done (1.8.44, N04). Another item with the same title, or this one once edited, gets its own notice and
+    its own days of waiting."""
+    return "||".join([settled_key(e["item"]), e["item"].get("digest") or "", e.get("evidence") or ""])
 
 
 def hygiene(lines, stale_days=7, ignore=(), changelog=None):
@@ -630,11 +637,12 @@ def hygiene(lines, stale_days=7, ignore=(), changelog=None):
         age = (t - last).days
         if age >= stale_days:
             k += 1
-            entries.append({"id": f"H{k}", "kind": "stale", "item": ref(it), "days": age,
+            entries.append({"id": f"H{k}", "kind": "stale", "item": dict(ref(it), **row_identity(lines, it)), "days": age,
                             "last_touched": fmt(last), "verdict": None})
     for score, a, b, common in duplicates(items, ignore):
         k += 1
-        entries.append({"id": f"H{k}", "kind": "duplicate", "a": ref(a), "b": ref(b), "score": score,
+        entries.append({"id": f"H{k}", "kind": "duplicate", "a": dict(ref(a), **row_identity(lines, a)),
+                        "b": dict(ref(b), **row_identity(lines, b)), "score": score,
                         "common": common, "verdict": None})
     top = [i for i in items if not i["parent"]]
     size = {}

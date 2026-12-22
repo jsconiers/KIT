@@ -103,6 +103,15 @@ rc, out = run("--json", str(events), "--days", "1", "--draft")
 drafts = sorted((kit / "briefs/drafts").glob("travel-2026-12-22-*.md"))
 check(len(drafts) == 2 and "could we start at 10:55" in drafts[0].read_text()
       and "Kit never sends this" in drafts[0].read_text(), "--draft: a note to send yourself", out)
+# 1.8.44 (R10): a note you changed is never written over, whatever its place in the list
+mine = drafts[0]
+mine.write_text(mine.read_text() + "MYEDIT\n")
+rc, out = run("--json", str(events), "--days", "1", "--draft")
+names = sorted(p.name for p in (kit / "briefs/drafts").glob("travel-*.md"))
+check("MYEDIT" in mine.read_text() and len(names) == 3 and mine.name.replace(".md", "-2.md") in names,
+      "made again: yours stays, and the new one goes beside it", names)
+rc, out = run("--json", str(events), "--days", "1", "--draft")
+check(sorted(p.name for p in (kit / "briefs/drafts").glob("travel-*.md")) == names, "and again: no pile of copies")
 check(events.read_text() == before, "the calendar is never changed")
 
 shutil.rmtree(tmp, ignore_errors=True)

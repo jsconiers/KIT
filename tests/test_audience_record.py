@@ -190,6 +190,34 @@ for rel in ("church/prayer/requests.md", "care/notes.md"):
 r = tool("kit-lane", "transcribe", str(KIT / "care/notes.md"))
 ok(r.returncode == 2 and "confidential folders" in r.stderr, "and a recording kept there", r.stderr)
 
+# -- 1.8.44 (N01): a private handoff nested under a work section stays out, and the work after it comes back --------
+nested = """# Brief
+
+## Commitments [work]
+Intro WORK1
+### Handoffs (church)
+- CHURCHMARK visit
+#### Notes
+- CHURCHMARK2 detail
+### Due this week
+- WORK2 the deck
+### Prayer list (private)
+- PRIVMARK
+### Risks
+- WORK3
+## Handoffs (personal)
+### Commitments
+- PERSMARK
+## Commitments
+- WORK4
+"""
+for ex in ({"Handoffs (church)": "church", "Handoffs (personal)": "personal", "Commitments [work]": "work",
+            "Commitments": "work"}, {"Commitments [work]": "work", "Commitments": "work"}):
+    got = ka.work_only(nested, ex)
+    ok("MARK" not in got and all(f"WORK{i}" in got for i in (1, 2, 3, 4)) and "Handoffs" not in got,
+       "each heading's audience holds at its own depth" + ("" if len(ex) > 2 else ", by its title when none declares it"),
+       got)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\naudience record tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

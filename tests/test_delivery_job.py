@@ -337,6 +337,69 @@ ok(r.returncode == 0 and lines and lines[0]["side"] == "all"
    and lines[0]["brief"] == hashlib.sha256(j["sides"]["all"]["brief"].encode("utf-8")).hexdigest(),
    "the resend goes with the frozen brief, not the file as it is now", r.stdout + str(lines))
 
+# -- 1.8.44 (R05): a later run of the same kind keeps an earlier one's unfinished delivery, even with nothing to send --
+home, kit = make_kit("later")
+b = kit / "briefs"
+r, plan, log = first_delivery(home, kit, "eod", {"personal/imessage": ["uncertain"], "work/sms": ["failed"]})
+env = env_for(home, plan, log)
+old = json.loads((b / "unsent-eod.job.json").read_text())
+quiet = b / "quiet.txt"
+quiet.write_text("NO TEXT")
+
+
+def deliver_quiet():
+    return subprocess.run([sys.executable, str(kit / ".install/shared/deliver.py"), "--mode", "eod", "--text", str(quiet),
+                           "--job", str(b / "unsent-eod.job.json")], capture_output=True, text=True, env=env,
+                          cwd=str(kit), timeout=120)
+
+
+r = deliver_quiet()
+aside = sorted(b.glob("unsent-eod@*.job.json"))
+ok(r.returncode == 0 and len(aside) == 1 and json.loads(aside[0].read_text()) == old and
+   not (b / "unsent-eod.job.json").exists(), "a run with nothing to send sets the unfinished one aside, whole",
+   (r.stdout, aside))
+deliver_quiet()
+ok(len(list(b.glob("unsent-eod@*.job.json"))) == 1, "and the next one leaves it be")
+for f in b.glob("unsent-eod*.txt"):
+    f.unlink()
+key = aside[0].name[len("unsent-"):-len(".job.json")]
+unsent = [sys.executable, str(kit / ".install/shared/bin/kit-unsent")]
+r = subprocess.run(unsent, capture_output=True, text=True, env=env, cwd=str(kit))
+ok("the eod run's text from" in r.stdout and f"kit-unsent resend {key} --yes" in r.stdout and
+   "personal: needs checking" in r.stdout and "work: never started" in r.stdout, "kit-unsent lists it, with how", r.stdout)
+sends(log)
+log.write_text("")
+r = subprocess.run(unsent + ["resend", key, "--yes"], capture_output=True, text=True, env=env, cwd=str(kit))
+lines = [json.loads(ln) for ln in log.read_text().splitlines() if ln.strip()]
+ok([x["side"] for x in lines] == ["work"] and lines[0]["sha"] == old["sides"]["work"]["sha256"] and
+   f"kit-unsent confirm {key}" in r.stdout, "a resend sends only what never started, exactly as written", (r.stdout, lines))
+r = subprocess.run(unsent + ["confirm", key], capture_output=True, text=True, env=env, cwd=str(kit))
+ok(r.returncode == 0 and not list(b.glob("unsent-eod*")), "and confirming the other finishes it", r.stdout + r.stderr)
+
+# -- 1.8.44 (R04): a delivery cut off before the runner recorded anything can still be resent ------------------------
+home, kit = make_kit("cut")
+b = kit / "briefs"
+r, plan, log = first_delivery(home, kit, "morning", {"personal/imessage": ["failed"], "work/sms": ["failed"]})
+for f in b.glob("unsent-morning*.txt"):
+    f.unlink()
+j = json.loads((b / "unsent-morning.job.json").read_text())
+j["sides"]["personal"]["state"], j["sides"]["work"]["state"], j["attempts"] = "sending", "pending", []
+(b / "unsent-morning.job.json").write_text(json.dumps(j))
+log.write_text("")
+r = subprocess.run([sys.executable, str(kit / ".install/shared/bin/kit-replay"), "today", "--resend"],
+                   capture_output=True, text=True, env=env_for(home, plan, log), cwd=str(kit))
+ok("nothing to resend" not in r.stderr, "kit-replay takes the job alone, with no failure recorded", r.stdout + r.stderr)
+RUNSH = REPO / "platform/mac/morning/run.sh"
+if shutil.which("zsh"):
+    (kit / ".install/platform/mac/morning").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(RUNSH, kit / ".install/platform/mac/morning/run.sh")
+    r = subprocess.run([sys.executable, str(kit / ".install/shared/bin/kit-replay"), "today", "--resend"],
+                       capture_output=True, text=True, env=env_for(home, plan, log), cwd=str(kit), timeout=300)
+    lines = [json.loads(ln) for ln in log.read_text().splitlines() if ln.strip()]
+    left = json.loads((b / "unsent-morning.job.json").read_text())["sides"]
+    ok([x["side"] for x in lines] == ["work"] and left["work"]["state"] == "sent" and left["personal"]["state"] == "sending",
+       "the side that never started goes; the one cut off part way waits for you", (r.stdout, r.stderr, lines, left))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\ndelivery job tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

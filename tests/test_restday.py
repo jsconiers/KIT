@@ -198,7 +198,9 @@ import importlib.machinery, importlib.util, sys
 sys.path.insert(0, {str(REPO / "shared")!r})
 loader = importlib.machinery.SourceFileLoader("tb", {str(REPO / "shared/bin/kit-textback")!r})
 spec = importlib.util.spec_from_loader("tb", loader); m = importlib.util.module_from_spec(spec); loader.exec_module(m)
-print(m.cmd_more([], {{}}))
+ctx = {{}}
+print(m.cmd_more([], ctx))
+m.clear_held(ctx["held"])        # what the live path does once the page has gone (1.8.44)
 '''
 r = subprocess.run([sys.executable, "-c", MORE], capture_output=True, text=True, timeout=60,
                    env=dict(ENV, KIT_NOW="2026-12-12T21:05:00"))

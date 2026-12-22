@@ -131,6 +131,7 @@ def unsent(now=None):
     briefs = kit / "briefs"
     modes = {p.stem[len("unsent-"):] for p in briefs.glob("unsent-*.txt")}
     modes |= {p.name[len("unsent-"):-len(".job.json")] for p in briefs.glob("unsent-*.job.json")}
+    # A mode like morning@2026-12-21-070112 is an earlier run's, set aside when a later one started (1.8.44).
     for mode in sorted(m for m in modes if not m.endswith(("-work", "-personal"))):
         p = briefs / f"unsent-{mode}.txt"
         job = _job(briefs / f"unsent-{mode}.job.json")
@@ -148,7 +149,7 @@ def unsent(now=None):
         day = (job or {}).get("date") or dt.date.fromtimestamp(since).isoformat()
         sides, check = "", []
         if job is not None:
-            sides = f" ({_job_summary(job)})"
+            sides = f"{' from ' + day if '@' in mode else ''} ({_job_summary(job)})"
             check = [s for s, v in job["sides"].items() if v.get("state") in ("uncertain", "sending")]
         else:
             try:
@@ -164,7 +165,7 @@ def unsent(now=None):
         if check:
             how += (f"; what needs checking may have gone: kit-unsent confirm {mode} if it arrived, or resend with "
                     "--include-uncertain if it didn't")
-        out.append({"kind": "run", "what": f"the {mode} run's text{sides}", "since": since, "how": how,
+        out.append({"kind": "run", "what": f"the {mode.split('@')[0]} run's text{sides}", "since": since, "how": how,
                     "mode": mode, "path": str(p), "day": day, "check": bool(check)})
     try:
         st = json.loads((kit / ".install/textback/state.json").read_text(encoding="utf-8-sig"))

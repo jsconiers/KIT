@@ -327,6 +327,26 @@ def main():
     held_copy.unlink()
     ok(not [r for r in perms()[0] if r.startswith("mcp__broker__")], "no record and no copy: nothing held")
 
+    # 1.8.44 (F05): a record with no held list, then a scan that finds no servers: the hold stays in both copies
+    rec_f, copy_f = KIT / ".install/state/toolwatch.json", KIT / ".install/state/toolwatch-held.json"
+    HOLD = "mcp__ghost__send_money"
+    broken = {"scanned": "2026-12-30", "servers": {}, "events": []}
+    rec_f.write_text(json.dumps(broken))
+    copy_f.write_text(json.dumps({"held": [HOLD]}))
+    EMPTY = TMP / "no-servers.json"
+    EMPTY.write_text("{}")
+    for _ in range(2):
+        r = subprocess.run([sys.executable, str(TOOL), "scan"], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, KIT_DIR=str(KIT), CLAUDE_JSON=str(EMPTY)))
+        ok(r.returncode == 0 and HOLD in json.loads(rec_f.read_text())["held"] and HOLD in json.loads(copy_f.read_text())["held"],
+           "a hold recovered from the copy outlives a scan that finds no servers", (r.stdout, r.stderr))
+    rec_f.write_text(json.dumps(broken))
+    copy_f.unlink()
+    r = subprocess.run([sys.executable, str(TOOL), "scan"], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, KIT_DIR=str(KIT), CLAUDE_JSON=str(EMPTY)))
+    ok(r.returncode != 0 and "held" not in json.loads(rec_f.read_text()) and not copy_f.exists() and "Traceback" not in r.stderr,
+       "neither copy says what's held: the scan stops and changes nothing", r.stderr)
+
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{P} passed, {F} failed")
     return 1 if F else 0

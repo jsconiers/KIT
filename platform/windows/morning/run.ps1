@@ -333,8 +333,8 @@ function Save-Unsent([string]$textFile) {
 }
 
 function Clear-Unsent {
-    foreach ($name in @("unsent-$Mode.txt", "unsent-$Mode-work.txt", "unsent-$Mode-personal.txt", "unsent-$Mode.receipt.json",
-                        "unsent-$Mode.job.json")) {
+    # deliver.py removes the job itself once every side went (1.8.44).
+    foreach ($name in @("unsent-$Mode.txt", "unsent-$Mode-work.txt", "unsent-$Mode-personal.txt", "unsent-$Mode.receipt.json")) {
         Remove-Item -LiteralPath (Join-Path $KitHome "briefs\$name") -Force -ErrorAction SilentlyContinue
     }
 }
@@ -921,7 +921,8 @@ if ($Resend) {
     $u = Join-Path $KitHome "briefs\unsent-$RR.txt"
     $rb = Join-Path $KitHome $(if ($RR -eq "weekly") { "briefs\weekly-$RD.md" } else { "briefs\$RD.md" })
     Write-Log "== $(Get-Date) resend of the $RR run of $RD"
-    if (-not (Test-Path -LiteralPath $u) -or (Get-Item -LiteralPath $u).Length -eq 0) {
+    $kept = (Test-Path -LiteralPath $u) -and (Get-Item -LiteralPath $u).Length -gt 0
+    if (-not $kept -and -not (Test-Path -LiteralPath (Join-Path $KitHome "briefs\unsent-$RR.job.json"))) {   # (the job alone is enough, 1.8.44)
         Add-Step "delivery" "failed" "resend: no saved text in briefs\unsent-$RR.txt"
     } else {
         $ok = $false
@@ -956,7 +957,7 @@ if ($Resend) {
         if ($ok) {
             Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$RR.receipt.json") -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $keptJob -Force -ErrorAction SilentlyContinue
-            Move-Item -LiteralPath $u -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD.txt") -Force
+            if (Test-Path -LiteralPath $u) { Move-Item -LiteralPath $u -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD.txt") -Force }
             foreach ($side in @("work", "personal")) {
                 $su = Join-Path $KitHome "briefs\unsent-$RR-$side.txt"
                 if (Test-Path -LiteralPath $su) {

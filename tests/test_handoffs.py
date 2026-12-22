@@ -69,6 +69,15 @@ rc, out = run("add", "Review the rollback plan", "--to", "on-call lead", "--by",
 ok(rc == 0 and "check-in comes due 21-Dec-2026" in out,
    "a check-in whose ideal day has passed goes to the next suitable day, not the rest day", out)
 run("drop", "W2", today="2026-12-19")
+# 1.8.44 (N29): on the rest day, due Monday: no weekday before then, so Sunday, and it says why. Due Sunday: Sunday.
+rc, out = run("add", "Send the outage note", "--to", "on-call lead", "--by", "2026-12-21", "--work", today="2026-12-19")
+ok(rc == 0 and "check-in comes due 20-Dec-2026 (Sunday: no weekday comes before it's due)" in out,
+   "no weekday left before a work deadline: Sunday, labeled, never the rest day", out)
+run("drop", "W3", today="2026-12-19")
+rc, out = run("add", "Set up the chairs", "--to", "Elder Sam", "--by", "2026-12-20", "--personal", today="2026-12-19")
+ok(rc == 0 and "20-Dec-2026 (Sunday: only the rest day comes before it's due)" in out,
+   "only the rest day left: the day it's due", out)
+run("drop", "P2", today="2026-12-19")
 rc, out = run("add", "Plan the youth lock-in", "--to", "Elder Sam", "--by", "2026-12-21", "--church")
 # Monday 21-Dec: two days before is Saturday 19-Dec, the rest day: Friday 18-Dec.
 ok(rc == 0 and "C2" in out and "18-Dec-2026" in out, "never on the rest day", out)

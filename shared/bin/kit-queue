@@ -11,16 +11,18 @@
                                 drop the items the brief has proposed dropping for 3 days (QUEUE_AUTO_DAYS) with
                                 no answer, when they're already shipped or recovered; everything else waits for
                                 your verdict (1.8.32). The morning run calls it with --brief before the model.
-  kit-queue promote             the brief went: what its hygiene list proposed starts its count of days today
-                                (1.8.40; kit-briefprep delivered calls it)
+  kit-queue promote --run MODE  the run's brief went: what it proposed starts its count of days today (1.8.40;
+                                kit-briefprep delivered calls it). Only what that run's hygiene list proposed and its
+                                brief names, and only when the delivery's receipt says a text went (1.8.44)
 
 Verdicts for a stale item: keep (stamps it as updated today), drop (moves it to Done as dropped),
 rewrite (adds a "needs rewrite" note and stamps it), merge into H<n> or merge into "<exact title>"
 (moves it, with its sub-items, under the other item). For a duplicate pair: merge (the first into
 the second), drop (drops the first), keep (both stay; the pair isn't flagged again).
 
-`apply` works only from the saved briefs/hygiene.json, only on the H numbers you name, and finds each
-item by its title, so edits made since the brief don't misdirect it. It backs up QUEUE.md to
+`apply` works only from the saved briefs/hygiene.json, only on the H numbers you name, and acts on exactly the
+row the list showed (1.8.44): one that changed since, or that another row matches word for word, is skipped, and it
+says so (run hygiene again for new numbers). It backs up QUEUE.md to
 .install/backups first and prints every change. Undo: copy the backup over QUEUE.md.
 
 Settled items (1.8.32): an open item whose own lines say it's already done another way, the connector check's
@@ -98,30 +100,70 @@ def remember_proposals(h):
     not when the list was saved, so a canceled run or a brief that never arrived starts no clock. An item no longer
     settled (or gone) is forgotten, so a new proposal starts the count again."""
     state = load_auto()
-    now = {q.settled_key(e["item"]): e for e in h["entries"] if e["kind"] == "settled"}
-    kept, staged = {}, {}
+    now = {q.notice_key(e): e for e in h["entries"] if e["kind"] == "settled"}
+    kept, staged, was, mode = {}, {}, state.get("staged") or {}, run_going()
     for key, e in now.items():
         if key in state["proposed"]:
             rec = dict(state["proposed"][key], evidence=e["evidence"])
             kept[key] = rec
+        elif not mode and was.get(key, {}).get("run"):
+            staged[key] = was[key]                  # you looked at the list: a run's own proposal stands
         else:
-            staged[key] = {"evidence": e["evidence"], "staged": q.today().isoformat()}
+            staged[key] = {"evidence": e["evidence"], "staged": q.today().isoformat(), "run": mode, "id": e["id"],
+                           "title": e["item"]["title"], "at": dt.datetime.now().isoformat(timespec="seconds")}
     if kept != state["proposed"] or staged != state.get("staged", {}):
         state["proposed"] = kept
         state["staged"] = staged
         save_auto(state)
 
 
-def promote():
-    """The brief went: what it proposed starts its count today (1.8.40). Called by kit-briefprep delivered."""
+def run_going():
+    """The scheduled run that's going (morning, weekly, ...), from the lock it holds; "" when none is."""
+    try:
+        return (q.KIT / ".install/logs/.run.lock/mode").read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        return ""
+
+
+def went(mode):
+    """(the sides that got the run's text today, when) from the delivery's receipt; (empty, "") when nothing went."""
+    try:
+        r = json.loads((q.KIT / f".install/logs/delivery-{mode}.json").read_text(encoding="utf-8-sig"))
+        if r.get("mode") != mode or r.get("test") or r.get("date") != q.today().isoformat():
+            return set(), ""
+        return {s for s, v in r["sides"].items() if v.get("state") in ("sent", "sent before", "confirmed")}, r["time"]
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return set(), ""
+
+
+def promote(mode):
+    """MODE's brief went: what it proposed starts its count today (1.8.40). Called by kit-briefprep delivered. Only a
+    proposal this run staged, that its brief names (by title or H number), after a text went to the side that sees
+    it: a run with nothing to send, or another run's brief, starts no count (1.8.44, N12)."""
     state = load_auto()
-    staged = state.pop("staged", {}) or {}
-    if not staged:
-        return 0
-    for key, rec in staged.items():
+    staged = state.get("staged") or {}
+    sides, when = went(mode)
+    name = f"weekly-{q.today().isoformat()}.md" if mode == "weekly" else f"{q.today().isoformat()}.md"
+    try:
+        brief = (q.KIT / "briefs" / name).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        brief = ""
+    plain = re.sub(r"[*_`]", "", brief).lower()
+    n = 0
+    for key, rec in list(staged.items()):
+        title = str(rec.get("title") or "")
+        seen = sides & ({"all", "personal", "work"} if "[work]" in title.lower() else {"all", "personal"})
+        named = bool(title) and (re.sub(r"[*_`]", "", title).lower() in plain
+                                 or re.search(rf"\b{rec.get('id')}\b", brief) is not None)
+        if rec.get("run") != mode or not seen or not named or str(rec.get("at")) > when:
+            continue
         state["proposed"].setdefault(key, {"first": q.today().isoformat(), "evidence": rec.get("evidence", "")})
-    save_auto(state)
-    return len(staged)
+        del staged[key]
+        n += 1
+    if n:
+        state["staged"] = staged
+        save_auto(state)
+    return n
 
 
 def mark_auto(h):
@@ -138,7 +180,7 @@ def mark_auto(h):
             continue
         e["auto"] = on
         if on:
-            rec = proposed.get(q.settled_key(e["item"])) or {}
+            rec = proposed.get(q.notice_key(e)) or {}
             try:
                 first = dt.date.fromisoformat(rec.get("first") or "")
             except ValueError:
@@ -221,19 +263,25 @@ def target_ref(spec, entries):
 
 
 def locate(lines, r):
+    """The one open row R names, or None: by its identity when the saved list has it (1.8.44, R06), else by its title
+    when a single row has it."""
     if r.get("section"):
-        return q.find(lines, r)
-    for it in q.open_items(lines):  # title only
-        if it["title"] == r["title"]:
-            return it
-    return None
+        return q.exact_row(lines, r)
+    same = [it for it in q.open_items(lines) if it["title"] == r["title"]]
+    return same[0] if len(same) == 1 else None
+
+
+def why_not(lines, r):
+    n = sum(1 for it in q.open_items(lines) if it["title"] == r["title"])
+    return ("not found" if not n else "it changed since the list was made; run hygiene again" if n == 1 else
+            f"{n} open items have that title and none is surely the one listed; run hygiene again")
 
 
 def merge(lines, src, dst, log):
     a, b = locate(lines, src), locate(lines, dst)
     if not a or not b:
-        log.append(f"skipped merge: {'source' if not a else 'target'} not found "
-                   f"(\"{(src if not a else dst)['title']}\")")
+        log.append(f"skipped merge: the {'source' if not a else 'target'}, "
+                   f"\"{(src if not a else dst)['title']}\": {why_not(lines, src if not a else dst)}")
         return
     i, j = q.block_of(lines, a)
     moved = lines[i:j]
@@ -256,7 +304,7 @@ def merge(lines, src, dst, log):
 def drop(lines, r, log, why=None, it=None):
     it = it or locate(lines, r)
     if not it:
-        log.append(f"skipped drop: not found (\"{r['title']}\")")
+        log.append(f"skipped drop, \"{r['title']}\": {why_not(lines, r)}")
         return
     i, j = q.block_of(lines, it)
     block = lines[i:j]
@@ -278,7 +326,7 @@ def drop(lines, r, log, why=None, it=None):
 def touch(lines, r, log, note=None):
     it = locate(lines, r)
     if not it:
-        log.append(f"skipped: not found (\"{r['title']}\")")
+        log.append(f"skipped, \"{r['title']}\": {why_not(lines, r)}")
         return
     if it["parent"]:
         if note:
@@ -288,7 +336,7 @@ def touch(lines, r, log, note=None):
     else:
         lines[it["line"]] = q.stamp(lines[it["line"]])
         if note:
-            _, j = q.block_of(lines, locate(lines, r))
+            _, j = q.block_of(lines, it)
             lines[j:j] = [f"  - {note}"]
     log.append(f"marked \"{it['title']}\": {note}" if note
                else f"kept \"{it['title']}\" (stamped updated {q.fmt(q.today())})")
@@ -317,8 +365,9 @@ def _apply(args, saved, entries, verdicts):
         if e["kind"] in ("stale", "settled"):
             r = e["item"]
             if verdict == "keep":
+                there = locate(lines, r) is not None
                 touch(lines, r, log)
-                if e["kind"] == "settled":   # kept although it looks done: don't propose it again
+                if e["kind"] == "settled" and there:   # kept although it looks done: don't propose it again
                     ign.add(q.settled_key(r))
             elif verdict == "drop":
                 drop(lines, r, log)
@@ -378,7 +427,7 @@ def auto(args):
     with q.locked():
         lines = q.load()
         h = q.hygiene(lines, 7, ignored(), changelog=changelog())
-        now = {q.settled_key(e["item"]): e for e in h["entries"] if e["kind"] == "settled"}
+        now = {q.notice_key(e): e for e in h["entries"] if e["kind"] == "settled"}
         t = q.today()
         due, later, ambiguous = [], [], []
         for key, rec in sorted(state["proposed"].items()):
@@ -428,7 +477,7 @@ def auto(args):
             q.write(lines)
         firsts = {}
         for e in due:
-            firsts[e["id"]] = (state["proposed"].pop(q.settled_key(e["item"]), None) or {}).get("first")
+            firsts[e["id"]] = (state["proposed"].pop(q.notice_key(e), None) or {}).get("first")
         save_auto(state)
         AUTO_LOG.parent.mkdir(parents=True, exist_ok=True)
         with AUTO_LOG.open("a", encoding="utf-8") as f:
@@ -466,10 +515,11 @@ def main(argv):
     au.add_argument("--days", type=int)
     au.add_argument("--dry-run", action="store_true")
     au.add_argument("--brief", action="store_true", help="print the brief's section (nothing when nothing went)")
-    sub.add_parser("promote")
+    pr = sub.add_parser("promote")
+    pr.add_argument("--run", default="morning")
     args = ap.parse_args(argv)
     if args.cmd == "promote":
-        promote()
+        promote(args.run)
         return 0
     if not q.QUEUE.exists():
         if args.cmd == "auto":      # the morning run calls it whether or not there's a queue
