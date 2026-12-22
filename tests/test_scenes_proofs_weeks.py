@@ -132,7 +132,7 @@ ok(c == 1 and "2 of 6 corrections are in proof 2; 3 still missing, 1 to look at"
 ok("now Chapter One, para 2" in o and "Ann wants" in o and "Bo wants" in o, "where each one is now, and who disagrees", o)
 ok((KIT / "author/proofs/.gitignore").read_text(encoding="utf-8") == "*\n", "proofs stay out of Kit's history")
 PDF = REPO / "docs/OVERVIEW.pdf"
-if shutil.which("pdftotext"):
+if shutil.which("pdftotext") and PDF.is_file():          # Kit's installed copy has no docs/
     rows = kp.pdf_paragraphs(PDF)
     ok(len(rows) > 50 and rows[0][0] == "p. 1" and {r[0] for r in rows} >= {"p. 2", "p. 3"}, "a PDF proof by page", rows[:3])
 

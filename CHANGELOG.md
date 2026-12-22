@@ -34,6 +34,9 @@ versions follow [semantic versioning](https://semver.org).
 - The author's desk is in parts by subject, and the ways to the calendar and the mail are in one place. Commands, files, and answers
   are the same: old and new were run side by side on the same records.
 
+### Fixed
+- Two of Kit's own tests looked for documents that only a clone has, so they failed in an installed Kit's nightly self-test.
+
 ## [1.8.49] - 2026-12-22
 
 ### Added

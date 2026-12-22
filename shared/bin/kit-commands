@@ -287,6 +287,9 @@ def cmd_contracts(root, args):
         if e.get("program") and not shutil.which(e["program"]):
             skipped.append(f"{e['name']} (needs {e['program']})")
             continue
+        if "{repo}/docs" in json.dumps(e) and not (pathlib.Path(root) / "docs").is_dir():     # Kit's installed copy has no docs/
+            skipped.append(f"{e['name']} (needs a clone's docs)")
+            continue
         real = json.loads(json.dumps(e).replace("{repo}", pathlib.Path(root).as_posix()))
         rc, got, said = kx.run(real, shared, box)
         update = args.update and (args.update == "all" or args.update.lower() in e["name"].lower())
