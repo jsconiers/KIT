@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""kit-power: what waits while you're on battery (1.8.48).
+
+  kit-power                  on battery or plugged in, whether the saver is on, and what's waiting
+  kit-power resume           run what waited, one at a time, once you're plugged in (each run of the brief does this too)
+  kit-power brief            one line for the brief when something has waited a day or more
+
+On battery, Kit's own scheduled heavy work stands down and is noted here: the library's nightly index and the restore
+rehearsal. The brief, your texts, the to-do sync, and the backup itself run as always, and so does any command you run
+yourself. POWER_SAVER="off" in Kit's config lets everything run. Nothing about the computer's own power settings changes.
+Standard library only.
+"""
+import datetime as dt
+import os
+import pathlib
+import subprocess
+import sys
+
+SHARED = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SHARED))
+import kit_power as kp  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+RUNS = {"kit-library": "the library's index", "kit-backup": "the restore rehearsal"}
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__)
+        return 0
+    held, batt = kp.waiting(KIT), kp.on_battery()
+    if argv[:1] == ["brief"]:
+        old = [v for v in held.values() if (dt.datetime.now() - dt.datetime.fromisoformat(v["since"])).total_seconds() > 86400]
+        if old:
+            print("Waiting for power")
+            print(f"- {len(old)} of Kit's own jobs {'have' if len(old) > 1 else 'has'} waited a day or more for the charger "
+                  f"({', '.join(RUNS.get(v['cmd'][0], v['cmd'][0]) for v in old)}): plug in, or `kit-power resume`.")
+        return 0
+    if argv[:1] == ["resume"]:
+        if batt and "--anyway" not in argv:
+            print("Still on battery: they wait (kit-power resume --anyway runs them now).")
+            return 0
+        rc = 0
+        for name, v in held.items():
+            tool = SHARED / "bin" / v["cmd"][0]
+            if v["cmd"][0] not in RUNS or not tool.is_file():       # only the jobs this command knows, never what a file says
+                kp.done(KIT, name)
+                continue
+            r = subprocess.run([sys.executable, str(tool)] + [str(a) for a in v["cmd"][1:]], env=dict(os.environ, POWER_SAVER="off"))
+            print(f"{RUNS[v['cmd'][0]]}: " + ("done" if r.returncode == 0 else f"stopped (exit {r.returncode}); it waits for its next turn"))
+            kp.done(KIT, name)
+            rc = rc or r.returncode
+        if not held:
+            print("Nothing is waiting.")
+        return rc
+    if argv:
+        print("kit-power: no such command (kit-power --help)", file=sys.stderr)
+        return 2
+    print({True: "On battery", False: "Plugged in", None: "Can't tell whether this computer is on battery"}[batt]
+          + ("; the saver is on." if kp.saver(KIT) else "; the saver is off (POWER_SAVER), so nothing waits."))
+    for v in held.values():
+        print(f"  waiting since {dt.datetime.fromisoformat(v['since']):%a %d-%b %H:%M}: {RUNS.get(v['cmd'][0], v['cmd'][0])}")
+    if not held:
+        print("  Nothing is waiting.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

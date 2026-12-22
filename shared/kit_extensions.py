@@ -98,12 +98,16 @@ def misfit(name, args, call):
     given = {k.arg for k in call.keywords}
     if len(call.args) > len(pos) and not args.vararg:
         return f"{name} takes {len(pos)} argument(s), and this gives {len(call.args)}"
-    extra = sorted(given - set(pos) - set(kwonly))
+    posonly = {a.arg for a in getattr(args, "posonlyargs", [])}
+    extra = sorted(given - (set(pos) - posonly) - set(kwonly))
     if extra and not args.kwarg:
-        return f"{name} has no argument {extra[0]}"
+        return f"{name} takes {extra[0]} only by its place" if extra[0] in posonly else f"{name} has no argument {extra[0]}"
+    twice = [a for a in pos[:len(call.args)] if a in given and a not in posonly]
+    if twice:
+        return f"{name} is given {twice[0]} twice"
     need = pos[len(call.args):len(pos) - len(args.defaults)] if len(args.defaults) < len(pos) else []
     need += [a for a, d in zip(kwonly, args.kw_defaults) if d is None]
-    missing = [a for a in need if a not in given]
+    missing = [a for a in need if a not in given or a in posonly]
     return f"{name} now needs {missing[0]}" if missing else ""
 
 

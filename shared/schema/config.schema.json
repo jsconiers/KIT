@@ -349,6 +349,58 @@
         "edit": true
       }
     },
+    "POWER_SAVER": {
+      "type": "string",
+      "description": "On battery, the library's index and the restore rehearsal wait for the charger; the brief, your texts, and the backup never do.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "On battery: heavy jobs wait",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "STORAGE_RESERVE_GB": {
+      "type": "string",
+      "description": "The free space you want to keep, in GB; the brief says when it will run short of it.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Storage: free space to keep (GB)",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 5000
+        },
+        "edit": true
+      }
+    },
+    "STORAGE_WARN_DAYS": {
+      "type": "string",
+      "description": "How many days ahead the brief warns that free space will reach the reserve.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Storage: days ahead to warn",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 365
+        },
+        "edit": true
+      }
+    },
+    "DECISIONS_ONLY_BRIEF": {
+      "type": "string",
+      "description": "With each brief, also write briefs/decisions-only.md: just what needs a yes, a no, or a date.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "A decisions-only page",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "WRAP_START": {
       "type": "string",
       "description": "The end-of-day wrap's one thing to start on next: its document and where you stopped (todo stopped).",

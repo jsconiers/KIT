@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""kit-a11y: the pages Kit makes, checked for a screen reader, a keyboard, and large text (1.8.48).
+
+  kit-a11y [--json]                  every page Kit has made in its own folder and yours (the dashboard, the author's pages,
+                                     reports, the settings page), the newest of each kind, by page
+  kit-a11y FILE|FOLDER... [--json]   the pages you name
+
+It looks for a page with no language, title, or main heading; headings that skip a level; tables with no header cells;
+pictures, fields, buttons, and links with nothing to read out; links that go nowhere; things you can click but not reach
+from the keyboard; zoom turned off; and an id used twice. It can't judge color or whether the words make sense: that takes a
+person. Nothing is changed or opened. Exits 1 when something's found. Standard library only.
+"""
+import json
+import os
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_a11y  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+LEAVE = {".git", "node_modules", "kit-backups", "tmp", "holding", "retention-holding", "backups", "care", "letters", "feedback", "receipts"}
+
+
+def mine():
+    """The newest page of each kind: names alike but for a date, a number, or a title's tail count as one kind."""
+    best = {}
+    for d, dirs, files in os.walk(str(KIT)):
+        dirs[:] = [x for x in dirs if x not in LEAVE and not (x == "xfer")]
+        for f in files:
+            if f.lower().endswith((".html", ".htm")):
+                p = pathlib.Path(d) / f
+                kind = (os.path.relpath(d, str(KIT)), re.sub(r"\d[\d-]*", "N", f.lower()))
+                at = p.stat().st_mtime
+                if kind not in best or best[kind][0] < at:
+                    best[kind] = (at, p)
+    return sorted(p for _at, p in best.values())
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__)
+        return 0
+    as_json = "--json" in argv
+    names = [a for a in argv if a != "--json"]
+    pages = []
+    for n in names:
+        p = pathlib.Path(n).expanduser()
+        if not p.exists():
+            print(f"kit-a11y: no such file or folder: {n}", file=sys.stderr)
+            return 2
+        pages += sorted(p.rglob("*.html")) if p.is_dir() else [p]
+    pages = pages or ([] if names else mine())
+    out = []
+    for p in pages:
+        try:
+            out.append((p, kit_a11y.check(p.read_text(encoding="utf-8", errors="replace"))))
+        except (OSError, AssertionError) as x:
+            out.append((p, [(1, f"can't be read ({type(x).__name__})")]))
+    bad = sum(len(f) for _p, f in out)
+    if as_json:
+        print(json.dumps([{"page": str(p), "found": [{"line": n, "what": w} for n, w in f]} for p, f in out], indent=1, ensure_ascii=False))
+        return 1 if bad else 0
+    for p, found in out:
+        if found:
+            print(f"{p.relative_to(KIT) if KIT in p.parents else p}:")
+            for n, w in found[:20]:
+                print(f"  line {n}: {w}")
+            if len(found) > 20:
+                print(f"  and {len(found) - 20} more")
+    print(f"{len(out)} page{'s' if len(out) != 1 else ''} checked; " + (f"{bad} thing{'s' if bad != 1 else ''} to fix" if bad else "nothing found")
+          + ". Color and wording still need a person.")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

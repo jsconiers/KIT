@@ -110,7 +110,7 @@ def remember_proposals(h):
             staged[key] = was[key]                  # you looked at the list: a run's own proposal stands
         else:
             staged[key] = {"evidence": e["evidence"], "staged": q.today().isoformat(), "run": mode, "id": e["id"],
-                           "title": e["item"]["title"], "at": dt.datetime.now().isoformat(timespec="seconds")}
+                           "title": e["item"]["title"], "work": bool(e["item"].get("work")), "at": dt.datetime.now().isoformat(timespec="seconds")}
     if kept != state["proposed"] or staged != state.get("staged", {}):
         state["proposed"] = kept
         state["staged"] = staged
@@ -136,6 +136,15 @@ def went(mode):
         return set(), ""
 
 
+def sides_ids(mode):
+    """{side: [the H numbers its delivered text named]} from the run's receipt (1.8.48)."""
+    try:
+        r = json.loads((q.KIT / f".install/logs/delivery-{mode}.json").read_text(encoding="utf-8-sig"))
+        return {s: v.get("proposals") or [] for s, v in r["sides"].items()}
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return {}
+
+
 def promote(mode):
     """MODE's brief went: what it proposed starts its count today (1.8.40). Called by kit-briefprep delivered. Only a
     proposal this run staged, that its brief names (by title or H number), after a text went to the side that sees
@@ -149,13 +158,15 @@ def promote(mode):
     except OSError:
         brief = ""
     plain = re.sub(r"[*_`]", "", brief).lower()
-    n = 0
+    n, named_in = 0, sides_ids(mode)
     for key, rec in list(staged.items()):
         title = str(rec.get("title") or "")
-        seen = sides & ({"all", "personal", "work"} if "[work]" in title.lower() else {"all", "personal"})
+        # Each side gets its own part of the brief: a work item is proposed only once the work side has gone (1.8.48).
+        seen = sides & {"all", "work" if "[work]" in title.lower() or rec.get("work") else "personal"}
         named = bool(title) and (re.sub(r"[*_`]", "", title).lower() in plain
                                  or re.search(rf"\b{rec.get('id')}\b", brief) is not None)
-        if rec.get("run") != mode or not seen or not named or str(rec.get("at")) > when:
+        ids = {i for s in seen for i in named_in.get(s) or []}
+        if rec.get("run") != mode or not seen or not (named or rec.get("id") in ids) or str(rec.get("at")) > when:
             continue
         state["proposed"].setdefault(key, {"first": q.today().isoformat(), "evidence": rec.get("evidence", "")})
         del staged[key]
@@ -253,12 +264,12 @@ def parse_verdicts(text):
 
 
 def target_ref(spec, entries):
-    """The item a 'merge into' names: H<n> (a stale item, or a pair's second) or an exact title."""
+    """The item a 'merge into' names: H<n> (a stale or settled item, or a pair's second) or an exact title."""
     if re.fullmatch(r"H\d+", spec, re.I):
         e = entries.get(spec.upper())
         if not e:
             sys.exit(f"kit-queue: {spec} isn't in the saved hygiene list")
-        return e["item"] if e["kind"] == "stale" else e["b"]
+        return e["b"] if e["kind"] == "duplicate" else e["item"]
     return {"title": spec, "section": None, "parent": None}
 
 
@@ -282,6 +293,9 @@ def merge(lines, src, dst, log):
     if not a or not b:
         log.append(f"skipped merge: the {'source' if not a else 'target'}, "
                    f"\"{(src if not a else dst)['title']}\": {why_not(lines, src if not a else dst)}")
+        return
+    if a["line"] == b["line"] or b["parent"] and q.parent_line(lines, b) == a["line"]:
+        log.append(f"skipped merge: \"{a['title']}\" can't go into itself")
         return
     i, j = q.block_of(lines, a)
     moved = lines[i:j]
@@ -368,7 +382,7 @@ def _apply(args, saved, entries, verdicts):
                 there = locate(lines, r) is not None
                 touch(lines, r, log)
                 if e["kind"] == "settled" and there:   # kept although it looks done: don't propose it again
-                    ign.add(q.settled_key(r))
+                    ign.add(q.keep_key(e))
             elif verdict == "drop":
                 drop(lines, r, log)
             elif verdict == "rewrite":

@@ -411,6 +411,15 @@ WRAP_SESSIONS="on"
 # Before you close (1.8.40): the wrap's five-minute walk-through of follow-ups not yet filed, promises not settled, and
 # drafts waiting on a decision; the combined short text counts them. "off" leaves it out.
 WRAP_UNFINISHED="on"
+# With DECISIONS_ONLY_BRIEF="on", each brief also writes briefs/decisions-only.md: only what needs a yes, a no, or a date
+# from you, a line each (kit-approvals short; 1.8.48).
+DECISIONS_ONLY_BRIEF="off"
+# On battery, the library's nightly index and the restore rehearsal wait for the charger (kit-power; 1.8.48). The brief,
+# your texts, the to-do sync, and the backup itself never wait. "off" lets everything run.
+POWER_SAVER="on"
+# The free space to keep, and how many days ahead the brief warns that it's running short (kit-storage; 1.8.48).
+STORAGE_RESERVE_GB="25"
+STORAGE_WARN_DAYS="45"
 # The wrap's one thing to start on next, with its document and where you stopped (todo stopped N WHERE; 1.8.47).
 WRAP_START="on"
 

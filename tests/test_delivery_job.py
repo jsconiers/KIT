@@ -191,8 +191,8 @@ ok(job["sides"]["personal"] == ("uncertain", 1, SHA[PERSONAL]) and job["sides"][
 ok(sent == [("personal", "imessage", SHA[PERSONAL], "uncertain"), ("work", "sms", SHA[WORK], "failed")],
    "each side got its own text", sent)
 receipt = json.loads((kit / ".install/logs/delivery-eod.json").read_text(encoding="utf-8"))
-ok("MARK" not in json.dumps(receipt) and receipt["sides"]["personal"]["state"] == "uncertain"
-   and receipt["sides"]["personal"].get("uncertain") == ["imessage"], "the receipt in the logs has no text", receipt)
+ok("MARK" not in json.dumps(receipt) and {s: v["state"] for s, v in receipt["sides"].items()} == {
+    "personal": "sent", "work": "sent"} and receipt.get("retried"), "the receipt says what the resends sent, and in the logs has no text", receipt)
 phome, pkit = make_kit("perm")
 first_delivery(phome, pkit, "eod", FIRST)
 ok(oct((pkit / "briefs/unsent-eod.job.json").stat().st_mode & 0o777) == "0o600" or os.name == "nt",

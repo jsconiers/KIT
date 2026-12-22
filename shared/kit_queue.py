@@ -587,7 +587,9 @@ def row_identity(lines, it):
                                                                                          it["parent"])]
     text = "\n".join(lines[it["line"]:it["end"] if not it["parent"] else it["line"] + 1])
     return {"occurrence": next((k for k, o in enumerate(same, 1) if o["line"] == it["line"]), 1),
-            "of": len(same), "digest": hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]}
+            "of": len(same), "digest": hashlib.sha1(text.encode("utf-8")).hexdigest()[:16],
+            "core": hashlib.sha1(re.sub(r"(?: \(|, )updated " + DATE + r"\)?", "", text.replace(")", "")).encode("utf-8")
+                                 ).hexdigest()[:16], "work": "[work]" in lines[it["line"]].lower()}
 
 
 def exact_row(lines, r):
@@ -602,8 +604,19 @@ def exact_row(lines, r):
 
 
 def settled_key(r):
-    """The key a kept verdict is remembered by."""
+    """The key a kept verdict was remembered by before 1.8.48: the title, whichever row it was."""
     return "settled||" + "||".join([r.get("section") or "", r.get("parent") or "", r["title"]])
+
+
+def keep_key(e):
+    """The key a kept verdict is remembered by (1.8.48): this row and the evidence that it's done. Its "updated" stamp
+    doesn't count (keeping it adds one); new evidence, or a change to what it says, asks again."""
+    return "kept||" + "||".join([settled_key(e["item"]), e["item"].get("core") or "", e.get("evidence") or ""])
+
+
+def was_kept(e, ignore):
+    """Whether an entry was kept. A key from before 1.8.48 counts only while one open row has that title."""
+    return keep_key(e) in ignore or settled_key(e["item"]) in ignore and e["item"].get("of", 1) == 1
 
 
 def notice_key(e):
@@ -624,9 +637,10 @@ def hygiene(lines, stale_days=7, ignore=(), changelog=None):
         known = [d for d in (it["updated"], it["added"]) if d]
         last = max(known) if known else None
         ev = settled(lines, it, releases)
-        if ev and settled_key(ref(it)) not in ignore:
+        entry = ev and {"item": dict(ref(it), **row_identity(lines, it)), "evidence": ev["text"]}
+        if ev and not was_kept(entry, ignore):
             k += 1
-            entries.append({"id": f"H{k}", "kind": "settled", "item": dict(ref(it), **row_identity(lines, it)),
+            entries.append({"id": f"H{k}", "kind": "settled", "item": entry["item"],
                             "how": ev["how"],
                             "evidence": ev["text"], "proposed": "drop", "auto": True,
                             "days": (t - last).days if last else None,

@@ -10,6 +10,13 @@
   kit-holds open N|all                                     open draft N (or all) in your calendar
                                                            app to review and save
   kit-holds clear --older-than 7                           remove draft sets older than N days
+  kit-holds pair "TITLE" --first "DATE HH:MM" --fallback "DATE HH:MM" [--length 60m] [--let-go DATE]
+                                                           a time you'd like and one to fall back on, drafted together
+                                                           (1.8.48), with the day to let the fallback go (default: the
+                                                           working day before the first)
+  kit-holds pairs                                          the ones still open
+  kit-holds settle N first|fallback|neither                which one it is: Kit names the hold to take off your calendar
+                                                           (you delete it there). kit-approvals lists one whose day came
 
 Options for propose: --calendar-json FILE (otherwise CALENDAR_JSON_CMD from Kit's config, if set) so
 holds skip busy times; --prep 60m (queue prep length); --days 5 (how far ahead to look);
@@ -379,6 +386,104 @@ def cmd_propose(args):
     return 0
 
 
+PAIRS = HOLDS / "pairs.json"
+
+
+def load_pairs():
+    try:
+        d = json.loads(PAIRS.read_text(encoding="utf-8"))
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_pairs(rows):
+    HOLDS.mkdir(parents=True, exist_ok=True)
+    tmp = PAIRS.with_name(".pairs.json.tmp")
+    tmp.write_text(json.dumps(rows, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    if os.name != "nt":
+        os.chmod(tmp, 0o600)
+    os.replace(str(tmp), str(PAIRS))
+
+
+def pair_time(text):
+    m = re.fullmatch(r"\s*(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})\s*", text or "")
+    try:
+        return dt.datetime.fromisoformat(m.group(1)).replace(hour=int(m.group(2)), minute=int(m.group(3)))
+    except (AttributeError, ValueError):
+        sys.exit(f'kit-holds: not a time: {text!r} (like "2027-01-12 10:00")')
+
+
+def cmd_pair(args):
+    first, back = pair_time(args.first), pair_time(args.fallback)
+    size = int(parse_len(args.length, dt.timedelta(minutes=60)).total_seconds() // 60)
+    if not 5 <= size <= 600:
+        sys.exit("kit-holds: --length is 5 minutes to 10 hours, like 60m")
+    if first == back:
+        sys.exit("kit-holds: the two times are the same")
+    if min(first, back) <= kd.now():
+        sys.exit("kit-holds: one of the times has passed")
+    if args.let_go:
+        try:
+            go = kd.parse_date(args.let_go) or dt.date.fromisoformat(args.let_go)
+        except ValueError:
+            sys.exit(f"kit-holds: not a date: {args.let_go!r}")
+    else:
+        go = min(first, back).date() - dt.timedelta(days=1)
+        while go.weekday() >= 5:
+            go -= dt.timedelta(days=1)
+    go = max(go, kd.today())
+    if go > back.date():
+        sys.exit("kit-holds: --let-go is after the fallback itself")
+    args.block = [f"{first:%Y-%m-%d %H:%M} {size}m {args.title}",
+                  f"{back:%Y-%m-%d %H:%M} {size}m {args.title} (fallback, let go by {go:%a %d-%b})"]
+    args.from_queue = args.from_plan = args.meeting_prep = None
+    before = set(HOLDS.glob("????-??-??/*.ics"))
+    cmd_propose(args)
+    made = sorted(set(HOLDS.glob("????-??-??/*.ics")) - before)
+    if len(made) < 2:
+        print("kit-holds: both times are needed for a pair, and one is taken: pick another (nothing kept as a pair)")
+        for p in made:
+            p.unlink()
+        return 1
+    rows = load_pairs()
+    n = max([r["n"] for r in rows] or [0]) + 1
+    rows.append({"n": n, "title": args.title, "first": first.isoformat(), "fallback": back.isoformat(), "let_go": go.isoformat(),
+                 "settled": ""})
+    save_pairs(rows)
+    print(pair_line(rows[-1]))
+    return 0
+
+
+def pair_line(r):
+    a, b = (dt.datetime.fromisoformat(r[k]) for k in ("first", "fallback"))
+    return (f"{r['n']}. {r['title']}: {a:%a %d-%b %H:%M}, or {b:%a %d-%b %H:%M}; let the fallback go by "
+            f"{dt.date.fromisoformat(r['let_go']):%a %d-%b}")
+
+
+def open_pairs():
+    return [r for r in load_pairs() if not r["settled"] and dt.datetime.fromisoformat(max(r["first"], r["fallback"])) > kd.now()]
+
+
+def cmd_pairs(_args):
+    rows = open_pairs()
+    print("\n".join(map(pair_line, rows)) or "No pairs of holds open.")
+    return 0
+
+
+def cmd_settle(args):
+    rows = load_pairs()
+    r = next((r for r in rows if r["n"] == args.n and not r["settled"]), None)
+    if not r:
+        sys.exit(f"kit-holds: no open pair {args.n} (kit-holds pairs)")
+    r["settled"] = args.which
+    save_pairs(rows)
+    off = [k for k in ("first", "fallback") if k != args.which]
+    print(f"{r['title']}: " + ("neither time" if args.which == "neither" else f"{dt.datetime.fromisoformat(r[args.which]):%a %d-%b %H:%M} it is")
+          + ". Take off your calendar: " + " and ".join(f"the hold on {dt.datetime.fromisoformat(r[k]):%a %d-%b %H:%M}" for k in off) + ".")
+    return 0
+
+
 def cmd_list(args):
     d = latest_dir()
     if not d:
@@ -451,10 +556,24 @@ def main(argv):
     o.add_argument("which")
     c = sub.add_parser("clear")
     c.add_argument("--older-than", type=int, default=7)
+    q = sub.add_parser("pair")
+    q.add_argument("title")
+    q.add_argument("--first", required=True)
+    q.add_argument("--fallback", required=True)
+    q.add_argument("--length", default="60m")
+    q.add_argument("--let-go")
+    q.add_argument("--calendar-json")
+    q.add_argument("--alarm", type=int)
+    q.add_argument("--transp", choices=["opaque", "transparent"], default="opaque")
+    sub.add_parser("pairs")
+    s = sub.add_parser("settle")
+    s.add_argument("n", type=int)
+    s.add_argument("which", choices=["first", "fallback", "neither"])
     args = ap.parse_args(argv)
     if args.cmd == "propose" and not (args.block or args.from_queue or args.from_plan or args.meeting_prep):
         ap.error("propose needs --block, --from-queue, --from-plan, or --meeting-prep")
-    return {"propose": cmd_propose, "list": cmd_list, "open": cmd_open, "clear": cmd_clear}[args.cmd](args)
+    return {"propose": cmd_propose, "list": cmd_list, "open": cmd_open, "clear": cmd_clear,
+            "pair": cmd_pair, "pairs": cmd_pairs, "settle": cmd_settle}[args.cmd](args)
 
 
 if __name__ == "__main__":

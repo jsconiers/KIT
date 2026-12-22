@@ -465,14 +465,22 @@ def take_snapshot(state, note):
         return None, f"(No configuration snapshot was taken: {ex}. The file's own backup was.)"
 
 
-def glance(state):
+def glance(state, items):
     """What the start page and the read-only panels show. Each part fails on its own: the page still opens."""
     try:
         problems = [f"{p['file']}" + (f", line {p['line']}" if p.get("line") else "") + f": {p.get('key') or ''} {p['message']}".replace("  ", " ")
                     for p in kit_schema.check(state.kit, state.platform)]
     except Exception as ex:  # noqa: BLE001
         problems = [f"The settings couldn't be checked ({type(ex).__name__})"]
-    return {"theme": kg.state(state.kit).get("theme") or "", "last": kg.last_change(state.kit), "problems": problems,
+    import kit_profiles
+    import kit_schedule
+    try:
+        jobs = kit_schedule.jobs()
+    except Exception as ex:  # noqa: BLE001
+        jobs = []
+        problems.append(f"The schedule couldn't be read ({type(ex).__name__})")
+    return {"schedule": jobs, "new": kg.whats_new(state.kit, items), "profile": kit_profiles.load(state.kit),
+            "theme": kg.state(state.kit).get("theme") or "", "last": kg.last_change(state.kit), "problems": problems,
             "models": kg.models(state.kit), "rules": kg.permissions()}
 
 
@@ -485,7 +493,7 @@ def page(state):
     except (OSError, ValueError, kcfg.Error):
         snaps = []
     body = kp.render(items, wizard, review_section(state), snaps, state.csrf, nonce, _span(state.idle),
-                     extra_js=REVIEW_JS + SETUP_JS + SO_JS, second_html=second_opinion_section(state), more=glance(state))
+                     extra_js=REVIEW_JS + SETUP_JS + SO_JS, second_html=second_opinion_section(state), more=glance(state, items))
     return body, nonce
 
 
@@ -649,6 +657,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(400, {"ok": False, "error": str(ex)})
         if path == "/api/undo":
             return self._undo(body)
+        if path == "/api/schedule":
+            return self._schedule(body)
+        if path == "/api/profile/off":
+            return self._profile_off(body)
         if path not in ("/api/preview", "/api/apply"):
             return self._json(404, {"ok": False, "error": "not found"})
         sid, value, expect = body.get("id"), body.get("value"), body.get("expect")
@@ -679,6 +691,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
             kg.remember(self.st.kit, done)
         except OSError as ex:                      # the save itself is done; only its Undo isn't kept
             print(f"kit-settings ui: the save can't be undone from the page: {ex}", file=sys.stderr)
+
+    def _schedule(self, body):
+        """One run's start time (1.8.48): the job must be one of Kit's own, and only its time changes."""
+        import kit_schedule
+        job, old, new = body.get("job"), body.get("from"), body.get("to")
+        if not all(isinstance(x, str) for x in (job, old, new)):
+            return self._json(400, {"ok": False, "error": "job, from, and to must be text"})
+        j = next((j for j in kit_schedule.jobs() if j["id"] == job), None)
+        if not j:
+            return self._json(404, {"ok": False, "error": "no such run"})
+        try:
+            if body.get("confirm") is not True:
+                kit_schedule.change(j, old, new)
+                return self._json(200, {"ok": True, "message": f"{j['name']}: {old} becomes {new}."})
+            kept = kit_schedule.save(j, old, new, self.st.kit / ".install/state/schedule-backups")
+        except (ValueError, OSError) as ex:
+            return self._json(400, {"ok": False, "error": str(ex)})
+        ks.log_edit(self.st.kit, {"source": "schedule", "name": j["id"], "section": "", "secret": False}, old, new, f"old file kept as {kept}")
+        return self._json(200, {"ok": True, "message": f"{j['name']} starts at {new} from now on."})
+
+    def _profile_off(self, body):
+        import kit_profiles
+        if body.get("confirm") is not True:
+            return self._json(400, {"ok": False, "error": "confirm it"})
+        take_snapshot(self.st, "before switching a settings profile off")
+        try:
+            back, kept = kit_profiles.switch_off(self.st.kit)
+        except (ValueError, OSError, ks.Invalid, ks.Refused) as ex:
+            return self._json(409, {"ok": False, "error": str(ex)})
+        return self._json(200, {"ok": True, "message": f"Switched back: {len(back)} setting(s)." + (
+            f" Left as you changed them since: {', '.join(kept)}." if kept else "")})
 
     def _undo(self, body):
         """Put the page's newest save back, when nothing has changed those files since. A snapshot is taken first."""

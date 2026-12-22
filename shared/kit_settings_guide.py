@@ -218,6 +218,34 @@ def models(kit):
     return [(k, n, r["model"], r["profile"] or "", r["source"]) for k, n, r in rows], ""
 
 
+def whats_new(kit, items, versions=2):
+    """[(version, date, [(what's new, [setting names in it])])] for the newest releases that brought or changed a setting
+    (1.8.48), from the changelog Kit was installed with: the ones worth a look here, beside the setting."""
+    try:
+        text = (pathlib.Path(kit) / ".install/CHANGELOG.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    known, out = {s["name"] for s in items if s["kind"] == "config"}, []
+    for part in re.split(r"(?m)^## ", text)[1:]:
+        m = re.match(r"\[(\d+\.\d+\.\d+)\]\s*-\s*(\S+)", part)
+        if not m:
+            continue
+        got = []
+        for sec in re.split(r"(?m)^### ", part)[1:]:
+            if not re.match(r"(Added|Changed)\b", sec):
+                continue
+            for b in re.findall(r"(?ms)^- (.*?)(?=^- |^#|\Z)", sec):
+                b = " ".join(b.split())
+                keys = list(dict.fromkeys(k for k in re.findall(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b[A-Z]{3,}\b", b) if k in known))
+                if keys:
+                    got.append((re.sub(r"`([^`]*)`", r"\1", b), keys))
+        if got:
+            out.append((m.group(1), m.group(2), got))
+        if len(out) >= versions:
+            break
+    return out
+
+
 def permissions(home=None):
     """({"allow": [...], "ask": [...], "deny": [...]}, "" or why they can't be read) from Claude Code's settings."""
     p = pathlib.Path(home or pathlib.Path.home()) / ".claude/settings.json"

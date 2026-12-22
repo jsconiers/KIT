@@ -33,6 +33,11 @@
                                    The time is needed when a day has two of them, and the delegate's name when only
                                    some have authority (1.8.47).
 
+  kit-meetprep --lengths FILE|- [--minutes-at 15,30] [--json-out]
+                                   one agenda at more than one length (1.8.48): what's done in each, who's needed and who
+                                   isn't, and what moves to later. The file is a list, one item a line:
+                                       - Choose the vendor ~10m [must] (Dana, Lee)
+
 Each pack goes to briefs/meetprep/<date>-<HHMM>-<slug>.md: the title and time, who's there by role
 (the organizer, invited attendees, and the roles in a matching project's stakeholder map; never
 names or addresses), related queue items, pending meeting actions and commitments, who's waiting on
@@ -716,6 +721,27 @@ def cmd_quorum(args):
     return 1 if short else 0
 
 
+def cmd_lengths(args):
+    import kit_agenda
+    try:
+        text = sys.stdin.read() if args.lengths == "-" else pathlib.Path(args.lengths).expanduser().read_text(encoding="utf-8-sig")
+        title, items = kit_agenda.read(text)
+        sizes = sorted({int(x) for x in args.minutes_at.split(",")})
+        if not sizes or sizes[0] < 5 or sizes[-1] > 240:
+            raise ValueError("--minutes-at is meeting lengths in minutes, like 15,30")
+    except (OSError, ValueError) as x:
+        print(f"kit-meetprep: {x}", file=sys.stderr)
+        return 1
+    plans = [kit_agenda.fit(items, n) for n in sizes]
+    if args.json_out:
+        print(json.dumps({"title": title, "lengths": plans}, indent=1, ensure_ascii=False))
+        return 0
+    print(f"# {title or 'The meeting'}, in {' or '.join(map(str, sizes))} minutes")
+    for p in plans:
+        print("\n" + "\n".join(kit_agenda.lines(p)))
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-meetprep", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", metavar="FILE")
@@ -726,10 +752,14 @@ def main(argv):
     ap.add_argument("--reviews", action="store_true")
     ap.add_argument("--quorum", action="store_true")
     ap.add_argument("--ics", metavar="FILE")
+    ap.add_argument("--lengths", metavar="FILE")
+    ap.add_argument("--minutes-at", default="15,30")
     ap.add_argument("--days", type=int, default=14)
     ap.add_argument("--brief", action="store_true")
     ap.add_argument("--json-out", action="store_true")
     args = ap.parse_args(argv)
+    if args.lengths:
+        return cmd_lengths(args)
     if args.quorum:
         return cmd_quorum(args)
     if args.reviews:

@@ -75,6 +75,7 @@ import kit_job  # noqa: E402  one delivery job for every send and retry (1.8.41)
 
 HOME = pathlib.Path.home()
 KIT = HOME / "Claude/Agents/kit"
+SHARED = pathlib.Path(__file__).resolve().parent
 CONFIG = KIT / ".install/shared/morning/config"
 DASHBOARD = pathlib.Path(__file__).resolve().parent / "dashboard.py"
 IS_MAC = sys.platform == "darwin"
@@ -572,9 +573,28 @@ def receipt_sides(job, sent):
     for side, s in job["sides"].items():
         got = sent.get(side, {})
         out[side] = {"state": s["state"], "channels": {k.split("/", 1)[-1]: v == "sent" for k, v in got.items()}}
+        ids = sorted(set(re.findall(r"\bH\d+\b", f"{s.get('text') or ''}\n{s.get('brief') or ''}")))
+        if ids:                              # the queue items this side's own text proposed (1.8.48; kit-queue promote)
+            out[side]["proposals"] = ids
         if any(v == UNCERTAIN for v in got.values()):
             out[side]["uncertain"] = sorted(k.split("/", 1)[-1] for k, v in got.items() if v == UNCERTAIN)
     return out
+
+
+def later(job, sent):
+    """A side that went on a resend, or that you confirmed, on the day of its run: the run's receipt says so too, and
+    what that side's part of the brief proposed starts its count (1.8.48; kit-queue promote)."""
+    p = SHARED.parent / "logs" / f"delivery-{job.get('mode')}.json"
+    try:
+        if job.get("test") or json.loads(p.read_text(encoding="utf-8")).get("date") != dt.date.today().isoformat() \
+                or str(job.get("made") or "")[:10] != dt.date.today().isoformat():
+            return
+        merge_receipt(p, {s: v for s, v in receipt_sides(job, sent).items() if s in sent})
+        tool = SHARED / "bin" / "kit-queue"
+        if tool.exists():
+            subprocess.run([sys.executable, str(tool), "promote", "--run", job["mode"]], capture_output=True, timeout=60)
+    except (OSError, ValueError, AttributeError, KeyError, subprocess.SubprocessError):
+        pass
 
 
 def resend(a, cfg):
@@ -611,6 +631,7 @@ def resend(a, cfg):
             for side, got in sent.items():
                 for key, res in got.items():
                     say(f"result {key}: {'ok' if res == 'sent' else res.upper() if res == UNCERTAIN else 'FAILED'}")
+            later(job, sent)
             went_now = [s for s in sent if job["sides"][s]["state"] == "sent"]
             if not kit_job.left(job):
                 kit_job.remove(path)
@@ -640,6 +661,7 @@ def confirm(a):
             job["sides"][side]["state"] = "confirmed"
             kit_job.attempt(job, side, "you", "confirmed", "confirm")
             say(f"{'the text' if side == 'all' else side}: confirmed: it arrived")
+        later(job, {s: {} for s in sides})
         if not kit_job.left(job):
             kit_job.remove(path)
             say("nothing left to send")
@@ -827,7 +849,8 @@ def merge_receipt(path, sides):
         if now["state"] == "nothing" and prev:
             continue
         tried = now["state"] in ("sent", "failed")
-        merged[side] = {"state": now["state"], "channels": now["channels"] or prev.get("channels", {}),
+        merged[side] = {**({"proposals": now["proposals"]} if now.get("proposals") else {}),
+                        "state": now["state"], "channels": now["channels"] or prev.get("channels", {}),
                         "attempts": int(prev.get("attempts") or 1) + (1 if tried else 0)}
     old["sides"] = merged
     old["retried"] = dt.datetime.now().isoformat(timespec="seconds")

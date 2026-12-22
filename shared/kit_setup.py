@@ -188,6 +188,8 @@ ALLOW += [
     # kit-glossary: Its reading commands; build, add, and remove change the glossary only with --write, so
     # Claude Code asks.
     "Bash(kit-glossary show *)", "Bash(kit-glossary check *)", "Bash(kit-glossary table *)",
+    # kit-tables: It reads the files you name and changes nothing.
+    "Bash(kit-tables *)",
     # kit-pages: It reads documents and writes, only with --write, a report in reviews/.
     "Bash(kit-pages *)",
     # kit-docsite: Status and check only read, open shows the built site, new writes one page in the site
@@ -325,6 +327,13 @@ ALLOW += [
     # kit-audience: It only reads; --write keeps the preview in briefs/, and record keeps the run's audience
     # decision there.
     "Bash(kit-audience)", "Bash(kit-audience *)",
+    # kit-a11y: It reads pages and changes nothing.
+    "Bash(kit-a11y)", "Bash(kit-a11y *)",
+    # kit-power: The look and the brief's line only read; resume starts Kit's own jobs, so it isn't allowed
+    # ahead.
+    "Bash(kit-power)", "Bash(kit-power brief)",
+    # kit-storage: It reads folder sizes and keeps one line of them a day in Kit's folder.
+    "Bash(kit-storage)", "Bash(kit-storage sample)", "Bash(kit-storage brief)", "Bash(kit-storage --json)",
     # kit-sandbox: try reads the sandbox and your config and changes neither; dryrun works only in throwaway
     # folders of its own and deletes them after; new and remove build or delete a folder, so they ask.
     "Bash(kit-sandbox try *)", "Bash(kit-sandbox dryrun)", "Bash(kit-sandbox dryrun *)",

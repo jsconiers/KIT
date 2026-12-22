@@ -24,7 +24,7 @@
     {
       "name": "kit-meetprep",
       "area": "day",
-      "help": "A prep pack per upcoming meeting: roles, related items, documents, what to decide, who's waiting on whom (the replies you owe the people invited, counted, never named; actions, commitments, and handoffs by owner; sent mail still waiting), and a design review's pre-read; `--reviews` checks each design or architecture review in the next two weeks for readiness (the draft's score, its sign-offs, its cover), and the morning brief names the ones that aren't ready (REVIEW_READINESS_BRIEF); `--quorum` (1.8.46) checks each decision meeting named in memory/context/quorum.md for the roles it needs against who has accepted, by role, never by name, and the morning brief says which can't decide as they stand"
+      "help": "A prep pack per upcoming meeting: roles, related items, documents, what to decide, who's waiting on whom (the replies you owe the people invited, counted, never named; actions, commitments, and handoffs by owner; sent mail still waiting), and a design review's pre-read; `--reviews` checks each design or architecture review in the next two weeks for readiness (the draft's score, its sign-offs, its cover), and the morning brief names the ones that aren't ready (REVIEW_READINESS_BRIEF); `--quorum` (1.8.46) checks each decision meeting named in memory/context/quorum.md for the roles it needs against who has accepted, by role, never by name, and the morning brief says which can't decide as they stand; `--lengths FILE` (1.8.48) fits one agenda into 15 and 30 minutes: what's done, who's needed, and what moves to later"
     },
     {
       "name": "kit-triage",
@@ -100,7 +100,7 @@
     {
       "name": "kit-holds",
       "area": "day",
-      "help": "Draft calendar holds as .ics files you open and save; Kit never writes to the calendar"
+      "help": "Draft calendar holds as .ics files you open and save; Kit never writes to the calendar; `pair` (1.8.48) drafts a time you'd like and one to fall back on together, with the day to let the fallback go"
     },
     {
       "name": "kit-oneonone",
@@ -182,7 +182,7 @@
     {
       "name": "kit-author",
       "area": "day",
-      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); `blurbs` (1.8.33): the endorsements for each book, who was asked and when, the reply, and the quote approved, with the ask, the follow-up, and the thank-you drafted (never sent; counts only in briefs); `freeze` (1.8.40): the manuscript locked at a named milestone, and every paragraph changed since listed by chapter as a second-proof checklist; `rights` (1.8.40): the rights and permissions log, the quotations, songs and poems, images, and each Bible translation's verses and share of the text against its publisher's limit, each permission's edition, uses, languages, and expiry, with a use outside them flagged; `audiocheck` (1.8.42) checks an audiobook's files against ACX's audio requirements before you upload: RMS, peaks, the noise floor, room tone and spacing, MP3 at 192 kbps or more CBR 44.1 kHz, one channel format, 120 minutes a file, file names, the retail sample; `narration` (1.8.46) lines a transcript of the recording up with the manuscript for a pickup list (sentences left out, lines read twice, likely substitutions), `chapters` checks the audiobook's files against the table of contents, `editions` lists what changed between two editions and drafts the reader's guide to it, and `style` keeps a series' style sheet and checks manuscripts against it, quotations left alone; personal, never tagged work; `sign` (1.8.47) gives short messages to write by hand in a book at a signing or in one you mail, for the person and the occasion, none repeated until the others are used, with an offline page of them for a phone or a printer; `studio` turns a timed sample of your own reading into studio time for each chapter, with retakes and breaks counted apart",
+      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); `blurbs` (1.8.33): the endorsements for each book, who was asked and when, the reply, and the quote approved, with the ask, the follow-up, and the thank-you drafted (never sent; counts only in briefs); `freeze` (1.8.40): the manuscript locked at a named milestone, and every paragraph changed since listed by chapter as a second-proof checklist; `rights` (1.8.40): the rights and permissions log, the quotations, songs and poems, images, and each Bible translation's verses and share of the text against its publisher's limit, each permission's edition, uses, languages, and expiry, with a use outside them flagged; `audiocheck` (1.8.42) checks an audiobook's files against ACX's audio requirements before you upload: RMS, peaks, the noise floor, room tone and spacing, MP3 at 192 kbps or more CBR 44.1 kHz, one channel format, 120 minutes a file, file names, the retail sample; `narration` (1.8.46) lines a transcript of the recording up with the manuscript for a pickup list (sentences left out, lines read twice, likely substitutions), `chapters` checks the audiobook's files against the table of contents, `editions` lists what changed between two editions and drafts the reader's guide to it, and `style` keeps a series' style sheet and checks manuscripts against it, quotations left alone; personal, never tagged work; `sign` (1.8.47) gives short messages to write by hand in a book at a signing or in one you mail, for the person and the occasion, none repeated until the others are used, with an offline page of them for a phone or a printer; `studio` turns a timed sample of your own reading into studio time for each chapter, with retakes and breaks counted apart; `copies`, `price`, `table`, and `order` (1.8.48): your own copies by title and what each cost you, a price and royalty what-if by KDP's published rates, a signing table's list and price sign and what sold, and books bought from you directly, with the packing slip and label",
       "session": {
         "allow": ["", "*"],
         "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.",
@@ -204,7 +204,7 @@
     {
       "name": "kit-touch",
       "area": "day",
-      "help": "Keep in touch: who you haven't talked to in a while, by your own rhythm for each; calls and meals on the calendar count; `call`, `calls`, and `called` (1.8.46) are the call sheet: who to call now, with the purpose, what you promised, and their good hours in your time",
+      "help": "Keep in touch: who you haven't talked to in a while, by your own rhythm for each; calls and meals on the calendar count; `call`, `calls`, and `called` (1.8.46) are the call sheet: who to call now, with the purpose, what you promised, and their good hours in your time; `topic` (1.8.48) saves something for the next time you talk with someone, and it comes up when a meeting with them is set, unless it doesn't suit who else is there",
       "session": {
         "allow": ["*"],
         "allow_why": "Kit's own keep-in-touch list."
@@ -272,7 +272,7 @@
     {
       "name": "kit-settings",
       "area": "day",
-      "help": "How briefs reach you and which app your to-dos sync with, work and personal; `show --all` lists every setting (run config, setup fields, JSON configs) with its source, status, and description; `ui` opens a local page to change the safe ones, grouped by area with search, plain-English help, and one Review & save step that takes a snapshot first",
+      "help": "How briefs reach you and which app your to-dos sync with, work and personal; `show --all` lists every setting (run config, setup fields, JSON configs) with its source, status, and description; `ui` opens a local page to change the safe ones, grouped by area with search, plain-English help, and one Review & save step that takes a snapshot first; `profile` (1.8.48) keeps a named set of settings switched on together until a day you name, and the page shows Kit's schedule on a 24-hour line, with the times changed there, and what's new beside its setting",
       "session": {
         "allow": ["questions", "questions *"],
         "allow_why": "The setup questions only read; answering one asks.",
@@ -491,6 +491,15 @@
       "session": {
         "allow": ["show *", "check *", "table *"],
         "allow_why": "Its reading commands; build, add, and remove change the glossary only with --write, so Claude Code asks."
+      }
+    },
+    {
+      "name": "kit-tables",
+      "area": "arch",
+      "help": "The numbers in a document's tables added up again (1.8.48), in Word, Markdown, PowerPoint, or CSV: totals and subtotals, a row's own total, quantity times price, each share of a total, and a cell whose unit isn't its column's; each cell that doesn't agree is named with what it says and what it comes to, with rounding allowed for. The file is only read",
+      "session": {
+        "allow": ["*"],
+        "allow_why": "It reads the files you name and changes nothing."
       }
     },
     {
@@ -1164,6 +1173,34 @@
       }
     },
     {
+      "name": "kit-a11y",
+      "area": "ops",
+      "help": "The pages Kit makes, checked for a screen reader, a keyboard, and large text (1.8.48): no language or title, headings that skip a level, tables with no header cells, pictures, fields, and links with nothing to read out, links that go nowhere, and things you can click but not reach from the keyboard; every page in Kit's folder, or the ones you name",
+      "session": {
+        "allow": ["", "*"],
+        "allow_why": "It reads pages and changes nothing."
+      }
+    },
+    {
+      "name": "kit-power",
+      "area": "ops",
+      "help": "What waits while you're on battery (1.8.48; POWER_SAVER): Kit's own scheduled heavy work, the library's index and the restore rehearsal, stands down until you're plugged in, and `resume` runs what waited; the brief, your texts, the sync, and the backup never wait, nor does a command you run yourself",
+      "session": {
+        "allow": ["", "brief"],
+        "allow_why": "The look and the brief's line only read; resume starts Kit's own jobs, so it isn't allowed ahead."
+      },
+      "changes": {"resume": "the jobs that waited for power"}
+    },
+    {
+      "name": "kit-storage",
+      "area": "ops",
+      "help": "When the disk will run short, from how fast it's filling (1.8.48): free space now, the day it reaches the reserve you set (STORAGE_RESERVE_GB) at the recent pace, and which of Kit's own folders are growing; the brief says so when it's within STORAGE_WARN_DAYS. Sizes only: it opens nothing and deletes nothing",
+      "session": {
+        "allow": ["", "sample", "brief", "--json"],
+        "allow_why": "It reads folder sizes and keeps one line of them a day in Kit's folder."
+      }
+    },
+    {
       "name": "kit-sandbox",
       "area": "ops",
       "help": "A synthetic Kit home for tests and demos (1.8.40): `new` builds one beside Kit's folder with invented projects, to-dos, a brief and its texts, a care note and a journal entry, and fake calendar and mail, sharing the way you do now (your sharing settings and models.json copied in); `try KEY=VALUE` tries a change to a sharing setting on it first and says what the change would newly let out or hold back (the brief's texts by channel, OneDrive, the drafts a second opinion may take, the files a texted question may read). Your own config is never touched. `dryrun` is the dry-run side-effect detector: every preview and test mode (Kit's, and your desks' in .install/dryrun.d) run against a throwaway Kit of its own, naming any file one created, changed, or removed there; the self-test runs it each night; `bundle` (1.8.46) makes a support bundle: the files a failure needs with every value replaced by an invented one, the command run on them to see it still fails the same way, and a zip for you to look over and send",
@@ -1225,7 +1262,7 @@
     {
       "name": "kit-approvals",
       "area": "day",
-      "help": "Decisions waiting, one page: commitments to confirm, meeting actions, tools the new-tool alarm holds, ledgers Kit can't read, texts held or not sent, text-back changes waiting for a code, lessons, and brief tuning, each with the command that settles it (briefs/decisions-waiting.md); nothing is settled here",
+      "help": "Decisions waiting, one page: commitments to confirm, meeting actions, tools the new-tool alarm holds, ledgers Kit can't read, texts held or not sent, text-back changes waiting for a code, lessons, and brief tuning, each with the command that settles it (briefs/decisions-waiting.md); nothing is settled here; `short` (1.8.48) is the decisions-only brief: just what needs a yes, a no, or a date from you, a line each",
       "session": {
         "allow": ["", "*"],
         "allow_why": "It reads the desks and writes only its own page in briefs/."
@@ -1434,7 +1471,7 @@
     {
       "name": "kit-commands",
       "area": "ops",
-      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge",
+      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge; `needs NAME` (1.8.48) lists what one command needs, read from its code: files, settings, programs, and the ones it can do without",
       "session": {
         "allow": ["", "list", "list *", "show *", "check", "check *", "usage", "usage *"],
         "allow_why": "Listing, showing, checking, and the usage report only read the registry, the files written from it, and your session and shell history; sync writes a clone's files, so Claude Code asks."

@@ -1455,6 +1455,23 @@ def one_stretch(todos, spaces):
     return got, none
 
 
+def reserve(slots, t):
+    """(whether it fits, what's left of SLOTS): the to-do's one stretch in the smallest opening that holds it, then the
+    rest of its time in pieces."""
+    need, whole, left = t["minutes"], t["unbroken"], slots
+    if whole:
+        fits = sorted((x for x in slots if x[1] - x[0] >= dt.timedelta(minutes=whole)), key=lambda x: (x[1] - x[0], x[0]))
+        if not fits:
+            return False, slots
+        left = kit_slots.without(slots, [(fits[0][0], fits[0][0] + dt.timedelta(minutes=whole))])
+        need -= whole
+    if need > 0:
+        got, left = kit_slots.take_pieces(left, need)
+        if got is None:
+            return False, slots
+    return True, left
+
+
 def hm(minutes):
     minutes = int(round(minutes))
     h, m = divmod(abs(minutes), 60)
@@ -1507,18 +1524,24 @@ def fit_plan(day, raw, profile, wh, now=None):
     usable = int(free * pct)
     over = load - usable
     rest = rest_windows(day, horizon)
-    room, moves = {}, []
+    room, open_then, moves = {}, {}, []
     if over > 0:
         later = [day + dt.timedelta(days=i) for i in range(1, 8)]
         due_later = {}
         for t in [t for t in due_todos(horizon) if t["due"] > day]:
-            due_later[t["due"]] = due_later.get(t["due"], 0) + t["minutes"]
+            due_later.setdefault(t["due"], []).append(t)
         for d in later:
             noon = dt.datetime.combine(d, dt.time(12))
             if d in away or any(a <= noon < b for a, b in rest):
                 continue
             f, _, _ = open_minutes(d, meetings, spans, wh)
-            room[d] = int(f * pct) - due_later.get(d, 0)
+            room[d] = int(f * pct) - sum(t["minutes"] for t in due_later.get(d, []))
+            # Real time on that day, not just enough minutes in all (1.8.48): what's due then has its place first,
+            # the ones that need one stretch before the ones that don't.
+            slots = kit_slots.merged(stretches(d, meetings, spans, wh))
+            for t in sorted(due_later.get(d, []), key=lambda t: -t["unbroken"]):
+                slots = reserve(slots, t)[1]
+            open_then[d] = slots
         movable = [t for t in todos if t["due"] == day and not t["firm"]]
         for t in reversed(movable):                     # the lowest on your list first
             if over <= 0:
@@ -1526,8 +1549,10 @@ def fit_plan(day, raw, profile, wh, now=None):
             for d in sorted(room):
                 if t["work"] and d.weekday() >= 5:
                     continue
-                if room[d] >= t["minutes"]:
+                got, left = reserve(open_then[d], t)
+                if room[d] >= t["minutes"] and got:
                     room[d] -= t["minutes"]
+                    open_then[d] = left
                     moves.append({**t, "to": d})
                     over -= t["minutes"]
                     break

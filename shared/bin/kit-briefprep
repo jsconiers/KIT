@@ -49,6 +49,8 @@ stops the run.
                                  kit-meetload fit; to-do titles, [work] ones tagged; 1.8.42)
       briefs/extra-back.txt      back from leave: on your first two working days back, what happened while you were
                                  away and what's still yours (morning; kit-timeoff back; TIMEOFF_BACK; 1.8.42)
+      briefs/extra-power.txt     jobs of Kit's own that have waited a day or more for the charger (kit-power; 1.8.48)
+      briefs/extra-storage.txt   when free space will reach your reserve, if that's soon (kit-storage; 1.8.48)
       briefs/audience-RUN.json   once they're all written, who each section is for and what each place gets of it
                                  (kit-audience record; publishing and the audience preview read it; 1.8.41)
       (a test run keeps no state and marks nothing as shown)
@@ -114,6 +116,8 @@ def run(args, out=None, timeout=60):
 
 
 def before(mode, test):
+    if not test:
+        run(["kit-settings", "profile", "check"])                               # 1.8.48: one whose day has come goes back
     if mode == "morning":
         run(["kit-changes", "check", "--write"] + (["--no-save"] if test else []))
         run(["kit-tuning", "brief"] + (["--no-mark"] if test else []), out="extra-tuning.txt")
@@ -124,8 +128,12 @@ def before(mode, test):
         run(["kit-meetload", "fit", "brief"], out="extra-dayfit.txt", timeout=120)      # 1.8.42
         if setting("TIMEOFF_BACK", "on") != "off":
             run(["kit-timeoff", "back", "--brief", "--write"], out="extra-back.txt", timeout=240)   # 1.8.42
+    run(["kit-power", "brief"], out="extra-power.txt")                          # 1.8.48
+    run(["kit-storage", "brief"], out="extra-storage.txt", timeout=120)          # 1.8.48
     run(["kit-unsent", "brief"], out="extra-unsent.txt")
     run(["kit-approvals", "brief"], out="extra-approvals.txt")
+    if setting("DECISIONS_ONLY_BRIEF", "off") in ("on", "yes", "1"):
+        run(["kit-approvals", "short", "--write"])                              # 1.8.48
     for side in ("work", "church", "personal"):
         run(["kit-handoffs", "brief", mode, f"--{side}"] + (["--no-write"] if test else []),
             out=f"extra-handoffs-{side}.txt")

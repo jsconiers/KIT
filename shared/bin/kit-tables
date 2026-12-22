@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""kit-tables: the numbers in a document's tables, added up again (1.8.48), before someone else does.
+
+  kit-tables FILE... [--json]        totals and subtotals, a row's own total, quantity times price, each share of a total,
+                                     and a cell whose unit isn't its column's, in Word, Markdown, PowerPoint, or CSV.
+                                     Each cell that doesn't agree is named with what it says and what it comes to
+  kit-tables FILE --show             the tables it found, and how many numbers it could read in each
+
+Rounding is allowed for: a total may be off by half of the last place shown, for each cell in it; a whole number is
+taken as exact. A table with no total,
+price, or share has nothing to check, and it says so. The file is only read, and nothing leaves this computer. Exits 1 when
+a cell doesn't agree. Standard library only.
+"""
+import json
+import pathlib
+import sys
+import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_tables as kt  # noqa: E402
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0 if argv else 2
+    as_json, show = "--json" in argv, "--show" in argv
+    files = [a for a in argv if a not in ("--json", "--show")]
+    out, bad = [], 0
+    for f in files:
+        p = pathlib.Path(f).expanduser()
+        if p.suffix.lower() not in (".docx", ".md", ".txt", ".pptx", ".potx", ".csv") or not p.is_file():
+            print(f"kit-tables: {f}: " + ("not a Word, Markdown, PowerPoint, or CSV file" if p.is_file() else "no such file"), file=sys.stderr)
+            return 2
+        try:
+            got = kt.tables(p)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as x:
+            print(f"kit-tables: {f} can't be read ({type(x).__name__})", file=sys.stderr)
+            return 2
+        for t in got:
+            t["found"] = kt.check(t["rows"])
+            t["numbers"] = sum(1 for r in t["rows"] for c in r if kt.number(c))
+            bad += len(t["found"])
+        out.append((p.name, got))
+    if as_json:
+        print(json.dumps([{"file": n, "tables": [{k: t[k] for k in ("where", "numbers", "found")} for t in got]} for n, got in out], indent=1,
+                         ensure_ascii=False))
+        return 1 if bad else 0
+    for name, got in out:
+        n = sum(len(t["found"]) for t in got)
+        print(f"{name}: {len(got)} table{'s' if len(got) != 1 else ''}; " + (f"{n} cell{'s' if n != 1 else ''} that don't agree" if n else
+                                                                            "everything that can be checked agrees" if got else "nothing to check"))
+        for t in got:
+            if show:
+                print(f"  {t['where']}: {len(t['rows'])} rows, {t['numbers']} numbers")
+            for x in t["found"]:
+                print(f"  {t['where']}, row {x['row']}, column {x['col']}: says {x['says']}; {x['why']}" + (f" {x['is']}" if x["is"] else ""))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -5,6 +5,50 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- For authors: `kit-author copies` counts your own copies by title (ordered, sold, given, mailed, left) with what each cost
+  you; `price` shows what a title earns by format at a price you're thinking of, by KDP's published rates; `table` makes
+  the list and the price sign for a signing, then takes what sold off your copies; and `order` keeps books bought from
+  you directly: who, paid or not, the packing slip and label, and the day it went.
+- Two times held at once (`kit-holds pair`): the one you'd like and one to fall back on, with the day to let the fallback
+  go. The decisions list asks when that day comes.
+- A conversation saved for later (`kit-touch topic`): it comes up in the morning brief when a meeting with that person is on
+  the calendar, unless it doesn't suit who else will be there.
+- The decisions-only brief (`kit-approvals short`): just what needs a yes, a no, or a date from you, one line each.
+  DECISIONS_ONLY_BRIEF="on" writes it with every brief.
+- One agenda at two lengths (`kit-meetprep --lengths`): what fits in 15 minutes and in 30, who's needed at each, and what
+  moves to later.
+- `kit-tables` adds up the numbers in a document's tables again (totals, quantity times price, shares, units) and names each
+  cell that doesn't agree.
+- Settings profiles (`kit-settings profile`): a named set, such as traveling, switched on together until a day you give. A
+  setting you change in the meantime stays the way you left it.
+- On the settings page: Kit's schedule on a 24-hour line, with quiet hours shaded, runs that start together marked, and
+  their times changed right there; and what's new in the last releases, beside the setting it belongs to.
+- On battery, the library's nightly index and the restore rehearsal wait for the charger (`kit-power`; POWER_SAVER="off"
+  stops that). The brief, your texts, and the backup never wait.
+- `kit-storage` says when the disk will reach the free space you want to keep (STORAGE_RESERVE_GB), and which of Kit's own
+  folders are growing. The brief says so when it's within STORAGE_WARN_DAYS.
+- `kit-a11y` checks the pages Kit makes for what stops a screen reader, a keyboard, or large text.
+- `kit-commands needs NAME` lists what a command reads, writes, and calls, and which programs it can do without.
+
+### Changed
+- `kit-approvals` lists a pair of held times once it's time to choose.
+
+### Fixed
+- `kit-meetload fit` proposes moving a to-do that needs one stretch only to a day that has it, after what's due that day. It
+  went by the minutes alone, so two free hours in pieces counted.
+- Keeping a finished-looking to-do (`kit-queue apply "H1 keep"`) no longer hides another with the same title, and Kit asks
+  again when what it goes by changes.
+- `kit-queue apply` merges into a finished-looking item instead of stopping with an error, and won't merge one into itself.
+- A work item Kit proposes to drop starts its days of waiting only once the work side of the brief has gone. A personal text
+  that went was enough. When the work side goes later, on a resend, the count starts then.
+- A text logged while the log is being trimmed is kept, even when its turn doesn't come in time.
+- A restore rehearsal that runs past a day keeps its folder; Kit goes by a lock now, not by age.
+- `kit-cmdb diff` with two key columns no longer mixes up two rows whose keys read alike when joined.
+- `kit-schema extensions` catches an argument given twice, and one given by name that can only go by place.
+
 ## [1.8.47] - 2026-12-21
 
 ### Added

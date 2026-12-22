@@ -85,6 +85,12 @@ button.kcard .kn{font-size:.84rem;color:var(--muted);margin-top:auto;padding-top
 .kneeds li>span{flex:1 1 18rem}
 .kneeds .kdot{flex:none;width:.7rem;height:.7rem;border-radius:50%;background:var(--ok)}
 .kneeds .kdot.w{background:var(--warn)}
+.ksched th[scope=row]{min-width:12rem}.ksched td:nth-child(2){min-width:19rem;width:60%}
+.kline{display:block;width:100%;height:auto;background:var(--panel);border-radius:6px}
+thead .kline{background:none}.kline text{font-size:15px;fill:var(--muted)}
+.kline line{stroke:var(--line);stroke-width:1}.kline line.kev{stroke:var(--accent);stroke-width:3;stroke-dasharray:2 6}
+.kline circle{fill:var(--accent)}.kline circle.kc{fill:var(--card);stroke:var(--warn);stroke-width:3}.kline .kq{fill:var(--muted);opacity:.22}
+.ktime{display:flex;gap:.4rem;margin:.15rem 0}
 .kchips{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1rem}
 .kchips button{border-radius:999px;font-size:.9rem;min-height:2.2rem;padding:.2rem .85rem}
 details.ksub{border:1px solid var(--line);border-radius:14px;margin:0 0 .9rem;background:var(--card);box-shadow:var(--shadow)}
@@ -205,6 +211,8 @@ document.addEventListener('change',function(ev){var t=ev.target,it=item(t);if(is
 else if(it&&t.hasAttribute('data-pill')){$('.kin',it).value=$$('[data-pill]:checked',it).map(function(c){return c.value;}).join(' ');check(it);}
 else if(it&&t.hasAttribute('data-hour')){hours(it);}});
 function hours(it){var h=$$('[data-hour]',it),a=h[0].value,b=h[1].value;if(!!a!==!!b)return;$('.kin',it).value=a?a+'-'+b:'';check(it);}
+document.addEventListener('input',function(ev){var t=ev.target;if(!t.hasAttribute||!t.hasAttribute('data-was'))return;
+var b=$('button',t.parentNode);b.hidden=!t.value||t.value===t.getAttribute('data-was');b.removeAttribute('data-sure');b.textContent='Change';});
 window.addEventListener('beforeunload',function(ev){if(Object.keys(pending).length){ev.preventDefault();ev.returnValue='';}});
 var q=$('#kq'),show=$('#kshow'),oc=$('#kchanged'),found=$('#kfound'),nav=$('#knav');
 function open(name,push){if(!$('#p-'+name))name=nav.getAttribute('data-first');
@@ -261,6 +269,14 @@ document.documentElement.setAttribute('data-theme',next);b.querySelector('span')
 if(act==='undo-last'){var ub=$('#kundo-box');if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','1');b.textContent='Yes, put it back';return;}
 b.disabled=true;post('/api/undo',{confirm:true}).then(function(j){ub.textContent='';ub.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error));
 if(j.ok)setTimeout(function(){location.reload();},1500);});return;}
+if(act==='profile-off'){if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','1');b.textContent='Yes, switch back';return;}
+b.disabled=true;post('/api/profile/off',{confirm:true}).then(function(j){var pb=$('#kundo-box');pb.textContent='';
+pb.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error));if(j.ok)setTimeout(function(){location.reload();},1500);});return;}
+if(act==='retime'){var ti=$('input',b.parentNode),sb=$('#ksched-box'),sure=b.hasAttribute('data-sure');b.disabled=true;
+post('/api/schedule',{job:ti.getAttribute('data-job'),from:ti.getAttribute('data-was'),to:ti.value,confirm:sure}).then(function(j){b.disabled=false;
+sb.textContent='';sb.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error));if(!j.ok)return;
+if(!sure){b.setAttribute('data-sure','1');b.textContent='Yes, change it';b.focus();return;}
+setTimeout(function(){location.hash='schedule';location.reload();},1500);});return;}
 if(act==='reset'||act==='undo'){var it=item(b),inp=$('.kin',it);
 setVal(inp,it.getAttribute(act==='reset'?'data-default':'data-orig'));check(it);inp.focus();return;}
 if(act==='discard'){$$('.kitem[data-id]').forEach(function(it){if(pending[it.getAttribute('data-id')]){
@@ -426,6 +442,7 @@ def sub_title(src, items):
 
 
 ICONS = {
+    "schedule": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2",
     "start": "M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6", "setup": "M9 9a3 3 0 1 1 4 2.8c-.8.4-1 1-1 2.2M12 17.5v.01M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18",
     "delivery": "M4 12l16-8-6 16-3-6-7-2zM11 14l9-10", "briefs": "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5",
     "todos": "M4 6l1.5 1.5L8 5M4 13l1.5 1.5L8 12M4 19.5l1.5 1L8 18.5M12 6.5h8M12 13.5h8M12 19.5h8",
@@ -503,7 +520,91 @@ OFTEN = ("DELIVERY_PERSONAL", "DELIVERY_WORK", "QUIET_HOURS", "REST_DAY", "SKIP_
          "COST_BUDGET_MONTHLY", "SECOND_OPINION", "UPKEEP")
 
 
-def start_panel(items, wiz_left, problems, last, snaps):
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def days_said(days):
+    if len(days) == 7:
+        return "every day"
+    if days == [1, 2, 3, 4, 5]:
+        return "Mon to Fri"
+    return ", ".join(WEEKDAYS[d - 1] for d in days)
+
+
+def _minutes(t):
+    return int(t[:2]) * 60 + int(t[3:])
+
+
+def schedule_panel(jobs, items):
+    """Every run of Kit's on a 24-hour line (1.8.48): quiet hours shaded, runs that start together marked, times changed here."""
+    import kit_schedule
+    by = {s["name"]: s["value"] for s in items if s["kind"] == "config"}
+    quiet = re.fullmatch(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", (by.get("QUIET_HOURS") or "").strip())
+    shade = ""
+    if quiet:
+        a, b = (int(quiet.group(i)) * 60 + int(quiet.group(i + 1)) for i in (1, 3))
+        for x, w in ([(a, b - a)] if a < b else [(a, 1440 - a), (0, b)]):
+            shade += f'<rect class="kq" x="{x / 2:g}" y="0" width="{w / 2:g}" height="34"/>'
+    grid = "".join(f'<line x1="{h * 30}" y1="0" x2="{h * 30}" y2="34"/>' for h in range(0, 25, 3))
+    clash = kit_schedule.clashes(jobs)
+    together = {(n, at) for _d, at, names in clash for n in names}
+    near = lambda n, at: any(n == x and abs(_minutes(at) - _minutes(t)) < 5 for x, t in together)  # noqa: E731
+    rows = ""
+    for i, j in enumerate(jobs):
+        dots = "".join(f'<circle cx="{_minutes(t["at"]) / 2:g}" cy="17" r="{7 if near(j["name"], t["at"]) else 5.5}"'
+                       + (' class="kc"' if near(j["name"], t["at"]) else "") + "/>" for t in j["times"])
+        if j["every"]:
+            dots = '<line class="kev" x1="0" y1="17" x2="720" y2="17"/>'
+        said = f"every {j['every']} minutes" if j["every"] else "; ".join(f"{t['at']} {days_said(t['days'])}" for t in j["times"][:6]) \
+            + (f"; and {len(j['times']) - 6} more" if len(j["times"]) > 6 else "") or "when something else starts it"
+        edit = ""
+        if j["editable"] and len(j["times"]) <= 4:
+            edit = "".join(f'<span class="ktime"><label class="vh" for="kt-{i}-{n}">{e(j["name"])}, {e(days_said(t["days"]))}, starts at</label>'
+                           f'<input type="time" id="kt-{i}-{n}" value="{t["at"]}" data-was="{t["at"]}" data-job="{e(j["id"])}">'
+                           '<button type="button" class="ksmall" data-act="retime" hidden>Change</button></span>' for n, t in enumerate(j["times"]))
+        rows += (f'<tr><th scope="row">{e(j["name"])}<div class="note">{e(said)}</div></th><td><svg class="kline" viewBox="0 0 720 34" '
+                 f'aria-hidden="true">{shade}{grid}{dots}</svg></td><td>{edit}</td></tr>')
+    hours = "".join(f'<text x="{h * 30}" y="15" text-anchor="{"start" if h == 0 else "end" if h == 24 else "middle"}">{h:02d}</text>' for h in range(0, 25, 3))
+    rest = (by.get("REST_DAY") or "").strip()
+    notes = []
+    if quiet:
+        notes.append(f"Shaded: quiet hours, {e(by['QUIET_HOURS'])}. A run still starts; its text waits.")
+    if rest and rest.lower() not in ("off", "none"):
+        notes.append(f"On your rest day ({e(rest)}) texts and briefs wait until it ends; backups and checks still run.")
+    seen = {}
+    for d, at, names in clash:
+        seen.setdefault((at, tuple(names)), []).append(d)
+    notes += [f"Together at {at} ({e(days_said(ds))}): {e(' and '.join(names))}. Two runs of the brief take turns; anything else runs beside them."
+              for (at, names), ds in list(seen.items())[:6]]
+    body = (f'<div class="kscroll"><table class="kplain ksched"><thead><tr><th scope="col">Run</th><th scope="col"><span class="vh">The day</span>'
+            f'<svg class="kline" viewBox="0 0 720 20" aria-hidden="true">{hours}</svg></th><th scope="col">Starts at</th></tr></thead>'
+            f"<tbody>{rows}</tbody></table></div>") if jobs else '<p class="note">No scheduled runs were found on this computer.</p>'
+    if jobs and not any(j["editable"] for j in jobs):
+        body += '<p class="note">These are shown only: change a time in Task Scheduler, under Kit.</p>'
+    return ('<section class="kpanel" id="p-schedule" aria-labelledby="h-schedule" hidden><h2 id="h-schedule">Schedule</h2>'
+            '<p class="note kgroup-help">When each of Kit\'s runs starts. Changing a time here changes only that; what runs and on which '
+            'days stay as they are.</p>' + ("<ul>" + "".join(f"<li>{n}</li>" for n in notes) + "</ul>" if notes else "")
+            + f'<div id="ksched-box" aria-live="polite"></div>{body}</section>')
+
+
+def first_part(what):
+    """A changelog line's first sentence, or its title when that's long."""
+    s = re.split(r"(?<=[a-z0-9)])\. (?=[A-Z])", what)[0].rstrip(".") + "."
+    return s if len(s) <= 240 else re.split(r": ", s)[0].rstrip(".") + "."
+
+
+def new_list(news, items):
+    by = {s["name"]: s["label"] for s in items if s["kind"] == "config"}
+    out = ""
+    for version, _day, rows in news[:2]:
+        out += f"<h3>New in {e(version)}</h3><ul class=\"kneeds\">" + "".join(
+            f'<li><span>{e(first_part(what))}</span>'
+            + "".join(f'<button type="button" data-act="go" data-key="{k}">{e(by[k])}</button>' for k in keys[:3] if k in by) + "</li>"
+            for what, keys in rows[:8]) + "</ul>"
+    return out
+
+
+def start_panel(items, wiz_left, problems, last, snaps, news=(), profile=None):
     """The page's front: what needs you, your last change and how to undo it, the areas, and the settings people change."""
     need = []
     if wiz_left:
@@ -519,6 +620,11 @@ def start_panel(items, wiz_left, problems, last, snaps):
         need.append(("", f"Last saved here: {e(what)} ({e(when)})." + (f" {e(last['why'][0].upper() + last['why'][1:])}, so use Snapshots to "
                                                                       "go back." if last["why"] else ""),
                      "" if last["why"] else '<button type="button" data-act="undo-last">Undo it</button>'))
+    on = (profile or {}).get("on")
+    if on:
+        need.append(("w", f"The {e(on['name'])} profile is on: {len(on['was'])} setting{'s' if len(on['was']) != 1 else ''} changed"
+                     + (f", until {e(on['until'])}" if on.get("until") else "") + ".",
+                     '<button type="button" data-act="profile-off">Switch back</button>'))
     if not any(k == "w" for k, _t, _b in need):
         need.insert(0, ("", "Nothing needs you: every setting is one Kit understands.", ""))
     rows = "".join(f'<li><i class="kdot{" w" if k else ""}" aria-hidden="true"></i><span>{t}</span>{b}</li>' for k, t, b in need)
@@ -535,7 +641,8 @@ def start_panel(items, wiz_left, problems, last, snaps):
             '<p class="note kgroup-help">Look for a setting in your own words (“fewer texts at night”), or start from an area. '
             'Nothing is saved until you review it.</p>'
             f'<h3 id="kneeds-h">Right now</h3><ul class="kneeds" aria-labelledby="kneeds-h">{rows}</ul><div id="kundo-box" aria-live="polite"></div>'
-            f'<h3>Areas</h3><div class="kgrid">{cards}</div><h3>Often changed</h3><div class="kchips">{often}</div></section>')
+            f'<h3>Areas</h3><div class="kgrid">{cards}</div><h3>Often changed</h3><div class="kchips">{often}</div>'
+            f'{new_list(news, items)}</section>')
 
 
 def sees_panel(items):
@@ -611,7 +718,7 @@ def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css=
     nav = ('<nav id="knav" aria-label="Settings sections" data-first="' + ("setup" if 'id="kwiz" open' in wizard else "start") + '"><ul>' + nav_button("start", "Start")
            + (nav_button("setup", "Setup questions", wiz_left) if wiz_left else nav_button("setup", "Setup questions"))
            + '<li class="kh">Settings</li>' + "".join(navs) + '<li class="kh">At a glance</li>'
-           + nav_button("sees", "Who sees what") + nav_button("models", "Models") + nav_button("rules", "Permissions")
+           + nav_button("schedule", "Schedule") + nav_button("sees", "Who sees what") + nav_button("models", "Models") + nav_button("rules", "Permissions")
            + '<li class="kh">Tools</li>' + nav_button("snapshots", "Snapshots", len(snaps)) + nav_button("review", "Review loop")
            + (nav_button("second", "Second opinion") if second_html else "") + "</ul></nav>")
     top = (f'<header class="ktop"><h1>Kit settings</h1>'
@@ -628,7 +735,7 @@ def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css=
     review = f'<section class="kpanel" id="p-review" aria-labelledby="krev-h" hidden>{review_html}</section>'
     if second_html:
         review += f'<section class="kpanel" id="p-second" aria-labelledby="kso-h" hidden>{second_html}</section>'
-    glance = sees_panel(items) + models_panel(*more.get("models", ([], "Not looked up"))) \
+    glance = schedule_panel(more.get("schedule") or [], items) + sees_panel(items) + models_panel(*more.get("models", ([], "Not looked up"))) \
         + rules_panel(*more.get("rules", ({}, "Not looked up")))
     foot = (f'<p class="note">{c["set"]} changed from the shipped default, {c["not set"]} not set. This page is on this computer only, '
             f'and stops after {idle_text} idle.</p>')
@@ -643,6 +750,6 @@ def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css=
             f'<meta name="color-scheme" content="light dark">'
             f'<meta name="kit-csrf" content="{e(csrf)}"><title>Kit settings</title>'
             f'<style nonce="{nonce}">{CSS}{extra_css}</style></head><body>{top}'
-            f'<div class="klayout">{nav}<main id="kmain">{start_panel(items, wiz_left, more.get("problems") or [], more.get("last"), snaps)}{setup}'
+            f'<div class="klayout">{nav}<main id="kmain">{start_panel(items, wiz_left, more.get("problems") or [], more.get("last"), snaps, more.get("new") or [], more.get("profile"))}{setup}'
             f'{"".join(panels)}{glance}{snapshots_panel(snaps)}{review}{foot}</main></div>'
             f'{barhtml}<script nonce="{nonce}">{extra_js}{JS}</script></body></html>')

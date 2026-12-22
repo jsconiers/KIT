@@ -153,4 +153,13 @@ foreach ($c in $names) {
         Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
     }
 }
+
+# Kit's own heavy jobs that waited while this computer was on battery (kit-power; 1.8.48): run now that it's plugged in,
+# apart from this check. Nothing when none waited, or it's still on battery.
+$kitPower = Join-Path $KitHome ".install\shared\bin\kit-power"
+$powerState = Join-Path $KitHome ".install\state\power.json"
+if ((Test-Path -LiteralPath $powerState) -and (Test-Path -LiteralPath $kitPower)) {
+    $py = Resolve-Python
+    if ($py) { Start-Process -FilePath $py.Exe -ArgumentList (@($py.Args) + @("`"$kitPower`"", "resume")) -WindowStyle Hidden | Out-Null }
+}
 exit 0

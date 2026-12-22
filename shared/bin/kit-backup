@@ -280,7 +280,8 @@ def walk(root, skip_under=None):
             if f in SKIP_NAMES or f.endswith(SKIP_SUFFIXES):
                 continue
             p = pathlib.Path(dirpath, f)
-            if p.is_symlink() or not p.is_file() or (rel_dir / f).as_posix() in SKIP_FILES:
+            if p.is_symlink() or not p.is_file() or (rel_dir / f).as_posix() in SKIP_FILES \
+                    or f.startswith(".sent-texts-"):       # a text waiting for its turn in the log (kit_texts)
                 continue
             out.append((rel_dir / f).as_posix())
     return sorted(out)
@@ -797,6 +798,7 @@ def offsite(to=None, check_only=False, allow_plain=False):
 
 # ---------------------------------------------------------------- 1.8.42: the restore rehearsal
 REHEARSE_PREFIX = "kit-backup-restore-"      # its own (1.8.43): kit-rehearse and kit_ledger use kit-rehearse-
+REHEARSE_LOCK = "in-use.lock"                # held for as long as the rehearsal runs (1.8.48)
 REHEARSE_OWNER = "owner.json"                # who made the folder; a sweep deletes nothing without it
 LEDGER_SKIP = (".git/", ".install/", "briefs/", "library/", "node_modules/")
 LEDGER_NEVER = (".install/tmp/", ".install/cache/", ".install/logs/", ".install/shared/", ".install/kit/",
@@ -835,28 +837,46 @@ def rehearse_days():
         return 30
 
 
+def _ledger():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_ledger
+    return kit_ledger
+
+
 def _own(scratch):
-    """Note in a rehearsal's throwaway folder that this Kit's rehearsal made it, when, and in which process."""
+    """Note in a rehearsal's throwaway folder that this Kit's rehearsal made it, when, and in which process, and lock
+    it. Returns the open lock: it's held until the rehearsal ends, however it ends."""
+    kit_ledger = _ledger()
+    lock = open(scratch / REHEARSE_LOCK, "a+", encoding="utf-8")
+    kit_ledger._take(lock, 0)
     (scratch / REHEARSE_OWNER).write_text(json.dumps({
         "made_by": "kit-backup rehearse", "kit": str(KIT), "pid": os.getpid(),
         "at": datetime.datetime.now().isoformat(timespec="seconds")}) + "\n", encoding="utf-8")
+    return lock
 
 
 def _abandoned(d):
-    """Whether D is a throwaway folder of this Kit's whose rehearsal is over: its record says so, and the process
-    that made it is gone (on Windows, or after a day, when the number may be another program's: by its age)."""
+    """Whether D is a throwaway folder of this Kit's whose rehearsal is over: its record says so, and nobody holds its
+    lock (1.8.48: a restore that ran past a day lost its folder, by its age). One an older Kit made has no lock: it's
+    over once the process that made it is gone, and on Windows never known, so it's left alone."""
     if not d.is_dir() or d.is_symlink():
         return False
     try:
         who = json.loads((d / REHEARSE_OWNER).read_text(encoding="utf-8"))
         if who["made_by"] != "kit-backup rehearse" or who["kit"] != str(KIT):
             return False
-        hours = (datetime.datetime.now() - datetime.datetime.fromisoformat(who["at"])).total_seconds() / 3600
         pid = int(who["pid"])
     except (OSError, ValueError, KeyError, TypeError):
         return False
-    if os.name == "nt" or hours > 24:
-        return hours > 24
+    if (d / REHEARSE_LOCK).is_file():
+        kit_ledger = _ledger()
+        try:
+            with open(d / REHEARSE_LOCK, "a+", encoding="utf-8") as f:
+                return kit_ledger._take(f, 0)
+        except OSError:
+            return False
+    if os.name == "nt":
+        return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -1006,9 +1026,9 @@ def run_rehearsal(arg=None):
                 pass
     started = datetime.datetime.now()
     scratch = pathlib.Path(tempfile.mkdtemp(prefix=REHEARSE_PREFIX))
-    report, failure = None, ""
+    report, failure, lock = None, "", None
     try:
-        _own(scratch)
+        lock = _own(scratch)
         sink = io.StringIO()
         try:
             with contextlib.redirect_stdout(sink):
@@ -1021,6 +1041,8 @@ def run_rehearsal(arg=None):
         except (OSError, RuntimeError, ValueError, tarfile.TarError, CryptoError) as e:
             failure = f"{type(e).__name__}: {e}".replace(str(scratch), "the throwaway folder")
     finally:
+        if lock:
+            lock.close()                     # first: Windows keeps an open file's folder
         shutil.rmtree(scratch, ignore_errors=True)
         for sig, handler in old.items():
             try:
@@ -1048,6 +1070,12 @@ def rehearse(arg=None, auto=False, brief=False, as_json=False):
     last = _status().get("rehearsal")
     last = last if isinstance(last, dict) else {}
     result = report = None
+    if auto and rehearsal_due():              # it can wait for the charger; the backup itself never does (1.8.48)
+        _ledger()
+        import kit_power
+        if kit_power.wait(KIT, "rehearsal", ["kit-backup", "rehearse", "--auto"]):
+            return 0
+        kit_power.done(KIT, "rehearsal")
     if (auto and rehearsal_due()) or (not auto and not brief):
         result, report = run_rehearsal(arg)
         if result is None:

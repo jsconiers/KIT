@@ -73,35 +73,46 @@ def expire():
 
 def _rewrite(add):
     """The trim and the append as one change, under one lock (1.8.46): a text logged while another run trimmed was
-    lost with the old copy that run wrote back. A text whose turn doesn't come is put at the end of the file as it
-    is."""
+    lost with the old copy that run wrote back. A text whose turn doesn't come waits in a file of its own beside
+    the log (1.8.48: it was put at the end of the log, which the run that held the lock then replaced); every reader
+    counts it, and the next one to hold the lock takes it in."""
     try:
         import kit_ledger
         path = sent_log()
-        if add is None and not path.exists():
+        if add is None and not path.exists() and not _waiting(path):
             return
+        path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with kit_ledger.locked(path, kit=kit_dir(), desk="kit_texts", wait=10):
                 _rewrite_held(path, add)
         except kit_ledger.LedgerBusy:
             if add is not None:
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-                with os.fdopen(fd, "a", encoding="utf-8") as f:
+                fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".sent-texts-", suffix=".part")
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(json.dumps(add) + "\n")
+                os.replace(tmp, tmp[:-len(".part")] + WAITING)      # whole before a reader can see it
     except Exception:  # noqa: BLE001 - keeping a copy never stops a text
         pass
+
+
+WAITING = ".waiting"
+
+
+def _waiting(path):
+    return sorted(path.parent.glob(".sent-texts-*" + WAITING)) if path.parent.is_dir() else []
 
 
 def _rewrite_held(path, add):
     tmp = None
     try:
-        if add is None and not path.exists():
+        waited = _waiting(path)
+        if add is None and not path.exists() and not waited:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
         cutoff = time.time() - keep_days() * 86400
-        rows = _read(path)
+        rows = sorted(_read(path) + [r for w in waited for r in _read(w)], key=lambda r: r.get("t", 0))
         keep = [r for r in rows if r.get("t", 0) >= cutoff]
-        if add is None and len(keep) == len(rows):
+        if add is None and len(keep) == len(rows) and not waited:
             return
         if add is not None:
             keep.append(add)
@@ -112,6 +123,8 @@ def _rewrite_held(path, add):
         tmp = None
         if os.name != "nt":
             os.chmod(path, 0o600)
+        for w in waited:                     # in the log now
+            w.unlink()
     finally:
         if tmp and os.path.exists(tmp):
             os.unlink(tmp)
@@ -135,7 +148,8 @@ def _read(path):
 def sent(days=7):
     expire()
     cutoff = time.time() - days * 86400
-    return [r for r in _read(sent_log()) if r.get("t", 0) >= cutoff]
+    rows = _read(sent_log()) + [r for w in _waiting(sent_log()) for r in _read(w)]
+    return [r for r in sorted(rows, key=lambda r: r.get("t", 0)) if r.get("t", 0) >= cutoff]
 
 
 # ------------------------------------------------------------------ what didn't go

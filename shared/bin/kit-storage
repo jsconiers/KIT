@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""kit-storage: when the disk will run short, from how fast it's filling (1.8.48).
+
+  kit-storage                free space now, the day it reaches your reserve at the recent pace, and what's growing
+  kit-storage sample         note today's sizes (each run of the brief does this once a day)
+  kit-storage brief          a line for the brief when the reserve is within STORAGE_WARN_DAYS (45) days, or passed
+  kit-storage --json
+
+The reserve is STORAGE_RESERVE_GB (25). The pace is the middle of the changes from day to day over the last 30 days, so one
+big download doesn't set it; it takes 7 days of notes before it says a date. What's growing is Kit's own: the backups, the
+library's index and its media, briefs, logs, and the rest of Kit's folder. Sizes only: it never lists or opens a file, and it
+deletes nothing. Standard library only.
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import shutil
+import statistics
+import sys
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+DATA = KIT / ".install/state/storage.json"
+GB, NEED, KEEP = 1024 ** 3, 7, 120
+
+
+def setting(key, default):
+    v = os.environ.get(key)
+    if not v:
+        try:
+            m = re.search(rf'^\s*{key}="?([^"\n]*)"?', (KIT / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace"), re.M)
+            v = m.group(1).strip() if m else ""
+        except OSError:
+            v = ""
+    try:
+        return float(v) if v and float(v) >= 0 else default
+    except ValueError:
+        return default
+
+
+def today():
+    return os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+
+
+def size(p):
+    total = 0
+    for d, dirs, files in os.walk(str(p), onerror=lambda e: None):
+        dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(d, x))]
+        for f in files:
+            try:
+                s = os.lstat(os.path.join(d, f))
+                total += getattr(s, "st_blocks", 0) * 512 or s.st_size
+            except OSError:
+                pass
+    return total
+
+
+def places():
+    out = {"backups": KIT.parent / "kit-backups", "the library's index": KIT / "library", "briefs": KIT / "briefs",
+           "logs": KIT / ".install/logs", "projects": KIT / "artifacts"}
+    try:
+        m = re.search(r'^\s*BACKUP_DIR="?([^"\n]+)"?', (KIT / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace"), re.M)
+        if m:
+            out["backups"] = pathlib.Path(os.path.expanduser(m.group(1).strip()))
+    except OSError:
+        pass
+    return out
+
+
+def load():
+    try:
+        rows = json.loads(DATA.read_text(encoding="utf-8"))
+        return [r for r in rows if isinstance(r, dict) and r.get("day") and isinstance(r.get("free"), (int, float))]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def sample():
+    rows = load()
+    if rows and rows[-1]["day"] == today():
+        return rows
+    sizes = {k: size(p) for k, p in places().items() if p.is_dir()}
+    sizes["the rest of Kit"] = max(0, size(KIT) - sum(size(p) for p in places().values() if KIT in p.parents and p.is_dir()))
+    rows = (rows + [{"day": today(), "free": shutil.disk_usage(str(KIT)).free, "sizes": sizes}])[-KEEP:]
+    DATA.parent.mkdir(parents=True, exist_ok=True)
+    tmp = DATA.with_name(f".{DATA.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(rows) + "\n", encoding="utf-8")
+    os.replace(str(tmp), str(DATA))
+    return rows
+
+
+def pace(points):
+    """GB a day from [(day, bytes)]: the middle of the day-to-day changes, or None with too few."""
+    pts = [(dt.date.fromisoformat(d), v) for d, v in points]
+    if len(pts) < 2 or (pts[-1][0] - pts[0][0]).days < NEED - 1 or len(pts) < NEED // 2 + 1:
+        return None
+    steps = [(b[1] - a[1]) / max(1, (b[0] - a[0]).days) for a, b in zip(pts, pts[1:])]
+    return statistics.median(steps) / GB
+
+
+def forecast(rows):
+    last = dt.date.fromisoformat(rows[-1]["day"])
+    recent = [r for r in rows if (last - dt.date.fromisoformat(r["day"])).days <= 30]
+    free, reserve = rows[-1]["free"] / GB, setting("STORAGE_RESERVE_GB", 25)
+    going = pace([(r["day"], r["free"]) for r in recent])
+    days = None if going is None or going >= -0.001 else max(0, int((free - reserve) / -going))
+    if free <= reserve:
+        days = 0
+    grow = []
+    for name in rows[-1].get("sizes", {}):
+        pts = [(r["day"], r["sizes"][name]) for r in recent if name in r.get("sizes", {})]
+        g = pace(pts)
+        grow.append({"name": name, "gb": round(rows[-1]["sizes"][name] / GB, 2), "gb_a_week": None if g is None else round(g * 7, 2)})
+    grow.sort(key=lambda x: (-(x["gb_a_week"] or 0), -x["gb"]))
+    return {"free_gb": round(free, 1), "reserve_gb": reserve, "gb_a_day": None if going is None else round(going, 3), "days": days,
+            "reaches": (last + dt.timedelta(days=days)).isoformat() if days is not None else None, "notes": len(rows), "growing": grow}
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__)
+        return 0
+    if argv[:1] == ["sample"]:
+        sample()
+        return 0
+    if argv and argv != ["--json"] and argv != ["brief"]:
+        print("kit-storage: no such command (kit-storage --help)", file=sys.stderr)
+        return 2
+    rows = sample()
+    f = forecast(rows)
+    if argv == ["--json"]:
+        print(json.dumps(f, indent=1))
+        return 0
+    top = [g for g in f["growing"] if (g["gb_a_week"] or 0) >= 0.05][:3]
+    says = "; ".join(f"{g['name']} +{g['gb_a_week']:.1f} GB a week" for g in top)
+    if argv == ["brief"]:
+        if f["days"] is not None and f["days"] <= setting("STORAGE_WARN_DAYS", 45):
+            print("Storage")
+            print("- " + (f"Under your {f['reserve_gb']:g} GB reserve now: {f['free_gb']:g} GB free" if f["days"] == 0 else
+                          f"{f['free_gb']:g} GB free; at this pace it reaches your {f['reserve_gb']:g} GB reserve about "
+                          f"{dt.date.fromisoformat(f['reaches']):%a %d-%b-%Y}") + (f". Kit's own: {says}" if says else "") + ".")
+        return 0
+    print(f"{f['free_gb']:g} GB free; your reserve is {f['reserve_gb']:g} GB.")
+    print(f"It takes about a week of daily notes to say when ({f['notes']} so far)." if f["gb_a_day"] is None and f["days"] is None else
+          "You're under the reserve now." if f["days"] == 0 else "It isn't filling up at the recent pace." if f["days"] is None else
+          f"At the recent pace ({-f['gb_a_day']:.2f} GB a day) it gets there about {dt.date.fromisoformat(f['reaches']):%a %d-%b-%Y}.")
+    for g in f["growing"]:
+        print(f"  {g['name']}: {g['gb']:g} GB" + ("" if g["gb_a_week"] is None else f", {g['gb_a_week']:+.2f} GB a week"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

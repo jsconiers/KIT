@@ -524,6 +524,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `CONNECTION_URL` | unset | The address the connection check probes; unset uses `ANTHROPIC_BASE_URL`, else the Anthropic API, through `HTTPS_PROXY` when set |
 | `WRAP_WORKDAYS` | "1 2 3 4 5" | The end-of-day wrap's working days (1 = Monday), for "the next working day" |
 | `WRAP_UNFINISHED` | on | The end-of-day wrap's five-minute walk-through (1.8.40): follow-ups not yet filed, promises not settled, and drafts waiting on a decision; `off` leaves it out |
+| `DECISIONS_ONLY_BRIEF` | off | With each brief, also write briefs/decisions-only.md: only what needs a yes, a no, or a date (`kit-approvals short`; 1.8.48) |
+| `POWER_SAVER` | on | On battery, the library's nightly index and the restore rehearsal wait for the charger (`kit-power`; 1.8.48); `off` lets everything run |
+| `STORAGE_RESERVE_GB`, `STORAGE_WARN_DAYS` | 25, 45 | The free space to keep, and how many days ahead the brief warns it's running short (`kit-storage`; 1.8.48) |
 | `WRAP_START` | on | The end-of-day wrap's one thing to start on next, with its document and where you stopped (1.8.47); `off` leaves it out |
 | `RUN_TIMEOUT_EOD` | 300 s | macOS: time limit for `kit-wrap` in the end-of-day run (with `EOD_MODEL="on"`, `RUN_TIMEOUT` applies instead) |
 | `PPMX_PULSE`, `PPMX_PULSE_DAY`, `PPMX_PULSE_SCOPE`, `PPMX_PULSE_TIMEOUT` | off, 1, all, 300 s | The PPM Express pulse in the morning brief on this weekday (1 = Monday), for all projects, `mine`, or named portfolios and programs, and its time limit |
@@ -597,6 +600,14 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   bring --date tomorrow`. `kit-errands add ... --bring "the receipt"` puts a thing with its errand.
 - **The time things take (1.8.47):** `todo done 3 --took 45m`; `todo times "weekly report"` once there are five. `kit-errands
   done E1 --waited 20m` learns a place's usual line after three visits. Kept in times.json, readable only by you.
+- **Two held times (1.8.48):** `kit-holds pair "Vendor call" --first "2027-01-12 10:00" --fallback "2027-01-14 14:00"`, `kit-holds
+  open all`, and later `kit-holds settle 1 first`.
+- **Saved for a conversation (1.8.48):** `kit-touch topic "Lee Poe" "the reading group" --not-with Pat`; `kit-touch topics`.
+- **Settings profiles (1.8.48):** `kit-settings profile save traveling EOD=off QUIET_HOURS=21:00-08:00`, then `kit-settings profile
+  on traveling --until 2027-01-15`. It switches back with the first brief after that day.
+- **Tables that add up (1.8.48):** `kit-tables DOCUMENT.docx` before a cost table goes out.
+- **One agenda, two lengths (1.8.48):** a file of lines like "- Choose the vendor ~10m [must] (Dana, Lee)", then
+  `kit-meetprep --lengths AGENDA.md`.
 - **The latest safe start (1.8.47):** `kit-meetload start "The deck" --due "2027-01-15 17:00" --steps "draft 3h; review wait
   2d; fix 1h"`.
 - **Expiry list:** `kit-expiry add NAME --date YYYY-MM-DD --warn 30` for tokens, logins, domains,
@@ -806,6 +817,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   changes and a series' style sheet.
 - **Studio time (1.8.47):** read a page or two aloud and time it, then `kit-author studio "TITLE" --sample PAGE.txt --took
   4:05 --file BOOK.docx`, with `--retakes 25%`, `--break 10m --every 50m`, and `--session 2h` when they differ.
+- **Your own copies and orders (1.8.48):** `kit-author copies "TITLE" ordered 50 --cost 212.40`, `kit-author price --list 14.99
+  --pages 240`, `kit-author table "Book fair" --date 2027-02-06 --bring "TITLE=20@15"`, and `kit-author order "TITLE" --to NAME
+  --price 18 --shipping 5`. KDP's rates are the published US ones; author/print-rates.json overrides them.
 - **Signing books (1.8.47):** `kit-author sign "TITLE" "NAME" --for colleague --length short`, then `--use ID` for the one
   you wrote. `kit-author sign mine add "TEXT"` keeps lines of your own, which come first, and `kit-author sign "TITLE" card`
   saves a page for your phone that needs no connection. The people it can be for: reader, buyer, colleague, friend,

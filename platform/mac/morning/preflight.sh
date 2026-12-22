@@ -89,3 +89,10 @@ for C in ${=PREFLIGHT_CONNECTORS:-}; do
     rm -f "$LOGDIR/signin-$C"
   fi
 done
+
+# 3. Kit's own heavy jobs that waited while this computer was on battery (kit-power; 1.8.48): run now that it's plugged
+# in, apart from this check and at low priority. Nothing when none waited, or it's still on battery.
+KITPOWER="$KIT/.install/shared/bin/kit-power"
+if [ -s "$KIT/.install/state/power.json" ] && [ -f "$KITPOWER" ]; then
+  nohup nice -n 10 python3 "$KITPOWER" resume >> "$LOG" 2>&1 &!
+fi

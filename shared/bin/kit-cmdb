@@ -412,8 +412,10 @@ def cmd_diff(a):
         unresolved.append({"key": " / ".join(x or "(blank)" for x in k), "rows": [len(o), len(n)],
                            "gone": len(gone), "new": len(came)})
     differ = [u for u in unresolved if u["gone"] or u["new"]]
-    ob = {" / ".join(k): v[0] for k, v in og.items() if k not in unsure}
-    nb = {" / ".join(k): v[0] for k, v in ng.items() if k not in unsure}
+    # The key stays its separate parts until it's printed (1.8.48): "U / V" + "W" and "U" + "V / W" were one key.
+    said = lambda k: " / ".join(json.dumps(x, ensure_ascii=False) if len(k) > 1 and " / " in x else x for x in k)  # noqa: E731
+    ob = {k: v[0] for k, v in og.items() if k not in unsure}
+    nb = {k: v[0] for k, v in ng.items() if k not in unsure}
     added = sorted(k for k in nb if k not in ob)
     removed = sorted(k for k in ob if k not in nb)
     changed = []
@@ -421,7 +423,8 @@ def cmd_diff(a):
         diffs = [(nc.get(c, c), ob[k].get(c, ""), nb[k].get(c, "")) for c in nc if c not in parts
                  and ob[k].get(c, "") != nb[k].get(c, "")]
         if diffs:
-            changed.append((k, diffs))
+            changed.append((said(k), diffs))
+    added, removed = [said(k) for k in added], [said(k) for k in removed]
     by = norm(a.by) if a.by else None
     moved = []
     if by:

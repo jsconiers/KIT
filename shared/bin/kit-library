@@ -113,7 +113,7 @@ APP_COMMANDS = {"index", "flush", "mirror", "fetch", "--check"}
 WORK_CLASSES = {"work", "confidential"}
 TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing")
+               "author/blurbs", "author/signing", "author/sales")
 TEXT_CLOSED_KINDS = ("letters", "receipts")
 SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
 NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material
@@ -1065,6 +1065,12 @@ def cmd_index(argv):
     colls = [collection(cfg, n) for n in names] if names else list(cfg["collections"])
     if not colls:
         raise Fail("no collections yet: kit-library add NAME FOLDER")
+    if quiet and not names and minutes:       # the nightly run, not one you asked for (1.8.48)
+        import kit_power
+        if kit_power.wait(KIT, "library", ["kit-library", "index"] + argv + ["--quiet", "--max-minutes", str(minutes)]):
+            log("index: on battery, so it waits for power (kit-power)")
+            return 0
+        kit_power.done(KIT, "library")
     say = (lambda m: None) if quiet else print
     started = time.time()
     deadline = started + minutes * 60 if minutes else None

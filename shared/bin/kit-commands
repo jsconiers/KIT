@@ -9,6 +9,10 @@ run without asking.
       One command (a subcommand works too: "kit-commands show kit-library deliver"): what it does, where it works,
       whether it's on the PATH, the Claude Code rules Kit's installer adds for it in a session (allowed, asks) and
       why, and whether Kit's unattended runs are denied it.
+  kit-commands needs NAME [--json]
+      What one command needs (1.8.48), read from its code: the files it reads and writes in Kit's folder, the settings,
+      the programs it calls and the ones it can do without, and the other commands and shared code it uses. It can miss
+      what's put together as it runs; DEPENDENCIES.md says what to do without a program.
   kit-commands check [--root DIR]
       Exit 1, with each problem, when the registry has a mistake, a command in shared/bin isn't registered (or a
       registered one is missing), a generated list has drifted from the registry (the README's tables, the
@@ -258,6 +262,27 @@ def cmd_usage(reg, args):
     return 0
 
 
+def cmd_needs(root, args):
+    import kit_needs
+    got = kit_needs.needs(args.name, root / "shared")
+    if not got:
+        print(f"kit-commands: no command {args.name!r} written in Python (kit-commands list)", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(got, indent=1))
+        return 0
+    print(f"{args.name} needs Python 3.8, and:")
+    for key, title in (("reads", "Reads"), ("writes", "Writes"), ("settings", "Settings"), ("programs", "Programs"),
+                       ("can_do_without", "Programs it can do without"), ("commands", "Kit commands"), ("modules", "Shared code")):
+        if got[key]:
+            print(textwrap.fill(f"{title}: " + ", ".join(got[key]), width=width(), subsequent_indent="    ", break_on_hyphens=False,
+                                break_long_words=False))
+    if not any(got[k] for k in ("programs", "can_do_without")):
+        print("No other programs.")
+    print("(Read from the code: something put together as it runs may be missing.)")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="kit-commands", description="Kit's command registry.")
     sp = ap.add_subparsers(dest="cmd")
@@ -270,6 +295,10 @@ def main():
     s.add_argument("name", nargs="+")
     s.add_argument("--json", action="store_true")
     s.add_argument("--root")
+    n = sp.add_parser("needs")
+    n.add_argument("name")
+    n.add_argument("--json", action="store_true")
+    n.add_argument("--root")
     c = sp.add_parser("check")
     c.add_argument("--root")
     y = sp.add_parser("sync")
@@ -286,6 +315,8 @@ def main():
         ap.print_help()
         return 2
     root = pathlib.Path(args.root).resolve() if args.root else kc.ROOT
+    if args.cmd == "needs":
+        return cmd_needs(root, args)
     if args.cmd == "check":
         bad = kc.check(root)
         for p in bad:

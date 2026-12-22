@@ -24,6 +24,13 @@
                                      promised, your last note, and their good hours in your time
   kit-touch called NAME [--note TEXT] | calls drop NAME
                                      it's made (a tracked person's last contact is noted too), or it isn't needed
+  kit-touch topic NAME "WHAT" [--alone] [--not-with "NAME, NAME"] [--work]
+                                     something you're saving for the next time you talk (1.8.48). --alone: not with
+                                     anyone else there; --not-with: not with them there
+  kit-touch topics [NAME] [--days 7] [--json FILE]
+                                     what you're saving, by person; and for each one coming up on the calendar in that
+                                     time, what suits who'll be there (the names in its title, and how many are invited)
+  kit-touch topic done NAME N        you've talked about it
   kit-touch brief [--weekly]         lines for the brief ("Keep in touch"); the first "Text:" line is for
                                      the short text
   kit-touch --check                  one line for kit doctor
@@ -629,10 +636,111 @@ def calls_due(d):
             if c.get("by") and c["by"] <= today().isoformat()]
 
 
+def cmd_topic(argv):
+    argv, d = list(argv), load()
+    rows = d.setdefault("topics", [])
+    if argv[:1] == ["done"]:
+        if len(argv) < 3 or not argv[-1].isdigit():
+            raise Fail("kit-touch topic done NAME N")
+        name = " ".join(argv[1:-1])
+        mine = [r for r in rows if norm(name) in (norm(r["name"]), norm(r["name"].split()[0]))]
+        if len({norm(r["name"]) for r in mine}) > 1:
+            raise Fail(f"more than one {name}: " + ", ".join(sorted({r['name'] for r in mine})))
+        if not 1 <= int(argv[-1]) <= len(mine):
+            raise Fail(f"no topic {argv[-1]} for {name} (kit-touch topics {name})")
+        rows.remove(mine[int(argv[-1]) - 1])
+        save(d)
+        print("Taken off: " + mine[int(argv[-1]) - 1]["what"])
+        return 0
+    alone, work, away = flag(argv, "--alone"), flag(argv, "--work"), opt(argv, "--not-with", "")
+    if len(argv) != 2 or not argv[0].strip() or not argv[1].strip():
+        raise Fail('kit-touch topic NAME "WHAT" [--alone] [--not-with "NAME, NAME"]')
+    p = find(d, argv[0], required=False)
+    rows.append({"name": p["name"] if p else " ".join(argv[0].split())[:60], "what": " ".join(argv[1].split())[:200], "alone": alone,
+                 "not_with": [x.strip()[:60] for x in away.split(",") if x.strip()], "work": bool(work or (p or {}).get("work")),
+                 "added": today().isoformat()})
+    save(d)
+    print(f"Saved for {rows[-1]['name']}: {rows[-1]['what']}")
+    return 0
+
+
+def said_in(name, title, known):
+    """Whether a title names someone: the full name, or a first name nobody else saved shares."""
+    first = name.split()[0]
+    alone = sum(1 for k in known if norm(k.split()[0]) == norm(first)) == 1
+    return any(re.search(r"(?i)(?<![\w'])" + re.escape(x) + r"(?![\w])", title) for x in [name] + ([first] if alone and len(first) > 2 else []))
+
+
+def topics_for(d, events):
+    """[(event, name, [what suits], how many were left out)] for the events that name someone you're saving things for."""
+    known = {r["name"] for r in d.get("topics", [])} | {p["name"] for p in d["people"]}
+    out = []
+    for e in events:
+        title = str(e.get("title") or e.get("subject") or "")
+        if e.get("all_day") or str(e.get("my_response") or "").lower() in ("declined", "decline"):
+            continue
+        n = e.get("attendees")
+        n = len(n) if isinstance(n, list) else int(n or 0)
+        there = [k for k in known if said_in(k, title, known)]
+        for name in sorted({r["name"] for r in d.get("topics", [])}):
+            if name not in there:
+                continue
+            mine = [r for r in d["topics"] if r["name"] == name]
+            suits = [r for r in mine if not (r["alone"] and (len(there) > 1 or n > 2))
+                     and not any(said_in(x, title, known | {x}) for x in r["not_with"])]
+            out.append((e, name, suits, len(mine) - len(suits)))
+    return out
+
+
+def cmd_topics(argv):
+    argv, d = list(argv), load()
+    days, file, name = int(opt(argv, "--days", "7")), opt(argv, "--json"), " ".join(argv)
+    rows = [r for r in d.get("topics", []) if not name or norm(name) in (norm(r["name"]), norm(r["name"].split()[0]))]
+    if not rows:
+        print('Nothing saved' + (f" for {name}" if name else "") + ': kit-touch topic NAME "WHAT"')
+        return 0
+    for who in sorted({r["name"] for r in rows}):
+        print(f"{who}:")
+        for i, r in enumerate([r for r in rows if r["name"] == who], 1):
+            print(f"  {i}. {r['what']}" + (" (alone)" if r["alone"] else "") + (f" (not with {', '.join(r['not_with'])})" if r["not_with"] else ""))
+    try:
+        ev = json.loads(pathlib.Path(file).read_text(encoding="utf-8-sig")) if file else \
+            calendar_events(today(), today() + dt.timedelta(days=days))
+    except (Fail, OSError, ValueError) as x:
+        print(f"(The calendar wasn't read: {x})")
+        return 0
+    for e, who, suits, left in topics_for(d, ev):
+        if not name or who in {r["name"] for r in rows}:
+            print(topic_line(e, who, suits, left))
+    return 0
+
+
+def topic_line(e, who, suits, left):
+    when = str(e.get("start") or "")[:16]
+    try:
+        when = f"{dt.datetime.fromisoformat(when):%a %d-%b %H:%M}"
+    except ValueError:
+        pass
+    return f"{when}, with {who}: " + ("; ".join(r["what"] for r in suits) or "nothing that suits who's there") + (
+        f" ({left} kept back)" if left and suits else "")
+
+
 def cmd_brief(argv):
     weekly = flag(argv, "--weekly")
     d = load()
     calls = calls_due(d)
+    if d.get("topics") and not weekly:
+        try:
+            soon = topics_for(d, calendar_events(today(), today() + dt.timedelta(days=1)))
+        except (Fail, OSError, ValueError, subprocess.SubprocessError):
+            soon = []
+        soon = [t for t in soon if t[2]]
+        if soon:
+            print("Saved for a conversation")
+            for e, who, suits, left in soon[:5]:
+                w = all(r["work"] for r in suits)
+                print(("[work] " if w else "") + topic_line(e, who, [r for r in suits if w or not r["work"]], 0) + ".")
+            print()
     if not d["people"] and not calls:
         return 0
     rows = [(due_info(p), p) for p in d["people"]]
@@ -663,7 +771,8 @@ def cmd_check(argv):
 def main(argv):
     cmds = {"list": cmd_list, "add": cmd_add, "set": cmd_set, "talked": cmd_talked, "spoke": cmd_talked,
             "snooze": cmd_snooze, "remove": cmd_remove, "scan": cmd_scan, "call": cmd_call,
-            "calls": cmd_calls, "called": cmd_called, "brief": cmd_brief, "--check": cmd_check}
+            "calls": cmd_calls, "called": cmd_called, "topic": cmd_topic, "topics": cmd_topics,
+            "brief": cmd_brief, "--check": cmd_check}
     try:
         if not argv:
             return cmd_due([])

@@ -5,6 +5,12 @@ held or not sent, changes text-back proposed that wait for a code, lessons to ap
 
   kit-approvals [--json]             the page (also written to briefs/decisions-waiting.md, owner-only)
   kit-approvals brief                one line for the brief with the count, when anything is waiting
+  kit-approvals short [--personal] [--write]
+                                     the decisions-only brief (1.8.48): just what needs a yes, a no, or a date from you,
+                                     one line each and nothing else: the ones above, held times to let go, and to-dos of
+                                     yours that are past their date (each needs a new one, or to go). --personal leaves
+                                     out the work ones and counts them, for a phone; --write saves it as
+                                     briefs/decisions-only.md. DECISIONS_ONLY_BRIEF="on" writes it with each brief
 
 It only reads (and writes the page). Each item names the command that settles it; nothing is settled here.
 """
@@ -121,10 +127,61 @@ def tuning():
     return [(f"{p['change']} for {p['section']}", f"kit-tuning yes {p['id']}") for p in items]
 
 
+def held_times():
+    try:
+        rows = json.loads(read(BRIEFS / "holds/pairs.json") or "[]")
+        import kit_daily as kd
+        now, day = kd.now().isoformat(), kd.today().isoformat()
+        return [(f"{r['title']}: {r['first'][:16].replace('T', ' ')} or the fallback, {r['fallback'][:16].replace('T', ' ')}?",
+                 f"kit-holds settle {r['n']} first (or fallback, or neither)")
+                for r in rows if not r["settled"] and r["let_go"] <= day and max(r["first"], r["fallback"]) > now]
+    except (ValueError, KeyError, TypeError, ImportError):
+        return []
+
+
+def past_dates():
+    """Your open to-dos past their date, oldest first: [(line, command)]. They need a date, a done, or a drop."""
+    import kit_daily as kd
+    lines, out, n = kd.queue_lines(), [], 0
+    name = kd.owner_section(lines)
+    for ln in kd.section(lines, name) if name else []:
+        if not ln.startswith("- [ ]"):
+            continue
+        n += 1
+        due = kd.due_of(ln)
+        if due and due < kd.today():
+            m = re.match(r"- \[ \] \*\*(.+?)\*\*", ln)
+            out.append((due, f"{m.group(1) if m else ln[6:].strip()}" + (" [work]" if "[work]" in ln else "") + f": was due {kd.fmt(due)}",
+                        f"todo due {n} DATE (or todo done {n})"))
+    return [(w, h) for _d, w, h in sorted(out)]
+
+
+# Which of the desks' own items are work: the ones made from work meetings and mail. A phone gets their count only.
+WORK_GROUPS = {"Commitments to confirm", "Meeting actions", "Held times to settle"}
+
+
+def short(personal=False):
+    yes = [(t, w, h) for t, items in collect() for w, h in items]
+    dates = [("", w, h) for w, h in past_dates()]
+    hidden = 0
+    if personal:
+        keep = lambda r: r[0] not in WORK_GROUPS and "[work]" not in r[1]  # noqa: E731
+        hidden = sum(1 for r in yes + dates if not keep(r))
+        yes, dates = [r for r in yes if keep(r)], [r for r in dates if keep(r)]
+    lines = []
+    for title, rows in (("Yes or no", yes), ("A date", dates)):
+        if rows:
+            lines += [f"## {title}", ""] + [f"{i}. {w}" + ("" if personal else f": `{h}`") for i, (_t, w, h) in enumerate(rows, 1)] + [""]
+    if hidden:
+        lines += [f"And {hidden} for work, in the full page on the computer.", ""]
+    return "\n".join(["# Decisions only", ""] + (lines or ["Nothing needs a yes, a no, or a date from you.", ""])).rstrip() + "\n"
+
+
 GROUPS = [("Commitments to confirm", commitments), ("Meeting actions", meeting_actions),
           ("Tools held from unattended runs", held_tools), ("Ledgers Kit can't read", ledgers),
           ("Texts held or not sent", texts), ("Changes waiting for a text-back code", textback_codes),
-          ("Lessons to approve", lessons), ("Brief tuning", tuning)]
+          ("Lessons to approve", lessons), ("Brief tuning", tuning),
+          ("Held times to settle", held_times)]
 
 
 def collect():
@@ -142,9 +199,9 @@ def page(groups):
     return "\n".join(lines).rstrip() + "\n"
 
 
-def write_page(text):
+def write_page(text, page_=None):
     BRIEFS.mkdir(parents=True, exist_ok=True)
-    fd = os.open(PAGE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(page_ or PAGE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
 
@@ -153,6 +210,13 @@ def main(argv):
     argv = list(argv)
     if argv and argv[0] in ("-h", "--help", "help"):
         print(__doc__)
+        return 0
+    if argv[:1] == ["short"]:
+        text = short("--personal" in argv)
+        if "--write" in argv:
+            write_page(text, BRIEFS / "decisions-only.md")
+        else:
+            print(text, end="")
         return 0
     groups = collect()
     if "--json" in argv:

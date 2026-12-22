@@ -22,6 +22,12 @@
                                             backup first, only that field's line changes, committed and logged)
   kit-settings find WORDS...                the settings a plain sentence is about (kit-settings find fewer texts at
                                             night), with what each is now (1.8.47); the page's search does the same
+  kit-settings profile                      your settings profiles (1.8.48), and the one that's on
+  kit-settings profile save NAME KEY=VALUE...
+                                            a named set of settings (traveling, conference week, writing week)
+  kit-settings profile on NAME [--until DATE] | profile off | profile remove NAME
+                                            switched on together, with the day it switches back by itself (the next
+                                            brief after it); off puts each back, but one you've changed since stays
   kit-settings ui [--no-open] [--idle MINUTES]
                                             open a local page to change settings (127.0.0.1 only, a one-time
                                             link, stops after 15 minutes idle); Claude Code asks before it runs
@@ -404,6 +410,60 @@ def cmd_find(args):
     return 0
 
 
+def cmd_profile(args):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import datetime as dt
+
+    import kit_profiles as kp
+    import kit_settings as ks
+    args = list(args)
+    today = os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+    until = ""
+    if "--until" in args:
+        i = args.index("--until")
+        try:
+            import kit_daily as kd
+            until = (kd.parse_date(args[i + 1]) or dt.date.fromisoformat(args[i + 1])).isoformat()
+        except (IndexError, ValueError):
+            sys.exit("--until takes a date, like 2027-01-15")
+        del args[i:i + 2]
+    act = args[0].lower() if args else "list"
+    try:
+        if act == "list":
+            d = kp.load(KIT)
+            for name, vals in d["profiles"].items():
+                on = d["on"] and d["on"]["name"] == name
+                print(f"{name}" + (f" (ON{', until ' + d['on']['until'] if d['on'].get('until') else ''})" if on else "") + ": "
+                      + ", ".join(f"{k}={v}" for k, v in vals.items()))
+            if not d["profiles"]:
+                print('None yet: kit-settings profile save traveling EOD=off QUIET_HOURS=21:00-08:00')
+        elif act == "save" and len(args) > 2:
+            pairs = [a.partition("=") for a in args[2:]]
+            if any(not eq for _k, eq, _v in pairs):
+                sys.exit("kit-settings profile save NAME KEY=VALUE KEY=VALUE")
+            kp.save(KIT, args[1], {k: v for k, _eq, v in pairs})
+            print(f"Kept {args[1]}: {len(pairs)} setting(s). Nothing has changed yet: kit-settings profile on {args[1]}")
+        elif act == "on" and len(args) == 2:
+            got = kp.switch_on(KIT, args[1], until, today)
+            print(f"{args[1]} is on: {', '.join(got) or 'every setting was already that way'}."
+                  + (f" It switches back after {until}." if until else " It stays on until `kit-settings profile off`."))
+        elif act == "off" and len(args) == 1:
+            back, kept = kp.switch_off(KIT)
+            print(f"Switched back: {', '.join(back) or 'nothing had changed'}." + (f" Left as you changed them since: {', '.join(kept)}." if kept else ""))
+        elif act == "remove" and len(args) == 2:
+            kp.remove(KIT, args[1])
+            print(f"Removed {args[1]}.")
+        elif act == "check":
+            got = kp.check(KIT, today)
+            if got:
+                print(f"kit-settings: the {got[0]} profile's day has passed: switched back {len(got[1])} setting(s)")
+        else:
+            sys.exit("kit-settings profile [save NAME KEY=VALUE... | on NAME [--until DATE] | off | remove NAME]")
+    except (ValueError, ks.Invalid, ks.Refused, OSError) as ex:
+        sys.exit(f"kit-settings: {ex}")
+    return 0
+
+
 def cmd_ui(args):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_settings_ui
@@ -444,6 +504,8 @@ def main(argv):
         return cmd_show_all(rest)
     if cmd == "ui":
         return cmd_ui(rest)
+    if cmd == "profile":
+        return cmd_profile(rest)
     if cmd == "find" and rest:
         return cmd_find(rest)
     if cmd == "questions":

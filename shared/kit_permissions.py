@@ -108,7 +108,8 @@ RECORD_COMMANDS = [
     ("kit-reportcard mark", "your verdicts on agents' drafts"), ("kit-pause", "Kit's schedule"),
     ("kit-selftest run", "the self-test results"), ("kit-restday release", "texts held for the end of the rest day"),
     ("kit-unsent resend", "a text to you"), ("kit-unsent confirm", "the record of a kept text's delivery"),
-    ("kit-sandbox new", "a sandbox folder beside Kit's"), ("kit-sandbox remove", "the sandbox folder"),
+    ("kit-power resume", "the jobs that waited for power"), ("kit-sandbox new", "a sandbox folder beside Kit's"),
+    ("kit-sandbox remove", "the sandbox folder"),
     ("kit-sync-doctor scrub", "the sync's logs (sync.log, sync.err), with the copies before kept"),
     ("kit-hooks isolate", "which hooks run on their own (.install/state/hooks.json)"),
     ("kit-hooks restore", "the same"),
@@ -529,7 +530,7 @@ CHAT_BASE_DENY = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearc
 # leaves this computer, for the chat's transcript. ALLOW_TOOLS_CHAT opens one only by naming its Read rule exactly.
 CHAT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing")
+               "author/blurbs", "author/signing", "author/sales")
 CHAT_SECRETS = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.azure/**)", "Read(~/.gnupg/**)", "Read(~/.kube/**)",
                 "Read(~/.docker/**)", "Read(~/.config/**)", "Read(~/.netrc)", "Read(~/.claude/**)",
                 "Read(~/.claude.json)", "Read(~/Library/Keychains/**)", "Read(~/AppData/Roaming/Microsoft/**)"]

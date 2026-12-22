@@ -1,0 +1,176 @@
+"""kit_schedule: when Kit's own runs start (1.8.48), for the settings page's timeline. On a Mac they're launchd jobs in
+~/Library/LaunchAgents; on Windows, scheduled tasks, which this only reads.
+
+  jobs()            [{"id", "name", "times": [{"at": "07:45", "days": [1..7]}], "every": minutes or 0, "path", "editable"}]
+                    Monday is 1; days covers the week when it runs daily
+  clashes(jobs)     [(day, "HH:MM", [ids])]: two or more that start within 5 minutes of each other
+  change(job, old, new)         the file's new text with every OLD time NEW, checked by reading it back; raises ValueError
+  save(job, old, new, state)    writes it (a copy of the old file kept in STATE), then has launchd load it again
+
+Only the time changes: never what runs, its days, or anything else in the file. KIT_LAUNCH_DIR and KIT_LAUNCHCTL stand in for
+the folder and launchctl in tests.
+"""
+import csv
+import io
+import os
+import pathlib
+import plistlib
+import re
+import subprocess
+import sys
+import time
+
+NAMES = {"morning": "Morning brief", "open": "Second morning brief", "eod": "End of the day", "weekly": "Weekly review", "worklist": "Afternoon list",
+         "preflight": "Sign-in check", "meetprep": "Meeting prep", "backup": "Backup", "selftest": "Self-test", "sync": "To-do sync",
+         "textback": "Texts to Kit", "library": "Library index", "offsite": "Off-site backup", "catchup": "Catch up on missed runs",
+         "guard": "Guard check", "journal": "Journal"}
+WEEK = [1, 2, 3, 4, 5, 6, 7]
+
+
+def folder():
+    return pathlib.Path(os.path.expanduser(os.environ.get("KIT_LAUNCH_DIR", "~/Library/LaunchAgents")))
+
+
+def _name(label):
+    tail = re.sub(r"^.*\bkit\.", "", label)
+    return NAMES.get(tail, tail.replace("-", " ").replace("_", " ").capitalize())
+
+
+def _times(d):
+    cal = d.get("StartCalendarInterval")
+    out = {}
+    for c in cal if isinstance(cal, list) else [cal] if isinstance(cal, dict) else []:
+        if "Minute" not in c and "Hour" not in c:
+            continue
+        hours = [int(c["Hour"])] if "Hour" in c else range(24)
+        day = [((int(c["Weekday"]) - 1) % 7) + 1] if "Weekday" in c else WEEK
+        for h in hours:
+            out.setdefault(f"{h:02d}:{int(c.get('Minute', 0)):02d}", set()).update(day)
+    return [{"at": t, "days": sorted(v)} for t, v in sorted(out.items())]
+
+
+def jobs():
+    if os.name == "nt" and not os.environ.get("KIT_LAUNCH_DIR"):
+        return _windows()
+    out, d = [], folder()
+    for p in sorted(d.glob("*.kit.*.plist")) if d.is_dir() else []:
+        try:
+            data = plistlib.loads(p.read_bytes())
+            label = str(data.get("Label") or p.stem)
+            times, every = _times(data), int(data.get("StartInterval") or 0) // 60
+        except (OSError, ValueError, TypeError, KeyError, plistlib.InvalidFileException):
+            continue
+        cal = data.get("StartCalendarInterval")
+        whole = all("Hour" in c and "Minute" in c for c in (cal if isinstance(cal, list) else [cal] if isinstance(cal, dict) else []))
+        out.append({"id": label, "name": _name(label), "times": times, "every": every, "path": str(p),
+                    "editable": bool(times) and whole and sys.platform == "darwin" or bool(times) and whole and bool(os.environ.get("KIT_LAUNCH_DIR"))})
+    return sorted(out, key=lambda j: (not j["times"], j["times"][0]["at"] if j["times"] else "", j["name"]))
+
+
+def _windows():
+    try:
+        r = subprocess.run(["schtasks", "/query", "/fo", "csv", "/v"], capture_output=True, text=True, timeout=60, errors="replace")
+        rows = list(csv.DictReader(io.StringIO(r.stdout)))
+    except (OSError, subprocess.SubprocessError, csv.Error):
+        return []
+    got = {}
+    names = {"MON": 1, "TUE": 2, "WED": 3, "THU": 4, "FRI": 5, "SAT": 6, "SUN": 7}
+    for r in rows:
+        task = (r.get("TaskName") or "").rsplit("\\", 1)[-1]
+        m = re.match(r"(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?", r.get("Start Time") or "")
+        if not task.startswith("Kit ") or not m:
+            continue
+        h = int(m.group(1)) % 12 + (12 if m.group(3) == "PM" else 0) if m.group(3) else int(m.group(1))
+        days = sorted({names[x] for x in re.findall(r"[A-Z]{3}", (r.get("Days") or "").upper()) if x in names}) or WEEK
+        j = got.setdefault(task, {"id": task, "name": task[4:], "times": [], "every": 0, "path": "", "editable": False})
+        t = {"at": f"{h:02d}:{m.group(2)}", "days": days}
+        if t not in j["times"]:
+            j["times"].append(t)
+    return sorted(got.values(), key=lambda j: (j["times"][0]["at"], j["name"]))
+
+
+def clashes(rows):
+    out = []
+    for day in WEEK:
+        at = sorted((int(t["at"][:2]) * 60 + int(t["at"][3:]), j["name"]) for j in rows for t in j["times"]
+                    if day in t["days"] and len(j["times"]) < 24)
+        i = 0
+        while i < len(at):
+            group = [x for x in at[i:] if x[0] - at[i][0] < 5]
+            if len({n for _m, n in group}) > 1:
+                out.append((day, f"{at[i][0] // 60:02d}:{at[i][0] % 60:02d}", sorted({n for _m, n in group})))
+            i += len(group)
+    return out
+
+
+def _clock(text):
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", text or "")
+    if not m:
+        raise ValueError("a time is HH:MM, like 07:45")
+    return int(m.group(1)), int(m.group(2))
+
+
+BLOCK = re.compile(r"<dict>(?:(?!<dict>|</dict>).)*</dict>", re.S)
+
+
+def change(job, old, new):
+    (h0, m0), (h1, m1) = _clock(old), _clock(new)
+    if not job["editable"]:
+        raise ValueError(f"{job['name']}'s time can't be changed here")
+    raw = pathlib.Path(job["path"]).read_bytes()
+    text = raw.decode("utf-8")
+    n = 0
+
+    def swap(m):
+        nonlocal n
+        b = m.group(0)
+        h = re.search(r"(<key>Hour</key>\s*<integer>)\s*(\d+)\s*(</integer>)", b)
+        k = re.search(r"(<key>Minute</key>\s*<integer>)\s*(\d+)\s*(</integer>)", b)
+        if not h or not k or (int(h.group(2)), int(k.group(2))) != (h0, m0):
+            return b
+        n += 1
+        b = re.sub(r"(<key>Hour</key>\s*<integer>)\s*\d+\s*(</integer>)", rf"\g<1>{h1}\g<2>", b)
+        return re.sub(r"(<key>Minute</key>\s*<integer>)\s*\d+\s*(</integer>)", rf"\g<1>{m1}\g<2>", b)
+    out = BLOCK.sub(swap, text)
+    if not n:
+        raise ValueError(f"{job['name']} has no {old} start any more: open the page again")
+    was, now = plistlib.loads(raw), plistlib.loads(out.encode("utf-8"))
+    want = [{"at": f"{h1:02d}:{m1:02d}" if t["at"] == f"{h0:02d}:{m0:02d}" else t["at"], "days": t["days"]} for t in _times(was)]
+    merged = {}
+    for t in want:
+        merged.setdefault(t["at"], set()).update(t["days"])
+    if {k: v for k, v in was.items() if k != "StartCalendarInterval"} != {k: v for k, v in now.items() if k != "StartCalendarInterval"} \
+            or _times(now) != [{"at": k, "days": sorted(v)} for k, v in sorted(merged.items())]:
+        raise ValueError("the file isn't laid out the way Kit writes it, so it's left alone")
+    return out
+
+
+def save(job, old, new, state):
+    text = change(job, old, new)
+    p = pathlib.Path(job["path"])
+    if p.is_symlink():
+        raise ValueError("that job's file is a link, so it's left alone")
+    state = pathlib.Path(state)
+    state.mkdir(parents=True, exist_ok=True)
+    kept = state / f"{p.name}.{time.strftime('%Y%m%d-%H%M%S')}"
+    before = p.read_bytes()
+    kept.write_bytes(before)
+    tmp = p.with_name(f".{p.name}.tmp")
+    tmp.write_bytes(text.encode("utf-8"))
+    os.chmod(tmp, p.stat().st_mode & 0o777)
+    os.replace(str(tmp), str(p))
+    ctl = os.environ.get("KIT_LAUNCHCTL", "/bin/launchctl")
+    try:
+        who = f"gui/{os.getuid()}"
+        subprocess.run([ctl, "bootout", f"{who}/{job['id']}"], capture_output=True, timeout=30)
+        for wait in (0, 1, 3):                    # launchd can take a moment to let the old one go
+            time.sleep(wait)
+            r = subprocess.run([ctl, "bootstrap", who, str(p)], capture_output=True, text=True, timeout=30)
+            if r.returncode == 0:
+                return kept.name
+        p.write_bytes(before)
+        subprocess.run([ctl, "bootstrap", who, str(p)], capture_output=True, timeout=30)
+        raise ValueError(f"launchd didn't take the new time, so the old one is back ({(r.stderr or '').strip()[:120]})")
+    except (OSError, subprocess.SubprocessError, AttributeError) as x:
+        p.write_bytes(before)
+        raise ValueError(f"launchd can't be reached, so the old time is back ({type(x).__name__})")
