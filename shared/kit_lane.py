@@ -145,6 +145,16 @@ def log(rec, kit=None):
         fh.write(json.dumps(rec) + "\n")
 
 
+WORK_TAG = re.compile(r"(?i)\[work\]")
+
+
+def tagged_parts(text, prompt=None, fields=None, source=None):
+    """Which parts of a request carry the [work] tag, by name (1.8.43, review R03): every part that reaches the
+    model counts, not only the text."""
+    parts = (("text", text), ("question", prompt), ("fields", ",".join(fields or [])), ("source label", source))
+    return [name for name, value in parts if value and WORK_TAG.search(str(value))]
+
+
 def prompt_for(job, text, fields=None, n=5, prompt=None, source="a file"):
     import kit_untrusted
     if job not in JOBS:
@@ -162,6 +172,9 @@ def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit
     """{"text", "lane", "profile", "model", "usage", "seconds", "saved_usd"}; raises Refused or Failed."""
     import kit_providers
     import kit_secrets
+    tagged = tagged_parts(text, prompt, fields, source)
+    if audience == "personal" and tagged:      # whoever calls, a [work] part never takes the personal lane (1.8.43)
+        raise Refused(f"the {' and the '.join(tagged)} carries the [work] tag; the personal lane doesn't take it")
     cfg = config(kit)
     ch = choose(cfg, audience)
     limit = int(setting("LANE_MAX_CHARS", "120000") or 120000)

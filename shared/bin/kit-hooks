@@ -28,11 +28,13 @@ over, and then the brief keeps that hook's last good result while it runs by its
 
 Kept in .install/logs/hooks.jsonl (each run: when, the hook, the mode, the outcome, the exit status, and the times;
 never its output; 60 days), .install/state/hooks.json (the hooks that run on their own, since when, and why), and
-.install/cache/hooks/ (each hook's last good output, by mode, for the brief to fall back on). A run that's cut off
+.install/cache/hooks/ (each hook's last good output, by mode, for the brief to fall back on; a good run with nothing
+to say counts, and output from an earlier version of the hook is never used, 1.8.43). A run that's cut off
 is killed with everything it started. Settings (shared/morning/config): HOOK_TIMEOUT (seconds a hook may take in
 the brief's run, 60) and HOOK_SLOW (a run longer than this counts as running over, 30).
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
@@ -241,8 +243,18 @@ def cache_paths(name, mode):
     return CACHE / f"{name}.{mode}.out", CACHE / f"{name}.{mode}.json"
 
 
-def keep_good(name, mode, out):
-    """The hook's last good output for this mode, for the brief to fall back on."""
+def version_of(path):
+    """The hook file's fingerprint. Its audience is a line in the file, so a hook given a new audience is a new
+    version too."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def keep_good(name, mode, out, version):
+    """The last good output of this VERSION of the hook for this mode, for the brief to fall back on. OUT is empty
+    when it ran well and had nothing to say, which clears what it said before (1.8.43, review R12)."""
     try:
         CACHE.mkdir(parents=True, exist_ok=True)
         if not WINDOWS:
@@ -253,19 +265,22 @@ def keep_good(name, mode, out):
         if not WINDOWS:
             os.chmod(tmp, 0o600)
         os.replace(tmp, o)
-        j.write_text(json.dumps({"at": stamp(now()), "mode": mode}) + "\n", encoding="utf-8")
+        j.write_text(json.dumps({"at": stamp(now()), "mode": mode, "version": version}) + "\n", encoding="utf-8")
     except OSError:
         pass
 
 
 def last_good(name, mode):
-    """(output bytes, when) of the last good result, or (None, None)."""
+    """(output bytes, when, whether the hook is still the version that wrote it) of the last good result, or
+    (None, None, True). A changed hook's old output isn't used (1.8.43, review R07): the brief would file it under
+    the audience the hook declares now, not the one it was written for."""
     o, j = cache_paths(name, mode)
     try:
-        t = when(json.loads(j.read_text(encoding="utf-8")).get("at"))
-        return o.read_bytes(), t
+        meta = json.loads(j.read_text(encoding="utf-8"))
+        t, same = when(meta.get("at")), bool(meta.get("version")) and meta["version"] == version_of(HOOKS / name)
+        return (o.read_bytes() if same else None), t, same
     except (OSError, ValueError, AttributeError):
-        return None, None
+        return None, None, True
 
 
 def hooks():
@@ -289,27 +304,33 @@ def run(mode, test=False, ps_host=None, by_kind=None):
             lines.append(f"{name}\toff\t")
             continue
         if name in iso:
-            text, t = last_good(name, mode)
+            text, t, same = last_good(name, mode)
             fresh = t is not None and now() - t <= dt.timedelta(days=LAST_GOOD_DAYS)
             if fresh and text and text.strip():
                 note = (f"\n(Its last good result, from {t:%a %d-%b %H:%M}: this hook runs on its own while it's "
                         "slow; kit-hooks.)\n").encode()
                 out_file.write_bytes(text.rstrip(b"\n") + b"\n" + note)
                 lines.append(f"{name}\tok\tits last good result, from {t:%a %d-%b %H:%M}")
+            elif fresh and text is not None:             # it ran well and had nothing to say
+                _unlink(out_file)
+                lines.append(f"{name}\tempty\t")
             else:
                 _unlink(out_file)
-                lines.append(f"{name}\tisolated\t" + (f"no good result since {t:%a %d-%b}" if t else "no result yet"))
+                lines.append(f"{name}\tisolated\t" + ("no result yet since the hook changed" if not same else
+                                                      f"no good result since {t:%a %d-%b}" if t else "no result yet"))
             record({"at": stamp(now()), "hook": name, "mode": mode, "status": "isolated", "rc": None,
                     "startup_ms": None, "run_ms": None, "solo": False})
             if not test and not os.environ.get("KIT_HOOKS_NO_SOLO"):
                 start_solo(name, mode, ps_host, by_kind)
             continue
+        version = version_of(path)
         status, rc, out, startup, run_ms, detail = execute(cmd, mode, limit)
         if status == "ok":
             out_file.write_bytes(out)
-            keep_good(name, mode, out)
         else:
             _unlink(out_file)
+        if status in ("ok", "empty"):
+            keep_good(name, mode, out, version)
         lines.append(f"{name}\t{status}\t{detail}")
         record({"at": stamp(now()), "hook": name, "mode": mode, "status": status, "rc": rc, "startup_ms": startup,
                 "run_ms": run_ms, "solo": False})
@@ -355,9 +376,10 @@ def solo(name, mode, ps_host=None, by_kind=None):
     except OSError:
         return 0                                         # one's running already
     try:
+        version = version_of(path)
         status, rc, out, startup, run_ms, _detail = execute(cmd, mode, SOLO_LIMIT)
-        if status == "ok":
-            keep_good(name, mode, out)
+        if status in ("ok", "empty"):
+            keep_good(name, mode, out, version)
         record({"at": stamp(now()), "hook": name, "mode": mode, "status": status, "rc": rc, "startup_ms": startup,
                 "run_ms": run_ms, "solo": True})
     finally:
@@ -426,7 +448,7 @@ def findings():
         last = inline[-OF:]
         if n in iso:
             solos = [r for r in rs if r["hook"] == n and r.get("solo")]
-            good = [r for r in solos if r.get("status") == "ok"]
+            good = [r for r in solos if r.get("status") in ("ok", "empty")]
             t = when(good[-1]["at"]) if good else None
             if len(solos) >= 3 and all(not over(r, slow_ms) and r.get("status") in ("ok", "empty")
                                        for r in solos[-3:]):

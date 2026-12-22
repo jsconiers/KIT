@@ -160,6 +160,37 @@ rc, out = kh("restore", slow, "--yes")
 ok(rc == 0 and slow not in json.loads((kit / ".install/state/hooks.json").read_text())["isolated"],
    "restore --yes: back in the brief's run", out)
 
+# ---- 1.8.43 (review R07, R12): what an isolated hook's kept result may be used for ------------------------------
+said = f"70-said{ext}"
+part = kit / f"briefs/extra-{said}.txt"
+hook(said, "# kit-audience: personal\nprint('Old marker')\n")
+kh("run", "morning", *BY_KIND)
+kh("isolate", said, "--yes")
+kh("run", "morning", *BY_KIND, KIT_HOOKS_NO_SOLO="1")
+ok("Old marker" in part.read_text(encoding="utf-8"), "the same hook: its last good result is used")
+hook(said, "# kit-audience: work\nprint('New text')\n")
+kh("run", "morning", *BY_KIND, KIT_HOOKS_NO_SOLO="1")
+ok(not part.exists() and tsv()[said] == ["isolated", "no result yet since the hook changed"],
+   "a changed hook: what the old one said is never filed under the new one's audience", tsv()[said])
+kh("_solo", said, "morning", *BY_KIND)
+kh("run", "morning", *BY_KIND, KIT_HOOKS_NO_SOLO="1")
+ok("New text" in part.read_text(encoding="utf-8"), "its next good run is used")
+FLAG = tmp / "said-flag"
+hook(said, f"import pathlib\nf = pathlib.Path({str(FLAG)!r}).read_text()\nif f == 'fail': sys.exit(3)\nprint(f)\n")
+for flag, want in (("An alert", "ok"), ("", "empty"), ("fail", "empty")):
+    FLAG.write_text(flag)
+    kh("_solo", said, "morning", *BY_KIND)
+    kh("run", "morning", *BY_KIND, KIT_HOOKS_NO_SOLO="1")
+    ok(tsv()[said][0] == want and part.exists() == (want == "ok"),
+       f"after a run that {'printed an alert' if want == 'ok' else 'failed' if flag else 'had nothing to say'}: {want}",
+       tsv()[said])
+FLAG.write_text("An alert")
+kh("_solo", said, "morning", *BY_KIND)
+FLAG.write_text("fail")
+kh("_solo", said, "morning", *BY_KIND)
+kh("run", "morning", *BY_KIND, KIT_HOOKS_NO_SOLO="1")
+ok(part.exists() and "An alert" in part.read_text(encoding="utf-8"), "a failed run keeps the last good result")
+
 # ---- kit_sections reads the new outcomes -------------------------------------------------------------------------
 sys.path.insert(0, str(REPO / "shared"))
 import kit_sections  # noqa: E402

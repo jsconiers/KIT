@@ -162,12 +162,14 @@ def preview(run, day):
         if not text or text == "NO TEXT":
             lines.extend(["(nothing)", ""])
             return
-        for ln in [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])|\n", text) if x.strip()]:
+        # Delivery's own last look (1.8.43, review R02): what it holds is flagged here, word for word the same.
+        for h in ka.final_check(side, text)[1] if side in ("personal", "work") else []:
+            what = "a [work] line in the phone's text" if side == "personal" else "a line marked personal in the work text"
+            flags.append(f"{label}: {what}, which delivery holds: \"{h[:80]}\"")
+        for ln in [x for x in re.split(ka.SENTENCE.pattern + r"|\n", text) if x.strip()]:
             t = trace(ln, secs)
             src = f"looks like {t[1]} (\"{t[0]}\", {t[2]})" if t else "the model's summary"
             lines.append(f"- {ln.strip()}  \n  _{src}_")
-            if side == "personal" and ka.WORK_TAG.search(ln):
-                flags.append(f"{label}: a [work] line in the phone's text: \"{ln.strip()[:80]}\"")
             if side == "work" and t and t[2] in ("personal", "church", "care", "private"):
                 flags.append(f"{label}: a line that looks like it's from a {t[2]} section (\"{t[0]}\")")
             if side == "work" and t and t[2] == "mixed" and not ka.WORK_TAG.search(ln):

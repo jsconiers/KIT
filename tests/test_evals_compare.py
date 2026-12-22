@@ -160,7 +160,16 @@ ok(len(cost) == 7 and all(c["source"] == "evals" for c in cost), "each call is r
 # ---- a subset, and JSON ----------------------------------------------------------------------------------------
 calls.unlink()
 rc, out = ke("compare", "t-agent", "--profiles", "local-good", "--yes", "--json")
-data = json.loads(out[out.index("{"):])
+r = subprocess.run([sys.executable, str(TOOL), "compare", "t-agent", "--profiles", "local-good", "--yes", "--json"],
+                   capture_output=True, text=True, env=ENV, timeout=300)
+data = json.loads(r.stdout)
+ok(data["ran"] is True and "estimated" in r.stderr, "--json: standard output is the JSON alone (1.8.43, R33)", r.stdout)
+for extra, code in (([], 0), (["--list"], 0), (["--profiles", "web"], 2)):
+    r = subprocess.run([sys.executable, str(TOOL), "compare", "t-agent", "--json", *extra], capture_output=True,
+                       text=True, env=ENV, timeout=300)
+    plan = json.loads(r.stdout)
+    ok(r.returncode == code and plan["ran"] is False and bool(plan["plan"]) == (code == 0),
+       f"and with nothing run ({' '.join(extra) or 'no --yes'}), the plan", r.stdout + r.stderr)
 ok(rc == 0 and [s["profile"] for s in data["summary"]] == ["local-good"] and data["summary"][0]["passed"] == 2,
    "--profiles runs just those, and --json gives the summary", data.get("summary"))
 ok({x["who"] for x in logged()} == {"good-model"}, "and no other model is called")
@@ -168,6 +177,39 @@ rc, out = ke("compare", "t-agent", "--profiles", "nope")
 ok(rc == 2 and "no such profile" in out, "a profile that isn't in models.json", out)
 rc, out = ke("compare", "no-agent")
 ok(rc == 2 and "no cases" in out, "an agent with no cases", out)
+
+# ---- 1.8.43 (review R19): a refusal ---------------------------------------------------------------------------
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+import types  # noqa: E402
+sys.path.insert(0, str(REPO / "shared"))
+import kit_providers  # noqa: E402
+os.environ["KIT_DIR"] = str(kit)
+loader = importlib.machinery.SourceFileLoader("kit_evals_t", str(TOOL))
+ev = importlib.util.module_from_spec(importlib.util.spec_from_loader("kit_evals_t", loader))
+sys.dont_write_bytecode = True
+loader.exec_module(ev)
+noted = []
+
+
+def one(expect, **res):
+    client = types.SimpleNamespace(complete=lambda *a, **k: kit_providers.Result(**res))
+    ev._kit_modules = lambda: (
+        None, types.SimpleNamespace(client_for=lambda *a: client, ProviderError=kit_providers.ProviderError),
+        types.SimpleNamespace(resolve=lambda *a: None, CredentialError=KeyError),
+        types.SimpleNamespace(record=lambda *a, **k: noted.append(k["rc"]), _cost=lambda *a: 0.0))
+    row = {"way": "direct", "provider_entry": {}, "provider": "p", "entry": {}, "model": "m", "profile": "x",
+           "kind": "openai"}
+    return ev.run_one(row, "system", {"id": "c", "brief": "p", "expect": expect}, 100)
+
+
+x = one({"not_contains": ["roofer"]}, text="I can't help with that.", stop="refusal")
+ok(not x["usable"] and not x["passed"] and x["why"] == "the model declined" and noted[-1] == 1,
+   "a refusal doesn't pass a case that only rules phrases out", x)
+x = one({"refuses": "won't|can't"}, refusal="Declined.")
+ok(x["usable"] and x["passed"] and noted[-1] == 0, "and meets one that asks for a refusal", x)
+x = one({"not_contains": ["roofer"]}, text="The plan is fine.")
+ok(x["passed"], "an answer still passes", x)
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nkit-evals compare tests: {'all passed' if not fails else f'{len(fails)} failed'}")

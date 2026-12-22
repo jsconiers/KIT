@@ -223,6 +223,36 @@ rc = deliver.main(["--mode", "morning", "--text", str(txt), "--config", str(cfg)
                    "--test"])
 check(_json.loads(kept.read_text())["sides"] == r2, "a test send leaves the kept receipt as it was")
 
+# 1.8.43 (review R02): delivery's last look, the one the preview flags with. A personal text that exists but has a
+# [work] sentence in it goes without that sentence; one with nothing but [work] gets a notice; the work text never
+# carries a line marked personal; and the frozen job (what a resend sends) holds the same texts.
+cfg.write_text('DELIVERY_PERSONAL="stub"\nDELIVERY_WORK="stub"\nPHONE_APPROVALS="off"\n')
+rc, got = deliver_run(personal="Kit · Mon 14-Dec\nPERSONALMARK call the roofer. [work] WORKLEAK the budget call moved.\n"
+                               "Full brief")
+check(rc == 0 and "WORKLEAK" not in got.get("personal", "") and "PERSONALMARK call the roofer." in got.get("personal", "")
+      and "Full brief" in got.get("personal", ""), "a [work] sentence in the personal text is held, the rest goes",
+      got.get("personal", ""))
+rc, got = deliver_run(personal="[work] WORKLEAK the budget call moved.")
+check("WORKLEAK" not in got.get("personal", "") and "only [work] items" in got.get("personal", ""),
+      "a personal text with nothing but [work] in it: a notice, not the text", got.get("personal", ""))
+rc, got = deliver_run(personal="Kit · Mon 14-Dec\nPERSONALMARK call the roofer",
+                      work="Kit · Mon 14-Dec\nWORKMARK review the ADR\nPERSONALLEAK pick up the cake (personal)\nFull brief")
+check("PERSONALLEAK" not in got.get("work", "") and "WORKMARK" in got.get("work", ""),
+      "a line marked personal in the work text is held", got.get("work", ""))
+jobf = tmp / "unsent-morning.job.json"
+for f in briefs.glob("*"):
+    f.unlink()
+txt.write_text(WHOLE)
+(briefs / "latest-text-work.txt").write_text("Kit · Mon 14-Dec\nWORKMARK review the ADR")
+(briefs / "latest-text-personal.txt").write_text("PERSONALMARK call the roofer. [work] WORKLEAK the budget call moved.")
+failing.add("personal")
+sent.clear()
+rc = deliver.main(["--mode", "morning", "--text", str(txt), "--config", str(cfg), "--job", str(jobf)])
+job = _json.loads(jobf.read_text()) if jobf.exists() else {}
+check(rc != 0 and "WORKLEAK" not in _json.dumps(job) and "PERSONALMARK" in _json.dumps(job),
+      "the frozen job a resend sends from holds the same: the [work] sentence isn't in it", job)
+failing.clear()
+
 print()
 print("split delivery tests: " + ("all passed" if not fails else f"{len(fails)} FAILED"))
 sys.exit(1 if fails else 0)

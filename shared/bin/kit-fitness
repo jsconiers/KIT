@@ -24,8 +24,8 @@ model or connector call; nothing is measured for you.
                   [--quality Q] | retire ID | restore ID
   kit-fitness show ID [--json]      one quality and every measurement
   kit-fitness stale [--json]        the qualities due a measurement: never measured, or not within their interval
-  kit-fitness brief                 the weekly review's lines: what's stale and what missed its target at its last
-                                    measurement (nothing when all's well, or with no register)
+  kit-fitness brief                 the weekly review's lines: what's stale, what misses its target at its last
+                                    measurement, and what can't be judged against it (nothing when all's well, or with no register)
 
 The register is fitness/register.json in Kit's folder (a ledger, kept with the copy before). Dates are DD-Mon-YYYY or
 YYYY-MM-DD, today, or yesterday. KIT_DIR sets Kit's folder and KIT_TODAY the day (for tests).
@@ -177,6 +177,12 @@ def last(f):
     return f["measures"][-1] if f.get("measures") else None
 
 
+def meets(f):
+    """(True|False|None, why): the last measurement against the target as it is now. A target or kind changed since
+    is judged again (1.8.43, review R23), where the list went by the verdict kept with the measurement."""
+    return judge(f["target"], last(f)["value"], f.get("kind", "other"))
+
+
 def due(f):
     lm = last(f)
     every = int(f.get("every") or stale_days())
@@ -194,17 +200,19 @@ def state(f):
     lm = last(f)
     if not lm:
         return "never measured"
-    if lm.get("meets") is False:
+    good = meets(f)[0]
+    if good is False:
         return "missed"
-    return "stale" if is_stale(f) else ("met" if lm.get("meets") else "measured")
+    return "stale" if is_stale(f) else "met" if good else "not judged"
 
 
 def line(f):
     lm = last(f)
     st = state(f)
-    mark = {"missed": "MISSED", "stale": "STALE", "never measured": "NEVER", "met": "ok", "measured": "ok"}[st]
+    mark = {"missed": "MISSED", "stale": "STALE", "never measured": "NEVER", "met": "ok", "not judged": "?"}[st]
     return (f"{f['id']:<5} {mark:<6} {f['system']} / {f['quality']}: target {f['target']}"
             + (f"; {lm['value']} on {fmt(dt.date.fromisoformat(lm['date']))}" if lm else "; never measured")
+            + (f", not judged: {meets(f)[1]}" if lm and meets(f)[0] is None else "")
             + (f" (due {fmt(due(f))})" if lm and is_stale(f) else "")
             + (f"; owner {f['owner']}" if f.get("owner") else "") + ("; retired" if f.get("retired") else ""))
 
@@ -266,16 +274,16 @@ def cmd_measure(a):
         raise Fail('the value is a figure with its unit, like "280 ms", "45 min", or "99.95%"')
     with kit_ledger.edit(DATA, default(), desk=PROG) as d:
         f = find(d, a.id)
-        meets, why = judge(f["target"], a.value, f.get("kind", "other"))
-        m = {"date": when.isoformat(), "value": a.value.strip(), "meets": meets}
+        good, why = judge(f["target"], a.value, f.get("kind", "other"))
+        m = {"date": when.isoformat(), "value": a.value.strip(), "meets": good, "target": f["target"]}
         if a.note:
             m["note"] = a.note.strip()
         f["measures"].append(m)
         f["measures"].sort(key=lambda x: x["date"])
-    verdict = ("meets the target" if meets else "MISSES the target" if meets is False else f"not judged: {why}")
+    verdict = ("meets the target" if good else "MISSES the target" if good is False else f"not judged: {why}")
     print(f"{PROG}: {f['id']} {f['system']} / {f['quality']}: {a.value} on {fmt(when)}, {verdict} ({f['target']}); "
           f"next due {fmt(due(f))} [work]")
-    return 0 if meets is not False else 1
+    return 0 if good is not False else 1
 
 
 def cmd_set(a):
@@ -317,7 +325,9 @@ def cmd_show(a):
             print(f"  {label}: {f[k]}" + (" days" if k == "every" else ""))
     for m in f.get("measures", []):
         verdict = {True: "met", False: "missed", None: "not judged"}[m.get("meets")]
+        then = m.get("target")
         print(f"  {fmt(dt.date.fromisoformat(m['date']))}  {m['value']:<14} {verdict}"
+              + (f" (the target was {then} then)" if then and then != f["target"] else "")
               + (f"  ({m['note']})" if m.get("note") else ""))
     return 0
 
@@ -343,8 +353,9 @@ def cmd_brief(_a):
     d = load()
     live = [f for f in d["functions"] if not f.get("retired")]
     stale = [f for f in live if is_stale(f)]
-    missed = [f for f in live if last(f) and last(f).get("meets") is False]
-    if not stale and not missed:
+    missed = [f for f in live if last(f) and meets(f)[0] is False]
+    unjudged = [f for f in live if last(f) and meets(f)[0] is None]
+    if not stale and not missed and not unjudged:
         return 0
 
     def names(fs):
@@ -353,6 +364,9 @@ def cmd_brief(_a):
     print("Fitness functions [work]")
     if missed:
         print(f"- Missed the target at the last measurement [work]: {names(missed)}; kit-fitness list.")
+    if unjudged:
+        print(f"- Measured, but it can't be judged against its target [work]: {names(unjudged)}; kit-fitness list says "
+              "why.")
     if stale:
         never = sum(1 for f in stale if not last(f))
         print(f"- Due a measurement [work]: {len(stale)} ({names(stale)})"

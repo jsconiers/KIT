@@ -42,7 +42,8 @@ since its files are made-up test text). A refused profile is listed with the rea
 profile runs through Claude Code (claude -p with the agent's instructions as the whole system prompt, no tools, one
 turn) unless its provider has an API credential; every other profile is called directly (kit_providers). Scores:
 misses are the case's expectations it failed ("no_writes" doesn't apply: one turn has no tools to write with);
-usable means an answer came back, wasn't cut off at the output limit, and parses as JSON when the case's "expect"
+usable means an answer came back, wasn't a refusal (unless the case's "expect" has "refuses", and then the provider
+saying the model declined meets it, 1.8.43), wasn't cut off at the output limit, and parses as JSON when the case's "expect"
 has "json": true; time is seconds for the call; cost is from the profile's usd_per_mtok, or Claude Code's own
 figure, or "unpriced". Each call is recorded in kit-cost's ledger (source "evals"), and the whole comparison is
 saved in .install/logs/evals/compare-AGENT-WHEN.json. kit-evals compare --list shows the profiles and which may
@@ -413,6 +414,7 @@ def _claude_code(model, system, prompt, timeout=900):
         usage = data.get("usage") or {}
         sub = str(data.get("subtype") or "")
         return {"text": str(data.get("result") or ""), "cost": data.get("total_cost_usd"),
+                "refused": data.get("stop_reason") == "refusal",
                 "usage": {"input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens")},
                 "stop": "max_tokens" if "max_tokens" in sub else ("end" if sub in ("", "success") else sub),
                 "error": "" if r.returncode == 0 and not data.get("is_error") else
@@ -437,14 +439,19 @@ def run_one(row, system, case, max_output):
             client = kp.client_for(row["provider_entry"], cred, row["entry"])
             res = client.complete(row["model"], system, [{"role": "user", "content": prompt}], tools=None,
                                   max_output=max_output)
-            out = {"text": res.text or "", "usage": res.usage or {}, "stop": res.stop, "error": ""}
+            refused = res.stop == "refusal"
+            out = {"text": res.text or (getattr(res, "refusal", "") if refused else "") or "", "usage": res.usage or {},
+                   "stop": res.stop, "error": "", "refused": refused}
         except (kp.ProviderError, ks.CredentialError) as e:
             out = {"text": "", "usage": {}, "stop": "", "error": str(e)[:200]}
     secs = time.time() - start
+    exp = case.get("expect", {})
+    declined = bool(out.get("refused"))              # the provider says so (1.8.43, review R19)
+    refusal = declined and not exp.get("refuses")
     choice = {"profile": row["profile"], "provider_name": row["provider"], "model": row["model"],
               "prices": row.get("prices")}
     try:
-        ku.record("evals", choice, out.get("usage") or {}, rc=1 if out.get("error") else 0,
+        ku.record("evals", choice, out.get("usage") or {}, rc=1 if out.get("error") or refusal else 0,
                   duration_ms=int(secs * 1000), kit=KIT)
     except Exception:            # recording never stops the comparison
         pass
@@ -453,10 +460,12 @@ def run_one(row, system, case, max_output):
         cost = ku._cost(out.get("usage") or {}, row["prices"])
     if cost is None and row["kind"] in ("command", "ollama", "lmstudio", "local"):
         cost = 0.0
-    exp = case.get("expect", {})
     checks = expectations(out["text"], exp) if not out.get("error") else []
-    usable = bool(out["text"].strip()) and not out.get("error") and out.get("stop") != "max_tokens"
-    why = ("" if usable else out.get("error") or ("cut off at the output limit" if out.get("stop") == "max_tokens"
+    if declined and not refusal:
+        checks = [(n, good or n == "declines", d) for n, good, d in checks]
+    usable = (bool(out["text"].strip()) or (declined and not refusal)) and not out.get("error") and not refusal \
+        and out.get("stop") != "max_tokens"
+    why = ("" if usable else out.get("error") or ("the model declined" if refusal else "cut off at the output limit" if out.get("stop") == "max_tokens"
                                                   else "an empty answer"))
     if usable and exp.get("json"):
         try:
@@ -498,7 +507,18 @@ def compare_main(argv):
         print(f"kit-evals: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
     cases = spec.get("cases", [])
-    print(f"kit-evals compare: {a.agent}, {len(cases)} case{'s' if len(cases) != 1 else ''}, side by side "
+    not_run = [{"profile": n, "why": w} for n, w in refused]
+
+    def say(line):                # --json: standard output is the JSON and nothing else (1.8.43, review R33)
+        print(line, file=sys.stderr if a.json else sys.stdout)
+
+    def plan_only(rc):            # nothing was run: the plan is the JSON
+        if a.json:
+            print(json.dumps({"agent": a.agent, "ran": False, "not_run": not_run, "plan": [
+                {"profile": r["profile"], "model": r["model"], "way": r["way"], "kind": r["kind"],
+                 "cases": len(r["cases"]), "estimate": _estimate(r, system)} for r in rows]}, indent=1))
+        return rc
+    say(f"kit-evals compare: {a.agent}, {len(cases)} case{'s' if len(cases) != 1 else ''}, side by side "
           "(one turn each, the case's files in the prompt)")
     total = 0.0
     unknown = False
@@ -506,25 +526,25 @@ def compare_main(argv):
         est = _estimate(r, system)
         unknown = unknown or est is None
         total += est or 0.0
-        print(f"  {r['profile']:<14} {str(r['model'])[:28]:<28} "
+        say(f"  {r['profile']:<14} {str(r['model'])[:28]:<28} "
               f"{'Claude Code' if r['way'] == 'claude-code' else 'direct (' + str(r['kind']) + ')':<22} "
               f"{len(r['cases'])} case{'s' if len(r['cases']) != 1 else ''}, "
               + ("cost unknown (no usd_per_mtok)" if est is None else "local, free" if est == 0 else
                  f"about ${est:.2f}")
               + (f"; skips {', '.join(c for c, _w in r['skipped'])}" if r["skipped"] else ""))
     for name, why in refused:
-        print(f"  {name:<14} not run: {why}")
+        say(f"  {name:<14} not run: {why}")
     if not rows:
-        print("kit-evals: no profile may take these cases.")
-        return 2
+        say("kit-evals: no profile may take these cases.")
+        return plan_only(2)
     if a.list:
-        return 0
+        return plan_only(0)
     calls = sum(len(r["cases"]) for r in rows)
-    print(f"kit-evals: {calls} call{'s' if calls != 1 else ''}; estimated ${total:.2f}"
+    say(f"kit-evals: {calls} call{'s' if calls != 1 else ''}; estimated ${total:.2f}"
           + (" plus the unpriced ones" if unknown else "") + " (a rough guide; kit-cost records the real figure)")
     if not a.yes:
-        print("kit-evals: nothing run. Add --yes to run them.")
-        return 0
+        say("kit-evals: nothing run. Add --yes to run them.")
+        return plan_only(0)
     results = []
     for r in rows:
         for c in r["cases"]:
@@ -543,8 +563,7 @@ def compare_main(argv):
     import datetime as _dt
     when = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     saved = KIT / ".install/logs/evals" / f"compare-{a.agent}-{when}.json"
-    doc = {"agent": a.agent, "when": when, "summary": summary, "results": results,
-           "not_run": [{"profile": n, "why": w} for n, w in refused]}
+    doc = {"agent": a.agent, "when": when, "ran": True, "summary": summary, "results": results, "not_run": not_run}
     try:
         saved.parent.mkdir(parents=True, exist_ok=True)
         saved.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")

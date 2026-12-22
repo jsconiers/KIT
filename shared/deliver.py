@@ -478,11 +478,22 @@ def writes_both(text_path, work_state):
     return True   # without the list, a missing personal text is held: the safe side
 
 
-def held_notice(ctx, a):
-    """What the personal channels get when a run's personal text is missing: no item from it, only where to look."""
+def ka_final_check(side, text):
+    """(text, held): kit_audience.final_check, or, without it, the personal side's [work] lines held (the safe side)."""
+    if kit_audience is not None:
+        return kit_audience.final_check(side, text)
+    lines = (text or "").splitlines()
+    held = [ln for ln in lines if side == "personal" and re.search(r"(?i)\[work\]", ln)]
+    return "\n".join(ln for ln in lines if ln not in held).strip(), held
+
+
+def held_notice(ctx, a, all_work=False):
+    """What the personal channels get when a run's personal text is missing, or (ALL_WORK) had nothing but [work]
+    items in it: no item from it, only where to look."""
     brief = f"briefs/{pathlib.Path(a.brief).name}" if a.brief else "the brief"
-    return (f"Kit · {ctx['mode']} {ctx['date']}\nIts personal text wasn't written, so the whole text isn't sent here "
-            f"(it has work items in it).\nFull brief: {brief}")
+    why = ("Its personal text had only [work] items in it, so they aren't sent here." if all_work else
+           "Its personal text wasn't written, so the whole text isn't sent here (it has work items in it).")
+    return f"Kit · {ctx['mode']} {ctx['date']}\n{why}\nFull brief: {brief}"
 
 
 def deliver_group(names, ctx, label=""):
@@ -716,6 +727,16 @@ def main(argv=None):
                     text = held_notice(ctx, a)
                 else:
                     text = ctx["text"]
+            if text and text != "NO TEXT":
+                # The last look, the one the preview flags with (1.8.43, review R02): a [work] sentence in the
+                # phone's text, or a line marked personal in the work text, is held before the job is frozen, so
+                # neither the first send nor a resend carries it.
+                text, held_out = ka_final_check(side, text)
+                if held_out:
+                    mark = "tagged [work]" if side == "personal" else "marked personal"
+                    say(f"{side}: held {len(held_out)} line(s) {mark}, which belong to the other side; the rest goes")
+                    if not text and side == "personal":
+                        text = held_notice(ctx, a, all_work=True)
             if not text or text == "NO TEXT":    # the run had nothing for this side
                 say(f"{side}: nothing to send")
                 kit_job.add_side(job, side, state="nothing")

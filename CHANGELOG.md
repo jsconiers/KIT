@@ -14,6 +14,24 @@ versions follow [semantic versioning](https://semver.org).
   a hook's output reaches kit-hooks only when the hook flushes it.
 - The sync doctor's test no longer fails between midnight and about 1:17 a.m.: it logged today's 1:07 a.m. failure
   even when that time hadn't come yet, so the sync looked still failing.
+- A day that fits puts each move on its own line. Several shared one line, so on an overfull day a personal to-do's
+  title could go into the work copy along with a [work] one.
+- And it moves nothing to a day an all-day event takes: one that shows as busy or out of office, or that reads as leave
+  (`kit-timeoff`'s rule, your Leave words included). One that shows as free still takes no time.
+- Delivery takes a last look at each side's text before anything is sent: a sentence tagged [work] is held from the
+  phone's text, and a line marked personal from the work text; the rest goes. `kit-audience` flagged such a line in
+  its preview, and delivery sent it anyway; both now go by the same check, and so does a resend.
+- `kit-lane` reads the question, the fields, and the file's name for the [work] tag, not only the text, so a work
+  question about a plain document goes to the work model. With `--audience personal` it's refused and nothing is sent.
+- A brief hook that runs on its own: what an earlier version of it said is never used after the hook changes (it was
+  filed under the audience the new version declares), and a good run with nothing to say clears what it said before.
+- `kit-evals compare`: a model that declines doesn't pass a case, unless the case expects it to, and `--json` prints
+  the JSON alone, with the plan when nothing was run.
+- `kit-fitness` judges the last measurement against the target as it is now. After a target changed, the list and the
+  weekly review went by the old one. A measurement that can't be judged is marked "?" with the reason, not "ok", and
+  the weekly review names it.
+- A restore rehearsal clears only its own leftover folders, and never one still in use: it went by a name that
+  `kit-rehearse` and the ledger check use too.
 
 ## [1.8.42] - 2026-12-21
 

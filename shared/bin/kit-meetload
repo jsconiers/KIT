@@ -261,6 +261,8 @@ def from_ics(path, start, end):
                     cur["attendees"] = cur.get("attendees", 0) + 1
                 elif name == "TRANSP" and value.strip().upper() == "TRANSPARENT":
                     cur["show_as"] = "free"
+                elif name == "X-MICROSOFT-CDO-BUSYSTATUS" and value.strip().upper() in ("OOF", "BUSY"):
+                    cur.setdefault("show_as", {"OOF": "out of office", "BUSY": "busy"}[value.strip().upper()])
                 elif name == "STATUS" and value.strip().upper() == "CANCELLED":
                     cur["cancelled"] = True
             except ValueError:
@@ -1382,6 +1384,37 @@ def hm(minutes):
     return (f"{h}h {m:02d}m" if h and m else f"{h}h" if h else f"{m}m")
 
 
+def away_days(raw):
+    """The days an all-day event takes (1.8.43, review R21): one that shows as busy or out of office, or that reads
+    as leave (kit-timeoff's own rule, your Leave words included). One that shows as free or tentative, a declined
+    one, and a holiday or birthday calendar's take none. normalize leaves all-day events out, since they aren't
+    meeting time, so a day off looked open."""
+    import importlib.machinery
+    import importlib.util
+    path = str(pathlib.Path(__file__).resolve().parent / "kit-timeoff")
+    loader = importlib.machinery.SourceFileLoader("kit_timeoff", path)
+    to = importlib.util.module_from_spec(importlib.util.spec_from_loader("kit_timeoff", loader))
+    old, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        loader.exec_module(to)
+    finally:
+        sys.dont_write_bytecode = old
+    rx, out = to.leave_rx(), set()
+    for e in raw if isinstance(raw, list) else []:
+        if not isinstance(e, dict) or not e.get("all_day"):
+            continue
+        shows = str(e.get("show_as") or "").lower()
+        if shows in ("free", "tentative") or str(e.get("my_response") or "").lower() in ("declined", "decline") \
+                or to.NOT_MINE.search(str(e.get("calendar") or "").split("|")[0]):
+            continue
+        if shows not in ("busy", "out of office", "oof") and not to.is_leave(e, rx):
+            continue
+        span = to.ev_span(e)
+        if span:
+            out |= {span[0] + dt.timedelta(days=i) for i in range((span[1] - span[0]).days + 1)}
+    return out
+
+
 def fit_plan(day, raw, profile, wh, now=None):
     """The day's load, its usable time, and the moves that make it fit (see fit's help)."""
     horizon = day + dt.timedelta(days=8)
@@ -1390,7 +1423,10 @@ def fit_plan(day, raw, profile, wh, now=None):
     pct = number_setting("DAYFIT_USABLE_PCT", 75, 10, 100) / 100
     todos = due_todos(day)
     load = sum(t["minutes"] for t in todos)
+    away = away_days(raw)
     free, window, taken = open_minutes(day, meetings, spans, wh, now)
+    if day in away:
+        free = 0
     usable = int(free * pct)
     over = load - usable
     rest = rest_windows(day, horizon)
@@ -1402,7 +1438,7 @@ def fit_plan(day, raw, profile, wh, now=None):
             due_later[t["due"]] = due_later.get(t["due"], 0) + t["minutes"]
         for d in later:
             noon = dt.datetime.combine(d, dt.time(12))
-            if any(a <= noon < b for a, b in rest):
+            if d in away or any(a <= noon < b for a, b in rest):
                 continue
             f, _, _ = open_minutes(d, meetings, spans, wh)
             room[d] = int(f * pct) - due_later.get(d, 0)
@@ -1435,11 +1471,12 @@ def fit_lines(p, brief=False):
     if p["over"] <= 0:
         return [] if brief else [head + ": it fits."]
     out.append(head + f": {hm(p['over'])} too much.")
-    if p["moves"]:
-        out.append("To move: " + "; ".join(
-            f"**{m['title']}**" + (" [work]" if m["work"] and "[work]" not in m["title"] else "")
-            + f" ({hm(m['minutes'])}{'' if m['said'] else ', estimated'}) to {m['to']:%a %d-%b} "
-            f"(todo due {m['n']} {m['to']:%d-%b})" for m in p["moves"]) + ".")
+    for m in p["moves"]:
+        # One move to a line (1.8.43): the work copy keeps a mixed section's [work] lines, so a personal to-do on
+        # the same line as a work one went with it.
+        out.append(f"Move **{m['title']}**" + (" [work]" if m["work"] and "[work]" not in m["title"] else "")
+                   + f" ({hm(m['minutes'])}{'' if m['said'] else ', estimated'}) to {m['to']:%a %d-%b} "
+                   f"(todo due {m['n']} {m['to']:%d-%b}).")
     if p["after"] > 0:
         out.append(f"Even then it's {hm(p['after'])} over" + (
             f": the overdue items alone need {hm(p['overdue_minutes'])}" if p["overdue_minutes"] else "")

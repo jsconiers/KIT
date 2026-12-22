@@ -107,7 +107,7 @@ def set_rehearsed(days_ago, okay=True):
 
 
 def leftovers():
-    return [p for p in scratch_base.glob("kit-rehearse-*")]
+    return [p for p in scratch_base.glob("kit-backup-restore-*")]
 
 
 # ---- a rehearsal of the newest backup -------------------------------------------------------------------------
@@ -210,16 +210,33 @@ if shutil.which("openssl"):
        "a wrong passphrase fails the rehearsal, and no passphrase is ever printed", out)
 
 # ---- a throwaway folder left by a rehearsal that was cut off --------------------------------------------------
-old = scratch_base / "kit-rehearse-cutoff"
-(old / "kit").mkdir(parents=True)
-(old / "kit/QUEUE.md").write_text("x\n", encoding="utf-8")
 past = time.time() - 3 * 3600
-os.utime(old, (past, past))
-fresh = scratch_base / "kit-rehearse-running"
-fresh.mkdir()
+
+
+def folder(name, **who):
+    """A folder in the temporary directory, three hours old, with WHO as its owner record (none: no record)."""
+    d = scratch_base / name
+    (d / "kit").mkdir(parents=True)
+    if who:
+        (d / "owner.json").write_text(json.dumps(dict({"made_by": "kit-backup rehearse", "kit": str(kit), "at": (
+            dt.datetime.now() - dt.timedelta(hours=3)).isoformat(timespec="seconds")}, **who)), encoding="utf-8")
+    os.utime(d, (past, past))
+    return d
+
+
+gone = subprocess.Popen([sys.executable, "-c", "pass"])
+gone.wait()
+old = folder("kit-backup-restore-cutoff", pid=gone.pid)
+fresh = folder("kit-backup-restore-running", pid=os.getpid())
+# 1.8.43 (review R17): only a rehearsal's own folder is ever cleared
+keep = [folder("kit-rehearse-board"), folder("kit-backup-restore-norecord"),
+        folder("kit-backup-restore-otherkit", pid=gone.pid, kit="/somewhere/else")]
 rc, out = bk("rehearse")
 ok(not old.exists(), "a leftover from a rehearsal that was cut off is cleared by the next", out)
-ok(fresh.exists(), "one that may still be running (under an hour old) is left alone")
+ok(fresh.exists(), "one whose rehearsal is still running is left alone, however old")
+ok(all(d.exists() for d in keep), "and so are another command's folder, one with no record, and another Kit's", keep)
+for d in keep:
+    shutil.rmtree(d, ignore_errors=True)
 shutil.rmtree(fresh, ignore_errors=True)
 
 rc, out = bk("rehearse", tmp / "nope.tar.gz")

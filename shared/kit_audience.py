@@ -208,6 +208,31 @@ def side_text(path):
     return text, "ok"
 
 
+SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[\[A-Z0-9\"'(])")      # a sentence starts with a capital, a number or a tag
+
+
+def final_check(side, text):
+    """The last look at a side's text before it's frozen and sent, and the one the preview flags with, so the two
+    never disagree (1.8.43, review R02: the preview flagged a [work] line in the phone's text and delivery sent it
+    anyway): (text to send, [what was held]). The personal side never carries a sentence tagged [work]; the work side
+    never carries a line marked personal (the rule the work copy of a brief follows). Only the held sentence or line
+    is left out; the rest goes."""
+    held, out = [], []
+    for line in (text or "").splitlines():
+        if side == "personal" and WORK_TAG.search(line):
+            keep = []
+            for s in SENTENCE.split(line):
+                (held if WORK_TAG.search(s) else keep).append(s)
+            if any(k.strip() for k in keep):
+                out.append(" ".join(k for k in keep if k.strip()))
+            continue
+        if side == "work" and PERSONAL_LINE.search(line):
+            held.append(line)
+            continue
+        out.append(line)
+    return "\n".join(out).strip(), [h.strip() for h in held if h.strip()]
+
+
 def writes_both(text_path, work_state):
     """Whether the run behind TEXT_PATH writes a work and a personal version: its work version is there, or it's
     one of the runs whose prompt writes both. (A failure notice, or a run with one text only, writes neither.)"""

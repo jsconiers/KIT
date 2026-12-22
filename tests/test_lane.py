@@ -159,6 +159,32 @@ before = len(requests())
 code, out, err = lane("run", "summarize", "--text", "[work] Budget call moved.", "--audience", "personal")
 ok(code == 2 and "tagged [work]" in err and len(requests()) == before,
    "a [work] text with --audience personal is refused, nothing sent: you decide (1.8.40)", err)
+# 1.8.43 (review R03): the question, the fields and the source's label count too, not only the text
+code, out, err = lane("run", "ask", "--text", "The room is booked for noon.", "--prompt",
+                      "[work] Which budget line does this hit?")
+req = requests()[-1]
+ok(code == 0 and req["body"]["model"] == "gateway-model", "a neutral text with a [work] question: the work lane",
+   (out, err))
+code, out, err = lane("run", "extract", "--text", "The room is booked.", "--fields", "room,[work] cost centre")
+ok(requests()[-1]["body"]["model"] == "gateway-model", "a [work] field asked for: the work lane", (code, out, err))
+TAGGED = TMP / "plan [work].txt"
+TAGGED.write_text("Lunch at noon.")
+code, out, err = lane("run", "summarize", "--input", TAGGED)
+ok(code == 0 and requests()[-1]["body"]["model"] == "gateway-model", "a file whose name carries the tag: the work lane",
+   (out, err))
+before = len(requests())
+code, out, err = lane("run", "ask", "--text", "The room is booked.", "--prompt", "[work] Which budget line?",
+                      "--audience", "personal")
+ok(code == 2 and "question is tagged [work]" in err and len(requests()) == before,
+   "a [work] question with --audience personal is refused, nothing sent", err)
+sys.path.insert(0, str(REPO / "shared"))
+import kit_lane  # noqa: E402
+try:
+    kit_lane.run("ask", "plain", "personal", prompt="[work] budget?", kit=str(KIT))
+    ok(False, "kit_lane.run refuses a [work] question on the personal lane, whoever calls it")
+except kit_lane.Refused as e:
+    ok("question" in str(e) and len(requests()) == before,
+       "kit_lane.run refuses a [work] question on the personal lane, whoever calls it", e)
 
 m = json.loads(json.dumps(MODELS))
 m["lanes"]["work"] = "local"
@@ -190,8 +216,9 @@ recs = [json.loads(x) for x in ledger.splitlines()]
 ok("Prayed with" not in ledger and "ARB" not in ledger and all("job" in r and "outcome" in r for r in recs),
    "the ledger keeps no text", ledger[:300])
 bad = [r for r in recs if r["job"] == "extract" and r["outcome"] != "ok"]
-ok(len(bad) == 1 and bad[0].get("saved_usd") is None and "JSON" in bad[0].get("why", ""),
-   "an extraction that returned no JSON is a failure in the ledger, with no savings credited (1.8.40)", bad)
+ok(len(bad) == 2 and all(b.get("saved_usd") is None and "JSON" in b.get("why", "") for b in bad),
+   "an extraction that returned no JSON is a failure in the ledger, with no savings credited (1.8.40; the second is "
+   "1.8.43's [work] field)", bad)
 good = [r for r in recs if r["outcome"] == "ok"]
 ok(good and abs(good[0]["saved_usd"] - (1000 * 3 + 200 * 15) / 1e6) < 1e-9 and good[0]["compare"] == "standard",
    "the savings are priced at the compare profile", good[:1])

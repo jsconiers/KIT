@@ -59,25 +59,27 @@ def emit(text, out):
         print(text)
 
 
-def audience_of(text, given):
-    """Whose content TEXT is: the whole of it is read for the [work] tag (1.8.40: only the first 2,000 characters
-    were, so a longer work document went to the personal lane). --audience personal on tagged text is a conflict,
-    and you decide: Refused, nothing sent."""
-    tagged = bool(re.search(r"(?i)\[work\]", text or ""))
+def audience_of(text, given, prompt=None, fields=None, source=None):
+    """Whose content the request is: every part that goes to the model is read for the [work] tag, the text (all of
+    it; 1.8.40 read only the first 2,000 characters) and, 1.8.43 (review R03), the question, the fields asked for
+    and the source's label, so a work question about a neutral document goes to the work lane. --audience personal
+    on a tagged part is a conflict, and you decide: Refused, nothing sent."""
+    tagged = kl.tagged_parts(text, prompt, fields, source)
     if given == "personal" and tagged:
-        raise kl.Refused("the text is tagged [work] but --audience personal was given; say --audience work, or take "
-                         "the tag out if it really is personal")
+        raise kl.Refused(f"the {' and the '.join(tagged)} {'is' if len(tagged) == 1 else 'are'} tagged [work] but "
+                         "--audience personal was given; say --audience work, or take the tag out if it really is "
+                         "personal")
     return given or ("work" if tagged else "personal")
 
 
 def cmd_run(a):
+    fields = [f.strip() for f in (a.fields or "").split(",") if f.strip()]
     try:
         text, source = read_input(a)
-        audience = audience_of(text, a.audience)
+        audience = audience_of(text, a.audience, a.prompt, fields, source)
     except kl.Refused as e:
         print(f"{PROG}: refused: {e}", file=sys.stderr)
         return 2
-    fields = [f.strip() for f in (a.fields or "").split(",") if f.strip()]
     try:
         r = kl.run(a.job, text, audience, fields, a.n, a.prompt, source)
     except kl.Refused as e:
