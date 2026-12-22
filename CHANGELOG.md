@@ -35,6 +35,8 @@ versions follow [semantic versioning](https://semver.org).
   are the same: old and new were run side by side on the same records.
 
 ### Fixed
+- On Windows, `kit-cmdb` runs the export command in CMDB_EXPORT_CMD when it has a path in it. GitHub's Windows checks now stop at
+  the first test that fails in a group, which is how this one had been missed.
 - Two of Kit's own tests looked for documents that only a clone has, so they failed in an installed Kit's nightly self-test.
 
 ## [1.8.49] - 2026-12-22

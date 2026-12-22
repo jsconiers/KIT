@@ -360,7 +360,9 @@ jobs:
       - name: Cross-reference graph, meeting actions, and sharing labels tests on Windows
         run: |
           python tests/test_links.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_actions.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_publish_labels.py
       - name: Permission lists and kit-permissions tests on Windows
         run: python tests/test_permissions.py
@@ -377,34 +379,49 @@ jobs:
       - name: 1.8.42 tests on Windows (brief hooks run by their kind and timed, fitness functions, audiobook check)
         run: |
           python tests/test_brief_hooks.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_fitness.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_audiocheck.py
       - name: Review rehearsal tests on Windows
         run: python tests/test_rehearse.py
       - name: Handoffs, revisit triggers, reading time, and home lab tests on Windows
         run: |
           python tests/test_handoffs.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_revisit.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_readtime.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_homelab.py
       - name: Settled queue items, holes, pasted chats, radar, meeting prep, and master-first copies tests on Windows
         run: |
           python tests/test_queue_auto.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_holes.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_commitments_chat.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_archradar.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_stakeholder_prep.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_derive.py
       - name: Cost-of-delay order, vendor claims, endorsements, and version claims tests on Windows
         run: |
           python tests/test_wsjf.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_vendor_claims.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_blurbs.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_version_claims.py
       - name: Draft-to-thread check, CMDB counts, and ledger holds tests on Windows
         run: |
           python tests/test_threadcheck.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_cmdb.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_ledger_hold.py
       - name: 1.9.0 tests on Windows (undo, where a line came from, targeted updates, the home page, previews, the privacy map, canaries)
         run: |
