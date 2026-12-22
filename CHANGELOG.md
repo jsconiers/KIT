@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.9.1] - 2026-12-22
 
 ### Added
 - **Your day.** `kit-meetload lighter`: when you ask for a lighter day, the appointments that have to stay, and the simple work grouped.
