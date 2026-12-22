@@ -1,0 +1,283 @@
+"""kit_targeted: a targeted update (1.9.0), for `kit-update --files`: only the files a release changed are copied, each after its
+checksum says nobody changed it here, and your own edits stay. The full installer isn't run.
+
+  plan(repo, kit, home, base, ref)   what it would do, a row to a file: {"to", "what", "why", "new"}
+      copy      the installed file is the one the last release shipped: replaced
+      merge     you've changed it: the release's changes are worked into yours (git's three-way merge)
+      clash     you both changed the same lines: yours is left, and the release's version goes beside it as NAME.new
+      remove    the release dropped it, and yours is still the shipped one
+      keep      dropped by the release, but changed here: left
+  apply(plan, ...)                   checks every file again, saves each one's old version, then writes; {"backup", "done"}
+  rules(kit)                         the permission rules this release would add to Claude Code's settings: named, never added here
+  put_back(kit, id)                  the files of one update as they were
+
+Which files: what the installer copies (kit/, shared/, platform/, tests/evals, and the manuals) goes to .install/; KIT.md, the agents,
+and the other starter files also have a living copy in Kit's folder, and agents one in ~/.claude/agents, whose `model:` line stays as
+it is there. Standard library only, plus git.
+"""
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+
+DOCS = ("README.md", "INSTALL.md", "DESIGN.md", "VERSION", "CHANGELOG.md", "GOVERNANCE.md", "ONBOARDING.md", "DEPENDENCIES.md")
+MODEL = re.compile(rb"(?m)^model:.*\n?")
+BACKUPS = ".install/backups"
+
+
+class Stop(Exception):
+    pass
+
+
+def _git(repo, *args, ok=(0,)):
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=120)
+    if r.returncode not in ok:
+        raise Stop(f"git {args[0]} failed: {r.stderr.decode('utf-8', 'replace').strip()[:200]}")
+    return r.stdout
+
+
+def blob(repo, ref, path):
+    r = subprocess.run(["git", "-C", str(repo), "show", f"{ref}:{path}"], capture_output=True, timeout=60)
+    return r.stdout if r.returncode == 0 else None
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest() if data is not None else None
+
+
+def read(p):
+    try:
+        return pathlib.Path(p).read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def merge(mine, base, theirs):
+    """(the merged bytes, True when lines clash)."""
+    if any(b"\0" in x for x in (mine, base, theirs)):
+        return mine, True
+    with tempfile.TemporaryDirectory() as t:
+        names = []
+        for n, data in (("mine", mine), ("base", base), ("theirs", theirs)):
+            p = os.path.join(t, n)
+            with open(p, "wb") as f:
+                f.write(data)
+            names.append(p)
+        r = subprocess.run(["git", "merge-file", "-p", *names], capture_output=True, timeout=60)
+    return r.stdout, r.returncode != 0
+
+
+def _render(data, owner, date, computer):
+    for k, v in (("{{OWNER}}", owner), ("{{DATE}}", date), ("{{COMPUTER}}", computer)):
+        data = data.replace(k.encode(), v.encode("utf-8"))
+    return data
+
+
+def _agent(mine, base, theirs):
+    """An agent's text with your model line kept: compared, and merged, without it."""
+    line = MODEL.search(mine)
+    bare = [MODEL.sub(b"", x, count=1) for x in (mine, base, theirs)]
+    if bare[0] == bare[2]:
+        return mine, "same"
+    if bare[0] == bare[1]:
+        new, what = theirs, "copy"
+    else:
+        new, clash = merge(*bare)
+        if clash:
+            return mine, "clash"
+        what = "merge"
+    if line:
+        if MODEL.search(new):
+            new = MODEL.sub(lambda _m: line.group(0), new, count=1)
+        else:                          # after the first line of the header, where Claude Code looks for it
+            new = re.sub(rb"(?m)^(name:.*\n)", lambda m: m.group(1) + line.group(0), new, count=1)
+    return new, what
+
+
+def targets(path, kit, home):
+    """Where a file of the repository lives once it's installed: [(path, 'package' | 'live' | 'agent')]."""
+    kit, home = pathlib.Path(kit), pathlib.Path(home)
+    top = path.split("/", 1)[0]
+    if path in DOCS:
+        return [(kit / ".install" / path, "package")]
+    if path.startswith("tests/evals/") or path.startswith("tests/") and (kit / ".install/tests").is_dir():
+        return [(kit / ".install" / path, "package")]
+    if top not in ("kit", "shared", "platform"):
+        return []
+    out = [(kit / ".install" / path, "package")]
+    if top == "kit":
+        rel = path[4:]
+        if re.fullmatch(r"agents/[^/]+\.md", rel):
+            out += [(kit / rel, "agent"), (home / ".claude" / rel, "agent")]
+        else:
+            out.append((kit / rel, "live"))
+    return out
+
+
+def plan(repo, kit, home, base, ref="HEAD", owner="", date="", computer="Mac"):
+    repo, rows = pathlib.Path(repo), []
+    listed = _git(repo, "diff", "--name-status", "--no-renames", "-z", base, ref).decode("utf-8").split("\0")
+    changed = list(zip(listed[1::2], listed[0::2]))
+    for path, _status in changed:
+        old, new = blob(repo, base, path), blob(repo, ref, path)
+        for to, kind in targets(path, kit, home):
+            a, b = old, new
+            if kind != "package":
+                a, b = (x and _render(x, owner, date, computer) for x in (old, new))
+            mine = read(to)
+            row = {"path": path, "to": str(to), "kind": kind, "had": sha(mine), "new": None,
+                   "exec": path.startswith(("shared/bin/", "platform/")) and bool(new) and new[:2] == b"#!"}
+            if b is None:
+                if mine is None:
+                    continue
+                same = mine == a
+                if kind != "package":          # a starter file of yours is never taken away
+                    continue
+                row.update(what="remove" if same else "keep", why="" if same else "the release dropped it, but it's been changed here")
+            elif mine == b:
+                continue
+            elif mine is None:
+                if kind != "package" and a is not None:     # you took it away: it stays away
+                    continue
+                row.update(what="copy", why="new", new=b)
+            elif kind == "agent":
+                text, what = _agent(mine, a if a is not None else b"", b)
+                if what == "same" or text == mine and what != "clash":
+                    continue
+                row.update(what=what, new=b if what == "clash" else text, why="your model line stays" if MODEL.search(mine) else "")
+            elif mine == a:
+                row.update(what="copy", new=b, why="")
+            else:
+                text, clash = merge(mine, a or b"", b)
+                if text == mine:
+                    continue
+                row.update(what="clash" if clash else "merge", new=b if clash else text, why="you've changed the same lines" if clash else "with your changes kept")
+            rows.append(row)
+    return rows
+
+
+def put(path, data, execute=False, mode=None):
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if mode is None:
+        mode = (path.stat().st_mode & 0o777) if path.exists() else 0o700 if execute else 0o600
+    if execute:
+        mode |= 0o100
+    tmp = path.with_name(f".{path.name}.kit-update.tmp")
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(data)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def apply(rows, kit, now=None):
+    """Every file is checked again first: one that changed since the plan stops all of it, before anything is written."""
+    kit = pathlib.Path(kit)
+    moved = [r["to"] for r in rows if sha(read(r["to"])) != r["had"]]
+    if moved:
+        raise Stop("changed while this was being worked out, so nothing was written: " + ", ".join(moved[:5]))
+    stamp = (now or dt.datetime.now()).strftime("%Y%m%d-%H%M%S")
+    root = kit / BACKUPS / f"update-{stamp}"
+    root.mkdir(parents=True, mode=0o700)
+    kept = []
+    for i, r in enumerate(rows):
+        to = pathlib.Path(r["to"])
+        if r["what"] == "clash":
+            to = to.with_name(to.name + ".new")
+        old = read(to)
+        entry = {"to": str(to), "copy": None, "mode": None, "after": None if r["what"] == "remove" else sha(r["new"])}
+        if r["what"] == "keep":
+            continue
+        if old is not None:
+            entry.update(copy=f"{i:04d}", mode=to.stat().st_mode & 0o777)
+            put(root / entry["copy"], old, mode=0o600)
+        kept.append((entry, r, to))
+    put(root / "files.json", json.dumps({"made": stamp, "files": [e for e, _r, _t in kept]}, indent=1).encode())
+    try:
+        for entry, r, to in kept:
+            if r["what"] == "remove":
+                to.unlink()
+            else:
+                put(to, r["new"], r["exec"])
+    except OSError as e:
+        put_back(kit, root.name)
+        raise Stop(f"couldn't write {to} ({e.strerror}); everything is back as it was") from None
+    return {"backup": root.name, "done": len(kept)}
+
+
+def put_back(kit, name=None):
+    """One update's files as they were (the newest, without a name): [what was left alone, since it changed after]."""
+    kit = pathlib.Path(kit)
+    all_ = sorted(p for p in (kit / BACKUPS).glob("update-*") if (p / "files.json").is_file())
+    root = next((p for p in all_ if p.name == name), None) if name else all_[-1] if all_ else None
+    if not root:
+        raise Stop("there's no targeted update to put back" + (f" called {name}" if name else ""))
+    left = []
+    for e in json.loads((root / "files.json").read_text(encoding="utf-8"))["files"]:
+        to = pathlib.Path(e["to"])
+        cur = read(to)
+        was = read(root / e["copy"]) if e["copy"] else None
+        if cur == was:
+            continue
+        if sha(cur) != e["after"]:
+            left.append(e["to"])
+            continue
+        if was is None:
+            to.unlink()
+        else:
+            put(to, was, mode=e["mode"])
+    return root.name, left
+
+
+def settle(kit, name, path):
+    """PATH was written again after apply() (the version record): remember how it ended up, so put_back knows it's unchanged."""
+    f = pathlib.Path(kit) / BACKUPS / name / "files.json"
+    d = json.loads(f.read_text(encoding="utf-8"))
+    for e in d["files"]:
+        if e["to"] == str(path):
+            e["after"] = sha(read(path))
+    put(f, json.dumps(d, indent=1).encode())
+
+
+def links(kit, home, names):
+    """~/.local/bin/NAME for each command, to Kit's own copy; anything else already there is left alone."""
+    made, other = [], []
+    for n in names:
+        at, to = pathlib.Path(home) / ".local/bin" / n, pathlib.Path(kit) / ".install/shared/bin" / n
+        if not to.is_file():
+            continue
+        if at.is_symlink() or at.exists():
+            if at.resolve() != to.resolve():
+                other.append(n)
+            continue
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.symlink_to(to)
+        made.append(n)
+    return made, other
+
+
+def rules(shared, settings, manifest):
+    """The rules a release would add ({"added", "retired"}), worked out on a copy: nothing is changed."""
+    code = ("import json,sys; sys.path.insert(0,sys.argv[1]); import kit_setup as k, contextlib, io\n"
+            "s=json.loads(open(sys.argv[2],encoding='utf-8-sig').read()); m=k.new_manifest()\n"
+            "try: m=json.loads(open(sys.argv[3],encoding='utf-8-sig').read())\n"
+            "except OSError: pass\n"
+            "with contextlib.redirect_stdout(io.StringIO()): c=k.merge_rules(s.setdefault('permissions',{}), m['settings'])\n"
+            "print(json.dumps(c))")
+    import sys
+    r = subprocess.run([sys.executable, "-c", code, str(shared), str(settings), str(manifest)], capture_output=True, text=True, timeout=60)
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
+def prune(kit, keep=5):
+    old = sorted((pathlib.Path(kit) / BACKUPS).glob("update-*"))[:-keep]
+    for p in old:
+        shutil.rmtree(p, ignore_errors=True)

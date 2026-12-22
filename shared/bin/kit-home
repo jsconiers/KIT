@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""kit-home: Kit's home page: today, the decisions waiting, the desks, Kit's health, and a command palette (1.9.0).
+
+  kit-home [--open]            build the page (briefs/home.html, readable only by you), and open it
+  kit-home palette [--json]    the palette's actions as text: what each does, and whether it changes anything
+  kit-home pin "LABEL" COMMAND...
+                               keep an action of your own at the top of the palette
+  kit-home unpin LABEL         take it off
+  kit-home pins                the ones you've pinned
+
+The page is made from files Kit already keeps: no model, no connector, and no network. It can't run anything: choosing an action
+copies the command, with its details filled in. Actions that only read are marked apart from ones that change something. Kit's
+scheduled runs rebuild it (HOME_PAGE="off" stops that). It's never published, texted, or mailed. KIT_DIR sets Kit's folder.
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import shlex
+import subprocess
+import sys
+
+SHARED = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SHARED))
+import kit_commands  # noqa: E402
+import kit_home  # noqa: E402
+import kit_ledger  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+PINS = KIT / ".install/palette.json"
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def most_used(days=30):
+    """The commands used most lately, by name alone."""
+    try:
+        import kit_cmdusage as cu
+        names = [c["name"] for c in kit_commands.commands(kit_commands.load(SHARED.parent)) if c.get("name")]
+        claude = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))) / "projects"
+        end = dt.date.today()
+        since = end - dt.timedelta(days=days)
+        return list(cu.report(names, cu.from_transcripts(claude, since, end) + cu.from_history(cu.histories(), since, end))["used"])
+    except Exception:  # noqa: BLE001 - the palette is only shorter without it
+        return []
+
+
+def main(argv):
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd = argv[0] if argv and not argv[0].startswith("-") else ""
+    if cmd in ("pin", "unpin", "pins"):
+        if cmd == "pins":
+            got = kit_home.pins(KIT)
+            print("\n".join(f"{p.get('label') or p['command']}: {p['command']}" for p in got) or "Nothing is pinned.")
+            return 0
+        if len(argv) < (3 if cmd == "pin" else 2):
+            print('kit-home pin "LABEL" COMMAND... | kit-home unpin LABEL')
+            return 2
+        d = kit_ledger.load(PINS, {"pins": []}, desk="kit-home", for_update=True)
+        label = argv[1] if cmd == "pin" else " ".join(argv[1:])
+        before = d.get("pins", [])
+        d["pins"] = [p for p in before if p.get("label") != label]
+        if cmd == "unpin" and len(d["pins"]) == len(before):
+            print(f"kit-home: nothing is pinned as {label}")
+            return 1
+        if cmd == "pin":
+            d["pins"].append({"label": label, "command": argv[2] if len(argv) == 3 else " ".join(shlex.quote(a) for a in argv[2:])})
+        kit_ledger.save(PINS, d, indent=1, desk="kit-home")
+        print(f"{'Pinned' if cmd == 'pin' else 'Took off'}: {label}")
+        return 0
+    if cmd == "palette":
+        entries = {c["name"]: c for c in kit_commands.commands(kit_commands.load(SHARED.parent)) if c.get("name")}
+        late, now, _ = kit_home.todos(KIT, today())
+        acts = kit_home.palette(KIT, entries, kit_home.waiting(SHARED), late, now, most_used())
+        if "--json" in argv:
+            print(json.dumps(acts, indent=1))
+            return 0
+        for a in acts:
+            print(f"{'changes' if a['changes'] else 'reads  '}  {a['label']}: {a['command']}")
+        return 0
+    if cmd:
+        print(__doc__.split("\n\n")[1])
+        return 2
+    out = KIT / "briefs/home.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    text = kit_home.build(KIT, SHARED, today(), most_used())
+    tmp = out.with_name(".home.html.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, out)
+    if "--open" in argv:
+        if os.name == "nt":
+            os.startfile(str(out))  # noqa: S606  (Windows only)
+        else:
+            subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(out)])
+    if "--quiet" not in argv:
+        print(f"Kit's home page: {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(main(sys.argv[1:]))

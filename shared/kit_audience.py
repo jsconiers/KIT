@@ -73,6 +73,7 @@ BUILTIN_EXTRAS = {
     "quorum": "work", "errands": "personal",   # 1.8.46
     "power": "kit", "storage": "kit",   # 1.8.48
     "imposter": "personal", "memos": "personal",   # 1.8.49
+    "canaries": "kit", "privacy": "kit", "retire": "kit", "trials": "kit",   # 1.9.0
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.

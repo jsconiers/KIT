@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""kit-privacy: the privacy map: every place Kit keeps records, who each is for, and where it may go (1.9.0).
+
+  kit-privacy                  what needs a look, then a line for each place
+  kit-privacy show PLACE       everything about one folder or list
+  kit-privacy page [--out FILE]
+                               the whole map as a page (briefs/privacy-map.md, owner-only, unless you name a file)
+  kit-privacy declare PLACE AUDIENCE [WHAT...]
+                               say who a folder of yours is for: work, mixed, personal, church, care, private, or kit
+  kit-privacy brief            for the weekly review: only what needs a look
+  kit-privacy --json           the map as data
+
+It says, for each place: who it's for, how many files, whether Kit's git history and the backup have it and whether the
+backup is encrypted, how long it's kept, and whether texted questions, chats, and other models can read it. Those answers
+come from the code and settings that do the closing, so the map can't drift from them. It reads names, counts, and dates,
+never what's in a file. Your own folders are declared in .install/privacy.json. KIT_DIR sets Kit's folder.
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_audience  # noqa: E402
+import kit_ledger  # noqa: E402
+import kit_privacy  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+
+
+def today():
+    return os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+
+
+def owner_only(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    kit_ledger.write_text(path, text, keep_previous=False)
+    os.chmod(path, 0o600)
+
+
+def main(argv):
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd = argv[0] if argv else ""
+    if cmd == "declare":
+        if len(argv) < 3 or argv[2] not in kit_audience.AUDIENCES:
+            print(f"kit-privacy declare PLACE AUDIENCE [WHAT...] (an audience is one of {', '.join(kit_audience.AUDIENCES)})")
+            return 2
+        name = argv[1].strip("/")
+        if not (KIT / name).exists():
+            print(f"kit-privacy: there's no {name} in Kit's folder")
+            return 1
+        p = KIT / ".install/privacy.json"
+        d = kit_ledger.load(p, {"folders": {}}, desk="kit-privacy", for_update=True)
+        d.setdefault("folders", {})[name] = {"audience": argv[2], "what": " ".join(argv[3:])}
+        kit_ledger.save(p, d, indent=1, sort_keys=True, desk="kit-privacy")
+        print(f"{name} is declared {argv[2]}.")
+        return 0
+    m = kit_privacy.places(KIT)
+    bad = kit_privacy.problems(m)
+    if cmd == "--json":
+        print(json.dumps({**m, "problems": bad}, indent=1))
+        return 0
+    if cmd == "brief":
+        if bad:
+            print("Where Kit keeps things")
+            print("\n".join(f"- {b}" for b in bad[:6]) + (f"\n- and {len(bad) - 6} more (kit-privacy)" if len(bad) > 6 else ""))
+        return 0
+    if cmd == "page":
+        out = pathlib.Path(argv[argv.index("--out") + 1]).expanduser() if "--out" in argv[:-1] else KIT / "briefs/privacy-map.md"
+        owner_only(out, kit_privacy.page(m, today()))
+        print(f"The map is at {out}." + (f" {len(bad)} thing{'s' if len(bad) != 1 else ''} to look at." if bad else ""))
+        return 0
+    if cmd == "show":
+        name = " ".join(argv[1:]).strip("/")
+        r = next((r for r in m["rows"] if r["name"] == name), None)
+        if not r:
+            print(f"kit-privacy: no folder or list called {name or '(none given)'}")
+            return 1
+        for k, label in (("audience", "For"), ("what", "What's there"), ("files", "Files"), ("newest", "Last changed"),
+                         ("history", "Git history"), ("backup", "Backup"), ("kept", "Kept"), ("runs", "Unattended runs"),
+                         ("texts", "Texted questions"), ("chat", "Chats"), ("models", "Other models")):
+            print(f"{label}: {r[k] if r[k] is not None else 'not declared'}")
+        return 0
+    if cmd:
+        print(__doc__.split("\n\n")[1])
+        return 2
+    print("To look at:" if bad else "Every folder is declared, and the lists of closed folders agree.")
+    for b in bad:
+        print(f"  {b}")
+    w = max([len(r["name"]) for r in m["rows"]] + [5])
+    for r in m["rows"]:
+        print(f"{r['name']:<{w}}  {r['audience'] or 'not declared':<12}  {r['files']:>6} files  history: {r['history']:<10}  "
+              f"backup: {r['backup']:<9}  texts: {r['texts']:<11}  models: {r['models']}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(main(sys.argv[1:]))

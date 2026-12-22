@@ -794,6 +794,19 @@ def add_panel(page, pid, title, panel):
     return page + block
 
 
+def home_page():
+    """Kit's home page, rebuilt with each scheduled run (kit-home, 1.9.0); HOME_PAGE="off" stops it. It never stops a run."""
+    tool = pathlib.Path(__file__).resolve().parent / "bin/kit-home"
+    cfg = KIT / ".install/shared/morning/config"
+    off = re.search(r'(?m)^\s*HOME_PAGE="?(off|no|0|false)\b', cfg.read_text(errors="replace")) if cfg.exists() else None
+    if os.environ.get("KIT_SCHEDULED") != "1" or off or not tool.is_file():
+        return
+    try:
+        subprocess.run([sys.executable, str(tool), "--quiet"], stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def main(argv):
     template_arg, argv = kit_template.args_template(argv)
     me = owner()
@@ -863,6 +876,7 @@ def main(argv):
     if "recovery" in late:
         page = add_panel(page, "recovery", "Recovery points", late["recovery"])
     OUT.write_text(page)
+    home_page()
     if "--open" in argv:
         if os.name == "nt":
             os.startfile(str(OUT))  # noqa: S606  (Windows-only)

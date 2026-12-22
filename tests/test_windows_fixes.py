@@ -255,6 +255,7 @@ SHIM = "C:\\Users\\nick\\Claude\\Agents\\kit\\.install\\platform\\windows\\bin\\
 WINCMD = "py -3 C:\\Users\\nick\\Claude\\Agents\\kit\\.install\\platform\\windows\\calendar\\kitcal.py events --from today"
 for tool in ("kit-wrap", "kit-meetprep", "kit-holds", "kit-degraded"):
     m = load(tool.replace("-", "_") + "_cmd", SHARED / "bin" / tool)
+    m = sys.modules[m.command_words.__module__]          # kit_apps, where they all get it (1.9.0)
     m.os = FakeOS("nt")
     m.shutil = FakeShutil({"kitcal": SHIM, "py": "C:\\Windows\\py.exe"})
     w1 = m.command_words(WINCMD)
@@ -267,6 +268,7 @@ for tool in ("kit-wrap", "kit-meetprep", "kit-holds", "kit-degraded"):
     m.os = FakeOS("posix")
     ok(m.command_words("~/bin/kitcal events 'a b'") == [os.path.expanduser("~/bin/kitcal"), "events", "a b"],
        f"{tool}: macOS splitting is unchanged")
+    m.os, m.shutil = os, shutil
 
 # The dashboard's Today panel splits CALENDAR_JSON_CMD the same way
 dash = load("dashboard_cal", SHARED / "dashboard.py")
@@ -308,22 +310,24 @@ ok(isinstance(got, list) and len(got) == 1, "kit-holds: stray bytes in calendar 
 wk = tmp / "winkit"
 for tool in ("kit-touch", "kit-feedback"):
     m = load(tool.replace("-", "_") + "_cal", SHARED / "bin" / tool)
-    m.os, m.shutil, m.KIT = FakeOS("nt"), FakeShutil({}), wk
+    m = sys.modules[m.calendar_command.__module__]
+    m.os, m.shutil = FakeOS("nt"), FakeShutil({})
     shim = wk / ".install/platform/windows/bin/kitcal.cmd"
     py = wk / ".install/platform/windows/calendar/kitcal.py"
     shim.parent.mkdir(parents=True, exist_ok=True)
     py.parent.mkdir(parents=True, exist_ok=True)
     shim.write_text("@echo off\n")
     py.write_text("")
-    a = m.kitcal_command()
+    a = m.calendar_command(wk)
     shim.unlink()
-    b = m.kitcal_command()
+    b = m.calendar_command(wk)
     py.unlink()
-    c = m.kitcal_command()
+    c = m.calendar_command(wk)
     m.shutil = FakeShutil({"kitcal": "C:\\k\\kitcal.CMD"})
-    d = m.kitcal_command()
+    d = m.calendar_command(wk)
     ok(a == [str(shim)] and b == [sys.executable, str(py)] and c is None and d == ["C:\\k\\kitcal.CMD"],
        f"{tool}: kitcal on PATH, else the installer's shim, else kitcal.py, else none", f"{a} {b} {c} {d}")
+    m.os, m.shutil = os, shutil
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"Windows fixes tests: {PASS} passed, {FAIL} failed")

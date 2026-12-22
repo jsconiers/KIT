@@ -236,7 +236,7 @@ printf 'DELIVERY="local"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 
 # ---- degraded mode ---------------------------------------------------------------------------
 rm -rf "$KIT/.install/logs/.run.lock"
-cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$KIT/.install/shared/"
+cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 BRIEF="$KIT/briefs/$(date +%Y-%m-%d).md"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; FAKE_FAIL=1 run morning
@@ -378,6 +378,8 @@ fresh; run morning
 rm -rf "$KIT/.install/prompts"
 
 # ---- dates, renewals, brief.d hooks, PPM Express pulse, architecture digest ---------------------------
+cp "$HERE/shared/bin/kit-briefprep" "$B/"        # the table of sections both platforms run from (1.9.0)
+cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_audience.py" "$KIT/.install/shared/"
 for t in kit-dates kit-expiry kit-ppmx kit-digest; do
   printf 'import sys\nprint("%s " + " ".join(sys.argv[1:]))\nprint("caf\\u00e9 line")\n' "$t" > "$B/$t"
 done
@@ -421,7 +423,7 @@ fresh; run morning
 fresh; run weekly
 [ ! -f "$KIT/briefs/extra-arch-digest.txt" ] && ok "digest: off by default" || bad "digest default"
 rm -rf "$KIT/.install/brief.d" "$KIT/dates.json" "$KIT/expiry.json"
-for t in kit-dates kit-expiry kit-ppmx kit-digest; do rm -f "$B/$t"; done
+for t in kit-dates kit-expiry kit-ppmx kit-digest kit-briefprep; do rm -f "$B/$t"; done
 
 # ---- connection check: ANTHROPIC_BASE_URL, proxies -----------------------------------------------------
 printf 'OUTLOOK_CHECK="off"\nCONNECTION_WAIT="0"\n' > "$M/config"

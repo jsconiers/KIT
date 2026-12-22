@@ -10,4 +10,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import life_dashboard  # noqa: E402
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(life_dashboard.main(sys.argv[1:]))

@@ -22,11 +22,11 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from kit_apps import mail_command  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_drafts  # noqa: E402
 import kit_imposter as ki  # noqa: E402
@@ -112,9 +112,9 @@ def cmd_check(argv):
 
 
 def kitmail(*args):
-    exe = shutil.which("kitmail") or str(pathlib.Path.home() / ".local/bin/kitmail")
-    win = KIT / ".install/platform/windows/mail/kitmail.py"
-    cmd = [sys.executable, str(win)] if os.name == "nt" and win.exists() else [exe]
+    cmd = mail_command(KIT)
+    if not cmd:
+        raise Fail("kitmail isn't installed, so the mail can't be read")
     try:
         r = subprocess.run(cmd + list(args), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     except (OSError, subprocess.SubprocessError) as e:
@@ -271,4 +271,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

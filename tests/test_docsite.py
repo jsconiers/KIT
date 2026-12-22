@@ -238,8 +238,11 @@ ok("rebuilds it" in out and "zensical (0.1.6)" in out, "status text", out)
 # ---- the morning runs and the registry ----------------------------------------------------------------------------
 mac = (REPO / "platform/mac/morning/run.sh").read_text()
 win = (REPO / "platform/windows/morning/run.ps1").read_text()
-ok('DOCSITE_REFRESH:-off' in mac and "kit-docsite\" build --brief" in mac, "Mac morning run hook, off by default")
-ok('(Cfg "DOCSITE_REFRESH" "off") -eq "on"' in win and '@("build", "--brief")' in win, "Windows morning run hook")
+sys.path.insert(0, str(REPO / "shared"))
+import kit_producers  # noqa: E402  (both runners start the brief's sections from this one table; 1.9.0)
+p = kit_producers.BY_NAME["docsite"]
+ok(p.run == ["kit-docsite", "build", "--brief"] and p.switch == ("DOCSITE_REFRESH", "off") and p.modes == ("morning",), "in the morning run, off by default")
+ok(all("kit-briefprep" in t and '"sections"' in t or "kit-briefprep\" sections" in t for t in (mac, win)), "and both runners use the table")
 reg = json.loads((REPO / "shared/commands.json").read_text())
 ok(any(c.get("name") == "kit-docsite" for c in (reg.get("commands") or reg if isinstance(reg, list) else
                                                    reg.get("commands", []))), "kit-docsite is in the registry")

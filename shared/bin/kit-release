@@ -1072,4 +1072,9 @@ def publish_only(a):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

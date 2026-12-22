@@ -17,6 +17,9 @@ M="$KIT/.install/shared/morning"
 mkdir -p "$M" "$KIT/.install/logs" "$KIT/briefs" "$S/home/.local/bin"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$M/"
 cp "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
+mkdir -p "$KIT/.install/shared/bin"   # the table of sections both platforms run from (1.9.0)
+cp "$HERE/shared/bin/kit-briefprep" "$KIT/.install/shared/bin/"
+cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_audience.py" "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 run() { HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" "$1" >/dev/null 2>&1; }
 fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/briefs/"*-text*.txt; }
@@ -549,9 +552,9 @@ exec /bin/date "$@"
 FD
 chmod +x "$S/home/.local/bin/date"
 printf 'OUTLOOK_CHECK="off"\nARCH_DIGEST="on"\n' > "$M/config"
-fresh; rm -f "$KIT/briefs/extra-arch-digest.txt"; FAKE_DAY=03 run weekly
+fresh; rm -f "$KIT/briefs/extra-arch-digest.txt"; KIT_TODAY=2026-12-03 FAKE_DAY=03 run weekly
 [ -s "$KIT/briefs/extra-arch-digest.txt" ] && ok "digest: on the first weekly review of the month (day 3)" || bad "digest in the first week"
-fresh; rm -f "$KIT/briefs/extra-arch-digest.txt"; FAKE_DAY=08 run weekly
+fresh; rm -f "$KIT/briefs/extra-arch-digest.txt"; KIT_TODAY=2026-12-08 FAKE_DAY=08 run weekly
 [ ! -f "$KIT/briefs/extra-arch-digest.txt" ] && ok "digest: not after the month's first week (day 8)" || bad "digest after the first week"
 rm -f "$S/home/.local/bin/date"
 fresh; rm -f "$KIT/briefs/extra-arch-digest.txt"; run morning

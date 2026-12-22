@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""kit-preview: try a change to a prompt or a scheduling rule beside what you have now, before it's yours (1.9.0).
+
+  kit-preview prompt [morning|weekly|eod|worklist] --with FILE [--against FILE] [--model NAME] [--yes]
+                         today's inputs, copied to a throwaway folder, through the prompt you have (or --against) and the one in
+                         FILE. Without --yes it says which files the model would read and about how much text that is; with
+                         --yes it asks the model twice and writes the two briefs side by side (briefs/preview-prompt.html)
+  kit-preview week KEY=VALUE... [--days 7]
+                         try a scheduling rule for a week: each morning's run asks the desks that read it twice, as you have it
+                         and as it would be. Your setting doesn't change
+  kit-preview status     the trials that are on, and what's differed so far
+  kit-preview show [ID]  every day side by side (briefs/preview-week.html)
+  kit-preview stop ID [--forget]
+                         end a trial early; --forget drops its notes too
+  kit-preview brief      the morning run's part: runs today's comparison, and speaks up only when a trial has just ended
+
+A preview never sends, saves a draft, or changes a to-do. The model gets Read and nothing else, on the copies only; Kit's
+confidential folders aren't copied. The pages and notes are readable only by you. KIT_DIR sets Kit's folder.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import shutil
+import sys
+import tempfile
+
+SHARED = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SHARED))
+import kit_ledger  # noqa: E402
+import kit_preview as kp  # noqa: E402
+import kit_producers  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+PROMPTS = {"morning": "prompt.md", "weekly": "prompt-weekly.md", "eod": "prompt-eod.md", "worklist": "prompt-worklist.md"}
+TRIALS = KIT / ".install/state/trials.json"
+NOTES = KIT / ".install/state/trials"
+# What decides where a thing goes or what may run isn't a scheduling rule: kit-settings look and kit-sandbox try preview those.
+NOT_HERE = re.compile(r"^(DELIVERY|PUBLISH|ONEDRIVE|TEXT|ALLOW|BLOCK|UNATTENDED|BACKUP|RELEASE|COST|MODEL|TOKEN)|_(CMD|DIR|FILE|KEYCHAIN)$")
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def owner_only(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    kit_ledger.write_text(path, text, keep_previous=False)
+    os.chmod(path, 0o600)
+
+
+def cmd_prompt(a):
+    mine = pathlib.Path(a.against).expanduser() if a.against else KIT / ".install/shared/morning" / PROMPTS[a.run]
+    if not mine.exists() and not a.against:
+        mine = SHARED / "morning" / PROMPTS[a.run]
+    new = pathlib.Path(a.with_).expanduser()
+    for p in (mine, new):
+        if not p.is_file():
+            print(f"kit-preview: there's no file {p}")
+            return 1
+    old_text, new_text = mine.read_text(encoding="utf-8"), new.read_text(encoding="utf-8")
+    if old_text == new_text:
+        print("The two prompts are the same.")
+        return 0
+    files = kp.inputs(KIT, old_text, new_text)
+    size = sum((KIT / f).stat().st_size for f in files)
+    if not a.yes:
+        print(f"This asks {a.model or 'your usual model'} twice, once with each prompt. It could read {len(files)} files of today's, copied "
+              f"to a throwaway folder: about {round((size + len(old_text)) / 4 / 1000)},000 tokens of text each time if it reads them all."
+              if size > 2000 else f"This asks {a.model or 'your usual model'} twice. There's little to read: {len(files)} files.")
+        print("It can only read them; nothing is sent, saved, or changed. Add --yes to go ahead.")
+        return 0
+    import kit_claude
+    owner = kit_producers.reader(KIT)("OWNER_NAME", "")
+    got = []
+    with tempfile.TemporaryDirectory(prefix="kit-preview-") as tmp:
+        copy = pathlib.Path(tmp).resolve() / "kit"
+        for f in files:
+            (copy / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(KIT / f, copy / f)
+        for which, text in (("as it is", old_text), ("changed", new_text)):
+            rc, answer = kit_claude.ask_claude(kp.ready(text, KIT, copy, owner), "preview", allowed=[f"Read(/{copy.as_posix()}/**)"],
+                                               deny=kit_claude.DENY + [f"Read(/{KIT.resolve().as_posix()}/**)"], model=a.model,
+                                               timeout=900, cwd=copy, prompt_stdin=True)
+            if rc or not answer.strip():
+                print(f"kit-preview: the run with the prompt {which} didn't finish (" + (
+                    "Kit's budget stopped it" if rc == 75 else "it ran out of time" if rc == 142 else f"exit {rc}") + "), so there's nothing to compare")
+                return 1
+            got.append(answer.replace(str(copy), "~/Claude/Agents/kit"))
+    out = KIT / "briefs/preview-prompt.html"
+    owner_only(out, kp.page(f"The {a.run} prompt, now and changed", f"{today().isoformat()}. {new.name} against {mine.name}, on today's files. "
+                            "Two runs of the same prompt differ a little too, so look for what matters.", [("The brief", *got)]))
+    print("\n".join(kp.summary(kp.diff(*got))))
+    print(f"Side by side: {out}")
+    return 0
+
+
+def load():
+    return kit_ledger.load(TRIALS, {"trials": []}, desk="kit-preview", for_update=True)
+
+
+def save(d):
+    kit_ledger.save(TRIALS, d, indent=1, desk="kit-preview")
+
+
+def cmd_week(a):
+    changes = {}
+    for x in a.change:
+        k, eq, v = x.partition("=")
+        if not eq or not re.fullmatch(r"[A-Z][A-Z0-9_]+", k) or re.search(r'["\n\\$`]', v):
+            print(f"kit-preview: {x} isn't KEY=VALUE")
+            return 2
+        if NOT_HERE.search(k):
+            print(f"kit-preview: {k} isn't a scheduling rule; kit-settings look {k}=... shows what it would do")
+            return 1
+        changes[k] = v
+    desks = sorted({n for k in changes for n in kp.readers(k, SHARED)})
+    if not desks:
+        print(f"kit-preview: none of the brief's desks reads {', '.join(changes)}, so there'd be nothing to compare")
+        return 1
+    if not 1 <= a.days <= 31:
+        print("kit-preview: --days is 1 to 31")
+        return 2
+    d = load()
+    n = 1 + max([int(t["id"][1:]) for t in d["trials"]] or [0])
+    t = {"id": f"V{n}", "changes": changes, "from": today().isoformat(), "until": (today() + dt.timedelta(days=a.days)).isoformat(), "desks": desks}
+    d["trials"].append(t)
+    save(d)
+    print(f"{t['id']} is on until {t['until']}: {', '.join(f'{k}={v}' for k, v in changes.items())} beside what you have now, in "
+          f"{', '.join(kit_producers.BY_NAME[x].about for x in desks)}. Your setting hasn't changed.")
+    return 0
+
+
+def compare(t):
+    """Today's two answers from each desk, kept; {desk: True when they differ}."""
+    with tempfile.TemporaryDirectory(prefix="kit-preview-") as tmp:
+        root = pathlib.Path(tmp).resolve()
+        now = kp.ask_desks(t["desks"], kp.mirror(KIT, root / "now/kit"), shared=SHARED)
+        new = kp.ask_desks(t["desks"], kp.mirror(KIT, root / "new/kit", t["changes"]), shared=SHARED)
+    owner_only(NOTES / t["id"] / f"{today().isoformat()}.json", json.dumps({x: [now[x], new[x]] for x in t["desks"]}, indent=1))
+
+
+def tally(t):
+    days = kp.load_days(NOTES / t["id"])
+    differ = {}
+    for _day, got in days:
+        for desk, (a, b) in got.items():
+            differ[desk] = differ.get(desk, 0) + (a != b)
+    return days, {k: v for k, v in differ.items() if v}
+
+
+def said(t):
+    days, differ = tally(t)
+    return (f"{t['id']} ({', '.join(f'{k}={v}' for k, v in t['changes'].items())}): {len(days)} day{'s' if len(days) != 1 else ''} compared; "
+            + ("; ".join(f"{kit_producers.BY_NAME[k].about.lower()} differed on {v}" for k, v in differ.items()) if differ else "no difference on any of them"))
+
+
+def cmd_brief(_a):
+    if not TRIALS.exists():
+        return 0
+    d, over = load(), []
+    for t in d["trials"]:
+        if t.get("done"):
+            continue
+        if kp.days_left(t, today()) > 0:
+            compare(t)
+        else:
+            t["done"] = today().isoformat()
+            over.append(t)
+    if over:
+        save(d)
+        print("A trial that's over")
+        for t in over:
+            print(f"- {said(t)}. kit-preview show {t['id']}; to keep it, change " + ", ".join(t["changes"]) + " in kit-settings ui")
+    return 0
+
+
+def cmd_status(_a):
+    d = load() if TRIALS.exists() else {"trials": []}
+    for t in d["trials"]:
+        print(said(t) + (f"; ended {t['done']}" if t.get("done") else f"; until {t['until']}"))
+    if not d["trials"]:
+        print('No trials. kit-preview week KEY=VALUE starts one; kit-preview prompt --with FILE compares a prompt.')
+    return 0
+
+
+def pick(d, tid):
+    return next((t for t in d["trials"] if not tid and t is d["trials"][-1] or tid and t["id"].lower() == tid.lower()), None)
+
+
+def cmd_show(a):
+    t = pick(load() if TRIALS.exists() else {"trials": []}, a.id)
+    if not t:
+        print("kit-preview: there's no such trial")
+        return 1
+    days, _ = tally(t)
+    pairs = []
+    for day, got in days:
+        texts = ["\n".join(f"# {kit_producers.BY_NAME[k].about}\n{v[i]}" for k, v in got.items()) for i in (0, 1)]
+        pairs.append((day, *texts))
+    out = KIT / "briefs/preview-week.html"
+    owner_only(out, kp.page(f"{t['id']}: " + ", ".join(f"{k}={v}" for k, v in t["changes"].items()), said(t) + ".", pairs))
+    print(said(t))
+    print(f"Side by side: {out}")
+    return 0
+
+
+def cmd_stop(a):
+    d = load()
+    t = pick(d, a.id)
+    if not t:
+        print("kit-preview: there's no such trial")
+        return 1
+    print(said(t))
+    if a.forget:
+        d["trials"].remove(t)
+        shutil.rmtree(NOTES / t["id"], ignore_errors=True)
+    else:
+        t.setdefault("done", today().isoformat())
+    save(d)
+    print(f"{t['id']} is {'forgotten' if a.forget else 'over'}.")
+    return 0
+
+
+def main(argv):
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(prog="kit-preview", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+    p = sub.add_parser("prompt")
+    p.add_argument("run", nargs="?", default="morning", choices=sorted(PROMPTS))
+    p.add_argument("--with", dest="with_", required=True, metavar="FILE")
+    p.add_argument("--against", metavar="FILE")
+    p.add_argument("--model")
+    p.add_argument("--yes", action="store_true")
+    w = sub.add_parser("week")
+    w.add_argument("change", nargs="+", metavar="KEY=VALUE")
+    w.add_argument("--days", type=int, default=7)
+    sub.add_parser("status")
+    s = sub.add_parser("show")
+    s.add_argument("id", nargs="?")
+    s = sub.add_parser("stop")
+    s.add_argument("id")
+    s.add_argument("--forget", action="store_true")
+    sub.add_parser("brief")
+    a = ap.parse_args(argv)
+    return {"prompt": cmd_prompt, "week": cmd_week, "show": cmd_show, "stop": cmd_stop, "brief": cmd_brief}.get(a.cmd, cmd_status)(a)
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(main(sys.argv[1:]))

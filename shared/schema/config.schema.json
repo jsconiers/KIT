@@ -361,6 +361,92 @@
         "edit": true
       }
     },
+    "UNDO": {
+      "type": "string",
+      "description": "Keep a copy of each file in Kit's folder just before one of Kit's commands changes it, so kit-undo can put it back (1.9.0). Turning it off keeps nothing.",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Undo: keep what Kit's commands change",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "UNDO_DAYS": {
+      "type": "string",
+      "description": "How many days kit-undo's copies are kept.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Undo: days kept",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 90
+        },
+        "edit": true
+      }
+    },
+    "HOME_PAGE": {
+      "type": "string",
+      "description": "Rebuild Kit's home page (briefs/home.html, readable only by you) with each scheduled run (kit-home, 1.9.0).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Home page: rebuild it with each run",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "CANARIES": {
+      "type": "string",
+      "description": "The weekly injection canaries: sample mail and documents with orders planted in them, to see that Kit's untrusted label still holds (kit-selftest canaries, 1.9.0).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Injection canaries each week",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "PRIVACY_BRIEF": {
+      "type": "string",
+      "description": "The weekly review says when a folder has no declared audience, or a private one is open to more than you (kit-privacy, 1.9.0).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "Privacy map: say when something needs a look",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "RETIRE_BRIEF": {
+      "type": "string",
+      "description": "The first weekly review of a month lists commands and hooks nobody uses (kit-commands retire, 1.9.0).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Commands nobody uses: a monthly line",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "TOOLWATCH_EXTRAS": {
+      "type": "string",
+      "description": "The new-tool alarm also watches the skills, plugins, and hooks Claude Code loads (kit-toolwatch, 1.9.0).",
+      "x-kit": {
+        "group": "privacy",
+        "label": "New-tool alarm: skills, plugins, and hooks too",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "IMPOSTER_WATCH": {
       "type": "string",
       "description": "The morning look through your inbox for mail using your name from an address that isn't yours (kit-imposter).",

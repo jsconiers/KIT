@@ -770,3 +770,18 @@ CONNECTION_WAIT="300"
 #CHAT_NAMES=""
 # The one-page status for your manager (kit-oneonone status, 1.8.32): the most words it may run to.
 #STATUS_PAGE_WORDS="450"
+
+# Going back over things (1.9.0). UNDO: keep a copy of each file in Kit's folder just before one of its commands changes it,
+# so kit-undo can put it back, for UNDO_DAYS (readable only by you, never in Kit's history).
+UNDO="on"
+UNDO_DAYS="14"
+# Kit's home page (kit-home): rebuilt with each scheduled run as briefs/home.html, for you alone.
+HOME_PAGE="on"
+# The weekly review's checks on Kit itself: planted orders in sample mail and documents (kit-selftest canaries), folders with
+# no declared audience or open to more than you (kit-privacy), and, once a month, commands and hooks nobody uses
+# (kit-commands retire). Each speaks up only when there's something to say.
+CANARIES="on"
+PRIVACY_BRIEF="on"
+RETIRE_BRIEF="on"
+# The new-tool alarm watches the skills, plugins, and hooks Claude Code loads too; "off" leaves them out.
+TOOLWATCH_EXTRAS="on"

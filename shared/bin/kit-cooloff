@@ -29,12 +29,12 @@ import datetime as dt
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from kit_apps import mail_command  # noqa: E402
 import kit_cooloff as kc  # noqa: E402  (shared/kit_cooloff.py)
 
 
@@ -104,10 +104,10 @@ def kitmail_command():
     env = os.environ.get("KIT_COOLOFF_KITMAIL")
     if env:
         return env.split()
-    if os.name == "nt":
-        return [sys.executable, str(kc.KIT / ".install/platform/windows/mail/kitmail.py")]
-    found = shutil.which("kitmail")
-    return [found] if found else ["/bin/zsh", str(kc.KIT / ".install/platform/mac/mail/kitmail")]
+    got = mail_command(kc.KIT)
+    if not got:
+        raise SystemExit("kit-cooloff: kitmail isn't installed, so the draft can't be opened in Mail")
+    return got
 
 
 def cmd_release(a):
@@ -236,4 +236,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

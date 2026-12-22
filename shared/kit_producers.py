@@ -8,6 +8,9 @@ run, and your own hooks. kit-settings desks and the settings page's Desks panel 
                 has something to say)                     needs     a file in Kit's folder it waits for, or ""
       when      "", "first-week" (days 1 to 7), or "KEY:default" (a weekday number, Monday 1)
       timeout   seconds, or (KEY, default)
+      keep      True when its section stays even if the command says it found something (exit 1)
+  due(p, mode, day, value, kit)   whether it's its turn in this run
+  command(p, mode, test, value)   the command with what this run adds to it
   is_on(p, value)         whether it's on, VALUE(key, default) giving a setting
   hooks(kit)              [{"name", "on", "audience"}] your own, from .install/brief.d
   table(kit, value)       [{"name", "about", "command", "on", "why", "switch", "audience", "yours", "lines", "said", "used"}]: a desk
@@ -26,15 +29,15 @@ BOTH, AM, WEEK = ("morning", "weekly"), ("morning",), ("weekly",)
 
 
 class P:
-    def __init__(self, name, about, run, modes=BOTH, switch=None, needs="", when="", timeout=60):
+    def __init__(self, name, about, run, modes=BOTH, switch=None, needs="", when="", timeout=60, keep=False):
         self.name, self.about, self.run, self.modes = name, about, run, modes
-        self.switch, self.needs, self.when, self.timeout = switch, needs, when, timeout
+        self.switch, self.needs, self.when, self.timeout, self.keep = switch, needs, when, timeout, keep
 
 
 PRODUCERS = [
     P("mcp-watch", "Connectors whose sign-in lapsed", ["kit-mcp-watch", "brief"], switch=("MCP_WATCH", "on")),
-    P("docsite", "Your how-to site, when its build finds something", ["kit-docsite", "build", "--brief"], AM, ("DOCSITE_REFRESH", "off"), timeout=300),
-    P("upkeep", "Home upkeep that's due", ["kit-upkeep", "due", "--brief"], AM, ("UPKEEP", "off")),
+    P("docsite", "Your how-to site, when its build finds something", ["kit-docsite", "build", "--brief"], AM, ("DOCSITE_REFRESH", "off"), timeout=300, keep=True),
+    P("upkeep", "Home upkeep that's due", ["kit-upkeep", "due", "--brief"], AM, ("UPKEEP", "off"), keep=True),
     P("ppmx-pulse", "What changed in PPM Express", ["kit-ppmx", "pulse", "--brief", "--save"], AM, ("PPMX_PULSE", "off"), when="PPMX_PULSE_DAY:1",
       timeout=("PPMX_PULSE_TIMEOUT", 300)),
     P("arch-digest", "The monthly architecture digest", ["kit-digest", "--write", "--month", "last", "--brief"], WEEK, ("ARCH_DIGEST", "off"),
@@ -73,6 +76,7 @@ PRODUCERS = [
     P("back", "Back from leave", ["kit-timeoff", "back", "--brief", "--write"], AM, ("TIMEOFF_BACK", "on"), timeout=240),
     P("imposter", "Mail pretending to be you", ["kit-imposter", "brief"], AM, ("IMPOSTER_WATCH", "on"), timeout=300),
     P("memos", "Voice memos waiting for your yes", ["kit-memo", "brief"], AM, timeout=900),
+    P("trials", "A settings trial that's over", ["kit-preview", "brief"], AM, needs=".install/state/trials.json", timeout=600),
     P("power", "Jobs waiting for the charger", ["kit-power", "brief"], switch=("POWER_SAVER", "on")),
     P("storage", "Disk space running short", ["kit-storage", "brief"], timeout=120),
     P("unsent", "Texts that didn't go", ["kit-unsent", "brief"]),
@@ -94,9 +98,15 @@ PRODUCERS = [
     P("sync-doctor", "To-do sync failures", ["kit-sync-doctor", "brief"], WEEK),
     P("rehearsal", "The restore rehearsal", ["kit-backup", "rehearse", "--brief"], WEEK, timeout=120),
     P("hook-times", "Slow brief hooks", ["kit-hooks", "brief"], WEEK),
+    P("canaries", "Planted orders that got past Kit's label", ["kit-selftest", "canaries", "--brief"], WEEK, ("CANARIES", "on"), timeout=180),
+    P("privacy", "Places Kit keeps things that need a look", ["kit-privacy", "brief"], WEEK, ("PRIVACY_BRIEF", "on")),
+    P("retire", "Commands and hooks nobody uses", ["kit-commands", "retire", "--brief"], WEEK, ("RETIRE_BRIEF", "on"), when="first-week", timeout=120),
     P("fitness", "Fitness functions due", ["kit-fitness", "brief"], WEEK),
 ]
 BY_NAME = {p.name: p for p in PRODUCERS}
+# The ones the runner starts right after your hooks (kit-briefprep sections; run.sh and run.ps1 each had their own copy of
+# these until 1.9.0). The rest are kit-briefprep before's.
+FIRST = [p.name for p in PRODUCERS[:next(i for i, p in enumerate(PRODUCERS) if p.name == "changes")]]
 OFF = ("off", "no", "0", "false", "never")
 
 
@@ -118,6 +128,47 @@ def reader(kit, over=None):
 
 def is_on(p, value):
     return p.switch is None or value(*p.switch).strip().lower() not in OFF
+
+
+def due(p, mode, day, value, kit):
+    if mode not in p.modes or not is_on(p, value):
+        return False
+    if p.when == "first-week":
+        every = p.name == "arch-digest" and value("ARCH_DIGEST_WHEN", "first-week") == "every-run"
+        if day.day > 7 and not every:
+            return False
+    elif p.when:
+        key, _, default = p.when.partition(":")
+        if str(day.isoweekday()) != value(key, default):
+            return False
+    if p.name == "author":
+        return any((pathlib.Path(kit) / f).exists() for f in ("author/books.json", "author/royalties/ledger.json"))
+    if p.name == "meeting-closure":
+        f = pathlib.Path(kit) / p.needs
+        return f.is_file() and f.stat().st_size > 0
+    return not p.needs or (pathlib.Path(kit) / p.needs).exists()
+
+
+def command(p, mode, test, value):
+    run = [a.replace("{mode}", mode) for a in p.run]
+    if p.name == "upkeep" and not test:
+        run.append("--todos")
+    if p.name == "review-readiness":
+        run += ["--days", value("REVIEW_READINESS_DAYS", "14")]
+    if p.name in ("replies-owed", "meeting-closure"):
+        got = {k: os.path.expanduser(value(k)) for k in ("MAIL_INBOX_FILE", "MAIL_SENT_FILE") if value(k)}
+        if p.name == "meeting-closure" or len(got) == 2:
+            for k, flag in (("MAIL_SENT_FILE", "--sent"), ("MAIL_INBOX_FILE", "--inbox")):
+                if k in got:
+                    run += [flag, got[k]]
+    return run
+
+
+def seconds(p, value):
+    if isinstance(p.timeout, int):
+        return p.timeout
+    said = value(p.timeout[0], str(p.timeout[1]))
+    return int(said) if said.isdigit() and int(said) else p.timeout[1]
 
 
 def hooks(kit):
@@ -169,13 +220,15 @@ def _used(kit, files):
     return dt.datetime.fromtimestamp(last).date().isoformat() if last else ""
 
 
-def table(kit, value=None, shared=None):
+def table(kit, value=None, shared=None, look=True):
     value = value or reader(kit)
     shared = pathlib.Path(shared or pathlib.Path(__file__).resolve().parent)
     import kit_needs
     seen, rows = {}, []
 
     def used(cmd, folder):
+        if not look:                 # reading what every command keeps takes a few seconds; the home page skips it
+            return ""
         if cmd not in seen:
             try:
                 need = kit_needs.needs(cmd, folder)

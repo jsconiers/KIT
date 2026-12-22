@@ -45,12 +45,12 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from kit_apps import calendar_command  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_untrusted  # noqa: E402  (outside text, marked for the handoff brief)
 
@@ -133,26 +133,11 @@ def ppmx(start, end, grace):
     return out, f"from the PPM Express snapshot of {f.stem[6:]} ({f.name}); check it's current"
 
 
-def kitcal_command():
-    exe = shutil.which("kitcal")
-    if exe:
-        return [sys.executable, exe] if exe.endswith(".py") else [exe]
-    if os.name == "nt":
-        win = kd.KIT / ".install" / "platform" / "windows"
-        if (win / "bin" / "kitcal.cmd").exists():
-            return [str(win / "bin" / "kitcal.cmd")]
-        if (win / "calendar" / "kitcal.py").exists():
-            return [sys.executable, str(win / "calendar" / "kitcal.py")]
-        return None
-    mac = pathlib.Path.home() / ".local/bin/kitcal"
-    return [str(mac)] if mac.exists() else None
-
-
 def meetings(start, end, use=True):
     """(events, note). Read only: kitcal events for the window."""
     if not use:
         return [], "calendar not read (--no-calendar)"
-    cmd = kitcal_command()
+    cmd = calendar_command(kd.KIT)
     if not cmd:
         return [], "kitcal isn't installed here, so meetings aren't listed: check your calendar for the window"
     try:
@@ -757,4 +742,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

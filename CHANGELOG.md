@@ -5,6 +5,35 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- Undo (`kit-undo`): Kit's commands keep a copy of each file in Kit's folder just before changing it, for 14 days. `kit-undo last`
+  shows what putting the newest change back would do, and `--yes` does it. It can't call back a text that was sent.
+- Where a line in the brief came from (`kit-why "a few words"`): the section, the desk or command behind it or whether the model
+  added it, the record it rests on, and the setting that turns it off.
+- Kit's home page (`kit-home`): one private page with today, your late to-dos, every decision waiting, the desks, Kit's health, and
+  a command palette. The actions have their details filled in and say whether they change anything; choosing one copies it.
+- Try a change first (`kit-preview`): a changed prompt beside the one you have, on copies of today's files, or a scheduling rule run
+  beside yours for a week. Your settings don't change.
+- The privacy map (`kit-privacy`): every place Kit keeps records, who it's for, whether history and the backup have it, how long
+  it's kept, and where it may go, from the code that decides it. A folder nobody has declared is named.
+- The new-tool alarm watches skills, plugins, and hooks too: a new or changed skill is held from unattended runs until you approve
+  it, and a hook, which can't be held, is named.
+- Injection canaries (`kit-selftest canaries`): each weekly review sends sample mail and documents with orders planted in them
+  through every door outside text comes in by, to see that Kit's untrusted label holds.
+- What could be retired (`kit-commands retire`): commands that read alike, ones nothing calls, and hooks that never speak, with an
+  alias and a grace period proposed for each. It changes nothing.
+- Targeted updates (`kit-update --files`): only the files that changed are copied, each checked first. Your edits are merged or left
+  alone, agents keep their model lines, new permission rules wait for your yes, and `--files-back` undoes it.
+- What going back would lose (`kit-update --losing VERSION`): the records an older version couldn't keep, by desk and count.
+
+### Changed
+- One table and one coordinator now run the brief's sections on macOS and Windows (`kit-briefprep sections`), where each runner had
+  its own copy.
+- The author's desk is in parts by subject, and the ways to the calendar and the mail are in one place. Commands, files, and answers
+  are the same: old and new were run side by side on the same records.
+
 ## [1.8.49] - 2026-12-22
 
 ### Added

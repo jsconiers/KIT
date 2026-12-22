@@ -1131,14 +1131,14 @@
     {
       "name": "kit-selftest",
       "area": "ops",
-      "help": "The nightly self-test (1.8.33): Kit's own test suite, run at 2:30am by the selftest job (SELFTEST) with low priority; `status` is the last run (green with the count, red with the failing tests, or stale after SELFTEST_STALE_HOURS), `show NAME` a failing test's output, `run [--only NAME]` a run now; the morning brief gets one line. Nothing leaves this computer; `dates` (1.8.49) runs Kit against a pretend clock through a leap day, both clock changes, midnight, and the year end",
+      "help": "The nightly self-test (1.8.33): Kit's own test suite, run at 2:30am by the selftest job (SELFTEST) with low priority; `status` is the last run (green with the count, red with the failing tests, or stale after SELFTEST_STALE_HOURS), `show NAME` a failing test's output, `run [--only NAME]` a run now; the morning brief gets one line. Nothing leaves this computer; `dates` (1.8.49) runs Kit against a pretend clock through a leap day, both clock changes, midnight, and the year end; `canaries` (1.9.0) sends sample mail and documents with planted orders through every door outside text comes in by, and says where Kit's untrusted label didn't hold (each weekly review); `canaries --model --yes` asks a real model",
       "changes": {
         "run": "the self-test results"
       },
       "session": {
-        "allow": ["status", "status *", "show", "show *", "brief", "dates", "dates *"],
+        "allow": ["status", "status *", "show", "show *", "brief", "dates", "dates *", "canaries", "canaries --brief", "canaries --json"],
         "allow_why": "It reads the last self-test's results; dates runs in a throwaway Kit of its own.",
-        "ask": ["run", "run *"],
+        "ask": ["run", "run *", "canaries --model*"],
         "ask_why": "run starts the whole test suite, which takes minutes, so it asks."
       }
     },
@@ -1406,6 +1406,89 @@
       "changes": "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"
     },
     {
+      "name": "kit-undo",
+      "area": "ops",
+      "help": "Puts back what a Kit command changed (1.9.0): every command keeps a copy of each file in Kit's folder just before changing it, for UNDO_DAYS (14). `kit-undo` lists the last changes, `last` shows what putting the newest back would do and `last --yes` does it, `show ID` names the files; a file something changed since is left alone unless you say `--anyway`. It can't call back what left Kit: a text, an opened draft, a release",
+      "changes": {
+        "forget": "the copies kept for undoing"
+      },
+      "session": {
+        "allow": [
+          "",
+          "list",
+          "list *",
+          "show *",
+          "last"
+        ],
+        "allow_why": "They only read the copies Kit kept; putting files back needs --yes, which asks."
+      }
+    },
+    {
+      "name": "kit-why",
+      "area": "ops",
+      "help": "Where a line in a brief came from (1.9.0): give it a few words of the line, and it says which section it's in, which desk or command produced it or whether the model added it, the record behind it, how that step of the run went, and the setting that turns the section on or off",
+      "session": {
+        "allow": [
+          "*"
+        ],
+        "allow_why": "It only reads the briefs and the pieces they were made from."
+      }
+    },
+    {
+      "name": "kit-home",
+      "area": "ops",
+      "help": "Kit's home page (1.9.0): one private page (briefs/home.html, readable only by you) with today, your late and due to-dos, every decision waiting, the desks with something to say, Kit's health, and a command palette whose actions have their details filled in and are marked as only reading or as changing something; choosing one copies it. `--open` opens it, `pin \"LABEL\" COMMAND` keeps one of your own at the top, `palette` prints them. Runs rebuild it (HOME_PAGE)",
+      "changes": {
+        "pin": "your pinned actions",
+        "unpin": "your pinned actions"
+      },
+      "session": {
+        "allow": [
+          "",
+          "--open",
+          "palette",
+          "palette *",
+          "pins"
+        ],
+        "allow_why": "It reads Kit's own files and writes only its own page, for you alone."
+      }
+    },
+    {
+      "name": "kit-preview",
+      "area": "ops",
+      "help": "A change to a prompt or a scheduling rule beside what you have now (1.9.0): `prompt --with FILE` runs today's inputs through both prompts and sets the two briefs side by side (the model can only read throwaway copies; without `--yes` it says what that would read), and `week KEY=VALUE` asks the desks that read a scheduling setting twice each morning for a week, as you have it and as it would be, without changing it. `status`, `show`, `stop ID`",
+      "changes": {
+        "week": "which settings are on trial",
+        "stop": "which settings are on trial"
+      },
+      "session": {
+        "allow": [
+          "status",
+          "show",
+          "show *",
+          "brief"
+        ],
+        "allow_why": "They read the trials' notes and write their own page; a prompt preview costs two model runs, and a trial is yours to start, so those ask."
+      }
+    },
+    {
+      "name": "kit-privacy",
+      "area": "ops",
+      "help": "The privacy map (1.9.0): every place Kit keeps records, who each is for, whether Kit's history and the backup have it and whether that's encrypted, how long it's kept, and whether texted questions, chats, and other models can read it, from the code and settings that decide it. It names a folder nobody has declared, a private one others on this computer could open, and one in history that shouldn't be. `page` writes it out, `show PLACE`, `declare PLACE AUDIENCE`; in the weekly review when something needs a look",
+      "changes": {
+        "declare": "who a folder is for"
+      },
+      "session": {
+        "allow": [
+          "",
+          "show *",
+          "page",
+          "brief"
+        ],
+        "allow_why": "It reads names, counts, dates, and settings, never what's in a file."
+      }
+    },
+    {
       "name": "kit-cost",
       "area": "ops",
       "help": "What scheduled runs cost, by run and model, against an optional monthly budget; `limit` shows a recorded Claude usage limit (the scheduled runs stand down until its reset) and spend against `USAGE_LIMIT_MONTHLY_USD`; `limit clear` lets them go ahead early; `tasks` estimates what each IA, GDS, deck, or other document cost in model use, from Claude Code's transcripts, by document and project"
@@ -1441,7 +1524,7 @@
     {
       "name": "kit-toolwatch",
       "area": "ops",
-      "help": "The new-tool alarm: the weekly run lists each MCP server's tools from your Claude Code settings (it never calls one); a tool a server didn't offer before is in the brief, and one that writes, sends, trades, or can't be told apart is held from every unattended run's permissions until you approve it (`approve SERVER TOOL --yes`, `approve SERVER --all --yes`); `show SERVER`, `held`, `hold SERVER TOOL`, `scan`; TOOLWATCH_SCAN, TOOLWATCH_HOLD",
+      "help": "The new-tool alarm: the weekly run lists each MCP server's tools from your Claude Code settings (it never calls one); a tool a server didn't offer before is in the brief, and one that writes, sends, trades, or can't be told apart is held from every unattended run's permissions until you approve it (`approve SERVER TOOL --yes`, `approve SERVER --all --yes`); `show SERVER`, `held`, `hold SERVER TOOL`, `scan`; TOOLWATCH_SCAN, TOOLWATCH_HOLD. Skills, plugins, and hooks too (1.9.0): one that's new or changed is in the brief, and a skill is held from the unattended runs until you approve it (`approve skills NAME --yes`); a hook runs in every session, so it's only named",
       "changes": {
         "scan": "the tool watch's record and the tools it holds",
         "approve": "the tools the tool watch holds",
@@ -1474,7 +1557,7 @@
     {
       "name": "kit-update",
       "area": "ops",
-      "help": "Shows what's new on GitHub; `--apply` moves your clone and reinstalls, or just reinstalls when the clone is current but the install isn't; `--reinstall` reinstalls anyway. `--zip FILE` checks a release zip (for installs with no clone) and shows what it would change; `--zip FILE --apply` installs it and keeps it for rollback; the zip's signature (`--sig`, else FILE.sig beside it) is checked against RELEASE_SIGNERS or RELEASE_CA: one that doesn't check out always refuses, and RELEASE_REQUIRE_SIGNATURE=\"on\" refuses an unsigned zip or an untrusted signer"
+      "help": "Shows what's new on GitHub; `--apply` moves your clone and reinstalls, or just reinstalls when the clone is current but the install isn't; `--reinstall` reinstalls anyway. `--zip FILE` checks a release zip (for installs with no clone) and shows what it would change; `--zip FILE --apply` installs it and keeps it for rollback; the zip's signature (`--sig`, else FILE.sig beside it) is checked against RELEASE_SIGNERS or RELEASE_CA: one that doesn't check out always refuses, and RELEASE_REQUIRE_SIGNATURE=\"on\" refuses an unsigned zip or an untrusted signer. `--files` (1.9.0) is a targeted update: only the files that changed, each checked first, with your own edits merged or left alone, agents' model lines kept, and the permission rules the version adds listed for your yes (`--files --rules --yes`); `--files-back` undoes it. `--losing VERSION` (1.9.0) names the records an older version couldn't keep, before a rollback"
     },
     {
       "name": "kit-version",
@@ -1493,9 +1576,9 @@
     {
       "name": "kit-commands",
       "area": "ops",
-      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge; `needs NAME` (1.8.48) lists what one command needs, read from its code: files, settings, programs, and the ones it can do without; `contracts` (1.8.49) runs an example of every JSON answer another command reads, and says when one stops keeping its promise",
+      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge; `needs NAME` (1.8.48) lists what one command needs, read from its code: files, settings, programs, and the ones it can do without; `contracts` (1.8.49) runs an example of every JSON answer another command reads, and says when one stops keeping its promise; `retire` (1.9.0) reports what could go: commands that read as if they do the same job, ones nobody and nothing has called lately, and hooks that never have anything to say, with an alias and a grace period proposed for each",
       "session": {
-        "allow": ["", "list", "list *", "show *", "check", "check *", "usage", "usage *", "contracts"],
+        "allow": ["", "list", "list *", "show *", "check", "check *", "usage", "usage *", "contracts", "retire", "retire *"],
         "allow_why": "Listing, showing, checking, and the usage report only read the registry, the files written from it, and your session and shell history; sync writes a clone's files, so Claude Code asks."
       }
     },

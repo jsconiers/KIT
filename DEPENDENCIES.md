@@ -133,6 +133,11 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-a11y` | Python 3.8 (standard library only) | Same code | Try the page with a screen reader and the Tab key |
 | `kit-memo` | Python 3.8 (standard library only) for a recording the phone transcribed; `mlx_whisper` or `whisper`, a command of yours (MEMO_TRANSCRIBE), or the lane's speech model for one it didn't | Same code | Share the memo's text as a .txt |
 | `kit-imposter` | Python 3.8 (standard library only); `kitmail` for `scan` | Same code | `check` a message you save or paste |
+| `kit-undo` | Python 3.8 (standard library only) | Same code | Copy a file back from `.install/undo/`, or from the backup |
+| `kit-why` | Python 3.8 (standard library only) | Same code | Read the pieces in `briefs/extra-*.txt` beside the brief |
+| `kit-home` | Python 3.8 (standard library only); a browser with JavaScript for the palette | Same code | `kit-home palette` prints the same actions; the dashboard |
+| `kit-preview` | Python 3.8 (standard library only); Claude Code for `prompt --yes` | Same code | Run the changed prompt by hand on copies of the day's files |
+| `kit-privacy` | Python 3.8 (standard library only); git, to say what's in Kit's history | Same code | GOVERNANCE.md, and the folder's own .gitignore |
 | `kit-power` | Python 3.8; `pmset` on a Mac (part of macOS) | Same code, through Windows' own power status | Set POWER_SAVER to off: everything runs on battery too |
 | `kit-storage` | Python 3.8 (standard library only) | Same code | Look at the disk's free space now and then |
 | `kit-errands` | Python 3.8 (standard library only); your own list of places and hours in errands.json; for `bring`, the calendar as kit-meetload reads it (`--no-calendar` without) | Same code | Keep the list on paper: no other part of Kit needs it |

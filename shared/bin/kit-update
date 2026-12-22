@@ -15,6 +15,18 @@
   kit-update --zip FILE --apply [--yes] install it (--allow-downgrade for an older version,
                                         --reinstall for the same one)
 
+  kit-update --files                    a targeted update (1.9.0): what copying only the changed files would do, a line to a file
+  kit-update --files --apply [--yes]    do it. Each file is copied only if its checksum says nobody changed it here; where you
+                                        did, the release's changes are worked into yours, and where you both changed the same
+                                        lines yours stays and the release's goes beside it as NAME.new. An agent keeps its
+                                        model line. Then the version, the release notes, and links for new commands. The full
+                                        installer isn't run, and Claude Code's rules aren't touched: the ones the release
+                                        would add are listed for your yes
+  kit-update --files --rules --yes      add those rules, once you've read them
+  kit-update --files-back [NAME]        put the last targeted update's files back (or the one named)
+  kit-update --losing VERSION           what going back to an older version would lose sight of: records with files or fields it
+                                        never heard of, by desk and count (1.9.0). Changes nothing; run it before a rollback
+
 It works on the repo clone (~/KIT, or KIT_REPO if set) and never pushes. It stops, changing
 nothing, when the clone has uncommitted changes, or has commits GitHub doesn't (send those first
 with kit-patch). The one exception is a patch GitHub has already applied: if one of GitHub's
@@ -795,6 +807,146 @@ def pre_snapshot():
         print("kit-update: note: no configuration snapshot was taken")
 
 
+def losing(version, quiet=False):
+    """1.9.0: records with files or fields the older release never heard of, named before going back to it."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_goback
+    version = version.lstrip("v")
+    found = kit_goback.main(KIT, REPO, version)
+    if found is None:
+        print(f"kit-update: there's no copy of Kit {version} to compare with: neither the clone at {REPO} nor "
+              ".install/releases has it")
+        return 1
+    print("\n".join(kit_goback.lines(found, version)))
+    return 0
+
+
+def targeted(args):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_targeted as kt
+    lock = INSTALL / "logs/.run.lock"
+    settings, manifest = HOME / ".claude/settings.json", INSTALL / "manifest.json"
+
+    def say_rules(shared):
+        got = kt.rules(shared, settings, manifest) if settings.exists() else None
+        if got and (got["added"] or got["retired"]):
+            print(f"\nClaude Code's rules: this version would add {len(got['added'])}" +
+                  (f" and take out {len(got['retired'])}" if got["retired"] else "") + ". Not done:")
+            for x in got["added"]:
+                print(f"  add {x}")
+            for x in got["retired"]:
+                print(f"  take out {x}")
+            print("Once you've read them: kit-update --files --rules --yes")
+        return got
+    if args.files_back is not None:
+        try:
+            name, left = kt.put_back(KIT, args.files_back or None)
+        except kt.Stop as e:
+            print(f"kit-update: {e}")
+            return 1
+        print(f"kit-update: {name}'s files are back as they were." + (f" Left alone, since they changed after it: {', '.join(left)}" if left else ""))
+        print("The version record went back with them." if not left else "")
+        return 0
+    if args.rules:
+        got = say_rules(INSTALL / "shared")
+        if not got or not (got["added"] or got["retired"]):
+            print("kit-update: Claude Code already has every rule this version wants")
+            return 0
+        if not args.yes:
+            return 0
+        import kit_setup
+        data, _ = kit_setup.load_settings()
+        man = kit_setup.read_manifest() or kit_setup.new_manifest()
+        kit_setup.backup("before-rules")
+        changes = kit_setup.merge_rules(data.setdefault("permissions", {}), man["settings"])
+        kit_setup.save_settings(data)
+        kit_setup.write_text_atomic(kit_setup.MANIFEST, json.dumps(man, indent=2) + "\n")
+        kit_setup.report_permission_changes(changes)
+        return 0
+
+    action, detail = plan()
+    print(f"kit-update: {detail}")
+    if action == "stop":
+        return 1
+    ref = "origin/main" if action in ("fast-forward", "landed") else "HEAD"
+    v = installed_version()
+    base = (v.get("commit") or "").strip()
+    if not known(base):
+        print("kit-update: the clone doesn't have the commit this Kit was installed from, so it can't tell your changes from the "
+              "release's. Use kit-update --apply this once")
+        return 1
+    if git("rev-parse", ref) == base:
+        print("kit-update: nothing to copy")
+        return 0
+    if install_state(ref)[0] == "newer":
+        print("kit-update: the install is newer than the clone. kit-update --losing VERSION says what going back would lose")
+        return 1
+    import kit_producers
+    import kit_setup
+    owner = kit_producers.reader(KIT)("OWNER_NAME", "") or "you"
+    try:
+        rows = kt.plan(REPO, KIT, HOME, base, ref, owner.split()[0], kit_setup.today(), kit_setup.COMPUTER)
+    except kt.Stop as e:
+        print(f"kit-update: {e}")
+        return 1
+    if ref != "HEAD":
+        show_incoming()
+    say = {"copy": "copied", "merge": "merged with your changes", "clash": "left as yours, with the release's beside it (.new)",
+           "remove": "taken away", "keep": "kept"}
+    print(f"\nVersion: {v.get('version')} -> {version_at(ref)}: " + (", ".join(
+        f"{sum(r['what'] == w for r in rows)} {t}" for w, t in say.items() if any(r["what"] == w for r in rows)) or "no files"))
+    for r in rows:
+        if r["what"] != "copy" or r["kind"] != "package":
+            print(f"  {r['to'].replace(str(HOME), '~')}: {say[r['what']]}" + (f" ({r['why']})" if r["why"] else ""))
+    if not args.apply:
+        print("\nNothing changed. To do it: kit-update --files --apply")
+        return 0
+    if lock.exists():
+        print("kit-update: one of Kit's runs is going; try again when it's done")
+        return 1
+    if not args.yes:
+        answer = ask("Copy these files?")
+        if not answer:
+            print("kit-update: no one at the keyboard to confirm; use --yes" if answer is None else "Nothing changed.")
+            return 1 if answer is None else 0
+    pre_snapshot()
+    import kit_version
+    before = kit_version.inventory(INSTALL)
+    where = git("rev-parse", "HEAD")
+    if ref != "HEAD":
+        if action == "landed":
+            git("branch", f"backup/pre-update-{datetime.datetime.now():%Y%m%d-%H%M%S}", "HEAD")
+            git("reset", "--quiet", "--hard", landed_patch(git("rev-list", "--reverse", "HEAD..origin/main").split())[0])
+        git("merge", "--ff-only", "--quiet", "origin/main")
+    try:
+        import kit_undo
+        kit_undo.none()                 # the update keeps its own copies, all of them together (--files-back)
+    except ImportError:
+        pass
+    record = INSTALL / "VERSION.json"
+    rows.append({"path": "", "to": str(record), "kind": "record", "had": kt.sha(kt.read(record)), "new": kt.read(record),
+                 "exec": False, "what": "copy", "why": ""})
+    try:
+        done = kt.apply(rows, KIT)
+    except kt.Stop as e:
+        git("reset", "--quiet", "--hard", where)
+        print(f"kit-update: {e}")
+        return 1
+    prev, cur = kit_version.record(REPO, INSTALL)
+    kt.settle(KIT, done["backup"], record)
+    notes = kit_version.write_release_notes(KIT, REPO, prev, cur, before, kit_version.inventory(INSTALL))
+    new = [n for n in kit_version.inventory(INSTALL)["commands"] if n not in before["commands"]]
+    made, other = kt.links(KIT, HOME, new) if not IS_WIN else ([], [])
+    kt.prune(KIT)
+    print(f"\nkit-update: Kit {prev.get('version')} -> {cur['version']} ({cur['commit'][:7]}): {done['done'] - 1} files"
+          + (f"; new commands: {', '.join(made)}" if made else "") + (f"; not linked, since something else has the name: {', '.join(other)}" if other else ""))
+    if notes:
+        print("The next morning brief lists what changed (briefs/kit-release-notes.md).")
+    say_rules(INSTALL / "shared")
+    print("\nTo put these files back: kit-update --files-back")
+    return 0
+
+
 def main(argv):
     sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(prog="kit-update", description=__doc__,
@@ -808,7 +960,18 @@ def main(argv):
     ap.add_argument("--sha256", metavar="HEX", help="with --zip, the zip's published SHA-256 to check")
     ap.add_argument("--sig", metavar="FILE", help="with --zip, the release's signature (default: FILE.sig beside it)")
     ap.add_argument("--allow-downgrade", action="store_true", help="with --zip, allow an older version")
+    ap.add_argument("--files", action="store_true", help="a targeted update: only the changed files, your edits kept (1.9.0)")
+    ap.add_argument("--rules", action="store_true", help="with --files, the permission rules this version adds; --yes adds them")
+    ap.add_argument("--files-back", nargs="?", const="", metavar="NAME", help="put a targeted update's files back (1.9.0)")
+    ap.add_argument("--losing", metavar="VERSION",
+                    help="what going back to an older version would lose sight of, by desk and count; changes nothing (1.9.0)")
     args = ap.parse_args(argv)
+    if args.losing:
+        return losing(args.losing)
+    if (args.files or args.files_back is not None or args.rules) and args.zip:
+        ap.error("--files works from the clone, not a zip")
+    if args.files or args.files_back is not None or args.rules:
+        return targeted(args)
     if args.zip:
         return zip_update(args)
     if args.sha256 or args.allow_downgrade or args.sig:
@@ -890,4 +1053,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

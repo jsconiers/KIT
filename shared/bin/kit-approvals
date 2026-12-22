@@ -75,6 +75,8 @@ def held_tools():
         m = re.match(r"^mcp__([^_].*?)__(.+)$", rule or "")
         if m:
             out.append((f"{m.group(1)}: {m.group(2)}", f"kit-toolwatch approve {m.group(1)} {m.group(2)} --yes"))
+        elif re.match(r"^Skill\((.+)\)$", rule or ""):
+            out.append((f"the skill {rule[6:-1]}", f"kit-toolwatch approve skills {rule[6:-1]} --yes"))
         elif rule:
             out.append((rule, "kit-toolwatch held"))
     return out
@@ -240,4 +242,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

@@ -51,10 +51,12 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 import uuid
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from kit_apps import calendar_command  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 DIR = KIT / "feedback"
@@ -412,6 +414,11 @@ def cmd_remove_person(argv):
     if forget:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             raise Fail("--forget deletes notes, so it needs you at the keyboard")
+        try:
+            import kit_undo
+            kit_undo.forget("feedback/")                 # nor an older copy of them (1.9.0)
+        except ImportError:
+            pass
         ans = input(f"Delete all {len(mine(notes(), p))} notes on {p['name']}? This can't be undone. [y/N] ")
         if ans.strip().lower() not in ("y", "yes"):
             print("Kept.")
@@ -671,26 +678,8 @@ def cmd_recognize(argv):
     return 0
 
 
-def kitcal_command():
-    """kitcal as the start of a command, or None: on PATH (kitcal.cmd on Windows), else where the installer
-    puts it: ~/.local/bin/kitcal on macOS; on Windows the command shim in .install\\platform\\windows\\bin, or
-    kitcal.py itself."""
-    exe = shutil.which("kitcal")
-    if exe:
-        return [sys.executable, exe] if exe.endswith(".py") else [exe]
-    if os.name == "nt":
-        win = KIT / ".install" / "platform" / "windows"
-        if (win / "bin" / "kitcal.cmd").exists():
-            return [str(win / "bin" / "kitcal.cmd")]
-        if (win / "calendar" / "kitcal.py").exists():
-            return [sys.executable, str(win / "calendar" / "kitcal.py")]
-        return None
-    mac = pathlib.Path.home() / ".local/bin/kitcal"
-    return [str(mac)] if mac.exists() else None
-
-
 def todays_events():
-    kitcal = kitcal_command()
+    kitcal = calendar_command(KIT)
     if not kitcal:
         return []
     cmd = kitcal + ["events", "--from", today().isoformat(), "--to", today().isoformat()]
@@ -779,4 +768,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

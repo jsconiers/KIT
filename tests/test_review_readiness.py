@@ -42,6 +42,7 @@ sh = tmp / "shared"
 (sh / "bin").mkdir(parents=True)
 shutil.copy(REPO / "shared/bin/kit-meetprep", sh / "bin/kit-meetprep")
 shutil.copy(REPO / "shared/kit_daily.py", sh / "kit_daily.py")
+shutil.copy(REPO / "shared/kit_apps.py", sh / "kit_apps.py")
 STUBS = {
     "kit-review-loop": r'''
 import json, pathlib, sys

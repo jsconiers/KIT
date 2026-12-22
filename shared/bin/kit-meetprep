@@ -71,32 +71,18 @@ import json
 import os
 import pathlib
 import re
-import shlex
-import shutil
 import subprocess
 import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+from kit_apps import calendar_command, command_words  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 OUT = kd.BRIEFS / "meetprep"
 DECIDE = re.compile(r"\b(decide|decision|approve|approval|sign[- ]?off|choose|go/no-go|vote|confirm)\b", re.I)
 REVIEW = re.compile(r"\b(design|architecture|architectural|solution|technical|gds|ia)\b.{0,40}\breview\b|"
                     r"\b(arb|review board|change board|design authority)\b", re.I)
-
-
-def command_words(cmd):
-    """A configured command line as its words. On Windows, shlex's POSIX mode would drop the backslashes in
-    paths, so it splits in Windows mode (and takes the quotes off), and finds a bare command such as kitcal
-    through PATHEXT (kitcal.cmd), which starting it directly wouldn't."""
-    if os.name != "nt":
-        return [os.path.expanduser(p) for p in shlex.split(cmd)]
-    words = [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in shlex.split(cmd, posix=False)]
-    words = [os.path.expanduser(w) for w in words]
-    if words and not os.path.dirname(words[0]):
-        words[0] = shutil.which(words[0]) or words[0]
-    return words
 
 
 def load_events(args):
@@ -142,24 +128,9 @@ def title_of(e):
 NAME_STOP = {"the", "and", "for", "of", "to", "a", "an", "in", "on", "v1", "v2", "new", "project", "design", "review"}
 
 
-def kitcal_command():
-    exe = shutil.which("kitcal")
-    if exe:
-        return [sys.executable, exe] if exe.endswith(".py") else [exe]
-    if os.name == "nt":
-        win = kd.KIT / ".install" / "platform" / "windows"
-        if (win / "bin" / "kitcal.cmd").exists():
-            return [str(win / "bin" / "kitcal.cmd")]
-        if (win / "calendar" / "kitcal.py").exists():
-            return [sys.executable, str(win / "calendar" / "kitcal.py")]
-        return None
-    mac = pathlib.Path.home() / ".local/bin/kitcal"
-    return [str(mac)] if mac.exists() else None
-
-
 def calendar_events(days):
     """(events, note): kitcal's events from now to N days out, read only."""
-    cmd = kitcal_command()
+    cmd = calendar_command(kd.KIT)
     if not cmd:
         return [], "kitcal isn't installed here, so the calendar wasn't read"
     t0 = kd.today()
@@ -942,4 +913,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

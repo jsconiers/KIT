@@ -42,6 +42,7 @@ briefs = kit / "briefs"
 for f in ("kit-wrap", "kit-meetprep", "todo"):
     shutil.copy(SHARED / "bin" / f, bin_ / f)
 shutil.copy(SHARED / "kit_daily.py", kit / ".install/shared/kit_daily.py")
+shutil.copy(SHARED / "kit_apps.py", kit / ".install/shared/kit_apps.py")
 shutil.copy(SHARED / "kit_queue.py", kit / ".install/shared/kit_queue.py")
 
 QUEUE = """# Queue

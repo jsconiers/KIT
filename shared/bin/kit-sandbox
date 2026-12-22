@@ -426,7 +426,7 @@ PREVIEWS = [
      "env": {"KIT_DOCS_DIR": "{scratch}/kit/docs"},
      "files": {"docs/Cutover-plan-v1.0.pdf": "sample v1.0\n", "docs/Cutover-plan-v1.1.pdf": "sample v1.1\n"}},
 ]
-IGNORED = ("*/__pycache__/*", "*.pyc", "kit/.install/tmp/locks/*")
+IGNORED = ("*/__pycache__/*", "*.pyc", "kit/.install/tmp/locks/*", "kit/.install/undo/*")
 
 
 def private_previews(kit=None):
@@ -713,4 +713,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

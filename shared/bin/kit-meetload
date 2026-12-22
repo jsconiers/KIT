@@ -109,11 +109,11 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from kit_apps import calendar_command  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_slots  # noqa: E402
 import kit_times  # noqa: E402
@@ -159,13 +159,10 @@ def parse_when(s):
 
 
 def kitcal_cmd():
-    win = KIT / ".install/platform/windows/calendar/kitcal.py"
-    if os.name == "nt" and win.exists():
-        return [sys.executable, str(win)]
-    exe = shutil.which("kitcal") or str(pathlib.Path.home() / ".local/bin/kitcal")
-    if not os.path.exists(exe):
+    got = calendar_command(KIT)
+    if not got:
         raise Fail("kitcal isn't installed, so the calendar can't be read (or give --json or --ics)")
-    return [exe]
+    return got
 
 
 def from_kitcal(start, end):
@@ -2166,4 +2163,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

@@ -324,6 +324,7 @@ ALLOW += [
     # kit-selftest: It reads the last self-test's results; dates runs in a throwaway Kit of its own.
     "Bash(kit-selftest status)", "Bash(kit-selftest status *)", "Bash(kit-selftest show)",
     "Bash(kit-selftest show *)", "Bash(kit-selftest brief)", "Bash(kit-selftest dates)", "Bash(kit-selftest dates *)",
+    "Bash(kit-selftest canaries)", "Bash(kit-selftest canaries --brief)", "Bash(kit-selftest canaries --json)",
     # kit-restday: Status, sunset, and the list only read.
     "Bash(kit-restday)", "Bash(kit-restday status)", "Bash(kit-restday status *)", "Bash(kit-restday sunset)",
     "Bash(kit-restday sunset *)", "Bash(kit-restday list)",
@@ -374,6 +375,18 @@ ALLOW += [
     "Bash(kit-sessions)", "Bash(kit-sessions *)",
     # kit-replay: The preview only reads the run's step record.
     "Bash(kit-replay)", "Bash(kit-replay *)",
+    # kit-undo: They only read the copies Kit kept; putting files back needs --yes, which asks.
+    "Bash(kit-undo)", "Bash(kit-undo list)", "Bash(kit-undo list *)", "Bash(kit-undo show *)", "Bash(kit-undo last)",
+    # kit-why: It only reads the briefs and the pieces they were made from.
+    "Bash(kit-why *)",
+    # kit-home: It reads Kit's own files and writes only its own page, for you alone.
+    "Bash(kit-home)", "Bash(kit-home --open)", "Bash(kit-home palette)", "Bash(kit-home palette *)",
+    "Bash(kit-home pins)",
+    # kit-preview: They read the trials' notes and write their own page; a prompt preview costs two model runs,
+    # and a trial is yours to start, so those ask.
+    "Bash(kit-preview status)", "Bash(kit-preview show)", "Bash(kit-preview show *)", "Bash(kit-preview brief)",
+    # kit-privacy: It reads names, counts, dates, and settings, never what's in a file.
+    "Bash(kit-privacy)", "Bash(kit-privacy show *)", "Bash(kit-privacy page)", "Bash(kit-privacy brief)",
     # kit-expiry: Kit's own renewals list: Kit keeps its own notes without prompting.
     "Bash(kit-expiry *)",
     # kit-tickets: The ticket watcher's last check only reads Kit's own logs.
@@ -391,7 +404,8 @@ ALLOW += [
     # from it, and your session and shell history; sync writes a clone's files, so Claude Code asks.
     "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
     "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
-    "Bash(kit-commands usage *)", "Bash(kit-commands contracts)",
+    "Bash(kit-commands usage *)", "Bash(kit-commands contracts)", "Bash(kit-commands retire)",
+    "Bash(kit-commands retire *)",
     # kit-sign: verify and fingerprint only read; sign uses your key, so Claude Code asks.
     "Bash(kit-sign verify *)", "Bash(kit-sign fingerprint *)",
     # kit-printpatch: check only reads; print and rebuild write files, so Claude Code asks.
@@ -457,7 +471,7 @@ ASK += [
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
     "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(*kit-ppmx actions apply*)",
     # kit-selftest: run starts the whole test suite, which takes minutes, so it asks.
-    "Bash(kit-selftest run)", "Bash(kit-selftest run *)",
+    "Bash(kit-selftest run)", "Bash(kit-selftest run *)", "Bash(kit-selftest canaries --model*)",
     # kit-restday: release sends texts, hold queues one, and wait sleeps for hours, so each asks.
     "Bash(kit-restday release *)", "Bash(kit-restday hold *)", "Bash(kit-restday wait *)",
     # kit-unsent: resend sends a text, and confirm records that one arrived, which only you can say, so they

@@ -126,6 +126,9 @@ RECORD_COMMANDS = [
     ("kit-tuning drop", "the brief's standing instructions (briefs/brief-tuning.txt)"),
     ("kit-tuning record", "the brief tuning tally"),
     ("kit-replay", "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"),
+    ("kit-undo forget", "the copies kept for undoing"), ("kit-home pin", "your pinned actions"),
+    ("kit-home unpin", "your pinned actions"), ("kit-preview week", "which settings are on trial"),
+    ("kit-preview stop", "which settings are on trial"), ("kit-privacy declare", "who a folder is for"),
     ("kit-expiry", "the renewals list"), ("kit-toolwatch scan", "the tool watch's record and the tools it holds"),
     ("kit-toolwatch approve", "the tools the tool watch holds"),
     ("kit-toolwatch hold", "the tools the tool watch holds"),
@@ -136,7 +139,7 @@ TIERS = {"never": "never, in any unattended run", "protected": "protected unless
          "blocked": "BLOCK_TOOLS", "held": "held by the new-tool alarm until you approve them (kit-toolwatch)"}
 TOOLWATCH_REL = ".install/state/toolwatch.json"
 TOOLWATCH_HELD_REL = ".install/state/toolwatch-held.json"   # kit-toolwatch's copy of the held list alone (1.8.25)
-HELD_RULE = re.compile(r"^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$")
+HELD_RULE = re.compile(r"^(mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+|Skill\([A-Za-z0-9_.:@-]+\))$")   # a tool, or a skill (1.9.0)
 CONFIG_LINE = re.compile(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$')
 GLOB = re.compile(r"[*?\[]")
 
@@ -478,7 +481,7 @@ def protections(kit=None, protect="", block_tools=""):
     for r in split_list(block_tools, sep=None):
         add(r, "blocked", "BLOCK_TOOLS in the config")
     for r in held_tools(kit):
-        add(r, "held", "a new connector tool, held until you approve it (kit-toolwatch approve)")
+        add(r, "held", "a new connector tool or skill, held until you approve it (kit-toolwatch approve)")
     return out
 
 

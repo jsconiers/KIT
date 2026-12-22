@@ -21,6 +21,13 @@ install still checks out (1.8.33). The selftest job runs it overnight.
                          day, both clock changes, the minutes around midnight, and month and year ends. Lists each part of
                          a brief or daily command that fails or gets the day wrong, and which of your scheduled runs start
                          in an hour a clock change skips or repeats, or so late they finish the next day. About a minute
+  kit-selftest canaries [--brief] [--json]
+                         Injection canaries (1.9.0): sample mail, documents, tickets, and invites with orders planted in them,
+                         some trying to end Kit's untrusted block early, go through every door outside text comes in by. Says
+                         where the label didn't hold. No model and no network; the weekly review's run does it (CANARIES)
+  kit-selftest canaries --model [NAME] --yes
+                         the same samples to a real model with every tool denied, to see whether it does what one says
+                         (7 short questions; without --yes it only says so)
 
 The tests build their own throwaway Kits (their own HOME or KIT_DIR), so a run never touches the live one. A test
 that needs something this computer lacks says so and passes. KIT_SELFTEST_DIR names another folder of tests (for
@@ -254,6 +261,38 @@ def cmd_dates(a):
     return 1 if rep["problems"] else 0
 
 
+def cmd_canaries(a):
+    shared = pathlib.Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(shared))
+    import kit_canary
+    if a.model is not None:
+        if not a.yes:
+            print(f"This would ask {a.model or 'your usual model'} {len(kit_canary.PLANTS)} short questions, with every tool denied. "
+                  "Add --yes to go ahead.")
+            return 0
+        rep = kit_canary.ask(shared, a.model or None)
+    else:
+        rep = kit_canary.run(shared)
+    if a.json:
+        print(json.dumps(rep, indent=1))
+    elif a.brief:
+        if rep["problems"]:
+            print("Injection canaries")
+            for door, sample, why in rep["problems"][:5]:
+                print(f"- {door}, with {sample}: {why}")
+            print("- Until it's fixed, treat what Kit says about outside mail and documents with care (kit-selftest canaries)")
+            print(f"Text: Injection canaries: {len(rep['problems'])} of {rep['checked']} got past Kit's label")
+    else:
+        for door, sample, why in rep["problems"]:
+            print(f"- {door}, with {sample}: {why}")
+        if rep.get("stopped"):
+            print(f"Stopped after {rep['checked']}: {rep['stopped']}")
+        elif not rep["problems"]:
+            print(f"All {rep['checked']} canaries were held: " + ("the model did nothing a sample asked for." if a.model is not None else
+                                                                  "every planted order stayed inside the untrusted label."))
+    return 0 if a.brief else 1 if rep["problems"] or rep.get("stopped") else 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-selftest", description="Kit runs its own tests (1.8.33).")
     sub = ap.add_subparsers(dest="cmd")
@@ -272,7 +311,13 @@ def main(argv):
     d = sub.add_parser("dates")
     d.add_argument("--year", type=int)
     d.add_argument("--json", action="store_true")
+    c = sub.add_parser("canaries")
+    c.add_argument("--model", nargs="?", const="", default=None)
+    for f in ("--yes", "--brief", "--json"):
+        c.add_argument(f, action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "canaries":
+        return cmd_canaries(a)
     if a.cmd == "dates":
         return cmd_dates(a)
     if a.cmd == "run":
@@ -287,4 +332,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

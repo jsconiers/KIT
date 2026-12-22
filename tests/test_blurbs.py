@@ -32,6 +32,8 @@ kit = tmp / "kit"
 for d in (".install/shared/bin", ".install/shared/morning", ".install/logs"):
     (kit / d).mkdir(parents=True, exist_ok=True)
 shutil.copy(ROOT / "shared/bin/kit-author", kit / ".install/shared/bin/kit-author")
+for _p in (ROOT / "shared").glob("kit_author_*.py"):          # its parts (1.9.0)
+    shutil.copy(_p, kit / ".install/shared" / _p.name)
 shutil.copy(ROOT / "shared/kit_doctext.py", kit / ".install/shared/kit_doctext.py")
 (kit / ".install/shared/morning/config").write_text('AUTHOR_NAME="Sam Writer"\n')
 TOOL = kit / ".install/shared/bin/kit-author"

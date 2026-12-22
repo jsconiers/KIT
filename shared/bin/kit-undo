@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""kit-undo: put back what a Kit command changed (1.9.0).
+
+  kit-undo                       the last things you had Kit change, newest first: when, which command, and which files
+  kit-undo last [--yes]          put back the last one: shows what would change, and does it with --yes
+  kit-undo ID [--yes]            put back that one (U1 is the newest in the list, or its long ID)
+  kit-undo show ID               its files, each with what the undo would change (a count of lines, never the words)
+  kit-undo ... --anyway          also the files something changed since; what's there now is kept, so that can be undone too
+  kit-undo list --all [--json]   the scheduled runs' too
+  kit-undo forget (ID | all)     drop the copies
+
+Every Kit command keeps a copy of each file in Kit's folder as it was, just before changing it: to-dos, desks, notes, settings,
+and Claude Code's rules when Kit changes them. A command and everything it ran are one entry. Copies are kept UNDO_DAYS (14) in
+.install/undo/, readable only by you and never in Kit's history. It can't call back what left Kit: a text that was sent, a
+draft opened in your mail, a pushed release. Logs, caches, files over 5 MB, and files outside Kit's folder aren't covered; a
+command whose job is to forget something keeps no copy. UNDO="off" keeps nothing.
+"""
+import datetime as dt
+import difflib
+import json
+import os
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_undo as ku  # noqa: E402
+
+KIT = pathlib.Path(ku._kit())
+
+
+def files_said(e):
+    names = ["Claude Code's settings" if f["path"] == "~settings.json" else f["path"] for f in e["files"]]
+    return ", ".join(names[:3]) + (f", and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def change(f):
+    """What undoing it does to one file, in lines."""
+    if f["before"] is None:
+        return "new, so it's taken away"
+    if not f["copy"]:
+        return f"no copy ({f['before']})"
+    real = pathlib.Path(os.path.expanduser("~/.claude/settings.json")) if f["path"] == "~settings.json" else KIT / f["path"]
+    try:
+        old = (pathlib.Path(ku.folder(KIT)) / f["dir"] / f["copy"]).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return "put back"
+    try:
+        now = real.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return f"{len(old)} lines come back (it was deleted or moved)"
+    except (OSError, UnicodeDecodeError):
+        return "put back"
+    ops = [o for o in difflib.SequenceMatcher(None, now, old, autojunk=False).get_opcodes() if o[0] != "equal"]
+    return f"{sum(o[4] - o[3] for o in ops)} lines come back, {sum(o[2] - o[1] for o in ops)} go"
+
+
+def find(rows, ident):
+    ident = ident.strip()
+    if ident.lower() == "last":
+        return rows[0] if rows else None
+    if ident[:1].lower() == "u" and ident[1:].isdigit():
+        return rows[int(ident[1:]) - 1] if 0 < int(ident[1:]) <= len(rows) else None
+    return next((e for e in ku.entries(KIT) if e["id"] == ident), None)
+
+
+def main(argv):
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    if argv[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__)
+        return 0
+    yes, anyway, every, as_json = (x in argv for x in ("--yes", "--anyway", "--all", "--json"))
+    argv = [a for a in argv if a not in ("--yes", "--anyway", "--all", "--json")]
+    rows = [e for e in ku.entries(KIT) if every or not e["scheduled"]]
+    if not argv or argv == ["list"]:
+        if as_json:
+            print(json.dumps([dict({k: e[k] for k in ("id", "at", "what", "scheduled")}, files=[f["path"] for f in e["files"]]) for e in rows], indent=1))
+            return 0
+        for i, e in enumerate(rows[:200 if every else 15], 1):
+            print(f"U{i:<3} {dt.datetime.fromisoformat(e['at']):%a %d-%b %H:%M}  {e['what']}{' (scheduled)' if e['scheduled'] else ''}: {files_said(e)}")
+        if not rows:
+            print("Nothing to undo yet." + ("" if every else " (kit-undo list --all has the scheduled runs' changes.)"))
+        elif not every:
+            print("`kit-undo last` shows what putting the newest one back would do.")
+        return 0
+    if argv[0] == "forget" and len(argv) == 2:
+        if argv[1] == "all":
+            n = ku.prune(KIT, days=-1)
+            print(f"Dropped {n}.")
+            return 0
+        e = find(rows, argv[1])
+        if not e:
+            print(f"kit-undo: no {argv[1]}", file=sys.stderr)
+            return 1
+        import shutil
+        for p in e["parts"]:
+            shutil.rmtree(os.path.join(ku.folder(KIT), p), ignore_errors=True)
+        print(f"Dropped the copies from {e['what']}.")
+        return 0
+    show = argv[0] == "show"
+    if show:
+        argv = argv[1:]
+    if len(argv) != 1:
+        print("kit-undo: kit-undo last, kit-undo U2, or kit-undo --help", file=sys.stderr)
+        return 2
+    e = find(rows, argv[0])
+    if not e:
+        print(f"kit-undo: nothing to undo called {argv[0]} (kit-undo lists them)" if rows else "Nothing to undo yet.", file=sys.stderr)
+        return 1
+    when = f"{dt.datetime.fromisoformat(e['at']):%a %d-%b %H:%M}"
+    if show or not yes:
+        print(f"{e['what']}, {when}:")
+        for f in e["files"]:
+            print(f"  {'Claude Code settings' if f['path'] == '~settings.json' else f['path']}: {change(f)}")
+        if not show:
+            print("Nothing was changed. Add --yes to put it back.")
+        return 0
+    ku.watch()                                          # so an undo can itself be undone
+    done, left = ku.put_back(KIT, e, anyway)
+    for name, why in done:
+        print(f"{name}: {why}")
+    for name, why in left:
+        print(f"{name}: left alone; {why}")
+    if any(why == "something changed it since" for _n, why in left):
+        print("--anyway puts those back too. What's there now is kept, so that can be undone.")
+    if done:
+        print("`kit-undo last` would reverse this.")
+    return 0 if done else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -3,6 +3,10 @@
 call each instead of one per feature. No model or connector call; a part that fails is logged and skipped, and never
 stops the run.
 
+  kit-briefprep sections RUN [--test]        after your brief hooks (morning, weekly; 1.9.0): the sections in kit_producers'
+                                             table, from connectors that lapsed to new tools held, each in briefs/extra-NAME.txt,
+                                             and the personal page (LIFE_DASHBOARD). run.sh and run.ps1 each had this written
+                                             out; now both ask here
   kit-briefprep before RUN [--test]          after your brief hooks, before the model run (morning, weekly):
       briefs/extra-changes.txt   what changed since the last brief that went (morning; kit-changes)
       briefs/extra-queue-auto.txt  queue items dropped by themselves: already shipped or recovered, and proposed
@@ -67,22 +71,23 @@ stops the run.
                                              release notes it showed are marked shown (kit-version notes-shown,
                                              1.8.41), so they appear once
 """
+import datetime as dt
+import os
 import pathlib
 import subprocess
 import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent))
 KIT_BRIEFS = None
 
 
 def kit():
-    import os
     return pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 
 
 def setting(key, default=""):
     """KEY from the environment, else Kit's config, else DEFAULT (lower case)."""
-    import os
     import re
     if os.environ.get(key):
         return os.environ[key].strip().lower()
@@ -94,17 +99,25 @@ def setting(key, default=""):
     return (m.group(1).strip().lower() if m and m.group(1).strip() else default)
 
 
-def run(args, out=None, timeout=60):
-    """Run one of Kit's commands; its output goes to OUT (removed when empty or when the command fails)."""
-    cmd = [sys.executable, str(BIN / args[0])] + list(args[1:])
+def today():
+    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+
+
+def run(args, out=None, timeout=60, keep=False, env=None):
+    """Run one of Kit's commands; its output goes to OUT (removed when empty, or when the command fails unless KEEP)."""
+    tool = BIN / args[0] if args[0] != "doctor.py" else BIN.parent / args[0]
+    cmd = [sys.executable, str(tool)] + list(args[1:])
+    if not tool.is_file():
+        return 0                                        # not installed here: nothing to say, as before
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8", **(env or {})))
     except (OSError, subprocess.SubprocessError) as e:
         print(f"kit-briefprep: {args[0]} didn't run ({type(e).__name__})", file=sys.stderr)
         r = None
     if out is not None:
         p = kit() / "briefs" / out
-        if r is not None and r.returncode == 0 and r.stdout.strip():
+        if r is not None and (r.returncode == 0 or keep) and r.stdout.strip():
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(r.stdout if r.stdout.endswith("\n") else r.stdout + "\n", encoding="utf-8")
         else:
@@ -112,11 +125,31 @@ def run(args, out=None, timeout=60):
                 p.unlink()
             except OSError:
                 pass
-    if r is not None and r.returncode != 0:
+    if r is not None and r.returncode != 0 and not keep:
         print(f"kit-briefprep: {args[0]} exited {r.returncode}: {r.stderr.strip()[:200]}", file=sys.stderr)
     elif r is not None and out is None and r.stdout.strip():
         print(r.stdout.strip())
     return r.returncode if r is not None else 1
+
+
+def sections(mode, test):
+    """The sections that come right after your hooks, one after another, by the one table both platforms share
+    (kit_producers; 1.9.0): run.sh and run.ps1 each carried their own copy of this. A section that fails is logged and left
+    out, and the next one runs."""
+    import kit_producers as kp
+    value, day = kp.reader(kit()), today()
+    for name in kp.FIRST:
+        p = kp.BY_NAME[name]
+        if name == "toolwatch" and mode in p.modes and kp.is_on(p, value) and (mode == "weekly" or value("TOOLWATCH_SCAN", "weekly") == "daily"):
+            if run(["kit-toolwatch", "scan", "--quiet"], timeout=300) != 0:
+                print("kit-briefprep: kit-toolwatch scan failed", file=sys.stderr)
+        if kp.due(p, mode, day, value, kit()):
+            env = {k: value(k) for k in ("LOOSE_ENDS_WORK_WORDS", "LOOSE_ENDS_SKIP")} if name == "loose-ends" else \
+                {"HEATMAP_HOT_DAYS": value("HEATMAP_HOT_DAYS", "7")} if name == "replies-owed" else None
+            run(kp.command(p, mode, test, value), out=f"extra-{name}.txt", timeout=kp.seconds(p, value), keep=p.keep, env=env)
+    if value("LIFE_DASHBOARD", "off") == "on" and run(["kit-life"], timeout=300) != 0:
+        print("kit-briefprep: kit-life failed", file=sys.stderr)
+    return 0
 
 
 def before(mode, test):
@@ -193,6 +226,8 @@ def main(argv):
         return 0
     test = "--test" in argv
     args = [a for a in argv if a != "--test"]
+    if args[0] == "sections" and len(args) == 2:
+        return sections(args[1], test)
     if args[0] == "before" and len(args) == 2:
         return before(args[1], test)
     if args[0] == "after-model" and len(args) == 3:
@@ -204,4 +239,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main(sys.argv[1:]))

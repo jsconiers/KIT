@@ -530,6 +530,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `IMPOSTER_WATCH` | on | Each morning, name the mail in your inbox that uses your name from an address that isn't yours (`kit-imposter`; 1.8.49). It needs your addresses first |
 | `IMPOSTER_NAMES`, `IMPOSTER_ADDRESSES` | empty | The other ways you're known ("Pastor Lee; Sam Lee"), and every address you write from, separated by semicolons; OWNER_NAME's and KITMAIL_ME's count already |
 | `IMPOSTER_WARN`, `IMPOSTER_SIGN` | empty | The groups `kit-imposter warn` drafts a warning for, and the name that signs it (empty: OWNER_NAME). Kit never sends one |
+| `UNDO`, `UNDO_DAYS` | on, 14 | Keep a copy of each file in Kit's folder just before one of its commands changes it, for `kit-undo` (1.9.0), and for how many days. The copies are in `.install/undo/`, readable only by you |
+| `HOME_PAGE` | on | Rebuild Kit's home page (`briefs/home.html`) with each scheduled run (`kit-home`; 1.9.0) |
+| `CANARIES`, `PRIVACY_BRIEF`, `RETIRE_BRIEF` | on | The weekly review's checks on Kit itself (1.9.0): planted orders in sample mail, folders open to more than you, and, monthly, commands nobody uses |
+| `TOOLWATCH_EXTRAS` | on | The new-tool alarm watches skills, plugins, and hooks too (1.9.0) |
 | `MEMO_DIR` | empty | The folder you share voice memos to (empty: inbox/memos in Kit's folder; `kit-memo`; 1.8.49) |
 | `MEMO_TOPICS` | empty | The words that make a thought in a memo a note, and its file: "Sermon: sermon, preach; Book: chapter, manuscript" (that's the default) |
 | `MEMO_TRANSCRIBE` | empty | For a recording the phone didn't transcribe: the command that does it on this computer, with {file} and {out} in it. `mlx_whisper` and `whisper` are found by themselves |
@@ -622,6 +626,17 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   memory/context/board-dates.md, like "- 12-Jan-2027 Architecture review board; papers 05-Jan-2027".
 - **Mail that pretends to be you (1.8.49):** set IMPOSTER_ADDRESSES first; then `kit-imposter check FILE` for one someone forwards,
   and `kit-imposter warn --to "First Church; Hope Church"` for the drafts.
+- **The home page (1.9.0):** `kit-home --open`, then bookmark it. Press / and type; choosing an action copies its command.
+- **Undo (1.9.0):** `kit-undo last` shows what putting back Kit's last change would do; add `--yes` to do it.
+- **Where a line came from (1.9.0):** `kit-why "a few words from the line"`.
+- **Try it first (1.9.0):** `kit-preview week DAYFIT_USABLE_PCT=60` runs a scheduling rule beside yours for a week, and
+  `kit-preview prompt --with new-prompt.md` sets two briefs side by side.
+- **A targeted update (1.9.0):** `kit-update --files` shows what copying only the changed files would do, and `--apply` does it.
+  Your edits are merged or left alone, and `kit-update --files-back` undoes it. Before going back to an older version, run
+  `kit-update --losing VERSION`.
+- **Where Kit keeps things (1.9.0):** `kit-privacy`, and `kit-privacy declare FOLDER AUDIENCE` for a folder of your own.
+- **Skills and hooks (1.9.0):** the first scan takes the ones you have as they are. After that a new or changed skill is held from
+  the unattended runs until `kit-toolwatch approve skills NAME --yes`.
 - **See a change before you save it (1.8.49):** `kit-settings look PUBLISH_PERSONAL=off`, or "See what it does first" on the settings
   page's Review step. `kit-settings desks` lists everything that puts a section in the brief.
 - **Allow rules nothing uses (1.8.49):** `kit-permissions prune` lists them, `--remove 3,5 --yes` takes some out.

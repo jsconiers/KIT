@@ -32,6 +32,11 @@ run without asking.
       Claude Code's session transcripts and your terminal's history when it records times; your own kit-*
       commands too. Then the registered commands not used in --retire-days (default 90), by area: the ones to
       retire or merge. Counts names only, never arguments; writes nothing (kit_cmdusage.py).
+  kit-commands retire [--days N] [--grace N] [--brief] [--json]
+      What could go (1.9.0): commands whose descriptions say they do the same job, commands that neither you, a session, nor
+      Kit's own code has called in --days (default 60), and hooks that are off, never have anything to say, or point at a
+      program that's gone. For each it proposes keeping the old name as an alias for a grace period (--grace, 90 days) and
+      then removing it. It changes nothing. In the first weekly review of each month (RETIRE_BRIEF).
 
 The registry is shared/commands.json; shared/kit_commands.py says what each field means. --root is the folder
 that holds shared/ (default: the one this command is in). Read only, except sync.
@@ -326,6 +331,52 @@ def cmd_needs(root, args):
     return 0
 
 
+def cmd_retire(reg, root, args):
+    import datetime as dt
+    import kit_cmdusage as cu
+    import kit_retire as kr
+    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    entries = [c for c in kc.commands(reg) if c.get("name")]
+    claude = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))) / "projects"
+    since = today - dt.timedelta(days=args.days - 1)
+    lines = cu.from_transcripts(claude, since, today) + cu.from_history(cu.histories(), since, today)
+    used = cu.report([e["name"] for e in entries], lines)["used"]
+    rep = kr.report(kit, root / "shared", entries, used, args.days, args.grace, today=today)
+    if not lines:                       # nothing to count from: saying "nobody uses it" would be a guess
+        rep["idle"], rep["uncounted"] = [], True
+    if args.json:
+        print(json.dumps(rep, indent=2))
+        return 0
+    same, idle, old = rep["same"], rep["idle"], rep["hooks"]
+    if args.brief:
+        if not (idle or old):
+            return 0
+        print("Commands and hooks nobody uses")
+        if idle:
+            print(f"- {len(idle)} command{'s' if len(idle) != 1 else ''} not called in {args.days} days: {', '.join(idle[:6])}"
+                  + (", ..." if len(idle) > 6 else ""))
+        if old:
+            print(f"- {len(old)} hook{'s' if len(old) != 1 else ''}: " + "; ".join(f"{h['hook']} ({h['why']})" for h in old[:4]))
+        print("- What's proposed for each: kit-commands retire")
+        return 0
+    print(f"Worth a look: these read as if they do the same job ({len(same)}):" if same else "No two commands say they do the same job.")
+    for x in same:
+        print(f"  {x['retire']} and {x['keep']} ({x['score']:.2f} alike): if they do, fold {x['retire']} into {x['keep']}, keep the "
+              f"name as an alias until {x['until']}, then remove it")
+    if rep.get("uncounted"):
+        print("No sessions or timed terminal history found, so nobody's use could be counted.")
+    else:
+        print(f"Not called in {args.days} days, by you, a session, or Kit's own code ({len(idle)}):" if idle else
+              f"Every command was called in the last {args.days} days, or Kit's own code calls it.")
+        for n in idle:
+            print(f"  {n}: leave it working until {rep['until']} with a note that it's going, then remove it")
+    print(f"Hooks ({len(old)}):" if old else "Every hook has had something to say, and its program is there.")
+    for h in old:
+        print(f"  {h['hook']}: {h['why']}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="kit-commands", description="Kit's command registry.")
     sp = ap.add_subparsers(dest="cmd")
@@ -356,6 +407,12 @@ def main():
     u.add_argument("--retire-days", type=int, default=90)
     u.add_argument("--json", action="store_true")
     u.add_argument("--root")
+    t = sp.add_parser("retire")
+    t.add_argument("--days", type=int, default=60)
+    t.add_argument("--grace", type=int, default=90)
+    t.add_argument("--brief", action="store_true")
+    t.add_argument("--json", action="store_true")
+    t.add_argument("--root")
     args = ap.parse_args()
     if not args.cmd:
         ap.print_help()
@@ -395,6 +452,8 @@ def main():
         return 1
     if args.cmd == "usage":
         return cmd_usage(reg, args)
+    if args.cmd == "retire":
+        return cmd_retire(reg, root, args)
     if args.cmd == "list":
         areas = [x["id"] for x in reg["areas"]] + [kc.INTERNAL]
         if args.area and args.area not in areas:
@@ -405,4 +464,9 @@ def main():
 
 
 if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
     sys.exit(main())
