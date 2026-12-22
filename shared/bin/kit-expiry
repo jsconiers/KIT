@@ -9,6 +9,11 @@
                                    ones tagged [work]; --queue also adds a to-do for each, once per date
   kit-expiry missing               renewals that still need a date
   kit-expiry add NAME [--date YYYY-MM-DD] [--every 1y] [--warn DAYS] [--work] [--kind KIND] [--how TEXT]
+  kit-expiry cost NAME AMOUNT      what it costs each time it comes round (also add ... --cost N) (1.9.1)
+  kit-expiry year [--from 2027-01] [--write] [--json]
+                                   a year of money dates (1.9.1): twelve months of insurance, registrations, taxes, tuition,
+                                   and yearly bills, with each month's total and the heavy months marked; and what your own
+                                   commands add (MONEY_DATES_FROM). --write saves a page in briefs/
   kit-expiry set NAME DATE         set or change an item's date (YYYY-MM-DD, 12-May-2031, or 05/12/2031)
   kit-expiry renewed NAME [--to DATE]   renewed: the date moves on by its period (--every), or to DATE
   kit-expiry remove NAME
@@ -357,6 +362,7 @@ def cmd_add(argv):
     warn = opt(argv, "--warn")
     kind = opt(argv, "--kind", "renewal")
     how = opt(argv, "--how")
+    cost = opt(argv, "--cost")
     work = "--work" in argv
     argv = [a for a in argv if a != "--work"]
     name = " ".join(argv).strip()
@@ -375,6 +381,8 @@ def cmd_add(argv):
         item["side"] = "work"
     if how:
         item["renew"] = how
+    if cost:
+        item["cost"] = amount(cost)
     cfg.setdefault("items", []).append(item)
     save(cfg)
     print(f"Added: {name}" + (f", {parse_date(date):%d-%b-%Y}" if date else ", date to come"))
@@ -393,6 +401,24 @@ def cmd_set(argv):
     item.pop("queued", None)
     save(cfg)
     print(f"{item['name']}: {date:%d-%b-%Y}")
+    return 0
+
+
+def amount(text):
+    n = float(text.replace(",", "").lstrip("$")) if re.fullmatch(r"\$?[\d,]+(?:\.\d+)?", text or "") else None
+    if n is None:
+        raise ValueError(f"an amount is a number, like 420, not {text!r}")
+    return n
+
+
+def cmd_cost(argv):
+    if len(argv) < 2:
+        raise ValueError("kit-expiry cost NAME AMOUNT")
+    cfg = load()
+    item = find(cfg, " ".join(argv[:-1]))
+    item["cost"] = amount(argv[-1])
+    save(cfg)
+    print(f"{item['name']}: ${item['cost']:,.2f} each time")
     return 0
 
 
@@ -505,8 +531,13 @@ def cmd_tokens(argv):
 
 
 def main(argv):
+    if argv and argv[0] == "year":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_buys
+        return kit_desk.call("kit-expiry", lambda a: kit_buys.year(sys.modules[__name__], a), argv[1:])
     cmds = {"tokens": cmd_tokens, "brief": cmd_brief, "missing": cmd_missing, "add": cmd_add, "set": cmd_set,
-            "renewed": cmd_renewed, "remove": cmd_remove}
+            "renewed": cmd_renewed, "cost": cmd_cost, "remove": cmd_remove}
     if argv[:1] in (["--help"], ["-h"], ["help"]):
         print(__doc__)
         return 0

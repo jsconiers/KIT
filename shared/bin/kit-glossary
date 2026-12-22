@@ -10,6 +10,10 @@
                                               add a term, or change one (--also: other accepted spellings; --avoid:
                                               forms that shouldn't be used, such as "fail-over" for failover)
   kit-glossary remove PROJECT TERM [--write]
+  kit-glossary retired [add "OLD" "CURRENT" [--kind system|team|product] [--since DATE] | remove "OLD" | FILE...]
+                                              old system, team, and product names (1.9.1), and where a document still uses
+                                              one, with the current name; "Atlas (formerly Orion)" is left alone. Exits 1
+                                              when there are some
   kit-glossary check PROJECT [--json] [--write]
                                               the IA, the GDS, the deck, and the project's other documents, read
                                               together:
@@ -785,6 +789,12 @@ def cmd_insert(project, a):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "retired":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_archextras
+        return kit_desk.call(PROG, kit_archextras.cmd_retired, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("show")

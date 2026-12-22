@@ -9,6 +9,9 @@
         be exactly a file kit-signoff records as approved in its project; --force draws one anyway, marked NOT
         APPROVED. Shows the card; --write saves it in the patterns folder (never over an existing card without
         --force)
+  kit-patterns lesson DOC [--change "WHAT YOU'D DO DIFFERENTLY"]... [--write] [--force]
+        a signed-off design as a 20-minute talk for the team (1.9.1): the problem, what it had to meet, the choice, what
+        could still go wrong, and what you'd change, with a time for each; its points are the document's own, cited
   kit-patterns list [--json]             the cards, with their source and whether it's approved
   kit-patterns find TEXT [--json]        the cards that fit a demand, ranked by shared terms
   kit-patterns check [--json]            cards whose source file has changed or gone since the card was drawn, or
@@ -344,6 +347,12 @@ def cmd_check(a):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "lesson":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_docextras
+        return kit_desk.call(PROG, lambda a: kit_docextras.cmd_lesson(sys.modules[__name__], a), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("draft")

@@ -73,6 +73,7 @@ BUILTIN_EXTRAS = {
     "quorum": "work", "errands": "personal",   # 1.8.46
     "power": "kit", "storage": "kit",   # 1.8.48
     "imposter": "personal", "memos": "personal",   # 1.8.49
+    "lent": "personal", "purchases": "personal", "model-changes": "kit",   # 1.9.1
     "canaries": "kit", "privacy": "kit", "retire": "kit", "trials": "kit",   # 1.9.0
 }
 
@@ -362,7 +363,31 @@ def day_of(name):
 # Kit's confidential folders: nothing in them goes to another model (a second opinion, a model lane). One list for
 # every place a file could leave by (1.8.41: kit-lane read any file it was given, and prayer requests weren't on it).
 PROTECTED_FOLDERS = ("care", "church/prayer", "letters/signature", "feedback", "memory/personal", "journal",
-                     "receipts", "binder", "credit", ".install", "decision-journal", "memos", "inbox/memos")
+                     "receipts", "binder", "credit", ".install", "decision-journal", "memos", "inbox/memos",
+                     "household", "offline")
+
+
+def declared_private(kit):
+    """The folders you've declared private or care in .install/privacy.json (kit-privacy declare), which Kit closes to
+    texted questions, chats, and other models along with its own lists (1.9.1). A declaration file that can't be read
+    could have named any folder, so until it's fixed every folder counts."""
+    kit = pathlib.Path(kit).expanduser()
+    p = kit / ".install" / "privacy.json"
+    if not p.exists():
+        return ()
+    try:
+        got = json.loads(p.read_text(encoding="utf-8-sig"))["folders"]
+        if not all(d["audience"] in AUDIENCES for d in got.values()):
+            raise ValueError("an audience Kit doesn't know")
+        names = [n.strip("/") for n, d in got.items() if d["audience"] in ("private", "care")]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        names = [d.name for d in kit.iterdir() if d.is_dir()]
+    return tuple(sorted(n for n in names if n))
+
+
+def closed_to(listed, kit):
+    """One of Kit's lists of closed folders, with your own declared ones added where it doesn't already cover them."""
+    return tuple(listed) + tuple(n for n in declared_private(kit) if not any(n == d or n.startswith(d + "/") for d in listed))
 
 
 def file_decision(path, kit):
@@ -374,7 +399,7 @@ def file_decision(path, kit):
         inside = path.relative_to(kit).as_posix()
     except ValueError:
         return None
-    for d in PROTECTED_FOLDERS:
+    for d in closed_to(PROTECTED_FOLDERS, kit):
         if inside == d or inside.startswith(d + "/"):
             return f"{d}/ is one of Kit's confidential folders, so nothing in it goes to another model"
     if re.match(r"letters/[^/]*credit[^/]*/", inside, re.I):

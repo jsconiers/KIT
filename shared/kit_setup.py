@@ -76,7 +76,7 @@ ASK = [
 ALLOW += [
     # kit-handoffs: Its reading commands; checkins --write saves only Kit's own drafts, never sent.
     "Bash(kit-handoffs)", "Bash(kit-handoffs list)", "Bash(kit-handoffs list *)", "Bash(kit-handoffs checkins)",
-    "Bash(kit-handoffs checkins *)",
+    "Bash(kit-handoffs checkins *)", "Bash(kit-handoffs * brief)",
     # kit-heatmap: It reads the mail files you give it and Kit's own files, and writes only Kit's briefs.
     "Bash(kit-heatmap)", "Bash(kit-heatmap *)",
     # kit-commitments: sweep and chat read session journals or a pasted chat and, with --write, save only Kit's
@@ -99,9 +99,11 @@ ALLOW += [
     # style, so Claude Code asks.
     "Bash(kit-edits record *)", "Bash(kit-edits learn *)", "Bash(kit-edits list)", "Bash(kit-edits list *)",
     "Bash(kit-edits compare *)",
-    # kit-cooloff: It reads the held drafts and scores a draft you give it, or compares one with its thread.
+    # kit-cooloff: It reads the held drafts and scores a draft you give it, or compares one with its thread, and
+    # keeps your own list of purchases to think over; Kit buys nothing.
     "Bash(kit-cooloff)", "Bash(kit-cooloff list)", "Bash(kit-cooloff list *)", "Bash(kit-cooloff show *)",
-    "Bash(kit-cooloff check *)", "Bash(kit-cooloff brief)", "Bash(kit-cooloff crossed *)",
+    "Bash(kit-cooloff check *)", "Bash(kit-cooloff brief)", "Bash(kit-cooloff crossed *)", "Bash(kit-cooloff buys)",
+    "Bash(kit-cooloff buys *)", "Bash(kit-cooloff buy *)",
     # kit-meetload: It reads the calendar and the minutes; it writes only Kit's own files: the report with
     # --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes with
     # --draft. Nothing reaches the calendar or anyone's mail.
@@ -122,6 +124,15 @@ ALLOW += [
     "Bash(kit-imposter warn)", "Bash(kit-imposter warn *)",
     # kit-errands: Kit's own errand list, in Kit's folder; nothing is looked up, booked, or sent.
     "Bash(kit-errands)", "Bash(kit-errands *)",
+    # kit-offline: It copies files you name into Kit's own offline/ folder; nothing is fetched or sent.
+    "Bash(kit-offline)", "Bash(kit-offline list)", "Bash(kit-offline make *)",
+    # kit-lent: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
+    "Bash(kit-lent)", "Bash(kit-lent *)",
+    # kit-meals: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
+    "Bash(kit-meals)", "Bash(kit-meals *)",
+    # kit-household: Its reading commands; the pages and lists it writes stay in Kit's own folder.
+    "Bash(kit-household)", "Bash(kit-household shutoffs)", "Bash(kit-household parts)", "Bash(kit-household parts *)",
+    "Bash(kit-household inventory)", "Bash(kit-household inventory *)",
     # kit-library: Finding and reading cataloged documents, refreshing the catalog, and delivering finished work
     # to the output folder (which never overwrites without --replace); the reading commands are listed with
     # nothing after them too.
@@ -194,6 +205,7 @@ ALLOW += [
     # kit-glossary: Its reading commands; build, add, and remove change the glossary only with --write, so
     # Claude Code asks.
     "Bash(kit-glossary show *)", "Bash(kit-glossary check *)", "Bash(kit-glossary table *)",
+    "Bash(kit-glossary retired)",
     # kit-tables: It reads the files you name and changes nothing.
     "Bash(kit-tables *)",
     # kit-pages: It reads documents and writes, only with --write, a report in reviews/.
@@ -227,7 +239,7 @@ ALLOW += [
     "Bash(kit-readtime)", "Bash(kit-readtime *)",
     # kit-patterns: Its reading commands; draft --write adds a card, so Claude Code asks.
     "Bash(kit-patterns list)", "Bash(kit-patterns list *)", "Bash(kit-patterns find *)", "Bash(kit-patterns check)",
-    "Bash(kit-patterns check *)",
+    "Bash(kit-patterns check *)", "Bash(kit-patterns lesson *)",
     # kit-review-loop: The plan only reads (it prints the steps, the agent commands, and the cost), and so do
     # the readiness score and status.
     "Bash(kit-review-loop plan *)", "Bash(kit-review-loop score *)", "Bash(kit-review-loop status)",
@@ -262,6 +274,8 @@ ALLOW += [
     "Bash(kit-cmdb diff *)", "Bash(kit-cmdb brief)",
     # kit-wsjf: It reads the demand register and writes only Kit's own briefs.
     "Bash(kit-wsjf)", "Bash(kit-wsjf *)",
+    # kit-oncall: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
+    "Bash(kit-oncall)", "Bash(kit-oncall *)",
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
     # (briefs/digest-*).
     "Bash(kit-digest)", "Bash(kit-digest *)",
@@ -303,7 +317,8 @@ ALLOW += [
     "Bash(kit-peers)", "Bash(kit-peers *)",
     # kit-homelab: It reads the lab list and asks your own services what they serve; check keeps their answers.
     "Bash(kit-homelab)", "Bash(kit-homelab list)", "Bash(kit-homelab list *)", "Bash(kit-homelab check)",
-    "Bash(kit-homelab check *)", "Bash(kit-homelab drivers)", "Bash(kit-homelab kit-model)",
+    "Bash(kit-homelab check *)", "Bash(kit-homelab drivers)", "Bash(kit-homelab kit-model)", "Bash(kit-homelab best)",
+    "Bash(kit-homelab best *)",
     # kit-lane: status asks each lane's address what it serves; report and brief read the month's ledger.
     "Bash(kit-lane status)", "Bash(kit-lane status *)", "Bash(kit-lane report)", "Bash(kit-lane report *)",
     "Bash(kit-lane brief)", "Bash(kit-lane brief *)",

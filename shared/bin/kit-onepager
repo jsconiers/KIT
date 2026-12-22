@@ -9,6 +9,11 @@
   kit-onepager DOC --docx [--force]      also render a one-page Word file, <doc>-onepager.docx,
                                          in the same place (works with or without --write)
   kit-onepager DOC --root DIR            use a library root other than the one in library.md
+  kit-onepager handout DECK.pptx [--write]
+                                         a deck's points and notes on one page to leave behind (1.9.1), with
+                                         nothing from hidden slides; --write saves a page beside the deck
+  kit-onepager lengths ADR [--write]     one decision as thirty seconds, a page, and the full record (1.9.1), from
+                                         the same facts; what the record doesn't state, the short ones don't
 
 DOC is Markdown or text, a .docx (read straight from the file, so Word isn't needed), or a PDF
 (through pdftotext, when it's installed). It finds, by section heading and by labelled fields
@@ -553,6 +558,11 @@ def dest_dir(src, project, root_arg):
 
 
 def main(argv):
+    if argv and argv[0] in ("handout", "lengths"):           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_docextras
+        return kit_desk.call("kit-onepager", kit_docextras.cmd_handout if argv[0] == "handout" else lambda a: kit_docextras.cmd_lengths(sys.modules[__name__], a), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-onepager", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("doc")

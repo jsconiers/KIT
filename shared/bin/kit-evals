@@ -9,6 +9,10 @@ doesn't quietly break what it must and mustn't do.
                                     check its answer. Costs money: it prints an estimate first and
                                     does nothing without --yes
   kit-evals --list                  agents with cases, and how many
+  kit-evals changed [--agents a,b] [--was PROFILE=MODEL] [--yes] | changed seen
+                                    a model Kit uses got a new version (1.9.1): your cases on the old one and the new,
+                                    what got better and what got worse. Costs money: an estimate first, nothing
+                                    without --yes. seen accepts the new one; the brief says when one changed
   kit-evals compare <agent> [--profiles a,b] [--data-class C] [--max-output N] [--json] --yes
                                     model evaluations side by side (1.8.42): the agent's cases on each model
                                     profile in models.json that may take them (the local model, Claude, ChatGPT,
@@ -240,6 +244,11 @@ def report(agent, results):
 
 
 def main(argv):
+    if argv and argv[0] == "changed":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_upkeepkit
+        return kit_desk.call("kit-evals", lambda a: kit_upkeepkit.cmd_changed(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] == "compare":            # 1.8.42: side by side
         return compare_main(list(argv[1:]))
     ap = argparse.ArgumentParser(prog="kit-evals", description=__doc__,

@@ -6,7 +6,8 @@
   kit-privacy page [--out FILE]
                                the whole map as a page (briefs/privacy-map.md, owner-only, unless you name a file)
   kit-privacy declare PLACE AUDIENCE [WHAT...]
-                               say who a folder of yours is for: work, mixed, personal, church, care, private, or kit
+                               say who a folder of yours is for: work, mixed, personal, church, care, private, or kit. One
+                               that's private or care is closed to texted questions, chats, and other models (1.9.1)
   kit-privacy brief            for the weekly review: only what needs a look
   kit-privacy --json           the map as data
 

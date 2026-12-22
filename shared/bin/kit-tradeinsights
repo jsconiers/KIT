@@ -17,6 +17,16 @@ and reports, from your own trades only:
   - what it couldn't read: days whose journal had no trade table or no figures
   - by setup (1.8.29), when your trades carry one: see the setup library below
 
+Days you sat out, and your exits against your rule's (1.9.1). Reviews only: Kit places no orders.
+
+  kit-tradeinsights satout [--month YYYY-MM | --from D --to D]
+  kit-tradeinsights satout add [DAY] [--why TEXT] [--stopped HH:MM] [--would "breakout +120"]...
+        the sessions you skipped or stopped early, what your setups would have made (as you looked it up, else your own
+        average on days like it, said to be an estimate), and whether staying out paid
+  kit-tradeinsights exits [--month YYYY-MM | --from D --to D]
+  kit-tradeinsights exits add DAY HH:MM --rule +85 [--why TEXT] | exits import FILE.csv
+        each trade's result beside the one your own rule's exit would have made, and the difference by month
+
 The setup library (1.8.29): each trade's setup (breakout, fade, reclaim, ...: SETUPS in Kit's config) and each
 day's conditions (short or long gamma, trend or range, the open, VIX), then results by setup, overall and in
 conditions like today's.
@@ -513,6 +523,11 @@ def cmd_conditions(argv):
 
 
 def main(argv):
+    if argv and argv[0] in ("satout", "exits"):           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_buys
+        return kit_desk.call(PROG, lambda a: (kit_buys.cmd_satout if argv[0] == "satout" else kit_buys.cmd_exits)(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("setups", "tag", "conditions"):
         if not JOURNAL.is_dir():
             print(f"{PROG}: no journal folder at {JOURNAL} (the trade journal run writes it)", file=sys.stderr)

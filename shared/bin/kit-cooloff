@@ -17,6 +17,12 @@ with a prompt to reread them before Kit offers them as final; releasing one open
                               date, side by side. By the words they share, for you to judge; exit 1 when there are
                               some. The draft isn't changed
   kit-cooloff drop ID         let it go without opening it
+  kit-cooloff buy "THING" --cost N --why "WHY YOU WANT IT" [--also "90 shipping; 40 a year insurance for 3 years"]
+                  [--choices "A; B; do nothing"] [--days N]
+                              a purchase over BIG_PURCHASE ($500) waits BIG_PURCHASE_DAYS (7) with its full cost, the
+                              choices, and why you want it, then the morning brief asks once (1.9.1). Kit buys nothing
+  kit-cooloff buy N yes|no|wait [DAYS] | buys
+                              your answer; and what's waiting, with what you let go this year
   kit-cooloff brief           for the morning brief: how many are ready to reread and how many are still cooling,
                               counts and IDs only (no subjects or names)
 
@@ -204,6 +210,11 @@ def cmd_brief(a):
 
 
 def main(argv):
+    if argv and argv[0] in ("buy", "buys"):           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_buys
+        return kit_desk.call("kit-cooloff", kit_buys.cmd_buy if argv[0] == "buy" else kit_buys.cmd_buys, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-cooloff", description="Drafts on heated threads wait a day (1.8.33).")
     sub = ap.add_subparsers(dest="cmd")
     c = sub.add_parser("check")

@@ -12,6 +12,9 @@
                                    hold that collect hasn't added yet), highlights, Kit's scheduled runs and
                                    what they cost (kit-cost's ledger), against the month before. --write saves
                                    briefs/kit-month-YYYY-MM.md and a print-ready .html beside it
+  kit-wins reuse add "WHAT" --in "THE DESIGN" --hours N [--cost N] [--basis TEXT] | reuse [--year YYYY] | reuse remove N
+                                   the hours and cost each reuse of a pattern or a past document saved (1.9.1), for the
+                                   year's review
 
 Sources: QUEUE.md's Done section (Kit's own items, and the owner's items tagged [work]), finished
 sprint items, accepted ADRs (decisions/INDEX.md in the library), POC verdicts (poc/INDEX.md),
@@ -432,6 +435,11 @@ def cmd_month(args):
 
 
 def main(argv):
+    if argv and argv[0] == "reuse":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_archextras
+        return kit_desk.call("kit-wins", kit_archextras.cmd_reuse, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-wins", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")
     c = sub.add_parser("collect"); c.add_argument("--dry-run", action="store_true")

@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""kit-household: the house on paper (1.9.1): what a sitter needs to know, where things shut off, which filter or bulb each thing
+takes, and what you own, for the insurance.
+
+  kit-household                            what's written down, and what isn't yet
+
+  kit-household sitter "TOPIC" "TEXT"      a line for the house-sitter sheet. TOPIC: plants, pets, mail, trash, doors, alarm,
+                                           wifi, heat, call, or a word of your own; the same topic again adds a line
+  kit-household sitter remove TOPIC [N]
+  kit-household sitter print [--from DAY --to DAY]
+                                           one page to print: your lines, the trash days that fall while you're away, the
+                                           shutoffs, and who to call
+
+  kit-household shutoff water|gas|power|NAME "WHERE" [--how "TURN IT CLOCKWISE"] [--tool "THE METER KEY"] [--photo FILE]...
+  kit-household shutoff checked NAME [--on DAY]
+  kit-household shutoff print              the guide, with the photos and when each was last checked
+  kit-household shutoffs                   the list; one not checked for a year is marked
+
+  kit-household part "DEVICE" "PART" [--model "16x25x1"] [--have N] [--every 90d] [--where "HALL CLOSET"]
+  kit-household part used DEVICE [PART] | part bought DEVICE [PART] N
+  kit-household parts [DEVICE] [--buy]     by device, with what's on the shelf; --buy: only what's run out
+  kit-household own "THING" --room ROOM [--value 450] [--bought DAY] [--serial S] [--maker M] [--photo FILE] [--receipt FILE]
+  kit-household own remove N
+  kit-household inventory [ROOM] [--print | --csv]
+                                           what you own, by room, with the total and what's missing a photo or a receipt
+
+Photos and receipts are copied into household/ in Kit's folder. No codes or passwords: a door code or an alarm code is refused
+(tell the sitter yourself). Everything here is private: readable only by you, never in Kit's history, a brief, a text, or a chat.
+Keep a printed copy, or one off this computer: an inventory that burns with the house is no use (kit-backup offsite).
+"""
+import csv
+import datetime as dt
+import io
+import pathlib
+import re
+import shutil
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+
+PROG = "kit-household"
+TOP = desk.kit() / "household"
+DATA = TOP / "house.json"
+TOPICS = ("doors", "alarm", "plants", "pets", "mail", "trash", "heat", "wifi", "call")
+HEADS = {"doors": "Doors and keys", "alarm": "Alarm", "plants": "Plants", "pets": "Pets", "mail": "Mail and packages", "trash": "Trash and recycling",
+         "heat": "Heat and air", "wifi": "Wi-Fi", "call": "Who to call"}
+IMAGE = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic")
+
+
+def load(write=False):
+    return desk.load(DATA, PROG, {"sitter": {}, "shutoffs": [], "parts": [], "things": []}, write)
+
+
+def save(d):
+    fresh = not TOP.exists()
+    if fresh:
+        TOP.mkdir(parents=True, mode=0o700 if sys.platform != "win32" else 0o777)
+    if not (TOP / ".gitignore").exists():
+        desk.write_private(TOP / ".gitignore", "*\n")
+    desk.save(DATA, d, PROG)
+
+
+def keep(file, stem):
+    """Copy FILE into household/files; its name there."""
+    p = pathlib.Path(file).expanduser()
+    if not p.is_file():
+        raise desk.Fail(f"no file {file}")
+    d = TOP / "files"
+    d.mkdir(parents=True, exist_ok=True, mode=0o700 if sys.platform != "win32" else 0o777)
+    n, k = f"{kd.slug(stem)}{p.suffix.lower()}", 1
+    while (d / n).exists():
+        k += 1
+        n = f"{kd.slug(stem)}-{k}{p.suffix.lower()}"
+    shutil.copyfile(p, d / n)
+    (d / n).chmod(0o600)
+    return n
+
+
+def pics(names):
+    return "".join(f'<p><img src="files/{desk.esc(n)}" alt="{desk.esc(alt)}"></p>' if n.lower().endswith(IMAGE) else f'<p><a href="files/{desk.esc(n)}">{desk.esc(alt)}</a></p>'
+                   for n, alt in names)
+
+
+def out(name, title, body):
+    f = desk.write_private(TOP / name, desk.page(title, body))
+    print(f"Saved {f.relative_to(desk.kit())}: open it and print it.")
+    return 0
+
+
+def cmd_top(argv):
+    desk.done(argv, PROG)
+    d = load()
+    miss = [HEADS[t].lower() for t in TOPICS if t not in d["sitter"]]
+    print(f"Sitter sheet: {desk.plural(sum(len(v) for v in d['sitter'].values()), 'line')}" + (f"; nothing yet on {', '.join(miss)}" if miss else ""))
+    have = {s["name"].lower() for s in d["shutoffs"]}
+    miss = [x for x in ("water", "gas", "power") if x not in have]
+    print(f"Shutoffs: {', '.join(s['name'] for s in d['shutoffs']) or 'none'}" + (f"; not yet {', '.join(miss)}" if miss else ""))
+    print(f"Parts: {desk.plural(len(d['parts']), 'part')}, {sum(1 for p in d['parts'] if not p['have'])} not on the shelf")
+    print(f"Inventory: {desk.plural(len(d['things']), 'thing')}, ${sum(t['value'] or 0 for t in d['things']):,.0f}")
+    return 0
+
+
+def trash_days(lines, a, b):
+    text = " ".join(lines).lower()
+    names = [i for i, n in enumerate(desk.DAYS) if re.search(rf"\b{n[:3]}(?:{n[3:]})?s?\b", text)]
+    return [a + dt.timedelta(days=i) for i in range((b - a).days + 1) if (a + dt.timedelta(days=i)).weekday() in names]
+
+
+def cmd_sitter(argv):
+    d = load(write=True)
+    if argv[:1] == ["remove"]:
+        if len(argv) not in (2, 3) or argv[1].lower() not in d["sitter"]:
+            raise desk.Fail(f"{PROG} sitter remove TOPIC [N]")
+        t = argv[1].lower()
+        if len(argv) == 3:
+            n = desk.number(argv[2], "N", 1, len(d["sitter"][t]), True)
+            d["sitter"][t].pop(n - 1)
+        if len(argv) == 2 or not d["sitter"][t]:
+            del d["sitter"][t]
+        save(d)
+        print("Removed.")
+        return 0
+    if argv[:1] == ["print"]:
+        argv = argv[1:]
+        a, b = desk.opt(argv, "--from"), desk.opt(argv, "--to")
+        desk.done(argv, f"{PROG} sitter print [--from DAY --to DAY]")
+        if bool(a) != bool(b):
+            raise desk.Fail("--from and --to go together")
+        a, b = (desk.day_of(a), desk.day_of(b)) if a else (None, None)
+        if a and b < a:
+            raise desk.Fail("--to is before --from")
+        if not d["sitter"]:
+            raise desk.Fail(f'nothing written yet: {PROG} sitter plants "Water the fern on Sundays"')
+        body = f"<p>From {kd.fmt(a)} to {kd.fmt(b)}. Thank you for looking after the house.</p>" if a else "<p>Thank you for looking after the house.</p>"
+        for t in list(TOPICS) + sorted(set(d["sitter"]) - set(TOPICS)):
+            if t in d["sitter"]:
+                body += f"<h2>{desk.esc(HEADS.get(t, t.capitalize()))}</h2><ul>" + "".join(f"<li>{desk.esc(x)}</li>" for x in d["sitter"][t]) + "</ul>"
+                if t == "trash" and a:
+                    days = trash_days(d["sitter"][t], a, b)
+                    body += f"<p>While you're here: {', '.join(f'{x:%A} {kd.fmt(x)}' for x in days)}.</p>" if days else "<p>No trash day falls while you're here.</p>"
+        if d["shutoffs"]:
+            body += "<h2>If something leaks or sparks</h2><ul>" + "".join(f"<li><strong>{desk.esc(s['name'].capitalize())}</strong>: {desk.esc(s['where'])}"
+                                                                         + (f". {desk.esc(s['how'])}" if s["how"] else "") + "</li>" for s in d["shutoffs"]) + "</ul>"
+            if any(s["name"].lower() == "gas" for s in d["shutoffs"]):
+                body += "<p>If you smell gas, leave first, then call the gas company or 911 from outside.</p>"
+        if "call" not in d["sitter"]:
+            print("Nobody is listed to call: kit-household sitter call \"NAME, NUMBER\"")
+        return out("sitter.html", "House-sitter sheet", body)
+    if len(argv) != 2 or not argv[1].strip():
+        raise desk.Fail(f'{PROG} sitter "TOPIC" "TEXT" | print | remove TOPIC')
+    t, text = argv[0].strip().lower(), " ".join(argv[1].split())
+    if t != "call":
+        desk.no_secret(text)
+    d["sitter"].setdefault(t, []).append(text[:400])
+    save(d)
+    print(f"{HEADS.get(t, t.capitalize())}: {text}")
+    return 0
+
+
+def stale(s):
+    return not s["checked"] or (kd.today() - dt.date.fromisoformat(s["checked"])).days > 365
+
+
+def cmd_shutoff(argv):
+    d = load(write=True)
+    if argv[:1] == ["print"]:
+        desk.done(argv[1:], f"{PROG} shutoff print")
+        if not d["shutoffs"]:
+            raise desk.Fail(f'none written down yet: {PROG} shutoff water "WHERE"')
+        body = "<p>If you smell gas, leave first, then call the gas company or 911 from outside.</p>"
+        for s in d["shutoffs"]:
+            body += (f'<div class="card"><h2>{desk.esc(s["name"].capitalize())}</h2><p><strong>Where:</strong> {desk.esc(s["where"])}</p>'
+                     + (f"<p><strong>How:</strong> {desk.esc(s['how'])}</p>" if s["how"] else "") + (f"<p><strong>You'll need:</strong> {desk.esc(s['tool'])}</p>" if s["tool"] else "")
+                     + pics([(n, f"{s['name']} shutoff, photo {i}") for i, n in enumerate(s["photos"], 1)])
+                     + f'<p class="small">{"Last checked " + kd.fmt(dt.date.fromisoformat(s["checked"])) if s["checked"] else "Not checked yet"}</p></div>')
+        return out("shutoffs.html", "Where things shut off", body)
+    if argv[:1] == ["checked"]:
+        on = desk.opt(argv, "--on")
+        s = desk.find(d["shutoffs"], " ".join(argv[1:]), "shutoff")
+        s["checked"] = (desk.day_of(on, past=True) if on else kd.today()).isoformat()
+        save(d)
+        print(f"{s['name'].capitalize()}: checked {kd.fmt(dt.date.fromisoformat(s['checked']))}.")
+        return 0
+    how, tool, photos = desk.opt(argv, "--how"), desk.opt(argv, "--tool"), desk.many(argv, "--photo")
+    if len(argv) != 2:
+        raise desk.Fail(f'{PROG} shutoff NAME "WHERE" [--how TEXT] [--photo FILE] | checked NAME | print')
+    name = argv[0].strip().lower()
+    desk.no_secret(argv[1], how)
+    names = [keep(p, f"shutoff-{name}") for p in photos]
+    s = next((s for s in d["shutoffs"] if s["name"] == name), None)
+    if not s:
+        s = {"name": name, "how": "", "tool": "", "photos": [], "checked": ""}
+        d["shutoffs"].append(s)
+    s.update(where=argv[1][:300], how=(how if how is not None else s["how"])[:300], tool=(tool if tool is not None else s["tool"])[:120], photos=s["photos"] + names)
+    save(d)
+    print(f"{name.capitalize()}: {argv[1]}" + (f", {desk.plural(len(s['photos']), 'photo')}" if s["photos"] else "") + f". When you've tried it: {PROG} shutoff checked {name}")
+    return 0
+
+
+def cmd_shutoffs(argv):
+    desk.done(argv, f"{PROG} shutoffs")
+    rows = load()["shutoffs"]
+    for s in rows:
+        print(f"  {s['name'].capitalize()}: {s['where']} (" + (f"checked {kd.fmt(dt.date.fromisoformat(s['checked']))}" if s["checked"] else "never checked")
+              + (": over a year ago, try it again" if s["checked"] and stale(s) else "") + ")")
+    print(end="" if rows else f'None yet: {PROG} shutoff water "WHERE"\n')
+    return 0
+
+
+def one_part(d, argv):
+    rows = [p for p in d["parts"] if argv and argv[0].lower() in p["device"].lower() and (len(argv) < 2 or argv[1].lower() in p["name"].lower())]
+    if len(rows) != 1:
+        raise desk.Fail("which part? " + ("; ".join(f"{p['device']}: {p['name']}" for p in rows[:6]) if rows else "none fits (kit-household parts)"))
+    return rows[0]
+
+
+def cmd_part(argv):
+    d = load(write=True)
+    if argv[:1] in (["used"], ["bought"]):
+        n = 1
+        if argv[0] == "bought":
+            if len(argv) < 3:
+                raise desk.Fail(f"{PROG} part bought DEVICE [PART] N")
+            n = desk.number(argv.pop(), "N", 1, 999, True)
+        p = one_part(d, argv[1:])
+        if argv[0] == "used":
+            if not p["have"]:
+                print(f"The shelf said none were left, so it still does. The {p['name']} is marked as changed today.")
+            p["have"], p["last"] = max(0, p["have"] - 1), kd.today().isoformat()
+        else:
+            p["have"] += n
+        save(d)
+        print(f"{p['device']}, {p['name']}: {p['have']} on the shelf" + (": time to buy more." if not p["have"] else "."))
+        return 0
+    model, have, every, where = desk.opt(argv, "--model"), desk.opt(argv, "--have"), desk.opt(argv, "--every"), desk.opt(argv, "--where")
+    if len(argv) != 2:
+        raise desk.Fail(f'{PROG} part "DEVICE" "PART" [--model M] [--have N] [--every 90d]')
+    if every and not re.fullmatch(r"[1-9]\d{0,3}d", every):
+        raise desk.Fail("--every is in days, like 90d")
+    p = next((p for p in d["parts"] if (p["device"].lower(), p["name"].lower()) == (argv[0].lower(), argv[1].lower())), None)
+    if not p:
+        p = {"device": argv[0][:80], "name": argv[1][:80], "model": "", "have": 0, "every": "", "where": "", "last": ""}
+        d["parts"].append(p)
+    for k, v in (("model", model), ("every", every), ("where", where)):
+        if v is not None:
+            p[k] = v[:80]
+    if have is not None:
+        p["have"] = desk.number(have, "--have", 0, 999, True)
+    save(d)
+    print(part_line(p))
+    return 0
+
+
+def part_line(p):
+    due = ""
+    if p["every"] and p["last"]:
+        nxt = dt.date.fromisoformat(p["last"]) + dt.timedelta(days=int(p["every"][:-1]))
+        due = f", next {kd.fmt(nxt)}" if nxt > kd.today() else f", due since {kd.fmt(nxt)}"
+    return (f"{p['device']}: {p['name']}" + (f", {p['model']}" if p["model"] else ", model not written down") + f", {p['have'] or 'none'} on the shelf"
+            + (f" ({p['where']})" if p["where"] else "") + due)
+
+
+def cmd_parts(argv):
+    buy = desk.flag(argv, "--buy")
+    want = " ".join(argv).lower()
+    rows = [p for p in sorted(load()["parts"], key=lambda p: (p["device"].lower(), p["name"].lower())) if want in p["device"].lower() and not (buy and p["have"])]
+    for p in rows:
+        print("  " + part_line(p))
+    print(end="" if rows else "Nothing to buy.\n" if buy else "No parts written down yet.\n")
+    return 0
+
+
+def cmd_own(argv):
+    d = load(write=True)
+    if argv[:1] == ["remove"]:
+        x = next((x for x in d["things"] if len(argv) == 2 and str(x["id"]) == argv[1]), None)
+        if not x:
+            raise desk.Fail(f"{PROG} own remove N (the number in kit-household inventory)")
+        d["things"].remove(x)
+        for n in x["photos"] + x["receipts"]:
+            f = TOP / "files" / n
+            if f.exists():
+                f.unlink()
+        save(d)
+        print(f"Removed {x['thing']}, and its photos and receipts.")
+        return 0
+    room, value, bought = desk.opt(argv, "--room"), desk.opt(argv, "--value"), desk.opt(argv, "--bought")
+    serial, maker, photos, receipts = desk.opt(argv, "--serial", ""), desk.opt(argv, "--maker", ""), desk.many(argv, "--photo"), desk.many(argv, "--receipt")
+    thing = " ".join(argv).strip()
+    if not thing or thing.startswith("--"):
+        raise desk.Fail(f'{PROG} own "THING" --room ROOM [--value 450] [--photo FILE]')
+    x = next((x for x in d["things"] if x["thing"].lower() == thing.lower() and (not room or x["room"].lower() == room.lower())), None)
+    if not x:
+        if not room:
+            raise desk.Fail("--room: where is it?")
+        x = {"id": max([y["id"] for y in d["things"]] or [0]) + 1, "thing": thing[:160], "room": room[:60], "value": None, "bought": "", "serial": "", "maker": "",
+             "photos": [], "receipts": []}
+        d["things"].append(x)
+    if value is not None:
+        x["value"] = desk.number(value, "--value")
+    if bought:
+        x["bought"] = desk.day_of(bought, past=True).isoformat()
+    x["serial"], x["maker"] = serial[:80] or x["serial"], maker[:80] or x["maker"]
+    x["photos"] += [keep(p, f"{x['room']}-{thing}") for p in photos]
+    x["receipts"] += [keep(p, f"receipt-{thing}") for p in receipts]
+    save(d)
+    miss = [n for n, k in (("a photo", "photos"), ("a receipt", "receipts"), ("a value", "value")) if not x[k]]
+    print(f"{x['id']}. {x['thing']} ({x['room']})" + (f"; still no {' or '.join(m.split(' ', 1)[1] for m in miss)}" if miss else "") + ".")
+    return 0
+
+
+def cmd_inventory(argv):
+    pr, as_csv = desk.flag(argv, "--print"), desk.flag(argv, "--csv")
+    want = " ".join(argv).lower()
+    rows = sorted((x for x in load()["things"] if want in x["room"].lower()), key=lambda x: (x["room"].lower(), x["thing"].lower()))
+    if not rows:
+        print(f'Nothing yet: {PROG} own "THING" --room ROOM --value 450 --photo FILE')
+        return 0
+    if as_csv:
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Room", "Thing", "Maker", "Serial number", "Bought", "Value", "Photos", "Receipts"])
+        safe = lambda s: "'" + s if s[:1] in "=+-@" else s  # noqa: E731 - a spreadsheet never runs what you typed
+        for x in rows:
+            w.writerow([safe(x["room"]), safe(x["thing"]), safe(x["maker"]), safe(x["serial"]), x["bought"], x["value"] or "", len(x["photos"]), len(x["receipts"])])
+        f = desk.write_private(TOP / "inventory.csv", buf.getvalue())
+        print(f"Saved {f.relative_to(desk.kit())}")
+        return 0
+    rooms = {}
+    for x in rows:
+        rooms.setdefault(x["room"], []).append(x)
+    total = sum(x["value"] or 0 for x in rows)
+    if pr:
+        body = f"<p>As of {kd.fmt(kd.today())}: {desk.plural(len(rows), 'thing')}, ${total:,.2f} in all.</p>"
+        for r, xs in rooms.items():
+            body += f"<h2>{desk.esc(r)}, ${sum(x['value'] or 0 for x in xs):,.2f}</h2>"
+            for x in xs:
+                facts = [x["maker"], f"serial {x['serial']}" if x["serial"] else "", f"bought {kd.fmt(dt.date.fromisoformat(x['bought']))}" if x["bought"] else "",
+                         f"${x['value']:,.2f}" if x["value"] else "value not written down"]
+                body += f'<div class="card"><p><strong>{desk.esc(x["thing"])}</strong>: {desk.esc(", ".join(f for f in facts if f))}</p>' + pics(
+                    [(n, f"{x['thing']}, photo {i}") for i, n in enumerate(x["photos"], 1)] + [(n, f"{x['thing']}, receipt {i}") for i, n in enumerate(x["receipts"], 1)]) + "</div>"
+        return out("inventory.html", "Home inventory", body)
+    for r, xs in rooms.items():
+        print(f"{r}, ${sum(x['value'] or 0 for x in xs):,.0f}")
+        for x in xs:
+            miss = [n for n, k in (("photo", "photos"), ("receipt", "receipts"), ("value", "value")) if not x[k]]
+            print(f"  {x['id']}. {x['thing']}" + (f", ${x['value']:,.0f}" if x["value"] else "") + (f" (no {' or '.join(miss)})" if miss else ""))
+    print(f"In all: ${total:,.0f}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"sitter": cmd_sitter, "shutoff": cmd_shutoff, "shutoffs": cmd_shutoffs, "part": cmd_part, "parts": cmd_parts,
+                                      "own": cmd_own, "inventory": cmd_inventory}, cmd_top, sys.argv[1:]))

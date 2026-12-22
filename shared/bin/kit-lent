@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""kit-lent: what you've lent and what you've borrowed (1.9.1): books, tools, and chairs out to friends, and theirs with you,
+with a friendly reminder drafted when it's time.
+
+  kit-lent                                what's out, and what's with you that isn't yours, the longest first
+  kit-lent out "THING" --to NAME [--back DATE] [--note TEXT]
+  kit-lent in "THING" --from NAME [--back DATE] [--note TEXT]
+  kit-lent back ID [--on DATE]            it came home (or you returned it)
+  kit-lent remind [ID]                    a note to ask for it, or to say it's on its way back, drafted: the ones past their day,
+                                          or 60 days out with no day set. A thing isn't asked about twice in two weeks
+  kit-lent brief                          one line for the brief when something you borrowed is due back within three days, or
+                                          something of yours is a week late
+
+Notes are drafts in briefs/drafts/: Kit never sends one. The list is lent.json in Kit's folder, personal: never in a work section.
+"""
+import datetime as dt
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+
+PROG = "kit-lent"
+DATA = desk.kit() / "lent.json"
+LONG, AGAIN = 60, 14
+
+
+def load(write=False):
+    return desk.load(DATA, PROG, {"things": []}, write)
+
+
+def day(s):
+    return dt.date.fromisoformat(s)
+
+
+def ready(x, t):
+    return day(x["back"]) <= t if x["back"] else (t - day(x["on"])).days >= LONG
+
+
+def line(x, t):
+    out = x["way"] == "out"
+    n = (t - day(x["on"])).days
+    s = f"{x['id']}. {x['thing']}, {'with' if out else 'from'} {x['who']}, {desk.plural(n, 'day')}"
+    if x["back"]:
+        late = (t - day(x["back"])).days
+        s += f", {'due back' if out else 'due back to them'} {kd.fmt(day(x['back']))}" + (f" ({desk.plural(late, 'day')} late)" if late > 0 else "")
+    return s + (f" ({x['note']})" if x["note"] else "")
+
+
+def cmd_list(argv):
+    desk.done(argv, PROG)
+    t, live = kd.today(), [x for x in load()["things"] if not x["done"]]
+    for way, head in (("out", "Out to others"), ("in", "With you, not yours")):
+        rows = sorted((x for x in live if x["way"] == way), key=lambda x: x["on"])
+        if rows:
+            print(head + ":")
+            for x in rows:
+                print("  " + line(x, t))
+    if not live:
+        print(f'Nothing lent or borrowed. {PROG} out "the drill" --to Sam --back 12-Jan')
+    return 0
+
+
+def record(way, argv):
+    who = desk.opt(argv, "--to" if way == "out" else "--from")
+    back, note, on = desk.opt(argv, "--back"), desk.opt(argv, "--note", ""), desk.opt(argv, "--on")
+    thing = " ".join(argv).strip()
+    if not thing or not who:
+        raise desk.Fail(f'{PROG} {way} "THING" {"--to" if way == "out" else "--from"} NAME [--back DATE]')
+    since = desk.day_of(on, past=True) if on else kd.today()
+    due = desk.day_of(back) if back else None
+    if due and due < since:
+        raise desk.Fail("it can't be due back before it went")
+    d = load(True)
+    x = {"id": max([y["id"] for y in d["things"]] or [0]) + 1, "way": way, "thing": thing[:160], "who": " ".join(who.split())[:80],
+         "on": since.isoformat(), "back": due.isoformat() if due else "", "note": note[:200], "done": "", "asked": ""}
+    d["things"].append(x)
+    desk.save(DATA, d, PROG)
+    print(("Lent: " if way == "out" else "Borrowed: ") + line(x, kd.today()) + ".")
+    return 0
+
+
+def bare(thing):
+    return re.sub(r"(?i)^(?:the|my|a|an|his|her|their)\s+", "", thing)
+
+
+def pick(d, ident):
+    x = next((x for x in d["things"] if str(x["id"]) == ident and not x["done"]), None)
+    if not x:
+        raise desk.Fail(f"nothing open is number {ident!r} ({PROG})")
+    return x
+
+
+def cmd_back(argv):
+    on = desk.opt(argv, "--on")
+    if len(argv) != 1:
+        raise desk.Fail(f"{PROG} back ID")
+    d = load(True)
+    x = pick(d, argv[0])
+    x["done"] = (desk.day_of(on, past=True) if on else kd.today()).isoformat()
+    desk.save(DATA, d, PROG)
+    print(f"{x['thing']}: " + ("back with you." if x["way"] == "out" else f"back with {x['who']}."))
+    return 0
+
+
+def cmd_remind(argv):
+    t, d = kd.today(), load(True)
+    if len(argv) > 1:
+        raise desk.Fail(f"{PROG} remind [ID]")
+    rows = [pick(d, argv[0])] if argv else [x for x in d["things"] if not x["done"] and ready(x, t)
+                                            and not (x["asked"] and (t - day(x["asked"])).days < AGAIN)]
+    if not rows:
+        print("Nothing to ask about.")
+        return 0
+    for x in rows:
+        first = x["who"].split()[0]
+        if x["way"] == "out":
+            text = (f"Hi {first},\n\nI hope the {bare(x['thing'])} has been useful. "
+                    "Are you finished with it? No rush if you're not: just let me know, and I can come by for it.\n")
+        else:
+            text = f"Hi {first},\n\nI still have your {bare(x['thing'])}, and I haven't forgotten. When would be a good time to bring it back?\n"
+        f = desk.draft(f"lent-{x['id']}-{kd.slug(x['who'])}", f"# About {x['thing']}, to {x['who']}\n\n{text}\n_Kit never sends this. Send it yourself, or not._\n")
+        x["asked"] = t.isoformat()
+        print(f"Drafted: {f}")
+    desk.save(DATA, d, PROG)
+    return 0
+
+
+def cmd_brief(argv):
+    t, out = kd.today(), []
+    for x in load()["things"]:
+        if x["done"] or not x["back"]:
+            continue
+        left = (day(x["back"]) - t).days
+        if x["way"] == "in" and left <= 3:
+            out.append(f"- {x['thing']}, borrowed from {x['who']}, " + ("goes back today" if not left else f"goes back {kd.fmt(day(x['back']))}" if left > 0
+                                                                          else f"was due back {kd.fmt(day(x['back']))}"))
+        elif x["way"] == "out" and left <= -7:
+            out.append(f"- {x['thing']}, lent to {x['who']}, was due back {kd.fmt(day(x['back']))}: kit-lent remind {x['id']} drafts the note")
+    if out:
+        print("Lent and borrowed (personal)\n" + "\n".join(out))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"out": lambda a: record("out", a), "in": lambda a: record("in", a), "back": cmd_back, "remind": cmd_remind,
+                                      "brief": cmd_brief, "list": cmd_list}, cmd_list, sys.argv[1:]))

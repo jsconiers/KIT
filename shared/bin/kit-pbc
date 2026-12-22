@@ -8,6 +8,9 @@
               [--owner ROLE] [--status S] [--evidence E] [--notes N] [--write] [--json]
   kit-pbc gather ID --from DATE --to DATE [--map MAP] [--zip] [--dry-run]
   kit-pbc draft ID [--json]
+  kit-pbc same [--also REVIEWS.md] [--days 30]          open requests that ask for the same document (1.9.1), and
+                                                        whether one copy will do: the version, the readers, and the
+                                                        dates must agree. --also: a table of coming reviews
   ... --tracker FILE                                    use this tracker, not the one compliance.md names
 
 The tracker is a Markdown table in the library: **PBC tracker** in memory/context/compliance.md
@@ -246,6 +249,18 @@ def cmd_draft(args):
 
 
 def main(argv):
+    if argv and argv[0] == "same":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_archextras
+        a = argparse.Namespace(tracker=None)
+        rest = list(argv[1:])
+        if "--tracker" in rest and rest.index("--tracker") + 1 < len(rest):
+            i = rest.index("--tracker")
+            a.tracker = rest[i + 1]
+            del rest[i:i + 2]
+        rows = [r for r in kc.load_pbc(tracker(a))[2] if r["status_n"] not in ("provided", "closed")]
+        return kit_desk.call(PROG, lambda x: kit_archextras.cmd_same(rows, x), rest)
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", nargs="?", default="list", choices=("list", "due", "add", "gather", "draft"))
     ap.add_argument("id", nargs="?")

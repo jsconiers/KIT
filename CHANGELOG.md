@@ -5,6 +5,39 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **Your day.** `kit-meetload lighter`: when you ask for a lighter day, the appointments that have to stay, and the simple work grouped.
+  `kit-meetload worth`: one word after a recurring meeting, and each quarter the ones that aren't earning their hour. `kit-offline`: a
+  day's details and the files you pick, to carry with no connection.
+- **People.** `kit-touch intro` asks both sides before an introduction; `kit-touch thanks` is who to thank this week; `kit-handoffs ID
+  brief` says what done looks like, by when, and what they may decide alone; `kit-lent` keeps what's lent and borrowed. All drafts.
+- **The house.** `kit-meals`: the week's meals against the evenings you're out, and one list by aisle. `kit-household`: the sitter sheet,
+  the shutoffs, parts by device, and a home inventory. `kit-backup card`: one printed page for the day this computer is lost.
+- **Books.** `kit-author names` (to practice before recording), `promises` (each cover claim tied to the book), `stories` (told twice),
+  `group` (a reading plan), `declined` (edits you turned down), `also` (one series page for every book), `listing` (the store page against
+  your copy), `discuss` (a discussion guide), and `press` (a press page).
+- **Money.** `kit-tradeinsights satout` and `exits` (reviews only), `kit-cooloff buy` (a big purchase waits, then Kit asks once), and
+  `kit-expiry year` (a year of money dates).
+- **Documents.** `kit-links check` (dead links, and ones to an old version), `kit-onepager handout` (a deck on one page, nothing from
+  hidden slides), `kit-onepager lengths` (one decision, three lengths), `kit-glossary retired` (old names in a new document), and
+  `kit-patterns lesson` (a finished design as a 20-minute talk).
+- **Architecture.** `kit-wsjf waiting` (what a blocked decision costs a week), `kit-pbc same` (one document, several requests), `kit-oncall`
+  (service hours against support cover), `kit-readtime agenda` (a board pack's reading load), `kit-revisit dissent` (a minority opinion
+  kept with the decision), and `kit-wins reuse` (what reuse saved).
+- **Kit itself.** `kit-homelab best` (which machine for which job), `kit-evals changed` (your cases on a model's old and new versions), and
+  `kit-replay slow` (a slow morning explained).
+
+### Changed
+- A folder you declare private or care (`kit-privacy declare`) is now closed to texted questions, chats, and other models, where before
+  the privacy map only said it was open. If the declarations can't be read, every folder is closed until they're fixed.
+
+### Fixed
+- The binder and the credit desk were closed to other models but not to texted questions or chats. They're closed to all three.
+- Two of Kit's tests failed on computers where Kit was right: one on a Mac whose temp folder is yours alone, and one on Python 3.12.4,
+  whose `inspect.Signature.bind` takes a call that Python refuses. The test runner now gives each run a private temp folder.
+
 ## [1.9.0] - 2026-12-22
 
 ### Added

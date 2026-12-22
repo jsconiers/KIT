@@ -531,6 +531,10 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `IMPOSTER_NAMES`, `IMPOSTER_ADDRESSES` | empty | The other ways you're known ("Pastor Lee; Sam Lee"), and every address you write from, separated by semicolons; OWNER_NAME's and KITMAIL_ME's count already |
 | `IMPOSTER_WARN`, `IMPOSTER_SIGN` | empty | The groups `kit-imposter warn` drafts a warning for, and the name that signs it (empty: OWNER_NAME). Kit never sends one |
 | `UNDO`, `UNDO_DAYS` | on, 14 | Keep a copy of each file in Kit's folder just before one of its commands changes it, for `kit-undo` (1.9.0), and for how many days. The copies are in `.install/undo/`, readable only by you |
+| `BIG_PURCHASE`, `BIG_PURCHASE_DAYS` | 500, 7 | A purchase whose full cost is this much or more waits this many days (`kit-cooloff buy`; 1.9.1), then the morning brief asks once |
+| `MODEL_CHANGE_BRIEF` | on | The weekly review says when a model Kit uses was changed to another version (`kit-evals changed`; 1.9.1) |
+| `MONEY_DATES_FROM` | empty | Commands of your own that know money dates, for `kit-expiry year` (1.9.1), separated by semicolons |
+| `AUTHOR_SAY_GUIDE` | empty | The pronunciation guide `kit-author names` reads (1.9.1); empty is preaching/pronunciation.md in Kit's folder |
 | `HOME_PAGE` | on | Rebuild Kit's home page (`briefs/home.html`) with each scheduled run (`kit-home`; 1.9.0) |
 | `CANARIES`, `PRIVACY_BRIEF`, `RETIRE_BRIEF` | on | The weekly review's checks on Kit itself (1.9.0): planted orders in sample mail, folders open to more than you, and, monthly, commands nobody uses |
 | `TOOLWATCH_EXTRAS` | on | The new-tool alarm watches skills, plugins, and hooks too (1.9.0) |
@@ -626,6 +630,21 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   memory/context/board-dates.md, like "- 12-Jan-2027 Architecture review board; papers 05-Jan-2027".
 - **Mail that pretends to be you (1.8.49):** set IMPOSTER_ADDRESSES first; then `kit-imposter check FILE` for one someone forwards,
   and `kit-imposter warn --to "First Church; Hope Church"` for the drafts.
+- **Your day (1.9.1):** `kit-meetload lighter` for a lighter one; `kit-meetload worth ask` after a recurring meeting; `kit-offline
+  make tomorrow --file FILE` for a day with no connection.
+- **People (1.9.1):** `kit-touch intro "A" "B" --why WHY` asks both first; `kit-touch thanks scan`, then `kit-touch thanks`;
+  `kit-handoffs ID brief --done-when "..." --may "..."`; `kit-lent out "THING" --to NAME --back DATE`.
+- **The house (1.9.1):** `kit-meals add "MEAL" --needs "1 lb beef; onion"`, `kit-meals plan`, `kit-meals list`; `kit-household` for the
+  sitter sheet, the shutoffs, parts, and the inventory. Never a code or a password in any of them.
+- **If this computer is lost (1.9.1):** `kit-backup card --passphrase-kept "WHERE"`, print it, and keep it somewhere else.
+- **Around a book (1.9.1):** `kit-author names`, `promises`, `stories`, `group`, `declined`, `also`, `listing`, `discuss`, and `press`.
+- **Money (1.9.1):** `kit-cooloff buy "THING" --cost N --why WHY`; `kit-expiry cost NAME N`, then `kit-expiry year`; `kit-tradeinsights
+  satout` and `exits`.
+- **Documents (1.9.1):** `kit-links check FILE --net`; `kit-onepager handout DECK`; `kit-onepager lengths ADR`; `kit-glossary retired add
+  "OLD" "CURRENT"`, then `kit-glossary retired FILE`; `kit-patterns lesson DOC`.
+- **Decisions and boards (1.9.1):** `kit-wsjf waiting add`, `kit-pbc same`, `kit-readtime agenda FOLDER --meeting DATE`, `kit-revisit dissent`,
+  `kit-wins reuse add`, and `kit-oncall gaps`.
+- **Kit itself (1.9.1):** `kit-replay slow` after a late brief; `kit-evals changed` when a model moves; `kit-homelab best`.
 - **The home page (1.9.0):** `kit-home --open`, then bookmark it. Press / and type; choosing an action copies its command.
 - **Undo (1.9.0):** `kit-undo last` shows what putting back Kit's last change would do; add `--yes` to do it.
 - **Where a line came from (1.9.0):** `kit-why "a few words from the line"`.
@@ -634,7 +653,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **A targeted update (1.9.0):** `kit-update --files` shows what copying only the changed files would do, and `--apply` does it.
   Your edits are merged or left alone, and `kit-update --files-back` undoes it. Before going back to an older version, run
   `kit-update --losing VERSION`.
-- **Where Kit keeps things (1.9.0):** `kit-privacy`, and `kit-privacy declare FOLDER AUDIENCE` for a folder of your own.
+- **Where Kit keeps things (1.9.0):** `kit-privacy`, and `kit-privacy declare FOLDER AUDIENCE` for a folder of your own. One declared
+  `private` or `care` is closed to texted questions, chats, and other models (1.9.1).
 - **Skills and hooks (1.9.0):** the first scan takes the ones you have as they are. After that a new or changed skill is held from
   the unattended runs until `kit-toolwatch approve skills NAME --yes`.
 - **See a change before you save it (1.8.49):** `kit-settings look PUBLISH_PERSONAL=off`, or "See what it does first" on the settings

@@ -10,7 +10,6 @@ import ast
 import datetime as dt
 import importlib.machinery
 import importlib.util
-import inspect
 import json
 import os
 import pathlib
@@ -200,14 +199,15 @@ for d in DEFS:
     for c in CALLS:
         call = ast.parse(c).body[0].value
         try:
-            inspect.signature(ns["f"]).bind(*[x.value for x in call.args], **{k.arg: k.value.value for k in call.keywords})
+            ns["f"](*[x.value for x in call.args], **{k.arg: k.value.value for k in call.keywords})      # a real call: some
+            # Pythons' inspect.Signature.bind (3.12.4's) takes one that Python itself refuses (1.9.1)
             fits = True
         except TypeError:
             fits = False
         said = kit_extensions.misfit("f", args, call)
         if fits == bool(said):
             wrong.append((d, c, said))
-ok(not wrong, f"{len(DEFS) * len(CALLS)} calls: the same answer as Python's binding", wrong)
+ok(not wrong, f"{len(DEFS) * len(CALLS)} calls: the same answer as Python itself gives", wrong)
 
 # ---- S05: a move goes to a day with the stretch
 def day(d, *busy):

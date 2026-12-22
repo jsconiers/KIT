@@ -144,7 +144,7 @@ def untrusted_rule():
 def can_use(own, deny, who):
     """What the prompt tells the agent it may use."""
     k = kp.rule_path(kp.KIT)
-    closed = [d for d in kp.CHAT_CLOSED if f"Read({k}/{d}/**)" in deny]
+    closed = [d for d in kp.chat_closed() if f"Read({k}/{d}/**)" in deny]
     text = "reading Kit's folder, your working folder"
     if closed:
         text += " (except " + ", ".join(f"{d}/" for d in closed) + ")"

@@ -209,6 +209,10 @@ SECOND_OPINION_ASK="off"
 COOLOFF="on"
 COOLOFF_HOURS="24"
 COOLOFF_SCORE="4"
+# A big purchase waits too (kit-cooloff buy): one whose full cost is BIG_PURCHASE dollars or more waits BIG_PURCHASE_DAYS,
+# then the morning brief asks once. Kit buys nothing.
+BIG_PURCHASE="500"
+BIG_PURCHASE_DAYS="7"
 # The draft-to-thread check (1.8.40): before a reply draft opens, kitmail checks it against the thread you give with
 # --thread FILE: someone on the thread's last message left off (or added who wasn't on it; you aren't counted:
 # KITMAIL_ME, OWNER_NAME, --from), a question it may not answer, and an attachment it promises but can't carry. It only
@@ -623,6 +627,8 @@ RECOGNIZE_EVERY_DAYS="30"
 # consistency check should never count as a name it doesn't know (separated by spaces or commas). Your own launch
 # checklist, if you want one, is author/launch-checklist.json in Kit's folder. The brief's author lines are personal.
 AUTHOR_COMMON_WORDS=""
+# The pronunciation guide kit-author names reads, with lines like "- **Name**: SAY-ing"; empty: preaching/pronunciation.md.
+AUTHOR_SAY_GUIDE=""
 # The advance reader team (kit-author readers): a reader who got a book and hasn't reviewed it is asked again after
 # READER_NUDGE_DAYS; AUTHOR_NAME signs the drafted requests (empty: OWNER_NAME). Drafts only: Kit never sends them.
 READER_NUDGE_DAYS="7"
@@ -783,5 +789,9 @@ HOME_PAGE="on"
 CANARIES="on"
 PRIVACY_BRIEF="on"
 RETIRE_BRIEF="on"
+# The weekly review says when a model Kit uses was changed to another version (kit-evals changed compares the two).
+MODEL_CHANGE_BRIEF="on"
+# Commands of your own that know money dates, for kit-expiry year: each prints [{"name", "date", "amount"}], separated by ";".
+MONEY_DATES_FROM=""
 # The new-tool alarm watches the skills, plugins, and hooks Claude Code loads too; "off" leaves them out.
 TOOLWATCH_EXTRAS="on"

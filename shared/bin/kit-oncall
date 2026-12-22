@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""kit-oncall: a service's hours against the support behind it (1.9.1): the hours it's open and nobody is on call for it, with
+holidays and time zones counted.
+
+  kit-oncall                              the services, their support, and how many hours a week nobody covers
+  kit-oncall service "NAME" --hours "Mon-Fri 07:00-19:00; Sat 08:00-12:00" --zone America/New_York [--open-holidays]
+  kit-oncall cover "NAME" --for "SERVICE" --hours "Mon-Fri 09:00-17:00" --zone Europe/London [--holidays "2026-12-25, 2027-01-01"]
+                                          a team (never a person) and the hours it answers. --holidays: days it doesn't
+  kit-oncall holiday DATE "NAME" [--remove]
+                                          a holiday for the services: closed, unless --open-holidays
+  kit-oncall gaps ["SERVICE"] [--from DAY] [--weeks 2] [--json]
+                                          each stretch it's open with nobody on call, in the service's own time, and how many
+                                          hours that is. Exits 1 when there's one
+  kit-oncall remove service|cover "NAME"
+
+Hours are "always", or like "Mon-Fri 9:00-17:00; Sat 10:00-14:00"; a shift may run past midnight (22:00-06:00). A week when the
+clocks change in one place and not the other is worked out as it really falls. The list is oncall.json in Kit's folder. Work
+content: teams and hours only, never a name or a phone number. Zones by name need Python 3.9; before that, use UTC-5.
+"""
+import datetime as dt
+import json
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+
+PROG = "kit-oncall"
+DATA = desk.kit() / "oncall.json"
+D3 = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+UTC = dt.timezone.utc
+DAY = dt.timedelta(days=1)
+
+
+def load(write=False):
+    return desk.load(DATA, PROG, {"services": [], "covers": [], "holidays": {}}, write)
+
+
+def zone(name):
+    m = re.fullmatch(r"(?i)(?:utc|gmt)(?:([+-]\d{1,2})(?::?(\d{2}))?)?", (name or "").strip())
+    if m:
+        h = int(m.group(1) or 0)
+        if abs(h) > 14 or int(m.group(2) or 0) > 59:
+            raise desk.Fail(f"no such offset: {name}")
+        return dt.timezone(dt.timedelta(hours=h, minutes=int(m.group(2) or 0) * (-1 if (m.group(1) or "").startswith("-") else 1)))
+    try:
+        import zoneinfo
+        return zoneinfo.ZoneInfo((name or "").strip())
+    except ImportError:
+        raise desk.Fail("this Python can't look up time zones by name: give the offset, like UTC-5")
+    except Exception:  # noqa: BLE001 - zoneinfo raises several kinds for a name it doesn't have
+        raise desk.Fail(f"--zone is a time zone like America/New_York, or an offset like UTC-5, not {name!r}")
+
+
+def hours(text):
+    """[[weekday, start minute, end minute]]; an end past 1440 runs into the next day."""
+    if (text or "").strip().lower() in ("always", "24/7", "24x7"):
+        return [[d, 0, 1440] for d in range(7)]
+    out = []
+    for part in [p for p in re.split(r"\s*;\s*", (text or "").strip()) if p]:
+        m = re.fullmatch(r"([A-Za-z]{3,9})(?:\s*-\s*([A-Za-z]{3,9}))?((?:\s*,\s*[A-Za-z]{3,9})*)\s+(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", part)
+        names = [m.group(1), m.group(2) or m.group(1)] + re.findall(r"[A-Za-z]+", m.group(3)) if m else []
+        if not m or any(n[:3].lower() not in D3 for n in names) or int(m.group(4)) > 23 or int(m.group(6)) > 24 or int(m.group(5)) > 59 or int(m.group(7)) > 59:
+            raise desk.Fail(f'--hours is like "Mon-Fri 9:00-17:00; Sat 10:00-14:00", not {part!r}')
+        a, b = D3.index(names[0][:3].lower()), D3.index(names[1][:3].lower())
+        days = [(a + i) % 7 for i in range((b - a) % 7 + 1)] + [D3.index(n[:3].lower()) for n in names[2:]]
+        s, e = int(m.group(4)) * 60 + int(m.group(5)), int(m.group(6)) * 60 + int(m.group(7))
+        if e > 1440 or s == e:
+            raise desk.Fail(f"those hours don't work: {part!r}")
+        out += [[d, s, e if e > s else e + 1440] for d in days]
+    if not out:
+        raise desk.Fail("--hours is needed")
+    return sorted(out)
+
+
+def spans(rows, z, first, last, off=()):
+    """[(start, end)] in UTC for local days FIRST to LAST, leaving out what falls on the days in OFF."""
+    out, day = [], first - DAY
+    while day <= last + DAY:
+        for d, s, e in rows:
+            if d != day.weekday():
+                continue
+            for k in range(2):               # the part on the day itself, and the part after midnight
+                on, a, b = day + DAY * k, max(s, 1440 * k) - 1440 * k, min(e, 1440 * (k + 1)) - 1440 * k
+                if a < b and on.isoformat() not in off:
+                    out.append(tuple((dt.datetime.combine(on, dt.time()) + dt.timedelta(minutes=x)).replace(tzinfo=z).astimezone(UTC) for x in (a, b)))
+        day += DAY
+    return merge(out)
+
+
+def merge(rows):
+    out = []
+    for a, b in sorted(r for r in rows if r[1] > r[0]):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def minus(rows, take):
+    out = []
+    for a, b in rows:
+        for c, d in take:
+            if d <= a or c >= b:
+                continue
+            if c > a:
+                out.append((a, c))
+            a = max(a, d)
+            if a >= b:
+                break
+        if a < b:
+            out.append((a, b))
+    return out
+
+
+def gaps(d, s, first, last):
+    z = zone(s["zone"])
+    lo, hi = (dt.datetime.combine(x, dt.time()).replace(tzinfo=z).astimezone(UTC) for x in (first, last + DAY))
+    opened = [(max(a, lo), min(b, hi)) for a, b in spans(s["hours"], z, first, last, () if s["open_holidays"] else set(d["holidays"])) if a < hi and b > lo]
+    cover = merge([r for c in d["covers"] if c["for"].lower() == s["name"].lower() for r in spans(c["hours"], zone(c["zone"]), first - DAY, last + DAY, set(c["holidays"]))])
+    miss = [(a.astimezone(z), b.astimezone(z)) for a, b in minus(opened, cover)]
+    return miss, sum((b - a).total_seconds() for a, b in opened) / 3600
+
+
+def total(rows):
+    return sum((b.astimezone(UTC) - a.astimezone(UTC)).total_seconds() for a, b in rows) / 3600
+
+
+def cmd_service(argv):
+    hrs, z, oh = desk.opt(argv, "--hours"), desk.opt(argv, "--zone"), desk.flag(argv, "--open-holidays")
+    name = " ".join(argv).strip()
+    if not name or not hrs or not z:
+        raise desk.Fail(f'{PROG} service "NAME" --hours "Mon-Fri 07:00-19:00" --zone America/New_York')
+    zone(z)
+    rows, d = hours(hrs), load(True)
+    d["services"] = [s for s in d["services"] if s["name"].lower() != name.lower()] + [{"name": name[:80], "hours": rows, "said": hrs, "zone": z, "open_holidays": oh}]
+    desk.save(DATA, d, PROG)
+    print(f"{name}: open {hrs}, {z}" + (", holidays too" if oh else "") + ".")
+    return 0
+
+
+def cmd_cover(argv):
+    hrs, z, svc, off = desk.opt(argv, "--hours"), desk.opt(argv, "--zone"), desk.opt(argv, "--for"), desk.opt(argv, "--holidays")
+    name = " ".join(argv).strip()
+    if not name or not hrs or not z or not svc:
+        raise desk.Fail(f'{PROG} cover "TEAM" --for "SERVICE" --hours "Mon-Fri 09:00-17:00" --zone Europe/London')
+    if "@" in name or kd.EMAIL.search(name) or re.search(r"\d{3}[ .-]\d{4}", name):
+        raise desk.Fail("a team's name, never an address or a phone number")
+    zone(z)
+    rows, d = hours(hrs), load(True)
+    s = desk.find(d["services"], svc, "service")
+    days = [desk.day_of(x.strip()).isoformat() for x in (off or "").split(",") if x.strip()]
+    d["covers"] = [c for c in d["covers"] if (c["name"].lower(), c["for"].lower()) != (name.lower(), s["name"].lower())] + [
+        {"name": name[:80], "for": s["name"], "hours": rows, "said": hrs, "zone": z, "holidays": days}]
+    desk.save(DATA, d, PROG)
+    print(f"{name} covers {s['name']}: {hrs}, {z}" + (f", but not {', '.join(kd.fmt(dt.date.fromisoformat(x)) for x in days)}" if days else "") + ".")
+    return 0
+
+
+def cmd_holiday(argv):
+    gone = desk.flag(argv, "--remove")
+    if not argv or not gone and len(argv) < 2:
+        raise desk.Fail(f'{PROG} holiday DATE "NAME" [--remove]')
+    d, day = load(True), desk.day_of(argv[0])
+    if gone:
+        d["holidays"].pop(day.isoformat(), None)
+    else:
+        d["holidays"][day.isoformat()] = " ".join(argv[1:])[:60]
+    desk.save(DATA, d, PROG)
+    print(f"{kd.fmt(day)}: " + ("not a holiday." if gone else " ".join(argv[1:]) + "."))
+    return 0
+
+
+def cmd_gaps(argv):
+    frm, weeks, as_json = desk.opt(argv, "--from"), desk.number(desk.opt(argv, "--weeks", "2"), "--weeks", 1, 60, True), desk.flag(argv, "--json")
+    d = load()
+    want = " ".join(argv).strip()
+    rows = [desk.find(d["services"], want, "service")] if want else d["services"]
+    if not rows:
+        raise desk.Fail(f'no services yet: {PROG} service "NAME" --hours ... --zone ...')
+    first = desk.day_of(frm) if frm else kd.today()
+    last, out, bad = first + dt.timedelta(days=7 * weeks - 1), [], 0
+    for s in rows:
+        miss, opened = gaps(d, s, first, last)
+        bad += bool(miss)
+        out.append({"service": s["name"], "zone": s["zone"], "open_hours": round(opened, 2), "uncovered_hours": round(total(miss), 2),
+                    "gaps": [{"from": a.isoformat(), "to": b.isoformat()} for a, b in miss]})
+        if as_json:
+            continue
+        print(f"{s['name']} ({s['zone']}), {kd.fmt(first)} to {kd.fmt(last)}: " + (f"{total(miss):g} of its {opened:g} open hours have nobody on call" if miss
+                                                                                  else f"all {opened:g} open hours are covered"))
+        for a, b in miss[:40]:
+            hol = next((d["holidays"][x] for x in (a.date().isoformat(),) if x in d["holidays"]), "") or next(
+                (f"{c['name']} is off" for c in d["covers"] if c["for"] == s["name"] and a.date().isoformat() in c["holidays"]), "")
+            print(f"  {a:%a} {kd.fmt(a.date())} {a:%H:%M} to " + (f"{b:%H:%M}" if b.date() == a.date() else "midnight" if b.date() == a.date() + DAY and b.time() == dt.time() else f"{b:%a %H:%M}")
+                  + (f"  ({hol})" if hol else ""))
+        if len(miss) > 40:
+            print(f"  and {len(miss) - 40} more")
+        if not any(c["for"] == s["name"] for c in d["covers"]):
+            print(f'  Nobody is down to cover it: {PROG} cover "TEAM" --for "{s["name"]}" --hours ... --zone ...')
+    if as_json:
+        print(json.dumps(out, indent=1))
+    return 1 if bad else 0
+
+
+def cmd_list(argv):
+    desk.done(argv, PROG)
+    d, t = load(), kd.today()
+    for s in d["services"]:
+        miss, _o = gaps(d, s, t, t + dt.timedelta(days=6))
+        print(f"{s['name']}: open {s['said']}, {s['zone']}; " + (f"{total(miss):g} hours in the next week with nobody on call" if miss else "covered for the next week"))
+        for c in (c for c in d["covers"] if c["for"] == s["name"]):
+            print(f"  {c['name']}: {c['said']}, {c['zone']}")
+    print(end="" if d["services"] else f'No services yet: {PROG} service "NAME" --hours "Mon-Fri 07:00-19:00" --zone America/New_York\n')
+    return 0
+
+
+def cmd_remove(argv):
+    if len(argv) < 2 or argv[0] not in ("service", "cover"):
+        raise desk.Fail(f'{PROG} remove service|cover "NAME"')
+    d, k = load(True), argv[0] + "s"
+    x = desk.find(d[k], " ".join(argv[1:]), argv[0])
+    d[k].remove(x)
+    if k == "services":
+        d["covers"] = [c for c in d["covers"] if c["for"] != x["name"]]
+    desk.save(DATA, d, PROG)
+    print(f"Removed {x['name']}.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"service": cmd_service, "cover": cmd_cover, "holiday": cmd_holiday, "gaps": cmd_gaps, "remove": cmd_remove,
+                                      "list": cmd_list}, cmd_list, sys.argv[1:]))

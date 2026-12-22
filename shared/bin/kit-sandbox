@@ -307,7 +307,8 @@ def texted_reads(d, meta, changes):
     on = (changes or {}).get("TEXTBACK", config_value(cfg, "TEXTBACK") or "off").lower() == "on"
     if not on:
         return set()
-    closed = text_closed()
+    import kit_audience
+    closed = kit_audience.closed_to(text_closed(), d)
     out = set()
     for p in d.rglob("*"):
         if not p.is_file():

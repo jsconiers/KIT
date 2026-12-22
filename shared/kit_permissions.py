@@ -61,6 +61,7 @@ NEVER_OUTSIDE = ["~/.claude/", "~/.claude.json", "~/.local/bin/", "~/Library/Lau
 RUN_WRITABLE = ["briefs", "journal"]
 # Protected even before they exist, so that a run can't start one either.
 PROTECTED_IN_KIT = ["QUEUE.md", "STATUS.md", "dates.json", "expiry.json", "touch.json", "errands.json", "times.json",
+                    "lent.json", "meals.json", "purchases.json", "meeting-worth.json", "oncall.json", "household/",
                     "letters/", "feedback/",
                     "author/", "library/", "audit/", "outbox/"]
 SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
@@ -72,15 +73,20 @@ RECORD_COMMANDS = [
     ("todo", "the queue"), ("kit-queue", "the queue"), ("kit-handoffs", "your handoffs and their check-in drafts"),
     ("kit-commitments mark", "your verdicts on proposed commitments"),
     ("kit-actions approve", "the queue, from meeting actions"), ("kit-actions drop", "the meeting action proposals"),
-    ("kit-closure close", "QUEUE.md, from meeting actions"), ("kit-feedback", "the private team feedback log"),
-    ("kit-decision-journal", "the private decision journal"), ("kit-edits", "your mail style (memory/mail-style.md)"),
+    ("kit-closure close", "QUEUE.md, from meeting actions"), ("kit-wins reuse", "the reuse log (memory/reuse.json)"),
+    ("kit-feedback", "the private team feedback log"), ("kit-decision-journal", "the private decision journal"),
+    ("kit-edits", "your mail style (memory/mail-style.md)"),
     ("kit-cooloff release", "your mail app (it opens a held draft)"), ("kit-cooloff drop", "the cool-off queue"),
+    ("kit-cooloff buy", "the list of purchases waiting"),
     ("kit-tradeinsights tag", "the setup ledger (journal/setups.json)"),
     ("kit-tradeinsights conditions", "the setup ledger (journal/setups.json)"),
-    ("kit-author", "the author's records"), ("kit-dates", "the important dates list"),
-    ("kit-touch", "the keep-in-touch list"),
+    ("kit-tradeinsights satout", "your reviews (journal/reviews.json)"),
+    ("kit-tradeinsights exits", "your reviews (journal/reviews.json)"), ("kit-author", "the author's records"),
+    ("kit-dates", "the important dates list"), ("kit-touch", "the keep-in-touch list"),
     ("kit-memo yes", "your to-do list, call sheet, and notes, from voice memos"),
     ("kit-memo no", "which memo proposals were set aside"), ("kit-errands", "the errand list"),
+    ("kit-offline", "the day folders in offline/"), ("kit-lent", "the list of things lent and borrowed"),
+    ("kit-meals", "the meal plan"), ("kit-household", "the household's records"),
     ("kit-library deliver", "the library's output folder"), ("kit-library index", "the library's catalog"),
     ("kit-library flush", "the library's catalog"), ("kit-letter", "letters and the saved signature"),
     ("kit-settings", "Kit's settings"), ("kit-config", "Kit's settings"),
@@ -96,14 +102,16 @@ RECORD_COMMANDS = [
     ("kit-principles tag", "the principles ledger in the decisions folder"),
     ("kit-revisit add", "the revisit ledger in the decisions folder"), ("kit-revisit drop", "the revisit ledger"),
     ("kit-revisit seen", "the revisit ledger"), ("kit-revisit measure", "the revisit ledger"),
-    ("kit-revisit ack", "the revisit ledger"), ("kit-cmdb cite", "the project's cited CMDB counts"),
-    ("kit-cmdb uncite", "the project's cited CMDB counts"), ("kit-cmdb snapshot", "the library's CMDB snapshots"),
-    ("kit-peer-lessons accept", "your lessons"), ("kit-peer-lessons decline", "your decisions on peer lessons"),
-    ("kit-models", "Kit's model choices"), ("kit-homelab add", "the lab list"), ("kit-homelab set", "the lab list"),
-    ("kit-homelab remove", "the lab list"), ("kit-homelab models", "the lab list"),
-    ("kit-homelab serve", "the lab list"), ("kit-homelab unserve", "the lab list"),
-    ("kit-homelab check", "the lab list's last check"), ("kit-homelab drivers", "the newest known drivers"),
-    ("kit-homelab kit-model", "models.json (a provider's address)"),
+    ("kit-revisit ack", "the revisit ledger"), ("kit-revisit dissent", "the revisit ledger"),
+    ("kit-cmdb cite", "the project's cited CMDB counts"), ("kit-cmdb uncite", "the project's cited CMDB counts"),
+    ("kit-cmdb snapshot", "the library's CMDB snapshots"), ("kit-wsjf waiting", "the list of decisions waiting"),
+    ("kit-oncall", "the list of services and their support"), ("kit-peer-lessons accept", "your lessons"),
+    ("kit-peer-lessons decline", "your decisions on peer lessons"), ("kit-models", "Kit's model choices"),
+    ("kit-homelab add", "the lab list"), ("kit-homelab set", "the lab list"), ("kit-homelab remove", "the lab list"),
+    ("kit-homelab models", "the lab list"), ("kit-homelab serve", "the lab list"),
+    ("kit-homelab unserve", "the lab list"), ("kit-homelab check", "the lab list's last check"),
+    ("kit-homelab drivers", "the newest known drivers"),
+    ("kit-homelab kit-model", "models.json (a provider's address)"), ("kit-homelab speed", "the lab list"),
     ("kit-lane run", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-lane transcribe", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-chat", "Kit's spend (a paid run of one of its agents)"),
@@ -536,7 +544,8 @@ CHAT_BASE_DENY = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearc
 # leaves this computer, for the chat's transcript. ALLOW_TOOLS_CHAT opens one only by naming its Read rule exactly.
 CHAT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos")
+               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos",
+               "binder", "credit", "household", "offline")
 CHAT_SECRETS = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.azure/**)", "Read(~/.gnupg/**)", "Read(~/.kube/**)",
                 "Read(~/.docker/**)", "Read(~/.config/**)", "Read(~/.netrc)", "Read(~/.claude/**)",
                 "Read(~/.claude.json)", "Read(~/Library/Keychains/**)", "Read(~/AppData/Roaming/Microsoft/**)"]
@@ -646,6 +655,12 @@ def chat_inherited(kit=None):
     return out
 
 
+def chat_closed(kit=None):
+    """CHAT_CLOSED, and the folders you've declared private or care (kit-privacy declare; 1.9.1)."""
+    import kit_audience
+    return kit_audience.closed_to(CHAT_CLOSED, kit or KIT)
+
+
 def chat_lists(cfg=None, kit=None, platform=None):
     """(own [(rule, source)], refused [(rule, why)], deny [rules], report) for a chat job: what kit-chat passes as
     --allowedTools and --disallowedTools. The report is decide()'s, then an entry (tier "chat") for each rule this
@@ -656,7 +671,7 @@ def chat_lists(cfg=None, kit=None, platform=None):
     allowed = [r for r, _ in own]
     k = rule_path(kit)
     base = ([(r, "a tool the job's own list doesn't name") for r in CHAT_BASE_DENY]
-            + [(f"Read({k}/{d}/**)", "a folder closed to a chat job, as to a texted question") for d in CHAT_CLOSED]
+            + [(f"Read({k}/{d}/**)", "a folder closed to a chat job, as to a texted question") for d in chat_closed(kit)]
             + [(r, "a credential store") for r in CHAT_SECRETS])
     deny, report, have = [], [], set()
     for rule, why in base:   # as kit_claude.ask_claude does: what the own list names comes off this part

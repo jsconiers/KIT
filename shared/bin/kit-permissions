@@ -180,7 +180,7 @@ def chat_summary(cfg):
             "own": [{"rule": r, "source": s} for r, s in own],
             "refused": [{"rule": r, "why": w} for r, w in refused], "deny": deny, "report": report,
             "settings": [{"file": label, "path": path, "state": state} for label, path, state in chat_settings()],
-            "closed_folders": list(kp.CHAT_CLOSED), "commands": commands, "edits": open_edits, "other": others}
+            "closed_folders": list(kp.chat_closed()), "commands": commands, "edits": open_edits, "other": others}
 
 
 def cmd_explain_chat(show_all, as_json):

@@ -8,14 +8,18 @@ end, and a summary. Exits 1 if any test failed or ran out of time.
 NAME is a test's file name (test_wrap.py) or its stem (test_wrap). The macOS job in .github/workflows/checks.yml runs
 all of them, the way the Mac runs Kit; a test that needs something the machine lacks (pwsh, a 'python' command,
 python-docx) says so and passes. Tests that check how long something took run one at a time, after the rest, so a
-busy machine can't make them fail. Standard library only.
+busy machine can't make them fail. Each run gets a temporary folder of its own that nobody else can open (1.9.1), as on a
+Mac; Windows keeps its own. Standard library only.
 """
 import argparse
+import atexit
 import concurrent.futures as cf
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -24,6 +28,12 @@ TESTS = ROOT / "tests"
 SERIAL = {"test_runsh.sh", "test_runps1.sh", "test_run_alerts.sh", "test_connector_health.sh", "test_usage_limit.py",
           "test_kit_hook.py", "test_calendar_cache.py", "test_outlook_recover.py", "test_kitrun.sh",
           "test_kitrun_mcp.sh"}
+
+
+# A Mac's own temporary folder is closed to everyone else, and /tmp isn't: a test that only passes in one of them is wrong.
+PRIVATE_TMP = None if os.name == "nt" else tempfile.mkdtemp(prefix="kt-")
+if PRIVATE_TMP:
+    atexit.register(shutil.rmtree, PRIVATE_TMP, ignore_errors=True)
 
 
 def shell_for(path):
@@ -40,6 +50,8 @@ def command(path):
 def run_one(path, timeout):
     started = time.time()
     env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    if PRIVATE_TMP:
+        env["TMPDIR"] = PRIVATE_TMP
     try:
         r = subprocess.run(command(path), cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL)

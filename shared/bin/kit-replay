@@ -7,6 +7,10 @@
   kit-replay [DATE] --json                        the same, as JSON
   kit-replay [DATE] --resend                      redo only a failed delivery, from the text the run kept
 
+  kit-replay slow [DATE] [--run morning|weekly] [--by HH:MM] [--json]
+                                                  a slow morning explained (1.9.1): how long each step took, which one
+                                                  held up the brief, and when a useful part was ready; changes nothing
+
 DATE is today (the default), yesterday, DD-Mmm-YYYY, or YYYY-MM-DD; --run is morning (the default) or weekly.
 Each run since Kit 1.8.8 keeps a record of its steps (.install/logs/steps/, written by run.sh and run.ps1; see
 shared/kit_steps.py). A date with no record is refused.
@@ -386,6 +390,11 @@ def resend(kit, cfg, day, run, records, today, as_json, uncertain=False):
 
 
 def main(argv):
+    if argv and argv[0] == "slow":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_upkeepkit
+        return kit_desk.call("kit-replay", kit_upkeepkit.cmd_slow, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-replay", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("date", nargs="?", default="today")

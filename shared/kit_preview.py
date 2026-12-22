@@ -51,7 +51,7 @@ def inputs(kit, *prompts):
     for rel in sorted(found):
         p = kit / rel
         if p.is_file() and not p.is_symlink() and p.stat().st_size <= MAX_FILE and \
-                not any(rel == d or rel.startswith(d + "/") for d in CLOSED if d != ".install"):
+                not any(rel == d or rel.startswith(d + "/") for d in kit_audience.closed_to(CLOSED, kit) if d != ".install"):
             out.append(rel)
     return out
 
@@ -147,12 +147,12 @@ def set_config(text, changes):
 
 def mirror(kit, to, changes=None):
     kit, to = pathlib.Path(kit), pathlib.Path(to)
-    size = 0
+    size, shut = 0, kit_audience.closed_to(CLOSED, kit)
     for base, dirs, files in os.walk(kit):
         rel = pathlib.Path(base).relative_to(kit)
         r = rel.as_posix()
         dirs[:] = [d for d in dirs if d not in (".git", "library", "node_modules", "__pycache__") and not (r == "." and d == ".install")
-                   and not any((rel / d).as_posix() == c for c in CLOSED)]
+                   and not any((rel / d).as_posix() == c for c in shut)]
         for f in files:
             p = pathlib.Path(base) / f
             if p.is_symlink() or f == ".DS_Store":

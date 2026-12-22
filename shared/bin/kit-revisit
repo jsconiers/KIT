@@ -14,6 +14,9 @@ release, a volume threshold), and the weekly review lists the ones that fired un
                                        you've revisited it: its fired conditions (or condition N) stop being listed.
                                        A threshold that's acknowledged fires again only if the measure passes it
                                        again after falling back
+  kit-revisit dissent ADR-0012 "THE MINORITY VIEW" --predicts "orders per day > 50000" [--from "THE DBA TEAM"] | dissent
+                                       a dissent kept with the decision (1.9.1); if what it predicted comes true, the
+                                       weekly review brings it back
   kit-revisit brief                    the weekly review's section (work): the conditions that fired and aren't
                                        acknowledged, and nothing when none have
 
@@ -391,17 +394,25 @@ def cmd_brief(a):
         return 0
     if not rows:
         return 0
-    adrs = sorted({r["adr"] for r in rows})
+    adrs, dissents = sorted({r["adr"] for r in rows}), load().get("dissents") or {}
     out = ["Decisions to revisit",
            f"[work] {len(rows)} revisit condition{'s' if len(rows) != 1 else ''} fired on {len(adrs)} "
            f"decision{'s' if len(adrs) != 1 else ''} (kit-revisit; kit-revisit ack ADR when you've looked again):"]
     for r in rows:
         out.append(f"- [work] {r['adr']} {kd.clip(r['title'], 70)}: {kd.clip(r['text'], 70)} ({r['why']})")
+        for x in dissents.get(r["adr"], []):
+            if norm(x["predicts"]) == norm(r["text"]):
+                out.append(f"  - [work] A dissent said this would happen" + (f" ({x['from']})" if x["from"] else "") + f": \"{kd.clip(x['text'], 160)}\"")
     print("\n".join(out))
     return 0
 
 
 def main(argv):
+    if argv and argv[0] == "dissent":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_archextras
+        return kit_desk.call(PROG, lambda a: kit_archextras.cmd_dissent(sys.modules[__name__], a), argv[1:])
     p = argparse.ArgumentParser(prog=PROG, description="ADR revisit triggers.")
     p.add_argument("--all", action="store_true")
     p.add_argument("--json", action="store_true")

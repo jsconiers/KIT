@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""kit-meals: the week's meals against the evenings you're out, and one grocery list by aisle (1.9.1).
+
+  kit-meals                               this week's plan
+  kit-meals add "MEAL" --needs "2 cans black beans @canned; 1 lb beef @meat; onion" [--minutes 40] [--ahead]
+                                          a meal you make. @AISLE is optional (Kit knows the usual ones); --ahead: it keeps, so
+                                          it can be made the day before
+  kit-meals remove "MEAL" | kit-meals known
+  kit-meals plan [--from DAY] [--days 7] [--home 18:00] [--quick 25]
+                                          a meal for each evening from what you make, the longest since you had it first. An
+                                          evening with something on the calendar from an hour before --home to two hours after is
+                                          "out", or a quick meal when there's time first; the evening your rest day starts, and
+                                          the rest day itself, get only meals made ahead
+  kit-meals set DAY "MEAL"|out|leftovers  change one evening
+  kit-meals have "THING"[, "THING"]       it's in the house already: leave it off the list (until the next plan)
+  kit-meals list [--write]                one grocery list, by aisle, with amounts of the same thing added up; --write saves a
+                                          page to print or take with you
+
+Nothing is ordered or looked up. The meals and the plan are in meals.json in Kit's folder, personal. --json FILE and --ics FILE
+read the calendar from a file.
+"""
+import datetime as dt
+import json
+import pathlib
+import re
+import sys
+from fractions import Fraction
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+
+PROG = "kit-meals"
+DATA = desk.kit() / "meals.json"
+AISLES = (("produce", "onion garlic pepper tomato lettuce spinach kale collard greens cabbage carrot celery potato avocado lime lemon apple banana berries "
+                      "mushroom zucchini squash broccoli cauliflower cucumber cilantro parsley basil ginger herb fruit salad"),
+          ("meat and fish", "beef chicken turkey salmon tilapia fish lamb tuna-steak sausage"), ("dairy and eggs", "milk cheese butter yogurt cream egg"),
+          ("bakery", "bread bun roll tortilla pita bagel"), ("frozen", "frozen ice"),
+          ("canned and jars", "can cans jar beans chickpeas tomato-sauce broth stock coconut-milk salsa paste"),
+          ("dry goods", "rice pasta noodle flour sugar oats lentil quinoa cereal cornmeal nuts"),
+          ("spices and oils", "salt cumin paprika oregano thyme curry chili-powder oil vinegar spice seasoning"),
+          ("household", "foil napkin soap towel bag paper"))
+ORDER = [a for a, _w in AISLES] + ["other"]
+UNITS = {"lb": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb", "oz": "oz", "cup": "cup", "cups": "cup", "can": "can", "cans": "can", "jar": "jar",
+         "jars": "jar", "bag": "bag", "bags": "bag", "bunch": "bunch", "bunches": "bunch", "clove": "clove", "cloves": "clove", "tbsp": "tbsp",
+         "tsp": "tsp", "g": "g", "kg": "kg", "box": "box", "boxes": "box", "pack": "pack", "packs": "pack"}
+
+
+def load(write=False):
+    return desk.load(DATA, PROG, {"meals": [], "plan": {}, "have": []}, write)
+
+
+def need(text):
+    """{"n": amount or None, "unit", "thing", "aisle"} from "2 cans black beans @canned"."""
+    t = " ".join(text.split())
+    aisle = ""
+    m = re.search(r"\s*@([A-Za-z][\w &-]*)$", t)
+    if m:
+        want, t = m.group(1).strip().lower(), t[:m.start()].strip()
+        aisle = next((a for a in ORDER if a.startswith(want) or want in a), want)
+    n, unit = None, ""
+    m = re.match(r"(\d+(?:\.\d+)?(?:\s+\d+/\d+)?|\d+/\d+)\s*(?:([A-Za-z]+)\b)?\s*(.*)$", t)
+    if m:
+        try:
+            n = float(sum(Fraction(x) for x in m.group(1).split()))
+        except (ValueError, ZeroDivisionError):
+            raise desk.Fail(f"an amount Kit can't read: {text!r}")
+        if (m.group(2) or "").lower() in UNITS and m.group(3):
+            unit, t = UNITS[m.group(2).lower()], re.sub(r"(?i)^of\s+", "", m.group(3))
+        else:
+            t = f"{m.group(2) or ''} {m.group(3)}".strip()
+    if not t:
+        raise desk.Fail(f"what is it? {text!r}")
+    if not aisle:
+        ws = {w for w in re.findall(r"[a-z]+", t.lower())} | {re.sub(r"(?:es|s)$", "", w) for w in re.findall(r"[a-z]+", t.lower())}
+        if unit in ("can", "jar"):
+            aisle = "canned and jars"
+        elif "frozen" in ws:
+            aisle = "frozen"
+        else:
+            aisle = next((a for a, known in reversed(AISLES) if ws & {k for k in known.split() if "-" not in k}), "other")
+    return {"n": n, "unit": unit, "thing": t, "aisle": aisle}
+
+
+def cmd_add(argv):
+    needs, mins, ahead = desk.opt(argv, "--needs"), desk.number(desk.opt(argv, "--minutes", "40"), "--minutes", 1, 600, True), desk.flag(argv, "--ahead")
+    name = " ".join(argv).strip()
+    if not name or not needs:
+        raise desk.Fail(f'{PROG} add "MEAL" --needs "ITEM; ITEM"')
+    rows = [need(x) for x in re.split(r"\s*;\s*", needs) if x.strip()]
+    d = load(True)
+    old = next((m for m in d["meals"] if m["name"].lower() == name.lower()), None)
+    d["meals"] = [m for m in d["meals"] if m is not old] + [{"name": name[:80], "needs": rows, "minutes": mins, "ahead": ahead, "last": (old or {}).get("last", "")}]
+    desk.save(DATA, d, PROG)
+    print(f"{'Changed' if old else 'Added'} {name}: {desk.plural(len(rows), 'thing')} to have, {mins} min" + (", can be made ahead" if ahead else "") + ".")
+    return 0
+
+
+def cmd_remove(argv):
+    d = load(True)
+    m = desk.find(d["meals"], " ".join(argv), "meal")
+    d["meals"].remove(m)
+    desk.save(DATA, d, PROG)
+    print(f"Removed {m['name']}.")
+    return 0
+
+
+def cmd_known(argv):
+    desk.done(argv, f"{PROG} known")
+    for m in sorted(load()["meals"], key=lambda m: m["name"].lower()):
+        print(f"  {m['name']}: {m['minutes']} min" + (", made ahead" if m["ahead"] else "") + (f", last {kd.fmt(dt.date.fromisoformat(m['last']))}" if m["last"] else ""))
+    print(end="" if load()["meals"] else f"No meals yet: {PROG} add \"MEAL\" --needs \"ITEM; ITEM\"\n")
+    return 0
+
+
+def evenings(first, days, js, ics, home):
+    """{date: (start of the first evening thing, its title)} and why the calendar couldn't be read, or ""."""
+    import importlib.machinery
+    import importlib.util
+    ld = importlib.machinery.SourceFileLoader("kit_meetload_cmd", str(pathlib.Path(__file__).resolve().parent / "kit-meetload"))
+    ml = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(ml)
+    a, b = dt.datetime.combine(first, dt.time()), dt.datetime.combine(first + dt.timedelta(days=days), dt.time())
+    try:
+        raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig")) if js else ml.from_ics(ics, a, b) if ics else ml.from_kitcal(first, first + dt.timedelta(days=days))
+    except (ml.Fail, OSError, ValueError) as e:
+        return {}, str(e)[:160]
+    out = {}
+    for e in ml.travel_events(raw, a, b):
+        at = dt.datetime.combine(e["s"].date(), home)
+        if e["s"] < at + dt.timedelta(hours=2) and e["e"] > at - dt.timedelta(hours=1) and e["s"].date() not in out:
+            out[e["s"].date()] = (e["s"], e["e"], e["title"])
+    return out, ""
+
+
+def rest_days(first, days):
+    try:
+        import kit_restday
+        name = (kit_restday.Settings().day or "").lower()
+    except Exception:  # noqa: BLE001 - no rest day set
+        name = ""
+    rest = {first + dt.timedelta(days=i) for i in range(days + 1) if name and (first + dt.timedelta(days=i)).strftime("%A").lower() == name}
+    return rest | {d - dt.timedelta(days=1) for d in rest}
+
+
+def cmd_plan(argv):
+    js, ics, frm = desk.opt(argv, "--json"), desk.opt(argv, "--ics"), desk.opt(argv, "--from")
+    days, quick = desk.number(desk.opt(argv, "--days", "7"), "--days", 1, 21, True), desk.number(desk.opt(argv, "--quick", "25"), "--quick", 5, 120, True)
+    at = desk.opt(argv, "--home", "18:00")
+    desk.done(argv, f"{PROG} plan [--from DAY]")
+    try:
+        home = dt.datetime.strptime(at, "%H:%M").time()
+    except ValueError:
+        raise desk.Fail("--home is a time, like 18:00")
+    first = desk.day_of(frm) if frm else kd.today()
+    d = load(True)
+    if not d["meals"]:
+        raise desk.Fail(f'no meals yet: {PROG} add "MEAL" --needs "ITEM; ITEM"')
+    busy, problem = evenings(first, days, js, ics, home)
+    rest, used, plan = rest_days(first, days), [], {}
+    last = {m["name"]: m["last"] for m in d["meals"]}
+    for k, v in d["plan"].items():            # what the last plan had you eat counts as when you had it
+        if v["what"] in last and k < first.isoformat():
+            last[v["what"]] = max(last[v["what"]], k)
+    for m in d["meals"]:
+        m["last"] = last[m["name"]]
+
+    def choose(ok):
+        rows = sorted((m for m in d["meals"] if ok(m) and m["name"] not in used), key=lambda m: (m["last"], m["name"].lower()))
+        if not rows and any(ok(m) for m in d["meals"]):
+            return {"what": "leftovers", "why": "every meal that fits is already this week"}
+        if not rows:
+            return None
+        used.append(rows[0]["name"])
+        return {"what": rows[0]["name"], "why": ""}
+    for i in range(days):
+        day = first + dt.timedelta(days=i)
+        ev = busy.get(day)
+        if day in rest:
+            got = choose(lambda m: m["ahead"]) or {"what": "leftovers", "why": "no meal is marked --ahead"}
+            got["why"] = got["why"] or "made ahead, for the rest day"
+        elif ev and ev[0] <= dt.datetime.combine(day, home) - dt.timedelta(minutes=quick) and ev[1] > dt.datetime.combine(day, home):
+            got = {"what": "out", "why": f"{ev[2]}, {ev[0]:%H:%M}"}
+        elif ev:
+            got = choose(lambda m: m["minutes"] <= quick) or {"what": "out", "why": ""}
+            got["why"] = f"{'quick: ' if got['what'] != 'out' else ''}{ev[2]}, {ev[0]:%H:%M}"
+        else:
+            got = choose(lambda m: True)
+        plan[day.isoformat()] = got
+    d["plan"], d["have"] = plan, []
+    desk.save(DATA, d, PROG)
+    if problem:
+        print(f"The calendar couldn't be read ({problem}), so every evening is planned as home.")
+    return cmd_show([])
+
+
+def cmd_show(argv):
+    desk.done(argv, PROG)
+    d = load()
+    if not d["plan"]:
+        print(f"No plan yet: {PROG} plan")
+        return 0
+    for k, v in sorted(d["plan"].items()):
+        day = dt.date.fromisoformat(k)
+        print(f"  {day:%a %d-%b}: {v['what']}" + (f" ({v['why']})" if v["why"] else ""))
+    print(f"The list: {PROG} list. Change an evening: {PROG} set DAY \"MEAL\"")
+    return 0
+
+
+def cmd_set(argv):
+    if len(argv) < 2:
+        raise desk.Fail(f'{PROG} set DAY "MEAL"|out|leftovers')
+    d, what = load(True), " ".join(argv[1:])
+    day = desk.day_of(argv[0]).isoformat()
+    name = what.lower() if what.lower() in ("out", "leftovers") else desk.find(d["meals"], what, "meal")["name"]
+    d["plan"][day] = {"what": name, "why": ""}
+    desk.save(DATA, d, PROG)
+    print(f"{kd.fmt(dt.date.fromisoformat(day))}: {name}.")
+    return 0
+
+
+def cmd_have(argv):
+    things = [x.strip().lower() for x in " ".join(argv).split(",") if x.strip()]
+    if not things:
+        raise desk.Fail(f'{PROG} have "THING"')
+    d = load(True)
+    on = {n["thing"].lower() for m in d["meals"] if m["name"] in {v["what"] for v in d["plan"].values()} for n in m["needs"]}
+    missing = [t for t in things if t not in on]
+    d["have"] = sorted(set(d["have"]) | set(things) - set(missing))
+    desk.save(DATA, d, PROG)
+    print(f"Left off the list: {', '.join(t for t in things if t in on) or 'nothing'}." + (f" Not on this week's list: {', '.join(missing)}." if missing else ""))
+    return 0
+
+
+def groceries(d):
+    """{aisle: [(thing, amounts text, meals)]} for the days still to come."""
+    t, meals, sums = kd.today().isoformat(), {m["name"]: m for m in d["meals"]}, {}
+    for k, v in sorted(d["plan"].items()):
+        for n in meals[v["what"]]["needs"] if k >= t and v["what"] in meals else []:
+            if n["thing"].lower() in d["have"]:
+                continue
+            one = re.sub(r"(?<=[a-z]{3})(?<!s)s$", "", n["thing"].lower())
+            row = sums.setdefault((n["aisle"], one), {"thing": n["thing"], "amounts": {}, "plain": 0, "meals": []})
+            if n["n"] is None:
+                row["plain"] += 1
+            else:
+                row["amounts"][n["unit"]] = row["amounts"].get(n["unit"], 0) + n["n"]
+            row["meals"] += [v["what"]] if v["what"] not in row["meals"] else []
+    out = {}
+    for (aisle, _k), r in sums.items():
+        bits = [f"{x:g}{' ' + (u if x <= 1 or u in ('lb', 'oz', 'g', 'kg', 'tbsp', 'tsp') else u + ('es' if u in ('bunch', 'box') else 's')) if u else ''}"
+                for u, x in r["amounts"].items()] + (["some"] if r["plain"] and r["amounts"] else [])
+        out.setdefault(aisle, []).append((r["thing"], " + ".join(bits), r["meals"]))
+    return {a: sorted(out[a], key=lambda r: r[0].lower()) for a in sorted(out, key=lambda a: (ORDER.index(a) if a in ORDER else 98, a))}
+
+
+def cmd_list(argv):
+    write = desk.flag(argv, "--write")
+    desk.done(argv, f"{PROG} list [--write]")
+    got = groceries(load())
+    if not got:
+        print(f"Nothing to buy for the days left in the plan ({PROG}).")
+        return 0
+    for a, rows in got.items():
+        print(a.capitalize())
+        for thing, amount, meals in rows:
+            print(f"  [ ] {thing}" + (f", {amount}" if amount else "") + f"  ({', '.join(meals)})")
+    if write:
+        body = "".join(f"<h2>{desk.esc(a.capitalize())}</h2><ul>" + "".join(f"<li>{desk.esc(t)}{', ' + desk.esc(n) if n else ''}</li>" for t, n, _m in rows) + "</ul>"
+                       for a, rows in got.items())
+        f = desk.write_private(desk.kit() / "briefs" / "groceries.html", desk.page("Groceries", body))
+        print(f"Saved {f.relative_to(desk.kit())}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"add": cmd_add, "remove": cmd_remove, "known": cmd_known, "plan": cmd_plan, "set": cmd_set, "have": cmd_have,
+                                      "list": cmd_list, "show": cmd_show}, cmd_show, sys.argv[1:]))

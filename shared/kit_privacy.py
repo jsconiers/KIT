@@ -35,7 +35,8 @@ FOLDERS = {
     "delegate": ("mixed", "work handed to someone else"), "diagrams": ("work", "diagrams"),
     "exits": ("work", "exit plans for vendors"), "feedback": ("private", "notes for feedback to people"),
     "fitness": ("work", "the fitness functions"), "handoffs": ("mixed", "handoffs and their check-ins"),
-    "homelab": ("personal", "the machines at home"), "inbox": ("mixed", "files dropped in for Kit"),
+    "homelab": ("personal", "the machines at home"), "household": ("private", "the house: sitter notes, shutoffs, and what you own"),
+    "offline": ("private", "day folders to carry with no connection"), "inbox": ("mixed", "files dropped in for Kit"),
     "journal": ("private", "the journal"), "lessons": ("kit", "what Kit has learned to do differently"),
     "letters": ("private", "letters, and the signature"), "library": ("mixed", "documents filed for search"),
     "meetings": ("mixed", "notes and minutes"), "memory": ("mixed", "what Kit remembers"),
@@ -52,6 +53,9 @@ FILES = {
     "QUEUE.md": ("mixed", "the to-do list"), "STATUS.md": ("mixed", "what's under way"), "KIT.md": ("kit", "Kit's instructions"),
     "dates.json": ("personal", "birthdays and other dates"), "expiry.json": ("mixed", "what runs out, and when"),
     "touch.json": ("personal", "people to keep in touch with"), "errands.json": ("personal", "errands"),
+    "lent.json": ("personal", "things lent and borrowed"), "meals.json": ("personal", "the week's meals"),
+    "purchases.json": ("personal", "purchases to think over"), "meeting-worth.json": ("work", "which meetings earn their time"),
+    "oncall.json": ("work", "services and who covers them"),
     "times.json": ("mixed", "how long things take"), "models.json": ("kit", "which model does what"),
 }
 PRIVATE = ("private", "care", "church", "personal")
@@ -197,8 +201,8 @@ def places(kit):
             "newest": time.strftime("%Y-%m-%d", time.localtime(newest)) if newest else None,
             "readable": bool(open_) and os.name != "nt" and not _shut(p, kit),
             "history": hist[n], "backup": "left out" if n in skip else "encrypted" if encrypted else "in it",
-            "texts": closed(n, texts), "chat": closed(n, kit_permissions.CHAT_CLOSED),
-            "models": closed(n, kit_audience.PROTECTED_FOLDERS),
+            "texts": closed(n, kit_audience.closed_to(texts, kit)), "chat": closed(n, kit_permissions.chat_closed(kit)),
+            "models": closed(n, kit_audience.closed_to(kit_audience.PROTECTED_FOLDERS, kit)),
             "runs": "read only" if n not in kit_permissions.RUN_WRITABLE else "read and write",
             "kept": (f"{min(r['older_than_days'] for r in rule if isinstance(r.get('older_than_days'), int))} days"
                      if any(isinstance(r.get("older_than_days"), int) for r in rule) else "until you remove it"),

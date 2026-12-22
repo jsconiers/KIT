@@ -153,12 +153,58 @@ rc, o = run("kit-privacy", "--json")
 check(not any("nobody has said" in p for p in json.loads(o)["problems"]), "until it's declared", o)
 check(run("kit-privacy", "declare", "care", "everyone")[0] == 2 and run("kit-privacy", "declare", "nowhere", "work")[0] == 1, "only real audiences and folders")
 if os.name != "nt":
+    # "Others could open it" needs a way in from the top, and a Mac's own temp folder lets nobody else in (1.9.1).
+    way_in = all(os.stat(d).st_mode & 0o011 for d in tmp.parents)
     for p in (tmp, home, home / "Claude", home / "Claude/Agents", kit, kit / "journal"):
         os.chmod(p, 0o755)
     os.chmod(kit / "journal/x.json", 0o644)
-    check("journal: other people" in run("kit-privacy", "brief")[1], "a private folder others could open")
+    check(("journal: other people" in run("kit-privacy", "brief")[1]) == way_in, "a private folder others could open is named"
+          if way_in else "a folder left open inside a temp folder that's yours alone isn't")
     os.chmod(kit, 0o700)
     check("journal: other people" not in run("kit-privacy", "brief")[1], "closed once Kit's own folder is")
+
+# what you declare private or care is closed, not only named (1.9.1)
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+import kit_audience  # noqa: E402
+import kit_permissions as kpm  # noqa: E402
+os.environ["KIT_DIR"] = str(kit)
+
+
+def load(name):
+    ld = importlib.machinery.SourceFileLoader("t_" + name.replace("-", "_"), str(SHARED / "bin" / name))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(m)
+    return m
+
+
+for d in ("hospital", "hobby"):
+    (kit / d).mkdir()
+    (kit / d / "n.md").write_text("x", encoding="utf-8")
+run("kit-privacy", "declare", "hobby", "personal")
+tb = load("kit-textback")
+tb.KIT = kit
+RULE = "Read(~/Claude/Agents/kit/{}/**)"
+check(RULE.format("hospital") not in tb.ask_command("q", "m"), "open before it's declared")
+run("kit-privacy", "declare", "hospital", "private")
+ask = tb.ask_command("q", "m")
+check(RULE.format("hospital") in ask and RULE.format("hobby") not in ask, "a texted question can't read a folder declared private; a personal one it can", ask[-8:])
+check(all(RULE.format(d) in ask for d in ("binder", "credit")), "nor the binder or the credit desk, declared or not", ask[-12:])
+deny = kpm.chat_lists({}, kit)[2]
+k = kpm.rule_path(kit)
+check(all(f"Read({k}/{d}/**)" in deny for d in ("hospital", "binder", "credit")) and f"Read({k}/hobby/**)" not in deny, "nor can a chat", deny[-6:])
+check("hospital/ is one of" in (kit_audience.file_decision(kit / "hospital/n.md", kit) or "") and kit_audience.file_decision(kit / "hobby/n.md", kit) is None,
+      "nor does a file in it go to another model")
+lib = load("kit-library")
+check("hospital" in lib.text_closed() and "hobby" not in lib.text_closed(), "nor does a text-safe search show it")
+check("hospital/n.md" not in kp.inputs(kit, "memory/x hospital/n.md") and not (kp.mirror(kit, tmp / "mir3") / "hospital").exists(), "nor is it in a preview's copies")
+rows = {r["name"]: r for r in json.loads(run("kit-privacy", "--json")[1])["rows"]}
+check({rows["hospital"][x] for x in ("texts", "chat", "models")} == {"closed"} and rows["hobby"]["texts"] == "open", "and the map says so", rows["hospital"])
+keep = (kit / ".install/privacy.json").read_text(encoding="utf-8")
+(kit / ".install/privacy.json").write_text("not json")
+check({"hobby", "hospital", "briefs"} <= set(kit_audience.declared_private(kit)), "a declaration that can't be read closes every folder until it's fixed")
+(kit / ".install/privacy.json").write_text(keep, encoding="utf-8")
+
 rc, o = run("kit-privacy", "page")
 check(rc == 0 and private(kit / "briefs/privacy-map.md") and "| journal | private |" in (kit / "briefs/privacy-map.md").read_text(encoding="utf-8"), "the page", o)
 (kit / ".install/privacy.json").write_text("not json")

@@ -8,6 +8,11 @@ brief, and its own check-in drafts.
         and personal, a first name or a role ("Elder Grace", "the head deacon"). The check-in date defaults to two
         days before --by (a weekday for work, never on the rest day), and never before today. A work WHO that reads
         like a person's name is refused; --as-is keeps it.
+        --done-when "WHAT DONE LOOKS LIKE", --may "WHAT THEY MAY DECIDE ALONE", and --ask "WHAT TO CHECK WITH YOU" are
+        the finish line (1.9.1)
+  kit-handoffs ID brief [--done-when T] [--may T] [--ask T] [--write]
+        one short page to give them (1.9.1): what done looks like, by when, what they may decide alone, and what to
+        check with you first; it says what you haven't filled in. --write drafts it; Kit never sends it
   kit-handoffs [list] [--work|--church|--personal] [--all]
         the open handoffs (--all: done and dropped too), soonest first, with the ones due a check-in marked
   kit-handoffs ID done [--note TEXT]        it's done (or handed back)
@@ -253,9 +258,43 @@ def cmd_add(a):
         hid = kit_ledger.next_id(d, SIDES[side], "handoffs")
         h = {"id": hid, "what": what[:200], "to": who[:60], "given": kd.today().isoformat(), "by": by.isoformat(),
              "check": check.isoformat(), "status": "open", "checked": [], "note": (a.note or "")[:300]}
+        h.update({k: " ".join(v.split())[:400] for k, v in finish_line(a).items() if v})
         d["handoffs"].append(h)
     print(f"{hid} ({side}): {what}, to {who}, by {kd.fmt(by)}; a check-in comes due {kd.fmt(check)}"
           + (f" ({check:%A}: {why})" if why else "") + ".")
+    return 0
+
+
+def finish_line(a):
+    return {"done_when": a.done_when, "may": a.may, "ask": a.ask}
+
+
+def cmd_card(ident, a):
+    """What done looks like, by when, and what they may decide alone (1.9.1): one short page to give them."""
+    if any(finish_line(a).values()):
+        def fill(x):
+            x.update({k: " ".join(v.split())[:400] for k, v in finish_line(a).items() if v})
+        change(ident, fill)
+    side, key = find(ident)
+    h = next((x for x in load(side)["handoffs"] if x["id"] == key), None)
+    if not h:
+        raise Stop(f"no handoff {key} (kit-handoffs list --all)")
+    miss = [w for k, w in (("done_when", "--done-when"), ("may", "--may")) if not h.get(k)]
+    text = (f"# {h['what']}\n\nFor: {h['to']}\n\n**It's done when:** {h.get('done_when') or '(say what done looks like)'}\n\n"
+            f"**By:** {dt.date.fromisoformat(h['by']):%A}, {kd.fmt(dt.date.fromisoformat(h['by']))}\n\n"
+            f"**You can decide on your own:** {h.get('may') or '(say what they may decide alone)'}\n\n"
+            f"**Check with me first about:** {h.get('ask') or 'anything that changes the date, the cost, or who else is involved'}\n"
+            + (f"\n**Good to know:** {h['note']}\n" if h.get("note") else "")
+            + f"\nI'll check in on {kd.fmt(dt.date.fromisoformat(h['check']))}. If something is in the way before then, tell me early.\n")
+    if miss:
+        print(f"Still to say: {' and '.join(miss)} (kit-handoffs {h['id']} brief {miss[0]} \"...\")")
+    if a.write:
+        import kit_drafts
+        f = DRAFTS / f"handoff-{h['id'].lower()}-brief.md"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        print(f"Drafted: {kit_drafts.save(kd.KIT, f, text).relative_to(kd.KIT)} (Kit never sends it)")
+    else:
+        print(text, end="")
     return 0
 
 
@@ -421,6 +460,8 @@ def main(argv):
     ad.add_argument("--check")
     ad.add_argument("--note")
     ad.add_argument("--as-is", action="store_true")
+    for name in ("--done-when", "--may", "--ask"):         # the finish line (1.9.1)
+        ad.add_argument(name)
     sides(ad)
     ls = sub.add_parser("list")
     ls.add_argument("--all", action="store_true")
@@ -460,7 +501,12 @@ def main(argv):
                 a = ip.parse_args(rest[1:])
                 a.id = ident
                 return cmd_checked(a)
-            raise Stop(f"{ident} done | drop | push DATE | checked, not {act!r}")
+            if act == "brief":
+                for name in ("--done-when", "--may", "--ask"):
+                    ip.add_argument(name)
+                ip.add_argument("--write", action="store_true")
+                return cmd_card(ident, ip.parse_args(rest[1:]))
+            raise Stop(f"{ident} brief | done | drop | push DATE | checked, not {act!r}")
         if not argv or argv[0].startswith("--"):
             argv = ["list"] + argv
         a = p.parse_args(argv)

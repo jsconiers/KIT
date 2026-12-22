@@ -1233,6 +1233,11 @@ def main(argv):
         for p in found:
             print(f"{p.name}  {p.stat().st_size / 1e6:.1f} MB")
         return 0
+    if cmd == "card":                            # 1.9.1: if this computer is lost
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_lostcard
+        return kit_desk.call("kit-backup", lambda a: kit_lostcard.cmd_card(sys.modules[__name__], a), rest)
     if cmd == "verify":
         return verify(rest[0] if rest else None)
     if cmd == "offsite":

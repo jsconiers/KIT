@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""kit-offline: a day you can carry with no connection (1.9.1): the day's appointments and to-dos on one page, the files you
+pick beside it, and a list of the links in them that would still need one.
+
+  kit-offline make [DAY] [--file FILE]... [--for "WHERE YOU'LL BE"]   DAY is today, tomorrow, a weekday, or a date
+  kit-offline [list]                 the day folders on this computer, and when each was made
+  kit-offline remove DAY|old         take one away, or every one whose day has passed
+
+The folder is offline/DATE in Kit's folder: open day.html there, or copy the whole folder to your phone or a drive before you
+leave. day.html has the day's appointments (with each place and any phone number in it), your to-dos due by then, that day's
+morning brief when there is one, the files, and "Needs a connection": each link in the appointments and the files. Nothing is
+fetched and nothing is sent. The files are copies: a change you make there doesn't come back on its own.
+
+What's left out, and said: a file from one of Kit's confidential folders (care notes, letters, the binder, and any folder you've
+declared private or care). offline/ is readable only by you, never goes in Kit's history, and is closed to texts and chats.
+--json FILE and --ics FILE read the calendar from a file. Works the same on macOS and Windows.
+"""
+import datetime as dt
+import html
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_audience  # noqa: E402
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+import kit_readable  # noqa: E402
+
+PROG = "kit-offline"
+KIT = desk.kit()
+TOP = KIT / "offline"
+LINK = re.compile(r"https?://[^\s<>\"')\]}|\\]+")
+PHONE = re.compile(r"(?<!\d)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)")
+MAX_FILE = 200_000_000
+
+
+def events(day, js, ics):
+    if js:
+        raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig"))
+    else:
+        tool = pathlib.Path(__file__).resolve().parent / "kit-meetload"
+        import importlib.machinery
+        import importlib.util
+        ld = importlib.machinery.SourceFileLoader("kit_meetload_cmd", str(tool))
+        ml = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+        ld.exec_module(ml)
+        a, b = dt.datetime.combine(day, dt.time()), dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
+        try:
+            raw = ml.from_ics(ics, a, b) if ics else ml.from_kitcal(day, day + dt.timedelta(days=1))
+        except (ml.Fail, OSError, ValueError, subprocess.SubprocessError) as e:
+            return [], f"The calendar couldn't be read ({str(e)[:120]}), so its appointments aren't here."
+    out = []
+    for e in raw:
+        if str(e.get("my_response") or "").lower() in ("declined", "decline"):
+            continue
+        s, end = str(e.get("start") or ""), str(e.get("end") or "")
+        first = kd.parse_date(s[:10])
+        last = kd.parse_date(end[:10]) or first
+        if e.get("all_day") and last and first and last > first:
+            last -= dt.timedelta(days=1)          # an all-day event ends the morning after its last day
+        if first and first <= day <= (last or first):
+            out.append(e)
+    return sorted(out, key=lambda e: (not e.get("all_day"), str(e.get("start")))), ""
+
+
+def links_in(path):
+    """The links a file holds, or None when Kit can't look inside it."""
+    suf = path.suffix.lower()
+    try:
+        if suf in (".docx", ".pptx", ".xlsx"):
+            with zipfile.ZipFile(path) as z:
+                text = "\n".join(html.unescape(z.read(n).decode("utf-8", "replace")) for n in z.namelist()
+                                 if re.search(r"(?:document|slide\d+|sheet\d+|notesSlide\d+)\.xml(?:\.rels)?$", n))
+            return [u for u in LINK.findall(text) if not re.search(r"schemas\.(?:openxmlformats|microsoft)\.|www\.w3\.org|purl\.o", u)]
+        if suf in (".md", ".txt", ".html", ".htm", ".csv", ".ics", ".rtf"):
+            return LINK.findall(html.unescape(path.read_text(encoding="utf-8", errors="replace")))
+        if suf == ".pdf" and shutil.which("pdftotext"):
+            r = subprocess.run(["pdftotext", str(path), "-"], capture_output=True, timeout=60)
+            return LINK.findall(r.stdout.decode("utf-8", "replace"))
+    except (OSError, zipfile.BadZipFile, subprocess.SubprocessError):
+        return None
+    return None
+
+
+def cmd_make(argv):
+    js, ics, where, files = desk.opt(argv, "--json"), desk.opt(argv, "--ics"), desk.opt(argv, "--for"), desk.many(argv, "--file")
+    day = desk.day_of(argv.pop(0)) if argv else kd.today()
+    desk.done(argv, f"{PROG} make [DAY] [--file FILE]")
+    picked, left = [], []
+    for f in files:
+        p = pathlib.Path(f).expanduser().resolve()
+        if not p.is_file():
+            raise desk.Fail(f"no file {f}")
+        why = kit_audience.file_decision(p, KIT)
+        if not why and p.stat().st_size > MAX_FILE:
+            why = "it's over 200 MB"
+        (left if why else picked).append((p, why))
+    evs, problem = events(day, js, ics)
+    out = TOP / day.isoformat()
+    if out.exists():
+        shutil.rmtree(out)                         # the last one Kit made for this day
+    if not TOP.exists():
+        TOP.mkdir(parents=True, mode=0o700 if os.name != "nt" else 0o777)
+        desk.write_private(TOP / ".gitignore", "*\n")
+    out.mkdir()
+    body, need = [], []
+    if where:
+        body.append(f"<p>{desk.esc(where)}</p>")
+    body.append(f'<p class="small">Made {kd.now():%d-%b-%Y %H:%M}. Changes after that aren\'t here.</p>\n<h2>The day</h2>')
+    if problem:
+        body.append(f"<p>{desk.esc(problem)}</p>")
+    rows = []
+    for e in evs:
+        s, x = str(e.get("start") or ""), str(e.get("end") or "")
+        when = "All day" if e.get("all_day") else f"{s[11:16]} to {x[11:16]}"
+        title, loc, notes = e.get("title") or e.get("subject") or "(no title)", e.get("location") or "", str(e.get("notes") or "")
+        phones = list(dict.fromkeys(PHONE.findall(LINK.sub(" | ", f"{loc} {notes}"))))
+        need += [(u, title) for u in LINK.findall(f"{loc} {notes} {e.get('url') or ''}")]
+        rows.append(f"<tr><td>{desk.esc(when)}</td><td>{desk.esc(title)}</td><td>{desk.esc(LINK.sub('online', loc))}"
+                    + (f"<br>Phone: {desk.esc(', '.join(phones))}" if phones else "") + "</td></tr>")
+    body.append("<table><thead><tr><th>When</th><th>What</th><th>Where</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>" if rows
+                else "" if problem else "<p>Nothing on the calendar.</p>")
+    lines = kd.queue_lines()
+    name = kd.owner_section(lines)
+    todo = [ln for ln in (kd.section(lines, name) if name else []) if ln.startswith("- [ ]") and (kd.due_of(ln) or dt.date.max) <= day]
+    body.append("<h2>To do by then</h2>" + ("<ul>" + "".join(f"<li>{kit_readable.inline(ln[6:].strip())}</li>" for ln in todo) + "</ul>" if todo
+                                            else "<p>Nothing due.</p>"))
+    names = set()
+    if picked:
+        (out / "files").mkdir()
+        body.append("<h2>Files</h2><ul>")
+        for p, _w in picked:
+            n, k = p.name, 1
+            while n.lower() in names:
+                k += 1
+                n = f"{p.stem}-{k}{p.suffix}"
+            names.add(n.lower())
+            shutil.copyfile(p, out / "files" / n)
+            found = links_in(p)
+            need += [(u, n) for u in found or []]
+            from urllib.parse import quote
+            body.append(f'<li><a href="files/{quote(n)}">{desk.esc(n)}</a>' + (" (Kit couldn't look inside it for links)" if found is None else "") + "</li>")
+        body.append("</ul>")
+    seen = {}
+    for u, src in need:
+        seen.setdefault(u.rstrip(".,;:"), []).append(src)
+    body.append("<h2>Needs a connection</h2>" + ("<p>These won't open until you're back online:</p><ul>" + "".join(
+        f"<li>{desk.esc(kit_readable.link_name(u))} (from {desk.esc(', '.join(dict.fromkeys(s)))})<br><span class=\"small\">{desk.esc(u)}</span></li>"
+        for u, s in seen.items()) + "</ul>" if seen else "<p>Nothing: everything above is on this page or in the folder.</p>"))
+    brief = KIT / "briefs" / f"{day.isoformat()}.md"
+    if brief.is_file():
+        inner = re.search(r"(?s)<main[^>]*>(.*)</main>", kit_readable.page(kd.read(brief), day))
+        body.append("<h2>That day's brief</h2>" + re.sub(r"<(/?)h[1-6]\b[^>]*>", r"<\1h3>", inner.group(1)) if inner else "")
+    desk.write_private(out / "day.html", desk.page(f"{day:%A}, {kd.fmt(day)}", "\n".join(b for b in body if b)))
+    print(f"Saved offline/{day.isoformat()}/day.html: {desk.plural(len(evs), 'appointment')}, {desk.plural(len(todo), 'to-do')}, "
+          f"{desk.plural(len(picked), 'file')}; {desk.plural(len(seen), 'link')} would still need a connection.")
+    if problem:
+        print(problem)
+    for p, why in left:
+        print(f"Left out {p.name}: {why}.")
+    print("Copy the folder to your phone or a drive before you go, and open day.html there.")
+    return 0
+
+
+def folders():
+    return sorted(p for p in TOP.glob("????-??-??") if p.is_dir()) if TOP.is_dir() else []
+
+
+def cmd_list(argv):
+    desk.done(argv, f"{PROG} list")
+    for p in folders():
+        n = len(list((p / "files").glob("*"))) if (p / "files").is_dir() else 0
+        print(f"  {kd.fmt(dt.date.fromisoformat(p.name))}: {desk.plural(n, 'file')}, made {dt.datetime.fromtimestamp(p.stat().st_mtime):%d-%b-%Y %H:%M}")
+    if not folders():
+        print(f"No day folders. {PROG} make tomorrow --file FILE")
+    return 0
+
+
+def cmd_remove(argv):
+    if len(argv) != 1:
+        raise desk.Fail(f"{PROG} remove DAY|old")
+    t = kd.today()
+    gone = [p for p in folders() if (dt.date.fromisoformat(p.name) < t if argv[0] == "old" else p.name == desk.day_of(argv[0]).isoformat())]
+    if not gone and argv[0] != "old":
+        gone = [p for p in folders() if p.name == desk.day_of(argv[0], past=True).isoformat()]
+    for p in gone:
+        shutil.rmtree(p)
+    print(f"Took away {desk.plural(len(gone), 'day folder')}.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.none("copies of files that are still where they came from")
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"make": cmd_make, "list": cmd_list, "remove": cmd_remove}, cmd_list, sys.argv[1:]))

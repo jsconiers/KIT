@@ -29,6 +29,14 @@
         calendar, the hours in FOCUS_AVOID (like trading hours, "Mon-Fri 09:30-11:30"), and the rest day
         (REST_DAY), as calendar holds for you to save (kit-holds); --dry-run shows the plan only. It plans the rest
         of this week (Monday to Thursday) or the next (Friday on)
+  kit-meetload lighter [DAY] [--simple 20]
+        a lighter day, when you ask for one (1.9.1): what has to stay (other people, somewhere to be, a firm date),
+        what could move, the short simple work grouped by kind, and what to leave for another day. It only
+        suggests; Kit never decides you need one
+  kit-meetload worth ask | worth N|"TITLE" yes|some|no [--on DAY] [--note TEXT] | worth
+        after a recurring meeting, whether it was worth the time (1.9.1), in a word; on its own, the last three
+        months by meeting, the ones that aren't earning it first (three answers or more). Kept in
+        meeting-worth.json, never in a brief or a text
   kit-meetload declutter [--weeks 6] [--profile P] [--json FILE | --ics FILE] [--write]
         meeting series declutter (1.8.29): a recurring meeting you declined, or sat through without a part (its
         minutes give you no action, decision, or line), three times running, with a note drafted to step out of
@@ -2104,6 +2112,11 @@ def main(argv):
             return cmd_versions(argv[1:])
         if argv and argv[0] == "fit":
             return cmd_fit(argv[1:])
+        if argv and argv[0] in ("lighter", "worth"):       # 1.9.1
+            import kit_desk
+            import kit_lighter
+            fn = kit_lighter.cmd_lighter if argv[0] == "lighter" else kit_lighter.cmd_worth
+            return kit_desk.call("kit-meetload", lambda a: fn(sys.modules[__name__], a), argv[1:])
         brief = bool(argv) and argv[0] == "brief"
         if brief:
             argv = argv[1:]

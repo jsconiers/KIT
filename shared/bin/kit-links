@@ -9,6 +9,10 @@
   kit-links show ID|FILE|WORDS       one item and everything linked to it, in every project: ADR-0007, REQ-012,
                                      a file name (gds-v2.docx) or path in a project, or words from a task
   kit-links gaps [PROJECT]           only what's missing
+  kit-links check FILE... [--net]    the links in a Word file, a deck, a workbook, or a page (1.9.1): a file that's gone, a
+                                     newer version beside the one it points to, a place in the document that's gone;
+                                     with --net, each web link asked for its headers (nothing of yours is sent, and an
+                                     address on a private network isn't asked). Exits 1 when one is dead or old
   kit-links PROJECT --write [--force]
                                      save PROJECT/reviews/links-<YYYY-MM-DD>.md (the text and the Mermaid);
                                      an existing one is kept unless --force
@@ -613,6 +617,11 @@ def as_json(g):
 
 
 def main(argv):
+    if argv and argv[0] == "check":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_docextras
+        return kit_desk.call("kit-links", kit_docextras.cmd_links, argv[1:])
     for stream in (sys.stdout, sys.stderr):   # the sparkline, quotes, and dashes on a Windows console too
         try:
             stream.reconfigure(encoding="utf-8")

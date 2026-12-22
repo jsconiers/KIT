@@ -15,6 +15,12 @@
                                      read the calendar: "Call with NAME", "Lunch with NAME", "Coffee with
                                      NAME" (and dinner, breakfast, FaceTime, Zoom, visit) update when you last
                                      talked; --add starts tracking the people found there
+  kit-touch intro "A" "B" --why "WHY THEY SHOULD MEET" | intro | intro N yes|no NAME | intro N made|drop
+                                     an introduction, both sides asked first (1.9.1): a note to each, drafted; the
+                                     introduction itself is drafted only once both have said yes
+  kit-touch thanks | thanks scan [--file FILE] [--days 7] | thanks add NAME --for "WHAT" | thanks write | thanks done N
+                                     who to thank (1.9.1), from the week's minutes and notes ("thanks to Ana for...",
+                                     "Sam covered...") and what you add, each with two lines to start from
   kit-touch call NAME --about "PURPOSE" [--by DATE] [--promised "WHAT YOU SAID YOU'D DO"]
                 [--zone America/Chicago] [--window "10:00-12:00, 14:00-16:00"] [--work]
                                      a call you mean to make (1.8.46), to anyone, tracked or not; their time zone and
@@ -752,10 +758,19 @@ def cmd_check(argv):
     return 0
 
 
+def more(name, argv):
+    """Introductions and thank-yous (1.9.1), kept with the people in touch.json."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    import kit_desk
+    import kit_intro
+    return kit_desk.call("kit-touch", lambda a: getattr(kit_intro, name)(a, load, save), argv)
+
+
 def main(argv):
     cmds = {"list": cmd_list, "add": cmd_add, "set": cmd_set, "talked": cmd_talked, "spoke": cmd_talked,
             "snooze": cmd_snooze, "remove": cmd_remove, "scan": cmd_scan, "call": cmd_call,
             "calls": cmd_calls, "called": cmd_called, "topic": cmd_topic, "topics": cmd_topics,
+            "intro": lambda a: more("cmd_intro", a), "thanks": lambda a: more("cmd_thanks", a),
             "brief": cmd_brief, "--check": cmd_check}
     try:
         if not argv:

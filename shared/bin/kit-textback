@@ -104,7 +104,8 @@ PREFIX = "Kit · "
 # Kit's folders closed to texted questions; kit-library's text-safe mode keeps the same list.
 TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos")
+               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos",
+               "binder", "credit", "household", "offline")
 SAFE_ENV = {"KIT_LIBRARY_SAFE": "1"}
 DRY = False          # kit-textback test: nothing is sent, confirmed, or changed
 # Subcommands that only read; under a dry run anything else is described instead of run.
@@ -1234,6 +1235,14 @@ def ask(question, ctx):
     return answer or "I couldn't answer that just now. Ask me in a session."
 
 
+def text_closed():
+    """TEXT_CLOSED, and the folders you've declared private or care (kit-privacy declare; 1.9.1)."""
+    if str(SHARED) not in sys.path:
+        sys.path.insert(0, str(SHARED))
+    import kit_audience
+    return kit_audience.closed_to(TEXT_CLOSED, KIT)
+
+
 def ask_command(prompt, model):
     """The claude command a texted question runs with: read-only, Kit's folder only, closed folders denied."""
     return ["claude", "-p", prompt, "--output-format", "json", "--model", model,
@@ -1242,7 +1251,7 @@ def ask_command(prompt, model):
             "--allowedTools", "Read(~/Claude/Agents/kit/**)", "Bash(kit-library search:*)",
             "Bash(kit-library show:*)",
             "--disallowedTools", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent",
-            *[f"Read(~/Claude/Agents/kit/{d}/**)" for d in TEXT_CLOSED]]
+            *[f"Read(~/Claude/Agents/kit/{d}/**)" for d in text_closed()]]
 
 
 def for_kit(text):

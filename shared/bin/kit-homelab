@@ -14,6 +14,8 @@ and what each serves at which address, with driver updates flagged and Kit's loc
   kit-homelab serve NAME SERVICE --url URL [--kind openai|ollama|llamacpp|vllm|lmstudio]
                                          a service on the machine: an OpenAI-compatible base URL (.../v1) or Ollama's
   kit-homelab unserve NAME SERVICE
+  kit-homelab speed NAME MODEL TOKENS_A_SECOND [--job chat|code|batch|summarize|embed|vision] [--on DATE]
+  kit-homelab best [MODEL|JOB] [--json]  which machine runs a model or a job best, from the speeds you've measured (1.9.1)
   kit-homelab check [NAME] [--timeout 5] ask each service what it serves now (GET /v1/models, or Ollama's /api/tags):
                                          up or down, and its models, kept with the time of the check
   kit-homelab drivers [latest NAME VERSION [--source URL] | refresh]
@@ -557,6 +559,11 @@ def cmd_brief(a):
 
 
 def main(argv):
+    if argv and argv[0] in ("speed", "best"):           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_upkeepkit
+        return kit_desk.call(PROG, lambda a: (kit_upkeepkit.cmd_speed if argv[0] == "speed" else kit_upkeepkit.cmd_best)(sys.modules[__name__], a), argv[1:])
     p = argparse.ArgumentParser(prog=PROG, description="The home lab desk.")
     p.add_argument("--json", action="store_true")
     sub = p.add_subparsers(dest="cmd")

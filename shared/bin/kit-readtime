@@ -12,6 +12,10 @@ summary that runs past a page, or a section far denser than the rest, flagged. W
             grade, among sections of 80 words or more
         --write saves the report as briefs/readtime/<date>-<name>.md; --json prints it as JSON.
 
+  kit-readtime agenda FILE|FOLDER... [--early 20] [--meeting DATE]
+        a whole board pack (1.9.1): the reading time of each document and of all of them, a section that's in more than
+        one counted once, and which to send early (over --early minutes) and by when
+
 Settings (shared/morning/config): READTIME_WPM, words a minute (default 230), and READTIME_PAGE_WORDS, the words
 on a page (default 500). The level is worked out from sentence length and syllables a word, like Word's own
 readability statistics; tables count toward the reading time and are left out of the level, since their cells
@@ -181,6 +185,11 @@ def render(r):
 
 
 def main(argv):
+    if argv and argv[0] == "agenda":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_archextras
+        return kit_desk.call(PROG, lambda a: kit_archextras.cmd_agenda(sys.modules[__name__], a), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description="Reading time and level, by section.")
     ap.add_argument("files", nargs="*")
     ap.add_argument("--wpm", type=int)

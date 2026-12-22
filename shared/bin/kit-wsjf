@@ -6,6 +6,10 @@ with the reasoning for every number shown so you can adjust it (1.8.33). It neve
                     the open demands ranked; --write saves briefs/wsjf-DATE.md
   kit-wsjf explain NUMBER [--register FILE]
                     one demand's four numbers and where each came from
+  kit-wsjf waiting | waiting add "DECISION" --low N --high N --effort 3d [--sure low|medium|high] [--since DATE]
+                    [--blocks TEXT] [--because "WHERE THE FIGURES COME FROM"] | waiting settled N
+                    blocked decisions (1.9.1): what each costs a week it waits, as a range, how sure you are, and the
+                    effort to settle it, the most worth settling first
   kit-wsjf brief    for the weekly review: the top five, and the demands the order moves furthest from the
                     register's own priority (WSJF_BRIEF, on; nothing without a register)
 
@@ -251,6 +255,11 @@ def report(items, path):
 
 
 def main(argv):
+    if argv and argv[0] == "waiting":           # 1.9.1
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_archextras
+        return kit_desk.call("kit-wsjf", kit_archextras.cmd_waiting, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-wsjf", description="A cost-of-delay order for the demand register.")
     ap.add_argument("cmd", nargs="?", default="order", choices=["order", "explain", "brief"])
     ap.add_argument("number", nargs="?")

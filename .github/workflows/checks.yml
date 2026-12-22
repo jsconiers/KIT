@@ -428,6 +428,8 @@ jobs:
           python tests/test_going_back.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_home_preview_and_checks.py
+      - name: 1.9.1 tests on Windows (the fifty small ones)
+        run: python tests/test_quick_wins_191.py
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |

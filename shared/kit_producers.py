@@ -51,6 +51,8 @@ PRODUCERS = [
     P("review-readiness", "Reviews whose document isn't ready", ["kit-meetprep", "--reviews", "--brief"], AM, ("REVIEW_READINESS_BRIEF", "on"), timeout=240),
     P("quorum", "Decision meetings missing a role", ["kit-meetprep", "--quorum", "--brief", "--days", "7"], AM, needs="memory/context/quorum.md", timeout=120),
     P("errands", "Errands needed soon", ["kit-errands", "brief"], AM, needs="errands.json"),
+    P("lent", "Things to give back, and yours that are late", ["kit-lent", "brief"], AM, needs="lent.json"),
+    P("purchases", "A big purchase whose wait is over", ["kit-cooloff", "buys", "brief"], AM, needs="purchases.json"),
     P("decisions-work", "Work decisions due a look back", ["kit-decision-journal", "due", "--brief", "work"], WEEK, ("DECISION_JOURNAL_BRIEF", "on"),
       "decision-journal/journal.md"),
     P("decisions-personal", "Personal decisions due a look back", ["kit-decision-journal", "due", "--brief", "personal"], WEEK,
@@ -101,6 +103,7 @@ PRODUCERS = [
     P("canaries", "Planted orders that got past Kit's label", ["kit-selftest", "canaries", "--brief"], WEEK, ("CANARIES", "on"), timeout=180),
     P("privacy", "Places Kit keeps things that need a look", ["kit-privacy", "brief"], WEEK, ("PRIVACY_BRIEF", "on")),
     P("retire", "Commands and hooks nobody uses", ["kit-commands", "retire", "--brief"], WEEK, ("RETIRE_BRIEF", "on"), when="first-week", timeout=120),
+    P("model-changes", "A model Kit uses that got a new version", ["kit-evals", "changed", "brief"], WEEK, ("MODEL_CHANGE_BRIEF", "on")),
     P("fitness", "Fitness functions due", ["kit-fitness", "brief"], WEEK),
 ]
 BY_NAME = {p.name: p for p in PRODUCERS}

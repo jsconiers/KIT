@@ -69,6 +69,7 @@ with on-device OCR, up to ocr.max_pages pages each, when ocr.pdf is on), web pag
 plain text and markdown, and Scrivener projects. Pages, Keynote, audio, and video are cataloged by
 name, folder, and date. Pictures are left out unless a collection says --images.
 """
+import functools
 import datetime as dt
 try:
     import fcntl
@@ -113,7 +114,8 @@ APP_COMMANDS = {"index", "flush", "mirror", "fetch", "--check"}
 WORK_CLASSES = {"work", "confidential"}
 TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos")
+               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos",
+               "binder", "credit", "household", "offline")
 TEXT_CLOSED_KINDS = ("letters", "receipts")
 SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
 NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material
@@ -363,12 +365,22 @@ def work_reason(cfg, path, coll_name=None, tags=()):
     return None
 
 
+def text_closed():
+    """TEXT_CLOSED, and the folders you've declared private or care (kit-privacy declare; 1.9.1)."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_audience
+    return kit_audience.closed_to(TEXT_CLOSED, KIT)
+
+
+text_closed = functools.lru_cache(maxsize=None)(text_closed)     # read once a run
+
+
 def text_closed_reason(cfg, path, coll_name=None, tags=()):
     """Why a document is closed to texted questions (text-safe mode), or None."""
     why = work_reason(cfg, path, coll_name, tags)
     if why:
         return why
-    for folder in TEXT_CLOSED:
+    for folder in text_closed():
         if _under(path, KIT / folder):
             return f"Kit's {folder}/ folder is closed to texts"
     if output_kind(cfg, path) in TEXT_CLOSED_KINDS:

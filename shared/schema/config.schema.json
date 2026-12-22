@@ -411,6 +411,26 @@
         "edit": true
       }
     },
+    "MODEL_CHANGE_BRIEF": {
+      "type": "string",
+      "description": "The weekly review says when a model Kit uses was changed to another version, so you can compare the two (kit-evals changed, 1.9.1).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Models: say when one changed",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "MONEY_DATES_FROM": {
+      "type": "string",
+      "description": "Commands of your own that know money dates, for kit-expiry year (1.9.1): each prints a JSON list of name, date, and amount; separated by semicolons.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "A year of money dates: your own commands"
+      }
+    },
     "PRIVACY_BRIEF": {
       "type": "string",
       "description": "The weekly review says when a folder has no declared audience, or a private one is open to more than you (kit-privacy, 1.9.0).",
@@ -1192,6 +1212,14 @@
           "max": 3600
         },
         "edit": true
+      }
+    },
+    "AUTHOR_SAY_GUIDE": {
+      "type": "string",
+      "description": "A pronunciation guide kit-author names reads (1.9.1): lines like \"- **Name**: SAY-ing\". Empty: preaching/pronunciation.md in Kit's folder.",
+      "x-kit": {
+        "group": "documents",
+        "label": "Author: your pronunciation guide"
       }
     },
     "AUTHOR_COMMON_WORDS": {
@@ -3771,6 +3799,34 @@
         "label": "Cool-off queue for heated threads",
         "value": {
           "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "BIG_PURCHASE": {
+      "type": "string",
+      "description": "A purchase whose full cost is this many dollars or more waits before you decide (kit-cooloff buy, 1.9.1).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Big purchase: the limit, in dollars",
+        "value": {
+          "kind": "int",
+          "min": 1,
+          "max": 1000000
+        },
+        "edit": true
+      }
+    },
+    "BIG_PURCHASE_DAYS": {
+      "type": "string",
+      "description": "Days a big purchase waits before the morning brief asks once (kit-cooloff buy, 1.9.1).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Big purchase: days it waits",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 365
         },
         "edit": true
       }

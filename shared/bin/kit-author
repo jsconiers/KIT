@@ -83,6 +83,38 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                                       decoded with ffmpeg if it's installed, else macOS's own afconvert; WAV masters
                                       are read as they are. --write saves the report in author/audio/. Exits 1 when
                                       something must be fixed. The files are only read
+  kit-author names "TITLE" --chapter N [--to N] [--file MANUSCRIPT] | names say NAME "SAY-ing"
+                                      the names that come up for the first time in the next recording session (1.9.1),
+                                      how you say each (yours, then the guide AUTHOR_SAY_GUIDE names), and a sentence
+                                      of the book to try it in
+  kit-author promises "TITLE" [from COVER.txt | add "CLAIM"|N --quote "WORDS FROM THE BOOK" | check | drop N]
+                                      each claim on the cover and sales page tied to the part of the book that
+                                      delivers it (1.9.1); check says which part has changed or gone since. Exits 1
+                                      when one isn't kept
+  kit-author stories FILE|FOLDER... [--share 0.34] [--all] | stories fine ID "WHY"
+                                      the same story or illustration told in more than one book, sermon, or lesson
+                                      (1.9.1), by the uncommon words the passages share, for you to judge
+  kit-author group "TITLE" (--weeks N | --minutes N) [--start DATE] [--catch-up WEEK | --no-catch-up] [--write]
+                                      a reading group's plan (1.9.1): readings of about the same length that end at a
+                                      chapter's end or a break, with a week to catch up
+  kit-author declined "TITLE" [add "AS IT IS" "AS PROPOSED" --why WHY | check FILE | drop N]
+                                      edits you turned down and why (1.9.1), as a list for the next editor; check finds
+                                      one suggested again, or made anyway in the copy that came back. Exits 1 then
+  kit-author also SERIES [--order "A; B"] [--note TEXT] | also SERIES check FILE...
+                                      the "also in this series" page, reading order, and author note, kept once (1.9.1),
+                                      and each book checked for an old one
+  kit-author listing "TITLE" [--subtitle S] [--description FILE] [--categories "A; B"] [--keywords "A; B"]
+  kit-author listing "TITLE" check PAGE
+                                      your master copy of the store listing against KDP's limits (1.9.1), and against
+                                      the store's page, saved from your browser. Kit doesn't fetch it
+  kit-author discuss "TITLE" [--file MANUSCRIPT] [--ask-claude [--yes]]
+                                      questions for each chapter, for book clubs and classes, drafted for you to edit
+                                      (1.9.1): from the chapters' own words, or with --ask-claude in one closed run,
+                                      which it asks about first. author/guides/
+  kit-author press "TITLE" [--order "STORE=URL"]... [--cover FILE] [--contact TEXT] | press bio --short T --long T
+                                      one page for a host or a reporter (1.9.1): the summary, your bio in two lengths,
+                                      approved endorsements, sample questions, the cover, and how to order; it says
+                                      what's missing. author/press/
   kit-author narration "TITLE" TRANSCRIPT... [--file MANUSCRIPT | --milestone M] [--chapter N] [--write]
                                       the audiobook's transcript (.txt, .srt, .vtt; one you made, on this computer)
                                       against the manuscript, or against a freeze of it (1.8.46): a pickup list by
@@ -235,6 +267,8 @@ from kit_author_blurbs import cmd_blurbs  # noqa: E402
 from kit_author_overview import cmd_audiocheck, cmd_overview, cmd_printcheck  # noqa: E402
 from kit_author_audio import cmd_narration  # noqa: E402
 from kit_author_proofs import cmd_chapters, cmd_editions, cmd_proofs, cmd_style  # noqa: E402
+from kit_author_extras import (cmd_also, cmd_declined, cmd_discuss, cmd_group, cmd_listing, cmd_names, cmd_press,  # noqa: E402
+                               cmd_promises, cmd_stories)
 from kit_author_freeze import cmd_freeze  # noqa: E402
 from kit_author_rights import cmd_brief, cmd_pace, cmd_rights, cmd_sign, cmd_studio  # noqa: E402
 from kit_author_stock import cmd_copies, cmd_order, cmd_price, cmd_table  # noqa: E402
@@ -251,7 +285,9 @@ def main(argv):
             "audiocheck": cmd_audiocheck,
             "pace": cmd_pace, "blurbs": cmd_blurbs, "freeze": cmd_freeze, "rights": cmd_rights,
             "studio": cmd_studio, "sign": cmd_sign, "copies": cmd_copies,
-            "price": cmd_price, "table": cmd_table, "order": cmd_order, "orders": cmd_order, "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "proofs": cmd_proofs, "style": cmd_style}
+            "price": cmd_price, "table": cmd_table, "order": cmd_order, "orders": cmd_order, "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "proofs": cmd_proofs, "style": cmd_style,
+            "names": cmd_names, "promises": cmd_promises, "stories": cmd_stories, "group": cmd_group, "declined": cmd_declined,
+            "also": cmd_also, "listing": cmd_listing, "discuss": cmd_discuss, "press": cmd_press}
     try:
         if not argv:
             return cmd_overview([])
