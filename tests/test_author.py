@@ -89,11 +89,11 @@ Elliah walked on. Elliah did not look back, and the Tabor road was long.
 Mirah came out of Bethel. Tabor stood above them. On the road to Tabor they rested.
 
 At the well Eliah, now nineteen, drank deeply.
-""")
+""", encoding="utf-8")
 (tmp / "book2.md").write_text("""The sixteen-year-old Eliah lit the lamp again.
 
 Mirah's town, Bethel, was quiet under Tabor.
-""")
+""", encoding="utf-8")
 rc, o, e = run("bible", "Lamp", "check", str(tmp / "book1.md"), str(tmp / "book2.md"), "--write")
 check(rc == 0 and '"Elliah" (2 times, first in book1.md, paragraph 3) looks like Eliah' in o, "check: a close spelling", o + e)
 check("Eliah's eyes: the bible says brown; book1.md, paragraph 2 says green" in o, "check: a fact the text contradicts", o)
@@ -103,10 +103,10 @@ check("Eliah: younger in a later manuscript (17 then 16" in o, "check: younger i
 check("- Tabor (3 times)" in o, "check: names the bible doesn't have", o)
 check("Mirah's town" not in o.split("## Facts")[1].split("##")[0] or "says Bethel" not in o, "a fact that agrees isn't flagged", o)
 check((kit / f"author/bible/lamp/check-2026-12-10.md").exists(), "--write saves the report")
-(kit / ".install/shared/morning/config").write_text('AUTHOR_COMMON_WORDS="Tabor, Gate"\n')
+(kit / ".install/shared/morning/config").write_text('AUTHOR_COMMON_WORDS="Tabor, Gate"\n', encoding="utf-8")
 rc, o, e = run("bible", "Lamp", "check", str(tmp / "book1.md"), str(tmp / "book2.md"))
 check(rc == 0 and "Tabor (" not in o and "Elliah" in o, "AUTHOR_COMMON_WORDS: a word your books use isn't a name", o + e)
-(kit / ".install/shared/morning/config").write_text("")
+(kit / ".install/shared/morning/config").write_text("", encoding="utf-8")
 rc, o, e = run("bible", "Lamp", "check")
 check(rc == 0 and "Consistency check: Lamp" in o, "check again: the files are remembered", o + e)
 
@@ -162,7 +162,7 @@ xlsx(tmp / "kdp.xlsx", [
     ("eBook Orders", [["Order Date", "Title", "ASIN", "Marketplace", "Net Units Sold"],
                       [46296, "The Lamp and the Road", "B0X", "Amazon.com", 11]])])
 rc, o, e = run("royalties", "import", str(tmp / "kdp.xlsx"))
-led = json.loads((kit / "author/royalties/ledger.json").read_text()) if (kit / "author/royalties/ledger.json").exists() else {}
+led = json.loads((kit / "author/royalties/ledger.json").read_text(encoding="utf-8")) if (kit / "author/royalties/ledger.json").exists() else {}
 check(rc == 0 and "Imported kdp.xlsx (kdp): 3 total(s) for 2026-10; $99.72 in USD." in o, "import a KDP workbook", o + e)
 check((oct((kit / "author/royalties/ledger.json").stat().st_mode & 0o777) == "0o600"
        and oct((kit / "author/royalties").stat().st_mode & 0o777) == "0o700") if os.name == "posix" else True,
@@ -175,7 +175,7 @@ rc, o, e = run("royalties", "import", str(tmp / "kdp.xlsx"))
 check(rc == 1 and "imported already" in e, "the same file twice is refused", e)
 (tmp / "ingram.csv").write_text("Period,Title,ISBN,Format,Market,Net Qty,Publisher Compensation,Currency\n"
                                 "2026-11,The Lamp and the Road,979,Paperback,US,5,22.50,USD\n"
-                                "2026-11,The Lamp and the Road,979,Hardcover,US,2,(4.10),USD\n")
+                                "2026-11,The Lamp and the Road,979,Hardcover,US,2,(4.10),USD\n", encoding="utf-8")
 rc, o, e = run("royalties", "import", str(tmp / "ingram.csv"))
 check(rc == 0 and "(ingramspark)" in o and "$18.40 in USD" in o, "import an IngramSpark CSV (a return in brackets)", o + e)
 xlsx(tmp / "kdp2.xlsx", [("eBook Royalty", [HEAD, [46296, "The Lamp and the Road", "A", "B0X", "Amazon.com", "70%",
@@ -186,24 +186,24 @@ rc, o, e = run("royalties", "--html")
 check(rc == 0 and "Royalties, 2026: $67.30 on 21 units (in USD; no other currencies)" in o
       and "By month: Oct $48.90 (14); Nov $18.40 (7)" in o, "the dashboard's totals", o + e)
 page = kit / "author/royalties/dashboard-2026.html"
-check(page.exists() and "<svg" in page.read_text() and "$67.30" in page.read_text(), "--html: a page with a chart")
+check(page.exists() and "<svg" in page.read_text(encoding="utf-8") and "$67.30" in page.read_text(encoding="utf-8"), "--html: a page with a chart")
 rc, o, e = run("royalties", "--year", "2025")
 check("No royalties for 2025" in o, "a year with nothing", o)
 rc, o, e = run("brief", "weekly")
 check("Royalties, November: $18.40 (kit-author royalties)" in o, "weekly: last month's royalties", o)
 rc, o, e = run()
 check("Royalties, November: $18.40 on 7 units" in o and "Launch Tue 19-Jan-2027: The Lamp and the Road" in o, "overview", o)
-check((kit / "author/royalties/.gitignore").read_text() == "*\n", "the royalties folder keeps itself out of history")
+check((kit / "author/royalties/.gitignore").read_text(encoding="utf-8") == "*\n", "the royalties folder keeps itself out of history")
 # Your own launch checklist replaces the usual one; a book's own items stay on top.
 (kit / "author/launch-checklist.json").write_text(json.dumps([[-10, "Order the banners"],
-                                                              {"offset": 0, "item": "Launch party"}, ["bad"], [5, ""]]))
+                                                              {"offset": 0, "item": "Launch party"}, ["bad"], [5, ""]]), encoding="utf-8")
 rc, o, e = run("launch", "The Lamp and the Road")
 check(rc == 0 and "Order the banners" in o and "Launch party" in o and "Book signing at the church" in o
       and "Proof copy ordered" not in o, "author/launch-checklist.json: your checklist, the book's items on top", o + e)
-(kit / "author/launch-checklist.json").write_text("not json")
+(kit / "author/launch-checklist.json").write_text("not json", encoding="utf-8")
 rc, o, e = run("launch", "The Lamp and the Road")
 check(rc == 0 and "Proof copy ordered" in o, "an unreadable checklist file: the usual checklist", o + e)
-(tmp / "junk.csv").write_text("a,b\n1,2\n")
+(tmp / "junk.csv").write_text("a,b\n1,2\n", encoding="utf-8")
 rc, o, e = run("royalties", "import", str(tmp / "junk.csv"))
 check(rc == 1 and "no royalty rows" in e, "a file that isn't a report is refused", e)
 
@@ -215,7 +215,7 @@ kit2 = tmp / "kit2"
     {"title": "Ruth & the Harvest", "series": "", "status": "launched", "launch": "2026-05-01", "done": {}},
     {"title": "The Lamp and the Road", "series": "Lamp", "status": "production", "launch": "2027-01-19",
      "done": {"Final manuscript locked: every edit in": "2026-10-20", "Cover final: front, spine, and back, with the back-cover copy": "2026-11-04"}},
-]}))
+]}), encoding="utf-8")
 rows = []
 def row(month, title, royalty, currency="USD", units=3):
     rows.append({"platform": "kdp", "month": month, "title": title, "format": "ebook", "market": "US", "currency": currency,
@@ -228,7 +228,7 @@ row("2026-11", "The Lamp and the Road", 10.0)
 row("2026-11", "Single Month", 4.0)
 row("2026-11", "Ruth & the Harvest", 3.5, currency="EUR")
 row("2026-12", "Ruth & the Harvest", 999.0)                       # the month isn't over: never counted
-(kit2 / "author/royalties/ledger.json").write_text(json.dumps({"rows": rows, "imports": []}))
+(kit2 / "author/royalties/ledger.json").write_text(json.dumps({"rows": rows, "imports": []}), encoding="utf-8")
 env2 = dict(env, KIT_DIR=str(kit2))
 
 
@@ -262,7 +262,7 @@ rc, o, e = run2("dashboard", "--months", "2")
 check(rc == 1 and "--months is 3 to 60" in e, "dashboard: --months out of range", e)
 rc, o, e = run2("dashboard", "--html")
 page = kit2 / "author/royalties/launch-dashboard.html"
-txt = page.read_text() if page.exists() else ""
+txt = page.read_text(encoding="utf-8") if page.exists() else ""
 check(rc == 0 and "<svg" in txt and "Forecast range" in txt and "Milestones" in txt and "Ruth &amp; the Harvest" in txt
       and "999" not in txt, "dashboard --html: the page, with the chart and the forecast band", o + e)
 check((oct(page.stat().st_mode & 0o777) == "0o600") if os.name == "posix" and page.exists() else True,
@@ -281,13 +281,13 @@ check(rc == 0 and "Added Avery Stone to the reader team (1 now)." in o, "readers
 rc, o, e = run("readers", "add", "avery stone")
 check(rc == 1 and "already on the team" in e, "no reader twice", e)
 csvf = tmp / "signups.csv"
-csvf.write_text("Name,Email\nBlair Fox,blair@example.com\nCasey Lin,casey@example.com\nAvery Stone,x@example.com\n")
+csvf.write_text("Name,Email\nBlair Fox,blair@example.com\nCasey Lin,casey@example.com\nAvery Stone,x@example.com\n", encoding="utf-8")
 rc, o, e = run("readers", "import", str(csvf))
 check(rc == 0 and "Imported 2 reader(s); the team has 3." in o, "readers import skips one already there", o + e)
 team = kit / "author/readers/team.json"
 check(((oct(team.stat().st_mode & 0o777) == "0o600" and oct(team.parent.stat().st_mode & 0o777) == "0o700")
        if os.name == "posix" else True)
-      and (team.parent / ".gitignore").read_text() == "*\n", "the team is owner-only and out of Kit's history")
+      and (team.parent / ".gitignore").read_text(encoding="utf-8") == "*\n", "the team is owner-only and out of Kit's history")
 rc, o, e = run("readers", "sent", "The Lamp and the Road", "all", "--format", "paperback")
 check(rc == 0 and "3 reader(s) marked sent The Lamp and the Road (paperback)." in o, "readers sent all", o + e)
 rc, o, e = run("readers", "reviewed", "The Lamp and the Road", "Blair", "--where", "goodreads")
@@ -308,7 +308,7 @@ check("Reader team, The Lamp and the Road: 2 to ask for a review (1 of 3 in)." i
 rc, o, e = run("readers", "ask", "The Lamp and the Road", "--link", "https://example.com/lamp", "--where", "amazon",
                KIT_TODAY="2027-01-22", AUTHOR_NAME="Jordan Writer")
 req = kit / "author/readers/requests/the-lamp-and-the-road-2027-01-22.md"
-body = req.read_text() if req.exists() else ""
+body = req.read_text(encoding="utf-8") if req.exists() else ""
 check(rc == 0 and "Drafted 2 review request(s)" in o and "never sent" in o, "readers ask drafts", o + e)
 check("Drafts only: Kit never sends these." in body and "## To Avery Stone <avery@example.com>" in body
       and "Hi Casey," in body and "on Amazon" in body and "https://example.com/lamp" in body
@@ -325,24 +325,24 @@ check(rc == 0 and "paused" in o, "readers pause", o + e)
 rc, o, e = run("readers", "remove", "Avery")
 check(rc == 1 and "Add --yes" in o, "remove asks for --yes", o + e)
 rc, o, e = run("readers", "remove", "Avery", "--yes")
-check(rc == 0 and "Removed Avery Stone." in o and "Avery" not in team.read_text(), "remove --yes", o + e)
+check(rc == 0 and "Removed Avery Stone." in o and "Avery" not in team.read_text(encoding="utf-8"), "remove --yes", o + e)
 rc, o, e = run("readers", "reviewed", "The Lamp and the Road", "Nobody")
 check(rc == 1 and "no reader 'Nobody'" in e, "an unknown reader", e)
 
 # ---------------------------------------------------------------- writing pace (1.8.31)
 shutil.copy(ROOT / "shared/kit_restday.py", kit / ".install/shared/kit_restday.py")
-(kit / ".install/shared/morning/config").write_text('REST_DAY="saturday"\n')
+(kit / ".install/shared/morning/config").write_text('REST_DAY="saturday"\n', encoding="utf-8")
 ms = tmp / "manuscript"
 ms.mkdir()
-(ms / "ch01.md").write_text("# Chapter One\n\n" + "word " * 1000)
-(ms / "ch02.md").write_text("# Chapter Two\n\n" + "word " * 500)
+(ms / "ch01.md").write_text("# Chapter One\n\n" + "word " * 1000, encoding="utf-8")
+(ms / "ch02.md").write_text("# Chapter Two\n\n" + "word " * 500, encoding="utf-8")
 rc, o, e = run("pace", "Ruth Retold", "--target", "10,000", "--deadline", "2027-01-30", "--file", str(ms),
                "--chapters", "10", KIT_TODAY="2027-01-01")
 check(rc == 0 and "Writing goal for Ruth Retold: 10,000 words by Sat 30-Jan-2027, 10 chapters." in o
       and "1,504 of 10,000 words (15%); 2 of 10 chapters, 8 left; not enough days counted yet, 340 a day needed over 25 "
       "writing days to make Sat 30-Jan-2027" in o, "a goal: counted from a folder of chapters, the rest day left out",
       o + e)
-(ms / "ch03.md").write_text("Chapter Three\n\n" + "word " * 2000)
+(ms / "ch03.md").write_text("Chapter Three\n\n" + "word " * 2000, encoding="utf-8")
 rc, o, e = run("pace", KIT_TODAY="2027-01-08")
 check(rc == 0 and "Ruth Retold: 3,506 of 10,000 words (35%); 3 of 10 chapters, 7 left; lately 286 words a day, 342 a "
       "day needed over 19 writing days to make Sat 30-Jan-2027 (behind); at the recent pace it's done about "
@@ -352,13 +352,13 @@ rc, o, e = run("brief", "weekly", KIT_TODAY="2027-01-08")
 check("Writing pace for Ruth Retold: 3,506 of 10,000 words (35%); 3 of 10 chapters, 7 left; lately 286 words a day, "
       "342 a day needed over 19 writing days to make Sat 30-Jan-2027 (behind) (kit-author pace)" in o
       and o.startswith("Author (personal)"), "the weekly review's pace line", o + e)
-(ms / "ch04.md").write_text("Chapter Four\n\n" + "word " * 3000)
+(ms / "ch04.md").write_text("Chapter Four\n\n" + "word " * 3000, encoding="utf-8")
 rc, o, e = run("brief", "morning", KIT_TODAY="2027-01-09")
-log = json.loads((kit / "author/pace.json").read_text())["goals"]["Ruth Retold"]["log"]
+log = json.loads((kit / "author/pace.json").read_text(encoding="utf-8"))["goals"]["Ruth Retold"]["log"]
 check("Writing pace" not in o and log[-1] == {"on": "2027-01-09", "words": 6508},
       "the morning brief keeps the day's count, quietly", (o, log))
 single = tmp / "book.md"
-single.write_text("# The Book\n\nChapter 1\n\n" + "a " * 300 + "\n\nChapter 2\n\n" + "b " * 300)
+single.write_text("# The Book\n\nChapter 1\n\n" + "a " * 300 + "\n\nChapter 2\n\n" + "b " * 300, encoding="utf-8")
 rc, o, e = run("pace", "One File", "--target", "5000", "--deadline", "2027-02-01", "--file", str(single),
                KIT_TODAY="2027-01-09")
 check(rc == 0 and "6" in o and "of 5,000 words" in o, "a single file counts", o + e)
@@ -394,7 +394,7 @@ rc, o, e = run("freeze", "The Lamp and the Road", "--file", str(ms), "--mileston
 check(rc == 0 and "The Lamp and the Road: frozen after copyediting (Thu 10-Dec-2026): 4 paragraphs, 23 words." in o,
       "freeze: the manuscript locked at a named milestone", o + e)
 fz = kit / "author/freeze"
-check((fz / ".gitignore").read_text() == "*\n"
+check((fz / ".gitignore").read_text(encoding="utf-8") == "*\n"
       and (os.name == "nt" or oct((fz / "the-lamp-and-the-road").stat().st_mode & 0o777) == "0o700"),
       "the frozen text is owner-only (POSIX) and never in Kit's history")
 rc, o, e = run("freeze", "The Lamp and the Road", "--file", str(ms), "--milestone", "After copyediting")
@@ -500,7 +500,7 @@ By noon the heat was heavy on the road. No one spoke of the letter until the win
 # Chapter 3: Dusk
 
 At dusk they reached the gate and the watchman let them in without a word to anyone.
-""")
+""", encoding="utf-8")
 run("book", "add", "Dawn Rising", "--series", "Valley")
 srt = tmp / "ch1.srt"
 srt.write_text("""1
@@ -510,7 +510,7 @@ Chapter one. Dawn. The sun rose over the valley. Eliah walked to the well with t
 2
 00:01:06,000 --> 00:01:12,000
 Every one was asleep. He counted them twice. He counted them twice. Then he sat and waited for his brother.
-""")
+""", encoding="utf-8")
 rc, o, e = run("narration", "Dawn Rising", str(srt), "--file", str(ms), "--chapter", "1", "--write")
 check(rc == 1 and "4 to listen to" in o and "left out: \u201cdown\u201d" in o
       and "[1:06] paragraph 2: read twice: \u201cHe counted them twice\u201d" in o
@@ -518,10 +518,11 @@ check(rc == 1 and "4 to listen to" in o and "left out: \u201cdown\u201d" in o
       and "left out: the sentence \u201cThe dog slept\u201d" in o,
       "narration: words and sentences left out, a line read twice, a substitution; 12 and twelve are the same", o + e)
 saved = list((kit / "author/audio").glob("pickups-*.md"))
-check(saved and oct(saved[0].stat().st_mode & 0o777) == "0o600" and (kit / "author/audio/.gitignore").exists(),
+check(saved and (os.name != "posix" or oct(saved[0].stat().st_mode & 0o777) == "0o600")
+      and (kit / "author/audio/.gitignore").exists(),
       "the pickup list is saved for you only", saved)
 good = tmp / "good.txt"
-good.write_text(ms.read_text().replace("#", "").replace("For the readers.", "For the readers"))
+good.write_text(ms.read_text(encoding="utf-8").replace("#", "").replace("For the readers.", "For the readers"))
 rc, o, e = run("narration", "Dawn Rising", str(good), "--file", str(ms))
 check(rc == 0 and "0 to listen to; 100.0%" in o, "a clean reading: nothing to pick up", o + e)
 rc, o, e = run("narration", "Dawn Rising", str(srt), "--file", str(ms))
@@ -543,12 +544,12 @@ rc, o, e = run("chapters", "Dawn Rising", str(aud), "--file", str(ms))
 check(rc == 1 and "'Chapter 2: Noon' comes after 'Chapter 3: Dusk'" in o and "Chapter 2: Noon: twice" in o
       and "missing: Dedication" in o and "should come last" in o,
       "chapters: out of order, twice, missing, and credits in the wrong place", o + e)
-(tr / "02_Chapter 1.txt").write_text("Chapter two. Noon. By noon the heat")
+(tr / "02_Chapter 1.txt").write_text("Chapter two. Noon. By noon the heat", encoding="utf-8")
 rc, o, e = run("chapters", "Dawn Rising", str(aud), "--file", str(ms), "--transcripts", str(tr))
 check("the name says 'Chapter 1: Dawn', and the reader says 'Chapter 2: Noon'" in o, "chapters: what the reader says", o)
 run("freeze", "Dawn Rising", "--file", str(ms), "--milestone", "first edition")
 v2 = tmp / "dawn-v2.md"
-v2.write_text(ms.read_text().replace("heavy on the road", "heavy upon the road").replace("# Chapter 3: Dusk", "# Chapter 3: Evening")
+v2.write_text(ms.read_text(encoding="utf-8").replace("heavy on the road", "heavy upon the road").replace("# Chapter 3: Dusk", "# Chapter 3: Evening")
               .replace("He counted them twice. Then he sat and waited for his father. The dog slept.\n\n", "")
               + "\nHe counted them twice. Then he sat and waited for his father. The dog slept.\n\n# Chapter 4: Night\n\n"
               "That night the letter was read aloud for the first time, and nobody slept.\n")
@@ -556,7 +557,7 @@ rc, o, e = run("editions", "Dawn Rising", "--from", "first edition", "--to", str
 check(rc == 0 and "1 corrected, 0 rewritten, 1 new, 1 moved, 0 taken out" in o and "[-on-]{+upon+}" in o
       and "New chapters: Chapter 4: Night" in o and "Chapter 3: Dusk is now Chapter 3: Evening" in o
       and "moved here from Chapter 1: Dawn" in o, "editions: corrected, moved, new, and renamed, told apart", o + e)
-guide = next((kit / "author/editions").glob("*.md")).read_text().split("\n---\n")[0]
+guide = next((kit / "author/editions").glob("*.md")).read_text(encoding="utf-8").split("\n---\n")[0]
 check("New chapter: Chapter 4: Night" in guide and "material from Chapter 1: Dawn is now in Chapter 3: Evening" in guide
       and "1 small ones" in guide and "nobody slept" not in guide, "the reader's guide: no passage in it", guide)
 for a in (["spelling", "judgement=judgment"], ["capital", "Promised Land"], ["numerals", "words-under-100"],
@@ -568,7 +569,7 @@ sty.write_text("""# Chapter 1
 
 Judgement came to the promised land after 40 years, at 7 a.m., as Gen. 12:1-3 and page 12 say. \u201cThe judgement of 12
 men,\u201d he said, "in the promised land." The Promised Land had 144 springs.
-""")
+""", encoding="utf-8")
 rc, o, e = run("style", "Valley", "check", str(sty))
 check(rc == 1 and "4 to look at" in o and "\u201cJudgement\u201d \u2192 \u201cJudgment\u201d" in o
       and "\u201c40\u201d \u2192 \u201cforty\u201d" in o and "\u201cGenesis 12:1\u20133\u201d" in o
