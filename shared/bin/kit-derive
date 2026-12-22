@@ -10,7 +10,10 @@ executive summary, an engineering cut), each written in place; and see where the
   kit-derive push MASTER [--only NAME] [--yes] [--force]
                                                      build each copy and write it in place through kit-inplace (begin,
                                                      then write); without --yes it shows the plan and stops. A copy
-                                                     edited directly since the last push is skipped unless --force
+                                                     edited directly since the last push is skipped unless --force,
+                                                     and so is one that differs from the master with no record of a
+                                                     push to compare it with (its first push, say): compare it, then
+                                                     --force (1.8.45)
 
 The copies are named in MASTER's manifest, <master name>.derive.json beside it (or --manifest FILE):
 
@@ -46,6 +49,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import zipfile
 from xml.etree import ElementTree as ET
 
@@ -412,6 +416,39 @@ def leftovers(out):
     return problems + [f"a link in {rels}" for rels, _one in _unused_rels(out)]
 
 
+R_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def broken_refs(out):
+    """{"PART: what"} for each reference a part makes to a relationship it doesn't have, and each relationship inside
+    the package whose part isn't there. Read with an XML parser, on its own: a check on the filter above (1.8.45)."""
+    bad = set()
+    for part, data in out.items():
+        if not part.endswith(".xml") or part.startswith("customXml/"):
+            continue
+        rels_name, have = _rels_of(part), {}
+        try:
+            if rels_name in out:
+                for r in ET.fromstring(out[rels_name]):
+                    have[r.get("Id")] = r
+            if b"officeDocument/2006/relationships" in data:
+                for el in ET.fromstring(data).iter():
+                    for k, v in el.attrib.items():
+                        if k.startswith(R_NS) and v and v not in have:
+                            bad.add(f"{part}: {v}")
+        except ET.ParseError as e:
+            bad.add(f"{part}: not readable XML ({e})")
+            continue
+        for rid, r in have.items():
+            target = (r.get("Target") or "").split("#")[0]
+            if (r.get("TargetMode") or "") == "External" or not target:
+                continue
+            names = {_resolve(part, target), _resolve(part, urllib.parse.unquote(target))}
+            if not names & set(out):
+                bad.add(f"{part}: {rid} ({target})")
+    return bad
+
+
 def build(master, copy, spec):
     """(the copy's new package as bytes, kept, dropped): the master's content filtered for the copy, in the master's
     package, with the copy's own properties and SharePoint columns."""
@@ -429,12 +466,17 @@ def build(master, copy, spec):
         order = [i.filename for i in z.infolist()]
     doc, kept, dropped = filter_body(m["word/document.xml"].decode("utf-8"), styles, spec.get("keep"), spec.get("drop"))
     out = dict(m)
+    already = broken_refs(m)                    # the master's own dangling links aren't the filter's doing
     out["word/document.xml"] = doc.encode("utf-8")
     prune_package(out)
     left = leftovers(out)
     if left:
         raise Stop(f"the copy would still carry what its sections don't refer to ({', '.join(left[:5])}), so it "
                    "isn't written")
+    lost = sorted(broken_refs(out) - already)
+    if lost:
+        raise Stop(f"the copy would refer to a picture or part it no longer has ({', '.join(lost[:5])}), so it isn't "
+                   "written")
     order = [n for n in order if n in out]
     # the copy's identity: its own customXml (SharePoint's columns, the Document ID among them) instead of the master's
     for n in [n for n in out if n.startswith("customXml/")]:
@@ -494,8 +536,39 @@ def build(master, copy, spec):
 
 
 # ---------------------------------------------------------------- text by section, for plans and drift
+MARK = "\x1f"       # between a heading and its place among headings of the same name: never in a heading's own text
+
+
+def label(key):
+    """A section's key as people read it: "Risks", or "Risks (no. 2)" for the second of that name."""
+    name, _, n = key.partition(MARK)
+    return f"{name} (no. {n})" if n else name
+
+
+def sections_of(rec):
+    """The sections a push recorded, or None when RECORD has none to compare with. A record from before 1.8.45 wrote
+    the second "Risks" as "Risks #2"; in order, that's the second Risks (a heading really called "Risks #2" then shows
+    as edited, once)."""
+    got = rec.get("sections") if isinstance(rec, dict) else None
+    if not isinstance(got, dict) or not got:
+        return None
+    if rec.get("keys") == 2:
+        return got
+    out, seen = {}, {}
+    for k, v in got.items():
+        m = re.fullmatch(r"(.+) #(\d+)", k, re.S)
+        if m and seen.get(m.group(1), 0) == int(m.group(2)) - 1 > 0:
+            seen[m.group(1)] += 1
+            k = f"{m.group(1)}{MARK}{m.group(2)}"
+        else:
+            seen[k] = seen.get(k, 0) + 1
+        out[k] = v
+    return out
+
+
 def section_hashes(data_or_path):
-    """{level-1 heading (or "(cover)"): hash of its text} for a .docx path or bytes."""
+    """{level-1 heading (or "(cover)"): hash of its text} for a .docx path or bytes. The second heading of the same
+    name has its place after MARK."""
     if isinstance(data_or_path, (bytes, bytearray)):
         fd, tmp = tempfile.mkstemp(suffix=".docx")
         with os.fdopen(fd, "wb") as f:
@@ -504,14 +577,15 @@ def section_hashes(data_or_path):
             return section_hashes(tmp)
         finally:
             os.unlink(tmp)
-    out, cur, buf, seen = {}, "(cover)", [], {}
+    out, cur, buf, seen = {}, "(cover)", [], {"(cover)": 1}
     for b in dtx.blocks(data_or_path):
         if b.kind == "heading" and b.level == 1:
             out[cur] = hashlib.sha1("\n".join(buf).encode()).hexdigest()[:16]
-            # A heading used twice keeps its place (1.8.40): the second "Risks" is "Risks #2", so an edit to the first
-            # isn't hidden behind the second's hash.
-            seen[b.text] = seen.get(b.text, 0) + 1
-            cur, buf = b.text if seen[b.text] == 1 else f"{b.text} #{seen[b.text]}", []
+            # A heading used twice keeps its place (1.8.40), apart from its words (1.8.45: a heading called "Risks #2"
+            # isn't the second "Risks"), so an edit to one is never hidden behind another's hash.
+            name = b.text.replace(MARK, " ")
+            seen[name] = seen.get(name, 0) + 1
+            cur, buf = name if seen[name] == 1 else f"{name}{MARK}{seen[name]}", []
         elif b.kind != "heading" or b.level != 0:
             buf.append(re.sub(r"\s+", " ", b.text).strip())
     out[cur] = hashlib.sha1("\n".join(buf).encode()).hexdigest()[:16]
@@ -570,7 +644,8 @@ def load_state(master):
     p = state_path(master)
     try:
         st = json.loads(p.read_text(encoding="utf-8"))
-        if not isinstance(st, dict) or not isinstance(st.get("copies", {}), dict):
+        if not isinstance(st, dict) or not isinstance(st.get("copies"), dict) \
+                or not all(isinstance(c, dict) for c in st["copies"].values()):
             raise ValueError("not a derive record")
         return st
     except FileNotFoundError:
@@ -609,14 +684,16 @@ def plan(master, copies, only=None):
         new = section_hashes(data)
         now = section_hashes(spec["path"]) if spec["path"].exists() else {}
         changed, added, removed = diff(now, new)
-        last = (st.get("copies") or {}).get(name, {}).get("sections")
+        last = sections_of(st["copies"].get(name))
         edited = None
         if last is not None and now:
             ec, ea, er = diff(last, now)
             edited = ec + ea + er
         rows.append({"copy": name, "file": str(spec["path"]), "exists": spec["path"].exists(), "kept": kept,
-                     "dropped": dropped, "would_change": changed, "would_add": added, "would_remove": removed,
-                     "edited_since_push": edited, "pushed": (st.get("copies") or {}).get(name, {}).get("pushed")})
+                     "dropped": dropped, "would_change": [label(k) for k in changed],
+                     "would_add": [label(k) for k in added], "would_remove": [label(k) for k in removed],
+                     "edited_since_push": None if edited is None else [label(k) for k in edited],
+                     "baseline": last is not None, "pushed": st["copies"].get(name, {}).get("pushed")})
     return rows
 
 
@@ -637,24 +714,32 @@ def show_plan(rows):
         if r["edited_since_push"]:
             print(f"  EDITED DIRECTLY since the push of {r['pushed']}: {', '.join(r['edited_since_push'])} "
                   "(push skips it unless --force)")
+        elif ch and not r["baseline"]:
+            print("  no record of what the last push wrote, so an edit made in the copy can't be told from the master's "
+                  "change (push skips it unless --force)")
 
 
 def cmd_drift(master, copies):
     st = load_state(master)
     rows, master_now = [], section_hashes(master)
     for name, spec in copies.items():
-        rec = (st.get("copies") or {}).get(name)
-        if not rec:
+        rec = st["copies"].get(name)
+        if rec is None:
             rows.append({"copy": name, "state": "never pushed"})
+            continue
+        last = sections_of(rec)
+        if last is None:
+            rows.append({"copy": name, "state": "no record of what the last push wrote", "pushed": rec.get("pushed")})
             continue
         data, _k, _d = build(master, spec["path"], spec)
         derived = section_hashes(data)
-        mc, ma, mr = diff(rec.get("sections") or {}, derived)
+        mc, ma, mr = diff(last, derived)
         now = section_hashes(spec["path"]) if spec["path"].exists() else {}
-        ec, ea, er = diff(rec.get("sections") or {}, now) if now else ([], [], [])
+        ec, ea, er = diff(last, now) if now else ([], [], [])
         state = ("both changed" if (mc or ma or mr) and (ec or ea or er) else "master changed" if (mc or ma or mr)
                  else "copy edited directly" if (ec or ea or er) else "in step")
-        rows.append({"copy": name, "state": state, "master_changed": mc + ma + mr, "copy_edited": ec + ea + er,
+        rows.append({"copy": name, "state": state, "master_changed": [label(k) for k in mc + ma + mr],
+                     "copy_edited": [label(k) for k in ec + ea + er],
                      "pushed": rec.get("pushed"), "missing": not spec["path"].exists()})
     return rows, len(master_now)
 
@@ -685,7 +770,13 @@ def cmd_push(master, copies, only, yes, force):
                   "carry the edit into the master, or --force to overwrite it")
             failed += 1
             continue
-        if not (r["would_change"] or r["would_add"] or r["would_remove"]) and (st.get("copies") or {}).get(name):
+        differs = r["would_change"] or r["would_add"] or r["would_remove"]
+        if differs and not r["baseline"] and not force:
+            print(f"{name}: skipped: it differs from the master ({', '.join(differs[:6])}) and there's no record of what "
+                  "the last push wrote, so an edit made in it would be lost unseen; compare the two, then --force")
+            failed += 1
+            continue
+        if not differs and r["baseline"]:
             print(f"{name}: in step; nothing to write")
             continue
         data, _k, _d = build(master, spec["path"], spec)
@@ -704,8 +795,8 @@ def cmd_push(master, copies, only, yes, force):
             failed += 1
             continue
         scratch.unlink()
-        st.setdefault("copies", {})[name] = {"file": str(spec["path"]), "pushed": dt.datetime.now().isoformat(
-            timespec="seconds"), "sections": section_hashes(data)}
+        st["copies"][name] = {"file": str(spec["path"]), "pushed": dt.datetime.now().isoformat(
+            timespec="seconds"), "keys": 2, "sections": section_hashes(data)}
         save_state(master, st)
         print(f"{name}: written in place ({spec['path'].name}); then: kit-inplace check \"{spec['path']}\"")
     return 1 if failed else 0

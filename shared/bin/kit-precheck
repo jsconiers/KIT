@@ -19,8 +19,8 @@ PROJECT is a folder under <library root>/artifacts/ or a path. The checks, each 
   figures       kit-legibility      figure text that prints under 7 pt                                    note
 
 A check that doesn't apply (no facts sheet, no page budget, a Markdown draft for the Word-only ones, no IA for the
-drift check) is skipped with the reason. A check that applies but couldn't run (it timed out, or its command isn't
-installed) is "unavailable", and the draft isn't ready for review while a blocking one is (1.8.40). Exit 0 when nothing
+drift check) is skipped with the reason. A check that applies but couldn't run (it timed out, its command isn't
+installed, or the template it needs is missing or damaged) is "unavailable", and the draft isn't ready for review while a blocking one is (1.8.40). Exit 0 when nothing
 must be fixed first, 1 when something must or a blocking check couldn't run, 2 a usage problem. --write saves the
 checklist as PROJECT/reviews/precheck-<draft>-YYYY-MM-DD.md, where the reviewer finds it. It changes no document.
 The GDS and IA writers run it before they hand a draft on, and report what's left.
@@ -114,8 +114,10 @@ def precheck(project, draft, kind, ia):
         code, out = run([cmd] + args)
         # A check that applies but couldn't run (it timed out, or isn't installed) is "unavailable", not skipped
         # (1.8.40): a blocking one leaves the draft not ready, since nothing checked it.
-        if code is None:
-            rows.append({"check": name, "command": cmd, "result": "unavailable", "detail": out,
+        # So is one whose template or draft can't be read (kit-templatecheck's exit 4, 1.8.45).
+        if code is None or (code == 4 and cmd == "kit-templatecheck"):
+            rows.append({"check": name, "command": cmd, "result": "unavailable",
+                         "detail": out if code is None else first(out) or f"{cmd} exit {code}",
                          "blocking": weight != "note"})
         elif code == 0:
             rows.append({"check": name, "command": cmd, "result": "pass", "detail": ""})

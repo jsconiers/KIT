@@ -121,6 +121,30 @@ try:
         pc.main(["ledger", "Ledger GDS v0.1.md"])
     ok("couldn't run, so it isn't ready yet" in said.getvalue() and "N/A" in said.getvalue(),
        "and the checklist says so", said.getvalue())
+    # 1.8.45 (N26): the real command, with the template missing, damaged, and not set
+    ctx = pathlib.Path(ENV["KIT_CONTEXT_DIR"]) if ENV.get("KIT_CONTEXT_DIR") else pathlib.Path(ENV["KIT_DIR"]) / "memory/context"
+    ctx.mkdir(parents=True, exist_ok=True)
+    writing = ctx / "writing.md"
+    had = writing.read_text() if writing.exists() else None
+    pc.run = real_run
+    broken = T / "gds-template.docx"
+    for state in ("missing", "damaged", "not set"):
+        if state == "damaged":
+            broken.write_bytes(b"not a Word file")
+        writing.write_text("" if state == "not set" else f"- **Templates:** GDS: `{broken}`\n")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            rc = pc.main(["ledger", "Ledger GDS v0.1.md", "--json"])
+        d = json.loads(said.getvalue())
+        got = {c["check"]: c for c in d["checks"]}["template"]
+        want = ("skipped", 0) if state == "not set" else ("unavailable", 1)
+        ok((got["result"], d["unavailable"]) == want and d["complete"] is (state == "not set")
+           and (state == "not set" or (rc == 1 and not d["ready_for_review"])),
+           f"N26: a template {state}: {want[0]}", (rc, got, d["ready_for_review"]))
+    if had is None:
+        writing.unlink()
+    else:
+        writing.write_text(had)
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

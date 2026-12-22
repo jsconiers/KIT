@@ -91,7 +91,7 @@ ok(rc == 2 and "writing.md" in err, "no Decks line: says so", err)
 rc, out, err = run(on)
 ok(rc == 0 and "team-deck.pptx" in out, "the Decks line's template, read from the library root", out + err)
 rc, out, err = run(on, "--template", TMP / "missing.potx")
-ok(rc == 2 and "template not found" in err, "a missing template: exit 2", err)
+ok(rc == 4 and "template not found" in err, "a missing template: exit 4 (nothing was checked)", err)
 
 # a Word draft: which template it was built on
 tdoc = F.docx(TMP / "IA-template.dotx", [("h1", "1 Purpose"), ("p", "x"), ("h1", "2 Scope"), ("p", "y")])

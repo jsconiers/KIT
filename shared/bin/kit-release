@@ -73,7 +73,17 @@ step's result as it happens. Run --publish-only again after a step failed (the r
 remote against that record: the branch that already holds the commit and a tag already at the commit count as done,
 and only the missing steps run; a tag there at another commit, a record made for another destination or commit, or
 another Kit's claim stops it with nothing pushed. The claims check knows its own tag: one the remote has at this
-release's commit is a publish to finish, not another Kit's release. If a step after the edits fails, the edits are put back. The Word and PDF copies of docs/*.md
+release's commit is a publish to finish, not another Kit's release.
+
+What's published is what was built (1.8.45): a release counts as done only when each of its files is byte for byte the
+one here (GitHub's SHA-256 for it, or the file downloaded to compare) and its notes are the changelog's. A draft with a
+wrong file or wrong notes gets the right ones, and is read back before it's made public; one holding a file this
+release doesn't have, or a published release that differs, stops it, since Kit never replaces what's published. A
+remote that reads from one repository and pushes to another, or pushes to several, is refused, since what's there
+couldn't be checked. The record, the messages, and RELEASE_URL never hold a URL's sign-in. --dry-run changes nothing in
+the release folder.
+
+If a step after the edits fails, the edits are put back. The Word and PDF copies of docs/*.md
 aren't rebuilt here unless --build-docs gives a command that does it: it runs in the clone after the edits, and
 whatever it changes in docs/ goes in the release commit. Otherwise it says when they still describe the old
 version. --trailer adds a line to the end of the commit message (repeatable). Standard library and git only;
@@ -89,6 +99,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -104,7 +115,7 @@ class Stop(Exception):
 def git(repo, *args, check=True):
     r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
     if check and r.returncode != 0:
-        raise Stop(f"git {' '.join(args)} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        raise Stop(f"git {' '.join(args)} failed: {redact((r.stderr or r.stdout).strip()[:300])}")
     return r.stdout.strip()
 
 
@@ -460,27 +471,46 @@ HOSTED = re.compile(r"^(?:https?://(?:[^/\s@]+@)?|ssh://(?:[^/\s@]+@)?|[^/\s@]+@
                     r"(?::\d+)?[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
 
+def place(remote, url):
+    """{"remote", "url", "repo"} for one URL. The URL is kept without its sign-in or anything after a "?" (1.8.45):
+    it's written to release-VERSION.json, printed, and handed to RELEASE_PUSH_CMD."""
+    m = HOSTED.match(url)
+    safe = no_sign_in(url)
+    if not m:
+        return {"remote": remote, "url": safe, "repo": ""}
+    host = m.group(1).lower()
+    return {"remote": remote, "url": safe,
+            "repo": f"{m.group(2)}/{m.group(3)}" if host == "github.com" else f"{host}/{m.group(2)}/{m.group(3)}"}
+
+
 def destination(repo, remote):
     """Where the whole release goes, resolved once (1.8.41): {"remote", "url", "repo"}. The URL is where a push to
-    REMOTE really goes (its push URL, with any insteadOf applied); "repo" is that repository as gh names it (OWNER/NAME
-    on github.com, HOST/OWNER/NAME on another host), or "" for a path or a URL gh can't name."""
-    r = subprocess.run(["git", "-C", str(repo), "remote", "get-url", "--push", remote], capture_output=True, text=True)
-    url = r.stdout.strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else ""
-    if not url:
+    REMOTE really goes (its push URL, with any insteadOf applied), its sign-in left out; "repo" is that repository as
+    gh names it (OWNER/NAME on github.com, HOST/OWNER/NAME on another host), or "" for a path or a URL gh can't name.
+    What's there already is read through the same remote, so one that reads from another repository than it pushes to,
+    or pushes to several, is refused (1.8.45)."""
+    def urls(*how):
+        r = subprocess.run(["git", "-C", str(repo), "remote", "get-url", "--all", *how, remote], capture_output=True,
+                           text=True)
+        return [place(remote, u.strip()) for u in r.stdout.splitlines() if u.strip()] if r.returncode == 0 else []
+    push, fetch = urls("--push"), urls()
+    if not push:
         raise Stop(f"there's no remote {remote!r} in {repo} (--remote names one of the clone's remotes)")
-    m = HOSTED.match(url)
-    if not m:
-        return {"remote": remote, "url": url, "repo": ""}
-    host = m.group(1).lower()
-    return {"remote": remote, "url": url,
-            "repo": f"{m.group(2)}/{m.group(3)}" if host == "github.com" else f"{host}/{m.group(2)}/{m.group(3)}"}
+    if any(not same_place(push[0], p) for p in push[1:]):
+        raise Stop(f"{remote} pushes to more than one repository ({', '.join(p['repo'] or p['url'] for p in push)}), so "
+                   "what's on each can't be told apart: nothing pushed (give each its own remote, and name one)")
+    if fetch and not same_place(push[0], fetch[0]):
+        raise Stop(f"{remote} reads from {fetch[0]['repo'] or fetch[0]['url']} but pushes to "
+                   f"{push[0]['repo'] or push[0]['url']}, so what's already published can't be checked: nothing pushed "
+                   "(give each its own remote, and name the one to publish to)")
+    return push[0]
 
 
 def same_place(a, b):
     """Whether two recorded destinations are the same repository (the same OWNER/NAME, or else the same URL)."""
     if a.get("repo") and b.get("repo"):
         return a["repo"].lower() == b["repo"].lower()
-    return a.get("url") == b.get("url")
+    return no_sign_in(a.get("url")) == no_sign_in(b.get("url"))
 
 
 def remote_tag_at(repo, remote, version):
@@ -516,25 +546,63 @@ def remote_branch_has(repo, remote, branch, commit):
 
 
 def release_state(gh, dest, version, repo):
-    """The GitHub release for vVERSION as gh sees it: None when there's none, else {"draft": bool, "assets":
-    {name: size}}; raises Stop when gh says there is one but not what it holds."""
-    cmd = [gh, "release", "view", f"v{version}", "--json", "isDraft,assets"] + (["--repo", dest["repo"]]
-                                                                              if dest["repo"] else [])
+    """The GitHub release for vVERSION as gh sees it: None when there's none, else {"draft": bool, "body": its notes,
+    "assets": {name: (size, SHA-256 or "" when gh gives none)}}; raises Stop when gh says there is one but not what it
+    holds."""
+    cmd = [gh, "release", "view", f"v{version}", "--json", "isDraft,assets,body"] + (["--repo", dest["repo"]]
+                                                                                   if dest["repo"] else [])
     r = subprocess.run(cmd, cwd=str(repo), capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         return None
     try:
         got = json.loads(r.stdout)
-        return {"draft": bool(got.get("isDraft")),
-                "assets": {a["name"]: int(a.get("size") or 0) for a in got.get("assets") or []}}
+        return {"draft": bool(got.get("isDraft")), "body": str(got.get("body") or ""),
+                "assets": {a["name"]: (int(a.get("size") or 0), str(a.get("digest") or "").lower().partition("sha256:")[2])
+                           for a in got.get("assets") or []}}
     except (ValueError, TypeError, KeyError, AttributeError):
         raise Stop(f"gh says there's a release v{version} on {dest['repo'] or dest['url']} but not what it holds; "
                    "look at it on GitHub (nothing else was pushed)")
 
 
+def differing(gh, dest, version, repo, rel, files):
+    """The FILES whose copy in the release isn't the same, byte for byte (1.8.45): by size, then the SHA-256 GitHub
+    gives, or the file itself, downloaded, when it gives none."""
+    bad = []
+    for f in files:
+        if f.name not in rel["assets"]:
+            continue
+        size, digest = rel["assets"][f.name]
+        if size == f.stat().st_size and not digest:
+            with tempfile.TemporaryDirectory(prefix="kit-release-") as tmp:
+                r = subprocess.run([gh, "release", "download", f"v{version}", "--pattern", f.name, "--dir", tmp]
+                                   + (["--repo", dest["repo"]] if dest["repo"] else []), cwd=str(repo),
+                                   capture_output=True, text=True, timeout=600)
+                got = pathlib.Path(tmp) / f.name
+                if r.returncode != 0 or not got.is_file():
+                    raise Stop(f"{f.name} in the release v{version} couldn't be read back to compare "
+                               f"({redact((r.stderr or r.stdout).strip()) or 'no file came'}); nothing changed")
+                digest = sha256(got)
+        if size != f.stat().st_size or digest != sha256(f):
+            bad.append(f)
+    return bad
+
+
+def same_notes(a, b):
+    """Whether two release notes say the same: line endings and space at the ends of lines aside."""
+    def tidy(t):
+        return "\n".join(ln.rstrip() for ln in (t or "").replace("\r\n", "\n").strip().split("\n"))
+    return tidy(a) == tidy(b)
+
+
+def no_sign_in(url):
+    """A URL without its user name, password, or token, and without anything after a "?" or "#"."""
+    url = re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]*@", r"\1", url or "")
+    return re.sub(r"[?#].*$", "", url) if "://" in url else re.sub(r"^(?!git@)[^/\s@:]+@(?=[^/\s]+:)", "", url)
+
+
 def redact(text):
-    """A failure's detail for the record: no user name or token in a URL."""
-    return re.sub(r"://[^/\s@]+@", "://", text or "")[-300:]
+    """What git or gh said, to print or record: no user name or token in a URL."""
+    return re.sub(r"(://[^\s?#]*)[?#]\S*", r"\1", re.sub(r"://[^/\s]+@", "://", text or ""))[-300:]
 
 
 def record_step(manifest, step, state, detail=""):
@@ -561,12 +629,25 @@ def earlier_record(manifest, dest, commit):
     were = old.get("destination") or {}
     if pushed and were and (not same_place(were, dest) or old.get("commit") != commit):
         raise Stop(f"{manifest.name} says an earlier publish of this version already pushed {', '.join(pushed)} to "
-                   f"{were.get('repo') or were.get('url')} at {str(old.get('commit'))[:7]}, not {dest['repo'] or dest['url']}"
+                   f"{were.get('repo') or no_sign_in(were.get('url'))} at {str(old.get('commit'))[:7]}, not {dest['repo'] or dest['url']}"
                    f" at {commit[:7]}: nothing pushed (move the file aside if that's what you mean)")
     return steps
 
 
 def publish(repo, version, branch, out_dir, remote, dry, how=""):
+    """Scan, then push the branch and the tag and make the release, whichever aren't there yet. DRY works on a copy of
+    the release folder's files, so a preview changes nothing in it (1.8.45)."""
+    if not dry:
+        return publish_from(repo, version, branch, out_dir, out_dir, remote, False, how)
+    with tempfile.TemporaryDirectory(prefix="kit-release-") as tmp:
+        work = pathlib.Path(tmp).resolve()
+        for f in (sorted(out_dir.glob(f"*-{version}*")) if out_dir.is_dir() else []):
+            if f.is_file():
+                shutil.copy2(f, work / f.name)
+        return publish_from(repo, version, branch, work, out_dir, remote, True, how)
+
+
+def publish_from(repo, version, branch, out_dir, shown_dir, remote, dry, how):
     if not git(repo, "tag", "--list", f"v{version}"):
         raise Stop(f"there's no tag v{version} to publish")
     commit = git(repo, "rev-parse", f"v{version}^{{commit}}")      # resolved once: what's scanned is what's pushed
@@ -603,16 +684,28 @@ def publish(repo, version, branch, out_dir, remote, dry, how=""):
     if how and not sig.exists() and not dry:
         sig = sign_zip(zpath, how)
     files = [zpath, sha] + ([sig] if sig.exists() else [])
+    where = dest["repo"] or dest["url"]
     rel = release_state(gh, dest, version, repo) if there else None
     missing = [f for f in files if rel is not None and f.name not in rel["assets"]]
-    redo = [f for f in files if rel is not None and rel["draft"] and f.name in rel["assets"]
-            and rel["assets"][f.name] != f.stat().st_size]
+    redo = differing(gh, dest, version, repo, rel, files) if rel is not None else []
+    said = release_notes(repo, version)
+    notes_differ = rel is not None and not same_notes(rel["body"], said)
+    others = sorted(set(rel["assets"]) - {f.name for f in files}) if rel is not None else []
+    if rel is not None and not rel["draft"] and (redo or notes_differ):
+        raise Stop(f"v{version} is published on {where}, but not as this release: "
+                   + "; ".join([f"{f.name} there isn't the file here" for f in redo]
+                               + (["its notes aren't the changelog's"] if notes_differ else []))
+                   + ". Nothing changed; look at it on GitHub (Kit never replaces what's published)")
+    if rel is not None and rel["draft"] and others:
+        raise Stop(f"the draft release v{version} on {where} also holds {', '.join(others[:5])}, which this release "
+                   "doesn't have, so it isn't made public: nothing changed. Take it off the draft, then publish again")
+    if others:
+        print(f"kit-release: the release on {where} also holds {', '.join(others[:5])}, which isn't from here")
     done = {"the branch": remote_branch_has(repo, remote, branch, commit), "the tag": bool(there),
             "the release": rel is not None and not rel["draft"] and not missing}
-    where = dest["repo"] or dest["url"]
     if all(done.values()):
         print(f"kit-release: v{version} is published on {where} already: the branch, the tag, and the release")
-        if manifest.exists():
+        if manifest.exists() and not dry:
             for step in done:
                 if (before.get(step) or {}).get("state") != "done":
                     record_step(manifest, step, "done", "found on the remote")
@@ -621,7 +714,7 @@ def publish(repo, version, branch, out_dir, remote, dry, how=""):
         print(f"kit-release: on {where} already: " + ", ".join(k for k, v in done.items() if v)
               + "; still to do: " + ", ".join(k for k, v in done.items() if not v))
     notes = out_dir / f"notes-{version}.md"
-    notes.write_text(release_notes(repo, version), encoding="utf-8")
+    notes.write_text(said, encoding="utf-8")
     ok, report = scan(repo, remote, branch, version, commit, notes)
     print(f"kit-release: scan: {report}")
     if not ok:
@@ -642,6 +735,8 @@ def publish(repo, version, branch, out_dir, remote, dry, how=""):
     else:   # there, but a draft or short of files: an upload that stopped part way. Finish it; replace nothing published
         release = ([[gh, "release", "upload", f"v{version}"] + [str(f) for f in missing + redo]
                     + (["--clobber"] if redo else []) + repo_args] if missing or redo else []) \
+            + ([[gh, "release", "edit", f"v{version}", "--notes-file", str(notes)] + repo_args]
+               if notes_differ else []) \
             + ([[gh, "release", "edit", f"v{version}", "--draft=false"] + repo_args] if rel["draft"] else [])
     steps = [("the branch", [push_cmd if push_cmd else ["git", "-C", str(repo), "push", "-q", remote,
                                                         f"{commit}:refs/heads/{branch}"]]),
@@ -653,20 +748,29 @@ def publish(repo, version, branch, out_dir, remote, dry, how=""):
             continue
         if dry:
             for cmd in cmds:
-                shown = cmd if isinstance(cmd, str) else " ".join(cmd)
+                shown = (cmd if isinstance(cmd, str) else " ".join(cmd)).replace(str(out_dir), str(shown_dir))
                 print(f"  would push {what}: {shown}" if what != "the release" else f"  would {'create' if rel is None else 'finish'} {what}: {shown}")
             continue
         if what == "the release":   # the zip and the notes are still the ones recorded, and the tag hasn't moved
             check_manifest(repo, manifest)
         url = ""
         for cmd in cmds:
+            if "--draft=false" in cmd and len(cmds) > 1:   # what the uploads left there, read back before it's public
+                now = release_state(gh, dest, version, repo) or {"assets": {}, "body": ""}
+                wrong = [f.name for f in files if f.name not in now["assets"]] \
+                    + [f.name for f in differing(gh, dest, version, repo, now, files)] \
+                    + ([] if same_notes(now["body"], said) else ["the notes"])
+                if wrong:
+                    record_step(manifest, what, "failed", "the draft doesn't match: " + ", ".join(wrong))
+                    raise Stop(f"the draft release still doesn't match this one ({', '.join(wrong)}), so it isn't made "
+                               "public; the branch and the tag are pushed")
             r = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=str(repo), capture_output=True, text=True,
                                env=env)
             if r.returncode != 0:
                 record_step(manifest, what, "failed", (r.stderr or r.stdout).strip())
                 left = {"the branch": "nothing was pushed", "the tag": "the branch is pushed; the tag and the release "
                         "aren't", "the release": "the branch and the tag are pushed; the release isn't finished"}[what]
-                raise Stop(f"{what} failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-300:]}; {left}. "
+                raise Stop(f"{what} failed (exit {r.returncode}): {redact((r.stderr or r.stdout).strip())}; {left}. "
                            f"kit-release {version} --publish-only picks up from here")
             if what == "the release" and r.stdout.strip():
                 url = r.stdout.strip().splitlines()[-1]

@@ -133,7 +133,7 @@ out="$(python3 "$TOOL" "$D/notes.md" 2>&1)"; rc=$?
 [ $rc -eq 2 ] && ok "unknown type exits 2" || bad "unknown type exits 2 (got $rc)"
 has "unknown type explained" "--type IA|GDS" "$out"
 out="$(python3 "$TOOL" "$D/notes.md" --type GDS 2>&1)"; rc=$?
-[ $rc -eq 2 ] && ok "missing GDS template exits 2" || bad "missing GDS template exits 2 (got $rc)"
+[ $rc -eq 4 ] && ok "missing GDS template exits 4" || bad "missing GDS template exits 4 (got $rc)"
 has "missing template named" "template not found" "$out"
 
 # A tiny .docx draft built here: Title style, Heading styles, a field table.

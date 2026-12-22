@@ -162,8 +162,13 @@ try:
     code, out = run("push", master)
     ok(code == 0 and "nothing written" in out and "Version: 1.0" in text(main_copy), "push without --yes writes nothing",
        out)
+    was = main_copy.read_bytes(), exec_copy.read_bytes()
     code, out = run("push", master, "--yes")
-    ok(code == 0 and "main: written in place" in out and "executive: written in place" in out, "push --yes", out)
+    ok(code == 1 and out.count("no record of what the last push wrote, so an edit made in it would be lost") == 2
+       and was == (main_copy.read_bytes(), exec_copy.read_bytes()),
+       "N27: a first push over a copy that differs waits for --force", out)
+    code, out = run("push", master, "--yes", "--force")
+    ok(code == 0 and "main: written in place" in out and "executive: written in place" in out, "push --yes --force", out)
     ok("Version: 1.1" in text(main_copy) and "Key rotation outage" in text(main_copy)
        and "Thread pools" not in text(main_copy), "the main copy has the master's change, without the dropped section")
     ok(os.stat(main_copy).st_ino == ino["main"] and os.stat(exec_copy).st_ino == ino["exec"],
@@ -321,8 +326,66 @@ try:
         return path
     a = kd.section_hashes(with_risks("First risk.", "Second risk."))
     b = kd.section_hashes(with_risks("First risk, edited.", "Second risk."))
-    ok("Risks" in a and "Risks #2" in a and kd.diff(a, b)[0] == ["Risks"],
+    second = "Risks" + kd.MARK + "2"
+    ok("Risks" in a and second in a and kd.diff(a, b)[0] == ["Risks"] and kd.label(second) == "Risks (no. 2)",
        "N13: a heading used twice keeps its place, and an edit to the first is seen", (sorted(a), kd.diff(a, b)))
+
+    # N13 (1.8.45): a heading really called "Risks #2" beside two called "Risks"
+    def three(second_text, literal):
+        d = tparts["word/document.xml"].decode().replace(
+            p("Risks", "Heading1") + p("Vendor rate limits."),
+            p("Risks", "Heading1") + p("First.") + p("Risks", "Heading1") + p(second_text)
+            + p("Risks #2", "Heading1") + p(literal))
+        path = LIB / "three.docx"
+        with zipfile.ZipFile(path, "w") as z:
+            for n, v in tparts.items():
+                z.writestr(n, d.encode() if n == "word/document.xml" else v)
+        return kd.section_hashes(path)
+    base = three("Second.", "Literal.")
+    ok(kd.diff(base, three("Second, edited.", "Literal."))[0] == [second]
+       and kd.diff(base, three("Second.", "Literal, edited."))[0] == ["Risks #2"],
+       "N13: an edit to either is seen, and told apart", sorted(base))
+    old = {"sections": {"(cover)": "0", "Risks": "1", "Ops": "2", "Risks #2": "3", "Phase #2": "4"}}
+    ok(list(kd.sections_of(old)) == ["(cover)", "Risks", "Ops", second, "Phase #2"],
+       "a history from before 1.8.45 is read by its places", kd.sections_of(old))
+    # N27 (1.8.45): a readable history without a baseline
+    import json
+    (LIB / "Payments GDS (master).derive.json").write_text(good_manifest)
+    hist = next((T / "derive").glob("*.json"))
+    kept_hist, kept_copy = hist.read_text(), exec_copy.read_bytes()
+    with zipfile.ZipFile(exec_copy) as z:
+        cparts = {i.filename: z.read(i.filename) for i in z.infolist()}
+    cparts["word/document.xml"] = cparts["word/document.xml"].replace(b"Vendor rate limits.", b"Edited by hand.")
+    with zipfile.ZipFile(exec_copy, "w") as z:
+        for n, v in cparts.items():
+            z.writestr(n, v)
+    edited_copy = exec_copy.read_bytes()
+    for bad, what in (("{}", "an empty record"), ('{"copies": {"executive": []}}', "a copy's record of another kind")):
+        hist.write_text(bad)
+        code, out = run("push", master, "--yes", "--only", "executive")
+        ok(code == 2 and "can't be read" in out and exec_copy.read_bytes() == edited_copy, f"N27: {what} stops it", out)
+    for bad in ({}, {"pushed": "2026-12-01"}, {"pushed": "2026-12-01", "sections": {}}):
+        hist.write_text(json.dumps({"master": str(master), "copies": {"executive": bad}}))
+        code, out = run("push", master, "--yes", "--only", "executive")
+        ok(code == 1 and "executive: skipped: it differs" in out and exec_copy.read_bytes() == edited_copy,
+           "N27: a copy's record without its sections: not overwritten", out)
+        code, out = run("drift", master)
+        ok(code == 1 and "executive: no record of what the last push wrote" in out, "and drift says so", out)
+    exec_copy.write_bytes(kept_copy)
+    hist.write_text(kept_hist)
+    # R18 (1.8.45): the check on the filter: every picture a kept part refers to is there
+    REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pic = {"word/document.xml": f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                                f'xmlns:r="{REL}"><a r:embed="rId5"/></w:document>'.encode(),
+           "word/_rels/document.xml.rels": (f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+                                            f'relationships"><Relationship Id="rId5" Type="{REL}/image" '
+                                            'Target="media/image%201.png"></Relationship></Relationships>').encode(),
+           "word/media/image 1.png": b"x"}
+    ok(not kd.broken_refs(pic), "R18: a picture that's there is fine, however its relationship is written",
+       kd.broken_refs(pic))
+    ok(kd.broken_refs({k: v for k, v in pic.items() if "media" not in k})
+       and kd.broken_refs({k: v for k, v in pic.items() if "_rels" not in k}),
+       "R18: a picture or a relationship that's gone is caught")
     # N27: a damaged history stops plan and push; save keeps the last good one
     stfiles = [f for f in (T / "derive").glob("*.json")]
     ok(stfiles and all(f.with_name(f.name + ".prev").exists() for f in stfiles),

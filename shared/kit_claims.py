@@ -44,7 +44,8 @@ STALE_DAYS = 30
 
 
 class ClaimError(Exception):
-    pass
+    def __init__(self, said=""):        # what git said, without a sign-in or a token from the remote's URL (1.8.45)
+        super().__init__(re.sub(r"(://[^\s?#]*)[?#]\S*", r"\1", re.sub(r"://[^/\s]+@", "://", str(said))))
 
 
 def vt(v):

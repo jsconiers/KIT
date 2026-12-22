@@ -6,6 +6,7 @@ steps, and finishes a draft an upload left behind; a tag on the remote at anothe
 push or scan command with a remote other than origin, and a record for another destination all stop it with nothing
 pushed. The remote looks like GitHub (ssh://github.com/acme/kit.git) but a stand-in ssh serves it from a bare
 repository here, and a stand-in gh keeps its releases in a file. python3 tests/test_release_resume.py"""
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -49,7 +50,7 @@ fake_ssh.write_text(
     "os.execvp('git', ['git', cmd[0][4:], where])\n")
 gh = BIN / "gh"
 gh.write_text(r'''#!/usr/bin/env python3
-import json, os, pathlib, sys
+import hashlib, json, os, pathlib, sys
 args = sys.argv[1:]
 with open(os.environ["GH_LOG"], "a") as f:
     f.write(" ".join(os.path.basename(a) if os.path.isfile(a) else a for a in args) + "\n")
@@ -70,35 +71,50 @@ for a in args[3:]:
     if a.startswith("--"):
         break
     files.append(a)
+def asset(path):
+    b = open(path, "rb").read()
+    return {"size": len(b), "sha": hashlib.sha256(b).hexdigest(), "data": b.hex()}
+def body():
+    return open(args[args.index("--notes-file") + 1]).read() if "--notes-file" in args else None
 def save():
     state.write_text(json.dumps(st))
 if args[:2] == ["release", "view"]:
     if key not in st:
         print("release not found", file=sys.stderr)
         sys.exit(1)
-    print(json.dumps({"isDraft": st[key]["draft"], "assets": [{"name": n, "size": s} for n, s in st[key]["assets"].items()]}))
+    kept = st[key]["assets"]
+    print(json.dumps({"isDraft": st[key]["draft"], "body": st[key].get("body", ""), "assets": [dict(
+        {"name": n, "size": a["size"]}, **({} if os.environ.get("GH_NO_DIGEST") else {"digest": "sha256:" + a["sha"]}))
+        for n, a in kept.items()]}))
+    sys.exit(0)
+if args[:2] == ["release", "download"] and key in st:
+    a = st[key]["assets"][args[args.index("--pattern") + 1]]
+    with open(os.path.join(args[args.index("--dir") + 1], args[args.index("--pattern") + 1]), "wb") as f:
+        f.write(bytes.fromhex(a["data"]))
     sys.exit(0)
 if args[:2] == ["release", "create"]:
     if fail == "create":
         print("HTTP 502: upload failed (https://user" + ":hidden" + "@github.com)", file=sys.stderr)
         sys.exit(1)
-    st[key] = {"draft": True, "assets": {}}
+    st[key] = {"draft": True, "assets": {}, "body": body()}
     for n, f in enumerate(files):
         if fail == "partial" and n == 1:
             save()
             print("HTTP 502: upload of the second file failed; cleaning up the draft failed", file=sys.stderr)
             sys.exit(1)
-        st[key]["assets"][os.path.basename(f)] = os.path.getsize(f)
+        st[key]["assets"][os.path.basename(f)] = asset(f) if fail != "badupload" else dict(asset(f), sha="0" * 64)
     st[key]["draft"] = False
     save()
     print(f"https://github.com/{repo}/releases/tag/{args[2]}")
     sys.exit(0)
 if args[:2] == ["release", "upload"] and key in st:
     for f in files:
-        st[key]["assets"][os.path.basename(f)] = os.path.getsize(f)
+        st[key]["assets"][os.path.basename(f)] = asset(f) if fail != "badupload" else dict(asset(f), sha="0" * 64)
     save()
     sys.exit(0)
 if args[:2] == ["release", "edit"] and key in st:
+    if body() is not None:
+        st[key]["body"] = body()
     if "--draft=false" in args:
         st[key]["draft"] = False
     save()
@@ -263,9 +279,10 @@ calls = gh_calls()
 rel = releases().get("acme/kit:v1.0.2", {})
 ok(r.returncode == 0 and "finished the release v1.0.2 on acme/kit" in r.stdout and rel.get("draft") is False
    and len(rel.get("assets", {})) == 2, "the draft is finished", r.stdout + r.stderr + str(rel))
-ok([c.split()[:2] for c in calls] == [["release", "view"], ["release", "upload"], ["release", "edit"]]
-   and ".zip.sha256" in calls[1] and ".zip " not in calls[1] + " " and "--draft=false" in calls[2],
-   "only the missing file is uploaded, then the draft made public", calls)
+ok([c.split()[:2] for c in calls] == [["release", "view"], ["release", "upload"], ["release", "view"],
+                                      ["release", "edit"]]
+   and ".zip.sha256" in calls[1] and ".zip " not in calls[1] + " " and "--draft=false" in calls[3],
+   "only the missing file is uploaded, the draft read back, then made public", calls)
 ok(record("1.0.2")["steps"]["the release"].get("detail") == "finished: 1 file(s) uploaded, made public",
    "the record says what finishing did", record("1.0.2")["steps"])
 
@@ -328,6 +345,118 @@ r = cut("1.0.6", "sixth change")
 r = run("1.0.6", "--publish-only")
 ok(r.returncode == 0 and "acme/kit:v1.0.6" in releases() and "someone/kit:v1.0.6" not in releases()
    and refs(OTHER) == "", "with an upstream remote too, origin's release still goes to origin", r.stdout + r.stderr)
+
+# 8. what's there must be this release's files and notes, byte for byte (1.8.45, R09)
+KEY = "acme/kit:v1.0.6"
+ZIP6 = next(n for n in releases()[KEY]["assets"] if n.endswith(".zip"))
+good = GHSTATE.read_text()
+
+
+def there(change):
+    st = json.loads(good)
+    change(st[KEY])
+    GHSTATE.write_text(json.dumps(st))
+    GHLOG.write_text("")
+
+
+def altered(rel, size=None):
+    b = bytes.fromhex(rel["assets"][ZIP6]["data"])
+    b = b"" if size == 0 else b[:-1] + bytes([b[-1] ^ 1])
+    rel["assets"][ZIP6] = {"size": len(b), "sha": hashlib.sha256(b).hexdigest(), "data": b.hex()}
+
+
+def only_views():
+    return all(c.split()[1] in ("view", "download") for c in gh_calls())
+
+
+for what, change in (("an empty zip", lambda r: altered(r, 0)), ("a zip of the same size", altered)):
+    for extra in ({}, {"GH_NO_DIGEST": "1"}):
+        there(change)
+        r = run("1.0.6", "--publish-only", **extra)
+        ok(r.returncode == 1 and "but not as this release" in r.stderr and ZIP6 in r.stderr and only_views(),
+           f"a published release with {what}{' (gh gives no SHA-256)' if extra else ''}: refused, nothing replaced",
+           r.stdout + r.stderr + str(gh_calls()))
+there(lambda rel: rel.update(body="Other notes"))
+r = run("1.0.6", "--publish-only")
+ok(r.returncode == 1 and "its notes aren't the changelog's" in r.stderr and only_views(), "other notes: refused",
+   r.stdout + r.stderr)
+there(lambda rel: rel.update(body=rel["body"].replace("\n", "\r\n")))
+ok(run("1.0.6", "--publish-only").returncode == 0, "the same notes with Windows line endings: fine")
+there(lambda rel: (altered(rel), rel.update(draft=True, body="Other notes")))
+r = run("1.0.6", "--publish-only")
+rel = releases()[KEY]
+ok(r.returncode == 0 and rel["draft"] is False and rel["assets"] == json.loads(good)[KEY]["assets"]
+   and rel["body"] == json.loads(good)[KEY]["body"], "a draft with a same-size wrong zip and other notes: put right, "
+   "then made public", r.stdout + r.stderr + str(gh_calls()))
+there(lambda rel: (altered(rel), rel.update(draft=True)))
+r = run("1.0.6", "--publish-only", GH_FAIL="badupload")
+ok(r.returncode == 1 and "still doesn't match" in r.stderr and releases()[KEY]["draft"] is True,
+   "a draft that still doesn't match after the upload stays a draft", r.stdout + r.stderr)
+there(lambda rel: (rel["assets"].update({"other.zip": {"size": 1, "sha": "1" * 64, "data": "00"}}),
+                   rel.update(draft=True)))
+r = run("1.0.6", "--publish-only")
+ok(r.returncode == 1 and "also holds other.zip" in r.stderr and releases()[KEY]["draft"] is True and only_views(),
+   "a draft holding another file: not made public", r.stdout + r.stderr)
+
+# 9. a preview changes nothing in the release folder (R15): missing, partial, and complete
+DIST = R / "dist"
+
+
+def folder():
+    return {p.name: (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns) for p in DIST.iterdir()}
+
+
+rec6 = DIST / "release-1.0.6.json"
+for state, change in (("complete", lambda st: None), ("partial", lambda st: st[KEY].update(draft=True)),
+                      ("missing", lambda st: st.pop(KEY))):
+    st = json.loads(good)
+    change(st)
+    GHSTATE.write_text(json.dumps(st))
+    m = json.loads(rec6.read_text())
+    m["steps"] = {k: {"state": "to do"} for k in m["steps"]}
+    rec6.write_text(json.dumps(m, indent=1) + "\n")
+    was = folder()
+    r = run("1.0.6", "--publish-only", "--dry-run")
+    ok(r.returncode == 0 and folder() == was and json.loads(rec6.read_text())["steps"]["the tag"]["state"] == "to do",
+       f"--dry-run of a {state} release leaves every file as it was", r.stdout + r.stderr)
+    ok("kit-release-" not in r.stdout, "and it names the real folder", r.stdout)
+GHSTATE.write_text(good)
+shutil.move(str(DIST), str(DIST) + ".aside")
+r = run("1.0.6", "--publish-only", "--dry-run")
+ok(r.returncode == 0 and not DIST.exists(), "nor does it make the folder", r.stdout + r.stderr)
+shutil.move(str(DIST) + ".aside", str(DIST))
+
+# 10. one name, two repositories (R14): refused; two addresses of one repository: fine
+r = cut("1.0.7", "seventh change")
+sh("git", "push", "-q", "ssh://github.com/acme/kit.git", "HEAD:refs/heads/main", "v1.0.7")
+sh("git", "remote", "set-url", "--push", "origin", "ssh://github.com/acme/mirror.git")
+before = refs(MIRROR)
+r = run("1.0.7", "--publish-only", GH_WANT_REPO="acme/mirror")
+ok(r.returncode == 1 and "reads from acme/kit but pushes to acme/mirror" in r.stderr and refs(MIRROR) == before,
+   "a remote that reads from one repository and pushes to another: refused", r.stdout + r.stderr)
+sh("git", "remote", "set-url", "--push", "origin", "ssh://github.com/acme/kit.git")
+sh("git", "remote", "set-url", "--add", "--push", "origin", "ssh://github.com/acme/mirror.git")
+r = run("1.0.7", "--publish-only")
+ok(r.returncode == 1 and "pushes to more than one repository" in r.stderr and refs(MIRROR) == before,
+   "and one that pushes to two", r.stdout + r.stderr)
+sh("git", "config", "--unset-all", "remote.origin.pushurl")
+
+# 11. a sign-in in the remote's URL stays out of the record, the messages, and the push command's settings (R08)
+MARKER = "fabricated" + "marker"
+sh("git", "config", "remote.origin.url", "ssh://" + MARKER + ":pw" + MARKER + "@github.com/acme/kit.git")
+seen = TMP / "push-env.txt"
+r1 = run("1.0.7", "--publish-only", GH_FAIL="create",
+         RELEASE_PUSH_CMD=f'env > "{seen}"; git push -q origin main')
+r2 = run("1.0.7", "--publish-only")
+kept = "".join(p.read_text() for p in DIST.glob("*1.0.7*") if p.suffix in (".json", ".md"))
+ok(MARKER not in r1.stdout + r1.stderr + r2.stdout + r2.stderr + kept and "ssh://github.com/acme/kit.git" in kept,
+   "a URL's sign-in is in no message and no record", r1.stderr + r2.stderr)
+ok(not seen.exists() or MARKER not in seen.read_text(), "nor in RELEASE_PUSH_CMD's settings")
+for u, want in (("https://" + "tok" + "@h.example.com/a/b.git?key=1", "https://h.example.com/a/b.git"),
+                ("/tmp/a" + "@b/c", "/tmp/a" + "@b/c"), (SCP, SCP), ("tok" + "@h.example.com:a/b.git",
+                                                                      "h.example.com:a/b.git")):
+    ok(kr.no_sign_in(u) == want, "no_sign_in", (u, kr.no_sign_in(u)))
+
 shutil.rmtree(TMP)
 print(f"\nkit-release resume tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

@@ -390,7 +390,7 @@
     {
       "name": "kit-derive",
       "area": "arch",
-      "help": "Master-first documents: one master Word file and the copies made from it, with a manifest beside the master naming each copy's file, the sections it keeps or drops, and its title. `plan` shows what each copy would hold, `drift` the copies whose sections no longer match the master (and any edited directly), `build` writes the copies (`--out`), and `push` puts them into the shared copies through kit-inplace, skipping one edited directly unless `--force` (`--only NAME`, `--json`)",
+      "help": "Master-first documents: one master Word file and the copies made from it, with a manifest beside the master naming each copy's file, the sections it keeps or drops, and its title. `plan` shows what each copy would hold, `drift` the copies whose sections no longer match the master (and any edited directly), `build` writes the copies (`--out`), and `push` puts them into the shared copies through kit-inplace, skipping one edited directly, or one with no record of a push to compare it with, unless `--force` (`--only NAME`, `--json`)",
       "changes": {
         "build": "the copies' files",
         "push": "shared documents"

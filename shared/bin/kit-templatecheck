@@ -33,8 +33,9 @@ Relative paths are read from the library root in library.md.
 For a Word draft it also says which template the file was built on (Word's Template property), and warns
 when that's Word's blank Normal.dotm or another file than the team's template.
 
-Exit status: 0 when every required section is there, 1 when one or more is missing, 2 when the
-draft or template can't be read. Read-only, and never calls an outside service.
+Exit status: 0 when every required section is there, 1 when one or more is missing, 2 when there's nothing to
+compare with (no template set, a wrong argument), 4 when the draft or the template it should be checked against is
+missing or can't be read, so nothing was checked (1.8.45). Read-only, and never calls an outside service.
 
 A deck (.pptx), against the slide template (1.8.15):
 
@@ -44,7 +45,7 @@ A deck (.pptx), against the slide template (1.8.15):
 It compares the deck's theme (its name, colours, and heading and body fonts), slide size, and slide layouts with the
 template's, and lists each slide built on a layout the template doesn't have and the fonts typed into slides that
 aren't the theme's. "On the template" when the theme, colours, fonts, and size match and every slide's layout is
-one of the template's. Exit 0 on the template, 1 not, 2 a file can't be read.
+one of the template's. Exit 0 on the template, 1 not, 2 no slide template set, 4 a file can't be read.
 
 Across every draft (drafts built on a superseded template):
 
@@ -594,6 +595,9 @@ def deck_template_from_writing():
     return p, ""
 
 
+CANT_READ = 4      # the check applies, and a file it needs is missing or damaged: nothing was checked (1.8.45)
+
+
 def deck_main(draft, template_arg, as_json):
     if template_arg:
         template = pathlib.Path(os.path.expanduser(template_arg))
@@ -605,12 +609,12 @@ def deck_main(draft, template_arg, as_json):
             return 2
     if not template.is_file():
         print(f"kit-templatecheck: template not found: {template}", file=sys.stderr)
-        return 2
+        return CANT_READ
     try:
         r = deck_compare(draft, template)
     except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError, ValueError) as exc:
         print(f"kit-templatecheck: can't read the deck or the template: {exc}", file=sys.stderr)
-        return 2
+        return CANT_READ
     print(json.dumps(r, indent=2) if as_json else deck_report(r))
     return 0 if r["on_template"] else 1
 
@@ -921,7 +925,7 @@ def main(argv=None):
         dlines = read_lines(draft)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as exc:
         print(f"kit-templatecheck: can't read {draft}: {exc}", file=sys.stderr)
-        return 2
+        return CANT_READ
     doc_type = (a.type or "").upper() or guess_type(draft, dlines)
     if a.template:
         template = pathlib.Path(os.path.expanduser(a.template))
@@ -936,12 +940,12 @@ def main(argv=None):
             return 2
     if not template.is_file():
         print(f"kit-templatecheck: template not found: {template}", file=sys.stderr)
-        return 2
+        return CANT_READ
     try:
         r = run(draft, template, doc_type)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as exc:
         print(f"kit-templatecheck: can't read {template}: {exc}", file=sys.stderr)
-        return 2
+        return CANT_READ
     print(json.dumps(r, indent=2) if a.json else text_report(r))
     return 0 if r["ok"] else 1
 

@@ -5,6 +5,28 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+- `kit-derive push` waits for `--force` when a copy differs from the master and there's no record of what the last push
+  wrote (its first push, say). It used to overwrite the copy, and any edit made in it, without a word.
+- `kit-release` checks what's published against what was built: a release counts as done only when each file is the
+  same byte for byte and the notes are the changelog's. A draft with wrong files or notes is put right and read back
+  before it's made public, and a published release that differs stops it. It counted a release with the right file
+  names as done.
+- `kit-templatecheck` exits 4 when the draft or its template is missing or can't be read, and 2 only when there's no
+  template to compare with.
+
+### Fixed
+- `kit-release` leaves a remote URL's sign-in out of `release-VERSION.json`, its messages, and `RELEASE_URL`.
+- A remote that reads from one repository and pushes to another, or pushes to several, is refused before a publish.
+- `kit-release --publish-only --dry-run` changes nothing in the release folder.
+- `kit-derive` tells a second "Risks" section from one called "Risks #2", so an edit to either is seen.
+- `kit-derive` stops when a copy would refer to a picture or part it no longer has, however the file writes its links,
+  and when its history is readable but isn't a derive record.
+- `kit-precheck`: a template that's named but missing or damaged leaves the draft not ready. It counted as a check that
+  doesn't apply.
+
 ## [1.8.44] - 2026-12-21
 
 ### Changed
