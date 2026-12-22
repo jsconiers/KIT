@@ -64,6 +64,10 @@ RELEASE_SCAN_PATTERNS come from the environment, else Kit's
 config (KIT_DIR, default ~/Claude/Agents/kit); --remote names the remote (default origin). With --dry-run it scans
 and shows the commands, and pushes nothing. It needs gh, signed in.
 
+The checks first (1.8.47): with RELEASE_CHECKS="wait", publishing stops after the branch is pushed until every GitHub
+check on that commit has passed (the Windows tests too), and only then pushes the tag and makes the release. One that
+fails, doesn't run, or isn't finished in RELEASE_CHECKS_MIN (45) minutes stops it with nothing released.
+
 One release plan that can resume (1.8.41): the release is published to one destination, the remote's repository,
 resolved once (its URL, and for GitHub its OWNER/NAME, passed to gh with --repo, so the branch, the tag, and the
 release can't land in different repositories). RELEASE_PUSH_CMD and RELEASE_SCAN_CMD send to origin only, so with
@@ -100,6 +104,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -747,12 +752,16 @@ def publish_from(repo, version, branch, out_dir, shown_dir, remote, dry, how):
             print(f"kit-release: {what}: on {where} already")
             continue
         if dry:
+            if what == "the tag" and setting("RELEASE_CHECKS").lower() in ("wait", "on", "yes"):
+                print("  would wait for GitHub's checks on the commit to pass")
             for cmd in cmds:
                 shown = (cmd if isinstance(cmd, str) else " ".join(cmd)).replace(str(out_dir), str(shown_dir))
                 print(f"  would push {what}: {shown}" if what != "the release" else f"  would {'create' if rel is None else 'finish'} {what}: {shown}")
             continue
         if what == "the release":   # the zip and the notes are still the ones recorded, and the tag hasn't moved
             check_manifest(repo, manifest)
+        if what == "the tag" and setting("RELEASE_CHECKS").lower() in ("wait", "on", "yes"):
+            wait_for_checks(gh, dest, commit, repo, version)
         url = ""
         for cmd in cmds:
             if "--draft=false" in cmd and len(cmds) > 1:   # what the uploads left there, read back before it's public
@@ -784,6 +793,63 @@ def publish_from(repo, version, branch, out_dir, shown_dir, remote, dry, how):
             print(f"kit-release: finished the release v{version} on {where}")
     if dry:
         print("kit-release: dry run; nothing was pushed")
+
+
+BAD_CHECK = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
+
+
+def check_state(gh, dest, commit, repo):
+    """(state, names) of GitHub's checks on COMMIT: "none", "running", "failed", or "passed"."""
+    *host, owner, name = dest["repo"].split("/")
+    r = subprocess.run([gh, "api"] + (["--hostname", host[-1]] if host else [])
+                       + [f"repos/{owner}/{name}/commits/{commit}/check-runs?per_page=100"],
+                       cwd=str(repo), capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        return "unread", [redact((r.stderr or r.stdout).strip())[:200]]
+    try:
+        got = json.loads(r.stdout)
+        runs = got["check_runs"]
+        bad = sorted({str(c["name"]) for c in runs if c.get("conclusion") in BAD_CHECK})
+        waiting = sorted({str(c["name"]) for c in runs if c.get("status") != "completed"})
+        more = int(got.get("total_count") or 0) > len(runs)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return "unread", ["gh's answer wasn't a list of checks"]
+    if bad:
+        return "failed", bad
+    if waiting or more:
+        return "running", waiting
+    return ("passed" if runs else "none"), [str(c["name"]) for c in runs]
+
+
+def wait_for_checks(gh, dest, commit, repo, version):
+    """The checks on the pushed commit, Windows ones included, before the tag and the release exist (1.8.47). They run
+    on a push, so the branch goes up first; when one fails, the release isn't out yet and can be fixed and cut again."""
+    if not dest["repo"]:
+        raise Stop("RELEASE_CHECKS needs a GitHub repository to read the checks from; the branch is pushed, the tag and "
+                   "the release aren't")
+    try:
+        limit = float(setting("RELEASE_CHECKS_MIN") or 45) * 60
+        every = float(os.environ.get("RELEASE_CHECKS_EVERY") or 30)
+    except ValueError:
+        raise Stop("RELEASE_CHECKS_MIN is a number of minutes")
+    print(f"kit-release: waiting for GitHub's checks on {commit[:7]} (up to {limit / 60:g} min)", flush=True)
+    start, state, names, quiet = time.monotonic(), "none", [], 0
+    while True:
+        state, names = check_state(gh, dest, commit, repo)
+        quiet = quiet + 1 if state == "passed" else 0
+        if state == "failed" or quiet >= 2:        # passed twice running: a second workflow can start a little later
+            break
+        if time.monotonic() - start + every > limit:
+            break
+        time.sleep(every)
+    left = f"The branch is pushed; the tag and the release aren't. kit-release {version} --publish-only picks up from here"
+    if state == "failed":
+        raise Stop(f"GitHub's checks failed: {', '.join(names[:8])}. {left} once they pass; if the fix is a new commit, "
+                   f"delete the local tag v{version} and cut it again")
+    if state != "passed":
+        raise Stop({"none": "no checks ran on this commit", "running": f"the checks are still running ({', '.join(names[:5])})",
+                    "unread": f"the checks can't be read ({names[0] if names else ''})"}[state] + f". {left}")
+    print(f"kit-release: {len(names)} checks passed")
 
 
 def is_ancestor(repo, a, b):

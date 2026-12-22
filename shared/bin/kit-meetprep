@@ -29,7 +29,9 @@
                                        ## Roles
                                        - CISO: ciso@example.com; delegate: deputy@example.com (authority: memo of 1-Dec-2026)
                                        ## Said yes
-                                       - 22-Dec-2026 Architecture review board: Network, CISO delegate
+                                       - 22-Dec-2026 15:00 Architecture review board: Network, CISO delegate Lee Poe
+                                   The time is needed when a day has two of them, and the delegate's name when only
+                                   some have authority (1.8.47).
 
 Each pack goes to briefs/meetprep/<date>-<HHMM>-<slug>.md: the title and time, who's there by role
 (the organizer, invited attendees, and the roles in a matching project's stakeholder map; never
@@ -534,15 +536,15 @@ REPLY = {"declined": "declined", "decline": "declined", "no": "declined", "tenta
 
 
 def quorum_rules(text):
-    """({meeting: [(how many, [roles])]}, {role: {"who": [keys], "delegates": [(keys, authority)]}}, {(day, meeting):
-    [roles that said yes]}) from quorum.md."""
+    """({meeting: [(how many, [roles])]}, {role: {"who": [keys], "delegates": [(keys, authority)]}}, {(day, "HH:MM" or "",
+    meeting): [roles that said yes]}) from quorum.md."""
     meetings, roles, said, part = {}, {}, {}, ""
     for ln in text.splitlines():
         h = re.match(r"^#{1,4}\s+(.*?)\s*$", ln)
         if h:
             part = h.group(1).lower()
             continue
-        m = re.match(r"^\s*[-*]\s+(.+?):\s*(.+?)\s*$", ln)
+        m = re.match(r"^\s*[-*]\s+(.+?):(?!\d\d\b)\s*(.+?)\s*$", ln)       # not the colon in a time
         if not m:
             continue
         name, rest = m.group(1).strip(), m.group(2)
@@ -564,10 +566,10 @@ def quorum_rules(text):
                 elif bit.strip():
                     r["who"] += keys_of(bit)
         elif part.startswith("said"):
-            d = re.match(r"(\d{1,2}-[A-Za-z]{3}-\d{4}|\d{4}-\d{2}-\d{2})\s+(.+)$", name)
+            d = re.match(r"(\d{1,2}-[A-Za-z]{3}-\d{4}|\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?\s+(.+)$", name)
             day = kd.parse_date(d.group(1)) if d else None
             if day:
-                said.setdefault((day, d.group(2).strip().lower()), []).extend(
+                said.setdefault((day, (d.group(2) or "").zfill(5) if d.group(2) else "", d.group(3).strip().lower()), []).extend(
                     x.strip().lower() for x in rest.split(",") if x.strip())
     return meetings, roles, said
 
@@ -597,12 +599,15 @@ def reply_of(keys, replies):
     return found
 
 
-def quorum(e, title, needs, roles, said):
-    """One meeting's record: {"ready", "roles": [{role, state, by, note}], "missing": [...]}."""
+def quorum(e, title, needs, roles, said, alone=True):
+    """One meeting's record: {"ready", "roles": [{role, state, by, note}], "missing": [...]}. ALONE: it's the only one
+    with this title that day, so a yes written down with no time is for it (1.8.47)."""
     replies = [r for r in (e.get("replies") or (e["attendees"] if isinstance(e.get("attendees"), list) else []))
                if isinstance(r, dict)]
     known = any(str(r.get("response") or r.get("status") or "") for r in replies)
-    yes = said.get((e["start"].date(), title.lower()), [])
+    yes = list(said.get((e["start"].date(), e["start"].strftime("%H:%M"), title.lower()), []))
+    dayonly = said.get((e["start"].date(), "", title.lower()), [])
+    yes += dayonly if alone else []
     rows, missing, unsure = [], [], False
 
     def role(name):
@@ -610,13 +615,20 @@ def quorum(e, title, needs, roles, said):
         mine = reply_of(r["who"], replies) if r["who"] else None
         if name.lower() in yes or mine == "yes":
             return {"role": name, "state": "yes", "by": "the role", "note": ""}
-        for keys, authority in r["delegates"]:
-            if f"{name.lower()} delegate" in yes or reply_of(keys, replies) == "yes":
-                return {"role": name, "state": "yes" if authority else "delegate without authority", "by": "a delegate",
-                        "note": f"authority: {authority}" if authority else "no authority recorded for the delegate"}
-        if f"{name.lower()} delegate" in yes:
-            return {"role": name, "state": "delegate without authority", "by": "a delegate",
-                    "note": "no authority recorded for the delegate"}
+        # Every delegate who accepted counts, whatever the order they're written in (1.8.47: the first one ended it).
+        named = [y[len(name) + len(" delegate"):].strip() for y in yes if y.startswith(f"{name.lower()} delegate")]
+        came = [a for keys, a in r["delegates"] if reply_of(keys, replies) == "yes"
+                or any(n and reply_of(keys, [{"email": n, "name": n, "response": "yes"}]) == "yes" for n in named)]
+        if "" in named and r["delegates"]:       # "CISO delegate" with no name: it could be any of them
+            if len({bool(a) for _k, a in r["delegates"]}) == 1:
+                came += [a for _k, a in r["delegates"]][:1]
+            elif not any(came):
+                return {"role": name, "state": "unknown", "by": "a delegate",
+                        "note": "which delegate said yes? Only some have authority: write the name after \"delegate\""}
+        if came or named:
+            authority = next((a for a in came if a), "")
+            return {"role": name, "state": "yes" if authority else "delegate without authority", "by": "a delegate",
+                    "note": f"authority: {authority}" if authority else "no authority recorded for the delegate"}
         if not r["who"]:
             return {"role": name, "state": "unknown", "by": "", "note": "quorum.md doesn't say who holds it"}
         if not known:
@@ -630,6 +642,8 @@ def quorum(e, title, needs, roles, said):
             unsure = unsure or have + sum(1 for g in got if g["state"] == "unknown") >= n
             missing.append((f"{n} of ({', '.join(names)}): {have} so far" if len(names) > 1 else names[0])
                            + ("" if len(names) > 1 else f": {got[0]['note'] or got[0]['state']}"))
+    if missing and dayonly and not alone:
+        missing.append("a yes written for this day doesn't say which of its meetings: add the time to it in quorum.md")
     return {"title": title, "start": e["start"].isoformat(timespec="minutes"), "ready": not missing, "roles": rows,
             "missing": missing, "unsure": bool(missing) and unsure}
 
@@ -660,7 +674,7 @@ def cmd_quorum(args):
     else:
         events, note = calendar_events(days)
     t0 = kd.now()
-    recs = []
+    recs, found = [], []
     for e in sorted(events, key=lambda e: e["start"]):
         if not t0 - dt.timedelta(minutes=15) <= e["start"] <= t0 + dt.timedelta(days=days) or e.get("all_day"):
             continue
@@ -668,7 +682,14 @@ def cmd_quorum(args):
         hit = [m for m in meetings if m.lower() in words]
         if hit:
             name = max(hit, key=len)
-            recs.append(quorum(e, name, meetings[name], roles, said))
+            found.append((e, name))
+    same_day = {}
+    for e in events:                     # the whole day's, one already over among them
+        for m in meetings:
+            if m.lower() in str(e.get("subject") or e.get("title") or "").lower() and not e.get("all_day"):
+                same_day.setdefault((e["start"].date(), m), set()).add(e["start"])
+    for e, name in found:
+        recs.append(quorum(e, name, meetings[name], roles, said, len(same_day.get((e["start"].date(), name), ())) < 2))
     short = [r for r in recs if not r["ready"]]
     if args.json_out:
         print(json.dumps({"days": days, "note": note, "meetings": recs}, indent=2))

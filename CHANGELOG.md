@@ -7,7 +7,45 @@ versions follow [semantic versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- Messages for signing books (`kit-author sign`): say who it's for (a reader, a colleague, a friend, a gift, a birthday,
+  someone who bought it from you) and how long, and get a few to choose from, with a verse if you like and the name
+  spelled out to check. None comes up again until the others have been used. `sign "TITLE" card` makes a page of them
+  for your phone or a printer that works with no connection. You write and sign them.
+- Studio time (`kit-author studio`): read a page or two aloud, time it, and get each chapter's hours for the audiobook,
+  with retakes and breaks counted apart.
+- The latest safe start (`kit-meetload start`): the deadline, your steps, and the reviews you'll wait for, worked back
+  through your open time to the last day the first step can begin. It says so when that day has passed.
+- What to bring (`kit-errands bring`): one list before you leave, from the day's appointments and errands, and another
+  of what has to come home. The morning brief carries it.
+- The time things really take: `todo done 3 --took 45m`. After five alike, `kit-meetload fit` uses their usual time for a
+  to-do with no estimate, and says when an estimate is well short of it. `kit-errands done E1 --waited 20m` learns a
+  place's usual line, apart from the drive.
+- Start here: the evening wrap ends with the one thing to start on next, its document, and where you stopped
+  (`todo stopped 3 "after the second table"`). WRAP_START="off" leaves it out.
+- The settings page: search in everyday words ("stop texting me at night"), quiet hours and run days set with clocks and
+  buttons, related settings side by side, undo for the last change, and pages that show who sees what, which model
+  each job uses, and what Kit may do without asking. `kit-settings find WORDS` searches the same way.
+- For maintainers: RELEASE_CHECKS="wait" has `kit-release` hold the tag and the release until GitHub's checks on the
+  commit pass, the Windows ones too.
+
+### Changed
+- The settings page has a new look, with a start page, topics inside each group, light and dark, and room for a tablet.
+
 ### Fixed
+- A support bundle (`kit-sandbox bundle`) no longer lets a made-up value stand where a real one still shows: names in any
+  alphabet, long numbers, and names used as labels are replaced too, the finished zip is checked, and the note
+  inside it says what was compared. It said "fails the same way" for a failure that wasn't the same.
+- `kit-errands plan` gives each errand its own time. Two could be promised the same half hour. It counts one that's
+  past its day as late.
+- `kit-signoff consent` puts a document up for discussion when the exceptions register can't be read, instead of
+  treating it as having none.
+- `kit-meetprep --quorum` counts every delegate and a "yes" that gives the meeting's time, and asks which meeting when
+  two are held that day.
+- A reply sent again from the outbox keeps the time it was first set aside.
+- `kit-touch called` asks when two people share the name instead of taking the first.
+- `kit-audio-brief screen` reads out both lists when a section has two.
+- `kit-settings` works on the Kit that KIT_DIR names. It used to open your own.
 - `kit-schema extensions` finds a command of your own that lives in its own folder in `.install`. It said there was no
   such command.
 

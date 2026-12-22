@@ -113,7 +113,7 @@ APP_COMMANDS = {"index", "flush", "mirror", "fetch", "--check"}
 WORK_CLASSES = {"work", "confidential"}
 TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs")
+               "author/blurbs", "author/signing")
 TEXT_CLOSED_KINDS = ("letters", "receipts")
 SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
 NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material

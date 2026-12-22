@@ -80,7 +80,8 @@ def cmd_list(args):
     if args.status:
         recs = [r for r in recs if r["status_n"] == args.status.lower()]
     if args.json:
-        print(json.dumps({"register": str(path), "exists": path.exists(), "exceptions": [public(r) for r in recs]},
+        print(json.dumps({"register": str(path), "exists": path.exists(),
+                          "readable": not path.exists() or found is not None, "exceptions": [public(r) for r in recs]},
                          indent=2))
         return 0
     if not path.exists():

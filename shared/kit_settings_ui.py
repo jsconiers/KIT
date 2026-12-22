@@ -57,7 +57,9 @@ import time
 import urllib.parse
 
 import kit_config as kcfg
+import kit_schema
 import kit_settings as ks
+import kit_settings_guide as kg
 import kit_settings_page as kp
 import kit_setupq as sq
 
@@ -463,6 +465,17 @@ def take_snapshot(state, note):
         return None, f"(No configuration snapshot was taken: {ex}. The file's own backup was.)"
 
 
+def glance(state):
+    """What the start page and the read-only panels show. Each part fails on its own: the page still opens."""
+    try:
+        problems = [f"{p['file']}" + (f", line {p['line']}" if p.get("line") else "") + f": {p.get('key') or ''} {p['message']}".replace("  ", " ")
+                    for p in kit_schema.check(state.kit, state.platform)]
+    except Exception as ex:  # noqa: BLE001
+        problems = [f"The settings couldn't be checked ({type(ex).__name__})"]
+    return {"theme": kg.state(state.kit).get("theme") or "", "last": kg.last_change(state.kit), "problems": problems,
+            "models": kg.models(state.kit), "rules": kg.permissions()}
+
+
 def page(state):
     items = ks.collect(state.kit)
     wizard = setup_section(state, items)
@@ -472,8 +485,13 @@ def page(state):
     except (OSError, ValueError, kcfg.Error):
         snaps = []
     body = kp.render(items, wizard, review_section(state), snaps, state.csrf, nonce, _span(state.idle),
-                     extra_js=REVIEW_JS + SETUP_JS + SO_JS, second_html=second_opinion_section(state))
+                     extra_js=REVIEW_JS + SETUP_JS + SO_JS, second_html=second_opinion_section(state), more=glance(state))
     return body, nonce
+
+
+def sid_source(kit, sid):
+    s = ks.find(ks.collect(kit), sid)
+    return s["source"] if s else ""
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -623,6 +641,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._batch(path, body)
         if path.startswith("/api/snapshots/"):
             return self._snapshots(path, body)
+        if path == "/api/theme":
+            try:
+                kg.set_theme(self.st.kit, body.get("theme"))
+                return self._json(200, {"ok": True})
+            except (ValueError, TypeError, OSError) as ex:
+                return self._json(400, {"ok": False, "error": str(ex)})
+        if path == "/api/undo":
+            return self._undo(body)
         if path not in ("/api/preview", "/api/apply"):
             return self._json(404, {"ok": False, "error": "not found"})
         sid, value, expect = body.get("id"), body.get("value"), body.get("expect")
@@ -637,6 +663,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             res = ks.apply_edit(self.st.kit, sid, value, expect, self.st.platform,
                                 rebuild=getattr(self.server, "rebuild", True))
             res["snapshot"] = snap
+            self._remember([(ks.find(ks.collect(self.st.kit), sid)["label"], sid_source(self.st.kit, sid), res["backup"])])
             if warn:
                 res["message"] += " " + warn
             return self._json(200, res)
@@ -646,6 +673,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(400, {"ok": False, "error": str(ex)})
         except OSError as ex:
             return self._json(500, {"ok": False, "error": f"couldn't write: {ex}"})
+
+    def _remember(self, done):
+        try:
+            kg.remember(self.st.kit, done)
+        except OSError as ex:                      # the save itself is done; only its Undo isn't kept
+            print(f"kit-settings ui: the save can't be undone from the page: {ex}", file=sys.stderr)
+
+    def _undo(self, body):
+        """Put the page's newest save back, when nothing has changed those files since. A snapshot is taken first."""
+        if body.get("confirm") is not True:
+            return self._json(400, {"ok": False, "error": "confirm the undo"})
+        last = kg.last_change(self.st.kit)
+        if not last or last["why"]:
+            return self._json(409, {"ok": False, "error": "It can't be undone here" + (f": {last['why']}" if last else "") +
+                                    ". Snapshots can still put the settings back."})
+        snap, warn = take_snapshot(self.st, "before undoing the last save in the settings page")
+        try:
+            files, labels = kg.undo(self.st.kit)
+        except (ValueError, OSError) as ex:
+            return self._json(409, {"ok": False, "error": str(ex)})
+        for f in files:
+            said = ks.git_commit(self.st.kit, self.st.kit / f, f"Settings: put back {', '.join(labels)[:80]}")[1]
+            ks.log_edit(self.st.kit, {"source": f, "name": "undo", "section": "", "secret": False}, "", ", ".join(labels), said)
+        if getattr(self.server, "rebuild", True):
+            ks.rebuild_dashboard(self.st.kit)
+        return self._json(200, {"ok": True, "message": f"Put back: {', '.join(labels)}. {warn}".strip(), "snapshot": snap})
 
     def _changes(self, body):
         """The batch's changes as [(id, value, expect)], or raise ValueError with why."""
@@ -704,18 +757,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     "results": [{"label": p["label"], "ok": p["ok"], "error": p.get("error", "")}
                                                 for p in plan if not p["ok"]]})
         snap, warn = take_snapshot(self.st, f"before saving {len(changes)} change(s) in the settings page")
-        results, saved = [], 0
+        results, saved, kept = [], 0, []
         labels = {p["id"]: p["label"] for p in plan}
+        where = {p["id"]: p["source"] for p in plan}
         for sid, value, expect in changes:
             try:
-                ks.apply_edit(self.st.kit, sid, value, expect, self.st.platform, rebuild=False)
+                res = ks.apply_edit(self.st.kit, sid, value, expect, self.st.platform, rebuild=False)
+                kept.append((labels.get(sid, sid), where.get(sid, ""), res["backup"]))
                 results.append({"label": labels.get(sid, sid), "ok": True})
                 saved += 1
             except (ks.Refused, ks.Invalid, OSError) as ex:
                 results.append({"label": labels.get(sid, sid), "ok": False, "error": str(ex)})
+        if kept:
+            self._remember(kept)
         if saved and getattr(self.server, "rebuild", True):
             ks.rebuild_dashboard(self.st.kit)
-        undo = f" To undo: Snapshots, then restore {snap}." if snap else ""
+        undo = " Undo is on the Start page" + (f", and snapshot {snap} is from just before." if snap else ".") if kept else ""
         if saved == len(changes):
             return self._json(200, {"ok": True, "results": results, "snapshot": snap,
                                     "message": f"Saved {saved} change(s).{undo} {warn}".strip()})

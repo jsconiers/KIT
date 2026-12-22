@@ -484,9 +484,11 @@ def good_hours(c, at):
 
 
 def find_call(d, name):
+    """The call to NAME. A first name alone is enough when one call fits; a full name has to be that person's (1.8.47:
+    "Alex Blue" took Alex Green off the sheet)."""
     n = norm(name)
     hit = [c for c in d.get("calls", []) if norm(c["name"]) == n] or \
-        [c for c in d.get("calls", []) if n and norm(c["name"]).split(" ")[0] == n.split(" ")[0]]
+        [c for c in d.get("calls", []) if n and " " not in n and norm(c["name"]).split(" ")[0] == n]
     if len(hit) != 1:
         raise Fail(f"no call to {name!r} on the sheet" if not hit else
                    f"more than one: {', '.join(c['name'] for c in hit)}")

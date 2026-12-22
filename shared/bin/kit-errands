@@ -7,12 +7,22 @@ the place closes, with a warning when one will have to wait for the next opening
                                       a place and its hours (your own small list: Kit looks nothing up); the same
                                       command again changes them. --hours "always" for one that never closes
   kit-errands place remove NAME       (only when no open errand needs it)   | kit-errands places
-  kit-errands add "WHAT" --at PLACE [--by DATE] [--minutes 20]
-  kit-errands done ID | drop ID
+  kit-errands add "WHAT" --at PLACE [--by DATE] [--minutes 20] [--bring "the router; the receipt"]
+  kit-errands done ID [--took 20m] [--waited 10m] | drop ID
+                                      --took is the time at the counter and --waited the time in line, kept apart from
+                                      the drive (1.8.47): after three waits at a place, plan counts its usual one
+  kit-errands bring [--date DATE] [--json FILE | --no-calendar]
+                                      what to take (1.8.47): one list before you leave, from the day's appointments and
+                                      the errands you can do then, and another of what has to come home
+  kit-errands bring add "THING; THING" --for "WORDS IN THE TITLE" [--on DATE] [--home]
+                                      each time an appointment's title has those words, or only on that day; --home for
+                                      a thing that comes back with you. bring remove ID | bring all
   kit-errands plan [--date DATE] [--from HH:MM] [--to HH:MM]
                                       one trip: the errands that can be done in that time, area by area and earliest
                                       closing first, with the time each place closes; then the ones that can't, with
                                       the next opening, and whether that's past the day it's needed by
+                                      Each errand gets its own minutes, so two never share an hour; one that's past the
+                                      day it was needed says LATE. Exits 1 when any is late, or will be
   kit-errands brief                   the morning: errands needed by today or tomorrow, and any whose place won't open
                                       again before it's needed
 
@@ -25,11 +35,14 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_daily as kd  # noqa: E402
 import kit_ledger  # noqa: E402
+import kit_slots  # noqa: E402
+import kit_times  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 DATA = KIT / "errands.json"
@@ -237,7 +250,7 @@ def cmd_places(_argv):
 
 def cmd_add(argv):
     argv = list(argv)
-    at, by, mins = opt(argv, "--at"), opt(argv, "--by"), opt(argv, "--minutes")
+    at, by, mins, bring = opt(argv, "--at"), opt(argv, "--by"), opt(argv, "--minutes"), opt(argv, "--bring")
     what = " ".join(" ".join(argv).split())[:160]
     if not what or not at:
         raise Fail('add "WHAT" --at PLACE [--by DATE] [--minutes N]')
@@ -247,22 +260,137 @@ def cmd_add(argv):
         raise Fail("--minutes is a number from 1 to 480")
     x = {"id": kit_ledger.next_id(d, "E", "errands", counter="last_E"), "what": what, "place": p["name"],
          "by": day_of(by).isoformat() if by else "", "minutes": int(mins or 15), "added": kd.today().isoformat()}
+    if bring:
+        x["bring"] = things(bring)
     d["errands"].append(x)
     save(d)
     print(errand_line(d, x, kd.now()))
     return 0
 
 
+def things(text):
+    return [" ".join(t.split())[:80] for t in re.split(r"\s*;\s*", text) if t.strip()]
+
+
 def cmd_end(argv, word):
+    argv = list(argv)
+    spent = {k: opt(argv, "--" + k) if word == "Done" else None for k in ("took", "waited")}
+    mins = {k: kit_times.minutes_of(v) if v else None for k, v in spent.items()}
+    for k, v in spent.items():
+        if v and not mins[k]:
+            raise Fail(f"--{k} is a time like 20m or 1h 10m")
     d = load(True)
     key = (argv[0] if argv else "").upper()
     hit = [x for x in d["errands"] if x["id"] == key]
     if not hit:
         raise Fail(f"no open errand {key or '?'} ({PROG} lists them)")
-    d["errands"].remove(hit[0])
+    x = hit[0]
+    d["errands"].remove(x)
     save(d)
-    print(f"{word}: {hit[0]['what']}.")
+    print(f"{word}: {x['what']}.")
+    if any(mins.values()):
+        kit_times.record(x["what"], mins["took"] or x.get("minutes", 15), x.get("minutes", 15), mins["waited"], x["place"])
+        usual = kit_times.waits(x["place"])
+        if usual:
+            print(f"The usual wait at {x['place']}: {usual[0]} min ({usual[1]} visits); plan counts it.")
     return 0
+
+
+def meetload():
+    """kit-meetload as a module: its calendar reading and its rules for which events count."""
+    import importlib.machinery
+    import importlib.util
+    path = str(pathlib.Path(__file__).resolve().parent / "kit-meetload")
+    loader = importlib.machinery.SourceFileLoader("kit_meetload", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("kit_meetload", loader))
+    old, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = old
+    return mod
+
+
+def appointments(day, file=None):
+    ml = meetload()
+    s, e = dt.datetime.combine(day, dt.time()), dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
+    try:
+        raw = json.loads(pathlib.Path(file).read_text(encoding="utf-8-sig")) if file else ml.from_kitcal(day, day + dt.timedelta(days=1))
+    except (ml.Fail, OSError, ValueError, subprocess.SubprocessError) as x:
+        raise Fail(str(x)[:200])
+    return ml.travel_events(raw, s, e)
+
+
+def bring_for(d, day, events):
+    """([(when, for what, [things])], [things to come home])."""
+    rows, home, on = [], [], day.isoformat()
+    rules = [r for r in d.get("bring", []) if not r.get("on") or r["on"] == on]
+    used = set()
+    for ev in events:
+        mine = [r for r in rules if re.search(r"(?i)(?<!\w)" + r"\W+(?:\w+\W+){0,3}?".join(map(re.escape, r["for"].split())) + r"(?!\w)", ev["title"])]
+        used |= {r["id"] for r in mine}
+        if mine:
+            rows.append((f"{ev['s']:%H:%M}", ev["title"], list(dict.fromkeys(t for r in mine for t in r["things"]))))
+            home += [t for r in mine if r.get("home") for t in r["things"]]
+    for r in rules:                       # one for this day whose appointment isn't on the calendar still counts
+        if r.get("on") and r["id"] not in used:
+            rows.append(("", r["for"], r["things"]))
+            home += r["things"] if r.get("home") else []
+    start, stop = dt.datetime.combine(day, dt.time()), dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
+    open_then = {p["name"] for p in d["places"]
+                 if any(s < stop for s, _e in openings(p, start, 0, rest_windows(day, day + dt.timedelta(days=2))))}
+    for x in d["errands"]:
+        if x.get("bring") and x["place"] in open_then:
+            rows.append(("", f"{x['what']} ({x['place']})", x["bring"]))
+    return rows, list(dict.fromkeys(home))
+
+
+def cmd_bring(argv):
+    argv = list(argv)
+    if argv[:1] == ["add"]:
+        words, on, home = opt(argv, "--for"), opt(argv, "--on"), "--home" in argv
+        got = things(" ".join(a for a in argv[1:] if a != "--home"))
+        if not got or not (words or "").strip():
+            raise Fail('bring add "THING; THING" --for "WORDS IN THE TITLE" [--on DATE] [--home]')
+        d = load(True)
+        d.setdefault("bring", [])
+        r = {"id": kit_ledger.next_id(d, "B", "bring", counter="last_B"), "things": got, "for": " ".join(words.split())[:120],
+             "on": day_of(on).isoformat() if on else "", "home": home}
+        d["bring"].append(r)
+        save(d)
+        print(bring_line(r))
+        return 0
+    if argv[:1] == ["remove"]:
+        d = load(True)
+        hit = [r for r in d.get("bring", []) if argv[1:] and r["id"] == argv[1].upper()]
+        if not hit:
+            raise Fail(f"no {argv[1] if argv[1:] else '?'} to remove ({PROG} bring all lists them)")
+        d["bring"].remove(hit[0])
+        save(d)
+        print("Removed: " + bring_line(hit[0]))
+        return 0
+    d = load()
+    if argv[:1] == ["all"]:
+        print("\n".join(map(bring_line, d.get("bring", []))) or f'Nothing yet: {PROG} bring add "THING" --for "WORDS"')
+        return 0
+    date, file, none = opt(argv, "--date"), opt(argv, "--json"), "--no-calendar" in argv
+    day = day_of(date) if date else kd.today()
+    rows, home = bring_for(d, day, [] if none else appointments(day, file))
+    print(f"To bring, {day:%a %d-%b-%Y}:")
+    for at, what, got in rows:
+        print(f"  [ ] {'; '.join(got)}: {at + ' ' if at else ''}{what}")
+    if not rows:
+        print("  nothing on your lists for that day")
+    if home:
+        print("To come home with:")
+        for t in home:
+            print(f"  [ ] {t}")
+    return 0
+
+
+def bring_line(r):
+    return f"{r['id']} {'; '.join(r['things'])}: for {r['for']!r}" + (f", {dt.date.fromisoformat(r['on']):%a %d-%b} only" if r.get("on") else "") \
+        + (", and home again" if r.get("home") else "")
 
 
 def next_open(d, x, at, need=None):
@@ -327,12 +455,19 @@ def cmd_plan(argv):
     stop = dt.datetime.combine(day, dt.time()) + dt.timedelta(minutes=clock(to) if to else 24 * 60)
     if stop <= start:
         raise Fail("--to is before the trip starts")
-    can, wait = {}, []
-    for x in d["errands"]:
-        s, e, _late = next_open(d, x, start)
-        ends = min(e, stop) if e else None
-        if s and s < stop and ends - s >= dt.timedelta(minutes=x.get("minutes", 15)):
+    can, wait, free, late, lined, times = {}, [], [(start, stop)], 0, 0, kit_times.load()
+    rest = rest_windows(day, day + dt.timedelta(days=2))
+    hours = {p["name"]: [(s, e) for s, e in openings(p, start, 0, rest) if s < stop] for p in d["places"]}
+    closing = lambda x: max((e for _s, e in hours.get(x["place"], [])), default=stop)  # noqa: E731
+    # The earliest closing first, then the soonest needed; each takes its own minutes out of the trip (1.8.47).
+    for x in sorted(d["errands"], key=lambda x: (closing(x), x.get("by") or "9999", x["id"])):
+        usual = 0 if x["place"] in can else (kit_times.waits(x["place"], times) or (0,))[0]    # one line for the whole stop
+        got, free = kit_slots.take(free, x.get("minutes", 15) + usual, hours.get(x["place"], []))
+        lined += usual if got else 0
+        if got:
+            s, e = next(w for w in kit_slots.merged(hours[x["place"]]) if w[0] <= got[0] and got[1] <= w[1])
             can.setdefault(x["place"], [s, e, []])[2].append(x)
+            late += bool(x.get("by")) and x["by"] < day.isoformat()
         else:
             wait.append(x)
     if not d["errands"]:
@@ -350,14 +485,14 @@ def cmd_plan(argv):
         for e, s, place, rows in sorted(stops, key=lambda t: t[:3]):
             hours = f"closes {e:%H:%M}" if e.date() == day and e.time() != dt.time() else "open late"
             print(f"  {place} ({'opens ' + format(s, '%H:%M') + ', ' if s > start else ''}{hours}): "
-                  + "; ".join(f"{x['id']} {x['what']}" + (f" (by {dt.date.fromisoformat(x['by']):%a %d-%b})" if x.get("by") else "")
+                  + "; ".join(f"{x['id']} {x['what']}" + (f" (by {dt.date.fromisoformat(x['by']):%a %d-%b}{', LATE' if x['by'] < day.isoformat() else ''})"
+                                                               if x.get("by") else "")
                               for x in sorted(rows, key=lambda x: (x.get("by") or "9999", x["id"]))))
             total += sum(x.get("minutes", 15) for x in rows)
     if not groups:
         print("  nothing can be done then")
     else:
-        print(f"About {total} min at the counters, without the driving.")
-    late = 0
+        print(f"About {total} min at the counters" + (f", {lined} in line," if lined else ",") + " without the driving.")
     if wait:
         print("These wait:")
         for x in wait:
@@ -373,16 +508,24 @@ def cmd_brief(_argv):
     d, at = load(), kd.now()
     soon = (at.date() + dt.timedelta(days=1)).isoformat()
     rows = [x for x in d["errands"] if x.get("by") and (x["by"] <= soon or next_open(d, x, at)[2])]
-    if rows:
+    take = []
+    if d.get("bring") or any(x.get("bring") for x in d["errands"]):
+        try:
+            take = bring_for(d, at.date(), appointments(at.date()))[0]
+        except Fail:                       # no calendar here: the errands still show
+            take = bring_for(d, at.date(), [])[0]
+    if rows or take:
         print("Errands (personal)")
         for x in sorted(rows, key=lambda x: (x["by"], x["id"]))[:8]:
             print("- " + errand_line(d, x, at))
+        for when_, what, got in take[:6]:
+            print(f"- Bring {'; '.join(got)}: {when_ + ' ' if when_ else ''}{what}")
     return 0
 
 
 def main(argv):
     cmds = {"place": cmd_place, "places": cmd_places, "add": cmd_add, "plan": cmd_plan, "brief": cmd_brief,
-            "list": cmd_list, "done": lambda a: cmd_end(a, "Done"), "drop": lambda a: cmd_end(a, "Dropped")}
+            "bring": cmd_bring, "list": cmd_list, "done": lambda a: cmd_end(a, "Done"), "drop": lambda a: cmd_end(a, "Dropped")}
     try:
         if not argv:
             return cmd_list([])

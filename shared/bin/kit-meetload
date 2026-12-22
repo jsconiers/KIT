@@ -67,11 +67,17 @@
 
   kit-meetload fit [--date DATE] [--profile P] [--json FILE | --ics FILE] [--as-json]
   kit-meetload fit brief
+  kit-meetload start "WHAT" --due DATE[ HH:MM] --steps "draft 3h; figures 90m; review wait 2d; fix 1h"
+               [--profile P] [--json FILE | --ics FILE] [--as-json]
+        the latest safe start (1.8.47): worked back from the deadline through the steps, in your open time (the same
+        rules as fit: working hours less meetings, DAYFIT_USABLE_PCT of them usable, no rest day, no day away). A step
+        that's someone else's says wait and how long (wait 2d is working days). It prints the last time each step can
+        start; when the first one has passed it says how much too late, and exits 1
         a day that fits (1.8.42): the estimated effort of the to-dos due (your section of QUEUE.md: due that day or
         overdue) against the day's open time (working hours from memory/context/calendar.md, 09:00-17:00 if unset,
         less the meetings; your own blocks count as time to work; from now on when it's today), of which
         DAYFIT_USABLE_PCT (75) is counted as usable. A to-do's estimate is in its line as ~45m, ~2h, ~1.5h, or (2h);
-        one without counts DAYFIT_DEFAULT_MIN (30). When the day is overfull, a shortlist of what to move: the
+        one without counts what five like it took (todo done N --took, 1.8.47), else DAYFIT_DEFAULT_MIN (30). When the day is overfull, a shortlist of what to move: the
         lowest of the day's to-dos first (never an overdue one, or one marked "(firm)"), each to the next day with
         room (weekdays for [work] items, never the rest day), with the `todo due` command that moves it. It changes
         nothing. brief prints the morning brief's section only when the day is overfull, or a stretch is missing.
@@ -96,6 +102,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_daily as kd  # noqa: E402
+import kit_slots  # noqa: E402
+import kit_times  # noqa: E402
 
 KIT = kd.KIT
 HERE = pathlib.Path(__file__).resolve().parent
@@ -655,7 +663,7 @@ def rest_windows(start, end):
             return []
         out, at = [], kit_restday.midnight(start)
         stop = kit_restday.midnight(end)
-        for _ in range(3):
+        for _ in range(abs((end - start).days) // 7 + 2):
             w = rs.window(at)
             if not w or w[0] is None or w[0] >= stop:
                 break
@@ -1378,7 +1386,7 @@ def due_todos(day):
     """Your open to-dos due on DAY or before it: [{n (todo's number), title, line, due, minutes, said, work, firm}]."""
     lines = kd.queue_lines()
     name = kd.owner_section(lines)
-    out, n = [], 0
+    out, n, took = [], 0, kit_times.load()
     for ln in kd.section(lines, name) if name else []:
         if not ln.startswith("- [ ]"):           # todo numbers your open items, sub-items left with their item
             continue
@@ -1389,6 +1397,9 @@ def due_todos(day):
         if not due or due > day:
             continue
         minutes, said = effort_of(UNBROKEN.sub("", ln))
+        usual = kit_times.typical(EFFORT.sub("", UNBROKEN.sub("", title)), took) if took else None
+        if usual and not said:
+            minutes, said = usual["minutes"], True
         u, whole = UNBROKEN.search(ln), 0
         if u:
             whole = int(round(float(u.group(1)) * (60 if u.group(2).lower().startswith("h") else 1))) if u.group(1) else minutes
@@ -1396,7 +1407,8 @@ def due_todos(day):
             said = said or bool(u.group(1))
             title = UNBROKEN.sub("", title).strip()
         out.append({"n": n, "title": title.strip(), "due": due, "minutes": minutes, "said": said, "unbroken": whole,
-                    "work": bool(re.search(r"(?i)\[work\]", ln)), "firm": bool(FIRM.search(ln))})
+                    "work": bool(re.search(r"(?i)\[work\]", ln)), "firm": bool(FIRM.search(ln)),
+                    "usual": usual})
     return out
 
 
@@ -1575,6 +1587,11 @@ def fit_lines(p, brief=False):
             f": the overdue items alone need {hm(p['overdue_minutes'])}" if p["overdue_minutes"] else "")
             + ". Say which to drop or hand off.")
     out += whole
+    for t in p["todos"]:
+        u = t.get("usual")
+        if u and t["minutes"] < u["minutes"] * 0.8:
+            out.append(f"**{t['title']}**" + (" [work]" if t["work"] and "[work]" not in t["title"] else "")
+                       + f" says {hm(t['minutes'])}; ones like it usually take {hm(u['minutes'])}.")
     guessed = sum(1 for t in p["todos"] if not t["said"])
     if guessed:
         out.append(f"{guessed} of the to-dos have no estimate, so each counts "
@@ -1632,6 +1649,110 @@ def cmd_fit(argv):
     return 0
 
 
+STEP = re.compile(r"(?i)^(.*?)\s*(?:\b(wait)\s+)?~?(\d+(?:\.\d+)?)\s*(d|days?|h|hrs?|hours?|m|mins?|minutes?)\s*(wait)?$")
+
+
+def steps_of(text):
+    """[(name, minutes of work, working days of waiting)]"""
+    out = []
+    for part in [p.strip() for p in re.split(r"[;\n]", text or "") if p.strip()]:
+        m = STEP.match(part)
+        if not m:
+            raise Fail(f'--steps can\'t be read at {part!r}: like "draft 3h; review wait 2d; fix 1h"')
+        n, unit, wait = float(m.group(3)), m.group(4).lower()[0], bool(m.group(2) or m.group(5))
+        name = m.group(1).strip(" :,") or ("the wait" if wait else "a step")
+        if unit == "d" and not wait:
+            raise Fail(f"{part!r}: give your own work in hours or minutes; days are for a wait (wait 2d)")
+        if n <= 0:
+            raise Fail(f"{part!r} takes no time")
+        out.append((name, 0 if wait else int(round(n * (60 if unit == "h" else 1))),
+                    dt.timedelta(minutes=n * (60 if unit == "h" else 1)) if wait and unit != "d" else n if wait else 0))
+    if not out:
+        raise Fail('--steps "draft 3h; review wait 2d; fix 1h" is needed')
+    return out
+
+
+def back_from(due, steps, slots, off):
+    """[(name, starts, ends)] in order, worked back from DUE, or None for a step (and those before it) with no room.
+    SLOTS are the open stretches; OFF says whether a day is one nobody works."""
+    end, out = due, []
+    for name, minutes, wait in reversed(steps):
+        if end is None:
+            out.append((name, None, None))
+        elif isinstance(wait, dt.timedelta):
+            out.append((name, end - wait, end))
+            end = end - wait
+        elif wait:
+            at, days = end, int(-(-wait // 1))
+            while days:
+                at -= DAY
+                days -= not off(at.date())
+            out.append((name, at, end))
+            end = at
+        else:
+            room = kit_slots.within(slots, [(dt.datetime.min, end)])
+            got, _left = kit_slots.take_back(room, minutes)
+            out.append((name, got[0][0] if got else None, end))
+            end = got[0][0] if got else None
+    return out[::-1]
+
+
+def cmd_start(argv):
+    argv = list(argv)
+    due, steps = opt(argv, "--due"), steps_of(opt(argv, "--steps"))
+    profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
+    js, ics, as_json = opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--as-json")
+    what = " ".join(argv) or "it"
+    m = re.fullmatch(r"\s*(.*?)(?:[ T]+(\d{1,2}):(\d{2}))?\s*", due or "")
+    try:
+        day = (kd.parse_date(m.group(1)) or dt.date.fromisoformat(m.group(1))) if m else None
+    except ValueError:
+        day = None
+    if not day:
+        raise Fail("--due DATE[ HH:MM] is needed (like 2026-12-30 17:00)")
+    wh0, wh1, _ = working_hours()
+    due_at = dt.datetime.combine(day, dt.time(int(m.group(2)), int(m.group(3))) if m.group(2) else wh1)
+    now = kd.now()
+    if due_at <= now:
+        raise Fail("that deadline has passed")
+    pct = number_setting("DAYFIT_USABLE_PCT", 75, 10, 100) / 100
+    need = sum(s[1] for s in steps) / pct + sum(s[2] * 24 * 60 if not isinstance(s[2], dt.timedelta) else 0 for s in steps)
+    first = min(now.date(), day - dt.timedelta(days=int(need / 120) + 21))      # far enough back to say how late it is
+    s_dt, e_dt = dt.datetime.combine(first, dt.time()), dt.datetime.combine(day + DAY, dt.time())
+    raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig")) if js else from_ics(ics, s_dt, e_dt) if ics \
+        else from_kitcal(first, day + DAY)
+    meetings, _blocks, spans = normalize(raw, s_dt, e_dt, profile)
+    away, rest = away_days(raw), rest_windows(first, day + DAY)
+
+    def off(d):
+        noon = dt.datetime.combine(d, dt.time(12))
+        return d in away or any(a <= noon < b for a, b in rest) or profile == "work" and d.weekday() >= 5 \
+            or any(sp["s"] <= noon < sp["e"] for sp in spans)
+    slots = [x for i in range((day - first).days + 1) for d in [first + dt.timedelta(days=i)] if not off(d)
+             for x in stretches(d, meetings, spans, (wh0, wh1))]
+    plan = back_from(due_at, [(n, int(-(-w // pct)) if w else 0, wait) for n, w, wait in steps], slots, off)
+    start = plan[0][1]
+    late = start is None or start < now
+    if as_json:
+        print(json.dumps({"what": what, "due": due_at.isoformat(timespec="minutes"), "late": late,
+                          "steps": [{"name": n, "latest_start": s and s.isoformat(timespec="minutes")} for n, s, _e in plan]}, indent=1))
+        return 1 if late else 0
+    print(f"{what}, due {due_at:%a %d-%b %H:%M}: " + (
+        "there isn't room for it, even from weeks back." if start is None else
+        f"the latest safe start was {start:%a %d-%b %H:%M}. It has passed." if late else
+        f"start by {start:%a %d-%b %H:%M}."))
+    for (name, s, _e), (_n, work, wait) in zip(plan, steps):
+        long = hm(work) if work else f"wait {hm(wait.total_seconds() / 60)}" if isinstance(wait, dt.timedelta) else \
+            f"wait {wait:g} working day{'s' if wait != 1 else ''}"
+        print(f"  {s:%a %d-%b %H:%M}  {name} ({long})" if s else f"  no room        {name} ({long})")
+    if late:
+        room = int(kit_slots.minutes(kit_slots.within(slots, [(now, due_at)])) * pct)
+        print(f"From now there are {hm(room)} of usable time before it's due, and the work alone is "
+              f"{hm(sum(s[1] for s in steps))}: move the date, cut a step, or clear a meeting.")
+    print(f"{int(pct * 100)}% of the open time is counted as usable. Nothing on the calendar changed.")
+    return 1 if late else 0
+
+
 def opt(argv, name, default=None):
     if name in argv:
         i = argv.index(name)
@@ -1664,6 +1785,8 @@ def main(argv):
             return cmd_timemap(argv[1:])
         if argv and argv[0] == "travel":
             return cmd_travel(argv[1:])
+        if argv and argv[0] == "start":
+            return cmd_start(argv[1:])
         if argv and argv[0] == "fit":
             return cmd_fit(argv[1:])
         brief = bool(argv) and argv[0] == "brief"

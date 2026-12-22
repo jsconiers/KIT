@@ -58,6 +58,7 @@ so the page, the command line, and the health check agree.
 | `window` | minutes from 1 to 1000, or `off` |
 | `days` (`empty`) | weekday numbers 1 (Monday) to 7, separated by spaces |
 | `waits` | seconds, 0 to 3600, separated by spaces |
+| `hours` | two times, like `22:00-07:00`, or empty |
 | `modes` | run kinds separated by spaces |
 | `channels` (`side`), `todo` (`side`) | delivery channels; a to-do app (`apple` or `outlook`), with the platform each works on |
 | `name`, `ident`, `email`, `phone_or_email`, `names`, `scope` | a person's name; a field name; an address; a number or an address; connector or entry names separated by spaces; `all`, `mine`, or names |

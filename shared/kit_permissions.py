@@ -60,7 +60,8 @@ NEVER_OUTSIDE = ["~/.claude/", "~/.claude.json", "~/.local/bin/", "~/Library/Lau
                  "~/Library/Application Support/Claude/", "~/AppData/Roaming/Claude/"]
 RUN_WRITABLE = ["briefs", "journal"]
 # Protected even before they exist, so that a run can't start one either.
-PROTECTED_IN_KIT = ["QUEUE.md", "STATUS.md", "dates.json", "expiry.json", "touch.json", "errands.json", "letters/", "feedback/",
+PROTECTED_IN_KIT = ["QUEUE.md", "STATUS.md", "dates.json", "expiry.json", "touch.json", "errands.json", "times.json",
+                    "letters/", "feedback/",
                     "author/", "library/", "audit/", "outbox/"]
 SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 # Kit's commands that change its records or settings. The owner's allow rules name them this way (Kit's installer
@@ -528,7 +529,7 @@ CHAT_BASE_DENY = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearc
 # leaves this computer, for the chat's transcript. ALLOW_TOOLS_CHAT opens one only by naming its Read rule exactly.
 CHAT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs")
+               "author/blurbs", "author/signing")
 CHAT_SECRETS = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.azure/**)", "Read(~/.gnupg/**)", "Read(~/.kube/**)",
                 "Read(~/.docker/**)", "Read(~/.config/**)", "Read(~/.netrc)", "Read(~/.claude/**)",
                 "Read(~/.claude.json)", "Read(~/Library/Keychains/**)", "Read(~/AppData/Roaming/Microsoft/**)"]

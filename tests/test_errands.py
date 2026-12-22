@@ -174,6 +174,53 @@ ok("<table" not in text and "Item: Lamp; Owner: Sam; When: December 22." in text
    "a table is sentences", text)
 ok("Done: Post the card" in text and "To do: Find the letter" in text and "\u2192" not in text and "&lt;b&gt;" in text,
    "to-dos say so in words; arrows and markup don't leak", text)
+# ---- what the 1.8.46 review found (1.8.47)
+import datetime as dt  # noqa: E402
+sys.path.insert(0, str(REPO / "shared"))
+import kit_readable  # noqa: E402
+page = kit_readable.page("# Brief\n\n## Decisions\n\n- [ ] Approve the plan: due 18-Dec-2026\n- [ ] Approve the budget: due 30-Dec-2026\n"
+                         "- [x] Approve the old one: due 01-Dec-2026\n", dt.date(2026, 12, 21))
+ok("<li>Overdue, 1:" in page and "<li>Decisions, 2:" in page and page.count(' id="i') == 2 and page.count('href="#i1"') == 2,
+   "an overdue decision is in both lists, with one place in the page; a done one is in neither", page)
+D2 = TMP / "errand-kit"
+D2.mkdir()
+
+
+def er(*args, now="2026-12-21T09:00:00"):
+    r = subprocess.run([sys.executable, str(REPO / "shared/bin/kit-errands"), *args], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, KIT_DIR=str(D2), HOME=str(D2), KIT_TODAY=now[:10], KIT_NOW=now))
+    return r.returncode, r.stdout, r.stderr
+
+
+er("place", "add", "Shop", "--hours", "Mon-Fri 9:00-10:00")
+er("place", "add", "Bank", "--hours", "Mon-Fri 9:00-10:00")
+er("add", "First", "--at", "Shop", "--minutes", "40", "--by", "2026-12-20")
+rc, o, err = er("plan")
+ok(rc == 1 and "First (by Sun 20-Dec, LATE)" in o, "one that fits but is past its day says so, and counts", o + err)
+er("add", "Second", "--at", "Shop", "--minutes", "40", "--by", "2026-12-21")
+er("add", "Third", "--at", "Bank", "--minutes", "20")
+rc, o, err = er("plan")
+ok("About 60 min" in o and "These wait:" in o and "Second" in o.split("These wait:")[1] and "AFTER it's needed" in o
+   and "Third" in o.split("These wait:")[0], "the hour is spent once, across two places", o)
+d3 = {"calls": [{"name": "Alex Green"}]}
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+ld = importlib.machinery.SourceFileLoader("kt", str(REPO / "shared/bin/kit-touch"))
+kt = importlib.util.module_from_spec(importlib.util.spec_from_loader("kt", ld))
+ld.exec_module(kt)
+try:
+    kt.find_call(d3, "Alex Blue")
+    ok(False, "another person's full name doesn't take a call off the sheet")
+except kt.Fail:
+    ok(kt.find_call(d3, "alex")["name"] == "Alex Green", "another person's full name takes nobody off; a first name alone does")
+import kit_slots as sl  # noqa: E402
+T0 = dt.datetime(2026, 12, 21, 9)
+H = lambda a, b: (T0 + dt.timedelta(hours=a), T0 + dt.timedelta(hours=b))  # noqa: E731
+got, left = sl.take([H(0, 1), H(2, 5)], 120)
+ok(got == H(2, 4) and left == [H(0, 1), H(4, 5)] and sl.take([H(0, 1), H(2, 3)], 90)[0] is None
+   and sl.minutes(sl.take_pieces([H(0, 1), H(2, 3)], 90)[0]) == 90 and sl.take_back([H(0, 1), H(2, 5)], 210)[0][0][0] == H(0.5, 1)[0],
+   "kit_slots: one stretch, pieces, and working back", (got, left))
+
 rc, o, err = run("kit-audio-brief", "screen", "--date", "2026-12-20")
 ok(rc == 1 and "no brief at" in err, "no brief that day: said", err)
 

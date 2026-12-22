@@ -132,7 +132,7 @@ def page(md, on, title="Brief"):
     if parts and parts[0][0] == "heading":
         title = re.sub(r"[*`]", "", parts.pop(0)[2]) or title
     levels = sorted({b[1] for b in parts if b[0] == "heading"})
-    body, sections, overdue, decisions, n, depth, prev = [], [], [], [], 0, 0, 1
+    body, sections, overdue, decisions, n, depth, prev, refs = [], [], [], [], 0, 0, 1, 0
 
     def close(to=0):
         nonlocal depth
@@ -162,9 +162,13 @@ def page(md, on, title="Brief"):
             late = bool(due and due < on) or bool(re.match(r"(?i)\W*overdue\b", text) and state != "Done")
             wants = state != "Done" and (DECIDE.search(text) or re.search(r"(?i)\bdecisions?\b", heading))
             ref = ""
-            if late or wants:
-                ref = f"i{len(overdue) + len(decisions) + 1}"
-                (overdue if late else decisions).append((ref, text))
+            if late or wants:                    # one place in the page, in each list it belongs to (1.8.47)
+                refs += 1
+                ref = f"i{refs}"
+                if late:
+                    overdue.append((ref, text))
+                if wants:
+                    decisions.append((ref, text))
             days = (on - due).days if late and due else 0
             body.append((f' id="{ref}" tabindex="-1"' if ref else "") + ">" + (f"{state}: " if state else "")
                         + (f"Overdue by {days} day{'s' if days != 1 else ''}: " if days else "") + inline(text))
@@ -181,7 +185,8 @@ def page(md, on, title="Brief"):
             close()
             ref = ""
             if DECIDE.search(b[1]) and re.search(r"(?i)\bdecisions?\b", heading):
-                ref = f"i{len(overdue) + len(decisions) + 1}"
+                refs += 1
+                ref = f"i{refs}"
                 decisions.append((ref, b[1]))
             body.append(f"<p{f' id=' + chr(34) + ref + chr(34) + ' tabindex=' + chr(34) + '-1' + chr(34) if ref else ''}>"
                         f"{inline(b[1])}</p>")

@@ -89,5 +89,44 @@ cal.write_text(cal.read_text().replace("2026-12-23", "2026-12-24"))
 rc, out, err = run("--json", str(cal))
 ok(rc == 1 and "can't tell yet" in out, "and only for that day", out + err)
 shutil.rmtree(TMP, ignore_errors=True)
+# ---- what the 1.8.46 review found (1.8.47): every delegate looked at, and a yes for one meeting only
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+import datetime as dt  # noqa: E402
+sys.path.insert(0, str(REPO / "shared"))
+os.environ["KIT_DIR"] = str(KIT)
+ld = importlib.machinery.SourceFileLoader("mp", str(REPO / "shared/bin/kit-meetprep"))
+mp = importlib.util.module_from_spec(importlib.util.spec_from_loader("mp", ld))
+ld.exec_module(mp)
+RULES = """## Meetings
+- Board: Chair, CISO
+## Roles
+- Chair: chair@example.com
+- CISO: ciso@example.com; {}
+## Said yes
+{}
+"""
+D = ["delegate: Lee Poe", "delegate: Ana Moe (authority: memo)"]
+
+
+def board(order, said, at="09:00", alone=True, came=("Lee Poe", "Ana Moe")):
+    m, r, s = mp.quorum_rules(RULES.format("; ".join(order), said))
+    e = {"start": dt.datetime.fromisoformat(f"2026-12-22T{at}"), "replies": [
+        {"email": "chair@example.com", "name": "", "response": "declined"}] + [
+        {"email": "", "name": n, "response": "accepted"} for n in came]}
+    return mp.quorum(e, "Board", m["Board"], r, s, alone)
+
+
+YES = "- 22-Dec-2026 09:00 Board: Chair"
+ok(board(D, YES)["ready"] and board(D[::-1], YES)["ready"], "the order of the delegates changes nothing", board(D, YES))
+ok(not board(D, YES, "16:00", False)["ready"], "a yes for 09:00 isn't one for 16:00")
+r = board(D, "- 22-Dec-2026 Board: Chair", "16:00", False)
+ok(not r["ready"] and "doesn't say which" in r["missing"][-1], "two that day and no time: neither is counted, and it says so", r)
+ok(board(D, "- 22-Dec-2026 Board: Chair")["ready"], "one that day: the date is enough")
+r = board(D, YES + ", CISO delegate", came=())
+ok(not r["ready"] and r["unsure"] and "which delegate" in str(r["missing"]), "a delegate with no name, when only some may", r)
+ok(board(D, YES + ", CISO delegate Ana Moe", came=())["ready"]
+   and not board(D, YES + ", CISO delegate Lee Poe", came=())["ready"], "named: that one's authority decides")
+
 print(f"\nquorum tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

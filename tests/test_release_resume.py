@@ -56,6 +56,17 @@ with open(os.environ["GH_LOG"], "a") as f:
     f.write(" ".join(os.path.basename(a) if os.path.isfile(a) else a for a in args) + "\n")
 state = pathlib.Path(os.environ["GH_STATE"])
 st = json.loads(state.read_text()) if state.exists() else {}
+if args[0] == "api":
+    n = pathlib.Path(os.environ["GH_STATE"] + ".checks")
+    turn = int(n.read_text()) if n.exists() else 0
+    n.write_text(str(turn + 1))
+    plan = os.environ.get("GH_CHECKS", "").split(",")
+    now = plan[min(turn, len(plan) - 1)]
+    runs = [] if now == "none" else [{"name": "checks", "status": "completed", "conclusion": "success"}, {
+        "name": "windows", "status": "in_progress" if now == "running" else "completed",
+        "conclusion": {"running": None, "bad": "failure"}.get(now, "success")}]
+    print(json.dumps({"total_count": len(runs), "check_runs": runs}))
+    sys.exit(0)
 repo = None
 if "--repo" in args:
     i = args.index("--repo")
@@ -456,6 +467,29 @@ for u, want in (("https://" + "tok" + "@h.example.com/a/b.git?key=1", "https://h
                 ("/tmp/a" + "@b/c", "/tmp/a" + "@b/c"), (SCP, SCP), ("tok" + "@h.example.com:a/b.git",
                                                                       "h.example.com:a/b.git")):
     ok(kr.no_sign_in(u) == want, "no_sign_in", (u, kr.no_sign_in(u)))
+
+# the checks before the release (1.8.47): the branch goes up, and the tag waits for them
+def checks(version, plan, **more):
+    n = pathlib.Path(str(GHSTATE) + ".checks")
+    if n.exists():
+        n.unlink()
+    return run(version, "--publish-only", RELEASE_CHECKS="wait", RELEASE_CHECKS_EVERY="0.05", RELEASE_CHECKS_MIN="0.02",
+               GH_CHECKS=plan, **more)
+
+
+r = cut("1.0.90", "ninetieth change")
+ok(r.returncode == 0, "1.0.90 cut", r.stdout + r.stderr)
+r = checks("1.0.90", "running,bad")
+ok(r.returncode == 1 and "checks failed: windows" in r.stderr and "refs/tags/v1.0.90" not in refs(REMOTE)
+   and "acme/kit:v1.0.90" not in releases(), "a Windows check that fails: no tag, no release", r.stdout + r.stderr)
+r = checks("1.0.90", "none")
+ok(r.returncode == 1 and "no checks ran on this commit" in r.stderr and "refs/tags/v1.0.90" not in refs(REMOTE),
+   "no checks at all stops it too", r.stdout + r.stderr)
+r = checks("1.0.90", "running")
+ok(r.returncode == 1 and "still running (windows)" in r.stderr, "still running at the limit: said", r.stdout + r.stderr)
+r = checks("1.0.90", "none,running,good")
+ok(r.returncode == 0 and "2 checks passed" in r.stdout and "refs/tags/v1.0.90" in refs(REMOTE)
+   and "acme/kit:v1.0.90" in releases(), "passed: the tag and the release follow", r.stdout + r.stderr)
 
 shutil.rmtree(TMP)
 print(f"\nkit-release resume tests: {P} passed, {F} failed")

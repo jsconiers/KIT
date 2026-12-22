@@ -92,6 +92,40 @@ ok(rc != 0 and "one of Kit's commands" in err, "only Kit's own commands are run"
 rc, out, err = run("kit-sandbox", "bundle", "x", "--run", "kit-errands place remove Quillfeather", "--file", "errands.json")
 ok(rc == 0 and "exit 1" in out and "Nothing saved" in out and "Quillfeather" not in out, "without --write: shown only", out + err)
 
+# ---- what the 1.8.46 review found (1.8.47)
+import kit_support  # noqa: E402
+inv = kit_invent.Inventor({"note", "from"})
+MIXED = "note: \u0418\u0432\u0430\u043d \u738b\u5c0f\u660e \u0645\u064f\u062d\u0645\u0651\u062f \u0905\u0928\u093f\u0932 Zo\u0065\u0301 " + "1234567890" * 2 + " " + "1234567890" + "123456789" + " 007\n"
+inv.learn([MIXED])
+made = inv.text(MIXED, "a.md")
+ok(not kit_support.leftovers({"a.md": made}, [MIXED], inv) and made.startswith("note: ") and made.isascii(),
+   "names in Cyrillic, Chinese, Arabic, Hindi, and accented letters are replaced, and 19 and 20 digit numbers", made)
+ok([len(x) for x in re.findall(r"\d+", made)] == [20, 19, 3], "the numbers keep their lengths, a leading zero too", made)
+ok(kit_support.leftovers({"README.md": "About \u0418\u0432\u0430\u043d"}, [MIXED], inv) == [("README.md", "\u0418\u0432\u0430\u043d")],
+   "one left anywhere in the finished bundle is found")
+ok(kit_support.made_args(["--from=Fictional", "--from", "Fictional", "-nFictional", "-v", "2026-12-21"], inv)[0]
+   .startswith("--from=") and "Fictional" not in " ".join(kit_support.made_args(["--from=Fictional", "-nFictional"], inv)),
+   "a value inside an option is replaced, and the option's name stays")
+R = lambda e, o, err="": {"exit": e, "out": o, "err": err}  # noqa: E731
+i2 = kit_invent.Inventor({"no", "records", "five", "matches", "stopped", "bad", "row"})
+a = kit_support.outcome(R(0, "No records"), R(0, "Five matches"), i2)
+ok(not a["same"] and not a["output"] and "ended normally" in a["why"], "two normal endings are no failure", a)
+a = kit_support.outcome(R(0, "No records"), R(0, "Five matches"), i2, "No records")
+ok(not a["same"] and "no longer prints" in a["why"], "--shows: gone with the made-up values", a)
+ok(kit_support.outcome(R(0, "No records"), R(0, "No records"), i2, "no records")["same"]
+   and kit_support.outcome(R(1, "", "stopped: bad row Ann"), R(1, "", "stopped: bad row Zug"), i2)["same"]
+   and not kit_support.outcome(R(1, "", "stopped"), R(2, "", "stopped"), i2)["same"], "a failure that does match")
+(KIT / "errands.json").write_text('{"places": [{"name": "\u0418\u0432\u0430\u043d Quillfeather"', encoding="utf-8")
+before = len(list((KIT / "support").glob("*.zip")))
+rc, out, err = run("kit-sandbox", "bundle", "it stops on Quillfeather", "--run", "kit-errands list", "--file", "errands.json", "--write")
+ok(rc != 0 and "STILL IN IT" in out and "Quillfeather (in README.md)" in out and len(list((KIT / "support").glob("*.zip"))) == before,
+   "a name you typed in the description stops the save", out[-900:] + err)
+rc, out, err = run("kit-sandbox", "bundle", "it stops", "--run", "kit-errands add X --at=Quillfeather", "--file", "errands.json", "--write")
+z = zipfile.ZipFile(sorted((KIT / "support").glob("*.zip"), key=lambda p: p.stat().st_mtime)[-1])
+everything = "\n".join(n + "\n" + z.read(n).decode() for n in z.namelist())
+ok(rc == 0 and "Quillfeather" not in everything and "\u0418\u0432\u0430\u043d" not in everything and "--at=" in everything,
+   "the option's value isn't in the README either", out[-700:] + err)
+
 # ---- your own commands against a release
 own = KIT / ".install"
 (own / "bin").mkdir()

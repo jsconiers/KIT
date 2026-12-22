@@ -13,10 +13,28 @@ brackets. Everywhere else only small words stay. Standard library only.
 import json
 import random
 import re
+import unicodedata
 
 SMALL = set("""a an and are as at be by due for from has have in is it no not of on or per so than that the then this to
 was were will with yes added updated done open today tomorrow none true false null http https www com org md json txt csv""".split())
-WORD = r"[A-Za-z\u00c0-\u024f]+"
+
+
+def _marks():
+    """The combining marks, as ranges for a character class: a letter's vowel signs and accents go with it."""
+    out, start, last = [], None, None
+    for c in range(0x300, 0xfe30):
+        if unicodedata.category(chr(c))[0] == "M":
+            if start is None:
+                start = c
+            last = c
+        elif start is not None:
+            out.append(f"{chr(start)}-{chr(last)}")
+            start = None
+    return "".join(out + ([f"{chr(start)}-{chr(last)}"] if start is not None else []))
+
+
+# A word in any alphabet (1.8.47: only the Latin one was replaced).
+WORD = rf"[^\W\d_](?:[^\W\d_]|[{_marks()}])*"
 DATE = (r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?|\d{1,2}-(?:Jan|Feb|Mar|Apr|May|"
         r"Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:-\d{4})?|\d{1,2}:\d{2}(?::\d{2})?|\d{8}T\d{6}Z?|"
         r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b")
@@ -29,14 +47,30 @@ def words_of(source):
     return {w.lower() for w in re.findall(r"[A-Za-z]{2,}", source)}
 
 
+def _distinct(rng, size, n, avoid):
+    """N different numbers of SIZE digits, none of them in AVOID when there's room, in order."""
+    lo, hi = 10 ** (size - 1), 10 ** size
+    if size <= 3 and hi - lo - len(avoid) < n:
+        return sorted(rng.sample(range(lo, hi), n)) if hi - lo >= n else list(range(lo, lo + n))
+    got = set()
+    while len(got) < n:                  # one at a time: a range this wide can't be counted (1.8.47)
+        x = rng.randrange(lo, hi)
+        if str(x) not in avoid:
+            got.add(x)
+    return sorted(got)
+
+
 class Inventor:
     def __init__(self, keep=(), always=(), seed=0):
         self.keep, self.always = set(keep), {w.lower() for w in always} | SMALL
         self.rng = random.Random(seed)
-        self.words, self.used, self.nums = {}, set(), {}
+        self.words, self.used, self.nums, self.real = {}, set(), {}, set()
 
     def learn(self, texts):
-        """The numbers in all the files, replaced together so their order by size stays."""
+        """The numbers in all the files, replaced together so their order by size stays, and the words, so that none is
+        made up again."""
+        texts = list(texts)
+        self.real |= {w.lower() for t in texts for w in re.findall(WORD, t)}
         by_len = {}
         for t in texts:
             for m in PIECE.finditer(t):
@@ -44,10 +78,7 @@ class Inventor:
                 if len(n) >= 3:
                     by_len.setdefault(len(n), set()).add(n)
         for size, have in by_len.items():
-            lo, hi = 10 ** (size - 1), 10 ** size
-            have = sorted(have)
-            new = sorted(self.rng.sample(range(lo, hi), len(have))) if hi - lo >= len(have) else range(lo, lo + len(have))
-            self.nums.update(zip(have, (str(x) for x in new)))
+            self.nums.update(zip(sorted(have), map(str, _distinct(self.rng, size, len(have), have))))
 
     def word(self, w):
         k = w.lower()
@@ -55,7 +86,7 @@ class Inventor:
             for tries in range(200):
                 made = "".join((CONS if (i + tries) % 2 == 0 else VOW)[self.rng.randrange(16 if (i + tries) % 2 == 0 else 5)]
                                for i in range(len(k)))
-                if made not in self.used and made != k and made not in self.always:
+                if made not in self.used and made not in self.real and made != k and made not in self.always:
                     break
             self.used.add(made)
             self.words[k] = made
@@ -67,7 +98,7 @@ class Inventor:
         if len(plain) < 3:
             return n
         if plain not in self.nums:
-            self.nums[plain] = str(self.rng.randrange(10 ** (len(plain) - 1), 10 ** len(plain)))
+            self.nums[plain] = str(_distinct(self.rng, len(plain), 1, set(self.nums) | {plain})[0])
         out, digits = "", iter(self.nums[plain])
         for c in n:
             out += c if c == "," else next(digits)
@@ -99,8 +130,7 @@ class Inventor:
 
     def data(self, x):
         if isinstance(x, dict):
-            return {(k if k.lower() in self.keep or set(re.findall("[a-z]+", k.lower())) <= self.keep else self.plain(k)):
-                    self.data(v) for k, v in x.items()}
+            return {(k if k.lower() in self.keep else self.plain(k, form=True)): self.data(v) for k, v in x.items()}
         if isinstance(x, list):
             return [self.data(v) for v in x]
         if isinstance(x, str):

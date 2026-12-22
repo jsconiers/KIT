@@ -524,6 +524,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `CONNECTION_URL` | unset | The address the connection check probes; unset uses `ANTHROPIC_BASE_URL`, else the Anthropic API, through `HTTPS_PROXY` when set |
 | `WRAP_WORKDAYS` | "1 2 3 4 5" | The end-of-day wrap's working days (1 = Monday), for "the next working day" |
 | `WRAP_UNFINISHED` | on | The end-of-day wrap's five-minute walk-through (1.8.40): follow-ups not yet filed, promises not settled, and drafts waiting on a decision; `off` leaves it out |
+| `WRAP_START` | on | The end-of-day wrap's one thing to start on next, with its document and where you stopped (1.8.47); `off` leaves it out |
 | `RUN_TIMEOUT_EOD` | 300 s | macOS: time limit for `kit-wrap` in the end-of-day run (with `EOD_MODEL="on"`, `RUN_TIMEOUT` applies instead) |
 | `PPMX_PULSE`, `PPMX_PULSE_DAY`, `PPMX_PULSE_SCOPE`, `PPMX_PULSE_TIMEOUT` | off, 1, all, 300 s | The PPM Express pulse in the morning brief on this weekday (1 = Monday), for all projects, `mine`, or named portfolios and programs, and its time limit |
 | `PPMX_TASK_DUE_FIELD` | FinishDate | The task field a meeting action's due date goes in when a project has no tasks to copy it from |
@@ -592,6 +593,12 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Errands (1.8.46):** `kit-errands place add "Post office" --hours "Mon-Fri 9:00-17:00; Sat 9:00-12:00" --area
   downtown`, `kit-errands add "Mail the forms" --at "Post office" --by 2027-01-15`, then `kit-errands plan --from 15:00`
   for one trip. The hours are the ones you give it, so check a holiday.
+- **What to bring (1.8.47):** `kit-errands bring add "projector; keys" --for "board meeting" --home`, then `kit-errands
+  bring --date tomorrow`. `kit-errands add ... --bring "the receipt"` puts a thing with its errand.
+- **The time things take (1.8.47):** `todo done 3 --took 45m`; `todo times "weekly report"` once there are five. `kit-errands
+  done E1 --waited 20m` learns a place's usual line after three visits. Kept in times.json, readable only by you.
+- **The latest safe start (1.8.47):** `kit-meetload start "The deck" --due "2027-01-15 17:00" --steps "draft 3h; review wait
+  2d; fix 1h"`.
 - **Expiry list:** `kit-expiry add NAME --date YYYY-MM-DD --warn 30` for tokens, logins, domains,
   certificates, and renewals; `kit-expiry` lists them soonest first. It looks certificates and domains
   up over the network only with `--live`; the health check and the brief read the saved results.
@@ -797,6 +804,12 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   and names; `kit-author narration "TITLE" TRANSCRIPT.srt --file BOOK.docx` lists what to record again. Kit makes no
   transcript: use one made on your own computer. `kit-author editions` and `kit-author style` cover a new edition's
   changes and a series' style sheet.
+- **Studio time (1.8.47):** read a page or two aloud and time it, then `kit-author studio "TITLE" --sample PAGE.txt --took
+  4:05 --file BOOK.docx`, with `--retakes 25%`, `--break 10m --every 50m`, and `--session 2h` when they differ.
+- **Signing books (1.8.47):** `kit-author sign "TITLE" "NAME" --for colleague --length short`, then `--use ID` for the one
+  you wrote. `kit-author sign mine add "TEXT"` keeps lines of your own, which come first, and `kit-author sign "TITLE" card`
+  saves a page for your phone that needs no connection. The people it can be for: reader, buyer, colleague, friend,
+  family, gift, birthday, church, minister, early, young, hard, and host.
 - **New connector tools:** `kit-toolwatch scan` lists your MCP servers' tools (the weekly run does it); a new tool that
   writes is held from the scheduled runs until `kit-toolwatch approve SERVER TOOL --yes`.
 - **Publishing a release (maintainers):** `kit-release VERSION --publish` cuts, scans, pushes the branch, and only
@@ -805,7 +818,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   `keychain:NAME`, or `windows:THUMBPRINT`, and the release carries the signature. A publish that stops part way
   (an upload that failed, say) is finished by running `kit-release VERSION --publish-only` again: it checks the
   remote, does only the missing steps, and the branch, the tag, and the release always go to the same repository
-  (1.8.41). RELEASE_SCAN_CMD and RELEASE_PUSH_CMD work with origin only.
+  (1.8.41). RELEASE_SCAN_CMD and RELEASE_PUSH_CMD work with origin only. RELEASE_CHECKS="wait" holds the tag and the
+  release until GitHub's checks on the commit pass (1.8.47).
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.

@@ -303,6 +303,9 @@ def check_kind(t, value, platform=None, policy=True):
             raise Invalid("must be seconds (0 to 3600) separated by spaces")
     if kind == "ladder":
         ladder_steps(value)
+    if kind == "hours" and value and not re.fullmatch(
+            r"(?i)(\d{1,2}(:[0-5]\d)?\s*(am|pm)?)\s*-\s*(\d{1,2}(:[0-5]\d)?\s*(am|pm)?)", value.strip()):
+        raise Invalid("must be two times, like 22:00-07:00 (or empty)")
     if kind == "modes":
         if not value.split() or any(p not in RUN_MODES for p in value.split()):
             raise Invalid("must be run kinds separated by spaces, from: " + ", ".join(RUN_MODES))

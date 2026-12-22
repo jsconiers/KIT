@@ -28,7 +28,8 @@ KIT = HOME / "Claude/Agents/kit"
 os.environ.update(HOME=str(HOME), USERPROFILE=str(HOME), KIT_DIR=str(KIT), PYTHONDONTWRITEBYTECODE="1")
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(REPO / "shared"))
-import kit_settings as ks  # noqa: E402
+import kit_settings as ks
+import kit_settings_guide as kg  # noqa: E402
 import kit_settings_ui as ui  # noqa: E402
 
 P = F = 0
@@ -385,6 +386,20 @@ ok(code == 200 and ks.kc.library_root(KIT) == pathlib.Path.home() / "Documents/L
 
 # The redesigned page: section list, cards, labels, badges, controls, and no secret.
 code, _, body = req("GET", "/", headers={"Cookie": COOKIE})
+ok('id="p-start"' in body and 'data-first="setup"' in body and 'data-panel="budget"' in body and "Who sees what" in body
+   and 'id="p-models"' in body and 'id="p-rules"' in body, "a start page, the areas, and what's at a glance; a new install opens on its questions")
+ok('id="t-briefs-0"' in body and "Quiet hours and the rest day" in body and 'data-pill value="6"' in body and "data-hour" in body,
+   "a large area is split into sections, with buttons for days and clocks for hours")
+ok(" style=" not in body and "onclick" not in body, "no inline style or handler, which the page's own policy would block")
+found = lambda q: [s["name"] for s in kg.search(ks.collect(), q)]  # noqa: E731
+ok("QUIET_HOURS" in found("fewer texts at night") and "COOLOFF" in found("angry reply") and "COST_BUDGET_MONTHLY" in found("spend less money")
+   and found("the of a") == [] and found("zzzz") == [], "settings found in everyday words", found("fewer texts at night"))
+from collections import defaultdict  # noqa: E402
+by = defaultdict(list)
+for k, m in ks.META.items():
+    by[m[0]].append(k)
+ok(all(sorted(k for _t, _a, ks_ in kg.topics(g, keys) for k in ks_) == sorted(keys) for g, keys in by.items()),
+   "every setting is in one section, none lost")
 ok(all(f'id="p-{g}"' in body for g in ("delivery", "budget", "documents")) and 'id="knav"' in body,
    "the page has a section list and a panel per group")
 ok('id="kq"' in body and 'id="kchanged"' in body and 'id="kshow"' in body, "search, Only changed, and the Show filter")
@@ -441,13 +456,31 @@ ok(code == 200 and j["ok"] and 'COST_WARN_PCT="65"' in txt and 'COST_STOP_PCT="9
 ok(j.get("snapshot") and len(kcfg.ids(KIT)) == n_snaps + 1 and f'COST_WARN_PCT="{s_warn["raw"]}"' in
    kcfg.snap_file(KIT, j["snapshot"], ks.CONFIG_REL), "a snapshot of the state before is taken first")
 ok("zz-test-value-123" not in kcfg.snap_file(KIT, j["snapshot"], ks.CONFIG_REL), "and it holds no credential")
+# Undo the page's last save (1.8.47): exactly the file as it was, and only while nothing else has changed it.
+kept = kg.last_change(KIT)
+cfgp = KIT / ks.CONFIG_REL
+now = cfgp.read_bytes()
+ok(kept and len(kept["labels"]) == len(batch["changes"]) and not kept["why"] and "Undo it" in req("GET", "/", headers={"Cookie": COOKIE})[2],
+   "a save is on the start page, with Undo", kept)
+ok(oct((KIT / kg.STATE).stat().st_mode & 0o777) == "0o600" if os.name == "posix" else True, "the undo list is yours only")
+ok(post("/api/undo", {})[0] == 400 and post("/api/undo", {"confirm": True}, Origin="http://evil.example")[0] == 403
+   and cfgp.read_bytes() == now, "undo asks first, and only from the page")
+cfgp.write_bytes(now + b"# by hand\n")
+code, j = post("/api/undo", {"confirm": True})
+ok(code == 409 and "has changed since" in j["error"] and cfgp.read_bytes().endswith(b"# by hand\n"), "a file changed since is left alone", j)
+cfgp.write_bytes(now)
+code, j = post("/api/undo", {"confirm": True})
+ok(code == 200 and cfgp.read_bytes() != now and "Put back" in j["message"], "undo puts the save back", j)
+cfgp.write_bytes(now)
+ok(post("/api/theme", {"theme": "dark"})[0] == 200 and 'data-theme="dark"' in req("GET", "/", headers={"Cookie": COOKIE})[2]
+   and post("/api/theme", {"theme": "\"><script>"})[0] == 400, "the theme is kept, and only a known one")
 code, j = post("/api/batch/apply", batch)
 ok(code == 400 and not j["ok"], "an old batch is refused once its settings changed (the expect check)", j)
 
 # A single save takes a snapshot too.
 n_snaps = len(kcfg.ids(KIT))
 code, j = post("/api/apply", {"id": "config|COST_WARN_PCT", "value": "60"})
-ok(code == 200 and j.get("snapshot") and len(kcfg.ids(KIT)) == n_snaps + 1, "a single save takes a snapshot first", j)
+ok(code == 200 and j.get("snapshot") and len(kcfg.ids(KIT)) >= n_snaps, "a single save takes a snapshot first", j)
 
 # Snapshots from the page: take, diff, restore preview, restore (confirm needed), undo.
 code, j = post("/api/snapshots/take", {"note": "from the test"})

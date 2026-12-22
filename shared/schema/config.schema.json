@@ -264,7 +264,11 @@
       "description": "Quiet hours every day, like 22:00-07:00: Kit's non-urgent texts wait for their end.",
       "x-kit": {
         "group": "briefs",
-        "label": "Quiet hours"
+        "label": "Quiet hours",
+        "value": {
+          "kind": "hours"
+        },
+        "edit": true
       }
     },
     "QUIET_HOURS_WAIT": {
@@ -339,6 +343,18 @@
       "x-kit": {
         "group": "briefs",
         "label": "Session journal in the end-of-day wrap",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "WRAP_START": {
+      "type": "string",
+      "description": "The end-of-day wrap's one thing to start on next: its document and where you stopped (todo stopped).",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Start here, in the end-of-day wrap",
         "value": {
           "kind": "onoff"
         },
@@ -3418,6 +3434,30 @@
       "x-kit": {
         "group": "documents",
         "label": "Author: endorsements needed by"
+      }
+    },
+    "RELEASE_CHECKS": {
+      "type": "string",
+      "description": "Maintainers: wait has kit-release hold the tag and the release until GitHub's checks on the commit pass.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: wait for the checks",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "off",
+            "wait"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "RELEASE_CHECKS_MIN": {
+      "type": "string",
+      "description": "Maintainers: how many minutes kit-release waits for the checks (45).",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: minutes to wait for the checks"
       }
     },
     "RELEASE_CLAIMS": {

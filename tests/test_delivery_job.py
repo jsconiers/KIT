@@ -102,8 +102,8 @@ def first_delivery(home, kit, mode, plan_steps):
     (b / f"{mode}-text-personal.txt").write_text(PERSONAL, encoding="utf-8")
     (b / f"{mode}-text-work.txt").write_text(WORK, encoding="utf-8")
     plan, log = TMP / f"{home.name}-plan.json", TMP / f"{home.name}-log.jsonl"
-    plan.write_text(json.dumps(plan_steps))
-    log.write_text("")
+    plan.write_text(json.dumps(plan_steps), encoding="utf-8")
+    log.write_text("", encoding="utf-8")
     job = b / f"unsent-{mode}.job.json"
     r = subprocess.run([sys.executable, str(kit / ".install/shared/deliver.py"), "--mode", mode, "--text", str(text),
                         "--receipt", str(kit / f".install/logs/delivery-{mode}.json"), "--job", str(job)],
@@ -124,8 +124,8 @@ def job_view(kit, mode):
 
 
 def sends(log):
-    lines = [json.loads(ln) for ln in log.read_text().splitlines() if ln.strip()]
-    log.write_text("")
+    lines = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    log.write_text("", encoding="utf-8")
     return [(x["side"], x["channel"], x["sha"], x["result"]) for x in lines]
 
 
@@ -173,7 +173,7 @@ def walk(name, door, mode):
     r, plan, log = first_delivery(home, kit, mode, FIRST)
     trail = [(r.returncode, sends(log), job_view(kit, mode), r.stdout + r.stderr)]
     for steps, include in STEPS:
-        plan.write_text(json.dumps(steps))
+        plan.write_text(json.dumps(steps), encoding="utf-8")
         r = door(home, kit, mode, plan, log, include)
         trail.append((r.returncode, sends(log), job_view(kit, mode), r.stdout + r.stderr))
     return home, kit, trail
@@ -190,7 +190,7 @@ ok(job["sides"]["personal"] == ("uncertain", 1, SHA[PERSONAL]) and job["sides"][
    "the job: each side's frozen text (its SHA-256) and state: needs checking, and never started", job)
 ok(sent == [("personal", "imessage", SHA[PERSONAL], "uncertain"), ("work", "sms", SHA[WORK], "failed")],
    "each side got its own text", sent)
-receipt = json.loads((kit / ".install/logs/delivery-eod.json").read_text())
+receipt = json.loads((kit / ".install/logs/delivery-eod.json").read_text(encoding="utf-8"))
 ok("MARK" not in json.dumps(receipt) and receipt["sides"]["personal"]["state"] == "uncertain"
    and receipt["sides"]["personal"].get("uncertain") == ["imessage"], "the receipt in the logs has no text", receipt)
 phome, pkit = make_kit("perm")
@@ -280,26 +280,26 @@ ok(r.returncode == 0 and sends(log) == [("personal", "imessage", SHA[PERSONAL], 
 r, plan, log = first_delivery(home, kit, "eod", {"personal/imessage": ["failed"], "work/sms": ["sent"]})
 sends(log)
 jp = kit / "briefs/unsent-eod.job.json"
-j = json.loads(jp.read_text())
+j = json.loads(jp.read_text(encoding="utf-8"))
 j["sides"]["personal"]["text"] = "TAMPERED"
-jp.write_text(json.dumps(j))
+jp.write_text(json.dumps(j), encoding="utf-8")
 r = door_direct(home, kit, "eod", plan, log, False)
 ok(r.returncode == 1 and sends(log) == [] and "SHA-256 differs" in r.stdout, "a kept text that changed isn't sent",
    r.stdout)
 
 # -- a delivery that stopped part way: found "sending", it needs checking --------------------------------------------
-j = json.loads(jp.read_text())
+j = json.loads(jp.read_text(encoding="utf-8"))
 j["sides"]["personal"].update(text=PERSONAL, sha256=SHA[PERSONAL], state="sending")
-jp.write_text(json.dumps(j))
+jp.write_text(json.dumps(j), encoding="utf-8")
 r = door_direct(home, kit, "eod", plan, log, False)
 ok(r.returncode == 4 and sends(log) == [], "a side found mid-send may have gone: not sent again", r.stdout)
 
 # -- one delivery of a job at a time: a resend waits for the one going, then says so ---------------------------------
 sys.path.insert(0, str(kit / ".install/shared"))
 import kit_ledger  # noqa: E402
-j = json.loads(jp.read_text())
+j = json.loads(jp.read_text(encoding="utf-8"))
 j["sides"]["personal"]["state"] = "failed"
-jp.write_text(json.dumps(j))
+jp.write_text(json.dumps(j), encoding="utf-8")
 with kit_ledger.locked(jp, kit=kit, desk="delivery", wait=5):
     r = subprocess.run([sys.executable, str(kit / ".install/shared/deliver.py"), "--mode", "eod", "--resend", str(jp)],
                        capture_output=True, text=True, env=dict(env_for(home, plan, log), KIT_LEDGER_WAIT="1"),
@@ -315,24 +315,24 @@ ok(r.returncode == 3 and job_view(kit, "eod")["sides"]["personal"][0] == "uncert
 
 # -- one side, the whole text and the brief an Outlook draft carries: frozen together ------------------------------
 home, kit = make_kit("whole")
-(kit / ".install/shared/morning/config").write_text('DELIVERY="sms"\nPHONE_APPROVALS="off"\n')
+(kit / ".install/shared/morning/config").write_text('DELIVERY="sms"\nPHONE_APPROVALS="off"\n', encoding="utf-8")
 b = kit / "briefs"
 (b / "2026-12-21.md").write_text("# The brief\n\nBRIEFMARK\n", encoding="utf-8")
 (b / "worklist-text.txt").write_text("Kit worklist\nITEMMARK", encoding="utf-8")
 plan, log = TMP / "whole-plan.json", TMP / "whole-log.jsonl"
-plan.write_text(json.dumps({"all/sms": ["failed"]}))
-log.write_text("")
+plan.write_text(json.dumps({"all/sms": ["failed"]}), encoding="utf-8")
+log.write_text("", encoding="utf-8")
 r = subprocess.run([sys.executable, str(kit / ".install/shared/deliver.py"), "--mode", "worklist", "--text",
                     str(b / "worklist-text.txt"), "--brief", str(b / "2026-12-21.md"), "--job",
                     str(b / "unsent-worklist.job.json")], capture_output=True, text=True,
                    env=env_for(home, plan, log), cwd=str(kit))
-j = json.loads((b / "unsent-worklist.job.json").read_text())
+j = json.loads((b / "unsent-worklist.job.json").read_text(encoding="utf-8"))
 ok(j["sides"]["all"]["text"] == "Kit worklist\nITEMMARK" and "BRIEFMARK" in j["sides"]["all"]["brief"],
    "one side: the text and the brief are frozen together", j["sides"]["all"])
 (b / "2026-12-21.md").write_text("# The brief\n\nCHANGED\n", encoding="utf-8")
 sends(log)
 r = door_direct(home, kit, "worklist", plan, log, False)
-lines = [json.loads(ln) for ln in log.read_text().splitlines() if ln.strip()]
+lines = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
 ok(r.returncode == 0 and lines and lines[0]["side"] == "all"
    and lines[0]["brief"] == hashlib.sha256(j["sides"]["all"]["brief"].encode("utf-8")).hexdigest(),
    "the resend goes with the frozen brief, not the file as it is now", r.stdout + str(lines))
@@ -342,9 +342,9 @@ home, kit = make_kit("later")
 b = kit / "briefs"
 r, plan, log = first_delivery(home, kit, "eod", {"personal/imessage": ["uncertain"], "work/sms": ["failed"]})
 env = env_for(home, plan, log)
-old = json.loads((b / "unsent-eod.job.json").read_text())
+old = json.loads((b / "unsent-eod.job.json").read_text(encoding="utf-8"))
 quiet = b / "quiet.txt"
-quiet.write_text("NO TEXT")
+quiet.write_text("NO TEXT", encoding="utf-8")
 
 
 def deliver_quiet():
@@ -355,11 +355,23 @@ def deliver_quiet():
 
 r = deliver_quiet()
 aside = sorted(b.glob("unsent-eod@*.job.json"))
-ok(r.returncode == 0 and len(aside) == 1 and json.loads(aside[0].read_text()) == old and
+ok(r.returncode == 0 and len(aside) == 1 and {k: v for k, v in json.loads(aside[0].read_text(encoding="utf-8")).items() if k != "aside"} == old and
    not (b / "unsent-eod.job.json").exists(), "a run with nothing to send sets the unfinished one aside, whole",
    (r.stdout, aside))
 deliver_quiet()
 ok(len(list(b.glob("unsent-eod@*.job.json"))) == 1, "and the next one leaves it be")
+os.utime(aside[0], (1, 1))
+deliver_quiet()
+ok(aside[0].exists(), "the week runs from the day it was set aside, not from the file's date (1.8.47)")
+rec = json.loads(aside[0].read_text(encoding="utf-8"))
+aside[0].write_text(json.dumps({k: v for k, v in rec.items() if k != "aside"}), encoding="utf-8")
+os.utime(aside[0], (1, 1))
+deliver_quiet()
+ok(json.loads(aside[0].read_text(encoding="utf-8")).get("aside", "")[:4] >= "2026", "one an older Kit set aside gets its week from now")
+gone = aside[0].with_name("unsent-eod" + "@2026-01-01-000000.job.json")
+gone.write_text(json.dumps(dict(rec, aside="2026-01-01T00:00:00")), encoding="utf-8")
+deliver_quiet()
+ok(aside[0].exists() and not gone.exists(), "and one set aside over a week ago goes")
 for f in b.glob("unsent-eod*.txt"):
     f.unlink()
 key = aside[0].name[len("unsent-"):-len(".job.json")]
@@ -368,9 +380,9 @@ r = subprocess.run(unsent, capture_output=True, text=True, env=env, cwd=str(kit)
 ok("the eod run's text from" in r.stdout and f"kit-unsent resend {key} --yes" in r.stdout and
    "personal: needs checking" in r.stdout and "work: never started" in r.stdout, "kit-unsent lists it, with how", r.stdout)
 sends(log)
-log.write_text("")
+log.write_text("", encoding="utf-8")
 r = subprocess.run(unsent + ["resend", key, "--yes"], capture_output=True, text=True, env=env, cwd=str(kit))
-lines = [json.loads(ln) for ln in log.read_text().splitlines() if ln.strip()]
+lines = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
 ok([x["side"] for x in lines] == ["work"] and lines[0]["sha"] == old["sides"]["work"]["sha256"] and
    f"kit-unsent confirm {key}" in r.stdout, "a resend sends only what never started, exactly as written", (r.stdout, lines))
 r = subprocess.run(unsent + ["confirm", key], capture_output=True, text=True, env=env, cwd=str(kit))
@@ -382,10 +394,10 @@ b = kit / "briefs"
 r, plan, log = first_delivery(home, kit, "morning", {"personal/imessage": ["failed"], "work/sms": ["failed"]})
 for f in b.glob("unsent-morning*.txt"):
     f.unlink()
-j = json.loads((b / "unsent-morning.job.json").read_text())
+j = json.loads((b / "unsent-morning.job.json").read_text(encoding="utf-8"))
 j["sides"]["personal"]["state"], j["sides"]["work"]["state"], j["attempts"] = "sending", "pending", []
-(b / "unsent-morning.job.json").write_text(json.dumps(j))
-log.write_text("")
+(b / "unsent-morning.job.json").write_text(json.dumps(j), encoding="utf-8")
+log.write_text("", encoding="utf-8")
 r = subprocess.run([sys.executable, str(kit / ".install/shared/bin/kit-replay"), "today", "--resend"],
                    capture_output=True, text=True, env=env_for(home, plan, log), cwd=str(kit))
 ok("nothing to resend" not in r.stderr, "kit-replay takes the job alone, with no failure recorded", r.stdout + r.stderr)
@@ -395,8 +407,8 @@ if shutil.which("zsh"):
     shutil.copy2(RUNSH, kit / ".install/platform/mac/morning/run.sh")
     r = subprocess.run([sys.executable, str(kit / ".install/shared/bin/kit-replay"), "today", "--resend"],
                        capture_output=True, text=True, env=env_for(home, plan, log), cwd=str(kit), timeout=300)
-    lines = [json.loads(ln) for ln in log.read_text().splitlines() if ln.strip()]
-    left = json.loads((b / "unsent-morning.job.json").read_text())["sides"]
+    lines = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    left = json.loads((b / "unsent-morning.job.json").read_text(encoding="utf-8"))["sides"]
     ok([x["side"] for x in lines] == ["work"] and left["work"]["state"] == "sent" and left["personal"]["state"] == "sending",
        "the side that never started goes; the one cut off part way waits for you", (r.stdout, r.stderr, lines, left))
 

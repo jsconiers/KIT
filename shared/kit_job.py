@@ -102,14 +102,21 @@ ASIDE_DAYS = 7
 def set_aside(path):
     """A new run is about to keep its job at PATH: an unfinished one there moves to unsent-MODE@WHEN (.job.json), texts,
     states, and attempts whole, so kit-unsent still lists it and it can be resent or confirmed (1.8.44, R05: the new
-    run wrote over it, or removed it when it had nothing to send). One set aside over a week ago is dropped."""
+    run wrote over it, or removed it when it had nothing to send). One set aside over a week ago is dropped: the week
+    runs from the day it was set aside, kept in the job ("aside"; 1.8.47, it went by the file's date, which is older)."""
     p = pathlib.Path(path)
     head = p.name[:-len(".job.json")]
     for old in p.parent.glob(f"{head}@*.job.json"):
         try:
-            if dt.datetime.now().timestamp() - old.stat().st_mtime > ASIDE_DAYS * 86400:
+            was = load(old)
+            if was is None:
+                if dt.datetime.now().timestamp() - old.stat().st_mtime > ASIDE_DAYS * 86400:
+                    old.unlink()
+            elif not was.get("aside"):               # set aside by an older Kit, which didn't say when: from now
+                save(old, dict(was, aside=dt.datetime.now().isoformat(timespec="seconds")))
+            elif dt.datetime.now() - dt.datetime.fromisoformat(was["aside"]) > dt.timedelta(days=ASIDE_DAYS):
                 old.unlink()
-        except OSError:
+        except (OSError, TypeError, ValueError):
             pass
     job = load(p)
     if job is None or not left(job):
@@ -123,7 +130,8 @@ def set_aside(path):
     while dest.exists():
         n += 1
         dest = p.with_name(f"{head}@{made}-{n}.job.json")
-    os.replace(str(p), str(dest))
+    save(dest, dict(job, aside=dt.datetime.now().isoformat(timespec="seconds")))
+    p.unlink()
     return dest
 
 

@@ -37,15 +37,17 @@ change it (1.8.40).
         throwaway Kits (in your temporary folder) to look at. The self-test runs it each night (test_dryrun). Exit
         1 when a preview changed something or couldn't run
 
-  kit-sandbox bundle "WHAT WENT WRONG" --run "kit-x ARG ..." [--file PATH]... [--expect "TEXT"] [--keep WORD,...]
-              [--write]
+  kit-sandbox bundle "WHAT WENT WRONG" --run "kit-x ARG ..." [--file PATH]... [--expect "TEXT"] [--shows "TEXT"]
+              [--keep WORD,...] [--write]
         a support bundle with made-up data (1.8.46): the files a failure needs (--file, a path in Kit's folder), each
         value in them replaced by an invented one of the same length, the same one each time, so the dates, the order,
         the duplicates, and any damage that matter stay; then the command run on them in a throwaway Kit, to see that
         it still fails the same way. It shows the files, every word that came through unchanged (the ones the command
         itself looks for), and both results. --write saves a zip in support/ (yours only) with the files, the command,
         what you expected, and the versions of Kit, the command, and Python. Look it over before you send it: Kit never
-        does. --keep keeps a word the failure turns on
+        does. --keep keeps a word the failure turns on. The finished bundle, the README and the command in it included,
+        is checked before it's saved: a word or long number from your files, in any alphabet, stops it (1.8.47). Two
+        runs that both end normally don't show a failure: --shows names the words in the output that do
 
 Everything in it is invented (names, projects, notes); nothing in it is real, and nothing leaves this computer.
 """
@@ -614,15 +616,9 @@ def result_of(step, scratch, kit, env):
     return {"exit": r.returncode, "out": clean(r.stdout), "err": clean(r.stderr)}
 
 
-def shape(res, inventor):
-    """A result as its shape: the exit status, and the last line of the error with its values left out."""
-    last = ([ln for ln in res["err"].splitlines() if ln.strip()] or [""])[-1]
-    return res["exit"], re.sub(r"\s+", " ", " ".join(w for w in re.findall(r"[A-Za-z]+|[^\w\s]", last)
-                                                      if w.lower() in inventor.keep or not w[0].isalpha()))[:300]
-
-
 def cmd_bundle(a):
     import kit_invent
+    import kit_support
     step = shlex.split(a.run)
     if not step or tool_path(step[0]) is None:
         raise Stop(f"--run starts with one of Kit's commands, not {step[0] if step else 'nothing'!r}")
@@ -648,13 +644,11 @@ def cmd_bundle(a):
         source += lib.read_text(encoding="utf-8", errors="replace") if lib.is_file() else ""
     inv = kit_invent.Inventor(kit_invent.words_of(source), [w for w in (a.keep or "").split(",") if w.strip()],
                               seed=len(source))
-    inv.learn(files.values())
+    inv.learn([*files.values(), *files, *step[1:]])
     made = {}
     for rel, text in files.items():
-        name = "/".join(w if set(re.findall("[a-z]+", w.lower())) <= inv.keep else inv.plain(w) for w in rel.split("/"))
-        made[name] = inv.text(text, rel)
-    step_made = [step[0]] + [w if w.startswith("-") or set(re.findall("[a-z]+", w.lower())) <= inv.keep
-                             else inv.plain(w) for w in step[1:]]
+        made["/".join(inv.plain(w, form=True) for w in rel.split("/"))] = inv.text(text, rel)
+    step_made = [step[0]] + kit_support.made_args(step[1:], inv, source)
     day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
     got = {}
     for which, these, cmd in (("yours", files, step), ("made", made, step_made)):
@@ -665,8 +659,7 @@ def cmd_bundle(a):
             got[which] = result_of(cmd, scratch, kit, env)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
-    same = shape(got["yours"], inv) == shape(got["made"], inv)
-    kept = inv.kept(made.values())
+    how = kit_support.outcome(got["yours"], got["made"], inv, a.shows or "")
     try:
         version = json.loads((KIT / ".install/VERSION.json").read_text(encoding="utf-8")).get("version", "")
     except (OSError, ValueError, AttributeError):
@@ -675,7 +668,7 @@ def cmd_bundle(a):
     version = version or (clone.read_text(encoding="utf-8").strip() if clone.is_file() else "unknown")
     readme = "\n".join([
         f"# {a.what.strip()}", "", "Every value in these files is invented. The dates, the order, the "
-        "duplicates, and the lengths are the real ones'.", "", "## To see it", "",
+        "duplicates, the lengths, and numbers under three digits are the real ones'.", "", "## To see it", "",
         "1. `kit-sandbox new TRY`", "2. Copy what's in `files/` into it, over what's there.",
         f"3. `KIT_DIR=TRY KIT_TODAY={day.isoformat()} {' '.join(shlex.quote(w) for w in step_made)}`", "", "## What happens", "",
         f"Exit {got['made']['exit']}.", "", "```", (got["made"]["out"] + got["made"]["err"]).strip()[-4000:], "```", "",
@@ -685,12 +678,23 @@ def cmd_bundle(a):
     for name, text in made.items():
         print(f"== {name}\n{text.rstrip()[:2500]}\n")
     print(f"With your files: exit {got['yours']['exit']}. With the made-up ones: exit {got['made']['exit']}.")
-    print("It fails the same way." if same else "It does NOT behave the same way with the made-up values: something the "
-          "failure turns on was replaced. Keep that word (--keep WORD), or add the file it's in (--file).")
+    print("Compared: " + ", ".join(f"{name} {'the same' if how[k] else 'DIFFERENT'}" for k, name in (
+        ("exit", "exit status"), ("error", "last error"), ("output", "output"))) + ".")
+    print("It fails the same way." if how["same"] else f"This doesn't show the failure: {how['why']}." if how["why"] else
+          "It does NOT behave the same way with the made-up values: something the failure turns on was replaced. Keep that "
+          "word (--keep WORD), or add the file it's in (--file).")
+    entries = dict({"README.md": readme}, **{f"files/{name}": text for name, text in made.items()})
+    kept = [w for w in inv.kept([n + "\n" + t for n, t in entries.items()]) if w in inv.real]
     print(f"Words that came through as they are ({len(kept)}): " + (", ".join(kept) or "none"))
+    print("Kept on purpose: dates, times, and numbers under three digits.")
+    left = kit_support.leftovers(entries, [*files.values(), *files, *step[1:]], inv)
+    if left:
+        print("STILL IN IT from your own files: " + "; ".join(f"{w} (in {n})" for n, w in left[:20]))
+        if a.write:
+            raise Stop("nothing saved: take those words out (often from what you typed), or say one is fine with --keep WORD")
     if not a.write:
         print("Nothing saved: --write makes the zip.")
-        return 0 if same else 1
+        return 0 if how["same"] and not left else 1
     out = KIT / "support"
     out.mkdir(parents=True, exist_ok=True)
     os.chmod(out, 0o700)
@@ -698,12 +702,11 @@ def cmd_bundle(a):
         (out / ".gitignore").write_text("*\n", encoding="utf-8")
     dest = out / f"{re.sub(r'[^a-z0-9]+', '-', step[0].lower())}-{dt.datetime.now():%Y-%m-%d-%H%M%S}.zip"
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("README.md", readme)
-        for name, text in made.items():
-            z.writestr(f"files/{name}", text)
+        for name, text in entries.items():         # the same text that was checked above
+            z.writestr(name, text)
     os.chmod(dest, 0o600)
     print(f"Saved {dest}. Read it through before you send it to anyone; Kit doesn't send it.")
-    return 0 if same else 1
+    return 0 if how["same"] else 1
 
 
 def cmd_remove(a):
@@ -727,7 +730,7 @@ def main(argv):
     p = sub.add_parser("remove"); p.add_argument("dir", nargs="?"); p.add_argument("--yes", action="store_true")
     p = sub.add_parser("dryrun"); p.add_argument("--only"); p.add_argument("--list", action="store_true")
     p.add_argument("--json", action="store_true"); p.add_argument("--keep", action="store_true")
-    p = sub.add_parser("bundle"); p.add_argument("what"); p.add_argument("--run", required=True)
+    p = sub.add_parser("bundle"); p.add_argument("--shows"); p.add_argument("what"); p.add_argument("--run", required=True)
     p.add_argument("--file", action="append"); p.add_argument("--expect"); p.add_argument("--keep")
     p.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)

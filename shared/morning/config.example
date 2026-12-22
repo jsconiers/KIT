@@ -411,6 +411,8 @@ WRAP_SESSIONS="on"
 # Before you close (1.8.40): the wrap's five-minute walk-through of follow-ups not yet filed, promises not settled, and
 # drafts waiting on a decision; the combined short text counts them. "off" leaves it out.
 WRAP_UNFINISHED="on"
+# The wrap's one thing to start on next, with its document and where you stopped (todo stopped N WHERE; 1.8.47).
+WRAP_START="on"
 
 # PPM Express pulse (kit-ppmx pulse): "on" adds what changed in PPM Express since last week to the morning
 # brief on PPMX_PULSE_DAY (1 = Monday): projects turned At Risk or Critical, key dates slipped, overdue, or
@@ -617,6 +619,10 @@ RELEASE_PUSH_CMD=""
 # RELEASE_SIGN_PASS_KEYCHAIN, never from this file. To check a release before updating, RELEASE_SIGNERS lists the
 # SHA-256 fingerprints you trust (kit-sign fingerprint CERT), or RELEASE_CA a CA bundle; with
 # RELEASE_REQUIRE_SIGNATURE="on", kit-update --zip refuses a zip without a good signature from one of them.
+# RELEASE_CHECKS="wait" has kit-release push the branch, then hold the tag and the GitHub release until GitHub's checks
+# on that commit pass (the Windows tests too), for up to RELEASE_CHECKS_MIN minutes (1.8.47).
+RELEASE_CHECKS="off"
+RELEASE_CHECKS_MIN="45"
 # Version claims between Kits (kit-release claim, 1.8.33): RELEASE_CLAIMS="check" (the default) has kit-release stop
 # when another Kit claimed the version or the remote already has its tag, and say when it isn't claimed; "require"
 # also stops on an unclaimed one; "off" skips the check. The claims live on RELEASE_CLAIMS_REMOTE (a remote's name or

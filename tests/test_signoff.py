@@ -230,6 +230,33 @@ ok(rc == 0 and "To approve together (1)" in out and list(LIB.glob("consent-agend
 rc, out, err = run("consent", "clean-one", "--for", "Design council", "--json")
 ok(not json.loads(out)["consent"], "for another board: not on its list", out)
 
+# ---- an exceptions register that can't be read isn't an empty one (1.8.47)
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+sys.path.insert(0, str(REPO / "shared"))
+ld = importlib.machinery.SourceFileLoader("so", str(REPO / "shared/bin/kit-signoff"))
+so = importlib.util.module_from_spec(importlib.util.spec_from_loader("so", ld))
+ld.exec_module(so)
+real = subprocess.run
+
+
+def fake(rc=0, text="", late=False):
+    def f(*a, **k):
+        if late:
+            raise subprocess.TimeoutExpired("x", 60)
+        return subprocess.CompletedProcess(a, rc, text, "")
+    subprocess.run = f
+    try:
+        return so.exceptions_for(["p"])
+    finally:
+        subprocess.run = real
+
+
+ok(all(x[0] == {} and x[1] for x in (fake(late=True), fake(rc=1), fake(text="{"), fake(text="[]"), fake(text='{"exceptions": 3}'),
+                                     fake(text='{"exceptions": [], "exists": true, "readable": false}')))
+   and fake(text='{"exceptions": [], "exists": true, "readable": true}') == ({}, ""),
+   "too slow, stopped, damaged, or without its table: said, never read as empty")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-signoff tests: {P} passed, {F} failed")
 sys.exit(1 if F else 0)

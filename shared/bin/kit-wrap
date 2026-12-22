@@ -15,6 +15,10 @@ covers only today and tomorrow. WRAP_CALENDAR_SIDE says which short text the cal
 words with its title, meeting actions and commitments waiting on it, a pre-read (or how to make one, for
 a design review), and where it is.
 
+Start here (1.8.47): the one thing to begin with on the next working day: what's most overdue, else what's due then,
+else the first open item of yours, with its document (a link or file in the item) and where you stopped
+(`todo stopped N "..."`). WRAP_START="off" leaves it out; it's never in the short texts.
+
 Before you close (1.8.40): a five-minute walk-through of the day's unfinished business: the follow-ups not yet
 filed (meeting actions proposed and not confirmed, and what you said today in your sessions that isn't on the list),
 the promises you made that aren't settled (with the ones due by the next working day marked), and the drafts waiting
@@ -169,6 +173,37 @@ def open_proposal(line):
     "- [action]" line not marked confirmed or dropped (kit_daily.proposal_status: an action about "dropped
     packets", or an owner "to be confirmed", is still open)."""
     return kd.proposal_status(line) == "proposed"
+
+
+DOC = re.compile(r"https?://[^\s)>\]]+|(?:~|\.{0,2})?/[^\s`)\]]+\.\w{2,5}\b|\b[\w.-]+(?:/[\w.-]+)*\.(?:docx?|pptx?|xlsx?|md|pdf|txt|py|csv)\b")
+
+
+def start_here(n):
+    """The first ten minutes: the lines for the one item to start on, or []."""
+    lines = kd.queue_lines()
+    name = kd.owner_section(lines)
+    open_, cur = [], None
+    for ln in kd.section(lines, name) if name else []:
+        if ln.startswith("- ["):
+            cur = {"line": ln, "subs": []} if ln.startswith("- [ ]") else None
+            if cur:
+                open_.append(cur)
+        elif cur is not None and ln.strip():
+            cur["subs"].append(ln.strip())
+    if not open_:
+        return []
+    due = [(kd.due_of(x["line"]), i) for i, x in enumerate(open_) if kd.due_of(x["line"])]
+    i = min(due)[1] if due and min(due)[0] <= n else 0
+    x, d = open_[i], kd.due_of(open_[i]["line"])
+    m = re.match(r"- \[ \] \*\*(.+?)\*\*", x["line"])
+    out = [f"**{m.group(1) if m else x['line'][6:].strip()}**" + (f" {WORK}" if WORK in x["line"] else " (personal)")
+           + (f": due {kd.fmt(d)}" if d else "")]
+    stop = next((s for s in x["subs"] if re.match(r"- Stopped \d{2}-", s)), "")
+    doc = DOC.search(stop) or DOC.search(" ".join([x["line"]] + x["subs"]))
+    if doc:
+        out.append(f"Open: {doc.group(0).rstrip('.,')}")
+    out.append(stop[2:] if stop else f"No note of where you stopped (`todo stopped {i + 1} \"...\"` keeps one)")
+    return out
 
 
 def pending_counts():
@@ -496,6 +531,10 @@ def build(args):
                 md.append(f"- and {len(timed) - 8} more")
         if allday:
             md.append("- All day: " + "; ".join(kd.clip(e["title"], 60) for e in allday[:4]))
+
+    first_ten = start_here(n) if setting("WRAP_START", "on").lower() != "off" else []
+    if first_ten:
+        md += ["", "## Start here: the first ten minutes", "", "- " + first_ten[0]] + ["  - " + ln for ln in first_ten[1:]]
 
     unf_total = 0
     if setting("WRAP_UNFINISHED", "on").lower() != "off":

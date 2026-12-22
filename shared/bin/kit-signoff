@@ -530,14 +530,24 @@ QUALIFIED = re.compile(r"(?i)\b(?:condition\w*|subject to|object\w*|reject\w*|de
 
 
 def exceptions_for(names):
-    """{project: [exception IDs still open]} from kit-exceptions' register, matched by the project's name in the row."""
+    """({project: [exception IDs still open]}, "" or why the register can't be read), from kit-exceptions, matched by
+    the project's name in the row. A register that can't be read isn't an empty one (1.8.47)."""
     import subprocess
     tool = pathlib.Path(__file__).resolve().parent / "kit-exceptions"
     try:
         r = subprocess.run([sys.executable, str(tool), "list", "--json"], capture_output=True, text=True, timeout=60)
-        rows = json.loads(r.stdout).get("exceptions", []) if r.returncode == 0 else []
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return {}
+        if r.returncode:
+            return {}, f"kit-exceptions stopped (exit {r.returncode})"
+        got = json.loads(r.stdout)
+        rows = got["exceptions"]
+        if got.get("exists") and got.get("readable") is False:
+            return {}, "its table has no ID and Expiry columns"
+        if not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
+            return {}, "kit-exceptions gave something else than a list"
+    except subprocess.TimeoutExpired:
+        return {}, "kit-exceptions took too long"
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return {}, f"kit-exceptions couldn't be read ({type(e).__name__})"
     out = {}
     for x in rows:
         if str(x.get("status", "")).lower() in ("closed", "revoked"):
@@ -546,10 +556,10 @@ def exceptions_for(names):
         for n in names:
             if n.lower() in text or n.replace("-", " ").lower() in text:
                 out.setdefault(n, []).append(x.get("id") or "?")
-    return out
+    return out, ""
 
 
-def consent(proj, board, exceptions):
+def consent(proj, board, exceptions, unread=""):
     """[{document, version, consent, why: [...]}] for a project's documents that the board hasn't approved."""
     required, docs = status(proj)
     _req, rows = read_ledger(proj)
@@ -587,6 +597,8 @@ def consent(proj, board, exceptions):
                 why.append(f"{n} open review finding(s)")
             if rv.get("stale"):
                 why.append("changed since its reviews (" + ", ".join(rv["stale"]) + ")")
+        if unread:
+            why.append(f"the exceptions register couldn't be checked: {unread}")
         if exceptions:
             why.append("exceptions on the register: " + ", ".join(exceptions[:5]))
         out.append({"project": proj.name, "document": d["document"], "version": d["latest"], "consent": not why,
@@ -600,11 +612,11 @@ def cmd_consent(a):
         p.parent for p in ((root / "artifacts").glob(f"*/{LEDGER}") if root and (root / "artifacts").is_dir() else []))
     if not projs:
         raise Stop("no project has a sign-off ledger yet (kit-signoff add)")
-    exc = exceptions_for([p.name for p in projs])
-    rows = [r for p in projs for r in consent(p, a.board, exc.get(p.name, []))]
+    exc, unread = exceptions_for([p.name for p in projs])
+    rows = [r for p in projs for r in consent(p, a.board, exc.get(p.name, []), unread)]
     yes, no = [r for r in rows if r["consent"]], [r for r in rows if not r["consent"]]
     if a.json:
-        print(json.dumps({"for": a.board, "consent": yes, "discuss": no}, indent=2))
+        print(json.dumps({"for": a.board, "exceptions_checked": not unread, "consent": yes, "discuss": no}, indent=2))
         return 0
     out = [f"# Consent agenda, {kd.fmt(kd.today())}", "", f"For the {a.board}, from the sign-off ledgers.", "",
            f"## To approve together ({len(yes)})", ""]
