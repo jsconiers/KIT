@@ -135,7 +135,9 @@ class Release:
         if name not in self.text:
             f = next((d / name for d in (self.shared / "bin", self.own) if (d / name).is_file()), None) or next(
                 (p for d in (self.shared.parent / "platform", self.own.parent / "platform") if d.is_dir()
-                 for p in d.rglob(name) if p.is_file()), None)
+                 for p in d.rglob(name) if p.is_file()), None) or next(
+                # a tool of your own in a folder of its own beside bin/
+                (p for p in sorted(self.own.parent.glob(f"*/{name}")) if p.is_file()), None)
             text = f.read_text(encoding="utf-8", errors="replace") if f else ANY if name in self.registry() else None
             for m in set(re.findall(r"\bkit_[a-z_]+\b", text or "")):
                 g = self.shared / f"{m}.py"

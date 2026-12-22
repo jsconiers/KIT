@@ -5,6 +5,12 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- `kit-schema extensions` finds a command of your own that lives in its own folder in `.install`. It said there was no
+  such command.
+
 ## [1.8.46] - 2026-12-21
 
 ### Added

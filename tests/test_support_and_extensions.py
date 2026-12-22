@@ -124,6 +124,10 @@ kit_thing.removed()
 """)
 (own / "brief.d/10-hook").write_text("#!/bin/zsh\n# kit-audience: personal\n# kit-nothing is only named here\n"
                                      "kit-tool --fast | grep x\nif kit-tool --slow; then\n  kit-missing brief\nfi\n")
+(own / "desk").mkdir()
+(own / "desk/kit-desk").write_text("#!/usr/bin/env python3\nprint('report')\n")       # a tool in a folder of its own
+with open(own / "brief.d/10-hook", "a") as f:
+    f.write("kit-desk report\n")
 (own / "dryrun.d/mine.json").write_text(json.dumps([{"name": "x", "run": ["kit-tool", "--gone"]}]))
 rc, out, err = run("kit-schema", "extensions", "--against", TMP / "release", "--json")
 got = {r["file"]: [p["what"] for p in r["problems"]] for r in json.loads(out)["files"]}
