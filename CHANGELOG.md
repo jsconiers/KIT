@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.8.45] - 2026-12-21
 
 ### Changed
 - `kit-derive push` waits for `--force` when a copy differs from the master and there's no record of what the last push
