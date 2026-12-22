@@ -36,7 +36,12 @@ now = dt.datetime.now().replace(second=0, microsecond=0)
 
 
 def at(days, hour):
-    return (now - dt.timedelta(days=days)).replace(hour=hour, minute=7).strftime("%Y-%m-%d %H:%M")
+    """DAYS ago at HOUR:07, never in the last half hour or later: a run just after midnight would otherwise log
+    today's 01:07 failure in the future, after the last clean run."""
+    t = (now - dt.timedelta(days=days)).replace(hour=hour, minute=7)
+    if t > now - dt.timedelta(minutes=30):
+        t -= dt.timedelta(days=1)
+    return t.strftime("%Y-%m-%d %H:%M")
 
 
 MIRROR = ("sync failed: sync (apple): Command '['/usr/bin/osascript', '-l', 'JavaScript', '-', '[{\"title\": "

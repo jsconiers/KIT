@@ -12,6 +12,8 @@ versions follow [semantic versioning](https://semver.org).
   (ALLOW_TOOLS_<RUN>) as settings, where it listed them as config lines Kit doesn't know.
 - The brief hooks' timing test no longer depends on Python's output buffering: it failed on macOS and Ubuntu, where
   a hook's output reaches kit-hooks only when the hook flushes it.
+- The sync doctor's test no longer fails between midnight and about 1:17 a.m.: it logged today's 1:07 a.m. failure
+  even when that time hadn't come yet, so the sync looked still failing.
 
 ## [1.8.42] - 2026-12-21
 
