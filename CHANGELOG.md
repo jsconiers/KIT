@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.9.2] - 2026-12-24
 
 ### Added
 - **Several things at once.** The brief's sections and your brief hooks run side by side (PARALLEL: half the cores, 2 to 4, and 2 on
