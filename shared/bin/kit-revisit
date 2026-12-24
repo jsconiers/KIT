@@ -19,6 +19,13 @@ release, a volume threshold), and the weekly review lists the ones that fired un
                                        weekly review brings it back
   kit-revisit brief                    the weekly review's section (work): the conditions that fired and aren't
                                        acknowledged, and nothing when none have
+  kit-revisit superseded [DOCUMENT ...|--library]
+                                       which decisions have been replaced, and by what (1.9.2); with a document, each place
+                                       that still treats a replaced one as in force
+  kit-revisit assumptions [add "TEXT" --owner ROLE --evidence TEXT --expires 6m --in "IA atlas 3.2" | renew N --evidence TEXT |
+                           scan DOCUMENT | due | drop N]
+                                       what the plans rest on (1.9.2): an owner, the date of its evidence, when that runs out,
+                                       and the sections that rest on it; scan finds the ones a document makes and nobody wrote down
 
 Conditions, in the ADR under a "Revisit when" heading (one per bullet) or on a line "Revisit when: A; B; C":
   a date                 "2027-06-30" or "on 30-Jun-2027": fires on the day
@@ -408,6 +415,12 @@ def cmd_brief(a):
 
 
 def main(argv):
+    new = {"superseded": "kit_archdocs.cmd_superseded", "assumptions": "kit_archdocs.cmd_assumptions"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-revisit", getattr(importlib.import_module(mod), fn), argv[1:])
     if argv and argv[0] == "dissent":           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

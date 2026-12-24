@@ -533,6 +533,9 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `UNDO`, `UNDO_DAYS` | on, 14 | Keep a copy of each file in Kit's folder just before one of its commands changes it, for `kit-undo` (1.9.0), and for how many days. The copies are in `.install/undo/`, readable only by you |
 | `BIG_PURCHASE`, `BIG_PURCHASE_DAYS` | 500, 7 | A purchase whose full cost is this much or more waits this many days (`kit-cooloff buy`; 1.9.1), then the morning brief asks once |
 | `MODEL_CHANGE_BRIEF` | on | The weekly review says when a model Kit uses was changed to another version (`kit-evals changed`; 1.9.1) |
+| `PARALLEL` | auto | How many of Kit's own commands run at once, for the brief's sections, brief hooks, and `kit-tasks run`: auto (half the cores, 2 to 4; 2 on battery), off, or 2, 3, 4, 6, 8 (1.9.2) |
+| `BRIEF_PREP_LIMIT` | empty | Seconds the brief's sections may take in all; empty is 220 for the morning, 900 for the weekly review (1.9.2) |
+| `DESK_SWEEP_BRIEF` | on | The first weekly review of a month says how many finished desk records are past their keep period (`kit-retention sweep`; 1.9.2) |
 | `MONEY_DATES_FROM` | empty | Commands of your own that know money dates, for `kit-expiry year` (1.9.1), separated by semicolons |
 | `AUTHOR_SAY_GUIDE` | empty | The pronunciation guide `kit-author names` reads (1.9.1); empty is preaching/pronunciation.md in Kit's folder |
 | `HOME_PAGE` | on | Rebuild Kit's home page (`briefs/home.html`) with each scheduled run (`kit-home`; 1.9.0) |
@@ -645,6 +648,17 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Decisions and boards (1.9.1):** `kit-wsjf waiting add`, `kit-pbc same`, `kit-readtime agenda FOLDER --meeting DATE`, `kit-revisit dissent`,
   `kit-wins reuse add`, and `kit-oncall gaps`.
 - **Kit itself (1.9.1):** `kit-replay slow` after a late brief; `kit-evals changed` when a model moves; `kit-homelab best`.
+- **Several things at once (1.9.2):** `kit-tasks` says what Kit is doing now; `kit-tasks run "kit-dates" "kit-expiry"` runs several of its
+  commands together; `kit-tasks waits` says who waited for whom. Set PARALLEL=off to go back to one at a time.
+- **The inbox (1.9.2):** `kit-triage zero` for a sitting; `kit-triage later "THREAD" --day DATE` puts one off until a day, a reply, or a file.
+- **Promises and answers (1.9.2):** `kit-cooloff promises` before you send several drafts; `kit-answers keep` for a question you keep
+  getting; `kit-threads new "THE REQUEST" --decides WHO` when one is asked in several places.
+- **The quarter (1.9.2):** `kit-quarter part "NAME" --words "WORD; WORD"`, `kit-quarter goal "PART" "GOAL"`, then `kit-quarter hours` each week.
+- **A book after an edit (1.9.2):** `kit-author ripple`, `concerns`, `outreach`, and `index`.
+- **Going live (1.9.2):** `kit-golive ready PROJECT`, `runbooks`, `tabletop`, `clock`, and `windows`; after an incident, `kit-incidents`.
+- **Architecture checks (1.9.2):** `kit-interface compare OLD NEW`, `kit-diaglint single` and `flows`, `kit-cmdb diagram`,
+  `kit-exceptions forecast`, `kit-comments forecast`, `kit-revisit assumptions`, and `kit-lifecycle retire`.
+- **Kit's own upkeep (1.9.2):** `kit-tasks wasted`, `kit-sync-doctor loops`, `kit-retention sweep`, `kit-project pack NAME`.
 - **The home page (1.9.0):** `kit-home --open`, then bookmark it. Press / and type; choosing an action copies its command.
 - **Undo (1.9.0):** `kit-undo last` shows what putting back Kit's last change would do; add `--yes` to do it.
 - **Where a line came from (1.9.0):** `kit-why "a few words from the line"`.

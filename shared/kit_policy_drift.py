@@ -73,7 +73,18 @@ def bash_pattern(rule):
     return m.group(1) if m else None
 
 
+_SEEN = {}   # pattern -> its compiled form (1.9.2: 900 rules against 1,600 probes compiled each one 1.7 million times, half a
+#              minute of every morning, twice)
+
+
 def pattern_regex(pat):
+    got = _SEEN.get(pat)
+    if got is None:
+        got = _SEEN[pat] = _pattern_regex(pat)
+    return got
+
+
+def _pattern_regex(pat):
     if pat in ("", "*"):
         return re.compile(r"(?s).*")
     tail = ""
@@ -353,7 +364,7 @@ def save(report, kit):
     p = pathlib.Path(kit) / "briefs" / "policy-drift.json"
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".json.tmp")
+        tmp = p.with_suffix(f".{os.getpid()}.json.tmp")
         tmp.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
         os.replace(tmp, p)
         return p

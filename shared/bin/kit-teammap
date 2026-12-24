@@ -13,6 +13,11 @@
                                      which Kit id on the team's shared records is this person, and
                                      other spellings of the name (as PPM Express writes it)
   kit-teammap coverage [--json]      the coverage file as it stands
+  kit-teammap duties [set "SERVICE" "DUTY" --owner TEAM --backup TEAM | from FILE.csv | drop]
+                                       duties with no owner, no backup, or two people each named as the only one (1.9.2)
+  kit-teammap skills [has "WHO" "SKILL" --level 1-4 --role R | cert | need "PROJECT" "SKILL" --people 2 | --plan]
+                                       the team's skills against what the quarter needs (1.9.2); kept with the feedback log,
+                                       for you alone
 
 Sources. (1) The coverage file: which systems and domains each person knows, kept by you in
 briefs/team/coverage.json (TEAMMAP_COVERAGE in Kit's config names another file), readable only by
@@ -812,6 +817,12 @@ def cmd_map(a):
 
 
 def main(argv):
+    new = {"duties": "kit_archsys.cmd_duties", "skills": "kit_archsys.cmd_skills"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-teammap", getattr(importlib.import_module(mod), fn), argv[1:])
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8")

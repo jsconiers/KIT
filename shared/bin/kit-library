@@ -115,7 +115,8 @@ WORK_CLASSES = {"work", "confidential"}
 TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
                "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos",
-               "binder", "credit", "household", "offline")
+               "binder", "credit", "household", "offline",
+               "quarter", "career", "threads", "papers")
 TEXT_CLOSED_KINDS = ("letters", "receipts")
 SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
 NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material
@@ -1054,8 +1055,17 @@ def run_in_app(argv):
         raise Fail(f"this needs folder permission, and KitLibrary.app isn't built ({tilde(APP.parent)}/build.sh)")
     with tempfile.TemporaryDirectory(prefix="kit-library-") as tmp:
         out, err = os.path.join(tmp, "out"), os.path.join(tmp, "err")
-        r = subprocess.run(["/usr/bin/open", "-W", "-n", "-g", "--stdout", out, "--stderr", err, str(APP), "--args",
-                            *argv], capture_output=True, text=True, timeout=4 * 3600)
+        # Only an index takes long. A copy that isn't done in a few minutes is waiting on something nobody sees, usually a
+        # permission question on the Mac's screen, and it held a scheduled run up for its whole limit (1.9.2; it was 4 hours).
+        limit = 4 * 3600 if argv[:1] == ["index"] else 180
+        try:
+            r = subprocess.run(["/usr/bin/open", "-W", "-n", "-g", "--stdout", out, "--stderr", err, str(APP), "--args",
+                                *argv], capture_output=True, text=True, timeout=float(os.environ.get("KIT_APP_LIMIT") or limit))
+        except subprocess.TimeoutExpired:
+            log(f"{argv[0]}: KitLibrary.app didn't answer in {limit} s")
+            raise Fail(f"KitLibrary.app didn't finish the {argv[0]} in {limit // 60} minutes. Look for a question from macOS on this Mac's "
+                       "screen about KitLibrary and a folder. Nothing is lost: what's to deliver stays in Kit's outbox, and "
+                       "goes with the next delivery (kit-library flush)")
         o = pathlib.Path(out).read_text(errors="replace") if os.path.exists(out) else ""
         e = pathlib.Path(err).read_text(errors="replace") if os.path.exists(err) else ""
     if o:

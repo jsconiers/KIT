@@ -36,7 +36,9 @@ FOLDERS = {
     "exits": ("work", "exit plans for vendors"), "feedback": ("private", "notes for feedback to people"),
     "fitness": ("work", "the fitness functions"), "handoffs": ("mixed", "handoffs and their check-ins"),
     "homelab": ("personal", "the machines at home"), "household": ("private", "the house: sitter notes, shutoffs, and what you own"),
-    "offline": ("private", "day folders to carry with no connection"), "inbox": ("mixed", "files dropped in for Kit"),
+    "offline": ("private", "day folders to carry with no connection"),
+    "quarter": ("private", "the quarter's goals and hours"), "papers": ("private", "papers that came in, named and filed"), "career": ("private", "target roles and what shows them"),
+    "threads": ("private", "requests in several threads, and threads put off"), "inbox": ("mixed", "files dropped in for Kit"),
     "journal": ("private", "the journal"), "lessons": ("kit", "what Kit has learned to do differently"),
     "letters": ("private", "letters, and the signature"), "library": ("mixed", "documents filed for search"),
     "meetings": ("mixed", "notes and minutes"), "memory": ("mixed", "what Kit remembers"),
@@ -56,6 +58,7 @@ FILES = {
     "lent.json": ("personal", "things lent and borrowed"), "meals.json": ("personal", "the week's meals"),
     "purchases.json": ("personal", "purchases to think over"), "meeting-worth.json": ("work", "which meetings earn their time"),
     "oncall.json": ("work", "services and who covers them"),
+    "answers.json": ("work", "answers you've kept"), "answers-asked.json": ("work", "questions with no kept answer"),
     "times.json": ("mixed", "how long things take"), "models.json": ("kit", "which model does what"),
 }
 PRIVATE = ("private", "care", "church", "personal")

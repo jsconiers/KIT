@@ -154,7 +154,7 @@ def write(path, text, private=False):
                 top.mkdir(parents=True, exist_ok=True)
                 os.chmod(top, 0o700)
                 (top / ".gitignore").write_text("*\n", encoding="utf-8")
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     if private:
         os.chmod(tmp, 0o600)

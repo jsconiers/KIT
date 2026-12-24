@@ -189,7 +189,7 @@ def load(kit=None):
 def _write(st, kit=None):
     p = paths(kit)["state"]
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
+    tmp = p.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, p)
 

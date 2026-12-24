@@ -248,7 +248,7 @@ def _private_dir(p):
 
 def _write_private(path, text):
     _private_dir(path.parent)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     tmp.write_bytes(text.encode("utf-8"))
     if os.name != "nt":
         os.chmod(tmp, 0o600)
@@ -554,7 +554,7 @@ def restore(kit, sid, include_permissions=False, commit=True):
     for rel, path, old, new in plan["changes"]:
         mode = (path.stat().st_mode & 0o777) if path.exists() else 0o600
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".kit-config.tmp")
+        tmp = path.with_name(path.name + f".{os.getpid()}.kit-config.tmp")
         tmp.write_bytes(new.encode("utf-8"))
         if os.name != "nt":
             os.chmod(tmp, mode)
@@ -562,7 +562,7 @@ def restore(kit, sid, include_permissions=False, commit=True):
         written.append(rel)
     if plan["permissions"]:
         p = claude_settings_path()
-        tmp = p.with_name(p.name + ".kit-config.tmp")
+        tmp = p.with_name(p.name + f".{os.getpid()}.kit-config.tmp")
         tmp.write_text(json.dumps(plan["permissions"][1], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         if os.name != "nt":
             os.chmod(tmp, (p.stat().st_mode & 0o777) if p.exists() else 0o600)

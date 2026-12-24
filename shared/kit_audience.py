@@ -74,6 +74,8 @@ BUILTIN_EXTRAS = {
     "power": "kit", "storage": "kit",   # 1.8.48
     "imposter": "personal", "memos": "personal",   # 1.8.49
     "lent": "personal", "purchases": "personal", "model-changes": "kit",   # 1.9.1
+    "threads": "private", "later": "mixed", "promises": "mixed", "kept-answers": "mixed",   # 1.9.2
+    "assumptions": "work", "retirements": "work", "sweep": "kit",
     "canaries": "kit", "privacy": "kit", "retire": "kit", "trials": "kit",   # 1.9.0
 }
 
@@ -364,7 +366,7 @@ def day_of(name):
 # every place a file could leave by (1.8.41: kit-lane read any file it was given, and prayer requests weren't on it).
 PROTECTED_FOLDERS = ("care", "church/prayer", "letters/signature", "feedback", "memory/personal", "journal",
                      "receipts", "binder", "credit", ".install", "decision-journal", "memos", "inbox/memos",
-                     "household", "offline")
+                     "household", "offline", "quarter", "career", "threads", "papers")
 
 
 def declared_private(kit):

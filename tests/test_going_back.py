@@ -32,7 +32,8 @@ home, kit = tmp / "home", tmp / "home/Claude/Agents/kit"
 (kit / ".install/shared/morning").mkdir(parents=True)
 CFG = kit / ".install/shared/morning/config"
 CFG.write_text('OWNER_NAME="Sam"\n', encoding="utf-8")
-ENV = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "GIT_", "UNDO"))}
+# A test under launchd carries XPC_SERVICE_NAME, by which kit_undo knows a scheduled run (1.9.2).
+ENV = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "GIT_", "UNDO", "XPC_"))}
 ENV.update(HOME=str(home), USERPROFILE=str(home), KIT_DIR=str(kit), PYTHONIOENCODING="utf-8", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
 
 

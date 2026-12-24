@@ -209,7 +209,7 @@ def main(argv):
             print(f"Nothing right now: {', '.join(empty)}")
         return 0
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    tmp = OUT.with_name(OUT.name + ".tmp")
+    tmp = OUT.with_name(OUT.name + f".{os.getpid()}.tmp")
     tmp.write_text(page(found, empty), encoding="utf-8")
     if os.name != "nt":
         os.chmod(tmp, 0o600)

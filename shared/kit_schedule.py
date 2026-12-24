@@ -155,7 +155,7 @@ def save(job, old, new, state):
     kept = state / f"{p.name}.{time.strftime('%Y%m%d-%H%M%S')}"
     before = p.read_bytes()
     kept.write_bytes(before)
-    tmp = p.with_name(f".{p.name}.tmp")
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
     tmp.write_bytes(text.encode("utf-8"))
     os.chmod(tmp, p.stat().st_mode & 0o777)
     os.replace(str(tmp), str(p))

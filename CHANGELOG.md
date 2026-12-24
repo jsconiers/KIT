@@ -5,6 +5,38 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **Several things at once.** The brief's sections and your brief hooks run side by side (PARALLEL: half the cores, 2 to 4, and 2 on
+  battery), and still appear in the same order. A hook with `# kit-alone` runs by itself. `kit-tasks` shows what's running now, runs several
+  commands you already allow together, says which runs waited for others, and names what runs often and says nothing.
+- **Inbox and answers.** `kit-triage zero` (a sitting at a time) and `later` (a thread that comes back when a person replies, a file
+  arrives, or a day comes); `kit-answers keep` and `match` (answers you've reviewed, with a date to check them again); `kit-threads` (one
+  decision asked about in several conversations); `kit-cooloff promises` (two drafts that promise different things).
+- **The longer view.** `kit-quarter` (goals and real hours on one page) and `kit-wins goal` (a role's requirements against your work).
+- **Books.** `kit-author ripple` (what an edit touches), `concerns` (what several readers tripped on), `outreach` (pitches, drafted), and
+  `index` (each entry against the proof).
+- **Going live.** `kit-golive`: a checklist from the design, runbooks their systems have left behind, a tabletop exercise, a cutover clock
+  with the last safe moment to turn back, and shared maintenance windows. `kit-incidents`: one timeline, and lessons taken back to designs.
+- **Architecture.** `kit-interface compare`; `kit-diaglint single` and `flows`; `kit-cmdb diagram` and `domains`; `kit-comments forecast`;
+  `kit-exceptions forecast`; `kit-precedent assume`; `kit-revisit superseded` and `assumptions`; `kit-techdebt interest`; `kit-roadmap
+  estimates`; `kit-lifecycle standards` and `retire`; `kit-teammap duties` and `skills`; `kit-reportcard calibrate`.
+- **Kit itself.** `kit-sync-doctor loops`, `kit-retention sweep`, `kit-commands desk`, `kit-sandbox bundle --smallest`, `kit-project pack`.
+
+### Changed
+- The model is told to read independent things together, not one after another.
+- New folders `quarter/`, `career/`, `threads/`, and `papers/` are closed to texted questions, chats, and other models.
+
+### Fixed
+- The health check and the dashboard each spent about half a minute of every morning compiling the same permission patterns again.
+- A run waiting for quiet hours to end before it sent its text kept the run lock, so the next scheduled run was skipped. It lets go first.
+- Five brief sections added in 1.9.0 and 1.9.1 never ran, because the brief kept a second list of its own. There's one list now.
+- `kit-library` could wait ten minutes for the library app; it stops after three and keeps the document for the next try.
+- Two runs writing one file at the same moment could collide on its temporary name.
+- With no connectors to check, the brief called the connector check failed.
+- One of Kit's tests failed only when launchd ran it.
+
 ## [1.9.1] - 2026-12-22
 
 ### Added

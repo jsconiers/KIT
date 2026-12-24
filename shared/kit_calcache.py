@@ -78,7 +78,7 @@ def save(kit, events, days=1, now=None, keep=14):
     doc = {"saved": now.isoformat(timespec="minutes"), "covers_from": today.isoformat(),
            "covers_to": covers_to.isoformat(), "events": events}
     path = d / f"calendar-{today.isoformat()}.json"
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(doc, f)

@@ -22,6 +22,8 @@
                                            register stands: kit-digest's Technical debt section
   kit-techdebt brief                       the weekly review's lines, [work]; nothing when nothing's due
   ... --register FILE                      a register other than tech-debt.md in the radar folder
+  kit-techdebt interest [--months 12] | interest note TD-001 "WHAT IT COST" --hours N [--cost N] [--ref INC-1] | interest rate N
+                                           what each item costs while it stands (1.9.2), so the list ranks by cost, not age
 
 The register is the future tech planner's tech-debt.md in the radar folder (radar/ in the library root, or
 future-tech.md's Folder), started from templates/tech-debt-register-template.md the first time --write
@@ -719,6 +721,12 @@ def cmd_brief(a):
 
 
 def main(argv):
+    new = {"interest": "kit_archdocs.cmd_interest"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-techdebt", getattr(importlib.import_module(mod), fn), argv[1:])
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8")

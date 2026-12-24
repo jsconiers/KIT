@@ -379,7 +379,7 @@ rm -rf "$KIT/.install/prompts"
 
 # ---- dates, renewals, brief.d hooks, PPM Express pulse, architecture digest ---------------------------
 cp "$HERE/shared/bin/kit-briefprep" "$B/"        # the table of sections both platforms run from (1.9.0)
-cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_audience.py" "$KIT/.install/shared/"
+cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$KIT/.install/shared/"
 for t in kit-dates kit-expiry kit-ppmx kit-digest; do
   printf 'import sys\nprint("%s " + " ".join(sys.argv[1:]))\nprint("caf\\u00e9 line")\n' "$t" > "$B/$t"
 done

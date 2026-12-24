@@ -32,6 +32,9 @@ run without asking.
       Claude Code's session transcripts and your terminal's history when it records times; your own kit-*
       commands too. Then the registered commands not used in --retire-days (default 90), by area: the ones to
       retire or merge. Counts names only, never arguments; writes nothing (kit_cmdusage.py).
+  kit-commands desk NAME --about "WHAT IT KEEPS" [--fields "who, due, note"] [--yes]
+      a new private desk from one command (1.9.2): its command, an owner-only folder out of Kit's history, a brief line,
+      its test, and its place on the privacy map. Without --yes, what it would write
   kit-commands retire [--days N] [--grace N] [--brief] [--json]
       What could go (1.9.0): commands whose descriptions say they do the same job, commands that neither you, a session, nor
       Kit's own code has called in --days (default 60), and hooks that are off, never have anything to say, or point at a
@@ -381,6 +384,10 @@ def cmd_retire(reg, root, args):
 
 
 def main():
+    if sys.argv[1:2] == ["desk"]:                               # 1.9.2
+        import kit_desk
+        import kit_kitself
+        return kit_desk.call("kit-commands", kit_kitself.cmd_newdesk, sys.argv[2:])
     ap = argparse.ArgumentParser(prog="kit-commands", description="Kit's command registry.")
     sp = ap.add_subparsers(dest="cmd")
     a = sp.add_parser("list")

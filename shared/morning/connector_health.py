@@ -149,7 +149,7 @@ def load_history(path):
 
 
 def save_json_lines(path, rows):
-    tmp = path + ".tmp"
+    tmp = path + f".{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, sort_keys=True) + "\n")
@@ -317,7 +317,7 @@ def track(results, out_dir, kit, todo, n_streak, today):
                    today)
         del alerts[name]
     if json.dumps(alerts, sort_keys=True) != before:
-        tmp = alerts_path + ".tmp"
+        tmp = alerts_path + f".{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(alerts, f, indent=1, sort_keys=True)
         os.replace(tmp, alerts_path)

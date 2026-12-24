@@ -17,6 +17,9 @@
                                      with its path, date, the words that matched, and whether it's
                                      superseded or old. --brief prints a "Closest precedents"
                                      block to paste into a drafting brief
+  kit-precedent assume "RTO of 24 hours" | assume "RTO" ["24 hours"] [--project P] [--json]
+        which documents assume this (1.9.2): the newest version of each in the library, the ones that say it, the ones that say
+        another value, by section
 
 It reads the sources listed in memory/context/precedent.md (files, and the markdown and text files
 directly inside listed folders), under the library root that memory/context/library.md names. It
@@ -416,6 +419,12 @@ def closest(a, root, srcs):
 
 
 def main(argv):
+    new = {"assume": "kit_archdocs.cmd_assume"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-precedent", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-precedent", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("terms", nargs="*")

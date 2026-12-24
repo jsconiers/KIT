@@ -38,7 +38,7 @@ change it (1.8.40).
         1 when a preview changed something or couldn't run
 
   kit-sandbox bundle "WHAT WENT WRONG" --run "kit-x ARG ..." [--file PATH]... [--expect "TEXT"] [--shows "TEXT"]
-              [--keep WORD,...] [--write]
+              [--keep WORD,...] [--smallest] [--write]
         a support bundle with made-up data (1.8.46): the files a failure needs (--file, a path in Kit's folder), each
         value in them replaced by an invented one of the same length, the same one each time, so the dates, the order,
         the duplicates, and any damage that matter stay; then the command run on them in a throwaway Kit, to see that
@@ -47,7 +47,8 @@ change it (1.8.40).
         what you expected, and the versions of Kit, the command, and Python. Look it over before you send it: Kit never
         does. --keep keeps a word the failure turns on. The finished bundle, the README and the command in it included,
         is checked before it's saved: a word or long number from your files, in any alphabet, stops it (1.8.47). Two
-        runs that both end normally don't show a failure: --shows names the words in the output that do
+        runs that both end normally don't show a failure: --shows names the words in the output that do. --smallest
+        takes rows out of the made-up copy while it still fails, down to the fewest that show it (1.9.2)
 
 Everything in it is invented (names, projects, notes); nothing in it is real, and nothing leaves this computer.
 """
@@ -632,6 +633,30 @@ def cmd_bundle(a):
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
     how = kit_support.outcome(got["yours"], got["made"], inv, a.shows or "")
+    if a.smallest:                                      # 1.9.2: rows taken out of the made-up copy while it still fails
+        import kit_kitself
+        if not how["same"]:
+            print("Not made smaller: the made-up copy doesn't show the failure yet.")
+        else:
+            def still(these):
+                scratch, kit, env = scratch_kit({"files": these}, day)
+                try:
+                    for rel, text in these.items():
+                        write(kit / rel, text)
+                    return kit_support.outcome(got["yours"], result_of(step_made, scratch, kit, env), inv, a.shows or "")["same"]
+                finally:
+                    shutil.rmtree(scratch, ignore_errors=True)
+            was = sum(t.count("\n") for t in made.values())
+            made, tries, whole = kit_kitself.smallest(made, still)
+            scratch, kit, env = scratch_kit({"files": made}, day)
+            try:
+                for rel, text in made.items():
+                    write(kit / rel, text)
+                got["made"] = result_of(step_made, scratch, kit, env)
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+            how = kit_support.outcome(got["yours"], got["made"], inv, a.shows or "")
+            print(f"Made smaller: {was} lines to {sum(t.count(chr(10)) for t in made.values())}, in {tries} tries" + ("." if whole else "; the time ran out, so it may go further."))
     try:
         version = json.loads((KIT / ".install/VERSION.json").read_text(encoding="utf-8")).get("version", "")
     except (OSError, ValueError, AttributeError):
@@ -704,7 +729,7 @@ def main(argv):
     p.add_argument("--json", action="store_true"); p.add_argument("--keep", action="store_true")
     p = sub.add_parser("bundle"); p.add_argument("--shows"); p.add_argument("what"); p.add_argument("--run", required=True)
     p.add_argument("--file", action="append"); p.add_argument("--expect"); p.add_argument("--keep")
-    p.add_argument("--write", action="store_true")
+    p.add_argument("--write", action="store_true"); p.add_argument("--smallest", action="store_true")
     a = ap.parse_args(argv)
     try:
         return {"bundle": cmd_bundle, "new": cmd_new, "try": cmd_try, "remove": cmd_remove, "dryrun": cmd_dryrun}[a.cmd](a)

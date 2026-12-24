@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""kit-interface: two versions of an interface, and who a change would break (1.9.2).
+
+  kit-interface compare OLD NEW [--json]    OpenAPI or JSON Schema (.json, and .yaml when PyYAML is here), XML Schema (.xsd), a CSV
+                                            of fields (path, type, required, values, unit, blank means, description), or sample
+                                            messages (.json): what's gone, narrower, newly required, or changed in meaning, and what
+                                            is only new. Exits 1 when something would break a consumer
+  kit-interface consumer "WHO" --of "INTERFACE" [--uses "order.id, order.total"] | remove "WHO"
+                                            who reads or calls it, and the fields they use; compare names them when a change
+                                            touches one (--of "INTERFACE" on compare says which interface it is)
+  kit-interface consumers
+
+Breaking for one side isn't for the other: a new required field breaks whoever sends, a removed one breaks whoever reads. Both are
+said. The list is in the library's operations/ folder.
+"""
+import csv
+import io
+import json
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_archdocs as ad  # noqa: E402
+import kit_desk as desk  # noqa: E402
+
+PROG = "kit-interface"
+KEYS = ("type", "required", "enum", "min", "max", "minlen", "maxlen", "pattern", "format", "unit", "blank", "nullable", "about")
+UNIT = re.compile(r"(?i)\b(?:in|as)\s+(cents|dollars|usd|euros?|pounds?|milliseconds|ms|seconds|minutes|hours|days|bytes|kb|mb|gb|percent|basis points|utc|local time|epoch)\b|\((cents|dollars|usd|ms|milliseconds|seconds|minutes|bytes|kb|mb|gb|%|bps|utc|percent)\)")
+BLANK = re.compile(r"(?i)\b(?:blank|empty|null|missing|omitted|absent|zero|0|-1)\b[^.;]{0,20}?\b(?:means?|is treated as|=|for|if)\b\s*([^.;]{2,60})")
+
+
+def load(path):
+    p = pathlib.Path(path).expanduser()
+    if not p.is_file():
+        raise desk.Fail(f"no file {path}")
+    text, ext = p.read_text(encoding="utf-8-sig", errors="replace"), p.suffix.lower()
+    try:
+        if ext in (".yaml", ".yml"):
+            try:
+                import yaml
+            except ImportError:
+                raise desk.Fail(f"{p.name}: reading YAML needs PyYAML here; save it as JSON")
+            return walk_doc(yaml.safe_load(text))
+        if ext == ".json":
+            return walk_doc(json.loads(text))
+        if ext in (".xsd", ".xml"):
+            return walk_xsd(ET.fromstring(text.encode("utf-8")))
+        if ext in (".csv", ".tsv"):
+            return walk_csv(text, "\t" if ext == ".tsv" else ",")
+    except (ValueError, ET.ParseError, AttributeError, TypeError) as e:
+        raise desk.Fail(f"can't read {p.name} ({type(e).__name__}: {str(e)[:100]})")
+    raise desk.Fail(f"{p.name}: .json, .yaml, .xsd, or .csv")
+
+
+def meaning(f):
+    about = f.get("about") or ""
+    if not f.get("unit"):
+        m = UNIT.search(about)
+        f["unit"] = (m.group(1) or m.group(2)).lower() if m else ""
+    if not f.get("blank"):
+        m = BLANK.search(about)
+        f["blank"] = " ".join(m.group(1).lower().split()) if m else ""
+    return f
+
+
+def field(s, req):
+    t = s.get("type")
+    null = bool(s.get("nullable")) or isinstance(t, list) and "null" in t
+    if isinstance(t, list):
+        t = next((x for x in t if x != "null"), "")
+    return meaning({"type": t or ("enum" if s.get("enum") else ""), "required": req, "enum": sorted(map(str, s["enum"])) if isinstance(s.get("enum"), list) else [str(s["const"])] if "const" in s else [], "min": s.get("minimum", s.get("exclusiveMinimum")),
+                    "max": s.get("maximum", s.get("exclusiveMaximum")), "minlen": s.get("minLength", s.get("minItems")), "maxlen": s.get("maxLength", s.get("maxItems")), "pattern": s.get("pattern") or "", "format": s.get("format") or "",
+                    "unit": str(s.get("x-unit") or s.get("unit") or ""), "blank": "", "nullable": null, "about": " ".join(str(s.get("description") or "").split())})
+
+
+def walk_doc(d):
+    if not isinstance(d, (dict, list)):
+        raise ValueError("not an object")
+    out = {}
+
+    def ref(s, seen):
+        while isinstance(s, dict) and "$ref" in s:
+            r = s["$ref"]
+            if r in seen or not str(r).startswith("#/"):
+                return {}, seen
+            seen, at = seen | {r}, d
+            for k in r[2:].split("/"):
+                at = at[k.replace("~1", "/").replace("~0", "~")] if isinstance(at, dict) and k.replace("~1", "/").replace("~0", "~") in at else {}
+            s = at
+        return (s if isinstance(s, dict) else {}), seen
+
+    def schema(s, path, req, seen=frozenset()):
+        s, seen = ref(s, seen)
+        if len(path) > 400:
+            return
+        merged = dict(s)
+        for part in s.get("allOf") or []:
+            p, seen2 = ref(part, seen)
+            merged["properties"] = {**(merged.get("properties") or {}), **(p.get("properties") or {})}
+            merged["required"] = list(merged.get("required") or []) + list(p.get("required") or [])
+            seen = seen2
+        s = merged
+        if path:
+            out[path] = field(s, req)
+        for k in ("oneOf", "anyOf"):
+            for i, part in enumerate(s.get(k) or []):
+                schema(part, f"{path}<{i + 1}>", req, seen)
+        need = set(s.get("required") or []) if isinstance(s.get("required"), list) else set()
+        for k, v in (s.get("properties") or {}).items():
+            schema(v, f"{path}.{k}" if path else k, k in need, seen)
+        if isinstance(s.get("items"), dict):
+            schema(s["items"], f"{path}[]", req, seen)
+    if isinstance(d, dict) and ("paths" in d or "openapi" in d or "swagger" in d):
+        for url, ops in (d.get("paths") or {}).items():
+            for verb, op in (ops or {}).items():
+                if verb.lower() not in ("get", "put", "post", "delete", "patch", "head", "options") or not isinstance(op, dict):
+                    continue
+                top = f"{verb.upper()} {url}"
+                out[top] = field({"type": "operation", "description": op.get("summary") or ""}, False)
+                for prm in (ops.get("parameters") or []) + (op.get("parameters") or []):
+                    prm, _s = ref(prm, frozenset())
+                    if prm.get("name"):
+                        s, _s = ref(prm.get("schema") or prm, frozenset())
+                        out[f"{top} ?{prm['name']}"] = field(dict(s, description=prm.get("description") or s.get("description")), prm.get("required") is True)
+                body, _s = ref(op.get("requestBody") or {}, frozenset())
+                for c in (body.get("content") or {}).values():
+                    schema(c.get("schema") or {}, f"{top} sends", body.get("required") is True)
+                    break
+                for code, r in (op.get("responses") or {}).items():
+                    r, _s = ref(r or {}, frozenset())
+                    s = next((c.get("schema") for c in (r.get("content") or {}).values()), r.get("schema"))
+                    out[f"{top} {code}"] = field({"type": "response"}, False)
+                    if s:
+                        schema(s, f"{top} {code} returns", False)
+        return out
+    if isinstance(d, dict) and ("properties" in d or "$schema" in d or "definitions" in d or "$defs" in d):
+        schema(d, "", True)
+        return out
+    # a sample message, or a list of them: what's there, and what's there every time
+    rows, names = d if isinstance(d, list) else [d], {}
+
+    def sample(x, path, bag):
+        t = {dict: "object", list: "array", str: "string", bool: "boolean", int: "number", float: "number", type(None): "null"}[type(x)]
+        if path:
+            bag.setdefault(path, []).append((t, x))
+        for k, v in x.items() if isinstance(x, dict) else ():
+            sample(v, f"{path}.{k}" if path else k, bag)
+        for v in x if isinstance(x, list) else ():
+            sample(v, f"{path}[]", bag)
+    for r in rows:
+        bag = {}
+        sample(r, "", bag)
+        for k, v in bag.items():
+            names.setdefault(k, []).append(v)
+    for k, vs in names.items():
+        ts = {t for v in vs for t, _x in v}
+        out[k] = meaning({"type": sorted(ts - {"null"})[0] if ts - {"null"} else "null", "required": len(vs) == len(rows), "enum": [], "nullable": "null" in ts, "unit": "", "blank": "", "about": "", "pattern": "", "format": "", "min": None, "max": None, "minlen": None, "maxlen": None})
+    return out
+
+
+def walk_xsd(r):
+    ns, out = "{http://www.w3.org/2001/XMLSchema}", {}
+    types = {t.get("name"): t for t in r if t.tag in (ns + "complexType", ns + "simpleType") and t.get("name")}
+
+    def simple(t, f):
+        for s in t.iter(ns + "restriction"):
+            f["type"] = f["type"] or (s.get("base") or "").split(":")[-1]
+            for c in s:
+                k, v = c.tag.replace(ns, ""), c.get("value")
+                if k == "enumeration":
+                    f["enum"] = sorted(f["enum"] + [v])
+                for a, b in (("minInclusive", "min"), ("maxInclusive", "max"), ("minExclusive", "min"), ("maxExclusive", "max"), ("minLength", "minlen"), ("maxLength", "maxlen")):
+                    if k == a and re.fullmatch(r"-?\d+(?:\.\d+)?", v or ""):
+                        f[b] = float(v)
+                if k == "pattern":
+                    f["pattern"] = v
+
+    def walk(e, path, seen):
+        for c in e:
+            if c.tag == ns + "element" and c.get("name") or c.tag == ns + "attribute" and c.get("name"):
+                p = (f"{path}." if path else "") + ("@" if c.tag.endswith("attribute") else "") + c.get("name")
+                t = (c.get("type") or "").split(":")[-1]
+                f = {"type": t, "required": c.get("use") == "required" if c.tag.endswith("attribute") else c.get("minOccurs") != "0", "enum": [], "nullable": c.get("nillable") == "true", "unit": "", "blank": "", "pattern": "", "format": "", "min": None, "max": None,
+                     "minlen": None, "maxlen": None, "about": " ".join(" ".join(x.itertext()) for x in c.findall(f"{ns}annotation/{ns}documentation")).strip()}
+                if t in types and types[t].tag == ns + "simpleType":
+                    simple(types[t], f)
+                for s in c.findall(ns + "simpleType"):
+                    f["type"] = ""
+                    simple(s, f)
+                out[p] = meaning(f)
+                if t in types and t not in seen:
+                    walk(types[t], p, seen | {t})
+                walk(c, p, seen)
+            elif c.tag not in (ns + "complexType", ns + "simpleType") or not c.get("name"):
+                walk(c, path, seen)
+    walk(r, "", frozenset())
+    return out
+
+
+def walk_csv(text, sep):
+    rows = list(csv.DictReader(io.StringIO(text), delimiter=sep))
+    out = {}
+    for r in rows:
+        low = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items() if isinstance(v, str)}
+        g = lambda *ks: next((low[k] for x in ks for k in low if x in k and low[k]), "")  # noqa: E731
+        name = g("path", "field", "name", "element")
+        if name:
+            out[name] = meaning({"type": g("type").lower(), "required": g("required", "mandatory").lower() in ("y", "yes", "true", "1", "required", "mandatory", "m"), "enum": sorted(x.strip() for x in re.split(r"[|;,]", g("values", "enum", "allowed")) if x.strip()),
+                                 "min": None, "max": None, "minlen": None, "maxlen": float(g("length")) if re.fullmatch(r"\d+", g("length")) else None, "pattern": "", "format": g("format"), "unit": g("unit").lower(), "blank": g("blank", "null", "empty").lower(), "nullable": False,
+                                 "about": g("description", "meaning", "about")})
+    if not out:
+        raise ValueError("no column named path, field, or name")
+    return out
+
+
+SAME = {"integer": "number", "int": "number", "float": "number", "double": "number", "decimal": "number", "long": "number", "str": "string", "varchar": "string", "text": "string", "char": "string", "bool": "boolean"}
+
+
+def compare(a, b):
+    """[(field, "breaks" | "meaning" | "new", who it matters to, what)]."""
+    out = []
+    for p in sorted(set(a) - set(b)):
+        up = re.sub(r"(?:\.[^.]*|\[\])$", "", p)
+        if up != p and up in a and up not in b:
+            continue                                        # its parent went, and that's said once
+        near = next((q for q in sorted(set(b) - set(a)) if q.rsplit(".", 1)[-1].lower().replace("_", "") == p.rsplit(".", 1)[-1].lower().replace("_", "") or a[p]["about"] and a[p]["about"] == b[q]["about"]), "")
+        out.append((p, "breaks", "whoever reads or calls it", "is gone" + (f" (renamed or moved to {near}?)" if near else "")))
+    for p in sorted(set(b) - set(a)):
+        up = re.sub(r"(?:\.[^.]*|\[\])$", "", p)
+        parent_new = up != p and up in b and up not in a
+        if b[p]["required"] and not parent_new and " returns" not in p:
+            out.append((p, "breaks", "whoever sends it", "is new and required"))
+        elif not parent_new:
+            out.append((p, "new", "", "is new" + ("" if b[p]["required"] else ", optional")))
+    for p in sorted(set(a) & set(b)):
+        x, y = a[p], b[p]
+        tx, ty = (SAME.get(str(t).lower(), str(t).lower()) for t in (x["type"], y["type"]))
+        if tx and ty and tx != ty:
+            out.append((p, "breaks", "everyone", f"was {x['type']}, now {y['type']}"))
+        elif str(x["type"]).lower() == "number" and str(y["type"]).lower() == "integer":
+            out.append((p, "breaks", "whoever sends it", "took any number, now only whole ones"))
+        if y["required"] and not x["required"] and " returns" not in p:
+            out.append((p, "breaks", "whoever sends it", "was optional, now required"))
+        if x["required"] and not y["required"]:
+            out.append((p, "breaks", "whoever reads it", "was always there, now may be missing"))
+        gone, more = sorted(set(x["enum"]) - set(y["enum"])), sorted(set(y["enum"]) - set(x["enum"]))
+        if x["enum"] and y["enum"]:
+            if gone:
+                out.append((p, "breaks", "whoever sends it", f"no longer takes {', '.join(gone[:6])}"))
+            if more:
+                out.append((p, "breaks", "whoever reads it", f"may now be {', '.join(more[:6])}"))
+        elif y["enum"]:
+            out.append((p, "breaks", "whoever sends it", f"took anything, now only {', '.join(y['enum'][:6])}"))
+        for lo, hi, what in (("min", "max", ""), ("minlen", "maxlen", " long")):
+            for k, less in ((lo, False), (hi, True)):
+                if y[k] is not None and x[k] != y[k] and (x[k] is None or (y[k] < x[k] if less else y[k] > x[k])):
+                    out.append((p, "breaks", "whoever sends it", f"{'at most' if less else 'at least'} {y[k]:g}{what} now" + (f", was {x[k]:g}" if x[k] is not None else ", was any")))
+                elif x[k] is not None and x[k] != y[k]:
+                    out.append((p, "breaks", "whoever reads it", f"may now go past {x[k]:g}{what}" + (f", to {y[k]:g}" if y[k] is not None else "")))
+        if y["pattern"] and x["pattern"] != y["pattern"]:
+            out.append((p, "breaks", "whoever sends it", "has a new pattern to match"))
+        if x["format"] and y["format"] and x["format"] != y["format"]:
+            out.append((p, "breaks", "everyone", f"was in {x['format']} form, now {y['format']}"))
+        if y["nullable"] and not x["nullable"]:
+            out.append((p, "breaks", "whoever reads it", "may now be null"))
+        if x["unit"] and y["unit"] and x["unit"] != y["unit"]:
+            out.append((p, "meaning", "everyone", f"the same name, but in {y['unit']} where it was {x['unit']}"))
+        if x["blank"] and y["blank"] and x["blank"] != y["blank"]:
+            out.append((p, "meaning", "everyone", f"blank meant \"{x['blank']}\", now \"{y['blank']}\""))
+        elif bool(x["blank"]) != bool(y["blank"]):
+            out.append((p, "meaning", "everyone", "only one version says what blank means"))
+        elif x["about"] and y["about"] and x["about"] != y["about"] and x["unit"] == y["unit"]:
+            wa, wb = (set(re.findall(r"[a-z]{4,}", s.lower())) for s in (x["about"], y["about"]))
+            if wa and len(wa & wb) / len(wa | wb) < .5:
+                out.append((p, "meaning", "everyone", f"described as \"{y['about'][:90]}\"; it was \"{x['about'][:90]}\""))
+    return out
+
+
+def cmd_compare(argv):
+    of, as_json = desk.opt(argv, "--of"), desk.flag(argv, "--json")
+    if len(argv) != 2:
+        raise desk.Fail(f'{PROG} compare OLD NEW [--of "INTERFACE"]')
+    a, b = load(argv[0]), load(argv[1])
+    if not a or not b:
+        raise desk.Fail("no fields found in " + (argv[0] if not a else argv[1]))
+    rows, who = compare(a, b), []
+    if of:
+        d = desk.load(ad.store("consumers"), PROG, {"rows": []})
+        mine = [c for c in d["rows"] if c["of"].lower() == of.lower()]
+        if not mine:
+            print(f"Nobody is listed as using {of}: {PROG} consumer \"WHO\" --of \"{of}\"")
+        for c in mine:
+            hit = [r for r in rows if r[1] != "new" and (not c["uses"] or any(u.lower() in r[0].lower().replace("[]", "") for u in c["uses"]))]
+            who.append((c["who"], bool(c["uses"]), hit))
+    if as_json:
+        print(json.dumps({"changes": [dict(zip(("field", "kind", "matters_to", "what"), r)) for r in rows], "consumers": [{"who": w, "touched": sorted({r[0] for r in h})} for w, _u, h in who]}, indent=1, ensure_ascii=False))
+        return 1 if any(r[1] != "new" for r in rows) else 0
+    for kind, title in (("breaks", "Would break someone"), ("meaning", "Same name, different meaning"), ("new", "New, and harmless to those who ignore it")):
+        got = [r for r in rows if r[1] == kind]
+        if got:
+            print(f"{title}:")
+            for p, _k, w, what in got[:60]:
+                print(f"  {p} {what}" + (f" [{w}]" if w else ""))
+            if len(got) > 60:
+                print(f"  and {len(got) - 60} more")
+    for w, uses, hit in who:
+        print(f"Tell {w}: " + (f"{', '.join(sorted({r[0] for r in hit})[:8])}" + ("" if uses else " (the fields they use aren't listed, so all of it)") if hit else "nothing they use changes"))
+    n = sum(1 for r in rows if r[1] != "new")
+    print(f"{len(a)} fields then, {len(b)} now; {n} to settle." if n else f"{len(a)} fields then, {len(b)} now; nothing here breaks a consumer.")
+    return 1 if n else 0
+
+
+def cmd_consumer(argv):
+    path = ad.store("consumers")
+    d = desk.load(path, PROG, {"rows": []}, True)
+    if argv[:1] == ["remove"]:
+        x = desk.find(d["rows"], " ".join(argv[1:]), "consumer", "who")
+        d["rows"].remove(x)
+        desk.save(path, d, PROG)
+        print(f"Removed {x['who']}.")
+        return 0
+    of, uses = desk.opt(argv, "--of"), desk.opt(argv, "--uses", "")
+    who = " ".join(argv).strip()
+    if not who or not of:
+        raise desk.Fail(f'{PROG} consumer "WHO" --of "INTERFACE" [--uses "order.id, order.total"]')
+    d["rows"] = [r for r in d["rows"] if (r["who"].lower(), r["of"].lower()) != (who.lower(), of.lower())] + [{"who": who[:80], "of": of[:80], "uses": [u.strip() for u in uses.split(",") if u.strip()]}]
+    desk.save(path, d, PROG)
+    print(f"{who} uses {of}" + (f": {uses}" if uses else "") + ".")
+    return 0
+
+
+def cmd_consumers(argv):
+    desk.done(argv, PROG)
+    rows = desk.load(ad.store("consumers"), PROG, {"rows": []})["rows"]
+    for r in sorted(rows, key=lambda r: (r["of"].lower(), r["who"].lower())):
+        print(f"{r['of']}: {r['who']}" + (f" ({', '.join(r['uses'])})" if r["uses"] else ""))
+    if not rows:
+        print(f'None listed: {PROG} consumer "WHO" --of "INTERFACE"')
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"compare": cmd_compare, "consumer": cmd_consumer, "consumers": cmd_consumers}, cmd_consumers, sys.argv[1:]))

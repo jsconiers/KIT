@@ -373,6 +373,37 @@ def record_sent(text, source=""):
         pass
 
 
+def let_go_of_the_run_lock():
+    """Before a long wait to send: the run's work is done, so the next run needn't wait for it (1.9.2; run.sh says which lock,
+    and with which token). Only the run's own lock is let go, under the same guard run.sh uses; any trouble keeps it."""
+    lock, held = os.environ.get("KIT_RUN_LOCK", ""), os.environ.get("KIT_RUN_LOCK_TOKEN", "")
+    if not lock or not held or IS_WIN:
+        return False
+    try:
+        import fcntl
+        import shutil
+        d = pathlib.Path(lock)
+        with open(d.with_name(d.name + ".guard"), "a") as guard:
+            for _ in range(60):
+                try:
+                    fcntl.lockf(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            else:
+                return False
+            if (d / "token").read_text(encoding="utf-8").strip() != held:
+                return False
+            if os.environ.get("KIT_RUN_SENDING"):
+                pathlib.Path(os.environ["KIT_RUN_SENDING"]).write_text(os.environ.get("KIT_RUN_PID", "") + "\n", encoding="utf-8")
+            shutil.rmtree(d)
+        say("the run lock is free while this waits")
+        return True
+    except (OSError, ImportError) as e:
+        say(f"the run lock stays held while this waits ({type(e).__name__})")
+        return False
+
+
 def ch_imessage(ctx):
     if not IS_MAC:
         say("imessage: macOS only")
@@ -393,6 +424,7 @@ def ch_imessage(ctx):
             what, arg = kit_restday.brief_decision(cfg=cfg)
             if what == "wait":
                 say(f"imessage: quiet hours end in {int(arg // 60)} min; sending then")
+                let_go_of_the_run_lock()
                 time.sleep(arg)
                 what, arg = kit_restday.brief_decision(cfg=cfg)
                 if what == "wait":            # still inside them after the wait: hold it rather than wait again

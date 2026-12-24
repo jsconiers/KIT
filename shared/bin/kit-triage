@@ -4,6 +4,13 @@
   kit-triage FILE        read `kitmail inbox` lines or `kitmail read` messages from FILE
   kit-triage -           the same from standard input
   kit-triage ... --print print the suggestions instead of writing briefs/triage-<date>.md
+  kit-triage zero FILE|- [--minutes 25]
+                         the inbox worked down a sitting at a time (1.9.2): threads once each, in the order that
+                         empties it fastest, and how many cleared since the last time
+  kit-triage later "SUBJECT" --until-reply NAME | --until-file | --until DAY
+                         put a thread off until something happens, whichever is first; it stays out of `zero` until then
+  kit-triage later [check FILE|- | done N | brief]
+                         the ones put off; which are back, from the inbox's lines; and one that's settled
 
 Each message gets one of reply, decide, delegate, read-later, or ignore, with a one-line reason,
 from simple rules: who sent it (automated senders, the senders named in memory/context/triage.md),
@@ -100,6 +107,10 @@ def build(msgs):
 
 
 def main(argv):
+    if argv and argv[0] in ("zero", "later"):                   # 1.9.2
+        import kit_desk
+        import kit_inboxzero as z
+        return kit_desk.call("kit-triage", z.cmd_later if argv[0] == "later" else lambda a: z.cmd_zero(sys.modules[__name__], a), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-triage", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", help="a file of kitmail output, or - for standard input")
     ap.add_argument("--print", action="store_true")

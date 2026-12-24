@@ -9,6 +9,7 @@ written inline (no shared-strings table); characters XML can't hold are dropped.
 Numbers, LibreOffice, and Google Sheets.
 """
 import datetime as dt
+import os
 import re
 import zipfile
 from xml.sax.saxutils import escape
@@ -160,7 +161,7 @@ def write(path, sheets, title="", author="Kit"):
     app = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
            '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
            '<Application>Kit</Application></Properties>')
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", ct)

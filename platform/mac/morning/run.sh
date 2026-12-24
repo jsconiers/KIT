@@ -184,7 +184,14 @@ deliver() {
     # resend from any door sends exactly what this run wrote (deliver.py removes it once nothing is left).
     dargs+=(--job "briefs/unsent-$MODE.job.json")
   fi
-  python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}"
+  # A text that waits for quiet hours to end lets go of the run lock first (1.9.2; deliver.py), so the next run doesn't wait
+  # half an hour for a run whose work is done and then get skipped. .sending-MODE says this one is only waiting to send.
+  local sending=()
+  [ -n "${OWN_LOCK:-}" ] && sending=(KIT_RUN_LOCK="$LOCKDIR" KIT_RUN_LOCK_TOKEN="$LOCKTOKEN" KIT_RUN_SENDING="$LOGDIR/.sending-$MODE" KIT_RUN_PID="$$")
+  local drc=0
+  env "${sending[@]}" python3 "$KIT/.install/shared/deliver.py" "${dargs[@]}" || drc=$?
+  rm -f "$LOGDIR/.sending-$MODE"
+  return $drc
 }
 # A text that didn't go is kept for kit-replay --resend with its work and personal versions beside it (1.8.10:
 # briefs/unsent-MODE-work.txt and -personal.txt), so a resend gives each side its own text, as the run would have:
@@ -283,6 +290,7 @@ run_connectors() {
   CONNECT_LINE=$(head -1 briefs/connectors.txt 2>/dev/null)
   [ -n "$CONNECT_LINE" ] && echo "== $(date) $CONNECT_LINE" >> "$LOG"
   if [ "$crc" -eq 142 ]; then step_rec connectors timeout "over ${CONNECTOR_CHECK_TIMEOUT:-120} s"
+  elif [ -z "$CONNECT_LINE" ] && [ "$crc" -eq 0 ]; then step_rec connectors ok "none to check"      # (1.9.2: it said failed)
   elif [ -z "$CONNECT_LINE" ]; then step_rec connectors failed "no result (exit $crc)"
   else step_rec connectors ok "$CONNECT_LINE"; fi
 }
@@ -606,6 +614,12 @@ if [ -z "$LOCK_GUARD_OK" ]; then
 fi
 if [ -n "$OWN_LOCK" ]; then
   trap 'guarded lock_release' EXIT
+  # One of its kind may have written everything and only be waiting to send it (1.9.2): then there's nothing to do either.
+  sending_pid=$(cat "$LOGDIR/.sending-$MODE" 2>/dev/null)
+  if [ "$MODE" != "replay" ] && [[ "$sending_pid" == <2-> ]] && [ "$sending_pid" != "$$" ] && kill -0 "$sending_pid" 2>/dev/null; then
+    echo "== $(date) $MODE: another $MODE run is waiting for quiet hours to end to send its text; nothing to do" >> "$LOG"
+    exit 0
+  fi
   # While this run waited, another of its kind may have finished: then there's nothing to do, and its texts stay.
   if [ -z "$TEST" ] && [ "$MODE" != "replay" ] && [ -f "$DONE" ]; then
     echo "== $(date) $MODE: another $MODE run finished while this one waited for the lock; nothing to do" >> "$LOG"
@@ -786,6 +800,8 @@ if [ "$MODE" = "replay" ]; then
   [ -z "${KIT_REPLAY_MODEL:-}" ] && finish
 fi
 PROMPT_TEXT=$(sed "s/{{OWNER}}/${OWNER_NAME:-the owner}/g" "$PROMPT")
+# Reads that don't depend on each other go in one turn (1.9.2): fewer turns, so a sooner brief.
+[ "${PARALLEL:-auto}" = "off" ] || PROMPT_TEXT+=$'\n\n'"Work on independent things together: when several files or connector reads don't depend on each other, ask for them in one turn, not one at a time."
 if [ "$MODE" = "replay" ]; then
   RB="briefs/$RD.md"; RP="$SHAREDIR/prompt.md"
   [ "$RR" = "weekly" ] && RB="briefs/weekly-$RD.md" && RP="$SHAREDIR/prompt-weekly.md"
@@ -822,7 +838,11 @@ fi
 # goes into the prompt (briefs/brief-tuning.txt). No model call.
 if [[ "$MODE" = (morning|weekly) ]] && [ -f "$KIT/.install/shared/bin/kit-briefprep" ]; then
   BP_TEST=(); [ -n "$TEST" ] && BP_TEST=(--test)
-  perl -e 'alarm shift; exec @ARGV' 240 python3 "$KIT/.install/shared/bin/kit-briefprep" before "$MODE" "${BP_TEST[@]}" \
+  # Its own limit, and 30 seconds more before this one stops it (1.9.2: it was 240 for the weekly review too, whose
+  # sections may take 10 minutes, and one that ran over took every later one with it).
+  BP_LIMIT=${BRIEF_PREP_LIMIT:-$([ "$MODE" = "weekly" ] && echo 900 || echo 220)}; [[ "$BP_LIMIT" == <30-7200> ]] || BP_LIMIT=220
+  BP_LIMIT=$((BP_LIMIT + 60))
+  perl -e 'alarm shift; exec @ARGV' "$BP_LIMIT" python3 "$KIT/.install/shared/bin/kit-briefprep" before "$MODE" "${BP_TEST[@]}" \
     >> "$LOG" 2>&1 || true
   [ -s briefs/brief-tuning.txt ] && PROMPT_TEXT+=$'\n\n'"$(cat briefs/brief-tuning.txt)"
 fi

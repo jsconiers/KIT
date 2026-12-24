@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""kit-golive: getting a service live, and keeping its runbooks honest (1.9.2). Work content: records are in the library's
+operations/ folder.
+
+  kit-golive ready PROJECT [--gds FILE] [--write]
+                                    a go-live checklist built from the design: monitoring, runbooks, the recovery test, on-call,
+                                    access, backups, and the support handoff, each with what the design says about it, or that it
+                                    says nothing. --write keeps it as a list to work through
+  kit-golive ready PROJECT done N "EVIDENCE" | na N "WHY"
+  kit-golive runbooks [--days 180]  each runbook, when it was last tested, and what changed on its system since
+  kit-golive runbooks add "NAME" --system S [--tested DATE] [--doc FILE] | tested "NAME" [--on DATE]
+  kit-golive runbooks change "SYSTEM" "WHAT CHANGED" [--on DATE] [--ref CHG-12] | changes FILE.csv
+  kit-golive tabletop RUNBOOK|GDS [--surprises 4] [--seed N]
+                                    a recovery exercise: the facilitator's page, with complications to hand out one at a time, and
+                                    the participants' page, which has none of them
+  kit-golive clock new "NAME" FILE --start "2027-01-16 22:00" --end "2027-01-17 04:00"
+                                    a cutover rehearsal: the runbook's steps with their durations ("Stop the feeds - 15m"), and
+                                    which can be undone ("rollback 40m"; "point of no return")
+  kit-golive clock "NAME" [begin [AT] | done [N] [AT] | hold N MINUTES]
+                                    where it stands: ahead or behind, the end it's heading for, and the last safe moment to turn
+                                    back, worked out again as each step finishes
+  kit-golive windows ["PROJECT"] --needs "app, network, db, vendor" --minutes N [--from DAY] [--days 30]
+                                    the first maintenance windows where every team and dependency can take part
+  kit-golive windows add "TEAM" "Sat 22:00-04:00; Wed 01:00-05:00" --zone America/New_York [--until DATE]
+  kit-golive windows freeze "TEAM|everyone" DATE DATE "WHY"
+
+Kit runs none of the steps and changes no document.
+"""
+import datetime as dt
+import pathlib
+import random
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_archdocs as ad  # noqa: E402
+import kit_archsys as sysm  # noqa: E402
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+import kit_doctext as doc  # noqa: E402
+
+PROG = "kit-golive"
+DAY = dt.timedelta(days=1)
+
+
+def dayf(iso):
+    return kd.fmt(dt.date.fromisoformat(iso[:10]))
+
+
+def newest(project, want):
+    got = [(f, p) for p, f in ad.docs(project=project)]
+    if not got:
+        raise desk.Fail(f"no documents for {project!r} in the library")
+    best = [f for f, _p in got if re.search(want, f.stem.replace("_", " ").replace("-", " "))]
+    if not best:
+        raise desk.Fail(f"which one is the design? --gds FILE ({', '.join(f.name for f, _p in got[:6])})")
+    return max(best, key=lambda f: f.stat().st_mtime)
+
+
+# ------------------------------------------------------------------ readiness (33)
+CHECKS = [
+    ("Monitoring", "What is watched, the thresholds, and who gets the alert", r"\b(?:monitor\w*|alert\w*|threshold|dashboard|observab\w+)\b"),
+    ("Logging", "Where the logs go and how long they're kept", r"\b(?:log(?:s|ging)?|siem|splunk|syslog)\b"),
+    ("Runbooks", "Start, stop, failover, and the common faults, each tried once by someone who didn't write it", r"\b(?:runbook|operating procedure|playbook|sop)s?\b"),
+    ("Backup and restore", "A restore done, not only a backup that ran", r"\b(?:backup|restor\w+|snapshot)s?\b"),
+    ("Recovery test", "A failover test, its date, and the time it took against the target", r"\b(?:dr test|disaster recovery|failover|rto|rpo)\b"),
+    ("On-call", "Who answers, in which hours, and who is behind them", r"\b(?:on[- ]?call|support hours|24x7|24/7|escalation)\b"),
+    ("Support handoff", "The support team has read it, been shown it, and said yes", r"\b(?:handoff|hand[- ]?over|support team|service desk|operations team|tier [123])\b"),
+    ("Access", "Named groups for running it and for emergencies, and no build accounts left", r"\b(?:access|privileged|role|rbac|break[- ]glass|service account)s?\b"),
+    ("Patching", "The window, the order, and who does it", r"\b(?:patch\w*|maintenance window)\b"),
+    ("Capacity", "Room for the first year's growth, and the point at which you'd add more", r"\b(?:capacity|growth|scal\w+|headroom)\b"),
+    ("Certificates and secrets", "When each runs out, and who renews it", r"\b(?:certificate|secret|key rotation|credential)s?\b"),
+    ("Security sign-off", "Findings closed or accepted, by name and date", r"\b(?:security review|penetration test|vulnerab\w+|risk accept\w+|sign[- ]?off)\b"),
+    ("Inventory", "The systems are in the inventory with an owner", r"\b(?:cmdb|inventory|asset|configuration item)s?\b"),
+    ("Going back", "How to undo the go-live, and the last moment it can be", r"\b(?:roll[- ]?back|back[- ]?out|revert)\b"),
+]
+
+
+def cmd_ready(argv):
+    gds, write = desk.opt(argv, "--gds"), desk.flag(argv, "--write")
+    if not argv:
+        raise desk.Fail(f"{PROG} ready PROJECT [--gds FILE] [--write]")
+    project, path = argv.pop(0), ad.store("golive")
+    if argv[:1] and argv[0] in ("done", "na"):
+        d = desk.load(path, PROG, {"projects": {}}, True)
+        rows = d["projects"].get(project)
+        if not rows:
+            raise desk.Fail(f"no list kept for {project}: {PROG} ready {project} --write")
+        if len(argv) < 3 or not argv[1].isdigit() or not 1 <= int(argv[1]) <= len(rows):
+            raise desk.Fail(f'{PROG} ready {project} {argv[0]} N "{"EVIDENCE" if argv[0] == "done" else "WHY"}" (1 to {len(rows)})')
+        rows[int(argv[1]) - 1].update(state=argv[0], note=" ".join(argv[2:])[:200], on=kd.today().isoformat())
+        desk.save(path, d, PROG)
+        left = sum(1 for r in rows if not r["state"])
+        print(f"{rows[int(argv[1]) - 1]['what']}: {'done' if argv[0] == 'done' else 'does not apply'}. " + (f"{left} left." if left else "All settled."))
+        return 0
+    desk.done(argv, f"{PROG} ready PROJECT [--gds FILE] [--write]")
+    kept = desk.load(path, PROG, {"projects": {}})["projects"].get(project)
+    if kept and not write and not gds:
+        for i, r in enumerate(kept, 1):
+            print(f"{i}. [{'x' if r['state'] == 'done' else '-' if r['state'] == 'na' else ' '}] {r['what']}: " + (f"{r['note']} ({dayf(r['on'])})" if r["state"] else r["ask"]))
+        left = [r["what"] for r in kept if not r["state"]]
+        print(f"{len(left)} of {len(kept)} open." if left else "Ready: every line is settled.")
+        return 1 if left else 0
+    f = pathlib.Path(gds).expanduser() if gds else newest(project, r"(?i)\b(?:gds|design|architecture)\b")
+    blocks, rows = ad.read(f), []
+    for what, ask, rx in CHECKS:
+        hits = [(len(set(m.lower() for m in re.findall("(?i)" + rx, s))) + bool(re.search(r"\d", s)) + 2 * bool(re.search("(?i)" + rx, b.section or "")), b.where, s) for b in blocks if b.kind != "heading" for s in doc.sentences(b.text) if re.search("(?i)" + rx, s)]
+        hits.sort(key=lambda h: -h[0])
+        rows.append({"what": what, "ask": ask, "says": [h[2] for h in hits[:2]], "where": hits[0][1] if hits else "", "state": "", "note": "", "on": ""})
+    print(f"Go-live checklist for {project}, from {f.name}:")
+    for i, r in enumerate(rows, 1):
+        print(f"{i}. {r['what']}: {r['ask']}\n     " + (f"The design ({r['where']}): \"{kd.clip(r['says'][0], 130)}\"" if r["says"] else "THE DESIGN SAYS NOTHING"))
+    none = [r["what"] for r in rows if not r["says"]]
+    if none:
+        print("Not in the design: " + ", ".join(none))
+    if write:
+        d = desk.load(path, PROG, {"projects": {}}, True)
+        was = {r["what"]: r for r in d["projects"].get(project, [])}
+        d["projects"][project] = [dict(r, **{k: was[r["what"]][k] for k in ("state", "note", "on")}) if r["what"] in was else r for r in rows]
+        desk.save(path, d, PROG)
+        print(f"Kept. {PROG} ready {project} shows it; {PROG} ready {project} done N \"EVIDENCE\" settles a line.")
+    return 1 if none else 0
+
+
+# ------------------------------------------------------------------ runbooks (26)
+def cmd_runbooks(argv):
+    path = ad.store("runbooks")
+    sub = argv.pop(0) if argv[:1] and argv[0] in ("add", "tested", "change", "changes", "drop") else "list"
+    d = desk.load(path, PROG, {"books": [], "changes": []}, sub != "list")
+    on = desk.opt(argv, "--on") if sub in ("tested", "change") else None
+    when = (desk.day_of(on, past=True) if on else kd.today()).isoformat()
+    if sub == "add":
+        s, t, f = desk.opt(argv, "--system"), desk.opt(argv, "--tested"), desk.opt(argv, "--doc", "")
+        name = " ".join(argv).strip()
+        if not name or not s:
+            raise desk.Fail(f'{PROG} runbooks add "NAME" --system S [--tested DATE] [--doc FILE]')
+        d["books"] = [b for b in d["books"] if b["name"].lower() != name.lower()] + [{"name": name[:100], "system": s[:80], "tested": desk.day_of(t, past=True).isoformat() if t else "", "doc": f[:300]}]
+        msg = f"{name}, for {s}: " + (f"tested {dayf(d['books'][-1]['tested'])}." if t else "never tested, as far as Kit knows.")
+    elif sub in ("tested", "drop"):
+        b = desk.find(d["books"], " ".join(argv), "runbook")
+        if sub == "drop":
+            d["books"].remove(b)
+        else:
+            b["tested"] = when
+        msg = f"{b['name']}: " + ("dropped." if sub == "drop" else f"tested {dayf(when)}.")
+    elif sub == "change":
+        ref = desk.opt(argv, "--ref", "")
+        if len(argv) < 2:
+            raise desk.Fail(f'{PROG} runbooks change "SYSTEM" "WHAT CHANGED" [--on DATE] [--ref CHG-12]')
+        d["changes"].append({"system": argv[0][:80], "what": " ".join(argv[1:])[:200], "on": when, "ref": ref[:40]})
+        msg = "Kept."
+    elif sub == "changes":
+        if len(argv) != 1 or not pathlib.Path(argv[0]).expanduser().is_file():
+            raise desk.Fail(f"{PROG} runbooks changes FILE.csv (a change-ticket export: system, short description, date, number)")
+        cols, rows = sysm.tool("kit-cmdb").read_csv(pathlib.Path(argv[0]).expanduser().read_text(encoding="utf-8-sig", errors="replace"))
+        g = lambda r, *ks: next((r[k].strip() for x in ks for k in cols if x in k and r.get(k, "").strip()), "")  # noqa: E731
+        have, n = {(c["ref"], c["system"], c["what"]) for c in d["changes"]}, 0
+        for r in rows:
+            s, w, o, ref = g(r, "configurationitem", "system", "service", "cmdbci"), g(r, "shortdescription", "description", "summary", "what"), g(r, "closed", "end", "date"), g(r, "number", "id", "ticket")
+            m = re.search(r"\d{4}-\d{2}-\d{2}", o)
+            got = dt.date.fromisoformat(m.group(0)) if m else kd.parse_date(o.split(" ")[0]) if o else None
+            if s and got and (ref[:40], s[:80], w[:200]) not in have:
+                d["changes"].append({"system": s[:80], "what": w[:200], "on": got.isoformat(), "ref": ref[:40]})
+                n += 1
+        msg = f"{desk.plural(n, 'change')} taken in from {desk.plural(len(rows), 'row')}."
+    else:
+        days = desk.number(desk.opt(argv, "--days", "180"), "--days", 1, 4000, True)
+        desk.done(argv, f"{PROG} runbooks [--days 180]")
+        if not d["books"]:
+            print(f'No runbooks yet: {PROG} runbooks add "NAME" --system S --tested DATE')
+            return 0
+        gds, bad = [(f, sysm.norm(p)) for p, f in ad.docs()] if kd.library_root() else [], 0
+        rows = []
+        for b in d["books"]:
+            s = sysm.norm(b["system"])
+            new = [f"{dayf(c['on'])} {c['ref'] + ' ' if c['ref'] else ''}{kd.clip(c['what'], 70)}" for c in sorted(d["changes"], key=lambda c: c["on"]) if c["on"] > (b["tested"] or "0") and s and (s in sysm.norm(c["system"]) or sysm.norm(c["system"]) in s and len(sysm.norm(c["system"])) > 3)]
+            new += [f"{f.name}, changed {kd.fmt(dt.date.fromtimestamp(f.stat().st_mtime))}" for f, p in gds if s and (p == s or s in sysm.norm(f.stem)) and dt.date.fromtimestamp(f.stat().st_mtime).isoformat() > (b["tested"] or "0")]
+            age = (kd.today() - dt.date.fromisoformat(b["tested"])).days if b["tested"] else None
+            state = 2 if new and b["tested"] else 1 if age is None or age > days else 0
+            bad += bool(state)
+            rows.append((-state, -(age or 99999), b, age, new))
+        for st, _a, b, age, new in sorted(rows, key=lambda r: r[:2]):
+            print(f"{b['name']} ({b['system']}): " + ("never tested" if age is None else f"tested {dayf(b['tested'])}") + ("; THE SYSTEM HAS MOVED ON" if st == -2 else f"; over {days} days ago" if st == -1 and age is not None else ""))
+            for x in new[-4:] if st == -2 else []:
+                print(f"     since then: {x}")
+        return 1 if bad else 0
+    desk.save(path, d, PROG)
+    print(msg)
+    return 0
+
+
+# ------------------------------------------------------------------ the tabletop (34)
+SURPRISES = [
+    ("The person who knows this system best is on a flight for the next five hours.", "Who else can do their steps? Is that written down?"),
+    ("The runbook's link to the password vault is dead: the vault runs on the system that's down.", "Where is the emergency copy, and who can open it?"),
+    ("The backup finishes restoring, and the newest record is eleven hours old.", "Is that inside the recovery point you promised? Who decides to go on?"),
+    ("A senior leader joins the call and asks for a time everything will be back.", "What do you say, who says it, and how sure are you?"),
+    ("The second site comes up, but half the clients still go to the first one.", "What sends them over, and how long does that take to reach everyone?"),
+    ("The vendor's support line says your contract ended last month.", "Who can extend it tonight? What can you do without them?"),
+    ("Someone has already started fixing it by a different method, and hasn't said so.", "Who is in charge, and how do you find out what's been changed?"),
+    ("Monitoring shows green the whole time.", "What are you using to tell whether it works? What should have fired?"),
+    ("A second system, one nobody listed, stops because it reads from this one.", "Which others might? Who owns them, and who tells them?"),
+    ("A step in the runbook fails with an error nobody has seen.", "How long do you try before you turn back? Who decides?"),
+    ("The certificate on the standby ran out in the spring.", "How do you find that out before tonight? What's the quickest safe way past it?"),
+    ("It's fixed. Ten minutes later it happens again.", "What did you change, and what did you only restart?"),
+    ("Customers are posting about it before you've told anyone.", "Who writes the first message, and what does it say?"),
+    ("The failover worked. Now you have to go back, and the data has changed on both sides.", "Which side is right? How do you prove it?"),
+]
+
+
+class Line:
+    def __init__(self, text, kind="para", cells=None):
+        self.text, self.kind, self.cells = text, kind, cells or []
+
+
+def step_lines(path):
+    """A runbook's lines, with their numbers: a text file's own lines, else the document's blocks."""
+    if path.suffix.lower() not in (".md", ".txt"):
+        return ad.read(path)
+    out = []
+    for ln in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        s = ln.strip()
+        if s.startswith("|"):
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if not all(re.fullmatch(r":?-*:?", c) for c in cells):
+                out.append(Line(" ".join(cells), "row", cells))
+        elif s:
+            out.append(Line(s, "heading" if s.startswith("#") else "para"))
+    return out
+
+
+def steps_of(blocks):
+    """[(the step, minutes or None, minutes to undo or None, whether there's no way back after it)] from a runbook's lines."""
+    out, last = [], 0
+    for b in blocks:
+        t = " ".join((" - ".join(c for c in b.cells if c) if getattr(b, "cells", None) else b.text).split())
+        m = re.match(r"(?i)^(?:step\s*)?(\d{1,3})[.):]?\s+(.*)$|^(?:[-*\u2022]\s+)(.*)$", t)
+        body = (m.group(2) or m.group(3)) if m else t if b.kind in ("row",) or re.search(r"(?i)\b\d+(?:\.\d+)?\s*(?:h|hours?|hrs?|m|mins?|minutes?)\b", t) else ""
+        n = int(m.group(1)) if m and m.group(1) else None
+        if b.kind == "heading" and not (n and n == last + 1 and last):       # "5. Tell people" after step 4 is a step, not a title
+            continue
+        last = n if n and body else last
+        if not body or len(body) > 400 or re.match(r"(?i)^(?:step|task|action|duration)\b.*\b(?:owner|duration|time)\b", body):
+            continue
+
+        def mins(rx):
+            g = re.search(rx + r"\s*(?:(\d+(?:\.\d+)?)\s*(?:h|hours?|hrs?)\b)?\s*(?:(\d+)\s*(?:m|mins?|minutes?)\b)?", body, re.I)
+            return round(float(g.group(1) or 0) * 60 + int(g.group(2) or 0)) if g and (g.group(1) or g.group(2)) else None
+        never = bool(re.search(r"(?i)point of no return|no way back|can't be undone|cannot be undone|irreversible", body))
+        body = re.sub(r"(?i)[\s,;(]*(?:point of no return|no way back(?: after this)?|can't be undone|cannot be undone|irreversible)[)]?", "", body)
+        undo = mins(r"(?:roll[- ]?back|undo|back[- ]?out)\s*(?:takes|in|:|=)?")
+        clean = re.sub(r"(?i)[,;(]?\s*(?:roll[- ]?back|undo|back[- ]?out)\s*(?:takes|in|:|=)?\s*(?:\d+(?:\.\d+)?\s*(?:h|hours?|hrs?)\b)?\s*(?:\d+\s*(?:m|mins?|minutes?)\b)?\)?", " ", body)
+        g = re.search(r"(?i)(?:(\d+(?:\.\d+)?)\s*(?:h|hours?|hrs?)\b)?\s*(?:(\d+)\s*(?:m|mins?|minutes?)\b)?\s*[).]?\s*$", clean.strip()) or None
+        dur = round(float(g.group(1) or 0) * 60 + int(g.group(2) or 0)) if g and (g.group(1) or g.group(2)) else None
+        if dur is None:
+            g = re.search(r"(?i)\b(\d+(?:\.\d+)?)\s*(h|hours?|hrs?|m|mins?|minutes?)\b", clean)
+            dur = round(float(g.group(1)) * (60 if g.group(2)[0].lower() == "h" else 1)) if g else None
+        say = re.sub(r"(?i)[\s,;:(|-]*(?:\d+(?:\.\d+)?\s*(?:h|hours?|hrs?)\b)?\s*(?:\d+\s*(?:m|mins?|minutes?)\b)?\s*[).]?\s*$", "", clean).strip(" -,;")
+        out.append((say or body[:80], dur, undo, never))
+    return out
+
+
+def cmd_tabletop(argv):
+    n, seed = desk.number(desk.opt(argv, "--surprises", "4"), "--surprises", 1, len(SURPRISES), True), desk.opt(argv, "--seed")
+    if len(argv) != 1:
+        raise desk.Fail(f"{PROG} tabletop RUNBOOK|GDS [--surprises 4] [--seed N]")
+    f = pathlib.Path(argv[0]).expanduser()
+    blocks = ad.read(f)
+    steps, text = steps_of(step_lines(f)), " ".join(b.text for b in blocks).lower()
+    goal = [s for b in blocks for s in doc.sentences(b.text) if re.search(r"(?i)\b(?:rto|rpo|recovery (?:time|point) objective)\b", s) and re.search(r"\d", s)][:2]
+    rnd = random.Random(int(seed) if seed and seed.lstrip("-").isdigit() else f"{f.name}{kd.today().isoformat()}")
+    order = list(SURPRISES)
+    rnd.shuffle(order)
+    fits = lambda s: sum(w in text for w in re.findall(r"[a-z]{6,}", s[0].lower()))  # noqa: E731
+    pick = sorted(order, key=lambda s: -fits(s))[:max(n, n * 2)]
+    rnd.shuffle(pick)
+    pick = pick[:n]
+    name = f.stem
+    at = [max(1, round((i + 1) * (len(steps) or 8) / (n + 1))) for i in range(n)]
+    out = ad.root() / "operations" / "tabletop"
+    E = desk.esc
+    lead = f"<p>From {E(f.name)}. About {20 + 12 * n} minutes, with ten at the end to write down what you'd change.</p>"
+    want = "<h2>What was promised</h2><ul>" + "".join(f"<li>{E(g)}</li>" for g in goal) + "</ul>" if goal else ""
+    plan = "<h2>The steps</h2><ol>" + "".join(f"<li>{E(s[0])}{' (' + str(s[1]) + ' min)' if s[1] else ''}</li>" for s in steps[:40]) + "</ol>" if steps else ""
+    cards = "".join(f'<section class="card"><h2>Surprise {i}: hand out after step {a}</h2><p><strong>Read aloud:</strong> {E(s[0])}</p><p><strong>Then ask:</strong> {E(s[1])}</p><p>Wait. Let the silence do some work before you help.</p></section>' for i, (s, a) in enumerate(zip(pick, at), 1))
+    fac = desk.page(f"Facilitator: {name}", lead + "<p><strong>Keep this page to yourself.</strong> Hand the surprises out one at a time.</p>" + want + plan + cards
+                    + "<h2>At the end</h2><ul><li>Which step took longest, and why?</li><li>What did only one person know?</li><li>What would you change in the runbook today? Who, by when?</li></ul>")
+    par = desk.page(f"Exercise: {name}", lead + "<p>The service has just stopped. Work through it as you would on the night: say what you'd do, who you'd call, and what you'd look at. The facilitator will tell you what happens.</p>" + want + plan
+                    + "<h2>Your notes</h2><table><tr><th>Time</th><th>What we knew</th><th>What we did</th><th>Who</th></tr>" + "<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>" * 12 + "</table>")
+    for who, page in (("facilitator", fac), ("participants", par)):
+        p = desk.write_private(out / f"{kd.slug(name)}-{who}.html", page)
+        print(f"Written: {ad.rel(p)}")
+    print(f"{desk.plural(n, 'surprise')}, on the facilitator's page only; {desk.plural(len(steps), 'step')} read from {f.name}." + ("" if goal else " It names no recovery target: ask for one."))
+    return 0
+
+
+# ------------------------------------------------------------------ the rehearsal clock (38)
+def stamp(text, near=None):
+    s = (text or "").strip()
+    if not s or s.lower() == "now":
+        return kd.now().replace(second=0, microsecond=0)
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", s)
+    if m:
+        base = near or kd.now()
+        t = base.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+        return t + DAY if near and t < near - dt.timedelta(hours=12) else t
+    try:
+        return dt.datetime.fromisoformat(s.replace("T", " "))
+    except ValueError:
+        raise desk.Fail(f'a time is like 22:15 or "2027-01-16 22:15", not {text!r}')
+
+
+def forecast(c):
+    """Where the rehearsal stands: [(step, planned start, planned end, actual or expected end)], and the summary."""
+    t = dt.datetime.fromisoformat(c["began"] or c["start"])
+    plan = dt.datetime.fromisoformat(c["start"])
+    rows = []
+    for s in c["steps"]:
+        p0, plan = plan, plan + dt.timedelta(minutes=s["min"])
+        if s["done"]:
+            t = dt.datetime.fromisoformat(s["done"])
+        else:
+            t = t + dt.timedelta(minutes=s["min"] + s.get("hold", 0))
+        rows.append((s, p0, plan, t))
+    return rows
+
+
+def cmd_clock(argv):
+    path = ad.store("clocks")
+    if argv[:1] == ["new"]:
+        start, end = desk.opt(argv, "--start"), desk.opt(argv, "--end")
+        if len(argv) != 3 or not start or not end:
+            raise desk.Fail(f'{PROG} clock new "NAME" RUNBOOK --start "2027-01-16 22:00" --end "2027-01-17 04:00"')
+        a, z = stamp(start), stamp(end)
+        src = pathlib.Path(argv[2]).expanduser()
+        if not src.is_file():
+            raise desk.Fail(f"no file {argv[2]}")
+        got = steps_of(step_lines(src))
+        steps = [{"what": s[0][:160], "min": s[1], "undo": s[2], "last": s[3], "done": "", "hold": 0} for s in got if s[1]]
+        none = [s[0] for s in got if not s[1]]
+        if not steps:
+            raise desk.Fail("no steps with a duration in that file (like \"3. Stop the feeds - 15m, rollback 10m\")")
+        if z <= a:
+            raise desk.Fail("--end is before --start")
+        d = desk.load(path, PROG, {"clocks": []}, True)
+        d["clocks"] = [c for c in d["clocks"] if c["name"].lower() != argv[1].lower()] + [{"name": argv[1][:80], "start": a.isoformat(), "end": z.isoformat(), "began": "", "steps": steps}]
+        desk.save(path, d, PROG)
+        print(f"{argv[1]}: {desk.plural(len(steps), 'step')}, {sum(s['min'] for s in steps)} minutes." + (f" No duration, so left out: {'; '.join(kd.clip(x, 50) for x in none[:5])}" if none else ""))
+        return _clock(d["clocks"][-1])
+    d = desk.load(path, PROG, {"clocks": []}, bool(argv[1:]))
+    if not argv:
+        for c in d["clocks"]:
+            print(f"{c['name']}: {sum(1 for s in c['steps'] if s['done'])} of {len(c['steps'])} steps done")
+        print(end="" if d["clocks"] else f'None yet: {PROG} clock new "NAME" RUNBOOK --start ... --end ...\n')
+        return 0
+    c = desk.find(d["clocks"], argv.pop(0), "rehearsal")
+    if argv:
+        sub = argv.pop(0)
+        if sub == "begin":
+            c["began"] = stamp(argv[0] if argv else "now", dt.datetime.fromisoformat(c["start"]) if argv else None).isoformat()
+            for s in c["steps"]:
+                s["done"], s["hold"] = "", 0
+        elif sub == "done":
+            if not c["began"]:
+                raise desk.Fail(f'it hasn\'t begun: {PROG} clock "{c["name"]}" begin')
+            i = int(argv.pop(0)) - 1 if argv and argv[0].isdigit() else next((i for i, s in enumerate(c["steps"]) if not s["done"]), None)
+            if i is None or not 0 <= i < len(c["steps"]):
+                raise desk.Fail("there's no step left" if i is None else f"steps are 1 to {len(c['steps'])}")
+            if any(not s["done"] for s in c["steps"][:i]):
+                raise desk.Fail(f"step {next(k for k, s in enumerate(c['steps'], 1) if not s['done'])} isn't done yet")
+            was = dt.datetime.fromisoformat(c["steps"][i - 1]["done"] if i else c["began"])
+            t = stamp(argv[0] if argv else "now", was)
+            if t < was:
+                raise desk.Fail(f"that's before the step before it finished ({was:%H:%M})")
+            c["steps"][i]["done"] = t.isoformat()
+        elif sub == "hold" and len(argv) == 2 and argv[0].isdigit() and 1 <= int(argv[0]) <= len(c["steps"]):
+            c["steps"][int(argv[0]) - 1]["hold"] = desk.number(argv[1], "MINUTES", 0, 5000, True)
+        else:
+            raise desk.Fail(f'{PROG} clock "{c["name"]}" [begin [AT] | done [N] [AT] | hold N MINUTES]')
+        desk.save(path, d, PROG)
+    return _clock(c)
+
+
+def _clock(c):
+    rows, end = forecast(c), dt.datetime.fromisoformat(c["end"])
+    first = dt.datetime.fromisoformat(c["start"])
+    fmt = lambda t: f"{t:%H:%M}" + (f" (+{(t.date() - first.date()).days})" if t.date() > first.date() else "")  # noqa: E731
+    for i, (s, _p0, p1, t) in enumerate(rows, 1):
+        late = round((t - p1).total_seconds() / 60)
+        print(f"{'x' if s['done'] else ' '} {i}. {s['what']}: {s['min']} min, planned to end {fmt(p1)}, " + ("ended " if s["done"] else "heading for ") + fmt(t) + (f" ({abs(late)} {'late' if late > 0 else 'early'})" if late else "") + (", no way back after this" if s["last"] else ""))
+    # the last safe moment: after each step, undoing everything done so far must still fit before the end
+    undo, safe, gate = 0, None, None
+    for i, (s, _p0, _p1, t) in enumerate(rows, 1):
+        if s["last"]:
+            gate = i
+            break
+        undo += s["undo"] if s["undo"] is not None else s["min"]
+        if t + dt.timedelta(minutes=undo) > end:
+            break
+        safe = (i, end - dt.timedelta(minutes=undo), undo)
+    last = rows[-1][3]
+    spare = round((end - last).total_seconds() / 60)
+    print(f"Heading for {fmt(last)}: " + (f"{spare} minutes to spare" if spare >= 0 else f"{-spare} MINUTES PAST THE END") + f" ({fmt(end)}).")
+    done = sum(1 for s in c["steps"] if s["done"])
+    if safe:
+        i, t, u = safe
+        print(f"To turn back and still end on time: decide by {fmt(t)}, after step {i} at the latest ({u} minutes to undo what's done by then)." + (f" Step {gate} can't be undone, so decide before it." if gate else ""))
+        if done > i or gate and done >= gate:
+            print("THAT POINT HAS PASSED: turning back now would run over.")
+    else:
+        print("There's no point at which turning back fits before the end.")
+    guess = sum(1 for s in c["steps"] if s["undo"] is None and not s["last"])
+    if guess:
+        print(f"{desk.plural(guess, 'step')} with no rollback time: counted as taking as long to undo as to do.")
+    return 1 if spare < 0 else 0
+
+
+# ------------------------------------------------------------------ shared windows (39)
+def cmd_windows(argv):
+    oc = sysm.tool("kit-oncall")
+    path = desk.kit() / "golive" / "windows.json" if not kd.library_root() else ad.store("windows")
+    if argv[:1] == ["add"]:
+        z, until = desk.opt(argv, "--zone"), desk.opt(argv, "--until")
+        if len(argv) != 3 or not z:
+            raise desk.Fail(f'{PROG} windows add "TEAM" "Sat 22:00-04:00" --zone America/New_York [--until DATE]')
+        oc.zone(z)
+        d = desk.load(path, PROG, {"windows": [], "freezes": []}, True)
+        d["windows"] = [w for w in d["windows"] if w["team"].lower() != argv[1].lower()] + [{"team": argv[1][:60], "said": argv[2], "hours": oc.hours(argv[2]), "zone": z, "until": desk.day_of(until).isoformat() if until else ""}]
+        desk.save(path, d, PROG)
+        print(f"{argv[1]}: {argv[2]}, {z}.")
+        return 0
+    if argv[:1] == ["freeze"]:
+        if len(argv) < 5:
+            raise desk.Fail(f'{PROG} windows freeze "TEAM|everyone" FROM TO "WHY"')
+        a, b = desk.day_of(argv[2]), desk.day_of(argv[3])
+        if b < a:
+            raise desk.Fail("the freeze ends before it starts")
+        d = desk.load(path, PROG, {"windows": [], "freezes": []}, True)
+        d["freezes"].append({"team": argv[1][:60], "from": a.isoformat(), "to": b.isoformat(), "why": " ".join(argv[4:])[:100]})
+        desk.save(path, d, PROG)
+        print(f"{argv[1]}: nothing from {kd.fmt(a)} to {kd.fmt(b)}.")
+        return 0
+    needs, mins, frm, days = desk.opt(argv, "--needs"), desk.opt(argv, "--minutes"), desk.opt(argv, "--from", "today"), desk.number(desk.opt(argv, "--days", "30"), "--days", 1, 400, True)
+    d = desk.load(path, PROG, {"windows": [], "freezes": []})
+    if not needs and not mins:
+        for w in d["windows"]:
+            print(f"{w['team']}: {w['said']}, {w['zone']}" + (f", until {dayf(w['until'])}" if w["until"] else ""))
+        for f in d["freezes"]:
+            if f["to"] >= kd.today().isoformat():
+                print(f"Freeze, {f['team']}: {dayf(f['from'])} to {dayf(f['to'])}, {f['why']}")
+        print(end="" if d["windows"] else f'No windows yet: {PROG} windows add "TEAM" "Sat 22:00-04:00" --zone America/New_York\n')
+        return 0
+    want, need = [x.strip() for x in (needs or "").split(",") if x.strip()], desk.number(mins or "60", "--minutes", 1, 10000, True)
+    teams = [desk.find(d["windows"], x, "team", "team") for x in want] or d["windows"]
+    if not teams:
+        raise desk.Fail(f"no windows yet: {PROG} windows add ...")
+    first = desk.day_of(frm)
+    last = first + days * DAY
+    both, per = None, {}
+    lo = dt.datetime.combine(first, dt.time()).replace(tzinfo=oc.zone(teams[0]["zone"])).astimezone(oc.UTC)
+    for w in teams:
+        z = oc.zone(w["zone"])
+        end = min(last, dt.date.fromisoformat(w["until"])) if w["until"] else last
+        got = oc.spans(w["hours"], z, first - DAY, end)
+        off = [tuple(dt.datetime.combine(x, dt.time()).replace(tzinfo=z).astimezone(oc.UTC) for x in (dt.date.fromisoformat(f["from"]), dt.date.fromisoformat(f["to"]) + DAY)) for f in d["freezes"] if f["team"].lower() in ("everyone", "all", w["team"].lower())]
+        got = [(max(a, lo), b) for a, b in oc.minus(got, oc.merge(off)) if b > lo]
+        per[w["team"]] = got
+        both = got if both is None else oc.merge([(max(a, c), min(b, e)) for a, b in both for c, e in got if max(a, c) < min(b, e)])
+    fits = [(a, b) for a, b in both if (b - a).total_seconds() / 60 >= need]
+    z0 = oc.zone(teams[0]["zone"])
+    names = ", ".join(w["team"] for w in teams)
+    if fits:
+        print(f"{need} minutes with {names}, in {teams[0]['zone']}:")
+        for a, b in fits[:5]:
+            print(f"  {a.astimezone(z0):%a} {kd.fmt(a.astimezone(z0).date())} {a.astimezone(z0):%H:%M} to {b.astimezone(z0):%H:%M}, {(b - a).total_seconds() / 60:.0f} minutes" + ("".join(f"; {b2.astimezone(oc.zone(w['zone'])):%H:%M} for {w['team']}" for w in teams[1:] for b2 in [a] if w["zone"] != teams[0]["zone"])))
+        return 0
+    print(f"No {need} minutes that all of them share in {desk.plural(days, 'day')}.")
+    if both:
+        a, b = max(both, key=lambda s: s[1] - s[0])
+        print(f"The longest they share is {(b - a).total_seconds() / 60:.0f} minutes, {a.astimezone(z0):%a} {kd.fmt(a.astimezone(z0).date())} {a.astimezone(z0):%H:%M}.")
+    for w in teams if len(teams) > 2 else []:
+        rest = None
+        for t in teams:
+            if t is not w:
+                rest = per[t["team"]] if rest is None else oc.merge([(max(a, c), min(b, e)) for a, b in rest for c, e in per[t["team"]] if max(a, c) < min(b, e)])
+        ok = next(((a, b) for a, b in rest if (b - a).total_seconds() / 60 >= need), None)
+        if ok:
+            print(f"Without {w['team']}: {ok[0].astimezone(z0):%a} {kd.fmt(ok[0].astimezone(z0).date())} {ok[0].astimezone(z0):%H:%M}. That's the one to ask.")
+    return 1
+
+
+def cmd_list(argv):
+    desk.done(argv, PROG)
+    print(__doc__.split("\n\n")[1])
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"ready": cmd_ready, "runbooks": cmd_runbooks, "tabletop": cmd_tabletop, "clock": cmd_clock, "windows": cmd_windows}, cmd_list, sys.argv[1:]))

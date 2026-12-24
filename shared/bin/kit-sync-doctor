@@ -15,6 +15,10 @@ cause and proposes the fix for each. It only reads, except `scrub`.
         before 1.8.41 carried the whole command, every mirrored to-do's title with it. Each such command becomes the
         step and a count ("mirroring 42 to-do(s) to Kit: Sam"); the rest of the line stays. Without --yes it says how
         many lines it would change; the logs before are kept as NAME.prev
+  kit-sync-doctor loops [--days 7] | loops pause N | loops resume N
+        an item the two sides keep moving back and forth (1.9.2): it came back three times, or its date went to and fro,
+        with its last changes. A paused one stays in QUEUE.md and leaves the phone's list until you resume it. The sync
+        keeps a digest of each title, never the title
 
 The titles are never printed: from a failure line only the app, the step, and the error are read. Standard library
 only; Python 3.8.
@@ -303,6 +307,12 @@ def cmd_scrub(a):
 
 
 def main(argv):
+    new = {"loops": "kit_kitself.cmd_loops"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-sync-doctor", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("what", nargs="?", choices=["brief", "scrub"])

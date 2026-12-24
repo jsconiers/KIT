@@ -269,6 +269,7 @@ from kit_author_audio import cmd_narration  # noqa: E402
 from kit_author_proofs import cmd_chapters, cmd_editions, cmd_proofs, cmd_style  # noqa: E402
 from kit_author_extras import (cmd_also, cmd_declined, cmd_discuss, cmd_group, cmd_listing, cmd_names, cmd_press,  # noqa: E402
                                cmd_promises, cmd_stories)
+from kit_author_after import cmd_concerns, cmd_index, cmd_outreach, cmd_ripple  # noqa: E402
 from kit_author_freeze import cmd_freeze  # noqa: E402
 from kit_author_rights import cmd_brief, cmd_pace, cmd_rights, cmd_sign, cmd_studio  # noqa: E402
 from kit_author_stock import cmd_copies, cmd_order, cmd_price, cmd_table  # noqa: E402
@@ -287,7 +288,8 @@ def main(argv):
             "studio": cmd_studio, "sign": cmd_sign, "copies": cmd_copies,
             "price": cmd_price, "table": cmd_table, "order": cmd_order, "orders": cmd_order, "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "proofs": cmd_proofs, "style": cmd_style,
             "names": cmd_names, "promises": cmd_promises, "stories": cmd_stories, "group": cmd_group, "declined": cmd_declined,
-            "also": cmd_also, "listing": cmd_listing, "discuss": cmd_discuss, "press": cmd_press}
+            "also": cmd_also, "listing": cmd_listing, "discuss": cmd_discuss, "press": cmd_press,
+            "ripple": cmd_ripple, "concerns": cmd_concerns, "outreach": cmd_outreach, "index": cmd_index}
     try:
         if not argv:
             return cmd_overview([])

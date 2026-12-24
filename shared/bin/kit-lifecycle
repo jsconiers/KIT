@@ -13,6 +13,11 @@
       --out FILE                     write the imported inventory here instead
       --source TEXT                  say where the export came from (recorded in the file)
       --force                        replace an inventory.json that's already there
+  kit-lifecycle standards ["NAME"] | standards moved "NIST SP 800-53" 5 [--on DATE] [--source TEXT]
+                                  a standard that got a new version, and the sections that cite the old one (1.9.2)
+  kit-lifecycle retire [new "SERVICE" --owner ROLE --by DATE | user | moved | data | support | signoff | seen | off]
+                                  a service on its way out (1.9.2): who still uses it, the data, the support owed, the owner's
+                                  sign-off, and anything that still shows activity; it can't be marked off before they're settled
 
 Inputs, in the radar folder (radar/ in the library root unless future-tech.md says otherwise):
   inventory.csv or inventory.json    what runs where: product, version, system, owner (role),
@@ -364,6 +369,12 @@ def find_inventory(radar):
 
 
 def main(argv):
+    new = {"standards": "kit_archdocs.cmd_standards", "retire": "kit_archsys.cmd_retire"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-lifecycle", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-lifecycle", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--inventory"); ap.add_argument("--eol"); ap.add_argument("--root")

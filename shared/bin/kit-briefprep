@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """kit-briefprep: the runner's three calls for Kit's own parts of the brief (1.8.29), so run.sh and run.ps1 make one
 call each instead of one per feature. No model or connector call; a part that fails is logged and skipped, and never
-stops the run.
+stops the run. Since 1.9.2 the parts run several at once (PARALLEL: "auto", a number, or "off"), those that share a list
+taking turns, and what's printed keeps its order.
 
   kit-briefprep sections RUN [--test]        after your brief hooks (morning, weekly; 1.9.0): the sections in kit_producers'
                                              table, from connectors that lapsed to new tools held, each in briefs/extra-NAME.txt,
@@ -103,17 +104,21 @@ def today():
     return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
 
 
-def run(args, out=None, timeout=60, keep=False, env=None):
-    """Run one of Kit's commands; its output goes to OUT (removed when empty, or when the command fails unless KEEP)."""
+def do(args, out=None, timeout=60, keep=False, env=None, left=None):
+    """Run one of Kit's commands: (exit code, lines to print, lines for the log). Its output goes to OUT (removed when
+    empty, or when the command fails unless KEEP)."""
     tool = BIN / args[0] if args[0] != "doctor.py" else BIN.parent / args[0]
     cmd = [sys.executable, str(tool)] + list(args[1:])
     if not tool.is_file():
-        return 0                                        # not installed here: nothing to say, as before
+        return 0, [], []                                # not installed here: nothing to say, as before
+    said, log = [], []
+    if left is not None:
+        timeout = max(1, min(timeout, left))
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                            env=dict(os.environ, PYTHONIOENCODING="utf-8", **(env or {})))
     except (OSError, subprocess.SubprocessError) as e:
-        print(f"kit-briefprep: {args[0]} didn't run ({type(e).__name__})", file=sys.stderr)
+        log.append(f"kit-briefprep: {args[0]} didn't run ({type(e).__name__})")
         r = None
     if out is not None:
         p = kit() / "briefs" / out
@@ -126,76 +131,133 @@ def run(args, out=None, timeout=60, keep=False, env=None):
             except OSError:
                 pass
     if r is not None and r.returncode != 0 and not keep:
-        print(f"kit-briefprep: {args[0]} exited {r.returncode}: {r.stderr.strip()[:200]}", file=sys.stderr)
+        log.append(f"kit-briefprep: {args[0]} exited {r.returncode}: {r.stderr.strip()[:200]}")
     elif r is not None and out is None and r.stdout.strip():
-        print(r.stdout.strip())
-    return r.returncode if r is not None else 1
+        said.append(r.stdout.strip())
+    return (r.returncode if r is not None else 1), said, log
+
+
+def tell(said, log):
+    for x in said:
+        print(x)
+    for x in log:
+        print(x, file=sys.stderr)
+
+
+def run(args, out=None, timeout=60, keep=False, env=None):
+    rc, said, log = do(args, out, timeout, keep, env)
+    tell(said, log)
+    return rc
+
+
+# Steps that write a list another step reads or writes take turns (1.9.2); the rest run several at once. Two calls of one
+# command always take turns, in the order here.
+SHARE = {"kit-upkeep": "to-dos", "kit-queue": "to-dos", "kit-timeoff": "to-dos", "kit-commitments": "to-dos", "kit-closure": "to-dos"}
+
+
+def note(section, status, took):
+    """One line of .install/logs/sections.jsonl for kit-tasks wasted: which section, how it went, and how long; never what it
+    said. The newest 5,000 are kept."""
+    import json
+    p = kit() / ".install/logs/sections.jsonl"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": dt.datetime.now().isoformat(timespec="seconds"), "section": section, "status": status, "run_ms": int(took * 1000)}) + "\n")
+        if p.stat().st_size > 900_000:
+            tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
+            tmp.write_text("\n".join(p.read_text(encoding="utf-8").splitlines()[-5000:]) + "\n", encoding="utf-8")
+            os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def together(steps, limit=None):
+    """Run STEPS, each (args, {out, timeout, keep, env}), several at once (kit_pool, PARALLEL). What each says is printed in
+    the order given. One there was no time for is named, and its old section is taken away. {command line: exit code}."""
+    import kit_pool
+    tasks = [kit_pool.Task(" ".join(a), lambda left, a=a, kw=kw: do(a, left=left, **kw), SHARE.get(a[0], a[0])) for a, kw in steps]
+    out = {}
+    for (a, kw), d in zip(steps, kit_pool.run(tasks, kit_pool.jobs(kit()), limit)):
+        if d.value is None:
+            why = f"no time left for it ({limit:g} s for all of them)" if d.skipped else f"{type(d.error).__name__}: {d.error}"
+            print(f"kit-briefprep: {' '.join(a)} didn't run: {why}", file=sys.stderr)
+            if kw.get("out"):
+                try:
+                    (kit() / "briefs" / kw["out"]).unlink()
+                except OSError:
+                    pass
+            out[d.name] = 1
+            continue
+        out[d.name], said, log = d.value
+        tell(said, log)
+        if kw.get("out"):
+            note(kw["out"][6:-4], "ok" if (kit() / "briefs" / kw["out"]).exists() else "failed" if log else "empty", d.took)
+    return out
 
 
 def sections(mode, test):
-    """The sections that come right after your hooks, one after another, by the one table both platforms share
-    (kit_producers; 1.9.0): run.sh and run.ps1 each carried their own copy of this. A section that fails is logged and left
-    out, and the next one runs."""
+    """The sections that come right after your hooks, by the one table both platforms share (kit_producers; 1.9.0), several
+    at once (1.9.2). A section that fails is logged and left out."""
     import kit_producers as kp
-    value, day = kp.reader(kit()), today()
+    value, day, steps = kp.reader(kit()), today(), []
     for name in kp.FIRST:
         p = kp.BY_NAME[name]
         if name == "toolwatch" and mode in p.modes and kp.is_on(p, value) and (mode == "weekly" or value("TOOLWATCH_SCAN", "weekly") == "daily"):
-            if run(["kit-toolwatch", "scan", "--quiet"], timeout=300) != 0:
-                print("kit-briefprep: kit-toolwatch scan failed", file=sys.stderr)
+            steps.append((["kit-toolwatch", "scan", "--quiet"], {"timeout": 300}))
         if kp.due(p, mode, day, value, kit()):
             env = {k: value(k) for k in ("LOOSE_ENDS_WORK_WORDS", "LOOSE_ENDS_SKIP")} if name == "loose-ends" else \
                 {"HEATMAP_HOT_DAYS": value("HEATMAP_HOT_DAYS", "7")} if name == "replies-owed" else None
-            run(kp.command(p, mode, test, value), out=f"extra-{name}.txt", timeout=kp.seconds(p, value), keep=p.keep, env=env)
-    if value("LIFE_DASHBOARD", "off") == "on" and run(["kit-life"], timeout=300) != 0:
+            steps.append((kp.command(p, mode, test, value), {"out": f"extra-{name}.txt", "timeout": kp.seconds(p, value), "keep": p.keep, "env": env}))
+    got = together(steps)
+    if got.get("kit-toolwatch scan --quiet"):
+        print("kit-briefprep: kit-toolwatch scan failed", file=sys.stderr)
+    if value("LIFE_DASHBOARD", "off") == "on" and run(["kit-life"], timeout=300) != 0:      # it reads what they wrote
         print("kit-briefprep: kit-life failed", file=sys.stderr)
     return 0
 
 
 def before(mode, test):
+    """In four turns (1.9.2): what changed and the to-do list, one after another; the sections, several at once; the
+    decisions waiting, which read what the others proposed; and the record of who each section is for. All of it has
+    BRIEF_PREP_LIMIT seconds (220, or 900 for the weekly review), and what there was no time for is named in the log."""
+    import time
+    began = time.monotonic()
+    limit = setting("BRIEF_PREP_LIMIT", "900" if mode == "weekly" else "220")
+    limit = float(limit) if limit.isdigit() and int(limit) >= 30 else 220.0
     if not test:
         run(["kit-settings", "profile", "check"])                               # 1.8.48: one whose day has come goes back
-    if mode == "morning":
-        run(["kit-changes", "check", "--write"] + (["--no-save"] if test else []))
-        run(["kit-tuning", "brief"] + (["--no-mark"] if test else []), out="extra-tuning.txt")
-        run(["kit-queue", "auto", "--brief"] + (["--dry-run"] if test else []), out="extra-queue-auto.txt")
-        run(["kit-selftest", "brief"], out="extra-selftest.txt")
-        run(["kit-cooloff", "brief"], out="extra-cooloff.txt")
-        run(["kit-meetload", "travel", "brief"], out="extra-travel.txt", timeout=120)   # 1.8.41
-        run(["kit-meetload", "fit", "brief"], out="extra-dayfit.txt", timeout=120)      # 1.8.42
-        if setting("TIMEOFF_BACK", "on") != "off":
-            run(["kit-timeoff", "back", "--brief", "--write"], out="extra-back.txt", timeout=240)   # 1.8.42
-        run(["kit-imposter", "brief"], out="extra-imposter.txt", timeout=300)      # 1.8.49
-        run(["kit-memo", "brief"], out="extra-memos.txt", timeout=900)            # 1.8.49
-    run(["kit-power", "brief"], out="extra-power.txt")                          # 1.8.48
-    run(["kit-storage", "brief"], out="extra-storage.txt", timeout=120)          # 1.8.48
-    run(["kit-unsent", "brief"], out="extra-unsent.txt")
-    run(["kit-approvals", "brief"], out="extra-approvals.txt")
+    # Every section of kit_producers' table that isn't one of the first ones. Until 1.9.2 this was a list of its own, and five
+    # sections added to the table since 1.9.0 (settings trials, canaries, privacy, commands to retire, and a model's new
+    # version) were never in it, so the brief never had them.
+    import kit_producers as kp
+    value, day = kp.reader(kit()), today()
+    quiet = {"tuning": ["--no-mark"], "queue-auto": ["--dry-run"], "changes": ["--no-save"], "handoffs-work": ["--no-write"],
+             "handoffs-church": ["--no-write"], "handoffs-personal": ["--no-write"], "homelab": ["--no-check"]} if test else {}
+    steps, last = [], []
+    for p in kp.PRODUCERS[len(kp.FIRST):]:
+        out = None if p.name == "changes" else f"extra-{p.name}.txt"             # (kit-changes writes its own)
+        if not kp.due(p, mode, day, value, kit()):
+            if out and mode in p.modes:
+                try:
+                    (kit() / "briefs" / out).unlink()                            # turned off since: its old section goes
+                except OSError:
+                    pass
+            continue
+        args, kw = kp.command(p, mode, test, value) + quiet.get(p.name, []), {"timeout": kp.seconds(p, value), "keep": p.keep}
+        if p.name in ("changes", "tuning", "queue-auto"):
+            run(args, out=out, **kw)
+        elif p.name == "approvals":
+            last.append((args, dict(kw, out=out)))
+        else:
+            steps.append((args, dict(kw, out=out)))
+    if mode == "weekly" and not test:
+        steps.append((["kit-permissions", "prune", "--note"], {"timeout": 600}))  # 1.8.49: which rules were used
+    together(steps, max(5.0, limit - 20 - (time.monotonic() - began)))
+    for args, kw in last:
+        run(args, **kw)
     if setting("DECISIONS_ONLY_BRIEF", "off") in ("on", "yes", "1"):
         run(["kit-approvals", "short", "--write"])                              # 1.8.48
-    for side in ("work", "church", "personal"):
-        run(["kit-handoffs", "brief", mode, f"--{side}"] + (["--no-write"] if test else []),
-            out=f"extra-handoffs-{side}.txt")
-    if mode == "weekly":
-        run(["kit-textaudit", "brief"], out="extra-text-audit.txt")
-        if not test:
-            run(["kit-permissions", "prune", "--note"], timeout=600)             # 1.8.49: which rules were used
-        run(["kit-principles", "brief"], out="extra-principles.txt")
-        run(["kit-revisit", "brief"], out="extra-revisit.txt")
-        run(["kit-homelab", "brief", "weekly"] + (["--no-check"] if test else []), out="extra-homelab.txt")
-        run(["kit-meetload", "timemap", "brief", "--auto"], out="extra-timemap.txt", timeout=300)
-        run(["kit-archradar", "--brief"], out="extra-archradar.txt", timeout=300)
-        run(["kit-wsjf", "brief"], out="extra-wsjf.txt")
-        run(["kit-vendors", "claims", "brief"], out="extra-vendor-claims.txt")
-        run(["kit-vendors", "exits", "brief"], out="extra-vendor-exits.txt")      # 1.8.40
-        run(["kit-cmdb", "brief"], out="extra-cmdb.txt", timeout=600)             # 1.8.40
-        run(["kit-lane", "brief"], out="extra-lane.txt")
-        run(["kit-sync-doctor", "brief"], out="extra-sync-doctor.txt")          # 1.8.41
-        # The restore rehearsal (1.8.42): the backup job runs it; the review only says how the last one went (a
-        # failed one each week until one passes), so a restore never holds the review up.
-        run(["kit-backup", "rehearse", "--brief"], out="extra-rehearsal.txt", timeout=120)
-        run(["kit-hooks", "brief"], out="extra-hook-times.txt")                 # 1.8.42
-        run(["kit-fitness", "brief"], out="extra-fitness.txt")                  # 1.8.42
     # The one audience decision (1.8.41): every section is written by now, so who each is for, and what each place
     # gets of it, is recorded once (briefs/audience-RUN.json); publishing and the audience preview read it.
     run(["kit-audience", "record", "--run", mode])

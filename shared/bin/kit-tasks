@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""kit-tasks: what Kit is doing now, several of its commands at once, and where its runs get in each other's way (1.9.2).
+
+  kit-tasks                       what's going now: the scheduled run and since when, one waiting to send its text, hooks
+                                  running on their own, jobs waiting for the charger, and the next scheduled start
+  kit-tasks run "kit-dates" "kit-expiry" ["kit-queue list" ...] [--jobs N] [--limit SECONDS]
+                                  several of Kit's commands at once, each one's output under its own name, in the order you
+                                  gave. Only commands your Claude Code settings already let run without asking: anything
+                                  else is refused and named, and nothing is run. Exits 1 when one of them failed
+  kit-tasks waits [--days 30]     the times a run waited for another or was skipped, how long, what held it, and scheduled
+                                  starts that fall together
+  kit-tasks wasted [--days 30]    what runs often and says nothing: hooks and sections by how many of their runs were empty
+                                  and the time they took, and starts minutes apart that could share one waking. Proposals
+                                  only; nothing is changed
+
+It reads Kit's own logs and settings; it starts nothing but the commands you name to `run`. How many run at once is the
+PARALLEL setting (auto: half the cores, from 2 to 4, and 2 on battery).
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+import kit_pool  # noqa: E402
+
+PROG = "kit-tasks"
+BIN = pathlib.Path(__file__).resolve().parent
+KIT = desk.kit()
+LOGS = KIT / ".install/logs"
+DAY3 = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def alive(pid):
+    try:
+        pid = int(str(pid).strip())
+    except ValueError:
+        return False
+    if os.name == "nt":
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, errors="replace")
+        return str(pid) in r.stdout
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def words(p):
+    try:
+        return p.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def minutes(n):
+    return desk.plural(max(1, int(n)), "minute")
+
+
+def jobs_now():
+    import kit_schedule
+    return kit_schedule.jobs()
+
+
+def next_start(rows, now):
+    best = None
+    for j in rows:
+        for t in j["times"]:
+            for ahead in range(8):
+                day = now.date() + dt.timedelta(days=ahead)
+                at = dt.datetime.combine(day, dt.time(int(t["at"][:2]), int(t["at"][3:])))
+                if day.isoweekday() in t["days"] and at > now:
+                    if best is None or at < best[0]:
+                        best = (at, j["name"])
+                    break
+    return best
+
+
+def cmd_now(argv):
+    desk.done(argv, PROG)
+    import kit_power
+    now, said = kd.now() if hasattr(kd, "now") else dt.datetime.now(), 0
+    lock = LOGS / ".run.lock"
+    if lock.is_dir():
+        mode, pid, started = words(lock / "mode") or "a run", words(lock / "pid"), words(lock / "started")
+        long = f", for {minutes((time.time() - int(started)) / 60)}" if started.isdigit() else ""
+        print(f"Going: the {mode} run{long}." if alive(pid) else f"The {mode} run's lock was left behind (its program is gone); the next run clears it.")
+        said += 1
+    for p in sorted(LOGS.glob(".sending-*")):
+        if alive(words(p)):
+            print(f"Waiting to send: the {p.name[9:]} run, until quiet hours end. It holds nothing up.")
+            said += 1
+    for p in sorted((KIT / ".install/cache/hooks").glob("*.lock")):
+        if time.time() - p.stat().st_mtime < 720:
+            print(f"Going on its own: the hook {p.name[:-5]}.")
+            said += 1
+    for name, d in sorted(kit_power.waiting(KIT).items()):
+        print(f"Waiting for the charger: {name}, since {str(d.get('since', ''))[:16]}.")
+        said += 1
+    if not said:
+        print("Nothing of Kit's is running.")
+    n = next_start(jobs_now(), now)
+    if n:
+        print(f"Next: {n[1]}, {DAY3[n[0].weekday()]} {n[0]:%H:%M}.")
+    print(f"At once: {kit_pool.jobs(KIT)} (PARALLEL).")
+    return 0
+
+
+def cmd_run(argv):
+    import kit_policy_drift as drift
+    n, limit = desk.opt(argv, "--jobs"), desk.opt(argv, "--limit", "600")
+    limit = desk.number(limit, "--limit", 5, 7200)
+    if not argv:
+        raise desk.Fail(f'{PROG} run "kit-dates" "kit-expiry" ...')
+    if len(argv) > 24:
+        raise desk.Fail("24 at a time is the most")
+    s, plan, no = drift.load_settings(drift.default_files()), [], []
+    for text in argv:
+        try:
+            parts = shlex.split(text)
+        except ValueError:
+            raise desk.Fail(f"that isn't one command: {text!r}")
+        if not parts or not re.fullmatch(r"kit-[a-z0-9-]+|todo", parts[0]) or parts[0] == PROG or not (BIN / parts[0]).is_file():
+            raise desk.Fail(f"not one of Kit's commands: {text!r}")
+        if re.search(r"[;&|<>`$\n\\]", text):
+            raise desk.Fail(f"one command each, with nothing chained to it: {text!r}")
+        if drift.classify(" ".join(text.split()), s["ask"], s["deny"], s["allow"])[0] != "slips":
+            no.append(text)
+        plan.append((text, parts))
+    if no:
+        raise desk.Fail("these ask first in Claude Code, so run them on their own: " + "; ".join(no) + ". Nothing was run")
+
+    def one(parts):
+        def go(left):
+            r = subprocess.run([sys.executable, str(BIN / parts[0])] + parts[1:], capture_output=True, encoding="utf-8", errors="replace",
+                               timeout=max(1, left), stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+            return r.returncode, r.stdout, r.stderr
+        return go
+    lanes = desk.number(n, "--jobs", 1, 16, True) if n else kit_pool.jobs(KIT)
+    began = time.monotonic()
+    got, bad = kit_pool.run([kit_pool.Task(t, one(p), p[0]) for t, p in plan], lanes, limit), 0
+    for (text, _p), d in zip(plan, got):
+        print(f"==== {text}")
+        if d.value is None:
+            bad += 1
+            print("(no time left for it)" if d.skipped else "(stopped at the time limit)" if isinstance(d.error, subprocess.TimeoutExpired) else f"(didn't run: {d.error})")
+            continue
+        rc, out, err = d.value
+        print((out.rstrip("\n") or "(nothing to say)") + ("\n" + err.rstrip("\n") if err.strip() else ""))
+        if rc:
+            bad += 1
+            print(f"(exit {rc})")
+    took, alone = time.monotonic() - began, sum(d.took for d in got)
+    print(f"==== {desk.plural(len(plan), 'command')} in {took:.1f} s" + (f"; one after another, about {alone:.1f} s" if alone > took * 1.2 else "") + (f"; {bad} failed" if bad else ""))
+    return 1 if bad else 0
+
+
+STAMP = re.compile(r"^== \w{3} (\w{3}) +(\d+) (\d\d:\d\d:\d\d) \S+ (\d{4}) (.*)$")
+
+
+def waits(days):
+    """[(when, mode, holder, minutes waited, skipped)], from the runs' daily logs."""
+    out, first = [], kd.today() - dt.timedelta(days=days)
+    for p in sorted(LOGS.glob("20??-??-??.log")):
+        if p.name[:10] < first.isoformat():
+            continue
+        began = {}
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = STAMP.match(line)
+            if not m:
+                continue
+            try:
+                at = dt.datetime.strptime(" ".join(m.group(i) for i in (1, 2, 4, 3)), "%b %d %Y %H:%M:%S")
+            except ValueError:
+                continue
+            t = m.group(5)
+            w = re.match(r"([a-z0-9-]+): waiting for another run \(([^)]*)\)", t)
+            if w:
+                began[w.group(1)] = (at, w.group(2))
+            s = re.match(r"start ([a-z0-9-]+)", t)
+            k = re.match(r"([a-z0-9-]+) run skipped: another run \(([^)]*)\)", t)
+            mode = s.group(1) if s else k.group(1) if k else ""
+            if mode in began:
+                a, holder = began.pop(mode)
+                out.append((a, mode, holder, (at - a).total_seconds() / 60, bool(k)))
+    return out
+
+
+def cmd_waits(argv):
+    days = desk.number(desk.opt(argv, "--days", "30"), "--days", 1, 400, True)
+    desk.done(argv, f"{PROG} waits [--days 30]")
+    rows = waits(days)
+    if rows:
+        print(f"Runs that waited for another, the last {days} days:")
+        by = {}
+        for r in rows:
+            by.setdefault((r[1], r[2]), []).append(r)
+        for (mode, holder), rs in sorted(by.items(), key=lambda x: -sum(r[3] for r in x[1])):
+            sk = sum(1 for r in rs if r[4])
+            print(f"  {mode} waited for {holder}: {desk.plural(len(rs), 'time')}, {sum(r[3] for r in rs):.0f} minutes in all" + (f", skipped {desk.plural(sk, 'time')}" if sk else "")
+                  + f"; last {kd.fmt(rs[-1][0].date())} {rs[-1][0]:%H:%M}")
+    else:
+        print(f"No run waited for another in the last {days} days.")
+    import kit_schedule
+    for day, at, names in kit_schedule.clashes(jobs_now()):
+        print(f"  Start together: {DAY3[day - 1]} {at}, {', '.join(names)}")
+    print("Two runs that write the brief's files never go at the same time; one waits up to RUN_LOCK_WAIT seconds.")
+    return 0
+
+
+def lines_of(path, first):
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    out = []
+    for ln in text.splitlines():
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and str(r.get("at", ""))[:10] >= first:
+            out.append(r)
+    return out
+
+
+def cmd_wasted(argv):
+    days = desk.number(desk.opt(argv, "--days", "30"), "--days", 1, 400, True)
+    as_json = desk.flag(argv, "--json")
+    desk.done(argv, f"{PROG} wasted [--days 30]")
+    first = (kd.today() - dt.timedelta(days=days)).isoformat()
+    by = {}
+    for kind, f in (("hook", "hooks.jsonl"), ("section", "sections.jsonl")):
+        for r in lines_of(LOGS / f, first):
+            if r.get("status") not in ("ok", "empty", "failed", "timeout"):
+                continue
+            x = by.setdefault((kind, str(r.get("hook") or r.get("section"))), {"runs": 0, "empty": 0, "ms": 0, "saved": 0})
+            x["runs"] += 1
+            x["ms"] += r.get("run_ms") or 0
+            if r["status"] == "empty":
+                x["empty"] += 1
+                x["saved"] += r.get("run_ms") or 0
+    rows = [dict(v, kind=k[0], name=k[1]) for k, v in by.items() if v["runs"] >= 5 and v["empty"] >= .9 * v["runs"]]
+    rows.sort(key=lambda r: (-r["saved"], -r["runs"], r["name"]))
+    if as_json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    worth = [r for r in rows if r["saved"] >= 1000]
+    if rows:
+        print(f"Nearly always empty, the last {days} days ({len(rows)}, {sum(r['saved'] for r in rows) / 1000:.0f} s of running in all):")
+        for r in worth[:20]:
+            print(f"  {r['kind']} {r['name']}: {r['empty']} of {r['runs']} runs had nothing, {r['saved'] / 1000:.1f} s")
+        if len(rows) > len(worth[:20]):
+            print(f"  and {len(rows) - len(worth[:20])} that took under a second between them, not worth changing" if len(worth) <= 20 else f"  and {len(rows) - 20} more")
+        if worth:
+            print("  An empty section is often right (nothing is due). One worth moving: run it only when its own file changed, or weekly.")
+    else:
+        print(f"Nothing ran five times in the last {days} days and was nearly always empty.")
+    near = []
+    js = [j for j in jobs_now() if j["times"] and len(j["times"]) < 24]
+    for day in range(1, 8):
+        at = sorted((int(t["at"][:2]) * 60 + int(t["at"][3:]), j["name"]) for j in js for t in j["times"] if day in t["days"])
+        i = 0
+        while i < len(at):
+            g = [at[i]]
+            while i + 1 < len(at) and at[i + 1][0] - g[-1][0] <= 20:
+                i += 1
+                g.append(at[i])
+            i += 1
+            if len(g) > 1 and g[-1][0] > g[0][0]:
+                near.append((day, g))
+    same = {}
+    for day, g in near:
+        same.setdefault(tuple(g), []).append(day)
+    if same:
+        print("Starts minutes apart, which wake the Mac more than once (one waking could do them in turn):")
+        for g, ds in sorted(same.items(), key=lambda x: x[0]):
+            print("  " + ", ".join(DAY3[d - 1] for d in ds) + ": " + "; ".join(f"{m // 60:02d}:{m % 60:02d} {n}" for m, n in g))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"run": cmd_run, "waits": cmd_waits, "wasted": cmd_wasted, "now": cmd_now}, cmd_now, sys.argv[1:]))

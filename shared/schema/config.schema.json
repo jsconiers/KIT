@@ -423,6 +423,18 @@
         "edit": true
       }
     },
+    "DESK_SWEEP_BRIEF": {
+      "type": "string",
+      "description": "Records inside Kit's desks that are finished and past their keep period, as one line in the first weekly review of a month (kit-retention sweep): on or off.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Desk records past their time",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "MONEY_DATES_FROM": {
       "type": "string",
       "description": "Commands of your own that know money dates, for kit-expiry year (1.9.1): each prints a JSON list of name, date, and amount; separated by semicolons.",
@@ -2459,6 +2471,42 @@
           "kind": "int",
           "min": 5,
           "max": 900
+        },
+        "edit": true
+      }
+    },
+    "PARALLEL": {
+      "type": "string",
+      "description": "How many of Kit's own steps run at once (your brief hooks, the brief's sections, kit-tasks run): auto (half the cores, from 2 to 4, and 2 on battery), a number, or off for one after another.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Steps at once",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "auto",
+            "off",
+            "2",
+            "3",
+            "4",
+            "6",
+            "8"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "BRIEF_PREP_LIMIT": {
+      "type": "string",
+      "description": "Seconds for all of the brief's own sections together: empty is 220 in the morning and 900 for the weekly review. A section there's no time for is left out and named in the log.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Brief sections: time limit (s)",
+        "value": {
+          "kind": "int",
+          "min": 30,
+          "max": 7200,
+          "empty": true
         },
         "edit": true
       }

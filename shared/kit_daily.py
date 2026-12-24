@@ -67,7 +67,7 @@ def read(path):
 def write(path, text):
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     tmp.write_text(text)
     if os.name != "nt":
         os.chmod(tmp, 0o600)

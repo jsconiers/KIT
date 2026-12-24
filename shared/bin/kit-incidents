@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""kit-incidents: what happened, in order, and what it should change (1.9.2). Work content: its records are in the library's
+operations/incidents/ folder.
+
+  kit-incidents new "INC-123" "WHAT BROKE" [--systems "Atlas; Orders"]
+  kit-incidents add INC-123 SOURCE FILE [--zone America/New_York] [--off "+3m"]
+                                    a source of events: operators' notes, a deployment list, a monitoring export (.txt, .md, .csv,
+                                    .log). A line needs a time; a date too, unless the one before had it. --off is how far that
+                                    clock runs ahead of the true one
+  kit-incidents timeline INC-123 [--print]
+                                    all of them in order, each with its source, clock differences marked, long silences shown, and
+                                    what someone thought kept apart from what was seen. --print writes the page
+  kit-incidents mark INC-123 N fact|view
+                                    say which it is, when Kit's guess is wrong
+  kit-incidents lesson INC-123 "WHAT SHOULD CHANGE"
+  kit-incidents lessons [INC-123] [--write]
+                                    the design sections and decisions each lesson touches, and a note for each drafted for your
+                                    yes. --write saves the drafts; no document is changed
+  kit-incidents apply LESSON "WHERE" | decline LESSON "WHY"
+                                    where a lesson was taken in, or why it wasn't, so a later design can say so
+  kit-incidents cite DOCUMENT       a design's systems against the lessons: cited, taken in elsewhere, or not mentioned
+  kit-incidents                     the incidents, and the lessons still open
+"""
+import csv
+import datetime as dt
+import io
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_archdocs as ad  # noqa: E402
+import kit_archsys as sysm  # noqa: E402
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+import kit_promises as kp  # noqa: E402
+
+PROG = "kit-incidents"
+VIEW = re.compile(r"(?i)\b(?:I think|we think|thought|probably|maybe|might|likely|seems?|seemed|suspect\w*|assum\w+|believe[ds]?|appears?|guess|possibly|could be|should have|because|root cause|theory|not sure)\b")
+WHEN = re.compile(r"(?P<d>\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Z][a-z]{2}-\d{4}|\d{1,2}/\d{1,2}/\d{4})?[T ,]*\s*(?P<h>\d{1,2}):(?P<m>\d{2})(?::(?P<s>\d{2})(?:[.,]\d+)?)?\s*(?P<ap>[AaPp][Mm])?\s*(?P<z>Z\b|UTC\b|[+-]\d{2}:?\d{2}\b)?")
+UTC = dt.timezone.utc
+
+
+def store():
+    return ad.root() / "operations" / "incidents" / "incidents.json"
+
+
+def load(write=False):
+    return desk.load(store(), PROG, {"incidents": [], "lessons": []}, write)
+
+
+def one(d, key):
+    return desk.find(d["incidents"], key, "incident", "id")
+
+
+def cmd_new(argv):
+    s = desk.opt(argv, "--systems", "")
+    if len(argv) < 2 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{1,30}", argv[0]):
+        raise desk.Fail(f'{PROG} new "INC-123" "WHAT BROKE" [--systems "Atlas; Orders"]')
+    d = load(True)
+    if any(x["id"].lower() == argv[0].lower() for x in d["incidents"]):
+        raise desk.Fail(f"{argv[0]} is there already")
+    d["incidents"].append({"id": argv[0], "what": " ".join(argv[1:])[:200], "systems": [x.strip() for x in s.split(";") if x.strip()], "on": kd.today().isoformat(), "events": [], "sources": []})
+    desk.save(store(), d, PROG)
+    print(f"{argv[0]}: {d['incidents'][-1]['what']}. Add what you have: {PROG} add {argv[0]} \"operators\" notes.txt")
+    return 0
+
+
+def offset(text):
+    m = re.fullmatch(r"([+-]?)(?:(\d+)m)?(?:(\d+)s)?", (text or "+0m").strip())
+    if not m or not (m.group(2) or m.group(3)):
+        raise desk.Fail('--off is like "+3m" (that clock runs three minutes ahead) or "-40s"')
+    return (-1 if m.group(1) == "-" else 1) * (int(m.group(2) or 0) * 60 + int(m.group(3) or 0))
+
+
+def parse(text, zone, name):
+    """[(when in UTC, what it says)] and the lines that had words and no time."""
+    out, lost, day = [], 0, None
+    lines = []
+    if name.lower().endswith((".csv", ".tsv")):
+        for r in csv.reader(io.StringIO(text), delimiter="\t" if name.lower().endswith(".tsv") else ","):
+            lines.append(" ".join(c.strip() for c in r if c.strip()))
+    else:
+        lines = text.splitlines()
+    for ln in lines:
+        s = " ".join(ln.split()).strip("-*|> ")
+        if not s or re.fullmatch(r"[\s:|=-]+", s):
+            continue
+        head = re.fullmatch(r"#*\s*(?:\w+,?\s+)?(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Z][a-z]{2}-\d{4}|\d{1,2}/\d{1,2}/\d{4})", s)
+        if head:
+            day = desk.day_of(head.group(1), past=True)
+            continue
+        m = WHEN.search(s)
+        if not m or m.start() > 60 or int(m.group("h")) > 23 or int(m.group("m")) > 59:
+            if out and ln[:1] in " \t" and not name.lower().endswith((".csv", ".tsv")):
+                out[-1] = (out[-1][0], (out[-1][1] + " " + s)[:400])       # the line before goes on
+            else:
+                lost += bool(re.search(r"[A-Za-z]{3}", s))
+            continue
+        if m.group("d"):
+            day = desk.day_of(m.group("d"), past=True)
+        if day is None:
+            lost += 1
+            continue
+        h = int(m.group("h"))
+        if m.group("ap"):
+            h = h % 12 + (12 if m.group("ap").lower() == "pm" else 0)
+        t = dt.datetime.combine(day, dt.time(h, int(m.group("m")), min(59, int(m.group("s") or 0))))
+        z = m.group("z")
+        tz = zone if not z else UTC if z in ("Z", "UTC") else dt.timezone((1 if z[0] == "+" else -1) * dt.timedelta(hours=int(z[1:3]), minutes=int(z[-2:])))
+        t = t.replace(tzinfo=tz).astimezone(UTC)
+        if not m.group("d") and out and t < out[-1][0] - dt.timedelta(hours=12):      # past midnight, with no date said
+            t, day = t + dt.timedelta(days=1), day + dt.timedelta(days=1)
+        said = " ".join((s[:m.start()] + " " + s[m.end():]).split()).strip(" -:,|[]")
+        if said:
+            out.append((t, said[:400]))
+    return out, lost
+
+
+def cmd_add(argv):
+    z, off = desk.opt(argv, "--zone", "UTC"), desk.opt(argv, "--off", "+0m")
+    if len(argv) != 3:
+        raise desk.Fail(f'{PROG} add INC-123 "SOURCE" FILE [--zone America/New_York] [--off "+3m"]')
+    p = pathlib.Path(argv[2]).expanduser()
+    if not p.is_file():
+        raise desk.Fail(f"no file {argv[2]}")
+    zone, shift = sysm.tool("kit-oncall").zone(z), offset(off)
+    got, lost = parse(p.read_text(encoding="utf-8-sig", errors="replace"), zone, p.name)
+    if not got:
+        raise desk.Fail(f"no line with a time in {p.name}")
+    d = load(True)
+    x = one(d, argv[0])
+    x["events"] = [e for e in x["events"] if e["from"].lower() != argv[1].lower()]          # the same source again takes the old one's place
+    x["sources"] = [s for s in x["sources"] if s["name"].lower() != argv[1].lower()] + [{"name": argv[1][:40], "zone": z, "off": shift}]
+    x["events"] += [{"at": (t - dt.timedelta(seconds=shift)).isoformat(), "from": argv[1][:40], "said": s, "kind": "view" if VIEW.search(s) else "fact"} for t, s in got]
+    x["events"].sort(key=lambda e: e["at"])
+    desk.save(store(), d, PROG)
+    print(f"{desk.plural(len(got), 'event')} from {argv[1]}" + (f", moved back {shift} s for its clock" if shift > 0 else f", moved on {-shift} s for its clock" if shift else "") + (f"; {desk.plural(lost, 'line')} had no time and {'was' if lost == 1 else 'were'} left out" if lost else "") + ".")
+    return 0
+
+
+def cmd_timeline(argv):
+    prnt, z = desk.flag(argv, "--print"), desk.opt(argv, "--zone")
+    x = one(load(), " ".join(argv))
+    if not x["events"]:
+        raise desk.Fail(f"no events yet: {PROG} add {x['id']} SOURCE FILE")
+    name = z or next((s["zone"] for s in x["sources"] if s["zone"] != "UTC"), "UTC")
+    zone = sysm.tool("kit-oncall").zone(name)
+    offs = {s["name"]: s["off"] for s in x["sources"]}
+    print(f"{x['id']}: {x['what']} (times in {name})")
+    was, rows = None, []
+    for i, e in enumerate(x["events"], 1):
+        t = dt.datetime.fromisoformat(e["at"])
+        if was and (t - was).total_seconds() >= 900:
+            gap = f"nothing recorded for {round((t - was).total_seconds() / 60)} minutes"
+            print(f"      ... {gap}")
+            rows.append(("", "", gap, "gap", ""))
+        loc = t.astimezone(zone)
+        new = was is None or was.astimezone(zone).date() != loc.date()
+        if new:
+            print(f"  {kd.fmt(loc.date())}")
+        note = f" (its clock was {abs(offs[e['from']])} s {'ahead' if offs[e['from']] > 0 else 'behind'}; corrected)" if offs.get(e["from"]) else ""
+        print(f"  {i:>3}. {loc:%H:%M:%S}  {e['from']}: " + ("[a view] " if e["kind"] == "view" else "") + e["said"] + note)
+        rows.append((f"{kd.fmt(loc.date())} {loc:%H:%M:%S}", e["from"], e["said"], e["kind"], note.strip()))
+        was = t
+    # two sources that tell of the same thing at different times: a clock that's off
+    seen = {}
+    for a in x["events"]:
+        for b in x["events"]:
+            if a["from"] < b["from"]:
+                both, d = kp.words(a["said"]) & kp.words(b["said"]), (dt.datetime.fromisoformat(b["at"]) - dt.datetime.fromisoformat(a["at"])).total_seconds()
+                if len(both) >= 3 and len(both) >= .6 * min(len(kp.words(a["said"])), len(kp.words(b["said"]))) and 45 <= abs(d) <= 1800:
+                    seen.setdefault((a["from"], b["from"]), []).append(d)
+    for (a, b), ds in seen.items():
+        if max(ds) - min(ds) <= 60:
+            m = round(sum(ds) / len(ds))
+            print(f"  Clocks: {b} has {'the same event' if len(ds) == 1 else f'{len(ds)} of the same events'} {abs(m)} s {'later' if m > 0 else 'earlier'} than {a}. If that's its clock, add it again with --off \"{'+' if m > 0 else '-'}{abs(m)}s\".")
+    views = sum(1 for e in x["events"] if e["kind"] == "view")
+    print(f"{desk.plural(len(x['events']), 'event')}, {views} of them someone's view by their words ({PROG} mark {x['id']} N fact|view).")
+    if prnt:
+        E = desk.esc
+        body = f"<p>{E(x['what'])}. Times in {E(name)}.</p><h2>What was seen</h2><table><tr><th>When</th><th>From</th><th>What</th></tr>" + "".join(
+            f"<tr><td colspan=3><em>{E(w)}</em></td></tr>" if k == "gap" else f"<tr><td>{E(t)}</td><td>{E(s)}</td><td>{E(w)}{' ' + E(n) if n else ''}</td></tr>" for t, s, w, k, n in rows if k != "view") + "</table>"
+        body += ("<h2>What people thought at the time</h2><table><tr><th>When</th><th>From</th><th>What</th></tr>" + "".join(f"<tr><td>{E(t)}</td><td>{E(s)}</td><td>{E(w)}</td></tr>" for t, s, w, k, n in rows if k == "view") + "</table>") if views else ""
+        p = store().parent / (kd.slug(x["id"]) + "-timeline.html")
+        desk.write_private(p, desk.page(x["id"] + ": timeline", body))
+        print(f"Written: {ad.rel(p)}")
+    return 0
+
+
+def cmd_mark(argv):
+    if len(argv) != 3 or not argv[1].isdigit() or argv[2] not in ("fact", "view"):
+        raise desk.Fail(f"{PROG} mark INC-123 N fact|view")
+    d = load(True)
+    x = one(d, argv[0])
+    if not 1 <= int(argv[1]) <= len(x["events"]):
+        raise desk.Fail(f"events are 1 to {len(x['events'])}")
+    x["events"][int(argv[1]) - 1]["kind"] = argv[2]
+    desk.save(store(), d, PROG)
+    print("Marked.")
+    return 0
+
+
+def cmd_lesson(argv):
+    if len(argv) < 2:
+        raise desk.Fail(f'{PROG} lesson INC-123 "WHAT SHOULD CHANGE"')
+    d = load(True)
+    x = one(d, argv[0])
+    d["lessons"].append({"id": f"L{max([int(r['id'][1:]) for r in d['lessons']] or [0]) + 1}", "incident": x["id"], "what": " ".join(argv[1:])[:400], "on": kd.today().isoformat(), "applied": [], "declined": ""})
+    desk.save(store(), d, PROG)
+    print(f"{d['lessons'][-1]['id']}: {d['lessons'][-1]['what']}")
+    return 0
+
+
+def touches(lesson, systems):
+    """[(document, section, how close)] the lesson bears on, and the decisions."""
+    w, best = kp.words(lesson), []
+    for _pr, f, blocks in ad.each(quiet=True):
+        whole = sysm.norm(" ".join(b.text for b in blocks))
+        if systems and not any(sysm.norm(s) in whole for s in systems):
+            continue
+        secs = {}
+        for b in blocks:
+            secs.setdefault(b.section or "the opening", set()).update(kp.words(b.text) | kp.words(b.section or ""))
+        got = sorted(((len(w & s), n) for n, s in secs.items() if len(w & s) >= 2), reverse=True)[:2]
+        best += [(f, n, k) for k, n in got]
+    adrs = [(a, r["title"]) for a, r in ad.decisions().items() if not r["by"] and len(w & kp.words(r["title"] + " " + r["file"].read_text(encoding="utf-8", errors="replace")[:4000])) >= 3
+            and (not systems or any(sysm.norm(s) in sysm.norm(r["file"].read_text(encoding="utf-8", errors="replace")) for s in systems))]
+    return sorted(best, key=lambda x: -x[2])[:6], adrs[:4]
+
+
+def cmd_lessons(argv):
+    write = desk.flag(argv, "--write")
+    d = load()
+    want = one(d, " ".join(argv))["id"] if argv else None
+    rows = [r for r in d["lessons"] if not r["applied"] and not r["declined"] and (not want or r["incident"] == want)]
+    if not rows:
+        print("No open lessons" + (f" from {want}" if want else "") + ".")
+        return 0
+    for r in rows:
+        x = one(d, r["incident"])
+        secs, adrs = touches(r["what"], x["systems"])
+        print(f"{r['id']} ({r['incident']}): {r['what']}")
+        for f, n, _k in secs:
+            print(f"   {ad.rel(f)}, {n}")
+        for a, t in adrs:
+            print(f"   {a}: {t}")
+        if not secs and not adrs:
+            print("   No design section or decision found for it by its words.")
+        elif write:
+            text = f"# {r['id']}, from {r['incident']}: a proposed change\n\nWhat happened: {x['what']} ({kd.fmt(dt.date.fromisoformat(x['on']))}).\nWhat should change: {r['what']}\n\n"
+            text += "".join(f"## {ad.rel(f)}, {n}\n\nAdd or revise: \"[Say what the design now does so that this can't happen the same way, and how it's been tested.] (Lesson {r['id']}, {r['incident']}.)\"\n\n" for f, n, _k in secs)
+            text += "".join(f"## {a}: {t}\n\nRevisit it? The incident bears on: {t}. If it still stands, record why: `kit-revisit add {a} \"...\"`.\n\n" for a, t in adrs)
+            text += f"When it's in: `{PROG} apply {r['id']} \"WHERE\"`. If not: `{PROG} decline {r['id']} \"WHY\"`.\n"
+            p = store().parent / f"{r['id']}-proposal.md"
+            desk.write_private(p, text)
+            print(f"   Drafted: {ad.rel(p)}")
+    return 0
+
+
+def cmd_apply(argv, no=False):
+    if len(argv) < 2:
+        raise desk.Fail(f'{PROG} {"decline" if no else "apply"} L1 "{"WHY" if no else "WHERE"}"')
+    d = load(True)
+    r = desk.find(d["lessons"], argv[0], "lesson", "id")
+    if no:
+        r["declined"] = " ".join(argv[1:])[:300]
+    else:
+        r["applied"].append({"where": " ".join(argv[1:])[:200], "on": kd.today().isoformat()})
+    desk.save(store(), d, PROG)
+    print(f"{r['id']}: " + (f"declined, {r['declined']}" if no else f"taken in at {r['applied'][-1]['where']}") + ".")
+    return 0
+
+
+def cmd_cite(argv):
+    if len(argv) != 1:
+        raise desk.Fail(f"{PROG} cite DOCUMENT")
+    blocks, d, bad, n = ad.read(argv[0]), load(), 0, 0
+    text = " ".join(b.text for b in blocks)
+    for r in d["lessons"]:
+        x = one(d, r["incident"])
+        if not any(sysm.norm(s) in sysm.norm(text) for s in x["systems"] or [x["id"]]):
+            continue
+        n += 1
+        cited = re.search(rf"(?i)(?<!\w)(?:{re.escape(r['id'])}|{re.escape(r['incident'])})(?!\w)", text)
+        bad += not cited
+        print(f"{r['id']} ({r['incident']}): {kd.clip(r['what'], 90)}: " + ("cited here" if cited else f"declined ({r['declined']}); say so here" if r["declined"] else
+              f"taken in at {r['applied'][-1]['where']}, not mentioned here" if r["applied"] else "NOT MENTIONED"))
+    print(f"{desk.plural(n, 'lesson')} for the systems this names" + (f"; {bad} it doesn't mention." if bad else ".") if n else "No lesson is about a system this names.")
+    return 1 if bad else 0
+
+
+def cmd_list(argv):
+    desk.done(argv, PROG)
+    d = load()
+    for x in d["incidents"]:
+        ls = [r for r in d["lessons"] if r["incident"] == x["id"]]
+        left = sum(1 for r in ls if not r["applied"] and not r["declined"])
+        print(f"{x['id']}: {x['what']} ({desk.plural(len(x['events']), 'event')}, {desk.plural(len(ls), 'lesson')}" + (f", {left} open" if left else "") + ")")
+    if not d["incidents"]:
+        print(f'None yet: {PROG} new "INC-123" "WHAT BROKE" --systems "Atlas"')
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"new": cmd_new, "add": cmd_add, "timeline": cmd_timeline, "mark": cmd_mark, "lesson": cmd_lesson, "lessons": cmd_lessons, "apply": cmd_apply,
+                                      "decline": lambda a: cmd_apply(a, True), "cite": cmd_cite}, cmd_list, sys.argv[1:]))

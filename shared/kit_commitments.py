@@ -170,7 +170,7 @@ def write_pending(rows, kit=None):
     p.parent.mkdir(parents=True, exist_ok=True)
     body = "".join(f"| {r['id']} | {r['status']} | {r['action']} | {r['role']} | {r['due']} | {r['source']} | {r['found']} |\n"
                    for r in rows)
-    tmp = p.with_name(p.name + ".tmp")
+    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
     tmp.write_text(HEADER + body, encoding="utf-8")
     if os.name != "nt":
         os.chmod(tmp, 0o600)

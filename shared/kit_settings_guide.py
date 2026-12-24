@@ -329,7 +329,7 @@ def undo(kit):
     for source, f in s["files"].items():
         path = pathlib.Path(kit) / source
         mode = path.stat().st_mode & 0o777
-        tmp = path.with_name(path.name + ".kit-settings.tmp")
+        tmp = path.with_name(path.name + f".{os.getpid()}.kit-settings.tmp")
         tmp.write_bytes(pathlib.Path(f["backup"]).read_bytes())
         if os.name != "nt":
             os.chmod(tmp, mode)

@@ -4,6 +4,9 @@
   kit-project types                    list the project types and their stages
   kit-project new <type> <slug>        show what would be created (dry run)
   kit-project new <type> <slug> --yes  create it
+  kit-project pack <slug> [--about "ONE SENTENCE"] [--yes]
+                                       a closed project in one zip that reads without Kit (1.9.2): a plain guide, a
+                                       page that searches every document, a file list with checksums, and the files
 
 Types: delivery, poc, lab, training, research (see memory/context/project-types.md). The project
 goes in <library root>/artifacts/<slug>/, with the library root from memory/context/library.md
@@ -44,6 +47,12 @@ def library_root():
 
 
 def main(argv):
+    new = {"pack": "kit_kitself.cmd_pack"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-project", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-project", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")

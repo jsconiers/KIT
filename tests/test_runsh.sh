@@ -19,7 +19,7 @@ cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$
 cp "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
 mkdir -p "$KIT/.install/shared/bin"   # the table of sections both platforms run from (1.9.0)
 cp "$HERE/shared/bin/kit-briefprep" "$KIT/.install/shared/bin/"
-cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_audience.py" "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
+cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 run() { HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" "$1" >/dev/null 2>&1; }
 fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/briefs/"*-text*.txt; }

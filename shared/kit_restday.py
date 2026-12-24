@@ -377,7 +377,7 @@ def clear(recs):
             f.write(json.dumps({"released": now().isoformat(timespec="seconds"), "held": r.get("held"),
                                 "source": r.get("source")}) + "\n")
     if keep:
-        tmp = HELD.with_suffix(".tmp")
+        tmp = HELD.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
         os.replace(tmp, HELD)
     else:

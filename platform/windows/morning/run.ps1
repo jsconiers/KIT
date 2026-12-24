@@ -481,6 +481,7 @@ function Invoke-StepConnectors {
         $script:ConnectLine = ""
     }
     if ($script:ConnectLine -ne "") { Write-Log "== $(Get-Date) $($script:ConnectLine)"; Add-Step "connectors" "ok" $script:ConnectLine }
+    elseif ("$crc" -eq "0") { Add-Step "connectors" "ok" "none to check" }      # (1.9.2: it said failed)
     else { Add-Step "connectors" "failed" "no result (exit $crc)" }
 }
 function Invoke-StepAlerts {
@@ -1116,6 +1117,10 @@ if ($Mode -eq "replay") {
 }
 # Build the prompt (substitute {{OWNER}}) and the claude argument list.
 $promptText = (Get-Content -LiteralPath $Prompt -Raw) -replace '\{\{OWNER\}\}', $OwnerName
+# Reads that don't depend on each other go in one turn (1.9.2): fewer turns, so a sooner brief.
+if ((Cfg "PARALLEL" "auto") -ne "off") {
+    $promptText += "`n`nWork on independent things together: when several files or connector reads don't depend on each other, ask for them in one turn, not one at a time."
+}
 if ($Mode -eq "replay") {
     $rb = if ($RR -eq "weekly") { "briefs\weekly-$RD.md" } else { "briefs\$RD.md" }
     $rp = Join-Path $ShareDir $(if ($RR -eq "weekly") { "prompt-weekly.md" } else { "prompt.md" })
@@ -1149,7 +1154,12 @@ $kitBriefprep = Join-Path $KitHome ".install\shared\bin\kit-briefprep"
 if ($Mode -in @("morning", "weekly") -and (Test-Path -LiteralPath $kitBriefprep)) {
     $bpArgs = @("before", $Mode)
     if ($Test -ne "") { $bpArgs += "--test" }
-    [void](Invoke-KitPy $kitBriefprep $bpArgs 240)
+    # Its own limit, and a minute more before this one stops it (1.9.2: it was 240 for the weekly review too).
+    $bpSaid = Cfg "BRIEF_PREP_LIMIT" $(if ($Mode -eq "weekly") { "900" } else { "220" })
+    $bpLimit = 0
+    if (-not [int]::TryParse($bpSaid, [ref]$bpLimit) -or $bpLimit -lt 30 -or $bpLimit -gt 7200) { $bpLimit = 220 }
+    $bpLimit += 60
+    [void](Invoke-KitPy $kitBriefprep $bpArgs $bpLimit)
     $tuneTxt = Join-Path $KitHome "briefs\brief-tuning.txt"
     if (Test-NonEmpty $tuneTxt) {
         $promptText += "`n`n" + ((Get-Content -LiteralPath $tuneTxt -Raw -Encoding UTF8).Trim())

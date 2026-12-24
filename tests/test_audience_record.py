@@ -164,7 +164,7 @@ ok(ka.load_record(KIT, "morning") is None and ka.extras_for(KIT, "morning") == k
 src = (SHARED / "bin/kit-briefprep").read_text(encoding="utf-8")
 before = src.split("def before(", 1)[1].split("\ndef ", 1)[0]
 ok(before.rstrip().endswith("return 0") and before.index('["kit-audience", "record", "--run", mode]')
-   > max(before.index("extra-handoffs"), before.index("extra-sync-doctor")),
+   > max(before.index("together(steps"), before.index("for args, kw in last")),
    "kit-briefprep before records it after every section is written")
 
 # -- one file decision: a second opinion and the model lane refuse the same folders --------------------------------

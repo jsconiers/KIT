@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""kit-quarter: the quarter on one page (1.9.2): each part of your life with a goal or two, and the hours each week really gave it.
+
+  kit-quarter [--of 2027Q1] [--print]       the page: the goals, how each stands, and the hours by week. --print writes it
+                                            to print, quarter/2027Q1.html, for you alone
+  kit-quarter part "NAME" [--words "WORD; WORD"] [--hours N]
+                                            a part (work, a church, the books, a course), the words in a calendar title that
+                                            mean it, and the hours a week you mean to give it
+  kit-quarter goal "PART" "THE GOAL"        two to a part at most
+  kit-quarter stands N "HOW IT STANDS" [--done]
+                                            a goal, by its number on the page
+  kit-quarter hours [WEEK] [--json FILE|--ics FILE]
+                                            count a week's hours from your calendar (last week, if you don't say). A meeting
+                                            that fits no part is counted apart, never guessed
+  kit-quarter add "PART" HOURS [--on DAY]   hours the calendar didn't have (writing at night)
+  kit-quarter remove "PART"
+
+Titles never leave the calendar: only the hours are kept, in quarter/quarters.json, private and out of Kit's history.
+"""
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+
+PROG = "kit-quarter"
+DIR = desk.kit() / "quarter"
+DATA = DIR / "quarters.json"
+DAY = dt.timedelta(days=1)
+
+
+def load(write=False):
+    d = desk.load(DATA, PROG, {"parts": [], "quarters": {}}, write)
+    if write and not (DIR / ".gitignore").exists():
+        DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (DIR / ".gitignore").write_text("*\n", encoding="utf-8")
+    return d
+
+
+def quarter(text=None):
+    if text:
+        m = re.fullmatch(r"(?i)(\d{4})-?q([1-4])", text.strip())
+        if not m:
+            raise desk.Fail("--of is like 2027Q1")
+        y, q = int(m.group(1)), int(m.group(2))
+    else:
+        y, q = kd.today().year, (kd.today().month - 1) // 3 + 1
+    first = dt.date(y, 3 * q - 2, 1)
+    nxt = dt.date(y + (q == 4), 3 * q % 12 + 1, 1)
+    return f"{y}Q{q}", first, nxt - DAY
+
+
+def monday(d):
+    return d - dt.timedelta(days=d.weekday())
+
+
+def box(d, key):
+    return d["quarters"].setdefault(key, {"goals": [], "weeks": {}})
+
+
+def part(d, name):
+    return desk.find(d["parts"], name, "part")
+
+
+def cmd_part(argv):
+    w, h = desk.opt(argv, "--words"), desk.opt(argv, "--hours")
+    name = " ".join(argv).strip()
+    if not name:
+        raise desk.Fail(f'{PROG} part "NAME" [--words "WORD; WORD"] [--hours N]')
+    d = load(True)
+    x = next((p for p in d["parts"] if p["name"].lower() == name.lower()), None)
+    if x is None:
+        if len(d["parts"]) >= 8:
+            raise desk.Fail("eight parts is the most: it's one page")
+        x = {"name": name[:40], "words": [name.lower()], "hours": 0}
+        d["parts"].append(x)
+    if w is not None:
+        x["words"] = [t.strip().lower() for t in re.split(r"[;,]", w) if t.strip()] or [name.lower()]
+    if h is not None:
+        x["hours"] = desk.number(h, "--hours", 0, 100)
+    desk.save(DATA, d, PROG)
+    print(f"{x['name']}: found by {', '.join(x['words'])}" + (f"; {x['hours']:g} hours a week meant for it" if x["hours"] else "") + ".")
+    return 0
+
+
+def cmd_goal(argv):
+    of = desk.opt(argv, "--of")
+    if len(argv) != 2:
+        raise desk.Fail(f'{PROG} goal "PART" "THE GOAL"')
+    d, key = load(True), quarter(of)[0]
+    p, b = part(d, argv[0]), box(d, quarter(of)[0])
+    if sum(1 for g in b["goals"] if g["part"] == p["name"]) >= 2:
+        raise desk.Fail(f"{p['name']} has two goals for {key} already; finish or change one ({PROG} stands N ... --done)")
+    b["goals"].append({"part": p["name"], "goal": argv[1][:200], "stands": "", "on": "", "done": False})
+    desk.save(DATA, d, PROG)
+    print(f"{key}, {p['name']}: {argv[1]}")
+    return 0
+
+
+def numbered(d, key):
+    b = d["quarters"].get(key, {"goals": []})
+    return [g for p in d["parts"] for g in b["goals"] if g["part"] == p["name"]]
+
+
+def cmd_stands(argv):
+    of, fin = desk.opt(argv, "--of"), desk.flag(argv, "--done")
+    d, key = load(True), quarter(of)[0]
+    rows = numbered(d, key)
+    if not argv or not argv[0].isdigit() or not 1 <= int(argv[0]) <= len(rows):
+        raise desk.Fail(f'{PROG} stands N "HOW IT STANDS" (1 to {len(rows)})')
+    g = rows[int(argv[0]) - 1]
+    if len(argv) > 1:
+        g["stands"] = " ".join(argv[1:])[:200]
+    g.update(on=kd.today().isoformat(), done=fin or g["done"] and len(argv) == 1)
+    desk.save(DATA, d, PROG)
+    print(f"{g['goal']}: " + ("done. " if g["done"] else "") + g["stands"])
+    return 0
+
+
+def meetload():
+    p = str(pathlib.Path(__file__).resolve().parent / "kit-meetload")
+    spec = importlib.util.spec_from_loader("kit_meetload", importlib.machinery.SourceFileLoader("kit_meetload", p))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def cmd_hours(argv):
+    import kit_lighter
+    js, ics = desk.opt(argv, "--json"), desk.opt(argv, "--ics")
+    first = monday(desk.day_of(" ".join(argv), past=True)) if argv else monday(kd.today()) - 7 * DAY
+    d = load(True)
+    if not d["parts"]:
+        raise desk.Fail(f'no parts yet: {PROG} part "Work" --words "standup; review"')
+    ml = meetload()
+    raw = kit_lighter._raw(ml, js, ics, first, first + 7 * DAY)
+    got, none = {}, 0.0
+    lo, hi = dt.datetime.combine(first, dt.time()), dt.datetime.combine(first + 7 * DAY, dt.time())
+    for ev in raw if isinstance(raw, list) else raw.get("events", []):
+        if ev.get("all_day"):
+            continue
+        a, z = ml.parse_when(str(ev.get("start", ""))), ml.parse_when(str(ev.get("end", "")))
+        if not a or not z or z <= lo or a >= hi or z <= a:
+            continue
+        n = (min(z, hi) - max(a, lo)).total_seconds() / 3600
+        title = str(ev.get("title") or ev.get("summary") or "").lower() + " | " + str(ev.get("calendar") or "").lower()
+        p = max(((len(w), p["name"]) for p in d["parts"] for w in p["words"] if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", title)), default=None)
+        if p:
+            got[p[1]] = got.get(p[1], 0) + n
+        else:
+            none += n
+    key = quarter(None)[0] if quarter(None)[1] <= first <= quarter(None)[2] else f"{first.year}Q{(first.month - 1) // 3 + 1}"
+    wk = box(d, key)["weeks"].setdefault(first.isoformat(), {"calendar": {}, "added": {}, "other": 0})
+    wk["calendar"], wk["other"] = {k: round(v, 2) for k, v in got.items()}, round(none, 2)
+    desk.save(DATA, d, PROG)
+    print(f"Week of {kd.fmt(first)}: " + ("; ".join(f"{k} {v:g} h" for k, v in sorted(got.items(), key=lambda x: -x[1])) or "nothing that fits a part") + (f"; {none:g} h fit no part" if none else ""))
+    return 0
+
+
+def cmd_add(argv):
+    on = desk.opt(argv, "--on", "today")
+    if len(argv) < 2:
+        raise desk.Fail(f'{PROG} add "PART" HOURS [--on DAY]')
+    d, n, day = load(True), desk.number(argv.pop(), "HOURS", 0.1, 24), desk.day_of(on, past=True)
+    p, first = part(d, " ".join(argv)), monday(day)
+    wk = box(d, f"{first.year}Q{(first.month - 1) // 3 + 1}")["weeks"].setdefault(first.isoformat(), {"calendar": {}, "added": {}, "other": 0})
+    wk["added"][p["name"]] = round(wk["added"].get(p["name"], 0) + n, 2)
+    desk.save(DATA, d, PROG)
+    print(f"{p['name']}: {n:g} more hours in the week of {kd.fmt(first)}.")
+    return 0
+
+
+def cmd_remove(argv):
+    d = load(True)
+    p = part(d, " ".join(argv))
+    d["parts"].remove(p)
+    desk.save(DATA, d, PROG)
+    print(f"Removed {p['name']}; its past hours stay in the record.")
+    return 0
+
+
+def cmd_page(argv):
+    of, prnt = desk.opt(argv, "--of"), desk.flag(argv, "--print")
+    desk.done(argv, f"{PROG} [--of 2027Q1] [--print]")
+    d = load()
+    key, first, last = quarter(of)
+    if not d["parts"]:
+        print(f'No parts yet: {PROG} part "Work" --hours 40, then {PROG} goal "Work" "..."')
+        return 0
+    b = d["quarters"].get(key, {"goals": [], "weeks": {}})
+    weeks, rows, n = sorted(b["weeks"]), [], 0
+    print(f"{key}, {kd.fmt(first)} to {kd.fmt(last)}" + (f", {max(0, (last - kd.today()).days // 7)} weeks left" if first <= kd.today() <= last else ""))
+    for p in d["parts"]:
+        each = [b["weeks"][w]["calendar"].get(p["name"], 0) + b["weeks"][w]["added"].get(p["name"], 0) for w in weeks]
+        mean = sum(each) / len(each) if each else 0
+        line = (f"{mean:.1f} h a week over {desk.plural(len(each), 'week')}" if each else "no hours counted yet") + (f", {p['hours']:g} meant" if p["hours"] else "")
+        note = ""
+        if each and p["hours"]:
+            note = "short of what you meant" if mean < .75 * p["hours"] else "more than you meant" if mean > 1.25 * p["hours"] else "about what you meant"
+        goals = []
+        print(f"\n{p['name']}: {line}" + (f" ({note})" if note else ""))
+        for g in b["goals"]:
+            if g["part"] == p["name"]:
+                n += 1
+                said = ("Done. " if g["done"] else "") + (g["stands"] or ("" if g["done"] else "nothing said yet")) + (f" ({kd.fmt(dt.date.fromisoformat(g['on']))})" if g["on"] else "")
+                goals.append((n, g["goal"], said))
+                print(f"  {n}. {g['goal']}: {said}")
+        if not goals:
+            print("  No goal this quarter.")
+        rows.append((p["name"], line, note, goals, each))
+    other = sum(b["weeks"][w]["other"] for w in weeks)
+    if other:
+        print(f"\n{other / len(weeks):.1f} h a week of appointments fit no part.")
+    if prnt:
+        E = desk.esc
+        body = f"<p>{E(kd.fmt(first))} to {E(kd.fmt(last))}</p>"
+        for name, line, note, goals, each in rows:
+            body += f'<section class="card"><h2>{E(name)}</h2><p>{E(line)}{E(" (" + note + ")") if note else ""}</p>'
+            body += "<ol>" + "".join(f'<li value="{i}"><strong>{E(g)}</strong><br>{E(s)}</li>' for i, g, s in goals) + "</ol>" if goals else "<p>No goal this quarter.</p>"
+            body += "</section>"
+        if weeks:
+            body += "<h2>Hours by week</h2><table><tr><th>Week of</th>" + "".join(f"<th>{E(r[0])}</th>" for r in rows) + "</tr>"
+            body += "".join(f"<tr><td>{E(kd.fmt(dt.date.fromisoformat(w)))}</td>" + "".join(f"<td>{r[4][i]:g}</td>" for r in rows) + "</tr>" for i, w in enumerate(weeks)) + "</table>"
+        print(f"Written: {desk.write_private(DIR / f'{key}.html', desk.page(f'The quarter, {key}', body)).relative_to(desk.kit())}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"part": cmd_part, "goal": cmd_goal, "stands": cmd_stands, "hours": cmd_hours, "add": cmd_add, "remove": cmd_remove}, cmd_page, sys.argv[1:]))

@@ -581,7 +581,7 @@ def sync(root=None, dry_run=False):
         for rel in changed:
             _, new, nl = rendered[rel]
             path = root / rel
-            tmp = path.with_name(path.name + ".kit-commands.tmp")
+            tmp = path.with_name(path.name + f".{os.getpid()}.kit-commands.tmp")
             tmp.write_bytes(new.replace("\n", nl).encode("utf-8"))
             os.chmod(tmp, path.stat().st_mode & 0o7777)
             os.replace(tmp, path)

@@ -145,7 +145,7 @@ def save_state(kit, st):
     p.parent.mkdir(parents=True, exist_ok=True)
     st = {k: v for k, v in st.items() if k != "new"}
     st["updated"] = dt.datetime.now().isoformat(timespec="minutes")
-    tmp = p.with_name(p.name + ".tmp")
+    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(st, indent=1), encoding="utf-8")
     os.replace(str(tmp), str(p))
     return st

@@ -16,6 +16,10 @@ with a prompt to reread them before Kit offers them as final; releasing one open
                               questions in your draft it already answers, and the paragraphs it may have put out of
                               date, side by side. By the words they share, for you to judge; exit 1 when there are
                               some. The draft isn't changed
+  kit-cooloff promises [FILE FILE ...]
+                              outgoing drafts that promise the same thing with different dates, amounts, or counts
+                              (1.9.2): the drafts in briefs/drafts and the held ones, or the files you name, side by
+                              side before either goes; exit 1 when some disagree
   kit-cooloff drop ID         let it go without opening it
   kit-cooloff buy "THING" --cost N --why "WHY YOU WANT IT" [--also "90 shipping; 40 a year insurance for 3 years"]
                   [--choices "A; B; do nothing"] [--days N]
@@ -210,6 +214,12 @@ def cmd_brief(a):
 
 
 def main(argv):
+    new = {"promises": "kit_promises.cmd_promises"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-cooloff", getattr(importlib.import_module(mod), fn), argv[1:])
     if argv and argv[0] in ("buy", "buys"):           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

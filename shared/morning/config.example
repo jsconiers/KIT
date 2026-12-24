@@ -395,6 +395,13 @@ RUN_LOCK_STALE=""
 # the brief keeps its last good result.
 HOOK_TIMEOUT="60"
 HOOK_SLOW="30"
+# Several of Kit's own steps at once (1.9.2): your hooks, the brief's sections, and kit-tasks run. "auto" is half the
+# computer's cores, from 2 to 4, and 2 on battery; a number is that many; "off" is one after another. Steps that write the
+# same list always take turns.
+PARALLEL="auto"
+# Seconds for all of the brief's own sections together (220 in the morning and 900 for the weekly review when it's empty).
+# A section there's no time for is left out and named in the log.
+BRIEF_PREP_LIMIT=""
 
 # End-of-day wrap (run.sh eod, Monday to Thursday 17:30 and Friday 15:30 when its launchd job is
 # installed; on Windows run.ps1 eod, the "Kit End of Day" task): "on" or "off". kit-wrap writes it from Kit's files with no model call: what got done today,
@@ -791,6 +798,9 @@ PRIVACY_BRIEF="on"
 RETIRE_BRIEF="on"
 # The weekly review says when a model Kit uses was changed to another version (kit-evals changed compares the two).
 MODEL_CHANGE_BRIEF="on"
+# Records inside Kit's desks that are finished and past their keep period (kit-retention sweep, 1.9.2), as one line in the
+# first weekly review of a month: "on" or "off". Nothing is archived or deleted without your yes.
+DESK_SWEEP_BRIEF="on"
 # Commands of your own that know money dates, for kit-expiry year: each prints [{"name", "date", "amount"}], separated by ";".
 MONEY_DATES_FROM=""
 # The new-tool alarm watches the skills, plugins, and hooks Claude Code loads too; "off" leaves them out.

@@ -15,6 +15,9 @@
   kit-wins reuse add "WHAT" --in "THE DESIGN" --hours N [--cost N] [--basis TEXT] | reuse [--year YYYY] | reuse remove N
                                    the hours and cost each reuse of a pattern or a past document saved (1.9.1), for the
                                    year's review
+  kit-wins goal new "TARGET ROLE" --needs FILE | goal ["ROLE"] | goal need "TEXT" | goal evidence N "WHAT SHOWS IT" | goal met N
+                                   a target role's requirements against your finished work, with what could show each
+                                   one and the gaps a next assignment could fill (1.9.2; career/, private)
 
 Sources: QUEUE.md's Done section (Kit's own items, and the owner's items tagged [work]), finished
 sprint items, accepted ADRs (decisions/INDEX.md in the library), POC verdicts (poc/INDEX.md),
@@ -435,6 +438,12 @@ def cmd_month(args):
 
 
 def main(argv):
+    new = {"goal": "kit_promises.cmd_goal"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-wins", getattr(importlib.import_module(mod), fn), argv[1:])
     if argv and argv[0] == "reuse":           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

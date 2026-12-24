@@ -28,7 +28,7 @@ def save(kit, dest, text):
     path.write_text(text, encoding="utf-8")
     seen[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
     store.parent.mkdir(parents=True, exist_ok=True)
-    tmp = store.with_name(store.name + ".tmp")
+    tmp = store.with_name(store.name + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(seen, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(tmp, store)
     return path

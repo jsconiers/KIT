@@ -74,6 +74,10 @@ ASK = [
 # Kit's own commands: what Claude Code runs without asking in a session (ALLOW), and what asks every time (ASK),
 # each command with its reason.
 ALLOW += [
+    # kit-triage: They read, or keep Kit's own records; nothing is sent, and no document is changed.
+    "Bash(kit-triage zero *)", "Bash(kit-triage later)", "Bash(kit-triage later *)",
+    # kit-threads: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
+    "Bash(kit-threads)", "Bash(kit-threads *)",
     # kit-handoffs: Its reading commands; checkins --write saves only Kit's own drafts, never sent.
     "Bash(kit-handoffs)", "Bash(kit-handoffs list)", "Bash(kit-handoffs list *)", "Bash(kit-handoffs checkins)",
     "Bash(kit-handoffs checkins *)", "Bash(kit-handoffs * brief)",
@@ -89,6 +93,8 @@ ALLOW += [
     # kit-closure: Listing and showing only read the actions, the queue, the mail files, and the project's
     # documents; list --write saves only Kit's briefs.
     "Bash(kit-closure)", "Bash(kit-closure list)", "Bash(kit-closure list *)", "Bash(kit-closure show *)",
+    # kit-wins: They read, or keep Kit's own records; nothing is sent, and no document is changed.
+    "Bash(kit-wins goal)", "Bash(kit-wins goal *)",
     # kit-feedback: Kit's own private feedback log; it is never shared or texted.
     "Bash(kit-feedback *)",
     # kit-decision-journal: Its reading commands; add and review change the journal only with --write, so Claude
@@ -103,7 +109,8 @@ ALLOW += [
     # keeps your own list of purchases to think over; Kit buys nothing.
     "Bash(kit-cooloff)", "Bash(kit-cooloff list)", "Bash(kit-cooloff list *)", "Bash(kit-cooloff show *)",
     "Bash(kit-cooloff check *)", "Bash(kit-cooloff brief)", "Bash(kit-cooloff crossed *)", "Bash(kit-cooloff buys)",
-    "Bash(kit-cooloff buys *)", "Bash(kit-cooloff buy *)",
+    "Bash(kit-cooloff buys *)", "Bash(kit-cooloff buy *)", "Bash(kit-cooloff promises)",
+    "Bash(kit-cooloff promises *)",
     # kit-meetload: It reads the calendar and the minutes; it writes only Kit's own files: the report with
     # --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes with
     # --draft. Nothing reaches the calendar or anyone's mail.
@@ -126,6 +133,8 @@ ALLOW += [
     "Bash(kit-errands)", "Bash(kit-errands *)",
     # kit-offline: It copies files you name into Kit's own offline/ folder; nothing is fetched or sent.
     "Bash(kit-offline)", "Bash(kit-offline list)", "Bash(kit-offline make *)",
+    # kit-quarter: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
+    "Bash(kit-quarter)", "Bash(kit-quarter *)",
     # kit-lent: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
     "Bash(kit-lent)", "Bash(kit-lent *)",
     # kit-meals: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
@@ -160,7 +169,8 @@ ALLOW += [
     "Bash(kit-airegister controls *)",
     # kit-answers: Proposing, harvesting, listing, and dropping change only Kit's own proposals.
     "Bash(kit-answers list)", "Bash(kit-answers list *)", "Bash(kit-answers propose *)",
-    "Bash(kit-answers harvest *)", "Bash(kit-answers drop *)",
+    "Bash(kit-answers harvest *)", "Bash(kit-answers drop *)", "Bash(kit-answers keep *)", "Bash(kit-answers kept)",
+    "Bash(kit-answers kept *)", "Bash(kit-answers match *)",
     # kit-bundle: check and log only read; a plan or a publish asks.
     "Bash(kit-bundle check *)", "Bash(kit-bundle log)", "Bash(kit-bundle log *)",
     # kit-recovery: It only reads the GDS and the IA.
@@ -172,6 +182,8 @@ ALLOW += [
     # kit-refarch: The conformance check reads the design and the reference and writes, only with --write, a
     # report of its own.
     "Bash(kit-refarch conform *)",
+    # kit-precedent: They read, or keep Kit's own records; nothing is sent, and no document is changed.
+    "Bash(kit-precedent assume *)",
     # kit-signoff: The ledger's reading commands; add, require, and consent can write (with --write), so they
     # ask.
     "Bash(kit-signoff list *)", "Bash(kit-signoff status *)", "Bash(kit-signoff check *)",
@@ -195,7 +207,7 @@ ALLOW += [
     # kit-legibility: It only reads the document.
     "Bash(kit-legibility *)",
     # kit-comments: Listing only reads; strip writes a new copy, so Claude Code asks.
-    "Bash(kit-comments list *)",
+    "Bash(kit-comments list *)", "Bash(kit-comments forecast *)",
     # kit-diagtext: It reads documents and writes, only with --write, a report in the project's reviews/.
     "Bash(kit-diagtext *)",
     # kit-dedupe: It reads documents and writes, only with --write, a report in the project's reviews/.
@@ -235,6 +247,8 @@ ALLOW += [
     "Bash(kit-360 *)",
     # kit-iadrift: It only reads the IA and the GDS.
     "Bash(kit-iadrift *)",
+    # kit-diaglint: They read, or keep Kit's own records; nothing is sent, and no document is changed.
+    "Bash(kit-diaglint single *)", "Bash(kit-diaglint flows *)",
     # kit-readtime: It reads the files you give it and writes only Kit's briefs.
     "Bash(kit-readtime)", "Bash(kit-readtime *)",
     # kit-patterns: Its reading commands; draft --write adds a card, so Claude Code asks.
@@ -258,6 +272,8 @@ ALLOW += [
     # kit-links: The cross-reference graph reads the library and Kit's [work] queue items, and writes, only with
     # --write, a report in the project's reviews/.
     "Bash(kit-links)", "Bash(kit-links *)",
+    # kit-exceptions: They read, or keep Kit's own records; nothing is sent, and no document is changed.
+    "Bash(kit-exceptions forecast *)",
     # kit-vendors: The vendor evaluation desk's reading commands, and the claims log's and the exit-plan
     # register's list, due, and brief; the rest change an evaluation, the claims log, or the register in the
     # library, or write a file you name, so Claude Code asks.
@@ -271,11 +287,18 @@ ALLOW += [
     # kit-cmdb: Its reading commands: the counts cited, the check against the latest snapshot, and the
     # difference between snapshots; cite, uncite, snapshot, and check --write change the library, so they ask.
     "Bash(kit-cmdb cites)", "Bash(kit-cmdb cites *)", "Bash(kit-cmdb check)", "Bash(kit-cmdb diff)",
-    "Bash(kit-cmdb diff *)", "Bash(kit-cmdb brief)",
+    "Bash(kit-cmdb diff *)", "Bash(kit-cmdb brief)", "Bash(kit-cmdb diagram *)", "Bash(kit-cmdb domains)",
+    "Bash(kit-cmdb domains *)",
     # kit-wsjf: It reads the demand register and writes only Kit's own briefs.
     "Bash(kit-wsjf)", "Bash(kit-wsjf *)",
     # kit-oncall: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
     "Bash(kit-oncall)", "Bash(kit-oncall *)",
+    # kit-golive: Kit's own records in the library; nothing is sent, and no document is changed.
+    "Bash(kit-golive)", "Bash(kit-golive *)",
+    # kit-incidents: Kit's own records in the library; nothing is sent, and no document is changed.
+    "Bash(kit-incidents)", "Bash(kit-incidents *)",
+    # kit-interface: Kit's own records in the library; nothing is sent, and no document is changed.
+    "Bash(kit-interface)", "Bash(kit-interface *)",
     # kit-digest: The monthly architecture digest reads Kit's registers and writes only Kit's own files
     # (briefs/digest-*).
     "Bash(kit-digest)", "Bash(kit-digest *)",
@@ -294,17 +317,23 @@ ALLOW += [
     # kit-precheck: It runs Kit's read-only document checks and writes only its own report in the project's
     # reviews/.
     "Bash(kit-precheck *)",
+    # kit-lifecycle: They read, or keep Kit's own records; nothing is sent, and no document is changed.
+    "Bash(kit-lifecycle standards)", "Bash(kit-lifecycle standards *)", "Bash(kit-lifecycle retire)",
+    "Bash(kit-lifecycle retire *)",
     # kit-depradar: It reads kit-lifecycle's flags and the library's documents; --write saves only its report in
     # the radar folder.
     "Bash(kit-depradar)", "Bash(kit-depradar *)",
     # kit-timeline: It only reads the document and the setup; --write saves only its report in the project's
     # reviews/ folder.
     "Bash(kit-timeline)", "Bash(kit-timeline *)",
+    # kit-roadmap: They read, or keep Kit's own records; nothing is sent, and no document is changed.
+    "Bash(kit-roadmap estimates)", "Bash(kit-roadmap estimates *)",
     # kit-techdebt: Only the reading commands: add, set, accept, and close change the team's register in the
     # library with --write, so Claude Code asks first, as for kit-facts set.
     "Bash(kit-techdebt)", "Bash(kit-techdebt list)", "Bash(kit-techdebt list *)", "Bash(kit-techdebt show *)",
     "Bash(kit-techdebt due)", "Bash(kit-techdebt due *)", "Bash(kit-techdebt month)", "Bash(kit-techdebt month *)",
-    "Bash(kit-techdebt brief)", "Bash(kit-techdebt brief *)",
+    "Bash(kit-techdebt brief)", "Bash(kit-techdebt brief *)", "Bash(kit-techdebt interest)",
+    "Bash(kit-techdebt interest *)",
     # kit-teammap: The team coverage map reads Kit's registers (and PPM Express, read only) and writes only
     # Kit's own files (the coverage file, briefs/teammap-*).
     "Bash(kit-teammap)", "Bash(kit-teammap *)",
@@ -327,7 +356,8 @@ ALLOW += [
     "Bash(kit-brieflint log *)",
     # kit-reportcard: The cards only read; mark changes the verdicts only with --write, so Claude Code asks.
     "Bash(kit-reportcard)", "Bash(kit-reportcard --month *)", "Bash(kit-reportcard --agent *)",
-    "Bash(kit-reportcard --json)", "Bash(kit-reportcard --json *)",
+    "Bash(kit-reportcard --json)", "Bash(kit-reportcard --json *)", "Bash(kit-reportcard calibrate)",
+    "Bash(kit-reportcard calibrate *)",
     # kit-permissions: It reads the config, Kit's folder, and these settings; taking rules out with prune
     # --remove asks.
     "Bash(kit-permissions)", "Bash(kit-permissions *)",
@@ -363,10 +393,15 @@ ALLOW += [
     # kit-sync-doctor: The report and the brief line only read; scrub rewrites the sync's logs, so it asks.
     "Bash(kit-sync-doctor)", "Bash(kit-sync-doctor --json)", "Bash(kit-sync-doctor --days *)",
     "Bash(kit-sync-doctor --all)", "Bash(kit-sync-doctor --all *)", "Bash(kit-sync-doctor brief)",
+    "Bash(kit-sync-doctor loops)", "Bash(kit-sync-doctor loops --days *)",
     # kit-hooks: The report, a hook's runs, and the brief line only read; isolate and restore change how the
     # brief runs your hooks, so they ask.
     "Bash(kit-hooks)", "Bash(kit-hooks report)", "Bash(kit-hooks report *)", "Bash(kit-hooks show *)",
     "Bash(kit-hooks brief)",
+    # kit-tasks: It reads Kit's logs; `run` refuses any command Claude Code would ask about first, by your own
+    # settings, and anything that isn't one of Kit's.
+    "Bash(kit-tasks)", "Bash(kit-tasks waits)", "Bash(kit-tasks waits *)", "Bash(kit-tasks wasted)",
+    "Bash(kit-tasks wasted *)", "Bash(kit-tasks run *)",
     # kit-quietday: It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt,
     # and its state.
     "Bash(kit-quietday)", "Bash(kit-quietday *)",
@@ -380,6 +415,8 @@ ALLOW += [
     "Bash(kit-tuning)", "Bash(kit-tuning propose)",
     # kit-shortcuts: It reads Kit's settings; write saves only its own page.
     "Bash(kit-shortcuts)", "Bash(kit-shortcuts *)",
+    # kit-retention: They read, or keep Kit's own records; nothing is sent, and no document is changed.
+    "Bash(kit-retention sweep)",
     # kit-whatsnew: It reads the release notes; --write saves only Kit's own briefs.
     "Bash(kit-whatsnew)", "Bash(kit-whatsnew *)",
     # kit-life: It reads your personal tools' output and writes only life.html in Kit's folder.

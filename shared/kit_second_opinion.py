@@ -1023,7 +1023,7 @@ def apply_provider(profile, fields, expect=None, kit=None):
     kitd = ks.kit_dir(kit)
     bak = ks.backup(kitd, path)
     text = json.dumps(new, indent=2, ensure_ascii=False) + "\n"
-    tmp = path.with_name(path.name + ".kit-settings.tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.kit-settings.tmp")
     tmp.write_text(text, encoding="utf-8")
     if os.name != "nt":
         os.chmod(tmp, (path.stat().st_mode & 0o777) if path.exists() else 0o600)

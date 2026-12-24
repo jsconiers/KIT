@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""kit-threads: one decision asked about in several conversations (1.9.2). You say which ones are the same request; Kit sets
+the answers side by side, says where they conflict and who decides, and keeps the places the outcome still has to be recorded.
+
+  kit-threads                               the open ones: how many conversations, conflicts, and what's left to record
+  kit-threads new "THE REQUEST" --decides "WHO" [--record "PLACE; PLACE"]
+  kit-threads link N "THE CONVERSATION" --with WHO [--said "WHAT WAS ANSWERED"] [--on DAY]
+                                            again with the same conversation: its newer answer
+  kit-threads N                             one: every answer, in order, and where they conflict (dates, amounts, counts, yes and no)
+  kit-threads settle N "THE OUTCOME"        decided. The conversations that heard something else are named, to be told
+  kit-threads recorded N "PLACE"            it's written down there; when every place has it, the request closes
+  kit-threads tell N                        a draft for each conversation that heard something else. Never sent
+  kit-threads brief                         the brief's lines: counts only
+  kit-threads drop N
+
+Kept in threads/threads.json in Kit's folder, for you alone. Kit doesn't read your mail for this: you link what you've seen.
+"""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import datetime as dt  # noqa: E402
+
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+import kit_promises as kp  # noqa: E402
+
+PROG = "kit-threads"
+DATA = desk.kit() / "threads" / "threads.json"
+
+
+def load(write=False):
+    return desk.load(DATA, PROG, {"requests": []}, write)
+
+
+def one(d, key):
+    return desk.find(d["requests"], key, "request", "what")
+
+
+def when(iso):
+    return kd.fmt(dt.date.fromisoformat(iso))
+
+
+def clashes(r):
+    """[(conversation, conversation, [what differs])] among the answers so far."""
+    rows = [(c, kp.facts(c["said"], dt.date.fromisoformat(c["on"]))) for c in r["links"] if c["said"]]
+    return [(a[0], b[0], d) for i, a in enumerate(rows) for b in rows[i + 1:] for d in [kp.differ(a[1], b[1])] if d]
+
+
+def off(r):
+    """The conversations whose answer isn't the outcome's, or that never had one."""
+    want = kp.facts(r["outcome"], dt.date.fromisoformat(r["settled"]))
+    return [c for c in r["links"] if not c.get("told") and (not c["said"] or kp.differ(kp.facts(c["said"], dt.date.fromisoformat(c["on"])), want))]
+
+
+def cmd_new(argv):
+    who, rec = desk.opt(argv, "--decides"), desk.opt(argv, "--record", "")
+    what = " ".join(argv).strip()
+    if not what or not who:
+        raise desk.Fail(f'{PROG} new "THE REQUEST" --decides "WHO" [--record "PLACE; PLACE"]')
+    d = load(True)
+    d["requests"].append({"id": max([r["id"] for r in d["requests"]] or [0]) + 1, "what": what[:200], "decides": who[:80], "on": kd.today().isoformat(), "links": [],
+                          "record": [{"where": x.strip()[:80], "done": ""} for x in rec.split(";") if x.strip()], "outcome": "", "settled": "", "closed": ""})
+    desk.save(DATA, d, PROG)
+    n = d["requests"][-1]["id"]
+    print(f"{n}. {what} ({who} decides). Link each conversation: {PROG} link {n} \"SUBJECT\" --with WHO --said \"...\"")
+    return 0
+
+
+def cmd_link(argv):
+    who, said, on = desk.opt(argv, "--with"), desk.opt(argv, "--said", ""), desk.opt(argv, "--on")
+    if len(argv) < 2:
+        raise desk.Fail(f'{PROG} link N "THE CONVERSATION" --with WHO [--said "..."] [--on DAY]')
+    d = load(True)
+    r, title = one(d, argv[0]), " ".join(argv[1:]).strip()
+    x = next((c for c in r["links"] if kd.norm_subject(c["title"]) == kd.norm_subject(title) and (not who or c["with"].lower() == who.lower())), None)
+    if x is None:
+        if not who:
+            raise desk.Fail("--with WHO")
+        x = {"title": title[:150], "with": who[:80], "said": "", "on": kd.today().isoformat()}
+        r["links"].append(x)
+    if said:
+        x.update(said=said[:600], on=desk.day_of(on, past=True).isoformat() if on else kd.today().isoformat())
+        x.pop("told", None)
+    desk.save(DATA, d, PROG)
+    got = clashes(r)
+    print(f"Linked: {x['title']} ({x['with']})." + (f" {desk.plural(len(got), 'conflict')} now: {PROG} {r['id']}" if got else ""))
+    return 0
+
+
+def cmd_show(argv):
+    d = load()
+    r = one(d, " ".join(argv))
+    print(f"{r['id']}. {r['what']}\n{r['decides']} decides." + (f" Settled {when(r['settled'])}: {r['outcome']}" if r["settled"] else " Not settled."))
+    for c in sorted(r["links"], key=lambda c: c["on"]):
+        print(f"  {when(c['on'])}  {c['title']} ({c['with']}): {c['said'] or 'no answer yet'}")
+    for a, b, diff in clashes(r):
+        print(f"  Conflict, {'; '.join(diff)}: {a['with']} in {kd.clip(a['title'], 40)}, {b['with']} in {kd.clip(b['title'], 40)}")
+    if r["settled"]:
+        for c in off(r):
+            print(f"  Tell {c['with']} ({kd.clip(c['title'], 50)}): " + ("they heard something else" if c["said"] else "they haven't had an answer"))
+    left = [x["where"] for x in r["record"] if not x["done"]]
+    if left:
+        print("  Still to record: " + "; ".join(left))
+    return 0
+
+
+def cmd_settle(argv):
+    if len(argv) < 2:
+        raise desk.Fail(f'{PROG} settle N "THE OUTCOME"')
+    d = load(True)
+    r = one(d, argv[0])
+    r.update(outcome=" ".join(argv[1:])[:600], settled=kd.today().isoformat())
+    close(r)
+    desk.save(DATA, d, PROG)
+    tell, left = off(r), [x["where"] for x in r["record"] if not x["done"]]
+    print("Settled." + (f" To tell: {', '.join(c['with'] for c in tell)} ({PROG} tell {r['id']} drafts it)." if tell else "") + (f" To record: {'; '.join(left)}." if left else ""))
+    return 0
+
+
+def close(r):
+    if r["settled"] and not off(r) and all(x["done"] for x in r["record"]):
+        r["closed"] = kd.today().isoformat()
+
+
+def cmd_recorded(argv):
+    if len(argv) < 2:
+        raise desk.Fail(f'{PROG} recorded N "PLACE"')
+    d = load(True)
+    r = one(d, argv[0])
+    x = desk.find(r["record"], " ".join(argv[1:]), "place", "where")
+    x["done"] = kd.today().isoformat()
+    close(r)
+    desk.save(DATA, d, PROG)
+    print(f"Recorded in {x['where']}." + (" That request is closed." if r["closed"] else ""))
+    return 0
+
+
+def cmd_tell(argv):
+    d = load(True)
+    r = one(d, " ".join(argv))
+    if not r["settled"]:
+        raise desk.Fail(f'it isn\'t settled yet: {PROG} settle {r["id"]} "THE OUTCOME"')
+    who = off(r)
+    if not who:
+        print("Everyone heard the outcome.")
+        return 0
+    for i, c in enumerate(who, 1):
+        text = (f"To: {c['with']}\nSubject: Re: {c['title']}\n\nHello {c['with'].split()[0]},\n\n"
+                + (f"An update on {r['what']}. On {when(c['on'])} you heard: \"{c['said']}\" That has changed.\n\n" if c["said"] else f"You asked about {r['what']}. It's decided now.\n\n")
+                + f"The decision: {r['outcome']}\n\nThat replaces anything said earlier. If it causes you trouble, tell me and I'll take it back to {r['decides']}.\n")
+        print(f"Drafted for {c['with']}: {desk.draft('thread-%d-%d-%s' % (r['id'], i, kd.slug(c['with'], 24)), text)}")
+        c["told"] = kd.today().isoformat()
+    close(r)
+    desk.save(DATA, d, PROG)
+    print("Drafts only; you send them.")
+    return 0
+
+
+def cmd_brief(argv):
+    rows = [r for r in load()["requests"] if not r["closed"]]
+    clash = sum(1 for r in rows if not r["settled"] and clashes(r))
+    left = sum(1 for r in rows if r["settled"] and (off(r) or any(not x["done"] for x in r["record"])))
+    if clash or left:
+        print("One decision, several threads" + (f"\n- {desk.plural(clash, 'open request')} with answers that conflict" if clash else "") + (f"\n- {desk.plural(left, 'settled one')} still to tell someone or write down" if left else ""))
+    return 0
+
+
+def cmd_drop(argv):
+    d = load(True)
+    r = one(d, " ".join(argv))
+    d["requests"].remove(r)
+    desk.save(DATA, d, PROG)
+    print(f"Dropped: {r['what']}")
+    return 0
+
+
+def cmd_list(argv):
+    desk.done(argv, PROG)
+    rows = [r for r in load()["requests"] if not r["closed"]]
+    for r in rows:
+        n, left = len(clashes(r)), [x for x in r["record"] if not x["done"]]
+        print(f"{r['id']}. {r['what']} ({r['decides']} decides): {desk.plural(len(r['links']), 'conversation')}" + (f", {desk.plural(n, 'conflict')}" if n and not r["settled"] else "")
+              + (", settled" if r["settled"] else "") + (f", {desk.plural(len(left), 'place')} to record it" if left and r["settled"] else ""))
+    if not rows:
+        print(f'None open: {PROG} new "THE REQUEST" --decides "WHO"')
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    args = sys.argv[1:]
+    if args and args[0].isdigit():
+        args = ["show"] + args
+    sys.exit(desk.run(PROG, __doc__, {"new": cmd_new, "link": cmd_link, "show": cmd_show, "settle": cmd_settle, "recorded": cmd_recorded, "tell": cmd_tell,
+                                      "brief": cmd_brief, "drop": cmd_drop}, cmd_list, args))

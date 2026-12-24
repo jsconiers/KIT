@@ -21,7 +21,8 @@ over, and then the brief keeps that hook's last good result while it runs by its
                                   weekly review): every hook in name order with the mode as its one argument, up to
                                   HOOK_TIMEOUT seconds each (60); what it prints becomes briefs/extra-NAME.txt and
                                   its outcome a line of briefs/sections-MODE.tsv (ok, empty, failed, timeout, off,
-                                  isolated). On macOS and Linux a hook runs when it's executable (off when it
+                                  isolated). Several run at once (PARALLEL; 1.9.2); a hook with "kit-alone" in a comment
+                                  in its first ten lines runs after the others, by itself. On macOS and Linux a hook runs when it's executable (off when it
                                   isn't); on Windows its kind decides: .ps1 with PowerShell, .py with Python, .cmd,
                                   .bat, and .exe as they are (anything else is off; --by-kind, which run.ps1
                                   passes, uses these rules anywhere). --test starts no background run
@@ -45,6 +46,9 @@ import subprocess
 import sys
 import threading
 import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_pool  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 HOOKS = KIT / ".install/brief.d"
@@ -114,7 +118,15 @@ def isolated():
     return load_state().get("isolated") or {}
 
 
+_WRITING = threading.Lock()
+
+
 def record(entry):
+    with _WRITING:                                  # hooks finish at the same moment since 1.9.2
+        _record(entry)
+
+
+def _record(entry):
     try:
         LOG.parent.mkdir(parents=True, exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as f:
@@ -294,15 +306,15 @@ def run(mode, test=False, ps_host=None, by_kind=None):
     limit = number("HOOK_TIMEOUT", 60, 5, 900)
     BRIEFS.mkdir(parents=True, exist_ok=True)
     tsv = BRIEFS / f"sections-{mode}.tsv"
-    lines = []
     iso = isolated()
-    for path in hooks():
+
+    def one(path):
+        """One hook's line of the record; its output is written by the time this returns."""
         name = path.name
         out_file = BRIEFS / f"extra-{name}.txt"
         cmd = command_for(path, ps_host, by_kind)
         if cmd is None:
-            lines.append(f"{name}\toff\t")
-            continue
+            return f"{name}\toff\t"
         if name in iso:
             text, t, same = last_good(name, mode)
             fresh = t is not None and now() - t <= dt.timedelta(days=LAST_GOOD_DAYS)
@@ -310,19 +322,19 @@ def run(mode, test=False, ps_host=None, by_kind=None):
                 note = (f"\n(Its last good result, from {t:%a %d-%b %H:%M}: this hook runs on its own while it's "
                         "slow; kit-hooks.)\n").encode()
                 out_file.write_bytes(text.rstrip(b"\n") + b"\n" + note)
-                lines.append(f"{name}\tok\tits last good result, from {t:%a %d-%b %H:%M}")
+                line = f"{name}\tok\tits last good result, from {t:%a %d-%b %H:%M}"
             elif fresh and text is not None:             # it ran well and had nothing to say
                 _unlink(out_file)
-                lines.append(f"{name}\tempty\t")
+                line = f"{name}\tempty\t"
             else:
                 _unlink(out_file)
-                lines.append(f"{name}\tisolated\t" + ("no result yet since the hook changed" if not same else
-                                                      f"no good result since {t:%a %d-%b}" if t else "no result yet"))
+                line = f"{name}\tisolated\t" + ("no result yet since the hook changed" if not same else
+                                                f"no good result since {t:%a %d-%b}" if t else "no result yet")
             record({"at": stamp(now()), "hook": name, "mode": mode, "status": "isolated", "rc": None,
                     "startup_ms": None, "run_ms": None, "solo": False})
             if not test and not os.environ.get("KIT_HOOKS_NO_SOLO"):
                 start_solo(name, mode, ps_host, by_kind)
-            continue
+            return line
         version = version_of(path)
         status, rc, out, startup, run_ms, detail = execute(cmd, mode, limit)
         if status == "ok":
@@ -331,11 +343,35 @@ def run(mode, test=False, ps_host=None, by_kind=None):
             _unlink(out_file)
         if status in ("ok", "empty"):
             keep_good(name, mode, out, version)
-        lines.append(f"{name}\t{status}\t{detail}")
         record({"at": stamp(now()), "hook": name, "mode": mode, "status": status, "rc": rc, "startup_ms": startup,
                 "run_ms": run_ms, "solo": False})
-    tsv.write_text("".join(ln + "\n" for ln in lines), encoding="utf-8")
+        return f"{name}\t{status}\t{detail}"
+
+    # Several at once since 1.9.2 (PARALLEL), the record still in name order. One that says "kit-alone" near its top runs
+    # after the others, by itself.
+    todo = hooks()
+    lonely = {p.name for p in todo if alone(p)}
+    lines = {}
+    for some, lanes in (([p for p in todo if p.name not in lonely], pool_jobs()), ([p for p in todo if p.name in lonely], 1)):
+        for path, d in zip(some, kit_pool.run([kit_pool.Task(p.name, lambda _left, p=p: one(p)) for p in some], lanes)):
+            lines[path.name] = d.value if d.error is None else f"{path.name}\tfailed\t{type(d.error).__name__}"
+            if d.error is not None:
+                print(f"kit-hooks: {path.name}: {type(d.error).__name__}: {d.error}", file=sys.stderr)
+    tsv.write_text("".join(lines[p.name] + "\n" for p in todo), encoding="utf-8")
     return 0
+
+
+def alone(path):
+    """Whether the hook asks to run by itself: a line with "kit-alone" in its first ten."""
+    try:
+        with open(path, "rb") as f:
+            return any(b"kit-alone" in f.readline(400) for _ in range(10))
+    except OSError:
+        return False
+
+
+def pool_jobs():
+    return kit_pool.jobs(KIT, lambda k, d="": setting(k, d))
 
 
 def _unlink(p):

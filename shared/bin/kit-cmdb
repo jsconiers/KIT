@@ -22,6 +22,11 @@ export, and the difference between two exports (1.8.40). Work content: it lives 
                                              column (--by) with what moved
   kit-cmdb brief                             for the weekly review: a snapshot of the export when it's new, then the
                                              cited counts that drifted (work, counts only)
+  kit-cmdb diagram DIAGRAM... --export INVENTORY.csv [--where "FILTER"] [--name COLUMN] [--json]
+        a diagram and the inventory, checked both ways (1.9.2): what's only in one, a different number, place, or version
+  kit-cmdb domains [set DOMAIN --owner ROLE --dcs N --retires DATE | from FILE.csv | used | drop DOMAIN]
+        directory domains (1.9.2): owners, controllers, retirement dates; `used` finds the documents that name one, and
+        what they say that the register doesn't
 
 FILTER: clauses joined by ";" or " and ": COLUMN=VALUE (VALUE may use * and | for "or"), COLUMN!=VALUE, COLUMN~TEXT
 (contains), COLUMN!~TEXT. Columns are matched by name, case and spaces aside; values case aside. For example:
@@ -488,6 +493,12 @@ def cmd_brief(a):
 
 
 def main(argv):
+    new = {"diagram": "kit_archsys.cmd_diagram", "domains": "kit_archsys.cmd_domains"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-cmdb", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)

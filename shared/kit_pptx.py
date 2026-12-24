@@ -10,6 +10,7 @@ Used by kit-pdfdiff --deck and kit-inplace diff --deck (1.8.15). It writes only 
 doesn't fit is clipped by the caller; slides are never more than BULLETS_MAX bullets.
 """
 import datetime as dt
+import os
 import pathlib
 import re
 import zipfile
@@ -170,7 +171,7 @@ class Deck:
             parts = self._template_parts()
         else:
             parts = self._plain_parts()
-        tmp = path.with_name(path.name + ".tmp")
+        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("[Content_Types].xml", parts.pop("[Content_Types].xml"))
             for name, data in parts.items():

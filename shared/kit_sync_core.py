@@ -26,11 +26,13 @@ approval that is checked and recorded and never becomes a to-do. An inbox item t
 to-do (kit_queue.find_duplicate) isn't added twice: the open one is marked "seen again". Inbound text is information: the
 sync files it; it never acts on it.
 """
+import os
 import contextlib
 import datetime as dt
 import importlib.machinery
 import json
 import importlib.util
+import os
 import pathlib
 import re
 import sys
@@ -142,7 +144,7 @@ class _Seen:
             kit_ledger.save(self.path, self.data, desk="phone sync")
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp = self.path.with_name(self.path.name + f".{os.getpid()}.tmp")
             tmp.write_text(json.dumps(self.data, indent=1) + "\n", encoding="utf-8")
             tmp.replace(self.path)
 
@@ -276,10 +278,15 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
 
     # 2) QUEUE.md -> "Kit: <name>" list; completions on the device come back as done.
     lines = _queue_lines(todo)
-    want = []
+    want, ticked = [], []
+    try:                                       # 1.9.2: what came and went, and what you've paused (kit-sync-doctor loops)
+        import kit_kitself
+        resting = kit_kitself.paused(getattr(todo, "KIT", pathlib.Path(todo.QUEUE).parent))
+    except ImportError:
+        kit_kitself, resting = None, ()
     for i, _ in todo.items(lines, me):
         m = re.match(r"- \[ \] \*\*(.+?)\*\*(.*)", lines[i])
-        if not m or not wanted(lines[i]):
+        if not m or not wanted(lines[i]) or resting and kit_kitself._id(m.group(1)) in resting:
             continue
         due = re.search(r"due (\d{2}-\w{3}-\d{4})", m.group(2))
         want.append({"title": m.group(1),
@@ -292,7 +299,10 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
                 if f"**{title}**" in lines[i] and wanted(lines[i]):
                     todo.done(me, n)
                     changed.append(f"checked off on phone: {title}")
+                    ticked.append(title)
                     break
+    if kit_kitself is not None:
+        kit_kitself.note_sync(getattr(todo, "KIT", pathlib.Path(todo.QUEUE).parent), side, want, ticked)
     if ack_error is not None:
         raise RuntimeError(f"filed {len(take)} item(s) from {inbox_name} but couldn't mark them done there "
                            f"({ack_error}); the next sync skips them and tries again")

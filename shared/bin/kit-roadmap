@@ -7,6 +7,10 @@
   kit-roadmap --start YYYY-MM-DD    the roadmap's first day (default: the first of next month)
   kit-roadmap --root DIR            a library root other than the one in library.md
   kit-roadmap --force               overwrite today's draft if it exists
+  kit-roadmap estimates [PROJECT] | estimates add PROJECT --scope TEXT --effort 40d [--sure low|medium|high] [--change CHG-1]
+              [--because TEXT] | estimates why PROJECT DATE "REASON"
+                                    a project's scope, effort, and confidence over time (1.9.2), each jump tied to a change
+                                    or marked as needing a reason
 
 Sources, all in the radar folder unless noted, each optional:
   RADAR.md                adopt -> roll out (year 1); trial -> pilot and decide (year 1);
@@ -173,6 +177,12 @@ def to_markdown(items, start, today):
 
 
 def main(argv):
+    new = {"estimates": "kit_archdocs.cmd_estimates"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-roadmap", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-roadmap", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root"); ap.add_argument("--start"); ap.add_argument("--today")

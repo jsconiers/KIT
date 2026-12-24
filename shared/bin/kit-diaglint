@@ -4,6 +4,12 @@
   kit-diaglint FILE_OR_FOLDER...                  check draw.io (.drawio, .xml) and Visio (.vsdx) files
   kit-diaglint FILE --rules RULES.json            use this rules file
   kit-diaglint FOLDER --json                      the findings as JSON
+  kit-diaglint single DIAGRAM... [--doc GDS.docx] [--from "Users"] [--to "Orders database"]
+                                                  each box or link whose loss stops the service (1.9.2), and whether
+                                                  the document says how it's covered
+  kit-diaglint flows DIAGRAM... [--doc GDS.docx] [--csv OUT.csv]
+                                                  each arrow's data class, encryption, and control, and the ones with
+                                                  none (1.9.2)
 
 Without --rules it reads the "Lint rules" field in ~/Claude/Agents/kit/memory/context/diagrams.md
 (KIT_DIR moves the Kit folder). A folder is searched (not recursively) for .drawio, .vsdx, and draw.io
@@ -701,6 +707,12 @@ def render(result):
 
 
 def main(argv):
+    new = {"single": "kit_archsys.cmd_single", "flows": "kit_archsys.cmd_flows"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-diaglint", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-diaglint", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="+", metavar="FILE_OR_FOLDER")

@@ -9,6 +9,9 @@
         with --all without any comment, for the version that goes for approval. The open ones stay, anchored where
         they were. FILE is never changed. For a shared document, strip into the scratch copy and put it back with
         kit-inplace: begin FILE, strip FILE --out SCRATCH, then kit-inplace write FILE --from SCRATCH
+  kit-comments forecast DOCUMENT [--reviewer INITIALS] [--top 12]
+        before a review (1.9.2): what reviewers asked about documents like this one, by the section that would draw it, and
+        whether the section seems to answer it. From the harvested comments
 
   kit-comments harvest PROJECT [FILE ...] [--write] [--json]
         every comment thread in the project's documents gathered into one tracked list (1.8.17), PROJECT/comments.md:
@@ -448,6 +451,13 @@ def cmd_harvest(a):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    new = {"forecast": "kit_archdocs.cmd_forecast"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-comments", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     hv = sub.add_parser("harvest")

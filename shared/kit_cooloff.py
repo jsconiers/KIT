@@ -193,7 +193,7 @@ def _private_dir():
 
 
 def _write(path, data):
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     try:
         os.chmod(tmp, 0o600)

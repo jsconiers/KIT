@@ -228,10 +228,10 @@ def notes_shown(kit_dir, brief, day):
     while copy.exists():                      # a second update the same day keeps the first day's copy
         copy = briefs / f"kit-release-notes-{day}-{n}.md"
         n += 1
-    tmp = copy.with_name(copy.name + ".tmp")
+    tmp = copy.with_name(copy.name + f".{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, copy)
-    tmp = p.with_name(p.name + ".tmp")
+    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
     tmp.write_text(f"{SHOWN}{day}.\n", encoding="utf-8")
     os.replace(tmp, p)
     return "marked shown", copy

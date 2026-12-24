@@ -1006,7 +1006,7 @@ def apply_edit(kit, sid, value, expect=None, platform=None, rebuild=True):
     s, path, old, new, value, diff = plan_edit(kit, sid, value, expect, platform)
     bak = backup(kit, path)
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-    tmp = path.with_name(path.name + ".kit-settings.tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.kit-settings.tmp")
     tmp.write_bytes(new.encode("utf-8"))
     if os.name != "nt":
         os.chmod(tmp, mode)

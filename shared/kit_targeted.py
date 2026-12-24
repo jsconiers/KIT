@@ -168,7 +168,7 @@ def put(path, data, execute=False, mode=None):
         mode = (path.stat().st_mode & 0o777) if path.exists() else 0o700 if execute else 0o600
     if execute:
         mode |= 0o100
-    tmp = path.with_name(f".{path.name}.kit-update.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.kit-update.tmp")
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         f.write(data)
     os.chmod(tmp, mode)

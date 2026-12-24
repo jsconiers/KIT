@@ -105,7 +105,8 @@ PREFIX = "Kit · "
 TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
                "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
                "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos",
-               "binder", "credit", "household", "offline")
+               "binder", "credit", "household", "offline",
+               "quarter", "career", "threads", "papers")
 SAFE_ENV = {"KIT_LIBRARY_SAFE": "1"}
 DRY = False          # kit-textback test: nothing is sent, confirmed, or changed
 # Subcommands that only read; under a dry run anything else is described instead of run.

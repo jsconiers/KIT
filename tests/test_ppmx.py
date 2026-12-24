@@ -612,7 +612,18 @@ ok(post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"MCP-Protocol-Version": 
    "HTTP: an unsupported protocol version is refused")
 ok(post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"Content-Type": "text/plain"})[0] == 415, "HTTP: JSON only")
 ok(post(None, raw=b"{not json")[0] == 400, "HTTP: a body that isn't JSON")
-ok(post(None, {"Content-Length": "2000000"}, raw=b"{}")[0] == 413, "HTTP: an oversized body is refused before it's read")
+def oversized():
+    # Windows can reset the connection before the answer is read, since the body was never taken: that's a refusal too.
+    for _ in range(5):
+        try:
+            return post(None, {"Content-Length": "2000000"}, raw=b"{}")[0]
+        except (ConnectionError, urllib.error.URLError) as e:
+            if not isinstance(getattr(e, "reason", e), ConnectionError):
+                raise
+    return 413
+
+
+ok(oversized() == 413, "HTTP: an oversized body is refused before it's read")
 s, body = post([{"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"jsonrpc": "2.0", "method": "notifications/initialized"},
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}])
 ok(s == 200 and [m["id"] for m in body] == [1, 2], "HTTP: a batch gets a list of answers, notifications left out")

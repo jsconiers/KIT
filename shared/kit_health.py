@@ -290,7 +290,7 @@ def record(res, kit=None, today=None):
     path = kit / HISTORY
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
+        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
         tmp.write_text("".join(json.dumps(r) + "\n" for r in sorted(keep, key=lambda r: r["date"])), encoding="utf-8")
         os.replace(tmp, path)
     except OSError:

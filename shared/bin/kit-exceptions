@@ -16,6 +16,10 @@
                                                    approver (the exception, each condition and its evidence,
                                                    and the decision to record); --write saves it
   ... --register FILE                              use this register, not the one compliance.md names
+  kit-exceptions forecast DOCUMENT|--library [--rules FILE] [--json]
+                                                   the exceptions a design will likely need, before review (1.9.2): where its
+                                                   words go against a policy, and whether one is filed. Your own patterns go in
+                                                   compliance/forecast-rules.json
 
 The register is a Markdown table in the library: **Exception register** in memory/context/compliance.md
 (default compliance/exception-register.md in the library root), started from
@@ -358,6 +362,12 @@ def cmd_add(args):
 
 
 def main(argv):
+    new = {"forecast": "kit_archdocs.cmd_waivers"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-exceptions", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", nargs="?", default="list", choices=("list", "due", "add", "exit", "propose-close"))
     ap.add_argument("ident", nargs="?")

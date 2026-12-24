@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """kit-answers: answers to open questions, from wherever they turn up, as proposed closures for your yes (1.8.18).
 
+  kit-answers keep "THE QUESTION" --answer TEXT|--file FILE --source "WHERE IT COMES FROM" [--topic T] [--check 6m]
+        an answer you've reviewed to a question you keep getting (1.9.2), with when to check it again
+  kit-answers kept [TOPIC|N] [--drop N] [--brief]
+        the kept answers by topic, the most asked first; the ones past their check date are marked
+  kit-answers match "WHAT THEY ASKED" [--draft]
+        the kept answer that fits, or that none does and how often it has come up. --draft writes it as a draft
   kit-answers propose (--text FILE | --mail FILE.eml | --image FILE | --stdin) [--project P] [--source "WHERE"]
                       [--by ROLE] [--json]
         a pasted chat, a mail saved from Outlook or Mail (.eml), a screenshot (its text read with tesseract), or
@@ -487,6 +493,12 @@ def cmd_drop(a):
 
 
 def main(argv):
+    new = {"keep": "kit_promises.cmd_keep", "kept": "kit_promises.cmd_kept", "match": "kit_promises.cmd_match"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-answers", getattr(importlib.import_module(mod), fn), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("propose")

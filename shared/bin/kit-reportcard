@@ -9,6 +9,8 @@
   kit-reportcard mark AGENT accepted|edited|rejected [--what TEXT] [--write]
         record your verdict on one of an agent's drafts (accepted as it was, edited before use, or not used), for
         the cards' "drafts accepted" and "edits needed". Shows the line; --write keeps it
+  kit-reportcard calibrate [--least 5]     which kinds of finding you accept or turn down, by reviewer and severity (1.9.2),
+                                           and the severity to consider for each
 
 Where it reads, all on this computer: Claude Code's transcripts (each Agent call, its result, and the agent's own
 transcript for its tokens), kit-run's log, the review decisions files in the library's projects (a finding's Source
@@ -388,6 +390,12 @@ def cmd_mark(a):
 
 
 def main(argv):
+    new = {"calibrate": "kit_archdocs.cmd_calibrate"}
+    if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
+        import importlib
+        import kit_desk
+        mod, _, fn = new[argv[0]].partition(".")
+        return kit_desk.call("kit-reportcard", getattr(importlib.import_module(mod), fn), argv[1:])
     if argv and argv[0] == "mark":
         ap = argparse.ArgumentParser(prog=f"{PROG} mark")
         ap.add_argument("agent")
