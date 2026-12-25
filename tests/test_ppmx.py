@@ -12,6 +12,7 @@ Run: python3 tests/test_ppmx.py
 import importlib.machinery
 import importlib.util
 import http.client
+import io
 import json
 import os
 import pathlib
@@ -612,6 +613,11 @@ ok(post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"MCP-Protocol-Version": 
    "HTTP: an unsupported protocol version is refused")
 ok(post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"Content-Type": "text/plain"})[0] == 415, "HTTP: JSON only")
 ok(post(None, raw=b"{not json")[0] == 400, "HTTP: a body that isn't JSON")
+for asked, more in ((404, {"PATH_INFO": "/other"}), (405, {"REQUEST_METHOD": "PUT"}), (403, {"HTTP_ORIGIN": "https://evil.example.com"}), (415, {"CONTENT_TYPE": "text/plain"}),
+                    (406, {"HTTP_ACCEPT": "text/html"}), (400, {"HTTP_MCP_PROTOCOL_VERSION": "1999-01-01"})):
+    sent, got = io.BytesIO(b"{}" * 50), []
+    app({"PATH_INFO": "/mcp", "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": "100", "wsgi.input": sent, **more}, lambda s, h: got.append(s))
+    ok(got[0].startswith(str(asked)) and sent.tell() == 100, f"HTTP: what was sent is taken before a {asked}, so the answer arrives", (got, sent.tell()))
 def oversized():
     # Windows can reset the connection before the answer is read, since the body was never taken: that's a refusal too.
     for _ in range(5):

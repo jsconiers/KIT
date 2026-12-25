@@ -77,27 +77,34 @@ def make_app(settings=None, client=None, log=None):
             if settings.ready:
                 return respond(start_response, 200, {"status": "ready"})
             return respond(start_response, 503, {"status": "not ready", "reason": settings.problem})
-        if path != "/mcp":
-            return respond(start_response, 404, {"error": "not found"})
-        if method != "POST":
-            return respond(start_response, 405, {"error": "this server takes MCP messages by POST only"},
-                           [("Allow", "POST")])
-        origin = (environ.get("HTTP_ORIGIN") or "").rstrip("/")
-        if origin and origin not in settings.allowed_origins:
-            return respond(start_response, 403, {"error": "this origin isn't allowed"})
-        ctype = (environ.get("CONTENT_TYPE") or "").split(";")[0].strip().lower()
-        if ctype != "application/json":
-            return respond(start_response, 415, {"error": "send application/json"})
-        accept = (environ.get("HTTP_ACCEPT") or "").lower()
-        if accept and "application/json" not in accept and "*/*" not in accept:
-            return respond(start_response, 406, {"error": "this server answers with application/json"})
-        version = (environ.get("HTTP_MCP_PROTOCOL_VERSION") or "").strip()
-        if version and version not in PROTOCOL_VERSIONS:
-            return respond(start_response, 400, {"error": f"unsupported MCP protocol version {version}"})
         try:
             length = int(environ.get("CONTENT_LENGTH") or 0)
         except ValueError:
             length = -1
+
+        def refuse(status, body, extra=()):
+            """A refusal, once what was sent has been taken: hanging up on it unread can lose the answer on Windows (1.9.3)."""
+            if 0 < length <= settings.max_body:
+                environ["wsgi.input"].read(length)
+            return respond(start_response, status, body, extra)
+
+        if path != "/mcp":
+            return refuse(404, {"error": "not found"})
+        if method != "POST":
+            return refuse(405, {"error": "this server takes MCP messages by POST only"},
+                           [("Allow", "POST")])
+        origin = (environ.get("HTTP_ORIGIN") or "").rstrip("/")
+        if origin and origin not in settings.allowed_origins:
+            return refuse(403, {"error": "this origin isn't allowed"})
+        ctype = (environ.get("CONTENT_TYPE") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return refuse(415, {"error": "send application/json"})
+        accept = (environ.get("HTTP_ACCEPT") or "").lower()
+        if accept and "application/json" not in accept and "*/*" not in accept:
+            return refuse(406, {"error": "this server answers with application/json"})
+        version = (environ.get("HTTP_MCP_PROTOCOL_VERSION") or "").strip()
+        if version and version not in PROTOCOL_VERSIONS:
+            return refuse(400, {"error": f"unsupported MCP protocol version {version}"})
         if length < 0 or length > settings.max_body:
             return respond(start_response, 413, {"error": "request body too large"})
         try:

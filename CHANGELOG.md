@@ -67,7 +67,8 @@ versions follow [semantic versioning](https://semver.org).
 - Making the offline folder again keeps what you put in it.
 - On Windows, a file with symbols or accented letters was garbled when Kit saved it again. Everything is read and written as UTF-8 now, and a
   check stops a new one that doesn't say so.
-- The standalone PPM Express server starts again without the rest of Kit beside it, and on Python 3.8 a damaged backup is reported.
+- The standalone PPM Express server starts again without the rest of Kit beside it, and takes in a request before it refuses it, so the answer
+  always arrives on Windows. On Python 3.8 a damaged backup is reported.
 - Kit's own checks look at files not committed yet, too.
 - Nine commands never found Kit's shared code as they started, so what they changed couldn't be undone (`kit-permissions`, `kit-settings`,
   `kit-cost`, and `kit-update` among them).
