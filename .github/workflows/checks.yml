@@ -443,6 +443,7 @@ jobs:
           python tests/test_small_ideas_193.py
           python tests/test_releasecheck.py
           python tests/test_sprint_195.py
+          python tests/test_sprint_196.py
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |
