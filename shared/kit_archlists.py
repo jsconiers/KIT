@@ -8,8 +8,10 @@ Kit's. Read-only on every document, diagram, and inventory.
   cmd_used(argv)       kit-lifecycle used|unused: an approved standard's first real use, and the ones nobody has used
   cmd_page(argv)       kit-glossary page DRAFT: one page with only the terms that draft uses
 """
+import collections
 import csv
 import datetime as dt
+import hashlib
 import io
 import pathlib
 import re
@@ -35,7 +37,10 @@ def _services(path):
         raise desk.Fail(f"{p.name} is empty")
     heads = {}
     for i, h in enumerate(rows[0]):
-        heads.setdefault(re.sub(r"[^a-z0-9]+", "", h.lower()), i)
+        k = re.sub(r"[^a-z0-9]+", "", h.lower())
+        if k and k in heads:
+            raise desk.Fail(f"{p.name} has two columns called {h.strip()}: take one out, or give it another name")
+        heads[k] = i
     at = sysd.columns(heads, SERVICE)
     if "name" not in at or "owner" not in at:
         raise desk.Fail(f"{p.name} needs a column for the service and one for its owner; it has {', '.join(h for h in rows[0] if h) or 'none'}")
@@ -43,7 +48,7 @@ def _services(path):
     for r in rows[1:]:
         v = {k: (r[heads[c]].strip() if heads[c] < len(r) else "") for k, c in at.items()}
         if v["name"]:
-            out[(v.get("id") or v["name"]).lower()] = v
+            out.setdefault((v.get("id") or v["name"]).lower(), []).append(v)      # a name can be on two rows, and both count (1.9.4)
     return out
 
 
@@ -55,8 +60,16 @@ def cmd_owners(argv):
     if len(argv) != 2:
         raise desk.Fail("kit-cmdb owners OLD.csv NEW.csv (two exports of the inventory, the earlier one first)")
     old, new = _services(argv[0]), _services(argv[1])
-    same = lambda a, b: " ".join(a.lower().split()) == " ".join(b.lower().split())  # noqa: E731
-    moved = [(new[k]["name"], old[k]["owner"], new[k]["owner"]) for k in new if k in old and not same(old[k]["owner"], new[k]["owner"])]
+    flat = lambda a: " ".join(a.lower().split())  # noqa: E731
+    moved, twice = [], {}
+    for k in [k for k in new if k in old]:
+        was, now = (collections.Counter(flat(r["owner"]) for r in rs) for rs in (old[k], new[k]))
+        gone, came = was - now, now - was
+        if gone or came:
+            say = lambda c, rs: "; ".join(dict.fromkeys(r["owner"] for r in rs if flat(r["owner"]) in c))  # noqa: E731
+            moved.append((new[k][0]["name"], say(gone, old[k]), say(came, new[k])))
+            if len(old[k]) > 1 or len(new[k]) > 1:
+                twice[new[k][0]["name"]] = (len(old[k]), len(new[k]))
     if not moved:
         print(f"No service in both changed owner ({len(set(old) & set(new))} compared).")
         return 0
@@ -68,7 +81,7 @@ def cmd_owners(argv):
             if not word(whole, name):
                 continue
             for b in blocks:                                     # the line that sends someone to the old owner
-                if was and word(b.text, was) and (word(b.text, name) or CONTACT.search(b.text)):
+                if any(word(b.text, w) for w in was.split("; ") if w) and (word(b.text, name) or CONTACT.search(b.text)):
                     hits[name].append((ad.rel(f), b.where, f"still says {was}"))
                     break
             else:
@@ -76,6 +89,8 @@ def cmd_owners(argv):
                     hits[name].append((ad.rel(f), "", "names it, and who to reach"))
     for name, was, now in moved:
         print(f"{name}: {was or '(nobody)'} to {now or '(NOBODY)'}")
+        if name in twice:
+            print(f"  it's on {twice[name][0]} rows in the first file and {twice[name][1]} in the second, with no ID to tell them apart: look at each")
         for f, w, why in hits[name][:12]:
             print(f"  look at {f}" + (f", {w}" if w else "") + f": {why}")
         if not hits[name]:
@@ -86,10 +101,10 @@ def cmd_owners(argv):
 
 # --------------------------------------------------------------------------------- what an estimate rests on
 def days_of(text):
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(d|w|m)[a-z]*", (text or "").strip().lower())
-    if not m:
-        raise desk.Fail("how long: like 40d, 8w, or 3m")
-    return float(m.group(1)) * {"d": 1, "w": 5, "m": 21}[m.group(2)]
+    got = ad.days_in(text)
+    if got is None:
+        raise desk.Fail("how long: like 40d, 8w, or 3m (days, weeks, or months)")
+    return got
 
 
 def cmd_finished(argv):
@@ -175,6 +190,16 @@ def cmd_arrows(argv):
 
 
 # --------------------------------------------------------------------------------- standards in use
+def version_on(x, day):
+    """The version of a standard that was in force on a day, or "" before its first (1.9.4). An older Kit kept no dates for the
+    earlier ones: then it's the one before this."""
+    if day >= x["on"]:
+        return x["now"]
+    dated = sorted(((on, v) for v, on in x.get("dates", {}).items() if v != x["now"]), reverse=True)
+    known = next((v for on, v in dated if on <= day), None)
+    return known or (x["was"][-1] if x.get("was") and x["was"][-1] not in x.get("dates", {}) else "")
+
+
 def cmd_used(argv):
     path, prog = ad.store("standards"), "kit-lifecycle"
     who, by, on = desk.opt(argv, "--project"), desk.opt(argv, "--owner"), desk.opt(argv, "--on")
@@ -182,12 +207,15 @@ def cmd_used(argv):
         raise desk.Fail(f'{prog} used "STANDARD" --project PROJECT --owner ROLE [--on DATE]')
     d = desk.load(path, prog, {"rows": []}, True)
     x = desk.find(d["rows"], argv[0], "standard")
-    row = {"project": who[:80], "owner": by[:80], "on": (desk.day_of(on, past=True) if on else kd.today()).isoformat(), "version": x["now"]}
+    day = (desk.day_of(on, past=True) if on else kd.today()).isoformat()
+    row = {"project": who[:80], "owner": by[:80], "on": day, "version": version_on(x, day)}
+    if not row["version"]:
+        raise desk.Fail(f"{x['name']} wasn't adopted until {kd.fmt(dt.date.fromisoformat(x['on']))}, so nothing used it on {kd.fmt(dt.date.fromisoformat(day))}")
     first = not x.get("used")
     x.setdefault("used", []).append(row)
     x["used"].sort(key=lambda r: r["on"])
     desk.save(path, d, prog)
-    print(f"{x['name']} {x['now']}: " + ("its first use, " if first else f"use {len(x['used'])}, ") + f"{who}, {by}, {kd.fmt(dt.date.fromisoformat(row['on']))}.")
+    print(f"{x['name']} {row['version']}: " + ("its first use, " if first else f"use {len(x['used'])}, ") + f"{who}, {by}, {kd.fmt(dt.date.fromisoformat(row['on']))}.")
     return 0
 
 
@@ -218,6 +246,18 @@ def cmd_unused(argv):
 PLAIN = {"API", "PDF", "URL", "USA", "IT", "ID", "OK", "CEO", "CFO", "CIO", "CTO", "HR", "FAQ", "TV", "US", "UK", "EU"}
 
 
+MARK = "<!-- made by kit-glossary page {} -->\n"
+
+
+def ours(p):
+    """Whether a glossary page is as Kit wrote it (1.9.4)."""
+    try:
+        page, _m, tail = p.read_bytes().decode("utf-8").rpartition("<!-- made by kit-glossary page ")
+        return tail.split(" ")[0] == hashlib.sha256(page.encode()).hexdigest()
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def cmd_page(argv):
     import kit_doctext as doc
     write, plain = desk.flag(argv, "--write"), desk.opt(argv, "--known", "")
@@ -236,8 +276,15 @@ def cmd_page(argv):
     for r in found:
         if r["acronym"].upper() not in known and not got.get(r["acronym"].lower(), ("", ""))[1]:
             got[r["acronym"].lower()] = (r["acronym"], r["meaning"] or "")
+    out = f.with_name(f"{f.stem}-glossary.html")
     if not got:
         print(f"{f.name} uses no term that needs explaining.")
+        if write and out.exists():
+            if ours(out):
+                out.unlink()
+                print(f"{out.name} was from an earlier draft, so it's been taken away.")
+            else:
+                print(f"{out.name} is still there. It isn't Kit's as it stands, so it's left alone; look whether it's out of date.")
         return 0
     have, lack = sorted((v for v in got.values() if v[1]), key=lambda v: v[0].lower()), sorted(v[0] for v in got.values() if not v[1])
     for t, m in have:
@@ -247,7 +294,9 @@ def cmd_page(argv):
     print(f"{desk.plural(len(got), 'term')} in {f.name} that a reader outside the team may not know." + (" Too many for one page: say more of it plainly." if len(got) > 25 else ""))
     if write and have:
         body = "<table><tr><th>Term</th><th>In plain words</th></tr>" + "".join(f"<tr><td>{desk.esc(t)}</td><td>{desk.esc(m)}</td></tr>" for t, m in have) + "</table>"
-        out = f.with_name(f"{f.stem}-glossary.html")
-        desk.write_private(out, desk.page(f"Terms used in {f.stem}", body))
+        if out.exists() and not ours(out):
+            raise desk.Fail(f"{out.name} isn't Kit's, or it's been changed since Kit wrote it, so it's left alone. Move it, and run this again")
+        page = desk.page(f"Terms used in {f.stem}", body)
+        desk.write_private(out, page + MARK.format(hashlib.sha256(page.encode()).hexdigest()))
         print(f"Written: {out}")
     return 1 if lack else 0

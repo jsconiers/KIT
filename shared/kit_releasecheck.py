@@ -1,0 +1,182 @@
+"""kit_releasecheck: a release tried the way GitHub tries it, before anything is pushed (1.9.4), for `kit-release check`.
+
+  run(repo, ref="HEAD", quick=False, only=(), say=print)
+        a clean copy of what's committed at REF, in a folder of its own, and in it each of these, in GitHub's own surroundings (a
+        scheduled job's few settings, no Kit of yours, nothing uncommitted): {"commit", "rows": [(what, state, detail)], "ok"}
+          files        nothing the copy would lack: files in shared/, tests/, platform/, kit/, or .github/ that git doesn't know
+          checks       .github/scripts/checks.py
+          lint         the code checker, when it's installed
+          registry     kit-commands check, and the examples in the help
+          standalone   the PPM Express server with nothing of Kit's beside it
+          tests        every test file, on this Python
+          oldest       the same, on Python 3.8 (KIT_PY38, python3.8, or one uv keeps)
+          windows      the files GitHub's Windows job runs, where text is read as Western European unless a program says otherwise
+        A state is "ok", "FAILED", or "not tried", with why. QUICK leaves the three rounds of tests out
+  oldest_python(), western()   the Python 3.8 and the locale here, or None
+
+What can't be tried here is said, never counted as passed. Standard library only.
+"""
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+TESTS = ("tests", "oldest", "windows")
+ALL = ("files", "checks", "lint", "registry", "standalone", *TESTS)
+TOPS = ("shared", "tests", "platform", "kit", ".github")
+
+
+def oldest_python():
+    said = [os.environ.get("KIT_PY38"), shutil.which("python3.8")]
+    uv = shutil.which("uv")
+    if uv:
+        r = subprocess.run([uv, "python", "find", "--no-python-downloads", "3.8"], capture_output=True, text=True)
+        said.append(r.stdout.strip() if r.returncode == 0 else None)
+    said += [str(p) for p in pathlib.Path("~/.local/share/uv/python").expanduser().glob("cpython-3.8*/bin/python3.8")]
+    for p in said:
+        if p and os.path.exists(p):
+            r = subprocess.run([p, "-c", "import sys; print(sys.version_info[:2] == (3, 8))"], capture_output=True, text=True)
+            if r.stdout.strip() == "True":
+                return p
+    return None
+
+
+def western():
+    """A locale whose encoding isn't UTF-8, for telling which files are read without saying how."""
+    if os.name == "nt" or not shutil.which("locale"):
+        return None
+    try:
+        have = subprocess.run(["locale", "-a"], capture_output=True, text=True, errors="replace").stdout.split()
+    except OSError:
+        return None
+    return next((x for x in have if re.fullmatch(r"(?i)en_US\.(?:cp1252|iso-?8859-?15?)", x)), None)
+
+
+def windows_files(repo):
+    """The test files of the Windows job, from the workflow itself."""
+    text = (pathlib.Path(repo) / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    m = re.search(r"(?ms)^  windows-install:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", text)
+    return sorted(set(re.findall(r"tests/(test_\w+\.py)", m.group(1)))) if m else []
+
+
+def clean_env(home, **more):
+    keep = ("USER", "LOGNAME", "SHELL", "TMPDIR", "SYSTEMROOT", "TZ", "LANG")
+    e = {k: os.environ[k] for k in keep if k in os.environ}
+    path = os.environ.get("PATH", "")
+    return dict(dict(e, HOME=str(home), USERPROFILE=str(home), PATH=path, PYTHONDONTWRITEBYTECODE="1", GIT_CONFIG_NOSYSTEM="1"), **more)
+
+
+def last(r):
+    lines = [ln for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()]
+    bad = [ln.strip() for ln in lines if re.match(r"\s*(?:FAIL|Traceback|error)", ln)]
+    return "; ".join(bad[:4])[:400] or (lines[-1].strip()[:200] if lines else "it said nothing")
+
+
+def run(repo, ref="HEAD", quick=False, only=(), say=print):
+    repo = pathlib.Path(repo).resolve()
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True)  # noqa: E731
+    commit = git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}").stdout.strip()
+    if not commit:
+        raise ValueError(f"no commit {ref} in {repo}")
+    todo = [x for x in ALL if (not only or x in only) and not (quick and x in TESTS)]
+    top, rows = pathlib.Path(tempfile.mkdtemp(prefix="kit-release-check-")).resolve(), []
+    clone, home = top / "KIT", top / "home"
+    home.mkdir()
+
+    def row(what, state, detail=""):
+        rows.append((what, state, detail))
+        say(f"  {what:<11} {state}" + (f": {detail}" if detail else ""))
+
+    def did(what, r, good=""):
+        row(what, "ok" if r.returncode == 0 else "FAILED", good if r.returncode == 0 else last(r))
+
+    def tests(what, python, *more, **env):
+        t0 = time.monotonic()
+        r = subprocess.run([python, ".github/scripts/run_tests.py", *more], cwd=str(clone), env=clean_env(home, **env), capture_output=True, text=True, errors="replace")
+        n = len(re.findall(r"(?m)^ok\b", r.stdout))
+        did(what, r, f"{n} files in {round((time.monotonic() - t0) / 60)} min")
+    try:
+        r = subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(clone)], capture_output=True, text=True, env=clean_env(home))
+        if r.returncode == 0:
+            r = subprocess.run(["git", "-C", str(clone), "checkout", "-q", commit], capture_output=True, text=True, env=clean_env(home))
+        if r.returncode:
+            raise ValueError(f"a clean copy couldn't be made: {r.stderr.strip()[:200]}")
+        py = sys.executable
+        for what in todo:
+            if what == "files":
+                gone = [f for f in git("ls-files", "--others", "--exclude-standard", "--", *TOPS).stdout.splitlines()]
+                row(what, "FAILED" if gone else "ok", f"not committed, so nobody else would have them: {', '.join(gone[:6])}" + (" and more" if len(gone) > 6 else "") if gone else "")
+            elif what == "checks":
+                did(what, subprocess.run([py, ".github/scripts/checks.py"], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace"))
+            elif what == "lint":
+                tool = shutil.which("ruff")
+                if tool:
+                    did(what, subprocess.run([tool, "check", "--no-cache", "."], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace"))
+                else:
+                    row(what, "not tried", "ruff isn't installed here")
+            elif what == "registry":
+                r = subprocess.run([py, "shared/bin/kit-commands", "check", "--root", "."], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace")
+                if r.returncode == 0:
+                    r = subprocess.run([py, "shared/bin/kit-commands", "contracts", "--root", "."], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace")
+                did(what, r)
+            elif what == "standalone":
+                alone = top / "alone"
+                shutil.copytree(clone / "shared/ppmx", alone / "ppmx")
+                names = sorted(p.stem for p in (alone / "ppmx").glob("*.py") if p.stem not in ("__init__", "__main__"))
+                did(what, subprocess.run([py, "-c", "import importlib\n" + "\n".join(f"importlib.import_module('ppmx.{n}')" for n in names)], cwd=str(alone), env=clean_env(home),
+                                         capture_output=True, text=True, errors="replace"), f"{len(names)} modules")
+            elif what == "tests":
+                tests(what, py, "--as-scheduled")
+            elif what == "oldest":
+                old = oldest_python()
+                if old:
+                    tests(what, old, PATH=os.pathsep.join([str(_shim(top, old)), os.environ.get("PATH", "")]))
+                else:
+                    row(what, "not tried", "there's no Python 3.8 here (KIT_PY38 names one)")
+            elif what == "windows":
+                loc, files = western(), windows_files(clone)
+                if loc and files:
+                    tests(what, py, *[x for f in files for x in ("--only", f)], LC_ALL=loc, KIT_TEST_LOCALE="1", PYTHONCOERCECLOCALE="0")
+                else:
+                    row(what, "not tried", "this computer has no Western European locale" if files else "the workflow names no files for it")
+    finally:
+        shutil.rmtree(top, ignore_errors=True)
+    return {"commit": commit, "rows": rows, "ok": not any(s == "FAILED" for _w, s, _d in rows), "whole": set(todo) == set(ALL) and all(s == "ok" for _w, s, _d in rows)}
+
+
+def _shim(top, python):
+    """A folder where `python3` is this one, for the scripts that call it by name."""
+    d = top / "py"
+    d.mkdir(exist_ok=True)
+    for n in ("python3", "python"):
+        if not (d / n).exists():
+            (d / n).symlink_to(python)
+    return d
+
+
+def main(argv, repo):
+    import argparse
+    ap = argparse.ArgumentParser(prog="kit-release check", description="Try what's committed the way GitHub does, before anything is pushed.")
+    ap.add_argument("--quick", action="store_true", help="without the three rounds of tests")
+    ap.add_argument("--only", action="append", default=[], choices=ALL)
+    ap.add_argument("--ref", default="HEAD")
+    ap.add_argument("--repo")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        got = run(pathlib.Path(a.repo).expanduser() if a.repo else repo, a.ref, a.quick, a.only, say=(lambda _x: None) if a.json else print)
+    except (ValueError, OSError) as e:
+        print(f"kit-release: {e}", file=sys.stderr)
+        return 1
+    if a.json:
+        print(json.dumps(got, indent=1))
+    else:
+        skipped = [w for w, s, _d in got["rows"] if s == "not tried"]
+        print(f"kit-release: {got['commit'][:7]} " + ("passes" if got["ok"] else "does NOT pass") + (f"; not tried here: {', '.join(skipped)}" if skipped else "")
+              + ("" if got["whole"] or not got["ok"] or skipped else "; that wasn't all of it") + ".")
+    return 0 if got["ok"] else 1

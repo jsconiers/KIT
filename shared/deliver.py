@@ -609,8 +609,7 @@ def receipt_sides(job, sent):
         got = sent.get(side, {})
         out[side] = {"state": s["state"], "channels": {k.split("/", 1)[-1]: v == "sent" for k, v in got.items()}}
         ids = sorted(set(re.findall(r"\bH\d+\b", f"{s.get('text') or ''}\n{s.get('brief') or ''}")))
-        if ids:                              # the queue items this side's own text proposed (1.8.48; kit-queue promote)
-            out[side]["proposals"] = ids
+        out[side]["proposals"] = ids         # the queue items this side's own text proposed, or none (1.8.48; kit-queue promote)
         if any(v == UNCERTAIN for v in got.values()):
             out[side]["uncertain"] = sorted(k.split("/", 1)[-1] for k, v in got.items() if v == UNCERTAIN)
     return out
@@ -624,9 +623,8 @@ def later(job, sent):
         if job.get("test") or json.loads(p.read_text(encoding="utf-8")).get("date") != dt.date.today().isoformat() \
                 or str(job.get("made") or "")[:10] != dt.date.today().isoformat():
             return
-        if json.loads(p.read_text(encoding="utf-8")).get("job") != job.get("id"):
+        if not merge_receipt(p, {s: v for s, v in receipt_sides(job, sent).items() if s in sent}, job.get("id")):
             return                           # a later run of this kind has that receipt now (1.9.3): this job keeps its own account
-        merge_receipt(p, {s: v for s, v in receipt_sides(job, sent).items() if s in sent})
         tool = SHARED / "bin" / "kit-queue"
         if tool.exists():
             subprocess.run([sys.executable, str(tool), "promote", "--run", job["mode"]], capture_output=True, timeout=60)
@@ -873,7 +871,12 @@ def sides_that_went(receipt):
         return set()
 
 
-def merge_receipt(path, sides):
+def merge_receipt(path, sides, job=None):
+    with job_lock(path):                     # from the look at whose receipt it is to the write, with write_receipt waiting (1.9.4)
+        return _merge_receipt(path, sides, job)
+
+
+def _merge_receipt(path, sides, job):
     """A resend's results merged into the receipt it was given (--only-failed), before it returns (1.8.40): each side
     that went now is "sent", one that failed again stays "failed", "sent before" keeps what it was, and each side
     tried counts an attempt. The runners keep this receipt until every side went, so a later resend reads it."""
@@ -884,6 +887,8 @@ def merge_receipt(path, sides):
             old = {}
     except (OSError, ValueError):
         old = {}
+    if job is not None and old.get("job") != job:
+        return False
     merged = dict(old.get("sides") or {})
     for side, now in sides.items():
         prev = merged.get(side) if isinstance(merged.get(side), dict) else {}
@@ -892,16 +897,22 @@ def merge_receipt(path, sides):
         if now["state"] == "nothing" and prev:
             continue
         tried = now["state"] in ("sent", "failed")
-        merged[side] = {**({"proposals": now["proposals"]} if now.get("proposals") else {}),
+        merged[side] = {**({"proposals": now["proposals"]} if "proposals" in now else {}),
                         "state": now["state"], "channels": now["channels"] or prev.get("channels", {}),
                         "attempts": int(prev.get("attempts") or 1) + (1 if tried else 0)}
     old["sides"] = merged
     old["retried"] = dt.datetime.now().isoformat(timespec="seconds")
-    write_receipt(p, old)
+    _put_receipt(p, old)
+    return True
 
 
 def write_receipt(path, data):
     """What went where, for the runner and kit-replay: no text, only sides, channels, and whether each went."""
+    with job_lock(path):
+        _put_receipt(path, data)
+
+
+def _put_receipt(path, data):
     try:
         p = pathlib.Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)

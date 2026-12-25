@@ -267,16 +267,22 @@ def cmd_interest(argv):
 
 
 # ------------------------------------------------------------------ why the estimate changed (27)
+def days_in(text):
+    """Working days in "40d", "8 weeks", or "3 months", or None: "5minutes" isn't five months (1.9.4)."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:(d|days?)|(w|wks?|weeks?)|(m|mos?|months?))", (text or "").strip().lower())
+    return float(m.group(1)) * (1 if m.group(2) else 5 if m.group(3) else 21) if m else None
+
+
 def cmd_estimates(argv):
     path, prog = store("estimates"), "kit-roadmap"
     if argv[:1] == ["add"]:
         argv = argv[1:]
         scope, eff, sure, on, why, chg = (desk.opt(argv, "--scope"), desk.opt(argv, "--effort"), desk.opt(argv, "--sure", "medium").lower(), desk.opt(argv, "--on"), desk.opt(argv, "--because", ""), desk.opt(argv, "--change", ""))
-        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(d|w|m)[a-z]*", (eff or "").lower())
-        if len(argv) != 1 or not scope or not m or sure not in ("low", "medium", "high"):
+        days = days_in(eff)
+        if len(argv) != 1 or not scope or days is None or sure not in ("low", "medium", "high"):
             raise desk.Fail(f'{prog} estimates add PROJECT --scope "WHAT IT COVERS" --effort 40d|8w|3m [--sure low|medium|high] [--on DATE] [--change CHG-12] [--because TEXT]')
         d = desk.load(path, prog, {"projects": {}}, True)
-        d["projects"].setdefault(argv[0], []).append({"on": (desk.day_of(on, past=True) if on else kd.today()).isoformat(), "scope": scope[:300], "days": float(m.group(1)) * {"d": 1, "w": 5, "m": 21}[m.group(2)], "said": eff,
+        d["projects"].setdefault(argv[0], []).append({"on": (desk.day_of(on, past=True) if on else kd.today()).isoformat(), "scope": scope[:300], "days": days, "said": eff,
                                                       "sure": sure, "change": chg[:60], "why": why[:300]})
         d["projects"][argv[0]].sort(key=lambda r: r["on"])
         desk.save(path, d, prog)
@@ -460,11 +466,12 @@ def cmd_standards(argv):
         d = desk.load(path, prog, {"rows": []}, True)
         x = next((r for r in d["rows"] if r["name"].lower() == argv[1].lower()), None)
         if x is None:
-            x = {"id": len(d["rows"]) + 1, "name": argv[1][:100], "was": []}
+            x = {"id": desk.new_id(d), "name": argv[1][:100], "was": []}
             d["rows"].append(x)
         elif x["now"] != argv[2]:
             x["was"].append(x["now"])
         x.update(now=re.sub(r"(?i)^(?:rev(?:ision)?|r|v(?:ersion)?)\.?\s*", "", argv[2]), on=(desk.day_of(on, past=True) if on else kd.today()).isoformat(), source=src[:200])
+        x.setdefault("dates", {})[x["now"]] = x["on"]
         desk.save(path, d, prog)
         print(f"{x['name']} is at {x['now']} since {kd.fmt(dt.date.fromisoformat(x['on']))}. {prog} standards finds what cites an older one.")
         return 0

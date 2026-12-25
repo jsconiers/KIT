@@ -5,6 +5,35 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **`kit-release check`** tries what's committed the way GitHub does, in a clean copy, before anything is pushed: the checks, the PPM Express
+  server by itself, and every test on this Python, on 3.8, and as Windows reads text. What can't be tried is said, never counted as passed.
+  `kit-release VERSION --check --publish` is the whole release in one command, and nothing is cut when it doesn't pass.
+- `kit-cmdb domains from FILE --check` shows which column is read as what, and takes nothing in.
+
+### Fixed
+- **Meetings and time.** `gap` never offers time inside the longer of two meetings that start together; `fit` counts firm work that has no
+  opening yet before it offers one; `[needs pen]` isn't met by a pencil. A quorum yes for one of two boards at the same hour counts for
+  neither, and a calendar whose entries can't be read is said, never shown as an empty day. `fit` and `projects` answer in JSON when empty.
+- **People.** Somebody's own name comes before anybody's alias, and two people can't share one. A topic kept from someone waits when they're
+  invited as "Blue, Casey", by an address, or by an alias, and when an invitation doesn't say who somebody is.
+- **What was sent.** A retry can't write in the receipt of a run that began meanwhile, and a side that was offered nothing starts no timer.
+- **Runs.** Following a run shows each new step once and none from an earlier run; stopping one lists only what it changed. Each run's costs
+  go to that run, its sections never add up to more than it cost, and a section with no heading is named by its file, never by what it says.
+- **Logs.** A line that comes in while a log is rotated isn't lost, and one that couldn't be is named, with exit 1.
+- **Documents.** An approval with no SHA-256 counts for nothing, everywhere it's shown; one signed as version 1 is found though its name has
+  no version. `kit-glossary page` leaves a page it didn't write, or that you changed, and takes its own away when no term is left.
+- **Architecture.** Two services with one name are both compared; a use before a standard's date goes to the version of that day; "5minutes"
+  isn't five months; a list with two columns of one name is refused; and what a box says is its site comes before a place in its own name.
+- **Reading and books.** Two messages with one subject on one day are two; one half-made into a to-do is finished, not refused; and names in
+  any alphabet are told apart in the complimentary-copy list.
+- The first date in a sentence is the first, however it's written. Saving a file never takes away another program's. The PPM Express server
+  answers though its audit log is full. The privacy map looks at every branch. The extension check isn't satisfied by a local of the same name.
+- A support example with nothing left to compare says it can't tell, and the saved zip is read back and checked once more.
+- A review's case that doesn't exist is an error, not a pass.
+
 ## [1.9.3] - 2026-12-24
 
 ### Added

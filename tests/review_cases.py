@@ -70,10 +70,15 @@ class Kit:
 
 
 def run_all(kits=None):
-    want, bad = set(sys.argv[1:]), 0
+    want, bad, ran = set(sys.argv[1:]), 0, 0
+    odd = want - {c[0] for c in CASES}
+    if odd:                                                       # nothing would have run for it, and that isn't a pass
+        print(f"no case called {', '.join(sorted(odd))} here; it may be in another review's tests, or beside the desk it's about", file=sys.stderr)
+        return 2
     for ident, title, f in CASES:
         if want and ident not in want:
             continue
+        ran += 1
         try:
             ok, got = f()
         except Exception as e:                                   # a case that can't be set up is one that failed
@@ -82,7 +87,7 @@ def run_all(kits=None):
         print(f"{'ok  ' if ok else 'FAIL'} {ident:<4} {title}" + ("" if ok else f"\n     {got!r}"[:1500]))
     for p in HOMES:
         shutil.rmtree(p, ignore_errors=True)
-    print(f"\n{len(CASES) if not want else len(want)} case(s), {bad} failed")
+    print(f"\n{ran} case(s), {bad} failed")
     return 1 if bad else 0
 
 

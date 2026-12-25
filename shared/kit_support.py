@@ -119,6 +119,13 @@ def shape(text, inv):
     return sorted(rows)
 
 
+def evidence(r, inv):
+    """What a result says went wrong that isn't one of your values: the command's own words, and an error's kind."""
+    last = ([ln for ln in r["err"].splitlines() if ln.strip()] or [""])[-1]
+    said = last + "\n" + r["out"]
+    return {w.lower() for w in re.findall(kit_invent.WORD, said) if len(w) > 2 and w.lower() in inv.keep} | set(re.findall(r"(?m)^\w*(?:Error|Exception|Warning)\b", last))
+
+
 def outcome(yours, made, inv, shows=""):
     last = lambda r: ([ln for ln in r["err"].splitlines() if ln.strip()] or [""])[-1]  # noqa: E731
     got = {"exit": yours["exit"] == made["exit"], "error": shape(last(yours), inv) == shape(last(made), inv),
@@ -136,6 +143,9 @@ def outcome(yours, made, inv, shows=""):
     elif silent and got["failed"] and not want and not got["output"]:
         got.update(same=False, why="neither run says what went wrong on the error stream, and what they print differs. Name the part "
                                    "that shows the failure: --shows \"WORDS THE COMMAND PRINTS\"")
+    elif got["failed"] and not want and not evidence(yours, inv) & evidence(made, inv):
+        got.update(same=False, why="it can't be told whether that's the same failure: with your values left out, nothing is left of what it said. Name "
+                                   "the part that shows it: --shows \"WORDS THE COMMAND PRINTS\"")
     elif not got["failed"]:
         got.update(same=False, why="both runs ended normally, so there's no failure to compare. If the output itself is "
                                    "what's wrong, name the part that shows it: --shows \"WORDS THE COMMAND PRINTS\"")

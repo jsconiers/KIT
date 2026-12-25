@@ -109,7 +109,7 @@ def _():
 
 @case("S12", "Comparing reproduced failures")
 def _():
-    r = Kit().code("import kit_support as s, kit_invent as i\nsay = lambda a, b: print(s.outcome({'exit': 1, 'err': '', 'out': a}, {'exit': 1, 'err': '', 'out': b}, i.Inventor())['same'])\n"
+    r = Kit().code("import kit_support as s, kit_invent as i\nsay = lambda a, b: print(s.outcome({'exit': 1, 'err': '', 'out': a}, {'exit': 1, 'err': '', 'out': b}, i.Inventor(['missing', 'owner', 'bad', 'date']))['same'])\n"
                    "say('missing owner', 'bad: date!')\nsay('missing owner', 'missing owner')")
     return r[1].split() == ["False", "True"], r
 

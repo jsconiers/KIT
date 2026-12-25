@@ -168,21 +168,41 @@ def one_run(argv, usage):
     return rows[0] if rows else None
 
 
-LINE = re.compile(r"^== (?:\w{3} \w{3} +\d+ (\d\d:\d\d):\d\d \S+ \d{4} )?(.*)$")
+LINE = re.compile(r"^== (?:\w{3} (\w{3} +\d+ \d\d:\d\d:\d\d) \S+ (\d{4}) )?(.*)$")
 
 
 def steps_since(run, seen):
-    """Lines to show for RUN past SEEN: its steps' record, and the lines of today's log that name it."""
-    day = dt.datetime.fromtimestamp(run.since).date().isoformat()
-    out = []
-    for r in lines_of(LOGS / "steps" / f"{day}-{run.mode}.jsonl", ""):
-        at = str(r.get("ts") or "")
-        out.append(f"{at[11:16]}  {r.get('step', '')}: {r.get('status', '')}" + (f" ({r['detail']})" if r.get("detail") else ""))
-    for ln in words(LOGS / f"{day}.log").splitlines():
-        m = LINE.match(ln)
-        if m and re.match(rf"(?:start |end )?{re.escape(run.mode)}\b", m.group(2)):
-            out.append(f"{m.group(1) or '     '}  {m.group(2)[:160]}")
-    return out[seen:], len(out)
+    """Lines to show for RUN past SEEN ({file: how many of its lines were looked at}): its steps' record, and the lines of the log that
+    name it, each file by its own count, and only what's from this run (1.9.4)."""
+    first, out, now = dt.datetime.fromtimestamp(run.since), [], dict(seen)
+    days = [first.date() + dt.timedelta(days=i) for i in range(max(0, (dt.date.today() - first.date()).days) + 1)][:3]
+    begun = first - dt.timedelta(seconds=5)
+    for day in days:
+        name = f"{day.isoformat()}-{run.mode}.jsonl"
+        rows = lines_of(LOGS / "steps" / name, "")
+        for r in rows[seen.get(name, 0):]:
+            at = str(r.get("ts") or "")
+            try:
+                mine = dt.datetime.fromisoformat(at).replace(tzinfo=None) >= begun if at else True
+            except ValueError:
+                mine = True
+            if mine and not (run.run and r.get("run") and r["run"] != run.run):
+                out.append(f"{at[11:16]}  {r.get('step', '')}: {r.get('status', '')}" + (f" ({r['detail']})" if r.get("detail") else ""))
+        now[name] = len(rows)
+        name = f"{day.isoformat()}.log"
+        lines = words(LOGS / name).splitlines()
+        for ln in lines[seen.get(name, 0):]:
+            m = LINE.match(ln)
+            if not m or not re.match(rf"(?:start |end )?{re.escape(run.mode)}\b", m.group(3)):
+                continue
+            try:
+                at = dt.datetime.strptime(f"{m.group(2)} {m.group(1)}", "%Y %b %d %H:%M:%S") if m.group(1) else None
+            except ValueError:
+                at = None
+            if at is None or at >= begun:
+                out.append(f"{at:%H:%M}  {m.group(3)[:160]}" if at else f"       {m.group(3)[:160]}")
+        now[name] = len(lines)
+    return out, now
 
 
 def cmd_follow(argv):
@@ -191,7 +211,7 @@ def cmd_follow(argv):
     if not run:
         return 0
     print(f"The {run.mode} run, going for {minutes((time.time() - run.since) / 60)}:", flush=True)
-    seen, until = 0, time.monotonic() + most
+    seen, until = {}, time.monotonic() + most
     while True:
         new, seen = steps_since(run, seen)
         for ln in new:
@@ -263,7 +283,10 @@ def cmd_stop(argv):
         f.write(f"== {time.strftime('%a %b %d %H:%M:%S %Z %Y')} {run.mode} run stopped by you (kit-tasks stop)\n")
     print(f"Stopped the {run.mode} run. Today's brief and texts may be missing or old; the next run is on its schedule.")
     import kit_undo
-    did = [e for e in kit_undo.entries(KIT) if e["scheduled"] and dt.datetime.fromisoformat(e["at"]).timestamp() >= run.since]
+    # This run's own changes, by its name; an older lock doesn't have one, and then its kind of run from when it started (1.9.4).
+    mine = (lambda e: e["session"] == f"run:{run.run}") if run.run else (  # noqa: E731
+        lambda e: e["session"].startswith(f"run:{run.mode}-") and dt.datetime.fromisoformat(e["at"]).timestamp() >= run.since)
+    did = [e for e in kit_undo.entries(KIT) if mine(e)]
     if did:
         files = sorted({f["path"] for e in did for f in e["files"]})
         print(f"It had already changed {desk.plural(len(files), 'file')}: {', '.join(files[:6])}" + (f", and {len(files) - 6} more" if len(files) > 6 else "") + ". `kit-undo session --run` lists them and can put them back.")

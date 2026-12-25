@@ -134,10 +134,11 @@ def went(mode):
 
 
 def sides_ids(mode):
-    """{side: [the H numbers its delivered text named]} from the run's receipt (1.8.48)."""
+    """{side: [the H numbers its delivered text named], or None when the receipt is from a Kit that didn't say} (1.8.48). An empty list
+    is an answer: that side was offered nothing (1.9.4)."""
     try:
         r = json.loads((q.KIT / f".install/logs/delivery-{mode}.json").read_text(encoding="utf-8-sig"))
-        return {s: v.get("proposals") or [] for s, v in r["sides"].items()}
+        return {s: v.get("proposals") for s, v in r["sides"].items()}
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return {}
 
@@ -163,8 +164,9 @@ def promote(mode):
         seen = sides & {"all", "work" if "[work]" in title.lower() or rec.get("work") else "personal"}
         named = bool(title) and (re.sub(r"[*_`]", "", title).lower() in plain
                                  or re.search(rf"\b{rec.get('id')}\b", brief) is not None)
-        ids = {i for s in seen for i in named_in.get(s) or []}
-        if rec.get("run") != mode or not seen or not (rec.get("id") in ids if ids else named) or str(rec.get("at")) > when:
+        lists = [named_in[s] for s in seen if named_in.get(s) is not None]
+        ids = {i for x in lists for i in x}
+        if rec.get("run") != mode or not seen or not (rec.get("id") in ids if lists else named) or str(rec.get("at")) > when:
             continue
         state["proposed"].setdefault(key, {"first": q.today().isoformat(), "evidence": rec.get("evidence", "")})
         del staged[key]

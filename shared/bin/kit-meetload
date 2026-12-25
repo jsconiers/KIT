@@ -1246,7 +1246,7 @@ def travel_events(raw, start, end):
         s, e = parse_when(ev.get("start")), parse_when(ev.get("end") or ev.get("start"))
         if not s or not e or e <= s or s >= end or e <= start or e - s >= LONG:
             continue
-        key = ((ev.get("title") or "").lower(), s)
+        key = ((ev.get("title") or ev.get("subject") or "").lower(), s, e)     # one that runs longer is another meeting (1.9.4)
         if key in seen:
             continue
         seen.add(key)
@@ -1564,7 +1564,9 @@ def fit_plan(day, raw, profile, wh, now=None):
         # the ones that need one stretch before the ones that don't.
         slots = kit_slots.merged(stretches(d, meetings, spans, wh))
         for t in sorted(due_later.get(d, []), key=lambda t: -t["unbroken"]):
-            slots = reserve(slots, t)[1]
+            got, slots = reserve(slots, t)
+            if not got:                      # it's still due that day: what it can't have whole, it takes in pieces, and nothing else gets it (1.9.4)
+                slots = kit_slots.take_pieces(slots, min(t["minutes"], kit_slots.minutes(slots)), 1)[1] if kit_slots.minutes(slots) > t["minutes"] else []
         open_then[d] = slots
     if over > 0:
         movable = [t for t in todos if t["due"] == day and not t["firm"]]
@@ -1662,7 +1664,9 @@ def cmd_fit(argv):
     except ValueError:
         raise Fail(f"not a date: {when!r}")
     if not due_todos(day):
-        if not brief:
+        if as_json:
+            print(json.dumps({"day": day.isoformat(), "unbroken": [], "load": 0, "free": None, "usable": None, "over": 0, "after": 0, "overdue": 0, "moves": [], "why": "nothing of yours is due"}, indent=1))
+        elif not brief:
             print(f"Nothing of yours is due {day:%a %d-%b}.")
         return 0
     s_dt, e_dt = dt.datetime.combine(day, dt.time()), dt.datetime.combine(day + dt.timedelta(days=8), dt.time())
@@ -1882,7 +1886,7 @@ def cmd_gap(argv):
                          f"{'No' if have <= 0 else f'Only {have}'} minutes free" + (f" ({why})" if why else "") + ": take the break.", as_json, later)
     rows = open_todos()
     spot = {here.lower(), at.lower() if at else ""} - {""}
-    lacks = lambda t: [] if tools is None else [n for n in t["needs"] if not any(n in x or x in n for x in tools)]  # noqa: E731
+    lacks = lambda t: [] if tools is None else [n for n in t["needs"] if not any(kit_dayparts.same_tool(n, x) for x in tools)]  # noqa: E731
     ready = [t for t in rows if not t["blocked"] and (not t["at"] or spot & set(t["at"])) and not lacks(t)
              and max(t["minutes"], t["unbroken"]) <= have]
     late = sorted((t for t in ready if t["due"] and t["due"] < now.date()), key=lambda t: t["due"])

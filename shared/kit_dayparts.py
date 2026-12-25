@@ -5,6 +5,7 @@
   cmd_read(tri, argv)                kit-triage read: what's only to be read, in minutes, apart from what's to be done
 """
 import datetime as dt
+import hashlib
 import json
 import re
 import subprocess
@@ -23,6 +24,12 @@ WORDS = 220            # read in a minute
 
 def names(text):
     return [" ".join(x.lower().split()) for x in re.split(r"\s*(?:,|;|&|\band\b)\s*", re.sub(r"(?i)^\s*(?:the|a|an)\s+", "", text or "")) if x.strip()]
+
+
+def same_tool(a, b):
+    """Whether two names are one tool: "laptop" and "work laptop", "pens" and "pen", never "pen" and "pencil" (1.9.4)."""
+    x, y = ({re.sub(r"(?<=[a-z]{3})s$", "", w) for w in re.findall(r"[a-z0-9]+", t.lower())} for t in (a, b))
+    return bool(x and y) and (x <= y or y <= x)
 
 
 def tools_of(line):
@@ -44,6 +51,9 @@ def cmd_projects(ml, argv):
     name = kd.owner_section(lines)
     raw = [ln for ln in (kd.section(lines, name) if name else []) if ln.startswith("- [ ]")]
     due = {t["n"]: t for t in ml.due_todos(day)}
+    if not due and as_json:
+        print(json.dumps({"day": day.isoformat(), "projects": [], "over_for_firm": 0, "todos": [], "put_off": [], "why": "nothing of yours is due"}, indent=1))
+        return 0
     if not due:
         print(f"Nothing of yours is due by {kd.fmt(day)}.")
         return 0
@@ -99,10 +109,18 @@ def cmd_read(tri, argv):
             if not argv:
                 raise desk.Fail(f'what will you do about it? {prog} act {rows[0]["id"]} "WHAT YOU\'LL DO" [--due DATE]')
             when = [desk.day_of(due).strftime("%d-%b-%Y")] if due else []
-            r = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve().parent / "bin" / "todo"), " ".join(argv), *when], capture_output=True, text=True, encoding="utf-8")
-            if r.returncode:
+            title = " ".join(argv)
+            begun = rows[0].get("todo") == title                 # one that stopped after your list took it, and before this did (1.9.4)
+            if not begun:
+                rows[0]["todo"] = title
+                desk.save(path, d, prog)
+            on_list = begun and any(ln.startswith("- [ ]") and f"**{title.lower()}**" in ln.lower() for ln in kd.queue_lines())
+            r = None if on_list else subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve().parent / "bin" / "todo"), " ".join(argv), *when], capture_output=True, text=True, encoding="utf-8")
+            if r and r.returncode:
+                rows[0].pop("todo", None)
+                desk.save(path, d, prog)
                 raise desk.Fail(f"your list didn't take it, so it's still to read: {(r.stderr or r.stdout).strip()[:200]}")
-            print(r.stdout.strip())
+            print(r.stdout.strip() if r else f"It was on your list already: {title}")
         for x in rows:
             x.update(state="to do" if what == "act" else "read", done=kd.today().isoformat())
         desk.save(path, d, prog)
@@ -121,17 +139,26 @@ def cmd_read(tri, argv):
         me = kd.owner().lower() if kd.owner() != "Owner" else ""
         pri, dele = tri.setup_names("Priority senders"), tri.setup_names("Delegated topics")
         for m in msgs:
-            key = z._key(m) + (f"|{m['when']:%Y-%m-%d}" if m.get("when") else "")      # next week's, under the same subject, is another one
+            old_key = z._key(m) + (f"|{m['when']:%Y-%m-%d}" if m.get("when") else "")  # next week's, under the same subject, is another one
+            timed = m.get("when") and (m["when"].hour or m["when"].minute)
+            key = old_key + (f"T{m['when']:%H:%M}" if timed else "")                   # and so is this afternoon's (1.9.4)
+            body = hashlib.sha256(" ".join((m.get("body") or "").split()).encode()).hexdigest()[:16] if (m.get("body") or "").strip() else ""
             if tri.classify(m, me, pri, dele)[0] != "read-later":
                 continue
             n, counted = minutes_to_read(m)
-            was = next((r for r in d["rows"] if r["key"] == key), None)
+            was = next((r for r in d["rows"] if r["key"] == key and not (body and r.get("body") and r["body"] != body)), None)
+            if was is None and key != old_key and not any(r["key"].startswith(old_key + "T") for r in d["rows"]):
+                was = next((r for r in d["rows"] if r["key"] == old_key and "body" not in r and (not counted or not r["counted"] or r["minutes"] == n)), None)
+                if was:                                  # kept by a Kit that didn't write down the time
+                    was["key"] = key
             if was:
                 if counted and not was["counted"]:
                     was.update(minutes=n, counted=True)
+                if body:
+                    was["body"] = body
                 continue
             d["rows"].append({"id": desk.new_id(d), "key": key, "subject": (m["subject"] or "(no subject)")[:150], "from": m["sender"][:80],
-                              "minutes": n, "counted": counted, "state": "to read", "on": kd.today().isoformat()})
+                              "minutes": n, "counted": counted, "body": body, "state": "to read", "on": kd.today().isoformat()})
         old = (kd.today() - dt.timedelta(days=90)).isoformat()
         d["rows"] = [r for r in d["rows"] if r["state"] == "to read" or r.get("done", "") > old]
         desk.save(path, d, prog)

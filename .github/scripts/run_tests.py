@@ -65,7 +65,7 @@ SCHEDULED = False
 
 def run_one(path, timeout):
     started = time.time()
-    env = dict(scheduled_env() if SCHEDULED else os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
+    env = dict(scheduled_env() if SCHEDULED else os.environ, PYTHONUTF8="0" if os.environ.get("KIT_TEST_LOCALE") else "1", PYTHONDONTWRITEBYTECODE="1",
                KIT_OSV_URL="http://127.0.0.1:9")                 # no test looks anything up
     if PRIVATE_TMP:
         env["TMPDIR"] = PRIVATE_TMP

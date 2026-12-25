@@ -26,9 +26,17 @@ def data(path, raw, mode=None):
             mode = real.stat().st_mode & 0o777
         except OSError:
             pass
-    tmp = real.with_name(f".{real.name}.{os.getpid()}.{time.monotonic_ns() % 1_000_000_007}.tmp")
+    how = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    for n in range(20):                                       # a name nobody has: one that's there is another program's (1.9.4)
+        tmp = real.with_name(f".{real.name}.{os.getpid()}.{time.monotonic_ns() % 1_000_000_007}{f'-{n}' if n else ''}.tmp")
+        try:
+            fd = os.open(str(tmp), how, 0o666 if mode is None else 0o600)
+            break
+        except FileExistsError:
+            if n == 19:
+                raise
     try:
-        with open(os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666 if mode is None else 0o600), "wb") as f:
+        with open(fd, "wb") as f:
             f.write(raw)
         if mode is not None and os.name != "nt":
             os.chmod(tmp, mode)

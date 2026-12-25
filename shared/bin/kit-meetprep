@@ -156,15 +156,20 @@ def calendar_events(days):
         evs = None
     if evs is None:
         return [], "the calendar didn't answer (is Outlook running?)"
-    out = []
-    for e in evs if isinstance(evs, list) else []:
+    evs = evs["events"] if isinstance(evs, dict) and isinstance(evs.get("events"), list) else evs
+    if not isinstance(evs, list):
+        return [], "the calendar's answer isn't a list of events, so it wasn't read"
+    out, odd = [], 0
+    for e in evs:
         try:
             start = dt.datetime.fromisoformat(str(e.get("start")))
             end = dt.datetime.fromisoformat(str(e.get("end"))) if e.get("end") else start
         except (ValueError, AttributeError):
+            odd += 1
             continue
         out.append(dict(e, start=start.replace(tzinfo=None), end=end.replace(tzinfo=None)))
-    return out, "from your calendar (kitcal), read only"
+    return out, (f"{odd} of the calendar's {len(evs)} entries couldn't be read, so a meeting may be missing here" if odd else
+                 "from your calendar (kitcal), read only")
 
 
 def match_project(title):
@@ -716,13 +721,15 @@ def reply_of(keys, replies):
     return found
 
 
-def quorum(e, title, needs, roles, said, alone=True):
+def quorum(e, title, needs, roles, said, alone=True, only=True):
     """One meeting's record: {"ready", "roles": [{role, state, by, note}], "missing": [...]}. ALONE: it's the only one
-    with this title that day, so a yes written down with no time is for it (1.8.47)."""
+    with this title that day, so a yes written down with no time is for it (1.8.47); ONLY: the only one at that time, so
+    one with the time is (1.9.4)."""
     replies = [r for r in (e.get("replies") or (e["attendees"] if isinstance(e.get("attendees"), list) else []))
                if isinstance(r, dict)]
     known = any(str(r.get("response") or r.get("status") or "") for r in replies)
-    yes = list(said.get((e["start"].date(), e["start"].strftime("%H:%M"), title.lower()), []))
+    timed = said.get((e["start"].date(), e["start"].strftime("%H:%M"), title.lower()), [])
+    yes = list(timed) if only else []
     dayonly = said.get((e["start"].date(), "", title.lower()), [])
     yes += dayonly if alone else []
     rows, missing, unsure = [], [], False
@@ -761,6 +768,8 @@ def quorum(e, title, needs, roles, said, alone=True):
                            + ("" if len(names) > 1 else f": {got[0]['note'] or got[0]['state']}"))
     if missing and dayonly and not alone:
         missing.append("a yes written for this day doesn't say which of its meetings: add the time to it in quorum.md")
+    if missing and timed and not only:
+        missing.append("a yes written for this time doesn't say which of the meetings then: write the role's reply on the invitation itself")
     return {"title": title, "start": e["start"].isoformat(timespec="minutes"), "ready": not missing, "roles": rows,
             "missing": missing, "unsure": bool(missing) and unsure}
 
@@ -814,16 +823,19 @@ def cmd_quorum(args):
     for e in events:                     # the whole day's, one already over among them
         for m in meetings:
             if m.lower() in str(e.get("subject") or e.get("title") or "").lower() and not e.get("all_day"):
-                same_day.setdefault((e["start"].date(), m), set()).add(e["start"])
+                same_day.setdefault((e["start"].date(), m), set()).add((e["start"], str(e.get("subject") or e.get("title")).lower(), str(e.get("end"))))
     for e, name in found:
-        recs.append(quorum(e, name, meetings[name], roles, said, len(same_day.get((e["start"].date(), name), ())) < 2))
+        then = same_day.get((e["start"].date(), name), ())
+        recs.append(quorum(e, name, meetings[name], roles, said, len(then) < 2, sum(s == e["start"] for s, _t, _e in then) < 2))
     short = [r for r in recs if not r["ready"]]
+    partly = "couldn't be read" in note
     if args.json_out:
-        print(json.dumps({"days": days, "checked": True, "note": note, "meetings": recs}, indent=2))
-        return 1 if short else 0
+        print(json.dumps({"days": days, "checked": not partly, "note": note, "meetings": recs}, indent=2))
+        return 1 if short or partly else 0
     if args.brief:
-        if short:
+        if short or partly:
             print("Decision meetings without a quorum [work]")
+            print(f"- [work] Not all checked: {note}\n" if partly else "", end="")
             for r in short:
                 print(f"- [work] {r['title']}, {dt.datetime.fromisoformat(r['start']):%a %d-%b %H:%M}: "
                       f"{'not known yet' if r['unsure'] else 'short'}: {'; '.join(r['missing'])}")
@@ -840,7 +852,7 @@ def cmd_quorum(args):
                   + (f"; {x['note']}" if x["note"] else ""))
         for m in r["missing"]:
             print(f"  Needed: {m}")
-    return 1 if short else 0
+    return 1 if short or partly else 0
 
 
 def cmd_lengths(args):

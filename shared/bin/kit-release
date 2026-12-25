@@ -3,6 +3,14 @@
 
   kit-release VERSION [--date YYYY-MM-DD] [--dry-run] [--out DIR] [--no-zip] [--build-docs CMD]
               [--trailer LINE ...]
+  kit-release check [--quick] [--only STEP] [--ref COMMIT] [--json]
+                                      tries what's committed the way GitHub does, in a clean copy of its own, before
+                                      anything is pushed (1.9.4): the checks, the code checker, the registry, the PPM
+                                      Express server by itself, and every test on this Python, on Python 3.8, and as
+                                      Windows reads text. What can't be tried here is said, never counted as passed
+  kit-release VERSION --check --publish
+                                      the whole release in one command: tried like that first, and only when it passes
+                                      is it cut and published
 
 In one go, from the clone this tool sits in (or --repo DIR):
   1. checks: a git clone on a branch, nothing uncommitted, VERSION newer than the current one (semantic versioning),
@@ -902,6 +910,10 @@ def sha256(path):
 def main(argv):
     if argv and argv[0] in ("claim", "claims", "unclaim", "next"):
         return claims_main(argv)
+    if argv[:1] == ["check"]:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_releasecheck
+        return kit_releasecheck.main(argv[1:], pathlib.Path(__file__).resolve().parents[2])
     ap = argparse.ArgumentParser(prog="kit-release", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("version")
@@ -912,6 +924,7 @@ def main(argv):
     ap.add_argument("--repo", help="the clone (default: the one this tool is in)")
     ap.add_argument("--trailer", action="append", default=[], help="a line for the end of the commit message")
     ap.add_argument("--build-docs", help="a command that rebuilds docs/'s Word and PDF copies (run after the edits)")
+    ap.add_argument("--check", action="store_true", help="first try what's committed the way GitHub does; stop if it fails")
     ap.add_argument("--publish", action="store_true", help="after the cut: scan, push the branch, the tag, the release")
     ap.add_argument("--publish-only", action="store_true", help="publish a release already cut (its tag exists)")
     ap.add_argument("--remote", default="origin", help="the remote to publish to (default origin)")
@@ -972,6 +985,16 @@ def main(argv):
         print("kit-release: dry run; nothing changed")
         return 0
 
+    if a.check:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_releasecheck
+        print("Trying it the way GitHub does (about 40 minutes):")
+        if not kit_releasecheck.run(repo)["ok"]:
+            print("kit-release: it doesn't pass, so nothing was cut or pushed", file=sys.stderr)
+            return 1
+        if git(repo, "status", "--porcelain", "--untracked-files=no"):
+            print("kit-release: something changed in the clone while it was being tried, so nothing was cut", file=sys.stderr)
+            return 1
     before = {f: (repo / f).read_bytes() for f in edits}
     committed = False
     try:

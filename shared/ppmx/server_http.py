@@ -21,6 +21,7 @@ field names sent.
 """
 import datetime
 import json
+import sys
 import time
 import uuid
 
@@ -124,9 +125,12 @@ def make_app(settings=None, client=None, log=None):
             if reply is not None:
                 replies.append(reply)
             if settings.audit and facts:
-                log({"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-                     "rid": rid, "ip": ip[:64], "user": who, **facts,
-                     "ms": round((time.monotonic() - started) * 1000)})
+                try:
+                    log({"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                         "rid": rid, "ip": ip[:64], "user": who, **facts,
+                         "ms": round((time.monotonic() - started) * 1000)})
+                except Exception as e:  # noqa: BLE001 - the work is done: the caller hears so, as on standard input (1.9.4)
+                    print(f"ppmx: the audit log couldn't be written ({type(e).__name__}) for request {rid}", file=sys.stderr, flush=True)
         if not replies:
             return respond(start_response, 202)
         return respond(start_response, 200, replies if isinstance(msg, list) else replies[0])

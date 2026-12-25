@@ -9,6 +9,7 @@ folder; the skills matrix is the one private to you, in Kit's folder.
   cmd_duties(argv)       kit-teammap duties: duties with no owner, no backup, or two
   cmd_skills(argv)       kit-teammap skills: the team's skills against what the quarter needs (owner-only)
 """
+import io
 import csv
 import datetime as dt
 import importlib.machinery
@@ -94,11 +95,14 @@ staging uat dr backup shared internal external public private new existing legac
 large per for and the with only""".split())
 
 
+SITE_SAID = re.compile(r"(?i)\b(?:site|location|region|data ?cent(?:er|re)|dc)\s*[:=]\s*([\w][\w .-]{1,30})")
+
+
 def strange_place(b, rows):
     """A place written under a box that the inventory has nowhere, or "" (1.9.3: only places another row had were looked for). It's
     said to be one ("Site: Dayton", "in Dayton"), or it's a line or part of its own: a capital, letters only, three words at most, and
     none of them in what the inventory says about the thing itself."""
-    said = re.search(r"(?i)\b(?:site|location|region|data ?cent(?:er|re)|dc)\s*[:=]\s*([\w][\w .-]{1,30})", b["under"]) or \
+    said = SITE_SAID.search(b["under"]) or \
         re.search(r"\b(?:in|at)\s+([A-Z][\w-]+(?: [A-Z][\w-]+){0,2})\s*$", b["under"])
     if said:
         return said.group(1).strip()
@@ -140,7 +144,9 @@ def cmd_diagram(argv):
         say = b["say"].lower()
         if place:
             sites = {(r.get(place) or "").strip() for rs in inv.values() for r in rs} - {""}
-            named = {s for s in sites if re.search(rf"(?<!\w){re.escape(s.lower())}(?!\w)", say)}
+            told = SITE_SAID.search(b["under"])                  # what the box says is its site, before any place in its own name (1.9.4)
+            there = told.group(1).lower() if told else re.sub(rf"(?<!\w){re.escape(b['name'].lower())}(?!\w)", " ", say)
+            named = {s for s in sites if re.search(rf"(?<!\w){re.escape(s.lower())}(?!\w)", there)}
             real = {(r.get(place) or "").strip() for r in got} - {""}
             if named and real - named:
                 differ.append((b, f"the diagram says {', '.join(sorted(named))}; the inventory says {', '.join(sorted(real))}"))
@@ -177,11 +183,17 @@ def cmd_domains(argv):
     path, prog = ad.store("domains"), "kit-cmdb"
     sub = argv.pop(0) if argv[:1] and argv[0] in ("set", "from", "drop", "used") else "list"
     if sub == "from":
-        if len(argv) != 1 or not pathlib.Path(argv[0]).expanduser().is_file():
-            raise desk.Fail(f"{prog} domains from FILE.csv (columns like domain, owner, dcs, retires, forest)")
-        p = pathlib.Path(argv[0]).expanduser()
-        cols, rows = tool("kit-cmdb").read_csv(p.read_text(encoding="utf-8-sig", errors="replace"))
-        at = columns(cols, DOMAIN_COLUMNS)
+        if len([a for a in argv if a != "--check"]) != 1 or not pathlib.Path(next(a for a in argv if a != "--check")).expanduser().is_file():
+            raise desk.Fail(f"{prog} domains from FILE.csv [--check] (columns like domain, owner, dcs, retires, forest)")
+        p = pathlib.Path(next(a for a in argv if a != "--check")).expanduser()
+        text, look = p.read_text(encoding="utf-8-sig", errors="replace"), desk.flag(argv, "--check")
+        heads = next(csv.reader(io.StringIO(text)), [])
+        plain = [norm(h) for h in heads if norm(h)]
+        twice = sorted({h.strip() for h in heads if plain.count(norm(h)) > 1})
+        if twice:                                            # the second would quietly take the first one's place (1.9.4)
+            raise desk.Fail(f"{p.name} has more than one column called {', '.join(twice)}, so nothing was taken in: give each its own name")
+        cols, rows = tool("kit-cmdb").read_csv(text)
+        at = columns(cols, DOMAIN_COLUMNS, ("name",))
         if "name" not in at:
             raise desk.Fail(f"no column of {p.name} is the domain's name. It has {', '.join(cols.values()) or 'none'}: head the right one Domain")
         got, wrong = {}, []
@@ -199,6 +211,9 @@ def cmd_domains(argv):
                 wrong.append(f"rows {got[x['name']][0]} and {n} both have {x['name']}, and they differ")
         if wrong or not got:
             raise desk.Fail(f"nothing was taken in from {p.name}: " + ("; ".join(wrong[:6]) + (f"; and {len(wrong) - 6} more" if len(wrong) > 6 else "") if wrong else "no domain in it"))
+        if look:
+            print(f"{desk.plural(len(got), 'domain')} in {p.name}, by " + ", ".join(f"{k} from {cols[c]!r}" for k, c in at.items()) + ". Nothing was taken in: without --check it is.")
+            return 0
         d = desk.load(path, prog, {"rows": []}, True)
         for _n, x in got.values():
             put_domain(d, x, p.name)
@@ -260,12 +275,12 @@ DOMAIN_COLUMNS = {"name": ("domain", "domainname", "dnsname", "fqdn", "name"), "
                   "retires": ("retires", "retire", "retirement", "retirementdate", "decom", "decommission", "decomdate", "endoflife")}
 
 
-def columns(cols, wanted):
+def columns(cols, wanted, exact=()):
     """{field: the column that has it}: a heading that is one of its names, in the order they're listed, and only then one that has
-    one of its longer names in it. No column is taken twice, so where they stand in the file changes nothing (1.9.3)."""
+    one of its longer names in it (never for a field in EXACT: "Domain group" isn't the domain). No column is taken twice, so where they stand in the file changes nothing (1.9.3)."""
     out = {f: next(n for n in names if n in cols) for f, names in wanted.items() if any(n in cols for n in names)}
     for f, names in wanted.items():
-        if f not in out:
+        if f not in out and f not in exact:
             near = sorted({c for c in cols if c not in out.values() and any(len(n) > 4 and n in c for n in names)})
             if len(near) == 1:
                 out[f] = near[0]

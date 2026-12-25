@@ -25,6 +25,7 @@ class Run:
                 return ""
         self.folder, self.mode, self.pid = folder, word("mode") or "unknown", word("pid")
         self.shares = set(word("shares").split()) or {"all"}
+        self.run = word("run")                           # its KIT_RUN_ID, as undo and the costs know it (1.9.4)
         try:
             self.since = int(word("started") or folder.stat().st_mtime)
         except (ValueError, OSError):

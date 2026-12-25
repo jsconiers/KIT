@@ -209,8 +209,9 @@ def vkey(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "")) or (0,)
 
 
-def doc_files(proj, doc):
-    """{version: path} for the files in the project that are versions of DOC."""
+def doc_files(proj, doc, rows=()):
+    """{version: path} for the files in the project that are versions of DOC: by their names, and for one signed with a version its name
+    doesn't have, by the file the ledger's ROWS say it was (1.9.4)."""
     out = {}
     for base in (proj, proj / "drafts"):
         if base.is_dir():
@@ -219,6 +220,10 @@ def doc_files(proj, doc):
                     d, v = doc_and_version(p)
                     if d.lower() == doc.lower() and v:
                         out.setdefault(v, p)
+    for r in rows:
+        at = proj / r["file"] if r["file"] else None
+        if r["document"].lower() == doc.lower() and r["version"] and r["version"] not in out and at and at.is_file():
+            out[r["version"]] = at
     return out
 
 
@@ -226,23 +231,25 @@ def status(proj):
     required, rows = read_ledger(proj)
     out = []
     for doc, rs in sorted(by_doc(rows).items()):
-        files = doc_files(proj, doc)
+        files = doc_files(proj, doc, rs)
         versions = set(files) | {r["version"] for r in rs if r["version"]}
         latest = max(versions, key=vkey) if versions else ""
         # Each role by itself, against the file as it is now (1.9.3): the ledger keeps what was signed before an edit, and a role
         # that signed again since has signed this. A file that isn't there has nobody's signature.
         digest, signed = sha256(files[latest]) if latest in files else None, {}
         for r in (r for r in rs if r["version"] == latest):
-            good = digest is not None and r["sha256"] in ("", digest)
+            good = digest is not None and r["sha256"] == digest       # one with no SHA-256 can't be matched to any file (1.9.4)
             signed[r["role"].lower()] = (r["role"], good or signed.get(r["role"].lower(), ("", False))[1])
         on_latest = sorted(name for name, good in signed.values() if good)
-        edited = sorted(name for name, good in signed.values() if not good) if digest else []
+        blank = {r["role"].lower() for r in rs if r["version"] == latest and not r["sha256"]}
+        unmatched = sorted(name for k, (name, good) in signed.items() if not good and k in blank) if digest else []
+        edited = sorted(name for k, (name, good) in signed.items() if not good and k not in blank) if digest else []
         older = sorted({r["role"] for r in rs if r["version"] != latest} - {name for name, _g in signed.values()})
         missing = [x for x in required if x.lower() not in {y.lower() for y in on_latest}]
         out.append({"document": doc, "latest": latest, "latest_file": str(files.get(latest, "")),
                     "approved_latest_by": on_latest, "approved_older_only": older, "still_needed": missing,
-                    "signed_before_edit": edited, "latest_edited_since_approval": bool(edited), "file_missing": bool(latest) and digest is None,
-                    "approved": bool(on_latest) and not missing and not edited and digest is not None})
+                    "signed_before_edit": edited, "no_digest": unmatched, "latest_edited_since_approval": bool(edited), "file_missing": bool(latest) and digest is None,
+                    "approved": bool(on_latest) and not missing and not edited and not unmatched and digest is not None})
     return required, out
 
 
@@ -414,7 +421,7 @@ def packet(proj, adr):
         if key in seen:
             continue
         seen.add(key)
-        files = doc_files(proj, doc)
+        files = doc_files(proj, doc, rows)
         f = files.get(ver)
         signed = [r for r in rows if r["document"].lower() == doc.lower() and r["version"] == ver]
         digest = sha256(f) if f else ""

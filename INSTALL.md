@@ -930,6 +930,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   remote, does only the missing steps, and the branch, the tag, and the release always go to the same repository
   (1.8.41). RELEASE_SCAN_CMD and RELEASE_PUSH_CMD work with origin only. RELEASE_CHECKS="wait" holds the tag and the
   release until GitHub's checks on the commit pass (1.8.47).
+  `kit-release check` tries what's committed in a clean copy first, the way GitHub does, and `kit-release VERSION --check
+  --publish` cuts nothing when it doesn't pass (1.9.4).
 - **Vendor evaluations:** `kit-vendors new SLUG --title T --vendors "A, B"`, `kit-vendors questions SLUG
   --csv FILE` (for you to send), `kit-vendors import SLUG VENDOR FILE`, `kit-vendors score ...`, and
   `kit-vendors show SLUG`. Nothing is sent to a vendor.

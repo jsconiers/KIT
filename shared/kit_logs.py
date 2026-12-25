@@ -2,7 +2,8 @@
 
   trim(logs, limit, keep=2)   each .log, .err, and .out file past LIMIT bytes: its words go into NAME.1.gz (NAME.1.gz becomes
                               NAME.2.gz; KEEP of them) and the file starts again, empty, in place, so a program that has it open
-                              goes on writing to it. [(name, bytes it had)]. Data files (.jsonl, .json) are never touched
+                              goes on writing to it; one that nothing has open is moved aside instead, so a line that comes in
+                              meanwhile is in one or the other. [(name, bytes it had)]; FAILED gets (name, why). Data files (.jsonl, .json) are never touched
   growth(kit, logs)           [(name, bytes now, bytes a day)] for each log growing fast, from the sizes kept each day
   Folder(say, every)          repeats folded: say(line) passes the first of its kind on, then only a count, at the 10th, the 100th,
                               and so on, and what's left over at the end. Two lines are of one kind when only numbers, IDs, and
@@ -21,7 +22,9 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
+import time
 
 ENDS = (".log", ".err", ".out")
 FAST = 10_000_000                # bytes a day that's worth a line
@@ -44,34 +47,92 @@ def files(logs):
     return sorted(p for p in logs.glob("*") if p.suffix in ENDS and p.is_file() and not p.is_symlink()) if logs.is_dir() else []
 
 
-def trim(logs, limit, keep=2):
+def held(p):
+    """Whether a program has the file open: True, False, or None when the computer can't say."""
+    tool = shutil.which("lsof") or ("/usr/sbin/lsof" if os.path.exists("/usr/sbin/lsof") else None)
+    if not tool or os.name == "nt":
+        return None
+    try:
+        r = subprocess.run([tool, "-t", "--", str(p)], capture_output=True, text=True, timeout=30)
+        return bool(r.stdout.strip()) if r.returncode in (0, 1) else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _pack(src, tmp):
+    """SRC compressed to TMP; how many bytes were read."""
+    with open(os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=6) as out, open(src, "rb") as f:
+            shutil.copyfileobj(f, out, 1 << 20)
+            return f.tell()
+
+
+def _tail_to(src, at, dest):
+    """What's in SRC past AT goes to the end of DEST; where SRC ends now."""
+    with open(src, "rb") as f:
+        f.seek(at)
+        rest = f.read()
+    if rest:
+        with open(dest, "ab") as f:
+            f.write(rest)
+    return at + len(rest)
+
+
+def trim(logs, limit, keep=2, failed=None):
     done = []
     for p in files(logs) if limit else []:
+        tmp, aside = p.with_name(f".{p.name}.{os.getpid()}.gz.tmp"), p.with_name(f".{p.name}.{os.getpid()}.old")
         try:
             size, mode = p.stat().st_size, p.stat().st_mode & 0o777
             if size <= limit:
                 continue
-            tmp = p.with_name(f".{p.name}.{os.getpid()}.gz.tmp")
-            with open(p, "rb") as src, gzip.GzipFile(filename="", mode="wb", fileobj=open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb"), compresslevel=6) as out:
-                raw = out.fileobj
-                shutil.copyfileobj(src, out, 1 << 20)
-                read = src.tell()
-            raw.close()
+            free = held(p) is False
+            if free:                                      # nothing has it open: a program that opens it from here on makes a new one
+                os.replace(p, aside)
+                with open(os.open(str(p), os.O_WRONLY | os.O_CREAT | os.O_APPEND, mode), "ab"):
+                    pass
+                os.chmod(p, mode)
+            src = aside if free else p
+            read = _pack(src, tmp)
+            os.chmod(tmp, mode)
             for n in range(keep - 1, 0, -1):
                 old = p.with_name(f"{p.name}.{n}.gz")
                 if old.exists():
                     os.replace(old, p.with_name(f"{p.name}.{n + 1}.gz"))
-            os.chmod(tmp, mode)
             os.replace(tmp, p.with_name(f"{p.name}.1.gz"))
-            with open(p, "r+b") as f:                     # in place: the program that has it open appends to the same file
-                f.seek(read)
-                rest = f.read()                           # what came in while it was being copied
-                f.seek(0)
-                f.write(rest)
-                f.truncate()
+            if free:                                      # one that had opened it a moment before: what it added goes to the new one
+                for wait in (0, .05, .2):
+                    time.sleep(wait)
+                    read = _tail_to(aside, read, p)
+                aside.unlink()
+            else:                                         # in place: the program that has it open appends to the same file
+                with open(p, "r+b") as f:
+                    f.seek(read)
+                    kept = 0
+                    while True:                           # until nothing more has come in, and only then is it cut: the least there can be
+                        rest = f.read()                   # between the last look and the cut, though not nothing, with a file that's in use
+                        if not rest and os.fstat(f.fileno()).st_size <= read:
+                            break
+                        f.seek(kept)
+                        f.write(rest)
+                        f.flush()
+                        kept, read = kept + len(rest), read + len(rest)
+                        f.seek(read)
+                    f.truncate(kept)
             done.append((p.name, size))
         except OSError as e:
             note(e)
+            if failed is not None:
+                failed.append((p.name, e.strerror or type(e).__name__))
+            try:                                          # as it was: nothing of the log is lost
+                if aside.exists():
+                    if p.exists() and p.stat().st_size:
+                        with open(aside, "ab") as f:
+                            f.write(p.read_bytes())
+                    os.replace(aside, p)
+                tmp.unlink()
+            except OSError:
+                pass
     return done
 
 

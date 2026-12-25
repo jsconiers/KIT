@@ -98,9 +98,11 @@ def find(d, name, required=True):
     n = norm(name)
     if not n:
         raise Fail("which person?")
-    exact = [p for p in d["people"] if n == norm(p["name"]) or n in [norm(a) for a in p.get("aliases", [])]]
-    if exact:
+    exact = [p for p in d["people"] if n == norm(p["name"])] or [p for p in d["people"] if n in [norm(a) for a in p.get("aliases", [])]]
+    if len(exact) == 1:                      # somebody's own name comes before anybody's alias (1.9.4)
         return exact[0]
+    if exact:
+        raise Fail(f"more than one person goes by {name!r}: " + ", ".join(p["name"] for p in exact))
     # A first name, or a first and last with something between them ("Alex Green" for Alex J. Green). Part of a longer surname isn't
     # that person (1.9.3: a call to Alex Green went down as Alex Greenson's).
     words = n.split()
@@ -269,6 +271,17 @@ def apply_fields(p, argv):
         p.pop("work", None)
 
 
+def clash(d, p):
+    """Stop when an alias of P's is somebody else's name or alias, or P's name is somebody's alias."""
+    for o in d["people"]:
+        if o is p:
+            continue
+        theirs = {norm(o["name"])} | {norm(a) for a in o.get("aliases", [])}
+        both = [a for a in [p["name"], *p.get("aliases", [])] if norm(a) in theirs]
+        if both:
+            raise Fail(f"{both[0]!r} is already {o['name']}'s: one name can't mean two people (kit-touch set NAME --alias \"...\" changes them)")
+
+
 def cmd_add(argv):
     argv = list(argv)
     d = load()
@@ -280,6 +293,7 @@ def cmd_add(argv):
     if find(d, name, required=False) and norm(find(d, name, required=False)["name"]) == norm(name):
         raise Fail(f"already tracking {name} (kit-touch set {name} --every N changes the rhythm)")
     p["name"] = re.sub(r"\s+", " ", name)[:60]
+    clash(d, p)
     d["people"].append(p)
     save(d)
     print(f"Tracking {p['name']}: every {p['every']} days by {p['how']}." + (" [work]" if p.get("work") else ""))
@@ -633,31 +647,45 @@ def said_in(name, title, known):
     return any(re.search(r"(?i)(?<![\w'])" + re.escape(x) + r"(?![\w])", title) for x in [name] + ([first] if alone and len(first) > 2 else []))
 
 
+def person_of(said):
+    """The words of a name as a calendar gives it: "Blue, Casey <c@example.com>" and "casey.blue@example.com" are both casey and blue."""
+    s = str(said or "")
+    s = re.sub(r"<[^>]*>|\([^)]*\)", " ", s).strip() or s
+    return frozenset(w for w in norm(re.sub(r"[._,-]", " ", s.split("@")[0])).split() if not w.isdigit())
+
+
 def coming(e):
-    """(the names of who's invited, or None when the calendar gives none; how many, 0 when it doesn't say)."""
+    """(who's invited, each as the words of their name, or None when the calendar gives none; how many, 0 when it doesn't say)."""
     a = e.get("replies") or e.get("attendees")
     if not isinstance(a, list):
         return None, int(a or 0)
-    names = [x if isinstance(x, str) else str(x.get("name") or x.get("email") or "") for x in a if isinstance(x, (str, dict))]
-    return [norm(re.sub(r"[._]", " ", n.split("@")[0])) for n in names if n], len(a)
+    who = [person_of(x if isinstance(x, str) else x.get("name") or x.get("email")) for x in a if isinstance(x, (str, dict))]
+    return who, len(a)
 
 
-def suits(r, title, there, known, names, n):
+def suits(r, title, there, known, names, n, also=None):
     """Whether what's saved can come up there. What's only for the two of you, or not with someone, waits when the calendar doesn't
-    say who's coming (1.9.3)."""
+    say who's coming (1.9.3), and when it gives someone only a first name or an address, who could be them (1.9.4)."""
     if r["alone"] and (len(there) > 1 or n > 2 or n == 0):
         return False
     if any(said_in(x, title, known | {x}) for x in r["not_with"]):
         return False
-    if r["not_with"] and (names is None and n != 2 or names is not None and any(norm(x) in names for x in r["not_with"])):
-        return False
+    if r["not_with"]:
+        if names is None:
+            return n == 2
+        for x in r["not_with"]:
+            goes_by = [person_of(a) for a in [x, *(also or {}).get(norm(x), [])]]
+            if any(w and (w <= got or got <= w) for w in goes_by for got in names):
+                return False
+        if any(len(got) < 2 and not any(got & person_of(k) for k in known) for got in names):
+            return False
     return True
 
 
 def topics_for(d, events):
     """[(event, name, [what suits], how many were left out)] for the events that name someone you're saving things for."""
     known = {r["name"] for r in d.get("topics", [])} | {p["name"] for p in d["people"]}
-    out = []
+    also, out = {norm(p["name"]): p.get("aliases", []) for p in d["people"]}, []
     for e in events:
         title = str(e.get("title") or e.get("subject") or "")
         if e.get("all_day") or str(e.get("my_response") or "").lower() in ("declined", "decline"):
@@ -668,7 +696,7 @@ def topics_for(d, events):
             if name not in there:
                 continue
             mine = [r for r in d["topics"] if r["name"] == name]
-            fit = [r for r in mine if suits(r, title, there, known, names, n)]
+            fit = [r for r in mine if suits(r, title, there, known, names, n, also)]
             out.append((e, name, fit, len(mine) - len(fit)))
     return out
 

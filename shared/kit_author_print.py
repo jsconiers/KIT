@@ -6,6 +6,7 @@ kit-author's; who was sent a copy stays with the sales records, readable only by
 """
 import math
 import re
+import unicodedata
 
 from kit_author_base import Fail, fmt, opt, today
 from kit_author_books import books, find_book
@@ -46,6 +47,11 @@ def cmd_signatures(argv):
     return 1 if bad else 0
 
 
+def name_key(who):
+    """A name to compare, in any alphabet (1.9.4)."""
+    return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", who).casefold()))
+
+
 def cmd_courtesy(argv):
     argv = list(argv)
     again = "--again" in argv
@@ -63,8 +69,10 @@ def cmd_courtesy(argv):
         return 0
     if len(argv) != 1 or not who or not why or not n.isdigit() or not 1 <= int(n) <= 100:
         raise Fail('courtesy "TITLE" --to NAME --for "WHY" [--edition paperback] [--copies 1] [--again]')
-    b, n, key = find_book(books(), argv[0]), int(n), " ".join(re.findall(r"[a-z0-9]+", who.lower()))
-    had = [r for r in rows if r["book"] == b["title"] and " ".join(re.findall(r"[a-z0-9]+", r["to"].lower())) == key]
+    b, n, key = find_book(books(), argv[0]), int(n), name_key(who)
+    if not key:
+        raise Fail("who is it to? A name, with letters in it")
+    had = [r for r in rows if r["book"] == b["title"] and name_key(r["to"]) == key]
     if had and not again:
         raise Fail(f"{who} was sent {b['title']} already: {fmt(had[-1]['day'])}, {had[-1]['edition']}, {had[-1]['why']}. Nothing was noted; --again if it's meant")
     rows.append({"book": b["title"], "to": who[:80], "why": why[:200], "edition": ed[:40], "n": n, "day": today().isoformat()})

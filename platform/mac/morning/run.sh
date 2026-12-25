@@ -606,7 +606,7 @@ lock_take() {   # under the guard: take a lock if no run going shares anything w
   mkdir "$LOCKDIR" 2>/dev/null || return 1
   print -r -- "$SHARES" > "$LOCKDIR/shares"
   print -r -- "$LOCKTOKEN" > "$LOCKDIR/token"; echo $$ > "$LOCKDIR/pid"; print -r -- "$MODE" > "$LOCKDIR/mode"
-  date +%s > "$LOCKDIR/started"
+  date +%s > "$LOCKDIR/started"; print -r -- "$KIT_RUN_ID" > "$LOCKDIR/run"
 }
 lock_release() {   # under the guard: remove the lock only while it's this run's
   [ "$(cat "$LOCKDIR/token" 2>/dev/null)" = "$LOCKTOKEN" ] && rm -rf "$LOCKDIR"

@@ -877,6 +877,7 @@ function Enter-RunLock {   # under the guard: take a lock if no run going shares
     Set-Content -LiteralPath (Join-Path $LockDir "pid") -Value $PID -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $LockDir "mode") -Value $Mode -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $LockDir "started") -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $LockDir "run") -Value $env:KIT_RUN_ID -Encoding ASCII
     return $true
 }
 function Exit-RunLock {   # under the guard: remove the lock only while it's this run's

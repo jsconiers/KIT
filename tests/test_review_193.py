@@ -470,6 +470,516 @@ sys.exit(m.main(['--files', '--apply', '--yes']))"""
     return a[0] == 3 and "INCOMPLETE" in a[1] and b[0] == 0 and "step 1 changed" in b[1], (a, b)
 
 
+# ---- those fixed in 1.9.4 -------------------------------------------------------------------------------------------------------------
+
+def lib(k):
+    d = k.home / "lib"
+    (d / "artifacts/Atlas").mkdir(parents=True)
+    (d / "operations").mkdir()
+    k.put("memory/context/library.md", f"**Library root:** `{d}`\n")
+    return d
+
+
+def mail(at, words):
+    return f"From: News <n@example.com>\nTo: Pat <p@example.com>\nDate: Mon 21-Dec-2026 {at}\nSubject: FYI: notes\n" + "-" * 40 + "\n" + "word " * words + "\n"
+
+
+@case("N12", "Starting a queue timer without the delivered proposal")
+def _():
+    r = Kit().code("""m = cmd('kit-queue')
+import datetime as dt
+m.q.today = lambda: dt.date(2026, 12, 21)
+(m.q.KIT / 'briefs/2026-12-21.md').write_text('H1 proposed')
+m.went = lambda mode: ({'work'}, '2026-12-21T09')
+S = {'staged': {'k': {'title': '[work] T', 'id': 'H1', 'run': 'morning', 'at': '2026-12-21T08'}}, 'proposed': {}}
+m.load_auto = lambda: S
+m.save_auto = lambda s: None
+m.sides_ids = lambda mode: {'work': [], 'personal': ['H1']}
+print(m.promote('morning'))
+m.sides_ids = lambda mode: {'work': None}
+print(m.promote('morning'))
+import deliver
+print(deliver.receipt_sides({'sides': {'work': {'state': 'sent', 'text': 'nothing'}}}, {})['work']['proposals'])""")
+    return r[1].split() == ["0", "1", "[]"], r
+
+
+@case("S04", "Crediting a call to the wrong contact")
+def _():
+    k = Kit()
+    r = k.code("""m = cmd('kit-touch')
+d = {'people': [{'name': 'Pat Red', 'aliases': ['Alex Green']}, {'name': 'Alex Green'}, {'name': 'Lee Gray', 'aliases': ['Coach']}, {'name': 'Sam Tan', 'aliases': ['Coach']}]}
+print(m.find(d, 'Alex Green')['name'])
+try: m.find(d, 'Coach')
+except m.Fail as e: print('stopped', e)""")
+    k.run("kit-touch", "add", "Pat Red", "--alias", "Alex Green")
+    a = k.run("kit-touch", "add", "Alex Green")
+    k.run("kit-touch", "add", "Lee Gray")
+    return r[1].startswith("Alex Green\nstopped more than one") and a[0] == 1 and "already Pat Red's" in a[2], (r, a)
+
+
+@case("S05", "Finding an uninterrupted opening")
+def _():
+    k = Kit()
+    k.put("QUEUE.md", "# Queue\n\n## Pat\n\n- [ ] **Later** [unbroken 3 h] (firm) due 22-Dec-2026\n- [ ] **Now** [unbroken 2 h] due 21-Dec-2026\n")
+    full = [{"title": "F", "start": "2026-12-21T07:00", "end": "2026-12-21T19:00"}, {"title": "F", "start": "2026-12-22T06:00", "end": "2026-12-22T14:00"}, {"title": "F", "start": "2026-12-22T16:00", "end": "2026-12-22T21:30"}]
+    full += [{"title": "F", "start": f"2026-12-{d}T06:00", "end": f"2026-12-{d}T21:30"} for d in range(23, 30)]
+    r = k.run("kit-meetload", "fit", "--json", k.put("c.json", full), "--as-json")
+    return "2026-12-22T14" not in r[1] and '"to": "2026-12-22"' not in r[1] and r[1].strip().startswith("{"), r
+
+
+@case("S07", "One attendance confirmation covering two meetings")
+def _():
+    k = Kit()
+    out = []
+    for key, names, want in (("''", "AB", 0), ("'11:00'", "AB", 0), ("''", "A", 1), ("'11:00'", "AA", 2)):
+        f = k.put("c.json", [{"title": f"Board {n}", "start": "2026-12-21T11:00", "end": "2026-12-21T12:00"} for n in names])
+        r = k.code(f"m = cmd('kit-meetprep')\nimport datetime as dt\nm.quorum_rules = lambda x: ({{'board': [(1, ['ciso'])]}}, {{}}, {{(dt.date(2026, 12, 21), {key}, 'board'): ['ciso']}})\n"
+                   f"class A: json={str(f)!r}; from_config=False; ics=None; days=1; brief=False; json_out=True\nm.cmd_quorum(A)")
+        out.append((r[1].count('"ready": true') == want, key, names, r))
+    return all(x[0] for x in out), [x for x in out if not x[0]]
+
+
+@case("S12", "Comparing reproduced failures")
+def _():
+    r = Kit().code("""import kit_invent as i, kit_support as s
+inv = i.Inventor({'date', 'after'}, [], 1)
+f = lambda out='', err='': {'exit': 1, 'out': out, 'err': err}
+print([s.outcome(f(a), f(b), inv)['same'] for a, b in (('missing owner', 'bad quzz'), ('date after', 'date after'))],
+      s.outcome(f(err="ValueError: zork"), f(err="ValueError: blip"), inv)['same'], s.outcome(f(err="ValueError: zork"), f(err="KeyError: blip"), inv)['same'],
+      s.outcome(f('missing owner'), f('bad owner'), inv, 'owner')['same'])""")
+    return r[1].strip() == "[False, True] True False True", r
+
+
+@case("T13", "A retry can update another run's receipt")
+def _():
+    k = Kit()
+    r = k.code(f"""import deliver as d, json, pathlib, threading, time
+p = pathlib.Path({str(k.kit)!r}) / '.install/logs/delivery-morning.json'
+d.KIT = pathlib.Path({str(k.kit)!r})
+d.write_receipt(p, {{'job': 'A', 'sides': {{'work': {{'state': 'failed'}}}}}})
+real = json.loads
+def slow(*a, **kw):
+    got = real(*a, **kw)
+    if threading.current_thread() is not threading.main_thread():
+        time.sleep(.6)
+    return got
+json.loads = slow
+t = threading.Thread(target=lambda: d.merge_receipt(p, {{'work': {{'state': 'sent', 'channels': {{}}, 'proposals': ['H5']}}}}, 'A'))
+t.start(); time.sleep(.2)
+d.write_receipt(p, {{'job': 'B', 'sides': {{'work': {{'state': 'failed', 'proposals': ['H2']}}}}}})
+t.join()
+print(real(p.read_text()))
+print(d.merge_receipt(p, {{'work': {{'state': 'sent', 'channels': {{}}}}}}, 'A'), real(p.read_text())['sides']['work'])""")
+    a, b = (r[1].split("\n") + ["", ""])[:2]
+    return "'job': 'B'" in a and "H2" in a and "sent" not in a and b.startswith("False") and "H2" in b, r
+
+
+@case("T15", "The privacy map can report a false history result")
+def _():
+    k = Kit()
+
+    def g(*a):
+        return subprocess.run(["git", "-C", str(k.kit), "-c", "user.name=t", "-c", "user.email=t@example.com", *a], capture_output=True, env=k.env())
+    g("init", "-q")
+    g("commit", "-q", "--allow-empty", "-m", "a")
+    g("checkout", "-q", "-b", "other")
+    k.put("threads/dummy", "x")
+    g("add", "-f", "threads/dummy")
+    g("commit", "-q", "-m", "b")
+    g("checkout", "-q", "-")
+    r = k.code(f"import kit_privacy as p, pathlib\nprint(p._ignored(pathlib.Path({str(k.kit)!r}), ['threads', 'care']))")
+    return "'threads': 'in older history'" in r[1] and "'care': 'left out'" in r[1], r
+
+
+@case("T16", "Conversation restrictions can miss an attendee")
+def _():
+    r = Kit().code("""m = cmd('kit-touch')
+d = {'people': [{'name': 'Casey Blue', 'aliases': ['CB Boss']}], 'topics': [{'name': 'Alex Green', 'what': 'secret', 'alone': False, 'not_with': ['Casey Blue'], 'work': False}]}
+for who in (['Alex Green', 'Blue, Casey <c@example.com>', 'Pat Tan'], ['Alex Green', 'casey.blue@example.com', 'Pat Tan'], ['Alex Green', 'CB Boss', 'Pat Tan'], ['Alex Green', 'Casey', 'Pat Tan'],
+            ['Alex Green', 'x77@example.com', 'Pat Tan'], ['Alex Green', 'Dana Wu', 'Pat Tan']):
+    print([x['what'] for e, n, fit, k in m.topics_for(d, [{'title': 'Alex Green check-in', 'start': '2026-12-21T10:00', 'attendees': who}]) for x in fit])""")
+    return r[1].split("\n")[:6] == ["[]"] * 5 + ["['secret']"], r
+
+
+@case("T17", "Document approval can disagree with the current file")
+def _():
+    k = Kit()
+    p = lib(k) / "artifacts/Atlas"
+    (p / "Design-v1.md").write_text("x")
+    k.run("kit-signoff", "add", "Atlas", "Design-v1.md", "--by", "ARB", "--write")
+    good = k.run("kit-signoff", "status", "Atlas", "--json")
+    led = next(f for f in p.iterdir() if f.name.lower().startswith("sign"))
+    import hashlib
+    led.write_text(led.read_text().replace(hashlib.sha256(b"x").hexdigest(), ""))
+    (p / "Design-v1.md").write_text("edited")
+    r = k.run("kit-signoff", "status", "Atlas", "--json")
+    a, b = (json.loads(x[1])["documents"][0] for x in (good, r))
+    return a["approved"] and not b["approved"] and b["no_digest"] == ["ARB"], (a, b)
+
+
+@case("T18", "An unavailable calendar can look like an empty day")
+def _():
+    out = []
+    for said, rc, checked in (({"events": [{"title": "Board", "start": "bad"}]}, 1, False), ({"oops": 1}, 1, False), ([], 0, True), ({"events": []}, 0, True)):
+        r = Kit().code(f"""import json
+m = cmd('kit-meetprep')
+m.calendar_command = lambda k: ['kitcal']
+class R: returncode, stdout = 0, {json.dumps(said)!r}
+m.subprocess.run = lambda *a, **kw: R
+m.quorum_rules = lambda x: ({{'board': [(1, ['CISO'])]}}, {{}}, {{}})
+class A: json=None; from_config=False; ics=None; days=1; brief=False; json_out=True
+rc = m.cmd_quorum(A)
+print('exit', rc)""")
+        out.append((f"exit {rc}" in r[1] and f'"checked": {str(checked).lower()}' in r[1], r))
+    return all(x[0] for x in out), [x for x in out if not x[0]]
+
+
+@case("T20", "An unrelated guard hides an extension compatibility error")
+def _():
+    r = Kit().code("""import ast, kit_extensions as e
+class M: names = {'here'}; open = False; calls = {}
+class R:
+    def module(self, n): return M if n == 'kit_x' else None
+    def __getattr__(self, n): return lambda *a, **k: None
+use = 'import kit_x\\ndef a():\\n    return kit_x.gone(1)\\n'
+for more in ('def b(kit_x):\\n    kit_x.gone = 1\\n', 'kit_x.gone = 1\\n'):
+    print('gone' in str(e.python_file(R(), ast.parse(use + more), set())))""")
+    return r[1].split() == ["True", "False"], r
+
+
+@case("T27", "The gap finder can offer time inside a meeting")
+def _():
+    k = Kit()
+    k.put("QUEUE.md", "# Queue\n\n## Pat\n\n- [ ] **X** (10 min)\n")
+    ev = [{"subject": "A", "start": "2026-12-21T08:30", "end": "2026-12-21T09:15"}, {"subject": "B", "start": "2026-12-21T08:30", "end": "2026-12-21T11:15"}]
+    ev += [{"title": "Same", "start": "2026-12-21T08:40", "end": "2026-12-21T09:00"}, {"title": "Same", "start": "2026-12-21T08:40", "end": "2026-12-21T11:15"}]
+    out = [k.run("kit-meetload", "gap", "--json", k.put("c.json", x), "--as-json") for x in (ev, ev[::-1])]
+    return all('"from": "11:15"' in r[1] for r in out), out
+
+
+@case("T33", "An owner-name column can collapse several domains")
+def _():
+    k = Kit()
+    lib(k)
+    twice = k.run("kit-cmdb", "domains", "from", k.put("a.csv", "Domain,Domain,DCs\na.example.com,b.example.com,2\n"))
+    group = k.run("kit-cmdb", "domains", "from", k.put("b.csv", "Domain Group,DCs\nEast,2\n"))
+    good = k.put("c.csv", "Domain,Owner Name,DCs\na.example.com,Ops,2\n")
+    look = k.run("kit-cmdb", "domains", "from", good, "--check")
+    none = k.run("kit-cmdb", "domains")
+    kept = k.run("kit-cmdb", "domains", "from", good)
+    return twice[0] == 1 and "more than one column called Domain" in twice[2] and group[0] == 1 and look[0] == 0 and "name from 'Domain'" in look[1] and "No domains yet" in none[1] and kept[0] == 0, (twice, group, look, none, kept)
+
+
+@case("T35", "Diagram comparison can miss a site difference")
+def _():
+    k = Kit()
+    lib(k)
+    box = '<mxfile><diagram name="P"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Toledo Orders{}" vertex="1" parent="1"><mxGeometry x="0" y="0" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
+    f = k.put("i.csv", "Name,Site\nToledo Orders,Toledo\nBilling,Dayton\n")
+    out = [k.run("kit-cmdb", "diagram", k.put("d.drawio", box.format(x)), "--export", f) for x in ("&lt;br&gt;Site: Dayton", "&lt;br&gt;Site: Akron", "&lt;br&gt;Site: Toledo")]
+    return "the diagram says Dayton" in out[0][1] and "Akron" in out[1][1] and "the diagram says" not in out[2][1], out
+
+
+@case("V17", "A cost log can contain the opening sentence of a private section")
+def _():
+    k = Kit()
+    k.put("briefs/extra-private.txt", "ZORKMARK is the first thing it says. And more of it.\n")
+    k.put("briefs/extra-ok.txt", "## Weather\n- cold today\n")
+    b = k.put("briefs/2026-12-21.md", "## Weather\ncold\n")
+    r = k.code(f"import kit_sectioncost as s\ns.keep({str(k.kit)!r}, 'morning', {str(b)!r}, '2026-12-21')\nprint(open({str(k.kit)!r} + '/' + str(s.LOG)).read())")
+    return "ZORK" not in r[1] and "(private)" in r[1] and "weather" in r[1].lower(), r
+
+
+@case("V18", "Section costs can exceed the recorded run cost")
+def _():
+    k = Kit()
+    for n in "ab":
+        k.put(f"briefs/extra-{n}.txt", f"## Part {n}\n" + "word " * 100 + "\n")
+    b = k.put("briefs/2026-12-21.md", "## Part a\nshort one\n\n## Part b\nshort two\n")
+    r = k.code(f"""import kit_sectioncost as s
+s.keep({str(k.kit)!r}, 'morning', {str(b)!r}, '2026-12-21')
+rows, tot = s.table({str(k.kit)!r}, [{{'mode': 'morning', 'date': '2026-12-21', 'cost_usd': 1.0, 'input_tokens': 140, 'output_tokens': 10}}])
+print(round(sum(x['usd'] for x in rows), 4) <= 1.0, round(tot['usd'], 4))""")
+    return r[1].split() == ["True", "1.0"], r
+
+
+@case("V19", "A second brief can take credit for the first brief's costs")
+def _():
+    k = Kit()
+    for n in "AB":
+        b = k.put("briefs/2026-12-21.md", f"## Part {n}\nsome words here\n")
+        k.code(f"import kit_sectioncost as s\ns.keep({str(k.kit)!r}, 'morning', {str(b)!r}, '2026-12-21')", KIT_RUN_ID=f"morning-{n}")
+    r = k.code(f"""import kit_sectioncost as s
+run = lambda i, usd: {{'mode': 'morning', 'date': '2026-12-21', 'cost_usd': usd, 'output_tokens': 10, 'input_tokens': 10, **({{'run_id': i}} if i else {{}})}}
+f = lambda *a: {{x['section'].lower() for x in s.table({str(k.kit)!r}, list(a))[0]}}
+print(sorted(f(run('morning-A', 1))), sorted(f(run('morning-B', 1))), f(run('', 1)))""")
+    return r[1].strip() == "['part a'] ['part b'] set()", r
+
+
+@case("V20", "Log rotation can lose a concurrent append")
+def _():
+    k = Kit()
+    logs = k.kit / ".install/logs"
+    r = k.code(f"""import kit_logs, gzip, pathlib, subprocess, threading, time
+logs = pathlib.Path({str(logs)!r}); logs.mkdir(parents=True, exist_ok=True)
+for how in (False,):
+    p = logs / f'x{{how}}.log'
+    p.write_text('')
+    stop, n = [False], [0]
+    def write():
+        f = open(p, 'a') if how is not False else None
+        while not stop[0]:
+            line = f'{{n[0]:08d}} ' + 'z' * 90 + '\\n'
+            if f: f.write(line); f.flush()
+            else:
+                with open(p, 'a') as g: g.write(line)
+            n[0] += 1
+    kit_logs.held = lambda q, how=how: how
+    t = threading.Thread(target=write); t.start()
+    while p.stat().st_size < 300_000: time.sleep(.01)
+    for _ in range(3): kit_logs.trim(logs, 100_000, keep=9); time.sleep(.03)
+    stop[0] = True; t.join()
+    text = ''.join(gzip.open(q, 'rt').read() for q in logs.glob(f'x{{how}}.log.*.gz')) + p.read_text()
+    got = sorted(int(x[:8]) for x in text.splitlines())
+    print(how, got == list(range(n[0])), [q.name for q in logs.glob('.*')])""")
+    s = k.code(f"""import kit_logs, os, pathlib, gzip
+logs = pathlib.Path({str(logs)!r}); p = logs / 'held.log'; p.write_text('a' * 200_000 + chr(10))
+kit_logs.held = lambda q: True
+real, n = os.fstat, [0]
+def look(fd):                                       # a line comes in just as the end is looked at
+    n[0] += 1
+    if n[0] <= 3:
+        with open(p, 'a') as f: f.write(f'late {{n[0]}}' + chr(10))
+    return real(fd)
+kit_logs.os.fstat = look
+kit_logs.trim(logs, 100_000)
+os.fstat = real
+print(p.read_text().split(), p.stat().st_size)""")
+    return r[1].startswith("False True []") and s[1].strip() == "['late', '1', 'late', '2', 'late', '3'] 21", (r, s)
+
+
+@case("V21", "A failed log rotation looks like a clean scan")
+def _():
+    k = Kit()
+    p = k.put(".install/logs/big.log", "x" * 1_100_000)
+    r = k.code("""m = cmd('kit-logs')
+def full(*a, **kw): raise OSError(28, 'No space left on device')
+m.kit_logs._pack = full
+sys.exit(m.cmd_trim(['--limit', '1']))""")
+    return r[0] == 1 and "NOT trimmed (No space left on device)" in r[1] and "No log is past" not in r[1] and p.stat().st_size == 1_100_000 and len(list(p.parent.glob("*big*"))) == 1, r
+
+
+@case("V22", "Following a run can hide the newest step")
+def _():
+    k = Kit()
+    r = k.code("""m = cmd('kit-tasks')
+import datetime as dt, json, pathlib, time
+logs = m.LOGS; (logs / 'steps').mkdir(parents=True)
+now = dt.datetime.now(); day = now.date().isoformat()
+class Run: mode, since, run = 'morning', time.time() - 60, 'morning-2'
+S, L = logs / 'steps' / f'{day}-morning.jsonl', logs / f'{day}.log'
+st = lambda n, at, run: json.dumps({'ts': at.isoformat(timespec='seconds'), 'step': n, 'status': 'ok', 'detail': '', 'run': run}) + '\\n'
+S.write_text(st('earlier', now - dt.timedelta(minutes=30), 'morning-1'))
+L.write_text(f"== {now:%a %b %d %H:%M:%S} EST {now:%Y} start morning\\n")
+a, seen = m.steps_since(Run, {})
+with open(S, 'a') as f: f.write(st('newest', now, 'morning-2'))
+b, seen = m.steps_since(Run, seen)
+with open(L, 'a') as f: f.write(f"== {now:%a %b %d %H:%M:%S} EST {now:%Y} end morning\\n")
+c, seen = m.steps_since(Run, seen)
+print([x[7:] for x in a], [x[7:] for x in b], [x[7:] for x in c])""")
+    return r[1].strip() == "['start morning'] ['newest: ok'] ['end morning']", r
+
+
+@case("V23", "Stopping one run attributes other runs' edits to it")
+def _():
+    k = Kit()
+    a, b = k.put("morning.txt", "1"), k.put("journal.txt", "1")
+    for f, run in ((a, "morning-20261221-060000"), (b, "journal-20261221-060000")):
+        k.code("import kit_undo\nkit_undo.watch()\n" + write(f, "2") + "\n", KIT_RUN_ID=run, KIT_SCHEDULED="1")
+    out = []
+    for name in ("morning-20261221-060000", ""):
+        r = k.code(f"""m = cmd('kit-tasks')
+import time
+class Run: mode, since, run, pid, folder = 'morning', time.time() - 600, {name!r}, '99999999', m.KIT / 'none'
+m.one_run = lambda *a: Run
+m.kit_runs.whose = lambda r: ''
+m.family = lambda p: []
+m.LOGS.mkdir(parents=True, exist_ok=True)
+m.cmd_stop(['--yes'])""")
+        out.append(("morning.txt" in r[1] and "journal.txt" not in r[1], r))
+    return all(x[0] for x in out), out
+
+
+@case("V24", "The shared save helper removes a temporary file it did not create")
+def _():
+    k = Kit()
+    r = k.code(f"""import kit_save, os, pathlib, time
+time.monotonic_ns = lambda: 5
+d = pathlib.Path({str(k.kit)!r}); t = d / f'.n.{{os.getpid()}}.5.tmp'; t.write_text('theirs')
+kit_save.text(d / 'n', 'x')
+print(t.read_text(), (d / 'n').read_text(), len(list(d.glob('.n.*'))))""")
+    return r[1].split() == ["theirs", "x", "1"], r
+
+
+@case("V25", "An audit write failure can suppress an HTTP response")
+def _():
+    r = Kit().code("""from ppmx.server_http import make_app
+from ppmx.config import Settings
+import io, json
+def bad(x): raise OSError('full')
+app = make_app(Settings({'PPMX_BASE_URL': 'https://x.example.com/@t/v1.0'}), log=bad)
+b = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'ping'}).encode(); got = []
+out = app({'PATH_INFO': '/mcp', 'REQUEST_METHOD': 'POST', 'CONTENT_TYPE': 'application/json', 'CONTENT_LENGTH': str(len(b)), 'wsgi.input': io.BytesIO(b)}, lambda s, h: got.append(s))
+print(got, b''.join(out))""")
+    return "200" in r[1] and '"id"' in r[1] and "audit log couldn't be written" in r[2], r
+
+
+@case("V26", "Repeated service names hide ownership changes")
+def _():
+    k = Kit()
+    lib(k)
+    out = []
+    for one in ("Orders,Red\nOrders,Blue\n", "Orders,Blue\nOrders,Red\n"):
+        for two in ("Orders,Green\nOrders,Blue\n", "Orders,Blue\nOrders,Green\n"):
+            r = k.run("kit-cmdb", "owners", k.put("a.csv", "Service,Owner\n" + one), k.put("b.csv", "Service,Owner\n" + two))
+            out.append((r[0] == 1 and "Orders: Red to Green" in r[1] and "2 rows" in r[1], r))
+    same = k.run("kit-cmdb", "owners", k.put("a.csv", "Service,Owner\nOrders,Red\nOrders,Blue\n"), k.put("b.csv", "Service,Owner\nOrders,Blue\nOrders,Red\n"))
+    return all(x[0] for x in out) and same[0] == 0, (out, same)
+
+
+@case("V27", "Adoption can be credited to a future standard")
+def _():
+    k = Kit()
+    lib(k)
+    k.run("kit-lifecycle", "standards", "moved", "Log", "1", "--on", "2024-01-01")
+    k.run("kit-lifecycle", "standards", "moved", "Log", "2", "--on", "2025-01-01")
+    use = lambda on: k.run("kit-lifecycle", "used", "Log", "--project", "A", "--owner", "B", "--on", on)  # noqa: E731
+    a, none, early = use("2024-12-31"), k.run("kit-lifecycle", "unused"), use("2023-05-01")
+    b = use("2025-01-01")
+    return "Log 1:" in a[1] and none[0] == 1 and "NO USE RECORDED" in none[1] and early[0] == 1 and "wasn't adopted" in early[2] and "Log 2:" in b[1] and k.run("kit-lifecycle", "unused")[0] == 0, (a, none, early, b)
+
+
+@case("V28", "Unsupported duration units distort future estimates")
+def _():
+    r = Kit().code("""import kit_archlists as a, kit_desk
+out = []
+for t in ('5minutes', '5monkeys', '3 dayz', '', '40d', '2 weeks', '1 wk', '3 months', '1.5w'):
+    try: out.append(a.days_of(t))
+    except kit_desk.Fail: out.append(None)
+print(out)""")
+    return r[1].strip() == "[None, None, None, None, 40.0, 10.0, 5.0, 63.0, 7.5]", r
+
+
+@case("V29", "Glossary exports can replace owner files and leave stale output")
+def _():
+    k = Kit()
+    f = lib(k) / "artifacts/Atlas/brief.md"
+    term = "# B\n\nThe Recovery Time Objective (RTO) is set.\n"
+    f.write_text(term)
+    g = f.with_name("brief-glossary.html")
+    g.write_text("MINE")
+    a = k.run("kit-glossary", "page", f, "--write")
+    mine = g.read_text() == "MINE"
+    g.unlink()
+    k.run("kit-glossary", "page", f, "--write")
+    again = k.run("kit-glossary", "page", f, "--write")
+    f.write_text("# B\n\nPlain.\n")
+    k.run("kit-glossary", "page", f, "--write")
+    gone = not g.exists()
+    f.write_text(term)
+    k.run("kit-glossary", "page", f, "--write")
+    g.write_text(g.read_text().replace("Terms used", "My terms"))
+    f.write_text("# B\n\nPlain.\n")
+    b = k.run("kit-glossary", "page", f, "--write")
+    return a[0] == 1 and mine and again[0] == 0 and gone and g.exists() and "left alone" in b[1], (a, mine, again, gone, b)
+
+
+@case("V34", "Distinct recipients can share an empty name key")
+def _():
+    r = Kit().code("""import kit_author_print as p
+k = p.name_key
+print(k('王伟') != k('李娜'), k('王伟') == k(' 王伟 '), k('José Núñez') == k('jose\\u0301 nu\\u0301n\\u0303ez'), k('Jose') != k('José'), k('...') == '')""")
+    return r[1].split() == ["True"] * 5, r
+
+
+@case("V40", "A signed document can immediately appear missing")
+def _():
+    k = Kit()
+    p = lib(k) / "artifacts/Atlas"
+    (p / "Design.md").write_text("x")
+    k.run("kit-signoff", "add", "Atlas", "Design.md", "--by", "ARB", "--version", "1", "--write")
+    a = json.loads(k.run("kit-signoff", "status", "Atlas", "--json")[1])["documents"][0]
+    (p / "Design.md").write_text("y")
+    b = json.loads(k.run("kit-signoff", "status", "Atlas", "--json")[1])["documents"][0]
+    return a["approved"] and not a["file_missing"] and not b["approved"] and b["latest_edited_since_approval"], (a, b)
+
+
+@case("V41", "A second reading item can be silently marked read")
+def _():
+    k = Kit()
+    k.run("kit-triage", "read", k.put("m", mail("08:00", 230)))
+    k.run("kit-triage", "read", "done", "1")
+    r = k.run("kit-triage", "read", k.put("m", mail("12:00", 1040)))
+    again = k.run("kit-triage", "read", k.put("m", mail("12:00", 1040) + "=== message 2\n" + mail("08:00", 230)))
+    rows = json.loads(next(k.kit.rglob("inbox-reading.json")).read_text())["rows"]
+    return "Nothing" not in r[1] and len(rows) == 2 and [x["state"] for x in rows].count("to read") == 1, (r, again, rows)
+
+
+@case("V42", "The available-tools filter accepts partial names")
+def _():
+    k = Kit()
+    k.put("QUEUE.md", "# Queue\n\n## Pat\n\n- [ ] **Sign it** (10 min) [needs pen]\n- [ ] **Print it** (10 min) [needs laptop, printer]\n")
+    gap = lambda w: k.run("kit-meetload", "gap", "--minutes", "30", "--with", w)[1]  # noqa: E731
+    a, b, c, d = gap("pencil"), gap("pens"), gap("work laptop"), gap("the laptop and a printer")
+    return "Sign it (" not in a and "Sign it (" in b and "Print it (" not in c and "Print it (" in d, (a, b, c, d)
+
+
+@case("V43", "Two empty planning results break the JSON contract")
+def _():
+    k = Kit()
+    out = [k.run("kit-meetload", *a) for a in (("projects", "--json"), ("fit", "--as-json"))]
+    k.put("QUEUE.md", "# Queue\n\n## Pat\n\n- [ ] **One** [Atlas] due 21-Dec-2026\n")
+    cal = k.put("c.json", [])
+    more = [k.run("kit-meetload", *a) for a in (("projects", "--json"), ("fit", "--as-json", "--json", cal))]
+    lost = [set(json.loads(b[1])) - set(json.loads(a[1])) for a, b in zip(out, more)]
+    return all(r[0] == 0 for r in out) and not any(lost), (lost, out, more)
+
+
+@case("V44", "A reading item can get stuck halfway through task creation")
+def _():
+    out = []
+    for fail_at in (1, 2):
+        k = Kit()
+        k.run("kit-triage", "read", k.put("m", mail("08:00", 1)))
+        k.code(f"""import kit_dayparts, kit_desk
+m = cmd('kit-triage')
+real, n = kit_desk.save, [0]
+def save(*a):
+    n[0] += 1
+    if n[0] == {fail_at}: raise OSError('full')
+    return real(*a)
+kit_desk.save = save
+try: kit_dayparts.cmd_read(m, ['act', '1', 'Finish', 'it'])
+except OSError: print('failed')""")
+        r = k.run("kit-triage", "read", "act", "1", "Finish it")
+        rows = json.loads(next(k.kit.rglob("inbox-reading.json")).read_text())["rows"]
+        out.append((r[0] == 0 and (k.kit / "QUEUE.md").read_text().count("Finish it") == 1 and rows[0]["state"] == "to do", r, rows))
+    return all(x[0] for x in out), out
+
+
+@case("V45", "The shared date reader can choose the second date")
+def _():
+    r = Kit().code("import kit_day as d\nprint(*[d.within(t) for t in ('21-Dec-2026 through 2027-01-15', '2027-01-15 to 21-Dec-2026', 'v 2026-99-99, due 02-Feb-2027', 'none')])")
+    return r[1].split() == ["2026-12-21", "2027-01-15", "2027-02-02", "None"], r
+
+
+@case("V46", "Selecting a missing review test reports a pass")
+def _():
+    here = pathlib.Path(__file__).resolve()
+    out = [subprocess.run([sys.executable, str(here), *a], capture_output=True, text=True) for a in (["NOPE"], ["V45", "NOPE"], ["V45"])]
+    return [r.returncode for r in out] == [2, 2, 0] and "1 case(s), 0 failed" in out[2].stdout, [(r.returncode, r.stdout, r.stderr) for r in out]
+
+
 @case("LIST", "Every finding of the review that's been fixed has a case that can be run again")
 def _():
     gone = [x for x in missing() if x[0] == REVIEW]

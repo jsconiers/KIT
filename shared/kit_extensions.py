@@ -180,7 +180,9 @@ class Scopes:
                 self.binds.setdefault(n, set()).update(x.arg for x in getattr(a, "posonlyargs", []) + a.args + a.kwonlyargs + [v for v in (a.vararg, a.kwarg) if v])
             elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and not self.nothing(n):
                 self.binds.setdefault(self.function(n), set()).add(n.id)
-            elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name):
+
+        for n in ast.walk(tree):                               # setting it on the module itself, never on something local with its name (1.9.4)
+            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name) and not self.rebound(n, n.value.id):
                 self.set_on.add((n.value.id, n.attr))
 
     def function(self, n):

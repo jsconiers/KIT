@@ -63,16 +63,15 @@ def whole(text):
 
 
 def within(text):
-    s = str(text or "")
-    m = ISO.search(s)
-    try:
-        if m:
-            return dt.date(int(m[1]), int(m[2]), int(m[3]))
-        m = WRITTEN.search(s)
-        names = [x[:3].title() for x in MONTHS]
-        return dt.date(int(m[3]), names.index(m[2]) + 1, int(m[1])) if m and m[2] in names else None
-    except ValueError:
-        return None
+    s, names = str(text or ""), [x[:3].title() for x in MONTHS]
+    found = [(m.start(), int(m[1]), int(m[2]), int(m[3])) for m in ISO.finditer(s)]
+    found += [(m.start(), int(m[3]), names.index(m[2]) + 1, int(m[1])) for m in WRITTEN.finditer(s) if m[2] in names]
+    for _at, y, mo, d in sorted(found):                          # the first in the text, whichever way it's written (1.9.4)
+        try:
+            return dt.date(y, mo, d)
+        except ValueError:
+            continue
+    return None
 
 
 def weekday(word):

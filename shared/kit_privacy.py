@@ -123,7 +123,7 @@ def closed(name, folders):
 
 def _ignored(kit, names):
     """{name: "in history" | "in older history" | "left out" | "unknown" | "no history"}: whether Kit's git history has it: now, or
-    only in versions from before. A git that didn't answer is "unknown", never "left out" (1.9.3)."""
+    only in versions from before or on another branch (every one it can reach; 1.9.4). A git that didn't answer is "unknown", never "left out" (1.9.3)."""
     if not (kit / ".git").exists():
         return {n: "no history" for n in names}
 
@@ -137,7 +137,7 @@ def _ignored(kit, names):
     if now is None:
         return {n: "unknown" for n in names}
     under = lambda n, fs: any(f == n or f.startswith(n + "/") for f in fs)  # noqa: E731
-    older = files("log", "--all", "--diff-filter=D", "--no-renames", "--format=", "--name-only", "-z")
+    older = files("log", "--all", "-m", "--diff-filter=AD", "--no-renames", "--format=", "--name-only", "-z")
     return {n: "in history" if under(n, now) else "left out" if older is not None and not under(n, older)
             else "unknown" if older is None else "in older history" for n in names}
 

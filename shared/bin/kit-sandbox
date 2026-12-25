@@ -704,6 +704,11 @@ def cmd_bundle(a):
         for name, text in entries.items():         # the same text that was checked above
             z.writestr(name, text)
     os.chmod(dest, 0o600)
+    with zipfile.ZipFile(dest) as z:                   # and looked at once more as it was written, by itself (1.9.4)
+        there = {n: z.read(n).decode("utf-8", "replace") for n in z.namelist()}
+    if there != entries or kit_support.leftovers(there, [*files.values(), *files, *step[1:]], inv, "\n".join([SAME, *SAYS, *STEPS])):
+        dest.unlink()
+        raise Stop("the saved zip isn't what was checked, so it's been taken away")
     print(f"Saved {dest}. Read it through before you send it to anyone; Kit doesn't send it.")
     return 0 if how["same"] else 1
 

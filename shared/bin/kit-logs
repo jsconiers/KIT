@@ -63,12 +63,15 @@ def cmd_trim(argv):
     top, quiet = limit(argv), desk.flag(argv, "--quiet")
     desk.done(argv, f"{PROG} trim [--limit MB]")
     kit_logs.growth(KIT, LOGS)
-    done = kit_logs.trim(LOGS, top)
+    failed = []
+    done = kit_logs.trim(LOGS, top, failed=failed)
     for name, size in done:
         print(f"{name}: {mb(size)}, compressed to {name}.1.gz and started again.")
-    if not done and not quiet:
+    for name, why in failed:
+        print(f"{name}: NOT trimmed ({why}); it's as it was.")
+    if not done and not failed and not quiet:
         print("No log is past the limit." if top else "No limit is set (LOG_LIMIT_MB is 0).")
-    return 0
+    return 1 if failed else 0
 
 
 def cmd_errors(argv):

@@ -12,6 +12,7 @@ brief's. An estimate, good for comparing sections with each other, not for a bil
 """
 import datetime as dt
 import json
+import os
 import pathlib
 import re
 
@@ -49,14 +50,15 @@ def keep(kit, mode, brief, day):
         except OSError:
             continue
         got = parts(t)
-        first = next((ln for ln in t.splitlines() if ln.strip()), "")
-        title = next(iter(got), key(re.sub(r"^#+\s*", "", first)))
-        if title:
+        # One with no heading goes by its file's name: its first line may be what it says, and that's never kept (1.9.4).
+        title = next(iter(got), f"({f.stem[6:]})")
+        if words(t):
             given[title] = {"file": f.stem[6:], "words": words(t)}
-    row = {"date": day, "mode": mode, "wrote": parts(pathlib.Path(brief).read_text(encoding="utf-8", errors="replace")), "given": given}
+    run = os.environ.get("KIT_RUN_ID", "")
+    row = {"date": day, "mode": mode, "run": run, "wrote": parts(pathlib.Path(brief).read_text(encoding="utf-8", errors="replace")), "given": given}
     p = kit / LOG
     old = p.read_text(encoding="utf-8").splitlines()[-800:] if p.is_file() else []
-    old = [ln for ln in old if not (f'"date": "{day}"' in ln and f'"mode": "{mode}"' in ln)]
+    old = [ln for ln in old if not (f'"date": "{day}"' in ln and f'"mode": "{mode}"' in ln and f'"run": "{run}"' in ln)]
     kit_save.text(p, "\n".join(old + [json.dumps(row, ensure_ascii=False)]) + "\n", 0o600)
 
 
@@ -65,10 +67,17 @@ def rows(kit):
     try:
         for ln in (pathlib.Path(kit) / LOG).read_text(encoding="utf-8").splitlines():
             r = json.loads(ln)
-            out[(r["date"], r["mode"])] = r
+            out.setdefault((r["date"], r["mode"]), []).append(r)
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return out
+
+
+def row_of(kept, run, day, mode):
+    """The sections of this very run: by its own name, or the day's only one of its kind. None when it could be more than one (1.9.4)."""
+    rows_ = kept.get((day, mode), [])
+    mine = [r for r in rows_ if r.get("run") and r["run"] == run.get("run_id")]
+    return mine[0] if mine else rows_[0] if len(rows_) == 1 and not (run.get("run_id") and rows_[0].get("run")) else None
 
 
 def split(run):
@@ -91,8 +100,8 @@ def table(kit, runs, briefs=True):
         mode, day, cost = run.get("mode"), str(run.get("date", ""))[:10], float(run.get("cost_usd") or 0)
         if mode not in ("morning", "weekly") or not cost:
             continue
-        r = kept.get((day, mode))
-        if r is None and briefs:                          # from before 1.9.3: what the brief says is still there
+        r = row_of(kept, run, day, mode)
+        if r is None and briefs and not kept.get((day, mode)):                          # from before 1.9.3: what the brief says is still there
             p = pathlib.Path(kit) / "briefs" / (f"{day}.md" if mode == "morning" else f"weekly-{day}.md")
             if p.is_file():
                 r = {"wrote": parts(p.read_text(encoding="utf-8", errors="replace")), "given": {}}
@@ -104,10 +113,12 @@ def table(kit, runs, briefs=True):
         total = sum(r["wrote"].values()) or 1
         left = cost
         final = min(1.0, total * 1.4 * 5 / max(1.0, 5 * sum_out(run)))      # the brief is only part of what the model wrote
+        given = sum(g.get("words", 0) for g in r["given"].values()) * 1.4
+        pool = max(fresh, given)                              # one allowance for all of them: together they never come to more than there was
         for s in set(r["wrote"]) | set(r["given"]):
             share = cost * w * final * r["wrote"].get(s, 0) / total
             g = r["given"].get(s, {}).get("words", 0) * 1.4
-            share += cost * rd * min(1.0, g / fresh) if fresh else 0
+            share += cost * rd * g / pool if fresh else 0
             x = by.setdefault(s, {"section": s, "usd": 0.0, "days": set(), "words": 0, "file": ""})
             x["usd"] += share
             x["days"].add(day)
