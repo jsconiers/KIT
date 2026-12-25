@@ -5,6 +5,31 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **An update that turns out bad undoes itself.** The first morning or weekly run after `kit-update --files` is looked at: when three parts
+  that worked before it fail, the version before is put back and you're told. One or two are only said, and it never goes back when that
+  would lose sight of a record. A run the network or a limit stopped is no judge. `UPDATE_UNDO`; `kit-update --first-run`.
+- **A run that never began.** When the Mac was off at its time, the to-do sync starts it ten minutes after it's noticed, once a day, while
+  it's still of use (`kit-tasks missed`; `RUN_MISSED`, `RUN_USEFUL`). `kit-tasks life` is one run from due to done.
+- `kit-permissions tidy` reads your allow list over: rules another one already covers, rules for a command that's gone, and many that one
+  could stand for, with what that one would also let through. It can't change a rule.
+- `kit-commands examples` holds every command in the manuals against the command itself, and nothing is run. It found two; Kit's tests run it.
+- `kit-commands slow` times what each command does before it can answer `--help`, and says which got slower.
+- `kit-storage leftovers`: files a stopped program left half made, which of them are whole, and a way to save one.
+- `kit-facts mine`: what Kit has noted about you, the oldest first, to fix or cross out.
+- `kit-sections unread`: the sections that keep speaking with no sign you used them.
+- `kit-threads unanswered`: a request of yours with several parts, and which are still open after the replies.
+
+### Changed
+- **KIT.md is 27 KB, from 68.** It's read in every session. What belongs to one kind of work is on its own page in `desks/`, word for word,
+  and KIT.md keeps an index of them. `kit-commands handbook` does the same for a KIT.md of your own, shown first. No unattended run may
+  change a page.
+- One reader for the calendar (`kit_calread`): seven commands each went their own way, and a calendar that couldn't be read could look like a
+  day with nothing on it. A texted "kit today" now says it couldn't read it.
+- `kit-meetload` is 400 lines shorter: reading the calendar and comparing two versions of a week are files of their own.
+
 ## [1.9.4] - 2026-12-25
 
 ### Added

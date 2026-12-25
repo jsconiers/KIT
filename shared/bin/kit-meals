@@ -23,7 +23,6 @@ Nothing is ordered or looked up. The meals and the plan are in meals.json in Kit
 read the calendar from a file.
 """
 import datetime as dt
-import json
 import pathlib
 import re
 import sys
@@ -31,6 +30,7 @@ from fractions import Fraction
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
+import kit_calread  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_desk as desk  # noqa: E402
 
@@ -174,8 +174,8 @@ def evenings(first, days, js, ics, home):
     ld.exec_module(ml)
     a, b = dt.datetime.combine(first, dt.time()), dt.datetime.combine(first + dt.timedelta(days=days), dt.time())
     try:
-        raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig")) if js else ml.from_ics(ics, a, b) if ics else ml.from_kitcal(first, first + dt.timedelta(days=days))
-    except (ml.Fail, OSError, ValueError) as e:
+        raw = kit_calread.read(first, first + dt.timedelta(days=days), js, ics)
+    except (kit_calread.Fail, OSError, ValueError) as e:
         return {}, str(e)[:160]
     out = {}
     for e in ml.travel_events(raw, a, b):

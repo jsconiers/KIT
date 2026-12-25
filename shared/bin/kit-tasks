@@ -13,6 +13,10 @@
                                   let go, and what it had already changed is listed, with how to put it back. No other program is touched
   kit-tasks waits [--days 30]     the times a run waited for another or was skipped, how long, what held it, and scheduled
                                   starts that fall together
+  kit-tasks life [RUN] [--on DAY] one run from due to done (1.9.5): when it was due, began, waited, did each step, and ended, so a
+                                  slow one isn't taken for one that never ran
+  kit-tasks missed [RUN --start]  runs due today that never began, as when the computer was off (1.9.5). The to-do sync starts one by
+                                  itself ten minutes later while it's still of use, once a day (RUN_MISSED, RUN_USEFUL)
   kit-tasks wasted [--days 30]    what runs often and says nothing: hooks and sections by how many of their runs were empty
                                   and the time they took, and starts minutes apart that could share one waking. Proposals
                                   only; nothing is changed
@@ -417,6 +421,44 @@ def cmd_wasted(argv):
     return 0
 
 
+def cmd_missed(argv):
+    import kit_missed
+    go = desk.flag(argv, "--start")
+    want = argv.pop(0) if argv and not argv[0].startswith("-") else ""
+    desk.done(argv, f"{PROG} missed [RUN --start]")
+    now = kd.now() if hasattr(kd, "now") else dt.datetime.now()
+    rows = [r for r in kit_missed.missed(KIT, now) if not want or r["mode"] == want]
+    for r in rows:
+        print(f"The {r['mode']} run was due at {r['due']:%H:%M} and never began" + (f"; it was of use until {r['until']:%H:%M}." if r["late"] else f". It's of use until {r['until']:%H:%M}: {PROG} missed {r['mode']} --start"))
+    if not rows:
+        print(f"No {want + ' ' if want else ''}run was missed today.")
+        return 0
+    if go:
+        if len(rows) > 1:
+            raise desk.Fail("one at a time: " + ", ".join(r["mode"] for r in rows))
+        if kit_runs.in_the_way(KIT, rows[0]["mode"]):
+            raise desk.Fail("another run is going that writes the same files; try again when it's done")
+        if not kit_missed.claim(KIT, rows[0]["mode"], now.date()):
+            raise desk.Fail(f"the {rows[0]['mode']} run was started this way once today already")
+        ok, why = kit_missed.start(rows[0])
+        if not ok:
+            raise desk.Fail(f"it couldn't be started: {why}")
+        print(f"Started. `{PROG} follow {rows[0]['mode']}` shows its steps.")
+    return 0
+
+
+def cmd_life(argv):
+    import kit_missed
+    now = kd.now() if hasattr(kd, "now") else dt.datetime.now()
+    on = desk.opt(argv, "--on")
+    mode = argv.pop(0) if argv and not argv[0].startswith("-") else "morning"
+    desk.done(argv, f"{PROG} life [RUN] [--on DAY]")
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", mode):
+        raise desk.Fail(f"not a run: {mode!r}")
+    print("\n".join(kit_missed.told(kit_missed.life(KIT, mode, desk.day_of(on, past=True) if on else now.date()), now)))
+    return 0
+
+
 if __name__ == "__main__":
     try:
         import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
@@ -425,4 +467,4 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"run": cmd_run, "follow": cmd_follow, "stop": cmd_stop, "waits": cmd_waits, "wasted": cmd_wasted, "now": cmd_now}, cmd_now, sys.argv[1:]))
+    sys.exit(desk.run(PROG, __doc__, {"run": cmd_run, "follow": cmd_follow, "stop": cmd_stop, "waits": cmd_waits, "wasted": cmd_wasted, "missed": cmd_missed, "life": cmd_life, "now": cmd_now}, cmd_now, sys.argv[1:]))

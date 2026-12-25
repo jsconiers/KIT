@@ -536,6 +536,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `PARALLEL` | auto | How many of Kit's own commands run at once, for the brief's sections, brief hooks, and `kit-tasks run`: auto (half the cores, 2 to 4; 2 on battery), off, or 2, 3, 4, 6, 8 (1.9.2) |
 | `BRIEF_PREP_LIMIT` | empty | Seconds the brief's sections may take in all; empty is 220 for the morning, 900 for the weekly review (1.9.2) |
 | `LOG_LIMIT_MB` | 20 | Each of Kit's logs past this many megabytes is compressed and started again before the next brief, two older copies kept; 0 is no limit (`kit-logs`; 1.9.3) |
+| `UPDATE_UNDO` | on | The first morning or weekly run after a targeted update (`kit-update --files`): when three parts that worked before it fail, the version before is put back and you're told; ask only tells you, and off doesn't look (1.9.5) |
+| `RUN_MISSED`, `RUN_USEFUL` | on, empty | On a Mac, a run that never began because the computer was off is started by the to-do sync, once a day, while it's still of use (`kit-tasks missed`); RUN_USEFUL says until when, by run: "morning=15:00 open=11:45" (1.9.5) |
 | `LOG_BRIEF` | on | The weekly review says when a log grows by 10 MB a day, or one error came 20 times (1.9.3) |
 | `UPGRADE_CHECK` | on | The first brief after a new macOS, Python, or Claude Code says what changed and whether Kit still works on it (`kit-upgrades`; 1.9.3) |
 | `PACKAGE_CHECK` | on | Before the weekly review, the optional packages are looked up for known security problems: osv.dev gets their names and versions, nothing else (1.9.3) |
@@ -673,7 +675,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   `kit-meetload gap --with "laptop"` (tag a to-do `[needs printer]`); `kit-lent returns add "THING" --to STORE --by DATE`; `kit-meals opened
   "THING"`; `kit-author courtesy` and `signatures`; `kit-diaglint arrows`, `kit-cmdb owners OLD NEW`, `kit-roadmap basis`, `kit-lifecycle
   unused`, `kit-glossary page DRAFT`; and `kit-logs waits`.
-- **The inbox (1.9.2):** `kit-triage zero` for a sitting; `kit-triage later "THREAD" --day DATE` puts one off until a day, a reply, or a file.
+- **The inbox (1.9.2):** `kit-triage zero` for a sitting; `kit-triage later "SUBJECT" --until DAY` puts one off until a day, a reply, or a file.
 - **Promises and answers (1.9.2):** `kit-cooloff promises` before you send several drafts; `kit-answers keep` for a question you keep
   getting; `kit-threads new "THE REQUEST" --decides WHO` when one is asked in several places.
 - **The quarter (1.9.2):** `kit-quarter part "NAME" --words "WORD; WORD"`, `kit-quarter goal "PART" "GOAL"`, then `kit-quarter hours` each week.
@@ -922,6 +924,12 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
   family, gift, birthday, church, minister, early, young, hard, and host.
 - **New connector tools:** `kit-toolwatch scan` lists your MCP servers' tools (the weekly run does it); a new tool that
   writes is held from the scheduled runs until `kit-toolwatch approve SERVER TOOL --yes`.
+- **The handbook's pages (1.9.5):** KIT.md is read in every session, so what belongs to one kind of work is in `desks/`. If your KIT.md is
+  your own, `kit-commands handbook` shows what would move and what it saves, and `kit-commands handbook --yes` moves it, word for word.
+- **Looking after Kit (1.9.5):** `kit-tasks life` (one run from due to done), `kit-tasks missed`, `kit-storage leftovers`, `kit-commands
+  examples`, `kit-commands slow`, and `kit-permissions tidy`, which only suggests.
+- **What Kit has noted (1.9.5):** `kit-facts mine` lists it, the oldest first; `kit-facts mine ID "WHAT IT SHOULD SAY"` fixes a note, and
+  `kit-facts mine ID --cross-out` takes it out. `kit-sections unread` lists sections with no sign you used them.
 - **Publishing a release (maintainers):** `kit-release VERSION --publish` cuts, scans, pushes the branch, and only
   then the tag and the GitHub release; RELEASE_SCAN_CMD and RELEASE_PUSH_CMD use your own scan and push. `--sign`
   (with RELEASE_SIGN) or `--sign-with HOW` signs the zip with any certificate you have, `pem:CERT,KEY`, `p12:FILE`,
@@ -1165,7 +1173,7 @@ kit-version --check     # installed version vs GitHub
 ```
 
 When the clone is already up to date with GitHub but the install isn't from its commit (the clone
-moved without the installer, after `kit-patch --sync` or a `git pull`), `kit-update` says so and
+moved without the installer, after a `git pull`, say), `kit-update` says so and
 `--apply` reruns the installer without moving the clone. `kit-update` stops if your clone has
 uncommitted work or commits GitHub doesn't have, except when GitHub already applied your patch: one of
 its commits has the same files, or differs only in binary files both have (the Word and PDF documents

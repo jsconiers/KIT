@@ -45,6 +45,7 @@ FOLDERS = {
     "meetings": ("mixed", "notes and minutes"), "memory": ("mixed", "what Kit remembers"),
     "memos": ("private", "voice memos turned into to-dos"), "models": ("kit", "which model does what"),
     "outbox": ("mixed", "drafts waiting for you to send"), "preferences": ("kit", "how you like things done"),
+    "desks": ("kit", "the pages of Kit's instructions for one kind of work"),
     "principles": ("work", "the principles exceptions are measured against"),
     "receipts": ("private", "receipts"), "research": ("mixed", "research, with its sources"),
     "risks": ("work", "the risk register"), "sandbox": ("kit", "practice copies"), "skills": ("kit", "Kit's skills"),

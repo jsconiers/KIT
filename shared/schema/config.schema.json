@@ -2559,6 +2559,49 @@
         "edit": true
       }
     },
+    "UPDATE_UNDO": {
+      "type": "string",
+      "description": "After a targeted update (kit-update --files), its first morning or weekly run is looked at: when three parts that worked before it fail, on puts the version before back and tells you, ask only tells you, and off doesn't look.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Updates: undo one whose first run is bad",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "",
+            "on",
+            "ask",
+            "off"
+          ]
+        },
+        "edit": true
+      }
+    },
+    "RUN_MISSED": {
+      "type": "string",
+      "description": "On a Mac, a scheduled run that never began because the computer was off is started by the to-do sync ten minutes after it's noticed, once a day, while it's still of use (kit-tasks missed): on or off.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Runs: start one that was missed",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "RUN_USEFUL": {
+      "type": "string",
+      "description": "Until when a missed run is still worth starting, by run: \"morning=15:00 open=11:45\". Empty is Kit's own times.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Runs: until when a missed one is of use",
+        "value": {
+          "kind": "phrases",
+          "empty": true
+        },
+        "edit": true
+      }
+    },
     "LOG_LIMIT_MB": {
       "type": "string",
       "description": "Each of Kit's logs past this many megabytes is compressed and started again before the next brief, with two older copies kept (kit-logs). 0 is no limit; empty is 20.",

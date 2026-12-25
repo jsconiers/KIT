@@ -131,14 +131,14 @@ def meetload():
 
 
 def cmd_hours(argv):
-    import kit_lighter
+    import kit_calread
     js, ics = desk.opt(argv, "--json"), desk.opt(argv, "--ics")
     first = monday(desk.day_of(" ".join(argv), past=True)) if argv else monday(kd.today()) - 7 * DAY
     d = load(True)
     if not d["parts"]:
         raise desk.Fail(f'no parts yet: {PROG} part "Work" --words "standup; review"')
     ml = meetload()
-    raw = kit_lighter._raw(ml, js, ics, first, first + 7 * DAY)
+    raw = kit_calread.read(first, first + 7 * DAY, js, ics)
     got, none = {}, 0.0
     lo, hi = dt.datetime.combine(first, dt.time()), dt.datetime.combine(first + 7 * DAY, dt.time())
     for ev in raw if isinstance(raw, list) else raw.get("events", []):

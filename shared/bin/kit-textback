@@ -356,11 +356,7 @@ def send(text, cfg, dry=False):
 # ------------------------------------------------------------------ commands
 def today_lines(day, ctx):
     lines = []
-    rc, out, _ = run(["kitcal", "events", "--from", day.isoformat(), "--to", day.isoformat()], timeout=60)
-    try:
-        events = json.loads(out) if rc == 0 and out else []
-    except ValueError:
-        events = []
+    events = events_between(day, day)
     if events:
         evs = []
         for e in events[:8]:
@@ -368,7 +364,7 @@ def today_lines(day, ctx):
             evs.append(f"{when} {e.get('title', '').strip()}")
         lines.append("Calendar: " + "; ".join(evs) + (f" (+{len(events) - 8} more)" if len(events) > 8 else ""))
     else:
-        lines.append("Calendar: nothing" if rc == 0 else "Calendar: couldn't read it")
+        lines.append("Calendar: couldn't read it" if events is None else "Calendar: nothing")
     due = todo_due(day)
     if due:
         lines.append("Due: " + "; ".join(due))
@@ -609,9 +605,10 @@ def cmd_renewed(args, ctx):
 def events_between(start, end):
     rc, out, _ = run(["kitcal", "events", "--from", start.isoformat(), "--to", end.isoformat()], timeout=90)
     try:
-        return json.loads(out) if rc == 0 and out else None
+        got = json.loads(out) if rc == 0 and out else None
     except ValueError:
         return None
+    return got if isinstance(got, list) and all(isinstance(e, dict) for e in got) else None
 
 
 def cmd_week(args, ctx):

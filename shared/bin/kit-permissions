@@ -20,6 +20,9 @@
                                                  has them, and the tools the new-tool alarm still holds from
                                                  unattended runs (.install/state/permission-changes.json)
 
+  kit-permissions tidy [--all] [--json]          your allow list read over (1.9.5): rules another one already covers, rules
+                                                 for a command that's gone, and many that one could stand for, with what
+                                                 that one would let through besides. Suggestions: it can't change a rule
   kit-permissions prune [--days 90] [--all] [--json]
                                                  the allow rules nothing in Claude Code's sessions has used in that
                                                  long, and the ones that let through more than was ever run, each
@@ -497,6 +500,10 @@ def cmd_prune(a):
 
 
 def main(argv):
+    if argv[:1] == ["tidy"]:                                   # 1.9.5
+        import kit_desk
+        import kit_permtidy
+        return kit_desk.call("kit-permissions", kit_permtidy.cmd, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-permissions", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")

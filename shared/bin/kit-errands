@@ -31,7 +31,6 @@ errands.json in Kit's folder, readable only by you. Kit books, orders, and pays 
 KIT_DIR sets Kit's folder; KIT_TODAY and KIT_NOW the day and time (for tests). Standard library only.
 """
 import datetime as dt
-import json
 import os
 import pathlib
 import re
@@ -41,6 +40,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_day  # noqa: E402
+import kit_calread  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_ledger  # noqa: E402
 import kit_slots  # noqa: E402
@@ -299,8 +299,8 @@ def appointments(day, file=None):
     ml = meetload()
     s, e = dt.datetime.combine(day, dt.time()), dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
     try:
-        raw = json.loads(pathlib.Path(file).read_text(encoding="utf-8-sig")) if file else ml.from_kitcal(day, day + dt.timedelta(days=1))
-    except (ml.Fail, OSError, ValueError, subprocess.SubprocessError) as x:
+        raw = kit_calread.read(day, day + dt.timedelta(days=1), file)
+    except (kit_calread.Fail, OSError, ValueError, subprocess.SubprocessError) as x:
         raise Fail(str(x)[:200])
     return ml.travel_events(raw, s, e)
 

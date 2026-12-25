@@ -4,12 +4,14 @@
   kit-storage                free space now, the day it reaches your reserve at the recent pace, and what's growing
   kit-storage sample         note today's sizes (each run of the brief does this once a day)
   kit-storage brief          a line for the brief when the reserve is within STORAGE_WARN_DAYS (45) days, or passed
+  kit-storage leftovers      files a stopped program left half made (1.9.5): what each was going to be, and whether it's whole.
+                             ID --keep puts a whole one in place, the old one kept beside it; --clear --yes deletes the rest
   kit-storage --json
 
 The reserve is STORAGE_RESERVE_GB (25). The pace is the middle of the changes from day to day over the last 30 days, so one
 big download doesn't set it; it takes 7 days of notes before it says a date. What's growing is Kit's own: the backups, the
-library's index and its media, briefs, logs, and the rest of Kit's folder. Sizes only: it never lists or opens a file, and it
-deletes nothing. Standard library only.
+library's index and its media, briefs, logs, and the rest of Kit's folder. Sizes only: it never lists or opens a file for this, and it
+deletes nothing but a leftover, on your yes. Standard library only.
 """
 import datetime as dt
 import json
@@ -125,6 +127,10 @@ def main(argv):
     if argv[:1] == ["sample"]:
         sample()
         return 0
+    if argv[:1] == ["leftovers"]:                              # 1.9.5
+        import kit_desk
+        import kit_leftovers
+        return kit_desk.call("kit-storage", kit_leftovers.cmd, argv[1:])
     if argv and argv != ["--json"] and argv != ["brief"]:
         print("kit-storage: no such command (kit-storage --help)", file=sys.stderr)
         return 2

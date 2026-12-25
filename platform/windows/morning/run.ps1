@@ -771,6 +771,17 @@ function Complete-Run {
     # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
     Invoke-RunAlerts
 
+    # The first run after an update (1.9.5; kit-update --first-run): parts that worked before it and fail now. Three or
+    # more, and the version before is put back (UPDATE_UNDO), with a notice.
+    $kitFirstRun = Join-Path $KitHome ".install\shared\bin\kit-update"
+    if ($Mode -in @("morning", "weekly") -and $Test -eq "" -and (Test-Path -LiteralPath $kitFirstRun) -and
+        (Test-Path -LiteralPath (Join-Path $KitHome ".install\state\first-run.json"))) {
+        $firstNotice = Join-Path $LogDir "update-notice.txt"
+        Remove-Item -LiteralPath $firstNotice -Force -ErrorAction SilentlyContinue
+        [void](Invoke-KitPy $kitFirstRun @("--first-run", $Mode) 300)
+        if (Test-NonEmpty $firstNotice) { [void](Send-Brief $firstNotice $false) }
+    }
+
     # --- Save the day's changes to Kit's private local history, then refresh the dashboard --------
     Save-History
 }

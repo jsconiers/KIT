@@ -10,6 +10,8 @@ the answers side by side, says where they conflict and who decides, and keeps th
   kit-threads settle N "THE OUTCOME"        decided. The conversations that heard something else are named, to be told
   kit-threads recorded N "PLACE"            it's written down there; when every place has it, the request closes
   kit-threads tell N                        a draft for each conversation that heard something else. Never sent
+  kit-threads unanswered FILE|-             a request of yours with several parts, and which are still open after the replies (1.9.5). FILE is
+                                            the thread as kitmail prints it; it goes by words, and nothing is kept
   kit-threads brief                         the brief's lines: counts only
   kit-threads drop N
 
@@ -175,6 +177,11 @@ def cmd_drop(argv):
     return 0
 
 
+def cmd_unanswered(argv):
+    import kit_unanswered
+    return kit_unanswered.cmd(argv)
+
+
 def cmd_list(argv):
     desk.done(argv, PROG)
     rows = [r for r in load()["requests"] if not r["closed"]]
@@ -199,4 +206,4 @@ if __name__ == "__main__":
     if args and args[0].isdigit():
         args = ["show"] + args
     sys.exit(desk.run(PROG, __doc__, {"new": cmd_new, "link": cmd_link, "show": cmd_show, "settle": cmd_settle, "recorded": cmd_recorded, "tell": cmd_tell,
-                                      "brief": cmd_brief, "drop": cmd_drop}, cmd_list, args))
+                                      "brief": cmd_brief, "drop": cmd_drop, "unanswered": cmd_unanswered}, cmd_list, args))

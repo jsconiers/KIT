@@ -36,6 +36,16 @@ run without asking.
       Claude Code's session transcripts and your terminal's history when it records times; your own kit-*
       commands too. Then the registered commands not used in --retire-days (default 90), by area: the ones to
       retire or merge. Counts names only, never arguments; writes nothing (kit_cmdusage.py).
+  kit-commands examples [--root DIR]
+      The manuals held against the commands they describe (1.9.5): a command that isn't Kit's, a subcommand its code never
+      names, an option it doesn't have, with the file and line. Read from the code; nothing is run. In your live Kit, your
+      own KIT.md and its desks' pages too.
+  kit-commands slow [NAME ...] [--keep] [--all]
+      How long each command takes to answer --help, and which of Kit's modules it loads first (1.9.5); then what's half as
+      slow again as when these were last kept (--keep), and 60 ms more at least.
+  kit-commands handbook [--yes] [--root DIR]
+      KIT.md is read in every session (1.9.5): the parts that belong to one kind of work move to desks/PAGE.md, word for word, and
+      KIT.md keeps an index of them. Without --yes, what would move and what it saves; with nothing to move, whether they agree.
   kit-commands desk NAME --about "WHAT IT KEEPS" [--fields "who, due, note"] [--yes]
       a new private desk from one command (1.9.2): its command, an owner-only folder out of Kit's history, a brief line,
       its test, and its place on the privacy map. Without --yes, what it would write
@@ -416,11 +426,70 @@ def cmd_retire(reg, root, args):
     return 0
 
 
+def cmd_examples(argv):
+    import kit_desk as desk
+    import kit_examples as x
+    root = pathlib.Path(desk.opt(argv, "--root") or kc.ROOT).resolve()
+    desk.done(argv, "kit-commands examples [--root DIR]")
+    live = kc.is_installed_copy(root)
+    bins = [root / "shared/bin"] + ([root / "bin"] if live else [])
+    rows = x.examples(root, bins)
+    if live:                                                   # your own KIT.md and its desks' pages, beside .install
+        rows += [dict(r, file="KIT: " + r["file"]) for r in x.examples(root.parent, bins, x.names_in(root))]
+    for r in rows:
+        print(f"{r['file']}:{r['line']}: {r['text']}\n    {r['why']}")
+    n = sum(len(x.shown(f)) for f in x.manuals(root))
+    print(f"{len(rows)} of the manuals' examples don't match their command." if rows else f"Every command in the manuals matches its code ({n} bits of code read, nothing run).")
+    return 1 if rows else 0
+
+
+def cmd_slow(argv):
+    import kit_desk as desk
+    import kit_examples as x
+    import kit_save
+    keep, every = desk.flag(argv, "--keep"), desk.flag(argv, "--all")
+    here, f = pathlib.Path(__file__).resolve().parent, desk.kit() / ".install/state/command-speed.json"
+    names = [n for n in argv if not n.startswith("-")]
+    desk.done([a for a in argv if a.startswith("-")], "kit-commands slow [NAME ...] [--keep] [--all]")
+    bad = [n for n in names if not (here / n).is_file()]
+    if bad:
+        raise desk.Fail(f"no command {bad[0]!r}")
+    paths = [here / n for n in names] or [here / c["name"] for c in kc.commands(kc.load()) if c.get("name") and (here / c["name"]).is_file()]
+    if not names:
+        print(f"Timing --help for {len(paths)} commands, about {max(1, round(len(paths) * .35 / 10) * 10)} seconds.", flush=True)
+    now = x.timings([p for p in paths if "python" in p.read_text(encoding="utf-8", errors="replace")[:60]])
+    try:
+        before = json.loads(f.read_text(encoding="utf-8"))["commands"]
+    except (OSError, ValueError, KeyError, TypeError):
+        before = {}
+    rows = sorted(now.items(), key=lambda r: -r[1]["ms"])
+    for n, r in rows if every or names else rows[:12]:
+        print(f"  {n:<24} {r['ms']:>5} ms" + (f"  loads {len(r['loads'])}: {', '.join(r['loads'][:8])}" + (" ..." if len(r["loads"]) > 8 else "") if r["loads"] else ""))
+    slow = x.slower(now, before)
+    for n, was, is_ in slow:
+        print(f"Slower than it was: {n}, {was} ms then and {is_} ms now.")
+    if before and not slow:
+        print("Nothing is slower than when these were last kept.")
+    if keep or not before and not names:
+        before.update(now)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        kit_save.as_json(f, {"commands": before})
+        print("Kept, to compare with next time.")
+    return 1 if slow else 0
+
+
 def main():
     if sys.argv[1:2] == ["desk"]:                               # 1.9.2
         import kit_desk
         import kit_kitself
         return kit_desk.call("kit-commands", kit_kitself.cmd_newdesk, sys.argv[2:])
+    if sys.argv[1:2] == ["handbook"]:                          # 1.9.5
+        import kit_desk
+        import kit_handbook
+        return kit_desk.call("kit-commands", kit_handbook.cmd, sys.argv[2:])
+    if sys.argv[1:2] in (["examples"], ["slow"]):
+        import kit_desk
+        return kit_desk.call("kit-commands", cmd_examples if sys.argv[1] == "examples" else cmd_slow, sys.argv[2:])
     ap = argparse.ArgumentParser(prog="kit-commands", description="Kit's command registry.")
     sp = ap.add_subparsers(dest="cmd")
     a = sp.add_parser("list")

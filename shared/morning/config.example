@@ -801,6 +801,13 @@ MODEL_CHANGE_BRIEF="on"
 # Records inside Kit's desks that are finished and past their keep period (kit-retention sweep, 1.9.2), as one line in the
 # first weekly review of a month: "on" or "off". Nothing is archived or deleted without your yes.
 DESK_SWEEP_BRIEF="on"
+# The first morning or weekly run after a targeted update (1.9.5; kit-update --first-run). When three parts that worked before the
+# update fail in it, "on" puts the version before back and tells you, "ask" only tells you, "off" doesn't look.
+UPDATE_UNDO="on"
+# A scheduled run that never began because the Mac was off is started by the to-do sync, once a day, while it's still of use (1.9.5;
+# kit-tasks missed): "on" or "off". RUN_USEFUL changes until when, by run: "morning=15:00 open=11:45".
+RUN_MISSED="on"
+RUN_USEFUL=""
 # Kit's logs (1.9.3; kit-logs). Each .log, .err, and .out file past this many megabytes is compressed and started again before the next
 # brief, with two older copies kept: a number, or 0 for no limit. Data files are never touched.
 LOG_LIMIT_MB="20"

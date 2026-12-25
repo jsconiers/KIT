@@ -530,6 +530,14 @@ finish() {
   # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
   run_alerts
 
+  # The first run after an update (1.9.5; kit-update --first-run): parts that worked before it and fail now. Three or more, and
+  # the version before is put back (UPDATE_UNDO), with a notice. This file is replaced whole, so this run goes on as it was.
+  if [[ "$MODE" = (morning|weekly) ]] && [ -z "$TEST" ] && [ -f "$KIT/.install/state/first-run.json" ]; then
+    rm -f "$LOGDIR/update-notice.txt"
+    perl -e 'alarm shift; exec @ARGV' 300 python3 "$KIT/.install/shared/bin/kit-update" --first-run "$MODE" >> "$LOG" 2>&1 || true
+    [ -s "$LOGDIR/update-notice.txt" ] && deliver "$LOGDIR/update-notice.txt" nobrief >> "$LOG" 2>&1
+  fi
+
   # Save the day's changes to Kit's private local history (never pushed), then refresh the dashboard.
   if [ -d "$KIT/.git" ]; then
     git -C "$KIT" add -A >/dev/null 2>&1

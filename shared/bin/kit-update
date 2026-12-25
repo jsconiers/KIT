@@ -24,6 +24,9 @@
                                         would add are listed for your yes
   kit-update --files --rules --yes      add those rules, once you've read them
   kit-update --files-back [NAME]        put the last targeted update's files back (or the one named)
+  kit-update --first-run                whether an update is waiting for its first morning or weekly run (1.9.5). When three parts that
+                                        worked before it fail in that run, the version before is put back and you're told; for one or two
+                                        you're only told. UPDATE_UNDO: on, ask, or off
   kit-update --losing VERSION           what going back to an older version would lose sight of: records with files or fields it
                                         never heard of, by desk and count (1.9.0). Changes nothing; run it before a rollback
 
@@ -929,6 +932,10 @@ def targeted(args):
         return 1
     if ref != "HEAD":
         show_incoming()
+    import kit_firstrun
+    why = kit_firstrun.undone(KIT, version_at(ref))
+    if why:
+        print(f"\nNote: {version_at(ref)} was undone here after a bad first run: {why}. Copying it again is your call.")
     say = {"copy": "copied", "merge": "merged with your changes", "clash": "left as yours, with the release's beside it (.new)",
            "remove": "taken away", "keep": "kept"}
     print(f"\nVersion: {v.get('version')} -> {version_at(ref)}: " + (", ".join(
@@ -976,6 +983,8 @@ def targeted(args):
     new = [n for n in kit_version.inventory(INSTALL)["commands"] if n not in before["commands"]]
     made, other = kt.links(KIT, HOME, new, done["backup"]) if not IS_WIN else ([], [])
     kt.prune(KIT)
+    import kit_firstrun
+    kit_firstrun.note(KIT, cur["version"], prev.get("version"), done["backup"])      # its first morning or weekly run is looked at
     print(f"\nkit-update: Kit {prev.get('version')} -> {cur['version']} ({cur['commit'][:7]}): {done['done'] - 1} files"
           + (f"; new commands: {', '.join(made)}" if made else "") + (f"; not linked, since something else has the name: {', '.join(other)}" if other else ""))
     if notes:
@@ -984,6 +993,37 @@ def targeted(args):
     say_rules(INSTALL / "shared")
     print("\nTo put these files back: kit-update --files-back")
     return rc
+
+
+def first_run(mode):
+    """The end of the first run after an update (the runner's call), or without a run, what's waiting (1.9.5)."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_firstrun as fr
+    import kit_goback
+    if not mode:
+        d, u = fr._json(KIT / fr.STATE), fr._json(KIT / fr.UNDONE)
+        print(f"Kit {d['version']} is waiting for its first run. If three parts that worked under {d.get('was')} fail in it, {d.get('was')} is put back "
+              f"(UPDATE_UNDO is {setting('UPDATE_UNDO') or 'on'})." if d else "No update is waiting for its first run.")
+        if u:
+            print(f"Undone by itself on {str(u.get('at'))[:10]}: {u.get('version')}, since {u.get('why')}.")
+        return 0
+
+    def back(name):
+        r = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--files-back", name], capture_output=True, encoding="utf-8", errors="replace")
+        return r.returncode == 0, " ".join((r.stdout + r.stderr).split())[-300:]
+
+    def lost(was):
+        found = kit_goback.main(KIT, REPO, was)
+        if found is None:
+            return ""                   # no copy of that version to compare with: put_back's own checks decide
+        return "; ".join(f"{x['desk']}'s records" for x in found if not str(x["file"]).startswith(".install"))
+    try:
+        said = fr.after(KIT, mode, back, lost, setting("UPDATE_UNDO") or "on")
+    except (OSError, ValueError, KeyError) as e:
+        said = f"the first run of the update couldn't be looked at ({type(e).__name__}: {e})"
+    if said:
+        print("== " + said)
+    return 0
 
 
 def main(argv):
@@ -1002,9 +1042,12 @@ def main(argv):
     ap.add_argument("--files", action="store_true", help="a targeted update: only the changed files, your edits kept (1.9.0)")
     ap.add_argument("--rules", action="store_true", help="with --files, the permission rules this version adds; --yes adds them")
     ap.add_argument("--files-back", nargs="?", const="", metavar="NAME", help="put a targeted update's files back (1.9.0)")
+    ap.add_argument("--first-run", nargs="?", const="", metavar="RUN", help="the first run after an update: what's waiting, or (the runner) how it went")
     ap.add_argument("--losing", metavar="VERSION",
                     help="what going back to an older version would lose sight of, by desk and count; changes nothing (1.9.0)")
     args = ap.parse_args(argv)
+    if args.first_run is not None:
+        return first_run(args.first_run)
     if args.losing:
         return losing(args.losing)
     if (args.files or args.files_back is not None or args.rules) and args.zip:

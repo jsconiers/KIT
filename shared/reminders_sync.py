@@ -33,6 +33,7 @@ to-dos to Kit: Sam)"), never the to-dos' titles (1.8.41: the whole mirrored list
 import importlib.machinery
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -202,7 +203,21 @@ def reconcile(backend, me, inbox_name, mirror_name, side=None):
     return core.reconcile(todo, backend, me, inbox_name, mirror_name, side, inbox=kit_inbox)
 
 
+def bring_back():
+    """A scheduled run that never began because the Mac was off (1.9.5; kit_missed). It never stops the sync."""
+    if sys.platform != "darwin" and not os.environ.get("KIT_LAUNCH_DIR"):
+        return
+    try:
+        import kit_missed
+        said = kit_missed.come_back(kit_missed.pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit"))))
+        if said:
+            log(said)
+    except Exception as ex:  # noqa: BLE001
+        log(f"missed runs weren't looked at: {ex}")
+
+
 def main():
+    bring_back()
     me = todo.owner()
     personal, work = backend_names()
     if personal == work:

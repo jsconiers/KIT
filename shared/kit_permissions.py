@@ -57,7 +57,7 @@ KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or str(HOME / "C
 CONFIG_REL = ".install/shared/morning/config"
 
 # Paths ending in / are folders. Kit-relative unless they start with ~/.
-NEVER_IN_KIT = ["KIT.md", "memory/", "lessons/", "preferences/", "agents/", "skills/", "templates/", "models.json",
+NEVER_IN_KIT = ["KIT.md", "desks/", "memory/", "lessons/", "preferences/", "agents/", "skills/", "templates/", "models.json",
                 "models/", ".install/", ".git/", "letters/signature/"]
 NEVER_OUTSIDE = ["~/.claude/", "~/.claude.json", "~/.local/bin/", "~/Library/LaunchAgents/",
                  "~/Library/Application Support/Claude/", "~/AppData/Roaming/Claude/"]
@@ -106,8 +106,9 @@ RECORD_COMMANDS = [
     ("kit-derive build", "the copies' files"), ("kit-derive push", "shared documents"),
     ("kit-comments", "a new copy of a document (never the original), and the project's comment list"),
     ("kit-glossary", "the project's glossary, and a new copy of a document (never the original)"),
-    ("kit-upkeep", "the home upkeep list"), ("kit-selfeval", "review drafts from Kit's notes"),
-    ("kit-360", "review drafts from the feedback log"), ("kit-patterns", "the library's pattern cards"),
+    ("kit-upkeep", "the home upkeep list"), ("kit-facts mine", "Kit's notes about you"),
+    ("kit-selfeval", "review drafts from Kit's notes"), ("kit-360", "review drafts from the feedback log"),
+    ("kit-patterns", "the library's pattern cards"),
     ("kit-principles tag", "the principles ledger in the decisions folder"),
     ("kit-revisit add", "the revisit ledger in the decisions folder"), ("kit-revisit drop", "the revisit ledger"),
     ("kit-revisit seen", "the revisit ledger"), ("kit-revisit measure", "the revisit ledger"),
@@ -135,8 +136,8 @@ RECORD_COMMANDS = [
     ("kit-permissions prune", "Claude Code's allow rules"), ("kit-selftest run", "the self-test results"),
     ("kit-restday release", "texts held for the end of the rest day"), ("kit-unsent resend", "a text to you"),
     ("kit-unsent confirm", "the record of a kept text's delivery"),
-    ("kit-power resume", "the jobs that waited for power"), ("kit-sandbox new", "a sandbox folder beside Kit's"),
-    ("kit-sandbox remove", "the sandbox folder"),
+    ("kit-power resume", "the jobs that waited for power"), ("kit-storage leftovers", "half-made files, on your yes"),
+    ("kit-sandbox new", "a sandbox folder beside Kit's"), ("kit-sandbox remove", "the sandbox folder"),
     ("kit-sync-doctor scrub", "the sync's logs (sync.log, sync.err), with the copies before kept"),
     ("kit-sync-doctor loops", "which items the to-do sync leaves alone"),
     ("kit-hooks isolate", "which hooks run on their own (.install/state/hooks.json)"),
@@ -162,6 +163,7 @@ RECORD_COMMANDS = [
     ("kit-toolwatch hold", "the tools the tool watch holds"),
     ("kit-formats up", "with --yes, the records whose shape is old"),
     ("kit-formats down", "with --yes, the records a newer step changed"), ("kit-commands desk", "a new desk's files"),
+    ("kit-commands handbook", "KIT.md and its desks' pages"),
     ("kit-briefprep", "the brief's extra sections, Kit's brief state, and (with QUEUE_AUTO on) settled queue items")
 ]
 # <<< kit-commands

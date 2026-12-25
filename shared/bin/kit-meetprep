@@ -78,6 +78,7 @@ BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_mdtable  # noqa: E402
 from kit_apps import calendar_command, command_words  # noqa: E402
+import kit_calread  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 OUT = kd.BRIEFS / "meetprep"
@@ -782,18 +783,9 @@ def cmd_quorum(args):
         sys.exit(f"kit-meetprep: no meetings in {QUORUM} yet (kit-meetprep --help shows the form)")
     days = max(1, min(args.days, 60))
     if args.ics:
-        import importlib.machinery
-        import importlib.util
-        ld = importlib.machinery.SourceFileLoader("kit_meetload", str(BIN / "kit-meetload"))
-        ml = importlib.util.module_from_spec(importlib.util.spec_from_loader("kit_meetload", ld))
-        old, sys.dont_write_bytecode = sys.dont_write_bytecode, True
-        try:
-            ld.exec_module(ml)
-        finally:
-            sys.dont_write_bytecode = old
         t0 = kd.now()                        # from the start of today: a yes for "today" may be for one that's over (1.9.3)
         events = [dict(e, start=dt.datetime.fromisoformat(e["start"]), end=dt.datetime.fromisoformat(e["end"]))
-                  for e in ml.from_ics(args.ics, dt.datetime.combine(t0.date(), dt.time()), t0 + dt.timedelta(days=days))]
+                  for e in kit_calread.from_ics(args.ics, dt.datetime.combine(t0.date(), dt.time()), t0 + dt.timedelta(days=days))]
         note = ""
     else:
         try:

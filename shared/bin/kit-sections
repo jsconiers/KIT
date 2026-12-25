@@ -6,6 +6,8 @@ hook that failed or took too long, a connector that didn't answer, or a section 
 
   kit-sections [--run morning|weekly]   this run's hooks and steps, and what's missing and why
   kit-sections append RUN BRIEF          add the block to the brief (the runner's call, after the model run)
+  kit-sections unread [--days 30]        the sections that keep speaking with no sign you used them (1.9.5): no command run, no change on
+                                         the desk, no question about a line. Kit can't see you read, so it only asks
   kit-sections keep RUN                  remember the sections of a brief that went (the runner's call)
 
 It reads Kit's own files; append writes only the brief, keep only .install/state/sections-last-RUN.json.
@@ -22,6 +24,10 @@ def main(argv):
     if argv and argv[0] in ("-h", "--help", "help"):
         print(__doc__)
         return 0
+    if argv and argv[0] == "unread":                           # 1.9.5
+        import kit_desk
+        import kit_unread
+        return kit_desk.call("kit-sections", kit_unread.cmd, argv[1:])
     if argv and argv[0] == "append" and len(argv) == 3:
         n = ksec.append(argv[1], argv[2])
         print(f"kit-sections: {n} missing section{'s' if n != 1 else ''} noted in the brief" if n else

@@ -30,6 +30,7 @@ import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_audience  # noqa: E402
+import kit_calread  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_desk as desk  # noqa: E402
 import kit_readable  # noqa: E402
@@ -43,20 +44,12 @@ MAX_FILE = 200_000_000
 
 
 def events(day, js, ics):
-    if js:
-        raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig"))
-    else:
-        tool = pathlib.Path(__file__).resolve().parent / "kit-meetload"
-        import importlib.machinery
-        import importlib.util
-        ld = importlib.machinery.SourceFileLoader("kit_meetload_cmd", str(tool))
-        ml = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
-        ld.exec_module(ml)
-        a, b = dt.datetime.combine(day, dt.time()), dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
-        try:
-            raw = ml.from_ics(ics, a, b) if ics else ml.from_kitcal(day, day + dt.timedelta(days=1))
-        except (ml.Fail, OSError, ValueError, subprocess.SubprocessError) as e:
-            return [], f"The calendar couldn't be read ({str(e)[:120]}), so its appointments aren't here."
+    try:
+        raw = kit_calread.read(day, day + dt.timedelta(days=1), js, ics)
+    except (kit_calread.Fail, OSError, ValueError, subprocess.SubprocessError) as e:
+        if js:
+            raise
+        return [], f"The calendar couldn't be read ({str(e)[:120]}), so its appointments aren't here."
     out = []
     for e in raw:
         if str(e.get("my_response") or "").lower() in ("declined", "decline"):

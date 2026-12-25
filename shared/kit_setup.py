@@ -54,7 +54,7 @@ ALLOW = [f"Read({K}/**)", f"Edit({K}/memory/**)", f"Edit({K}/QUEUE.md)", f"Edit(
 # Always prompt, even if a broader allow rule exists: Kit's rules, Claude Code's own settings,
 # and commands that delete, push or post, install, or change system settings.
 ASK = [
-    f"Edit({K}/KIT.md)", f"Edit({K}/lessons/**)", f"Edit({K}/preferences/**)", f"Edit({K}/.install/**)",
+    f"Edit({K}/KIT.md)", f"Edit({K}/desks/**)", f"Edit({K}/lessons/**)", f"Edit({K}/preferences/**)", f"Edit({K}/.install/**)",
     "Edit(~/.claude/CLAUDE.md)", "Edit(~/.claude/settings.json)",
     "Bash(rm *)", "Bash(rmdir *)", "Bash(sudo *)",
     "Bash(git push)", "Bash(git push *)", "Bash(git reset --hard)", "Bash(git reset --hard *)", "Bash(git clean *)",
@@ -235,7 +235,8 @@ ALLOW += [
     # kit-facts: The fact sheet's reading commands; set and remove change it, so Claude Code asks.
     "Bash(kit-facts show *)", "Bash(kit-facts check *)", "Bash(kit-facts check-all *)",
     "Bash(kit-facts library show)", "Bash(kit-facts library show *)", "Bash(kit-facts library due)",
-    "Bash(kit-facts library due *)",
+    "Bash(kit-facts library due *)", "Bash(kit-facts mine)", "Bash(kit-facts mine --all)",
+    "Bash(kit-facts mine --write)", "Bash(kit-facts mine --personal)",
     # kit-drift: The copy drift watcher reads documents and writes, only with --write, a report.
     "Bash(kit-drift)", "Bash(kit-drift *)",
     # kit-docs: The docs builder's reading commands; building and bumping ask.
@@ -388,6 +389,7 @@ ALLOW += [
     "Bash(kit-power)", "Bash(kit-power brief)",
     # kit-storage: It reads folder sizes and keeps one line of them a day in Kit's folder.
     "Bash(kit-storage)", "Bash(kit-storage sample)", "Bash(kit-storage brief)", "Bash(kit-storage --json)",
+    "Bash(kit-storage leftovers)",
     # kit-sandbox: try reads the sandbox and your config and changes neither; dryrun works only in throwaway
     # folders of its own and deletes them after; new and remove build or delete a folder, so they ask.
     "Bash(kit-sandbox try *)", "Bash(kit-sandbox dryrun)", "Bash(kit-sandbox dryrun *)",
@@ -403,7 +405,8 @@ ALLOW += [
     # settings, and anything that isn't one of Kit's.
     "Bash(kit-tasks)", "Bash(kit-tasks waits)", "Bash(kit-tasks waits *)", "Bash(kit-tasks wasted)",
     "Bash(kit-tasks wasted *)", "Bash(kit-tasks run *)", "Bash(kit-tasks follow)", "Bash(kit-tasks follow *)",
-    "Bash(kit-tasks stop)", "Bash(kit-tasks stop morning)",
+    "Bash(kit-tasks stop)", "Bash(kit-tasks stop morning)", "Bash(kit-tasks life)", "Bash(kit-tasks life *)",
+    "Bash(kit-tasks missed)",
     # kit-logs: It reads Kit's own records and logs; what it keeps is its own state, and nothing is sent.
     "Bash(kit-logs)", "Bash(kit-logs errors)", "Bash(kit-logs errors *)", "Bash(kit-logs trim)",
     "Bash(kit-logs waits)",
@@ -419,7 +422,7 @@ ALLOW += [
     # kit-approvals: It reads the desks and writes only its own page in briefs/.
     "Bash(kit-approvals)", "Bash(kit-approvals *)",
     # kit-sections: Without a subcommand it only reads.
-    "Bash(kit-sections)", "Bash(kit-sections --run *)",
+    "Bash(kit-sections)", "Bash(kit-sections --run *)", "Bash(kit-sections unread)", "Bash(kit-sections unread *)",
     # kit-tuning: The tally and the proposals only read.
     "Bash(kit-tuning)", "Bash(kit-tuning propose)",
     # kit-shortcuts: It reads Kit's settings; write saves only its own page.
@@ -471,7 +474,8 @@ ALLOW += [
     "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
     "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
     "Bash(kit-commands usage *)", "Bash(kit-commands cost *)", "Bash(kit-commands contracts)",
-    "Bash(kit-commands retire)", "Bash(kit-commands retire *)",
+    "Bash(kit-commands retire)", "Bash(kit-commands retire *)", "Bash(kit-commands examples)",
+    "Bash(kit-commands slow)", "Bash(kit-commands slow *)", "Bash(kit-commands handbook)",
     # kit-sign: verify and fingerprint only read; sign uses your key, so Claude Code asks.
     "Bash(kit-sign verify *)", "Bash(kit-sign fingerprint *)",
     # kit-printpatch: check only reads; print and rebuild write files, so Claude Code asks.

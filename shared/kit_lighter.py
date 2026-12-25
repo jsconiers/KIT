@@ -4,10 +4,9 @@
   cmd_worth(ml, argv)     whether a recurring meeting earned its hour: your one-word answer, and the pattern over a quarter
 """
 import datetime as dt
-import json
-import pathlib
 import re
 
+import kit_calread
 import kit_daily as kd
 import kit_desk as desk
 
@@ -20,19 +19,11 @@ KINDS = (("Calls and messages", r"\b(?:call|text|email|reply|respond|message|wri
          ("Around the house and errands", r"\b(?:clean|tidy|wash|laundry|water|trash|buy|pick up|drop off|return|mail|store)\b"))
 
 
-def _raw(ml, js, ics, start, end):
-    if js:
-        return json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig"))
-    if ics:
-        return ml.from_ics(ics, dt.datetime.combine(start, dt.time()), dt.datetime.combine(end, dt.time()))
-    return ml.from_kitcal(start, end)
-
-
 def cmd_lighter(ml, argv):
     js, ics, simple = desk.opt(argv, "--json"), desk.opt(argv, "--ics"), desk.number(desk.opt(argv, "--simple", "20"), "--simple", 5, 120, True)
     day = desk.day_of(argv.pop(0)) if argv else kd.today()
     desk.done(argv, "kit-meetload lighter [DAY] [--simple 20]")
-    raw = _raw(ml, js, ics, day, day + dt.timedelta(days=1))
+    raw = kit_calread.read(day, day + dt.timedelta(days=1), js, ics)
     must, could = [], []
     for ev in ml.travel_events(raw, dt.datetime.combine(day, dt.time()), dt.datetime.combine(day, dt.time()) + dt.timedelta(days=1)):
         people = len(ev["people"]) if isinstance(ev["people"], list) else int(ev["people"] or 0)
@@ -104,7 +95,7 @@ def cmd_worth(ml, argv):
     if argv and argv[0] == "ask":
         desk.done(argv[1:], "kit-meetload worth ask")
         day = desk.day_of(on, past=True) if on else t
-        raw = _raw(ml, js, ics, day, day + dt.timedelta(days=1))
+        raw = kit_calread.read(day, day + dt.timedelta(days=1), js, ics)
         d = desk.load(path, "kit-meetload", {"asked": {}, "answers": []}, write=True)
         had = {(a["key"], a["day"]) for a in d["answers"]}
         again = {_key(ev.get("title") or ev.get("subject") or "") for ev in raw if ev.get("recurring")}

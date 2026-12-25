@@ -571,6 +571,11 @@ def run_checks(project, docs, a):
 
 
 def main(argv=None):
+    said = sys.argv[1:] if argv is None else list(argv)
+    if said[:1] == ["mine"]:                                   # 1.9.5
+        import kit_aboutyou
+        import kit_desk
+        return kit_desk.call(PROG, kit_aboutyou.cmd, said[1:])
     ap = argparse.ArgumentParser(prog=PROG, description="A project's agreed facts, and drafts checked against them.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("show")
