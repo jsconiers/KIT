@@ -7,6 +7,10 @@
   kit-wrap --calendar-json FILE    read the next working day's events from FILE (the calendar JSON format)
   kit-wrap --no-calendar           leave the calendar out
 
+  kit-wrap first "WHAT" [--open "FILE, LINK, OR NUMBER"] [--for DAY]
+                                   the one thing you'll need first (1.9.6), put on top of the next working day's brief;
+                                   first alone shows it, --clear takes it off. Never in a text
+
 The next working day is tomorrow, or Monday after a Friday (WRAP_WORKDAYS in Kit's config, default
 "1 2 3 4 5", with Monday = 1). Its events come from WRAP_CALENDAR_CMD, a command that prints one day's
 events as JSON, with {day} where the date goes (YYYY-MM-DD); without it, from CALENDAR_JSON_CMD, which
@@ -168,7 +172,11 @@ DOC = re.compile(r"https?://[^\s)>\]]+|(?:~|\.{0,2})?/[^\s`)\]]+\.\w{2,5}\b|\b[\
 
 
 def start_here(n):
-    """The first ten minutes: the lines for the one item to start on, or []."""
+    """The first ten minutes: the lines for the one item to start on, or []. What you left for it yourself comes first (1.9.6)."""
+    import kit_firstten
+    left = kit_firstten.waiting(kd.KIT, kd.today())
+    if left and left["for"] == n.isoformat():
+        return kit_firstten.lines(left)
     lines = kd.queue_lines()
     name = kd.owner_section(lines)
     open_, cur = [], None
@@ -609,6 +617,10 @@ def clip_text(lines):
 
 
 def main(argv):
+    if argv and argv[0] == "first":                       # 1.9.6
+        import kit_desk
+        import kit_firstten
+        return kit_desk.call("kit-wrap", lambda a: kit_firstten.cmd(next_workday(kd.today()), a), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-wrap", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--write", action="store_true", help="write the wrap file and its short texts")

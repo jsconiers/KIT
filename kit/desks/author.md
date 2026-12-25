@@ -51,3 +51,4 @@ quotations, songs and poems, images, and each Bible translation's verses against
 decisions (`rights "TITLE" set ID public-domain|fair-use|own|...`) and each permission granted with its terms (`rights
 "TITLE" grant ID --from WHO --uses print,ebook --expires DATE`). Say a translation's limit is the publisher's current
 notice to check before print, not legal advice.
+- A reading group's questions: `kit-author questions "TITLE" FILE`. The back cover against the book: `kit-author promise "TITLE" FILE`.

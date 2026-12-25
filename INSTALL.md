@@ -525,6 +525,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `WRAP_WORKDAYS` | "1 2 3 4 5" | The end-of-day wrap's working days (1 = Monday), for "the next working day" |
 | `WRAP_UNFINISHED` | on | The end-of-day wrap's five-minute walk-through (1.8.40): follow-ups not yet filed, promises not settled, and drafts waiting on a decision; `off` leaves it out |
 | `DECISIONS_ONLY_BRIEF` | off | With each brief, also write briefs/decisions-only.md: only what needs a yes, a no, or a date (`kit-approvals short`; 1.8.48) |
+| `ASK_A_DAY` | 3 | How many of the questions waiting for your yes a brief asks each day, the most useful first (`kit-approvals three`; 1.9.6); 0 is one line with the count |
 | `POWER_SAVER` | on | On battery, the library's nightly index and the restore rehearsal wait for the charger (`kit-power`; 1.8.48); `off` lets everything run |
 | `STORAGE_RESERVE_GB`, `STORAGE_WARN_DAYS` | 25, 45 | The free space to keep, and how many days ahead the brief warns it's running short (`kit-storage`; 1.8.48) |
 | `IMPOSTER_WATCH` | on | Each morning, name the mail in your inbox that uses your name from an address that isn't yours (`kit-imposter`; 1.8.49). It needs your addresses first |

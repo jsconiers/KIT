@@ -28,6 +28,12 @@
   kit-touch calls [--work | --personal] [--json]
                                      the call sheet: who to call now, then who's next, each with the purpose, what you
                                      promised, your last note, and their good hours in your time
+  kit-touch cue NAME --ask "THE EXACT QUESTION" [--ref REFERENCE] [--number PHONE] [--said "WHAT THEY SAID LAST TIME"]
+                [--promised P] [--hours 24]
+                                     a cue sheet for one call (1.9.6): a page with all of it and room to write, which
+                                     clears itself. No account or card number
+  kit-touch unanswered [--days 2]    personal texts with a question in them you haven't answered (1.9.6): names and days
+                                     only, never the words. Read on this Mac, when it lets you
   kit-touch called NAME [--note TEXT] | calls drop NAME
                                      it's made (a tracked person's last contact is noted too), or it isn't needed
   kit-touch topic NAME "WHAT" [--alone] [--not-with "NAME, NAME"] [--work]
@@ -787,11 +793,36 @@ def more(name, argv):
     return kit_desk.call("kit-touch", lambda a: getattr(kit_intro, name)(a, load, save), argv)
 
 
+def cmd_cue(argv):
+    import kit_cue
+    import kit_desk
+
+    def sheet(name):
+        """What the call sheet and the person's own notes say already."""
+        d = load()
+        c = next((x for x in d.get("calls", []) if norm(x["name"]) == norm(name)), {})
+        try:
+            p = find(d, name, required=False) or {}
+        except Fail:
+            p = {}
+        return {"name": c.get("name") or p.get("name") or "", "about": c.get("about") or "", "promised": c.get("promised") or "", "said": p.get("note") or ""}
+    return kit_desk.call("kit-touch", lambda a: kit_cue.cmd(sheet, a), argv)
+
+
+def cmd_unanswered(argv):
+    import kit_desk
+    import kit_unreplied
+    return kit_desk.call("kit-touch", kit_unreplied.cmd, argv)
+
+
 def main(argv):
+    import kit_cue
+    kit_cue.sweep(KIT)                                    # a cue sheet whose time is up (1.9.6)
     cmds = {"list": cmd_list, "add": cmd_add, "set": cmd_set, "talked": cmd_talked, "spoke": cmd_talked,
             "snooze": cmd_snooze, "remove": cmd_remove, "scan": cmd_scan, "call": cmd_call,
             "calls": cmd_calls, "called": cmd_called, "topic": cmd_topic, "topics": cmd_topics,
             "intro": lambda a: more("cmd_intro", a), "thanks": lambda a: more("cmd_thanks", a),
+            "cue": cmd_cue, "unanswered": cmd_unanswered,
             "brief": cmd_brief, "--check": cmd_check}
     try:
         if not argv:

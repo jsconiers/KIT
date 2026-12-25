@@ -425,6 +425,9 @@ WRAP_UNFINISHED="on"
 # With DECISIONS_ONLY_BRIEF="on", each brief also writes briefs/decisions-only.md: only what needs a yes, a no, or a date
 # from you, a line each (kit-approvals short; 1.8.48).
 DECISIONS_ONLY_BRIEF="off"
+# ASK_A_DAY is how many of the questions waiting for your yes a brief asks, the most useful first (kit-approvals three;
+# 1.9.6). "0" is one line with the count.
+ASK_A_DAY="3"
 # On battery, the library's nightly index and the restore rehearsal wait for the charger (kit-power; 1.8.48). The brief,
 # your texts, the to-do sync, and the backup itself never wait. "off" lets everything run.
 POWER_SAVER="on"

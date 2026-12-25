@@ -51,6 +51,7 @@ handout, `kit-audience preview` shows what each place gets and flags a line in t
 audience decision the run made before the brief was written (briefs/audience-RUN.json, which publishing reads too); the weekly review
 checks the week's sent texts against Kit's rules (`kit-textaudit`). `kit-shortcuts` has the phone shortcuts that file a
 to-do, a prayer request, a trade note, or a receipt photo into Kit Inbox.
+- "What do you need from me?": `kit-approvals three`, and only those three.
 
 **A second opinion (`kit-second-opinion check`).** When {{OWNER}} asks what another model thinks of a document (a
 letter, a grant application, a sermon, a book chapter), run `kit-second-opinion check FILE --kind KIND` (letter,

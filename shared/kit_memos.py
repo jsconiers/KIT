@@ -110,6 +110,25 @@ def topics_of(text):
     return out
 
 
+# "I told Casey I'd send the deck by Friday", "I promised to call Sam", "I said I would look at it" (1.9.6)
+TOLD = re.compile(r"(?i:^(?:i|we)(?:'ve| have)? (?:just )?(?:told|promised|assured|owe|agreed with)) ((?:my |the )?[A-Z][\w'-]+(?: [A-Z][\w'-]+)?|(?i:my \w+|the \w+(?: \w+)?|him|her|them))"
+                  r",?(?: that)? (?:(?i:i|we)(?:'d|'ll| would| will)(?: be)?|(?i:to|a|an)) (.+)$")
+SAID = re.compile(r"(?i)^(?:i|we)(?:'ve| have)? (?:just )?(?:said|promised|agreed|offered)(?: that)?,? (?:(?:i|we)(?:'d|'ll| would| will)|to) (.+)$")
+
+
+def promised(s):
+    """(what, to whom) when the words tell of a promise, or None."""
+    m = TOLD.match(s)
+    if m and not re.match(r"(?i)^(?:about|that|how|why|what)\b", m.group(2)):
+        return m.group(2), m.group(1)
+    m = SAID.match(s)
+    if not m:
+        return None
+    what = m.group(1)
+    to = re.search(r"\b(?:to|for|with) ((?:my )?[A-Z][\w'-]+(?: [A-Z][\w'-]+)?)\b", what) or re.match(r"(?i:call|text|email|send|give|show|tell|meet|visit|help)\s+([A-Z][\w'-]+)\b", what)
+    return what, to.group(1) if to else ""
+
+
 def propose(text, topics=None):
     out, note = [], None
     topics = topics or {"Sermon": ["sermon", "preach"], "Book": ["book", "chapter", "manuscript"]}
@@ -117,6 +136,15 @@ def propose(text, topics=None):
         s = LEAD.sub("", raw.strip()).strip(" ,.;")
         if len(s) < 3 or EMPTY.match(s.replace(" ", "")) or EMPTY.match(s):
             continue
+        word = promised(s)
+        if word:                                       # a promise is a promise, whatever else it mentions
+            note, body = None, word[0].strip(" ,.;")
+            when = WHEN.search(body)
+            plain = " ".join((body[:when.start()] + " " + body[when.end():]).split()).strip(" ,.;") if when else body
+            if plain:
+                out.append({"kind": "promise", "text": plain[0].upper() + plain[1:], "who": word[1], "by": when.group(1).lower() if when else "",
+                            "work": bool(re.search(r"(?i)\b(?:for|at) work\b", plain)), "topic": "", "said": raw.strip()})
+                continue
         topic = next((t for t, ws in topics.items() if any(re.search(rf"(?i)\b{re.escape(w)}", s) for w in ws)), "")
         said = DO.match(s)
         body = s[said.end():].strip() if said else s

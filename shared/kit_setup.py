@@ -125,7 +125,7 @@ ALLOW += [
     # kit-touch: Kit's own keep-in-touch list.
     "Bash(kit-touch *)",
     # kit-memo: They read the memos you shared to Kit and propose; adding to a list is yes, which asks.
-    "Bash(kit-memo)", "Bash(kit-memo show *)", "Bash(kit-memo brief)",
+    "Bash(kit-memo)", "Bash(kit-memo show *)", "Bash(kit-memo promises)", "Bash(kit-memo brief)",
     # kit-imposter: It reads mail and writes drafts in Kit's folder; nothing is sent.
     "Bash(kit-imposter check *)", "Bash(kit-imposter scan)", "Bash(kit-imposter seen)", "Bash(kit-imposter brief)",
     "Bash(kit-imposter warn)", "Bash(kit-imposter warn *)",
@@ -236,7 +236,7 @@ ALLOW += [
     "Bash(kit-facts show *)", "Bash(kit-facts check *)", "Bash(kit-facts check-all *)",
     "Bash(kit-facts library show)", "Bash(kit-facts library show *)", "Bash(kit-facts library due)",
     "Bash(kit-facts library due *)", "Bash(kit-facts mine)", "Bash(kit-facts mine --all)",
-    "Bash(kit-facts mine --write)", "Bash(kit-facts mine --personal)",
+    "Bash(kit-facts mine --write)", "Bash(kit-facts mine --personal)", "Bash(kit-facts source *)",
     # kit-drift: The copy drift watcher reads documents and writes, only with --write, a report.
     "Bash(kit-drift)", "Bash(kit-drift *)",
     # kit-docs: The docs builder's reading commands; building and bumping ask.
@@ -311,6 +311,7 @@ ALLOW += [
     "Bash(kit-questions list *)", "Bash(kit-questions due *)", "Bash(kit-questions apply *)",
     "Bash(kit-questions map)", "Bash(kit-questions map *)", "Bash(kit-questions route *)",
     "Bash(kit-questions sync *)", "Bash(kit-questions register)", "Bash(kit-questions register *)",
+    "Bash(kit-questions sections)", "Bash(kit-questions sections *)",
     # kit-templatecheck: The template version scan only reads drafts and templates.
     "Bash(kit-templatecheck scan)", "Bash(kit-templatecheck scan *)",
     # kit-holes: It reads the project's drafts and writes only its own report in the project's reviews/.

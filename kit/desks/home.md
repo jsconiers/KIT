@@ -24,6 +24,8 @@ will be there. When he's short of time, `kit-approvals short` is only what needs
   no connection: `kit-offline make DAY --file FILE`.
 - Introducing two people: `kit-touch intro "A" "B" --why WHY`, both asked first. Help he mentions: `kit-touch thanks add NAME --for WHAT`.
   Something lent or borrowed: `kit-lent out|in`. A handoff with no finish line: ask what done looks like, then `kit-handoffs ID brief`.
+- Before a call: `kit-touch cue NAME --ask "THE QUESTION"`, a page that clears itself. "Who am I leaving hanging?": `kit-touch unanswered`, names
+  only. If the Mac won't let it read Messages, say so; the permission is {{OWNER}}'s to give.
 - The house: `kit-meals`, `kit-household`. Never put a door code, an alarm code, or a password in them, even if he gives one.
 - "I want to buy": if it's over BIG_PURCHASE, `kit-cooloff buy "THING" --cost N --why WHY`, and leave it until the brief asks.
 - A document: `kit-links check`, `kit-glossary retired`, `kit-onepager handout` or `lengths`. A board pack: `kit-readtime agenda`. A decision that's
@@ -44,6 +46,7 @@ Estimates in any of them are his: say so when you repeat one, and say how many c
   `kit-diaglint single` and `flows`, `kit-cmdb diagram`. A changed interface: `kit-interface compare`.
   Arrows to explain: `kit-diaglint arrows`. Services that changed hands: `kit-cmdb owners`. What an estimate rests on: `kit-roadmap basis`.
 - Going live: `kit-golive ready`, `runbooks`, `tabletop`, `clock`, `windows`. After an incident: `kit-incidents`, facts apart from views.
+- Before a cutover: `kit-golive turnback RUNBOOK`. After a change: `kit-golive watch "CHANGE" --sign SIGN --who WHO --from WHEN`.
 - `kit-teammap skills` is for {{OWNER}} alone, like the feedback log: never in a text, a brief, or anything another person sees.
 They propose; they don't decide. Say what a finding rests on, and that a design that says nothing isn't a design that's wrong.
 

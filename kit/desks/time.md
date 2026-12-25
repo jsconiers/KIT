@@ -65,6 +65,8 @@ text, or another model. When a meeting ends early or is canceled, `kit-meetload 
 the time, an overdue one first; offer it, and leave the calendar alone. When he's weighing a change to his week, `kit-meetload
 versions --change "office Tue,Thu" --change "move TITLE to Wed 14:00"` compares it with the week as it is: say which deadline
 stops fitting first.
+- "I told her I'd send it": `kit-memo said "..."`, then ask for the date it needs. `kit-memo promises` is what waits for one.
+- "Tomorrow I start with ...": `kit-wrap first "WHAT" --open "FILE OR LINK"`. Meetings with no reason given: `kit-meetprep purpose`.
 
 **Starting in time (`kit-meetload start`, `todo stopped`).** For a deadline with more than one step, ask for the steps and
 their hours, then `kit-meetload start "WHAT" --due "DATE HH:MM" --steps "draft 3h; review wait 2d; fix 1h"` gives the last

@@ -35,6 +35,7 @@ class P:
 
 
 PRODUCERS = [
+    P("first", "What you left yourself to start with", ["kit-wrap", "first", "--brief"], AM, needs=".install/state/first-ten.json"),
     P("mcp-watch", "Connectors whose sign-in lapsed", ["kit-mcp-watch", "brief"], switch=("MCP_WATCH", "on")),
     P("docsite", "Your how-to site, when its build finds something", ["kit-docsite", "build", "--brief"], AM, ("DOCSITE_REFRESH", "off"), timeout=300, keep=True),
     P("upkeep", "Home upkeep that's due", ["kit-upkeep", "due", "--brief"], AM, ("UPKEEP", "off"), keep=True),

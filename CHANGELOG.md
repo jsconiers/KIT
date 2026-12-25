@@ -5,6 +5,27 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **Three questions a day, not all of them.** `kit-approvals three` is the three most useful: what's stopped until you answer, then what
+  others wait on. They stay the same all day, and one you pass over three days running lets the next one in. A brief asks these on its one
+  line, with a work one counted and never named (`ASK_A_DAY`; 0 is the count, as before).
+- `kit-wrap first "WHAT" --open FILE`: the one thing you'll need first tomorrow, on top of the next working day's brief. Never in a text.
+- `kit-memo said "..."`: a minute after a meeting, what you told someone you'd do. A promise needs your yes and a date
+  (`kit-memo promises`).
+- `kit-touch unanswered`: who asked you something by text and hasn't heard back, by name and days, never a word of it. It reads the Mac's own
+  Messages, and only when you've allowed that. `kit-touch cue NAME --ask "..."` is a page for one phone call that clears itself; it
+  refuses an account or card number.
+- `kit-meetprep purpose`: invitations that don't say why, with a note to each organizer drafted.
+- `kit-golive turnback`: each step of a runbook with no way back, the decision before it, and what turning back there takes.
+  `kit-golive watch`: the sign that a change worked, who looks for it, and when; one nobody answered for is said.
+- `kit-questions sections`: which parts of a design can't be finished yet, and whose answer each waits for.
+- `kit-facts source DOC`: the file and the date each figure came from, the ones a newer source disagrees with, and the ones with none.
+- `kit-author questions` ties a reading group's questions to their passages, and says which chapters have none and which question gives away
+  the ending. `kit-author promise` finds the chapter that keeps each promise on the back cover.
+- `kit-tradeinsights hours`: your trades by half hour and weekday, and the stretch that costs you the most.
+
 ## [1.9.5] - 2026-12-25
 
 ### Added

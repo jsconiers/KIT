@@ -6,6 +6,9 @@
                                            add a fact, or change one (the old value is kept as superseded, so a
                                            draft still using it is caught). Shows the row; writes only with --write
   kit-facts remove PROJECT KEY [--write]   take a fact off the sheet
+  kit-facts source DOC [--in FILE|FOLDER]... [--all]
+                                           where each figure came from (1.9.6): the file and its date, the ones a newer
+                                           source disagrees with, and the ones with no source
   kit-facts check PROJECT DOC [--json]     check one draft (a file in the project or its drafts/ folder, or a path)
   kit-facts check-all PROJECT [--json]     check every draft in drafts/
 
@@ -572,6 +575,10 @@ def run_checks(project, docs, a):
 
 def main(argv=None):
     said = sys.argv[1:] if argv is None else list(argv)
+    if said[:1] == ["source"]:                                 # 1.9.6
+        import kit_desk
+        import kit_figures
+        return kit_desk.call(PROG, kit_figures.cmd, said[1:])
     if said[:1] == ["mine"]:                                   # 1.9.5
         import kit_aboutyou
         import kit_desk

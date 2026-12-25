@@ -148,6 +148,11 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
   kit-author courtesy ["TITLE" --to NAME --for "WHY" [--edition paperback] [--copies 1] [--again]]
                                           complimentary copies (1.9.3): which edition, who for, and why; a second one to the same
                                           person is stopped before you pack it
+  kit-author questions "TITLE" QUESTIONS.md [--file MANUSCRIPT]
+                                     a reading group's questions, each tied to the passage it comes from (1.9.6): the
+                                     chapters with none, and one that gives away the ending
+  kit-author promise "TITLE" DESCRIPTION.txt [--file MANUSCRIPT] [--all]
+                                     the back cover against the book (1.9.6): each promise, and the chapter that keeps it
   kit-author signatures --pages 243 [--trim 6x9] [--try 5x8,5.5x8.5,6x9] [--multiple 16] [--chapters 1,15,33]
                                           the blank pages at each trim when a printer prints 16 at a time, and the chapters that
                                           would open on a left-hand page (1.9.3); an estimate
@@ -279,6 +284,7 @@ from kit_author_after import cmd_concerns, cmd_index, cmd_outreach, cmd_ripple  
 from kit_author_freeze import cmd_freeze  # noqa: E402
 from kit_author_rights import cmd_brief, cmd_pace, cmd_rights, cmd_sign, cmd_studio  # noqa: E402
 from kit_author_print import cmd_courtesy, cmd_signatures  # noqa: E402
+from kit_author_guide import cmd_promise, cmd_questions  # noqa: E402
 from kit_author_stock import cmd_copies, cmd_order, cmd_price, cmd_table  # noqa: E402
 
 
@@ -296,7 +302,8 @@ def main(argv):
             "courtesy": cmd_courtesy, "signatures": cmd_signatures, "price": cmd_price, "table": cmd_table, "order": cmd_order, "orders": cmd_order, "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "proofs": cmd_proofs, "style": cmd_style,
             "names": cmd_names, "promises": cmd_promises, "stories": cmd_stories, "group": cmd_group, "declined": cmd_declined,
             "also": cmd_also, "listing": cmd_listing, "discuss": cmd_discuss, "press": cmd_press,
-            "ripple": cmd_ripple, "concerns": cmd_concerns, "outreach": cmd_outreach, "index": cmd_index}
+            "ripple": cmd_ripple, "concerns": cmd_concerns, "outreach": cmd_outreach, "index": cmd_index,
+            "questions": cmd_questions, "promise": cmd_promise}
     try:
         if not argv:
             return cmd_overview([])

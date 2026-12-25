@@ -31,6 +31,8 @@ The setup library (1.8.29): each trade's setup (breakout, fade, reclaim, ...: SE
 day's conditions (short or long gamma, trend or range, the open, VIX), then results by setup, overall and in
 conditions like today's.
 
+  kit-tradeinsights hours [--days 90]         by half hour and weekday (1.9.6): your first half hour and last, and the
+                                              stretch that costs you the most
   kit-tradeinsights setups [--like "trend, gap up"] [--days 90] [--brief]
         results by setup; --like keeps the days whose conditions have every one of those words, so the morning
         checklist can say which setups have paid in conditions like today's (--brief: a few lines for it)
@@ -524,6 +526,10 @@ def cmd_conditions(argv):
 
 
 def main(argv):
+    if argv and argv[0] == "hours":                       # 1.9.6
+        import kit_desk
+        import kit_tradehours
+        return kit_desk.call(PROG, lambda a: kit_tradehours.cmd(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("satout", "exits"):           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

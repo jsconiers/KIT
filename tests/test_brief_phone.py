@@ -208,6 +208,9 @@ ok("career/mba.json isn't valid JSON" in out and "(kit-mba stops)" in out and "c
 ok("move the 3pm to Friday: `text Kit the code K7Q2`" in out, "a change waiting for a text-back code", out)
 ok("2 proposed lessons" in out, "lessons to approve", out)
 rc, out, err = cmd(kit, "kit-approvals", "brief")
+ok(out.startswith("Decisions waiting\n- Today's 3: career/mba.json isn't valid JSON") and "3 more can wait" in out and "for work" in out,
+   "the brief asks the three most useful (1.9.6)", out)
+rc, out, err = cmd(kit, "kit-approvals", "brief", ASK_A_DAY="0")
 ok(out.startswith("Decisions waiting\n- 6 waiting for your yes (commitments to confirm: 1;"),
    "the brief's count line", out)
 

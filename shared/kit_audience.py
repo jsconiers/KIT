@@ -76,6 +76,7 @@ BUILTIN_EXTRAS = {
     "power": "kit", "storage": "kit",   # 1.8.48
     "imposter": "personal", "memos": "personal",   # 1.8.49
     "lent": "personal", "purchases": "personal", "model-changes": "kit",   # 1.9.1
+    "first": "private",   # 1.9.6
     "threads": "private", "later": "mixed", "promises": "mixed", "kept-answers": "mixed",   # 1.9.2
     "assumptions": "work", "retirements": "work", "sweep": "kit",
     "upgrades": "kit", "outbox": "mixed", "logs": "kit", "packages": "kit",   # 1.9.3

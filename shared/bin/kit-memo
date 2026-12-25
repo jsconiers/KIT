@@ -4,6 +4,9 @@ do with it. Nothing reaches a list until you say yes.
 
   kit-memo                            what's new: each memo's proposals, numbered (M3.1, M3.2, ...)
   kit-memo add FILE...                read these recordings (.m4a, .mp3, .wav) or transcripts (.txt) now
+  kit-memo said "TEXT" | said -       a minute after a meeting or a visit (1.9.6): what you said you'd do, typed or dictated. "I told
+                                      Casey I'd send the deck by Friday" is a promise, to Casey, by Friday
+  kit-memo promises                   the promises still waiting for your yes and a date. A promise with no date is asked for one
   kit-memo show M3                    a memo's words, tidied, with what each proposal came from
   kit-memo yes M3.1 [M3.2 ...] | yes M3 [--due DATE] [--as todo|call|note] [--work]
                                       do it: a to-do is added (todo), a call goes on the call sheet (kit-touch), and a
@@ -149,8 +152,9 @@ def read_new(files=None, quiet=False):
 def line(m, i):
     r = m["items"][i]
     by = km.day_of(r["by"], kd.today())
-    due = f", by {by:%a %d-%b}" if by else ""
-    what = {"todo": "to-do", "call": f"call {r['who']}", "note": f"note ({r['topic']})"}[r["kind"]]
+    due = f", by {by:%a %d-%b}" if by else ", NO DATE YET" if r["kind"] == "promise" else ""
+    what = {"todo": "to-do", "call": f"call {r['who']}", "note": f"note ({r['topic']})",
+            "promise": "promise" + (f" to {r['who']}" if r["who"] else "")}[r["kind"]]
     return f"  M{m['n']}.{i + 1}  {what}: {r['text'][:220]}{' [work]' if r['work'] else ''}{due}"
 
 
@@ -214,7 +218,12 @@ def cmd_yes(argv):
         try:
             if as_ == "call" and not r["who"]:
                 raise Fail("it doesn't say who to call: add it with kit-touch call NAME --about ...")
-            if as_ == "todo":
+            if as_ == "promise":                       # a promise needs its date said, and you say it (1.9.6)
+                if not when:
+                    raise Fail(f"a promise needs a date: kit-memo yes {ref} --due DATE")
+                text = r["text"] + (f" (promised {r['who']})" if r["who"] else " (promised)")
+                print(f"{ref}: " + tool("todo", *(["work"] if is_work else []), text, when))
+            elif as_ == "todo":
                 text = r["text"] if r["kind"] != "call" else f"Call {r['who']}: {r['text']}"
                 print(f"{ref}: " + tool("todo", *(["work"] if is_work else []), text, *([when] if when else [])))
             elif as_ == "call":
@@ -254,6 +263,24 @@ def main(argv):
             elif not trouble:
                 print("Nothing new." + ("" if folder().is_dir() else f" Share voice memos to {folder()}."))
             return 1 if trouble else 0
+        if argv[0] == "said" and len(argv) >= 2:                   # 1.9.6: a minute after a meeting, dictated or typed
+            words = sys.stdin.read() if argv[1:] == ["-"] else " ".join(argv[1:])
+            if not words.strip():
+                raise Fail('kit-memo said "WHAT YOU SAID YOU\'D DO"')
+            _private(DIR / "said" / f"{kd.today().isoformat()}-{hashlib.sha256(words.encode()).hexdigest()[:6]}.txt", words.strip() + "\n")
+            f = max((DIR / "said").glob("*.txt"), key=lambda p: p.stat().st_mtime_ns)
+            d, added, trouble = read_new([str(f)])
+            show_new(d, added)
+            return 1 if trouble else 0
+        if argv[0] == "promises" and len(argv) == 1:
+            n = 0
+            for m in load()["memos"]:
+                for i, r in enumerate(m["items"]):
+                    if r["kind"] == "promise" and r["state"] == "new":
+                        n += 1
+                        print(line(m, i))
+            print("Each needs your yes and a date: kit-memo yes M3.1 --due friday." if n else "No promise is waiting for a date.")
+            return 0
         if argv[0] == "show" and len(argv) == 2:
             m, _i = pick(load(), [argv[1].split(".")[0] + ".1"])[0]
             print(f"M{m['n']}, {m['file']}, from {m['source']}:\n\n{m['text']}\n")

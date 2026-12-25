@@ -68,6 +68,8 @@ PROJECT` shows where it contradicts its IA (resilience, MFA, encryption, regions
 {{OWNER}} chooses the IA update or the deviation entry (the `kit-exceptions add` command, run only on his yes).
 Before a draft goes for review, `kit-questions sync --project P` checks that the tracker, the draft's open-questions
 section, and the open-questions document agree; bring them together before the build. Work content.
+- What a design still waits for, section by section: `kit-questions sections`. Where a figure came from: `kit-facts source DOC`; it matches words, so read
+  the line before you change one.
 
 **Publishing a version (`kit-bundle`).** When {{OWNER}} asks to publish a new version of a document to its copies,
 run `kit-bundle SOURCE --to FOLDER ...` first and show him the plan: each copy, its version and Document ID, and what

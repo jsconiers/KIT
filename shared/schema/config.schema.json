@@ -2589,6 +2589,20 @@
         "edit": true
       }
     },
+    "ASK_A_DAY": {
+      "type": "string",
+      "description": "How many of the questions waiting for your yes the brief asks each day, the most useful first (kit-approvals three). 0 is one line with the count.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Questions a day",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 20
+        },
+        "edit": true
+      }
+    },
     "RUN_USEFUL": {
       "type": "string",
       "description": "Until when a missed run is still worth starting, by run: \"morning=15:00 open=11:45\". Empty is Kit's own times.",

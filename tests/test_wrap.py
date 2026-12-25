@@ -47,6 +47,8 @@ shutil.copy(SHARED / "kit_daily.py", kit / ".install/shared/kit_daily.py")
 kitbase.base(kit / ".install/shared")
 shutil.copy(SHARED / "kit_apps.py", kit / ".install/shared/kit_apps.py")
 shutil.copy(SHARED / "kit_queue.py", kit / ".install/shared/kit_queue.py")
+for f in ("kit_firstten.py", "kit_desk.py", "kit_ledger.py", "kit_undo.py"):                     # what you left for the morning (1.9.6)
+    shutil.copy(SHARED / f, kit / ".install/shared" / f)
 
 QUEUE = """# Queue
 

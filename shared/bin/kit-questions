@@ -24,6 +24,9 @@
   kit-questions route TEXT [--project P] [--json]
                               which role to ask: the roles that answered the most similar questions before,
                               ranked, each with the questions it answered
+  kit-questions sections [--project P]
+                              what can't be finished yet (1.9.6): each section of a design, the open questions its
+                              text waits for, the oldest one's age, and who owes each
   kit-questions register [--owner ROLE] [--min-days N] [--chase] [--json] [--write]
                               the open-questions register (1.8.18): every open or asked question across every
                               project's tracker, oldest first, with its owner role, how long it has waited (since
@@ -1054,7 +1057,36 @@ def cmd_sync(a, folder, tr):
     return 1 if fail else 0
 
 
+def cmd_sections(argv):
+    """The parts of a design that can't be finished yet (1.9.6): each section, its open questions, the oldest's age, and who owes them."""
+    import kit_desk as desk
+    project, root = desk.opt(argv, "--project"), desk.opt(argv, "--root")
+    desk.done(argv, "kit-questions sections [--project P]")
+    rows = open_rows(trackers(ka.expand(root) if root else ka.library_root(), project))
+    if not rows:
+        print("No question is open.")
+        return 0
+    by = {}
+    for x in rows:
+        by.setdefault(x["project"], {}).setdefault(x["holds"], []).append(x)
+    for proj in sorted(by):
+        print(f"{proj}:")
+        for sec, xs in sorted(by[proj].items(), key=lambda kv: (kv[0] == "not said", -max(x["waited"] if x["waited"] is not None else -1 for x in kv[1]))):
+            asked = [x for x in xs if x["waited"] is not None]
+            old = max(asked, key=lambda x: x["waited"]) if asked else None
+            print(f"  {sec if sec != 'not said' else '(no section named)'}: {desk.plural(len(xs), 'question')} open" + (f", the oldest {waited(old)}" if old else "")
+                  + (f", {len(xs) - len(asked)} never asked" if len(asked) < len(xs) else "") + (", PAST DUE" if any(x["overdue"] for x in xs) else ""))
+            for x in sorted(xs, key=lambda x: -(x["waited"] or 0)):
+                print(f"    {x['id']} ({x['owner'] or 'nobody'}, {waited(x)}): {x['question'][:130]}")
+    named = {(x["project"], x["holds"]) for x in rows if x["holds"] != "not said"}
+    print(f"{desk.plural(len(named), 'section')} can't be finished until these are answered." if named else "None of them says which section its answer goes to (kit-questions answer --goes-to).")
+    return 0
+
+
 def main(argv):
+    if argv and argv[0] == "sections":
+        import kit_desk
+        return kit_desk.call("kit-questions", cmd_sections, argv[1:])
     if argv and argv[0] == "register":
         ap = argparse.ArgumentParser(prog="kit-questions register")
         ap.add_argument("--owner")
