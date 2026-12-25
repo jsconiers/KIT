@@ -19,7 +19,8 @@ drafts or sends. `kit-closure list` marks each approved meeting action likely do
 and the project's documents; tick one with `kit-closure close A3 --yes` only after he's looked at the evidence and
 said yes in this session. When kit-lifecycle flags a platform, `kit-depradar` names the IAs and GDSs that depend on
 it. Before a design goes for review, `kit-timeline PROJECT` tests its dates and durations against working days,
-holidays, the boards, freezes, and his leave; raise each FAIL with him. Work content.
+holidays, the boards, freezes, and his leave; raise each FAIL with him. Work content. "What didn't they answer?": save the thread as kitmail
+prints it and run `kit-threads unanswered FILE` (1.9.5); it goes by words, so read the ones it calls open or maybe before you say so.
 
 **Loose ends, the month, and the rest day (`kit-commitments sweep`, `kit-whatsnew`, `kit-restday`).** The weekly
 review proposes the things {{OWNER}} said he'd do in his sessions that aren't on his list; confirm each with him

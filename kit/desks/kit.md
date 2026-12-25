@@ -82,3 +82,9 @@ offer before that writes, sends, trades, or can't be told apart is held from eve
 approves it. `kit-toolwatch show SERVER` says what each tool is; approving (`kit-toolwatch approve SERVER TOOL --yes`)
 is his to do in a session, after he knows what the tool does. Never approve one yourself, and never work around a
 held tool with another.
+
+**Looking after Kit (1.9.5).** "Is the allow list tidy?": `kit-permissions tidy`. It only suggests; read out what each one would change, and
+never take a rule out yourself. `kit-sections unread` lists sections with no sign of use: ask, since {{OWNER}} may read one every day.
+`kit-storage leftovers` is what a stopped program left half made; `--keep` and `--clear` only on a yes. `kit-commands examples` checks the
+manuals, and `kit-commands slow` times the commands. After an update, `kit-update --first-run` says whether its first run is still to come;
+if that run undid it, say why before offering the update again.
