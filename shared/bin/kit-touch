@@ -816,8 +816,9 @@ def cmd_unanswered(argv):
 
 
 def main(argv):
-    import kit_cue
-    kit_cue.sweep(KIT)                                    # a cue sheet whose time is up (1.9.6)
+    if any((KIT / "briefs" / "drafts").glob("call-*.html")):      # a cue sheet whose time is up goes (1.9.6)
+        import kit_cue
+        kit_cue.sweep(KIT)
     cmds = {"list": cmd_list, "add": cmd_add, "set": cmd_set, "talked": cmd_talked, "spoke": cmd_talked,
             "snooze": cmd_snooze, "remove": cmd_remove, "scan": cmd_scan, "call": cmd_call,
             "calls": cmd_calls, "called": cmd_called, "topic": cmd_topic, "topics": cmd_topics,

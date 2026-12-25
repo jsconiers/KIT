@@ -2,7 +2,7 @@
 promised, and the exact question, on one page that clears itself.
 
   page(kit, row, hours)     briefs/drafts/call-NAME.html, owner-only: the words are gone from the screen after HOURS, and the file at the
-                            next look (any kit-touch, or the end-of-day wrap)
+                            next look (any kit-touch, and the morning brief runs one)
   sweep(kit, now)           the pages whose time is up, deleted; how many
 
 A reference number is fine. An account, card, or Social Security number isn't: ten digits or more in the reference are refused.
