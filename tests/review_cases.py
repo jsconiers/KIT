@@ -60,7 +60,7 @@ class Kit:
 
     def code(self, text, **more):
         """(exit, out, err) of some Python with Kit's shared folder on its path, and cmd(NAME) for one of its commands."""
-        r = subprocess.run([sys.executable, "-c", LOAD.format(shared=str(SHARED)) + text], capture_output=True, text=True, encoding="utf-8",
+        r = subprocess.run([sys.executable, "-c", (LOAD.format(shared=str(SHARED)) + text).encode("ascii", "backslashreplace").decode()], capture_output=True, text=True, encoding="utf-8",
                            env=self.env(**more), timeout=180, stdin=subprocess.DEVNULL)
         return r.returncode, r.stdout, r.stderr
 
@@ -71,6 +71,8 @@ class Kit:
 
 def run_all(kits=None):
     want, bad, ran = set(sys.argv[1:]), 0, 0
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")               # a case's own words may be in any alphabet
     odd = want - {c[0] for c in CASES}
     if odd:                                                       # nothing would have run for it, and that isn't a pass
         print(f"no case called {', '.join(sorted(odd))} here; it may be in another review's tests, or beside the desk it's about", file=sys.stderr)
