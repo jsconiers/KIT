@@ -10,14 +10,12 @@ import datetime as dt
 import json
 import pathlib
 
-import kit_day
-import kit_desk as desk
-import kit_save
-
 STATE = ".install/state/first-ten.json"
 
 
 def leave(kit, what, open_, day):
+    import kit_desk as desk
+    import kit_save
     desk.no_secret(what, open_)
     kit_save.as_json(pathlib.Path(kit) / STATE, {"what": what, "open": open_, "for": day.isoformat()}, 0o600)
 
@@ -37,6 +35,8 @@ def lines(d):
 def cmd(next_day, argv):
     """kit-wrap first ["WHAT" [--open "FILE, LINK, OR NUMBER"] [--for DAY]] | first --clear | first --brief"""
     import kit_daily as kd
+    import kit_day
+    import kit_desk as desk
     kit = desk.kit()
     open_, on = desk.opt(argv, "--open", ""), desk.opt(argv, "--for")
     clear, brief = desk.flag(argv, "--clear"), desk.flag(argv, "--brief")

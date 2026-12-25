@@ -449,7 +449,7 @@ grep -q "Refresh skipped: connector-guard can't be loaded" "$ARGS" && ! grep -q 
 rm -f "$M/demand_refresh.py" "$M/prompt-demand-refresh.md" "$KIT/memory/context/connector-guard.json"
 
 # ---- end-of-day wrap: kit-wrap, no model call, unless EOD_MODEL="on" ----------------------------------
-cp "$HERE/shared/bin/kit-wrap" "$HERE/shared/bin/kit-meetprep" "$KIT/.install/shared/bin/"
+cp "$HERE/shared/bin/kit-wrap" "$HERE/shared/bin/kit-meetprep" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_firstten.py" "$KIT/.install/shared/"
 cp "$HERE/shared/morning/prompt-eod.md" "$M/"
 printf '# Queue\n\n## Alex\n\n- [ ] **Send the report** [work]: due %s (added 01-Oct-2026)\n\n## Done\n' "$(date +%d-%b-%Y)" > "$KIT/QUEUE.md"
 EOD="$KIT/briefs/eod-$(date +%Y-%m-%d).md"
