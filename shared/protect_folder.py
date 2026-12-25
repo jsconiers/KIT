@@ -60,7 +60,7 @@ def keep_out_of_git(folder):
         code, common = git(folder, "rev-parse", "--absolute-git-dir")
     exclude = pathlib.Path(common) / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
-    with exclude.open("a") as f:
+    with exclude.open("a", encoding="utf-8") as f:
         f.write(f"\n# Kit work protection (personal settings)\n/{rel}\n")
     return f"listed in {exclude}"
 
@@ -107,7 +107,7 @@ def main(argv):
         if not perms:
             del data["permissions"]
         if data:
-            path.write_text(json.dumps(data, indent=2) + "\n")
+            path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         else:
             path.unlink()
         print(f"Removed Kit's work protection from {folder}")
@@ -118,7 +118,7 @@ def main(argv):
     added = [r for r in RULES if r not in deny]
     deny.extend(added)
     path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(f"Protected {folder}: {len(added)} rules added, {len(RULES) - len(added)} already there")
     print("git:", keep_out_of_git(folder))
     print("It applies when you start Claude Code in this folder.")

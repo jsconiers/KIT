@@ -414,7 +414,7 @@ def _apply(args, saved, entries, verdicts):
         print(f"  undo: cp \"{backup}\" \"{q.QUEUE}\"")
     if ign != ignored():
         IGNORE.parent.mkdir(parents=True, exist_ok=True)
-        IGNORE.write_text(json.dumps(sorted(ign), indent=1))
+        IGNORE.write_text(json.dumps(sorted(ign), indent=1), encoding="utf-8")
     if not changed and ign == ignored():
         print("kit-queue: nothing changed")
     return 0
@@ -546,7 +546,7 @@ def main(argv):
             text = json.dumps(h, indent=1)
             if not args.no_save:
                 SAVED.parent.mkdir(parents=True, exist_ok=True)
-                SAVED.write_text(text + "\n")
+                SAVED.write_text(text + "\n", encoding="utf-8")
             print(text)
         else:
             show(h)

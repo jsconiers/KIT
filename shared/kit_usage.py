@@ -39,7 +39,7 @@ def record(source, choice, usage, rc=0, turns=1, duration_ms=None, kit=None):
            "duration_ms": duration_ms, "turns": turns}
     tool = kit / ".install/shared/bin/kit-cost"
     try:
-        if tool.exists() and "record-usage" in tool.read_text(errors="ignore"):
+        if tool.exists() and "record-usage" in tool.read_text(errors="ignore", encoding="utf-8"):
             cmd = [sys.executable, str(tool), "record-usage", "--source", rec["mode"],
                    "--provider", str(rec["provider"]), "--model", str(rec["model"]), "--mode", source]
             for flag, key in (("--input", "input_tokens"), ("--output", "output_tokens"), ("--cost", "cost_usd")):

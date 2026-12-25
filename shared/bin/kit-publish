@@ -91,7 +91,7 @@ def project_tag(text):
 
 def read(p):
     try:
-        return p.read_text(errors="ignore")
+        return p.read_text(errors="ignore", encoding="utf-8")
     except OSError:
         return ""
 

@@ -88,7 +88,7 @@ def run(cmd, timeout=30):
 
 def check_import():
     p = HOME / ".claude/CLAUDE.md"
-    t = p.read_text() if p.exists() else ""
+    t = p.read_text(encoding="utf-8") if p.exists() else ""
     check("@~/Claude/Agents/kit/KIT.md" in t, "Kit loads in Claude Code",
           "import line present", "import line missing from ~/.claude/CLAUDE.md; re-run the installer")
 
@@ -150,7 +150,7 @@ def check_index():
             else:
                 problems.append(f"{ix.relative_to(KIT).as_posix()} missing")
             continue
-        for path in re.findall(r"^- `([^`]+)`", ix.read_text(), re.M):
+        for path in re.findall(r"^- `([^`]+)`", ix.read_text(encoding="utf-8"), re.M):
             listed.add(path)
             if not (MEM / path).exists():
                 problems.append(f"{path} is indexed but missing")
@@ -218,7 +218,7 @@ def check_runs():
         if not log.exists():
             continue
         mode = None
-        for line in log.read_text(errors="ignore").splitlines():
+        for line in log.read_text(errors="ignore", encoding="utf-8").splitlines():
             m = re.match(r"== .* start (\w+)?\s*(\[Test\])?", line)
             e = re.match(r"== .* end (\w+) rc=", line)
             if m:
@@ -240,7 +240,7 @@ def check_runs():
         add("warn", "Unsent texts", ", ".join(p.name for p in unsent))
     if now.weekday() < 5 and now.hour * 60 + now.minute > 8 * 60 + 15:
         today = LOGS / f"{now:%Y-%m-%d}.log"
-        ran = today.exists() and re.search(r"start (morning|\s)", today.read_text(errors="ignore"))
+        ran = today.exists() and re.search(r"start (morning|\s)", today.read_text(errors="ignore", encoding="utf-8"))
         check(bool(ran), "Today's morning run", "ran", "hasn't run yet; was the Mac asleep?", "warn")
 
 
@@ -284,7 +284,7 @@ def check_textback():
     loop should have checked for texts in the last few minutes."""
     import json as _json
     cfg = KIT / ".install/shared/morning/config"
-    if not cfg.exists() or not re.search(r'^TEXTBACK="?on"?\s*$', cfg.read_text(errors="ignore"), re.M):
+    if not cfg.exists() or not re.search(r'^TEXTBACK="?on"?\s*$', cfg.read_text(errors="ignore", encoding="utf-8"), re.M):
         return
     try:
         st = _json.loads((KIT / ".install/textback/state.json").read_text(encoding="utf-8-sig"))
@@ -415,7 +415,7 @@ def check_mail_index():
     log = LOGS / "mail.log"
     if not log.exists():
         return
-    lines = log.read_text(errors="ignore").splitlines()[-20:]
+    lines = log.read_text(errors="ignore", encoding="utf-8").splitlines()[-20:]
     recent = [l for l in lines if l[:10] >= (dt.date.today() - dt.timedelta(days=2)).isoformat()]
     if not recent:
         return
@@ -471,7 +471,7 @@ def check_secrets():
     for f in targets:
         if not f.exists():
             continue
-        for n, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
+        for n, line in enumerate(f.read_text(errors="ignore", encoding="utf-8").splitlines(), 1):
             for pat, what in SECRET_PATTERNS:
                 if re.search(pat, line):
                     hits.append(f"{f.relative_to(KIT)}:{n} looks like a {what}")
@@ -548,7 +548,7 @@ def agent_drift(kit=None, home=None):
     drift = []
     for f in src.glob("*.md"):
         dest = pathlib.Path(home or HOME) / ".claude/agents" / f.name
-        if not dest.exists() or dest.read_text() != f.read_text():
+        if not dest.exists() or dest.read_text(encoding="utf-8") != f.read_text(encoding="utf-8"):
             drift.append(f.stem)
     return sorted(drift)
 
@@ -604,7 +604,7 @@ def check_delivery():
 def check_paused():
     marker = KIT / ".install/PAUSED"
     if marker.exists():
-        why = (marker.read_text(errors="ignore").splitlines() or ["no reason given"])[0]
+        why = (marker.read_text(errors="ignore", encoding="utf-8").splitlines() or ["no reason given"])[0]
         add("warn", "Kit paused", f"{why}; scheduled runs and connector calls are stopped (kit-pause resume)")
 
 
@@ -648,7 +648,7 @@ def check_outlook():
     f = KIT / "briefs/outlook.txt"
     if not f.exists():
         return
-    parts = f.read_text(errors="ignore").strip().split(" ", 3)
+    parts = f.read_text(errors="ignore", encoding="utf-8").strip().split(" ", 3)
     if len(parts) < 4:
         return
     status, day, msg = parts[0], parts[1], parts[3]
@@ -732,7 +732,7 @@ def check_models():
     drift = []
     for n in names:
         want = km.resolve_agent(cfg, n)["model"]
-        line = next((l for l in (KIT / "agents" / f"{n}.md").read_text().split("\n") if l.startswith("model:")), "")
+        line = next((l for l in (KIT / "agents" / f"{n}.md").read_text(encoding="utf-8").split("\n") if l.startswith("model:")), "")
         if line.split(":", 1)[-1].strip() != want:
             drift.append(n)
     if drift:
@@ -810,7 +810,7 @@ def check_phone():
     cfg = {}
     conf = KIT / ".install/shared/morning/config"
     if conf.exists():
-        for line in conf.read_text().splitlines():
+        for line in conf.read_text(encoding="utf-8").splitlines():
             m = re.match(r'^(\w+)="?([^"]*)"?', line.strip())
             if m:
                 cfg[m.group(1)] = m.group(2)
@@ -847,7 +847,7 @@ def fix_agents():
     dest = HOME / ".claude/agents"
     dest.mkdir(parents=True, exist_ok=True)
     for f in (KIT / "agents").glob("*.md"):
-        (dest / f.name).write_text(f.read_text())
+        (dest / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
     print("Copied Kit's staff into ~/.claude/agents")
 
 
@@ -1068,7 +1068,7 @@ def check_guard():
     logs = sorted((HOME / "Claude/MCP/scalper-bot/logs").glob("guard-2*.log"))
     if logs:
         last = logs[-1]
-        fails = sum(1 for line in last.read_text(errors="ignore").splitlines()
+        fails = sum(1 for line in last.read_text(errors="ignore", encoding="utf-8").splitlines()
                     if "check failed" in line or ": error " in line)
         if fails >= 3:
             add("warn", "Trail guard errors", f"{fails} in {last.name}; run: trail-guard log {last.stem[6:]}")

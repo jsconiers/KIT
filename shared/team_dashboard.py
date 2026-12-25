@@ -397,7 +397,7 @@ def main(argv):
         cache.close()
     out = pathlib.Path(a.out).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(page(recs, warnings, sources, a.stale_days))
+    out.write_text(page(recs, warnings, sources, a.stale_days), encoding="utf-8")
     if a.open:
         if os.name == "nt":
             os.startfile(str(out))  # noqa: S606  (Windows-only)

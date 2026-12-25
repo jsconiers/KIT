@@ -15,7 +15,7 @@ DEEP, QUICK = "claude-opus-5-5", "claude-sonnet-5-5"
 # Load the API key from TradingAgents' .env without printing it.
 env_file = TA / ".env"
 if env_file.exists():
-    for line in env_file.read_text().splitlines():
+    for line in env_file.read_text(encoding="utf-8").splitlines():
         if "=" in line and not line.lstrip().startswith("#"):
             key, value = line.split("=", 1)
             os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
@@ -74,6 +74,6 @@ out.write_text(
     + section("Market and technicals", state.get("market_report"))
     + section("Fundamentals", state.get("fundamentals_report"))
     + section("News", state.get("news_report"))
-    + section("Sentiment", state.get("sentiment_report")))
+    + section("Sentiment", state.get("sentiment_report")), encoding="utf-8")
 notify(f"{ticker} research done: {str(decision).strip()[:40]}")
 print(f"Report: {out}")

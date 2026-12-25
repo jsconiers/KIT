@@ -406,7 +406,7 @@ def load(folder):
     if not path.exists():
         return tr
     in_q = False
-    for line in path.read_text(errors="ignore").splitlines():
+    for line in path.read_text(errors="ignore", encoding="utf-8").splitlines():
         s = line.strip()
         if s.startswith("## "):
             in_q = s[3:].strip().lower() == "questions"
@@ -464,7 +464,7 @@ def render(tr):
 
 def save(tr):
     tmp = tr["path"].with_suffix(".tmp")
-    tmp.write_text(render(tr))
+    tmp.write_text(render(tr), encoding="utf-8")
     tmp.replace(tr["path"])
 
 
@@ -614,7 +614,7 @@ def cmd_ask(a, folder, tr):
     if dest.exists() and not a.force:
         sys.exit(f"kit-questions: {dest} exists; add --force to replace it")
     tmp = dest.with_suffix(".tmp")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(dest)
     # A draft isn't a question asked: set the due date now, and mark them asked only after sending
     # (kit-questions status <ids> asked).

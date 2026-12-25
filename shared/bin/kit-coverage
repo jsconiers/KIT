@@ -113,7 +113,7 @@ def rows_of(lines):
 
 def read(path):
     try:
-        return path.read_text(errors="replace").splitlines()
+        return path.read_text(errors="replace", encoding="utf-8").splitlines()
     except OSError:
         return []
 
@@ -354,7 +354,7 @@ def waiver_registers(root):
     found = []
     std = ka.CONTEXT / "standards.md"
     if std.exists():
-        body = ka.field(std.read_text(errors="replace"), "Waivers")
+        body = ka.field(std.read_text(errors="replace", encoding="utf-8"), "Waivers")
         for m in re.findall(r"`([^`]+\.md)`", body):
             p = ka.expand(m)
             p = p if p.is_absolute() else root / p
@@ -808,7 +808,7 @@ def history_path(out=None):
 
 def load_history(path):
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}

@@ -67,7 +67,7 @@ def load_todo(kit):
 def log(path, msg):
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
+    with path.open("a", encoding="utf-8") as f:
         f.write(f"{dt.datetime.now():%Y-%m-%d %H:%M} {msg}\n")
 
 
@@ -85,7 +85,7 @@ def _queue_lines(todo):
     kq = getattr(todo, "kq", None)
     if kq is not None and hasattr(kq, "load"):
         return kq.load(todo.QUEUE)
-    return todo.QUEUE.read_text().splitlines()
+    return todo.QUEUE.read_text(encoding="utf-8").splitlines()
 
 
 class _Seen:
@@ -154,7 +154,7 @@ def mark_ok(log_path):
     try:
         p = pathlib.Path(log_path).with_name("sync.ok")
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(dt.datetime.now().isoformat(timespec="seconds") + "\n")
+        p.write_text(dt.datetime.now().isoformat(timespec="seconds") + "\n", encoding="utf-8")
     except OSError:
         pass
 

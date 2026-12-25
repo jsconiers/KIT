@@ -76,7 +76,7 @@ def setting(key, default):
     if os.environ.get(key):
         return os.environ[key]
     if CONFIG.exists():
-        m = re.search(rf'^{key}="([^"]*)"', CONFIG.read_text(errors="ignore"), re.M)
+        m = re.search(rf'^{key}="([^"]*)"', CONFIG.read_text(errors="ignore", encoding="utf-8"), re.M)
         if m and m.group(1).strip():
             return m.group(1).strip()
     return default
@@ -100,7 +100,7 @@ def entries():
     if not LEDGER.exists():
         return []
     out = []
-    for line in LEDGER.read_text(errors="ignore").splitlines():
+    for line in LEDGER.read_text(errors="ignore", encoding="utf-8").splitlines():
         try:
             rec = json.loads(line)
             if isinstance(rec, dict) and rec.get("date"):
@@ -376,10 +376,10 @@ def cmd_record(args):
     """Read one run's JSON output: text result to the log, one line to the ledger. Never fails hard."""
     raw = ""
     try:
-        raw = pathlib.Path(args.json_file).read_text(errors="ignore")
+        raw = pathlib.Path(args.json_file).read_text(errors="ignore", encoding="utf-8")
     except OSError:
         pass
-    log = open(args.log, "a") if args.log else sys.stdout
+    log = open(args.log, "a", encoding="utf-8") if args.log else sys.stdout
     data = None
     try:
         data = json.loads(raw)
@@ -429,7 +429,7 @@ def append(rec):
     new = not LEDGER.exists()
     line = json.dumps(rec) + "\n"
     with _one_at_a_time():
-        with open(LEDGER, "a") as f:
+        with open(LEDGER, "a", encoding="utf-8") as f:
             f.write(line)
     if new and os.name != "nt":
         os.chmod(LEDGER, 0o600)
@@ -450,8 +450,8 @@ class _one_at_a_time:
         import time
         lock = str(LEDGER) + ".lock"
         try:
-            open(lock, "a").close()
-            self.f = open(lock, "r+")
+            open(lock, "a", encoding="utf-8").close()
+            self.f = open(lock, "r+", encoding="utf-8")
         except OSError:
             return self
         for _ in range(200):
@@ -628,7 +628,7 @@ def doc_of(path, root):
 def library_root():
     lib = KIT / "memory/context/library.md"
     if lib.exists():
-        m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", lib.read_text(errors="ignore"))
+        m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", lib.read_text(errors="ignore", encoding="utf-8"))
         if m:
             return pathlib.Path(os.path.expanduser(m.group(1)))
     return None

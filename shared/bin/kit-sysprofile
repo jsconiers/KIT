@@ -78,7 +78,7 @@ def inventory_hits(path, rx, root):
                 out.append((text, f"{ka.cite(path, i, root).rsplit(':', 1)[0]}:item {i}"))
         return out
     try:
-        with path.open(newline="", errors="ignore") as fh:
+        with path.open(newline="", errors="ignore", encoding="utf-8") as fh:
             for i, r in enumerate(csv.DictReader(fh), 2):
                 text = ", ".join(f"{k}: {v}" for k, v in r.items() if v)
                 if rx.search(text):
@@ -247,7 +247,7 @@ def main(argv):
         sys.exit(f"kit-sysprofile: {dest} exists; add --force to replace it")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".tmp")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(dest)
     print(f"kit-sysprofile: wrote {dest}")
     return 0

@@ -57,7 +57,7 @@ def from_radar(radar):
     out = []
     if not f.exists():
         return out
-    for r in kr.rows_with(f.read_text(errors="ignore"), "technology", "ring"):
+    for r in kr.rows_with(f.read_text(errors="ignore", encoding="utf-8"), "technology", "ring"):
         tech, ring = kr.pick(r, "technology"), kr.norm(kr.pick(r, "ring"))
         quad = kr.pick(r, "quadrant") or "Technology"
         when = kr.pick(r, "vote", "decided", "date")
@@ -103,7 +103,7 @@ def from_debt(radar, start):
     out = []
     if not f.exists():
         return out
-    for r in kr.rows_with(f.read_text(errors="ignore"), "item", "status"):
+    for r in kr.rows_with(f.read_text(errors="ignore", encoding="utf-8"), "item", "status"):
         status = kr.norm(kr.pick(r, "status"))
         if status and status not in ("open", "in progress", "planned"):
             continue
@@ -124,7 +124,7 @@ def from_pocs(root):
     out = []
     if not f.exists():
         return out
-    for r in kr.rows_with(f.read_text(errors="ignore"), "verdict"):
+    for r in kr.rows_with(f.read_text(errors="ignore", encoding="utf-8"), "verdict"):
         if kr.norm(kr.pick(r, "verdict")) != "go":
             continue
         pid, title = kr.pick(r, "id"), kr.pick(r, "title") or "POC"

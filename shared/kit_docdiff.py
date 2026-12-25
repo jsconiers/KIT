@@ -410,7 +410,7 @@ def deck_template():
     kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
     f = kit / "memory/context/writing.md"
     try:
-        text = f.read_text(errors="ignore")
+        text = f.read_text(errors="ignore", encoding="utf-8")
     except OSError:
         return None
     m = re.search(r"^- \*\*Decks:\*\*(.*?)(?=^- \*\*|\Z)", text, re.S | re.M)
@@ -420,7 +420,7 @@ def deck_template():
         p = pathlib.Path(os.path.expanduser(ref))
         if not p.is_absolute():
             lib = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`",
-                            (kit / "memory/context/library.md").read_text(errors="ignore")
+                            (kit / "memory/context/library.md").read_text(errors="ignore", encoding="utf-8")
                             if (kit / "memory/context/library.md").exists() else "")
             p = pathlib.Path(os.path.expanduser(lib.group(1))) / ref if lib else p
         if p.is_file():

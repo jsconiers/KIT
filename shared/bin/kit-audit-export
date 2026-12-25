@@ -334,7 +334,7 @@ def collect(source, pack, dest, start, end, snapshot_ok):
     src = str(source).strip()
     if src == "connector-audit":
         _copy(pack / "audit/connector-calls.jsonl", dest / "connector-calls.jsonl")
-        n = len([x for x in (pack / "audit/connector-calls.jsonl").read_text().splitlines() if x.strip()])
+        n = len([x for x in (pack / "audit/connector-calls.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()])
         return src, n, f"{n} connector call line(s)"
     if src == "kit-audit":
         _copy(pack / "kit-audit", dest / "kit-audit")
@@ -346,11 +346,11 @@ def collect(source, pack, dest, start, end, snapshot_ok):
         return src, n, f"{n} audit report(s) or status file(s) dated in the period"
     if src == "approvals":
         _copy(pack / "approvals", dest / "approvals")
-        n = len([x for x in (pack / "approvals/kit-run-audit.jsonl").read_text().splitlines() if x.strip()])
+        n = len([x for x in (pack / "approvals/kit-run-audit.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()])
         n += len(json.loads((pack / "approvals/kit-team-sent.json").read_text(encoding="utf-8-sig") or "[]"))
         pa = pack / "approvals/phone-approvals.md"
         if pa.exists():
-            n += sum(1 for ln in pa.read_text().splitlines() if (d := kc.parse_date(ln)) and start <= d <= end)
+            n += sum(1 for ln in pa.read_text(encoding="utf-8").splitlines() if (d := kc.parse_date(ln)) and start <= d <= end)
         return src, n, f"{n} approval or audit line(s) in the period"
     if src == "exceptions":
         path = kc.exception_register(KIT)
@@ -387,7 +387,7 @@ def collect(source, pack, dest, start, end, snapshot_ok):
                  "doctor": ["doctor.txt"], "version": ["version.txt"]}[src]
         for nm in names:
             _copy(pack / nm, dest / nm)
-        real = not (src == "doctor" and "isn't installed" in (pack / "doctor.txt").read_text())
+        real = not (src == "doctor" and "isn't installed" in (pack / "doctor.txt").read_text(encoding="utf-8"))
         if not real:
             return src, 0, "the health check isn't installed here"
         if snapshot_ok:

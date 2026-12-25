@@ -597,7 +597,7 @@ def main(argv):
     for t in targets:
         if t.suffix == ".md":
             tmp = t.with_name(t.name + ".tmp")
-            tmp.write_text(text)
+            tmp.write_text(text, encoding="utf-8")
             tmp.replace(t)
         else:
             write_docx(res, t)

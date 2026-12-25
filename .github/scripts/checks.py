@@ -34,7 +34,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-listed = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True).stdout
+listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True).stdout
 FILES = [ROOT / f for f in listed.splitlines() if f and (ROOT / f).is_file()]
 fails = []
 counts = {}
@@ -162,6 +162,7 @@ for f, tree in TREES.items():
 # names, so a name added to one and not the other goes unseen. TWICE names the pairs that are meant, with why.
 TWICE = {
     ("kit-briefprep", "kit_audience.py"): "one is a test run's options for a few sections, the other who every section is for",
+    ("kit_closed.py", "kit_privacy.py"): "one is the folders closed to texted questions and other models, the other what every folder holds and who may see it",
     ("kit_permissions.py", "kit_privacy.py"): "one is what no unattended run may change, the other what each file holds and who may see it",
 }
 
@@ -188,6 +189,15 @@ for i, (f, a, x) in enumerate(lists):
             if pair not in TWICE:
                 fails.append(f"{f}:{a} and {g}:{b}: {len(x & y)} of the same names in both ({', '.join(sorted(x & y)[:4])}, ...); keep one list, or say why in TWICE")
 counts["lists compared"] = len(lists)
+
+# 5d. Text read or written without saying UTF-8 (1.9.3): Windows uses another encoding, and a file read that way and saved again is garbled.
+# kit_queue.py's one is on purpose: a list an older Kit wrote there.
+for f, tree in TREES.items():
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and str(f).startswith("shared/") and not str(f).endswith("kit_queue.py"):
+            said = {k.arg for k in n.keywords} & {"encoding", None}
+            if not said and (n.func.attr == "read_text" and not n.args or n.func.attr == "write_text" and len(n.args) < 2):
+                fails.append(f'{f}:{n.lineno}: {n.func.attr} without encoding="utf-8"')
 
 # 6. Personal details
 # The fourth Gospel and its letters in Bible references, not a person: a chapter and verse after the name,

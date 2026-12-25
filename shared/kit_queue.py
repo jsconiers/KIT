@@ -192,7 +192,7 @@ def _lock_file(key):
     locks = pathlib.Path(key).parent / ".install" / "tmp" / "locks"
     try:
         locks.mkdir(parents=True, exist_ok=True)
-        return open(locks / ("queue-" + hashlib.sha1(key.encode()).hexdigest()[:16] + ".lock"), "a+")
+        return open(locks / ("queue-" + hashlib.sha1(key.encode()).hexdigest()[:16] + ".lock"), "a+", encoding="utf-8")
     except OSError:
         return None  # no lock folder (a read-only Kit folder): the write still goes through its own temp file
 

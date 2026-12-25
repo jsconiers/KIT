@@ -71,7 +71,7 @@ def write(entries):
         os.chmod(FOLDER, 0o700)
     gi = FOLDER / ".gitignore"
     if not gi.exists():
-        gi.write_text("*\n")
+        gi.write_text("*\n", encoding="utf-8")
     lines = ["# Decision journal", "",
              "Big decisions, the options weighed, the reasons, and how each turned out. Kept by kit-decision-journal; "
              "readable only by you and kept out of git.", ""]

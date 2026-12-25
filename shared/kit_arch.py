@@ -45,7 +45,7 @@ def library_root():
     f = CONTEXT / "library.md"
     if not f.exists():
         return None
-    m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", f.read_text(errors="ignore"))
+    m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", f.read_text(errors="ignore", encoding="utf-8"))
     return expand(m.group(1)) if m else None
 
 
@@ -62,7 +62,7 @@ def refarch_sources(root):
         f = CONTEXT / name
         if not f.exists() or found:
             continue
-        body = field(f.read_text(errors="ignore"), "Reference architectures")
+        body = field(f.read_text(errors="ignore", encoding="utf-8"), "Reference architectures")
         for ref in re.findall(r"`([^`]+\.(?:md|txt|csv))`", body):
             if (CONTEXT / pathlib.Path(ref).name).exists() and "/" not in ref:
                 continue                      # a setup file such as library.md, not an index
@@ -124,7 +124,7 @@ def read_lines(path, limit=5 * 1024 * 1024):
     try:
         if path.stat().st_size > limit:
             return []
-        return path.read_text(errors="ignore").splitlines()
+        return path.read_text(errors="ignore", encoding="utf-8").splitlines()
     except OSError:
         return []
 

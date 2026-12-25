@@ -23,7 +23,7 @@ def library_root():
     f = CONTEXT / "library.md"
     if not f.exists():
         return None
-    m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", f.read_text(errors="ignore"))
+    m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", f.read_text(errors="ignore", encoding="utf-8"))
     return expand(m.group(1)) if m else None
 
 
@@ -31,7 +31,7 @@ def radar_dir(root):
     """The radar folder: future-tech.md's Folder line if it names another place, else radar/."""
     f = CONTEXT / "future-tech.md"
     if f.exists():
-        m = re.search(r"\*\*Folder:\*\*\s*`([^`]+)`", f.read_text(errors="ignore"))
+        m = re.search(r"\*\*Folder:\*\*\s*`([^`]+)`", f.read_text(errors="ignore", encoding="utf-8"))
         if m and m.group(1).strip("/") and not m.group(1).startswith("radar"):
             p = expand(m.group(1))
             return p if p.is_absolute() else root / p

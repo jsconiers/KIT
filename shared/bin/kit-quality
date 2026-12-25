@@ -61,7 +61,7 @@ def settings():
     f = kr.CONTEXT / "writing.md"
     out = {}
     if f.exists():
-        m = re.search(r"\*\*Quality loop:\*\*([^\n]*)", f.read_text(errors="ignore"))
+        m = re.search(r"\*\*Quality loop:\*\*([^\n]*)", f.read_text(errors="ignore", encoding="utf-8"))
         if m:
             for k in ("min", "days"):
                 n = re.search(rf"\b{k}\s*(\d+)", m.group(1))
@@ -97,7 +97,7 @@ def read_findings(root):
     for note in sorted((root / "artifacts").glob("*/reviews/*.md")):
         if COPIES.search(note.name):          # a red-team, threat-model, or standards copy, not a review note
             continue
-        text = note.read_text(errors="ignore")
+        text = note.read_text(errors="ignore", encoding="utf-8")
         rows = kr.rows_with(text, "severity", "category", "finding")
         if not rows:
             skipped.append(str(note.relative_to(root)))
@@ -198,7 +198,7 @@ def known_keys():
     keys = set()
     for f in [BRIEFS / "pending-lessons.md", BRIEFS / "pending-template-changes.md"] + sorted(LESSONS.glob("*.md")):
         if f.exists():
-            keys |= set(re.findall(r"quality-key:\s*([^\s>]+)", f.read_text(errors="ignore")))
+            keys |= set(re.findall(r"quality-key:\s*([^\s>]+)", f.read_text(errors="ignore", encoding="utf-8")))
     return keys
 
 
@@ -216,8 +216,8 @@ def trend(findings):
 
 def append(path, header, blocks):
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = path.read_text() if path.exists() else header
-    path.write_text(text.rstrip("\n") + "\n\n" + "\n".join(blocks))
+    text = path.read_text(encoding="utf-8") if path.exists() else header
+    path.write_text(text.rstrip("\n") + "\n\n" + "\n".join(blocks), encoding="utf-8")
 
 
 def main(argv):
@@ -275,7 +275,7 @@ def main(argv):
                "# Proposed template changes\n\nFrom recurring review findings (kit-quality). The template's "
                "owner approves, changes, or rejects each.\n",
                [template_text(p, today) for p in new])
-    (BRIEFS / "quality.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (BRIEFS / "quality.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print("kit-quality: wrote briefs/quality.json" + (", pending-lessons.md, pending-template-changes.md" if new else ""))
     return 0
 

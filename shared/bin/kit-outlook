@@ -103,7 +103,7 @@ def hung_msg(deep):
 def setting(name, default=None):
     raw = os.environ.get(name)
     if raw is None and CONFIG.exists():
-        m = re.search(rf'^{name}="([^"]*)"', CONFIG.read_text(errors="ignore"), re.M)
+        m = re.search(rf'^{name}="([^"]*)"', CONFIG.read_text(errors="ignore", encoding="utf-8"), re.M)
         raw = m.group(1) if m else None
     return default if raw is None else raw
 
@@ -235,7 +235,7 @@ def recover(status, msg, retry):
         return status, f"{msg} Kit already restarted Outlook once today, so it didn't again."
     try:
         stamp.parent.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(f"{datetime.datetime.now():%Y-%m-%d %H:%M} {status}\n")
+        stamp.write_text(f"{datetime.datetime.now():%Y-%m-%d %H:%M} {status}\n", encoding="utf-8")
     except OSError:
         return status, msg
     log(f"recovery started ({status}): {msg}")
@@ -261,7 +261,7 @@ def main(argv):
         if not args:
             sys.exit("Usage: kit-outlook status FILE")
         f = pathlib.Path(args[0]).expanduser()
-        print(f.read_text().strip() if f.exists() else "no result yet")
+        print(f.read_text(encoding="utf-8").strip() if f.exists() else "no result yet")
         return 0
     if cmd != "check":
         sys.exit(f"kit-outlook: unknown command '{cmd}'. Run kit-outlook --help.")
@@ -281,7 +281,7 @@ def main(argv):
     line = f"{status} {datetime.datetime.now():%Y-%m-%d %H:%M} {msg}"
     if out:
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(line + "\n")
+        out.write_text(line + "\n", encoding="utf-8")
     print(line)
     return 0 if status in ("ok", "skipped") else 1
 

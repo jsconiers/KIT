@@ -233,7 +233,7 @@ def verify(path, sig=None, signers=(), ca=None):
                    "-signer", signer_pem, "-out", os.devnull]
             cmd += (["-CAfile", str(ca), "-purpose", "any"] if ca else ["-noverify"])
             r = run(cmd)
-            certs = pem_certs(pathlib.Path(signer_pem).read_text() if os.path.exists(signer_pem) else "")
+            certs = pem_certs(pathlib.Path(signer_pem).read_text(encoding="utf-8") if os.path.exists(signer_pem) else "")
             if r.returncode != 0:
                 res["why"] = ("the signature doesn't match the file, or its certificate isn't trusted by the CA bundle: "
                               + _tail(r.stderr)) if ca else "the signature doesn't match the file: " + _tail(r.stderr)

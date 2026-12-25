@@ -764,7 +764,7 @@ def main(argv):
         sys.exit(f"kit-trace: {dest} exists; add --force to replace it")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".tmp")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(dest)
     print(f"kit-trace: wrote {dest}")
     return 0

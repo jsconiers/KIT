@@ -66,7 +66,7 @@ def library_root():
     f = CONTEXT / "library.md"
     if not f.exists():
         return None
-    m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", f.read_text(errors="ignore"))
+    m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", f.read_text(errors="ignore", encoding="utf-8"))
     return expand(m.group(1)) if m else None
 
 
@@ -80,7 +80,7 @@ def listed(text, label):
 
 def sources(root):
     f = CONTEXT / "precedent.md"
-    text = f.read_text(errors="ignore") if f.exists() else ""
+    text = f.read_text(errors="ignore", encoding="utf-8") if f.exists() else ""
     rel = listed(text, "Sources") or DEFAULT_SOURCES
     out = [(s, (root / s) if root else None) for s in rel]
     out += [(s, expand(s)) for s in listed(text, "Extra sources")]
@@ -117,7 +117,7 @@ def search(paths, phrases, words):
         try:
             if path.stat().st_size > MAX_BYTES:
                 continue
-            lines = path.read_text(errors="ignore").splitlines()
+            lines = path.read_text(errors="ignore", encoding="utf-8").splitlines()
         except OSError:
             continue
         bonus = weight(path)
@@ -167,7 +167,7 @@ def text_of(path):
         x = re.sub(r"</w:p>", "\n", x)
         return re.sub(r"<[^>]+>", "", x)
     try:
-        return p.read_text(errors="ignore")
+        return p.read_text(errors="ignore", encoding="utf-8")
     except OSError as e:
         raise SystemExit(f"kit-precedent: can't read {p}: {e}")
 
@@ -189,7 +189,7 @@ def table_rows(path):
     """Rows of the markdown tables in an index or catalog, as dicts keyed by lowercased header."""
     rows, head, folder = [], None, None
     try:
-        lines = path.read_text(errors="ignore").splitlines()
+        lines = path.read_text(errors="ignore", encoding="utf-8").splitlines()
     except OSError:
         return rows
     for line in lines:
@@ -274,7 +274,7 @@ def candidates_from_library(terms, limit=25):
 
 def current_months():
     f = CONTEXT / "precedent.md"
-    m = re.search(r"\*\*Current means:\*\*[^\n]*?(\d+)\s*months", f.read_text(errors="ignore")) if f.exists() else None
+    m = re.search(r"\*\*Current means:\*\*[^\n]*?(\d+)\s*months", f.read_text(errors="ignore", encoding="utf-8")) if f.exists() else None
     return int(m.group(1)) if m else 36
 
 

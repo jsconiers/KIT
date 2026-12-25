@@ -91,7 +91,7 @@ def prune():
     cutoff = kd.now() - dt.timedelta(days=keep_days())
     for f in STATE.glob("*/*.json"):
         try:
-            made = dt.datetime.fromisoformat(json.loads(f.read_text())["made"])
+            made = dt.datetime.fromisoformat(json.loads(f.read_text(encoding="utf-8"))["made"])
         except (OSError, ValueError, KeyError):
             continue
         if made < cutoff:
@@ -102,7 +102,7 @@ def drafts():
     out = []
     for f in sorted(STATE.glob("*/*.json")):
         try:
-            d = json.loads(f.read_text())
+            d = json.loads(f.read_text(encoding="utf-8"))
             d["made"] = dt.datetime.fromisoformat(d["made"])
             d["file"] = str(f)
             out.append(d)

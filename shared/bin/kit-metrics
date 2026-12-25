@@ -76,7 +76,7 @@ def runs(days=30):
     for back in range(days):
         day = TODAY - dt.timedelta(days=back)
         try:
-            text = (KIT / f".install/logs/{day:%Y-%m-%d}.log").read_text(errors="ignore")
+            text = (KIT / f".install/logs/{day:%Y-%m-%d}.log").read_text(errors="ignore", encoding="utf-8")
         except OSError:
             continue
         for m in re.finditer(r"^== .* end (\w+) rc=(\d+)", text, re.M):
@@ -91,7 +91,7 @@ def runs(days=30):
 def queue():
     if kit_queue is None or not (KIT / "QUEUE.md").exists():
         return None
-    lines = (KIT / "QUEUE.md").read_text().splitlines()
+    lines = (KIT / "QUEUE.md").read_text(encoding="utf-8").splitlines()
     items = kit_queue.open_items(lines)
     return {"open_items": len([i for i in items if not i["parent"]]),
             "open_sub_items": len([i for i in items if i["parent"]]),
@@ -103,7 +103,7 @@ def worklists():
     for f in sorted((KIT / "briefs").glob("worklist-*.md")):
         if not re.match(r"worklist-\d{4}-\d{2}-\d{2}\.md$", f.name):
             continue
-        text = f.read_text(errors="ignore")
+        text = f.read_text(errors="ignore", encoding="utf-8")
         body = text.split("\n## Standby", 1)[0]
         items = re.findall(r"^\d+\.\s.*$", body, re.M)
         total["lists"] += 1
@@ -132,7 +132,7 @@ def sprints():
 def health():
     warns = []
     try:
-        for ln in (KIT / "briefs/health.txt").read_text(errors="ignore").splitlines():
+        for ln in (KIT / "briefs/health.txt").read_text(errors="ignore", encoding="utf-8").splitlines():
             if ln.startswith(("WARN", "FAIL")):
                 warns.append(ln.split(":", 1)[-1].strip()[:140] if ":" in ln else ln[:140])
     except OSError:

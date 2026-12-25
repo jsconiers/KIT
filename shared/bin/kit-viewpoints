@@ -907,7 +907,7 @@ def lint_rules_set():
     f = ka.CONTEXT / "diagrams.md"
     if not f.exists():
         return False
-    m = re.search(r"\*\*Lint rules:\*\*\s*(.+)", f.read_text(errors="replace"))
+    m = re.search(r"\*\*Lint rules:\*\*\s*(.+)", f.read_text(errors="replace", encoding="utf-8"))
     if not m:
         return False
     val = m.group(1).strip()

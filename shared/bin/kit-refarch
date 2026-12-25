@@ -246,7 +246,7 @@ def main(argv):
     ap.add_argument("--today", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.file:
-        demand = pathlib.Path(a.file).read_text(errors="ignore")
+        demand = pathlib.Path(a.file).read_text(errors="ignore", encoding="utf-8")
     elif a.text:
         demand = " ".join(a.text)
     elif not sys.stdin.isatty():

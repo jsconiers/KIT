@@ -61,16 +61,16 @@ def owner():
     """The owner's lane: OWNER_NAME when QUEUE.md has a section by that name, otherwise the queue's own owner
     section, as `todo` finds it."""
     cfg = KIT / ".install/shared/morning/config"
-    name = kit_queue.configured_owner(cfg.read_text()) if cfg.exists() else None
+    name = kit_queue.configured_owner(cfg.read_text(encoding="utf-8", errors="replace")) if cfg.exists() else None
     q = KIT / "QUEUE.md"
-    lines = q.read_text().splitlines() if q.exists() else []
+    lines = q.read_text(encoding="utf-8").splitlines() if q.exists() else []
     return kit_queue.owner_section(lines, name) or name or "You"
 
 
 def parse_queue():
     lanes, current, item = {}, None, None
     path = KIT / "QUEUE.md"
-    for ln in (path.read_text().splitlines() if path.exists() else []):
+    for ln in (path.read_text(encoding="utf-8").splitlines() if path.exists() else []):
         if ln.startswith("## "):
             current, item = ln[3:].strip(), None
             lanes[current] = []
@@ -146,7 +146,7 @@ def runs():
         if not log.exists():
             continue
         mode = None
-        for ln in log.read_text(errors="ignore").splitlines():
+        for ln in log.read_text(errors="ignore", encoding="utf-8").splitlines():
             m = re.match(r"== .* start (\w+)?\s*(\[Test\])?", ln)
             if m:
                 mode = None if m.group(2) else (m.group(1) or "morning")
@@ -170,7 +170,7 @@ def brief_text():
         if p.exists() and dt.date.fromtimestamp(p.stat().st_mtime) >= TODAY - dt.timedelta(days=6):
             when = dt.datetime.fromtimestamp(p.stat().st_mtime)
             parts.append(f'<article class="brief"><h3>{label} <span class="when">{when:%a %d-%b %H:%M}</span></h3>'
-                         f'<pre>{e(p.read_text().strip())}</pre></article>')
+                         f'<pre>{e(p.read_text(encoding="utf-8").strip())}</pre></article>')
     full = KIT / "briefs" / f"{TODAY:%Y-%m-%d}.md"
     link = f'<p class="full"><a href="briefs/{full.name}">Open today\'s full brief</a></p>' if full.exists() else ""
     return "".join(parts) + link or '<p class="empty">No brief yet today. The next one runs at 7:45 on weekdays.</p>'
@@ -184,7 +184,7 @@ def calendar_cmd():
     import shutil
     cfg = KIT / ".install/shared/morning/config"
     if cfg.exists():
-        m = re.search(r'^CALENDAR_JSON_CMD="([^"]+)"', cfg.read_text(errors="ignore"), re.M)
+        m = re.search(r'^CALENDAR_JSON_CMD="([^"]+)"', cfg.read_text(errors="ignore", encoding="utf-8"), re.M)
         if m:
             try:
                 if os.name == "nt":
@@ -254,7 +254,7 @@ def schedule():
 def staff():
     rows = []
     for f in sorted((KIT / "agents").glob("*.md")):
-        t = f.read_text()
+        t = f.read_text(encoding="utf-8")
         m = re.search(r"description:\s*>-?\s*\n((?:\s+.+\n)+)", t)
         desc = " ".join(m.group(1).split()) if m else ""
         first = desc.split(". ")[0].rstrip(".") + "." if desc else ""
@@ -364,7 +364,7 @@ def cost_stop_alert_open():
 def outlook_banner():
     """A banner when today's Outlook check (kit-outlook, briefs/outlook.txt) found Outlook open but hung."""
     try:
-        parts = (KIT / "briefs/outlook.txt").read_text(errors="ignore").strip().split(" ", 3)
+        parts = (KIT / "briefs/outlook.txt").read_text(errors="ignore", encoding="utf-8").strip().split(" ", 3)
     except OSError:
         return ""
     if len(parts) < 4 or parts[1] != dt.date.today().isoformat() or parts[0] not in ("hung", "not-responding"):
@@ -380,7 +380,7 @@ def state_banners():
     out = ""
     marker = KIT / ".install/PAUSED"
     if marker.exists():
-        why = (marker.read_text(errors="ignore").splitlines() or ["no reason given"])[0]
+        why = (marker.read_text(errors="ignore", encoding="utf-8").splitlines() or ["no reason given"])[0]
         out += (f'<div class="banner" role="alert"><strong>Kit is paused</strong> {e(why)}. Scheduled runs and '
                 'connector calls are stopped; run kit-pause resume to restart.</div>')
     holds_file = KIT / "memory/context/legal-holds.json"
@@ -465,7 +465,7 @@ def audit():
                      f'<pre>{e(m.group(0) if m else txt.strip())}</pre></article>')
     head = KIT / "briefs" / "audit-weekly.md"
     if head.exists():
-        lines = [ln for ln in head.read_text().splitlines() if ln.strip()][:8]
+        lines = [ln for ln in head.read_text(encoding="utf-8").splitlines() if ln.strip()][:8]
         parts.append(f'<article class="brief"><h3>Auditor\'s headline <span class="when">'
                      f'{dt.datetime.fromtimestamp(head.stat().st_mtime):%a %d-%b}</span></h3>'
                      f'<pre>{e(chr(10).join(lines))}</pre>'
@@ -628,7 +628,7 @@ def recovery_panel():
 def sprint_panel():
     """The Sprint panel; also saves today's points-left snapshot for the burndown."""
     path = KIT / "QUEUE.md"
-    sp = kit_queue.sprint(path.read_text().splitlines()) if path.exists() else None
+    sp = kit_queue.sprint(path.read_text(encoding="utf-8").splitlines()) if path.exists() else None
     if not sp or not sp["name"]:
         carry = (f'<p class="meta">Carried over: {e("; ".join(c["title"] for c in sp["carry"]))}</p>'
                  if sp and sp["carry"] else "")
@@ -646,7 +646,7 @@ def sprint_panel():
         hist[f"{TODAY:%Y-%m-%d}"] = total - done_pts
         try:
             hist_file.parent.mkdir(parents=True, exist_ok=True)
-            hist_file.write_text(json.dumps(hist_all, indent=1))
+            hist_file.write_text(json.dumps(hist_all, indent=1), encoding="utf-8")
         except OSError:
             pass
     left = (sp["end"] - TODAY).days
@@ -806,7 +806,7 @@ def home_page():
     """Kit's home page, rebuilt with each scheduled run (kit-home, 1.9.0); HOME_PAGE="off" stops it. It never stops a run."""
     tool = pathlib.Path(__file__).resolve().parent / "bin/kit-home"
     cfg = KIT / ".install/shared/morning/config"
-    off = re.search(r'(?m)^\s*HOME_PAGE="?(off|no|0|false)\b', cfg.read_text(errors="replace")) if cfg.exists() else None
+    off = re.search(r'(?m)^\s*HOME_PAGE="?(off|no|0|false)\b', cfg.read_text(errors="replace", encoding="utf-8")) if cfg.exists() else None
     if os.environ.get("KIT_SCHEDULED") != "1" or off or not tool.is_file():
         return
     try:
@@ -883,7 +883,7 @@ def main(argv):
         page = add_panel(page, "desks", "Desks", late["desks"])
     if "recovery" in late:
         page = add_panel(page, "recovery", "Recovery points", late["recovery"])
-    OUT.write_text(page)
+    OUT.write_text(page, encoding="utf-8")
     home_page()
     if "--open" in argv:
         if os.name == "nt":

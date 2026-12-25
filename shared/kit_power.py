@@ -36,7 +36,7 @@ def on_battery():
             if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(s)):
                 return None
             return None if s.ac == 255 else s.ac == 0
-        on = [p.read_text().strip() for p in pathlib.Path("/sys/class/power_supply").glob("*/online")]
+        on = [p.read_text(encoding="utf-8").strip() for p in pathlib.Path("/sys/class/power_supply").glob("*/online")]
         return "1" not in on if on else False
     except (OSError, subprocess.SubprocessError, AttributeError):
         return None

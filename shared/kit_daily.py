@@ -4,6 +4,7 @@ kit-triage, kit-awaiting).
 Paths come from KIT_DIR (default ~/Claude/Agents/kit). Everything here reads local files only;
 nothing reaches outside this computer, sends, or moves mail.
 """
+import codecs
 import datetime as dt
 import os
 import pathlib
@@ -46,9 +47,19 @@ def parse_date(s):
     return kit_day.within(s)
 
 
+def _older(e):
+    """A byte an older Kit on Windows wrote in the system's own encoding (1.9.3): the letter it was, not a hole."""
+    return e.object[e.start:e.start + 1].decode("cp1252" if os.name == "nt" else "ascii", "ignore"), e.start + 1
+
+
+codecs.register_error("kit-older", _older)
+
+
 def read(path):
+    """A file's text, "" when it can't be read. UTF-8 on every system: on Windows it was read in the system's encoding, so "\u00a7" came
+    back as two letters, and was saved that way (1.9.3)."""
     try:
-        return pathlib.Path(path).read_text(errors="ignore")
+        return pathlib.Path(path).read_text(encoding="utf-8", errors="kit-older")
     except OSError:
         return ""
 

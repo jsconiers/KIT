@@ -680,7 +680,7 @@ class FolderTransport:
 def _setting_lines(path):
     out = {}
     try:
-        text = path.read_text(errors="ignore")
+        text = path.read_text(errors="ignore", encoding="utf-8")
     except OSError:
         return out
     for m in re.finditer(r"^- \*\*([^*]+?):\*\*\s*(.*)$", text, re.M):

@@ -85,6 +85,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_save  # noqa: E402
@@ -228,7 +229,7 @@ def setting(key, default):
     if os.environ.get(key):
         return os.environ[key]
     if CONFIG.exists():
-        m = re.search(rf'^{key}="([^"]*)"', CONFIG.read_text(errors="ignore"), re.M)
+        m = re.search(rf'^{key}="([^"]*)"', CONFIG.read_text(errors="ignore", encoding="utf-8"), re.M)
         if m and m.group(1).strip():
             return m.group(1).strip()
     return default
@@ -538,7 +539,7 @@ def check(archive):
             return [str(e)]
         try:
             extract(archive, tmp)
-        except (tarfile.TarError, OSError, RuntimeError) as e:
+        except (tarfile.TarError, OSError, RuntimeError, EOFError, zlib.error) as e:    # Python 3.8 lets the last one through
             return [f"can't open the archive: {e}"]
         mpath = pathlib.Path(tmp, "MANIFEST.json")
         if not mpath.exists():

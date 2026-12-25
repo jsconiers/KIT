@@ -81,7 +81,7 @@ def load_holds():
 def save_holds(holds):
     HOLDS.parent.mkdir(parents=True, exist_ok=True)
     tmp = HOLDS.with_suffix(".tmp")
-    tmp.write_text(json.dumps(holds, indent=1, sort_keys=True) + "\n")
+    tmp.write_text(json.dumps(holds, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     tmp.replace(HOLDS)
 
 
@@ -151,7 +151,7 @@ def cmd_report():
         print(f"held      {item['rel']}  (legal hold: {item['hold']})")
     print(f"kit-retention: {len(eligible)} eligible, {len(held)} kept by legal holds. Nothing was moved.")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(json.dumps({"made": now().isoformat(timespec="seconds"), "eligible": eligible}, indent=1))
+    REPORT.write_text(json.dumps({"made": now().isoformat(timespec="seconds"), "eligible": eligible}, indent=1), encoding="utf-8")
     if eligible:
         print("To move them to the holding folder: kit-retention dispose --yes")
     return 0
@@ -188,7 +188,7 @@ def cmd_dispose(yes):
         moved += 1
     log = holding_dir(cfg) / "LOG.md"
     log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "a") as f:
+    with open(log, "a", encoding="utf-8") as f:
         f.write(f"- {now():%d-%b-%Y %H:%M}: moved {moved} file(s) to {dest_root.name}/ under the retention rules; "
                 f"{skipped} skipped\n")
     REPORT.unlink()

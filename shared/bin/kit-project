@@ -40,7 +40,7 @@ TYPES = {
 def library_root():
     p = KIT / "memory/context/library.md"
     try:
-        m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", p.read_text())
+        m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", p.read_text(encoding="utf-8"))
     except OSError:
         m = None
     return pathlib.Path(os.path.expanduser(m.group(1))) if m else None

@@ -74,7 +74,7 @@ def listed(text, label):
 
 def setup():
     f = CONTEXT / "library.md"
-    text = f.read_text(errors="ignore") if f.exists() else ""
+    text = f.read_text(errors="ignore", encoding="utf-8") if f.exists() else ""
     roots = [expand(p) for p in listed(text, "Drift roots")]
     pats = listed(text, "Template placeholders")
     tm = re.search(r"`([^`]+)`", field(text, "Templates folder"))
@@ -153,7 +153,7 @@ def text_of(p, limit=2_000_000):
     ext = p.suffix.lower()
     try:
         if ext in TEXT_EXTS:
-            return p.read_text(errors="ignore")[:limit]
+            return p.read_text(errors="ignore", encoding="utf-8")[:limit]
         if ext in (".docx", ".dotx", ".pptx", ".potx"):
             out = []
             with zipfile.ZipFile(p) as z:

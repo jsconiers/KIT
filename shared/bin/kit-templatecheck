@@ -334,7 +334,7 @@ def from_writing(doc_type):
     f = ka.CONTEXT / "writing.md"
     if not f.exists():
         return None, f"no {f}"
-    text = ka.field(f.read_text(errors="ignore"), "Templates")
+    text = ka.field(f.read_text(errors="ignore", encoding="utf-8"), "Templates")
     if not text.strip() or re.match(r"\s*not set", text, re.I):
         return None, "the Templates line in writing.md is not set"
     last = 0
@@ -585,7 +585,7 @@ def deck_template_from_writing():
     f = ka.CONTEXT / "writing.md"
     if not f.exists():
         return None, f"no {f}"
-    text = ka.field(f.read_text(errors="ignore"), "Decks")
+    text = ka.field(f.read_text(errors="ignore", encoding="utf-8"), "Decks")
     refs = re.findall(r"`([^`]+\.(?:potx|pptx))`", text)
     if not refs:
         return None, "writing.md's Decks line names no slide template (.potx or .pptx)"
@@ -649,7 +649,7 @@ def listed(text, label):
 def scan_roots():
     """(roots, where they came from)."""
     f = ka.CONTEXT / "library.md"
-    text = f.read_text(errors="ignore") if f.exists() else ""
+    text = f.read_text(errors="ignore", encoding="utf-8") if f.exists() else ""
     roots = [ka.expand(p) for p in listed(text, "Drift roots")]
     if roots:
         return roots, "Drift roots"

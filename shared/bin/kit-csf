@@ -62,7 +62,7 @@ def column(headers, *tests):
 
 def parse(path):
     """Return (label, rows) from the mapping tables in a Markdown file."""
-    lines = pathlib.Path(path).read_text(errors="replace").splitlines()
+    lines = pathlib.Path(path).read_text(errors="replace", encoding="utf-8").splitlines()
     label, rows, i = None, [], 0
     while i < len(lines):
         line = lines[i]

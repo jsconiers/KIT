@@ -180,7 +180,7 @@ def main(argv):
     task = " ".join(a.task) if a.task else ("" if sys.stdin.isatty() else sys.stdin.read())
     if not task.strip():
         ap.error("give the task as an argument or on standard input")
-    system = pathlib.Path(a.system).read_text() if a.system else None
+    system = pathlib.Path(a.system).read_text(encoding="utf-8") if a.system else None
     try:
         text, choice = delegate(a.profile, task, a.data_class, system)
     except Refused as e:

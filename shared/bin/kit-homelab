@@ -80,7 +80,7 @@ def prepare():
         os.chmod(FOLDER, 0o700)
     gi = FOLDER / ".gitignore"
     if not gi.exists():
-        gi.write_text("*\n")
+        gi.write_text("*\n", encoding="utf-8")
 
 
 def load():

@@ -386,7 +386,7 @@ def let_go_of_the_run_lock():
         import fcntl
         import shutil
         d = pathlib.Path(lock)
-        with open(d.with_name(".run.lock.guard"), "a") as guard:
+        with open(d.with_name(".run.lock.guard"), "a", encoding="utf-8") as guard:
             for _ in range(60):
                 try:
                     fcntl.lockf(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -158,7 +158,7 @@ def audit_outcome(tool, since):
         return ""
     result = ""
     for f in sorted(d.glob("*.jsonl"))[-2:]:
-        for line in f.read_text(errors="ignore").splitlines():
+        for line in f.read_text(errors="ignore", encoding="utf-8").splitlines():
             try:
                 rec = json.loads(line)
                 when = datetime.datetime.fromisoformat(str(rec.get("time", "")))

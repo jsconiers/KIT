@@ -334,8 +334,8 @@ def cmd_propose(args):
     out_dir.mkdir(parents=True, exist_ok=True)
     existing = sorted(out_dir.glob("*.ics"))
     n0 = len(existing)
-    known = {re.search(r"UID:(\S+)", p.read_text()).group(1): p for p in existing
-             if re.search(r"UID:(\S+)", p.read_text())}
+    known = {re.search(r"UID:(\S+)", p.read_text(encoding="utf-8")).group(1): p for p in existing
+             if re.search(r"UID:(\S+)", p.read_text(encoding="utf-8"))}
     rows = []
     for h in sorted(holds, key=lambda x: x["start"]):
         body = ics(h, zone, args.transp, args.alarm)
@@ -357,7 +357,7 @@ def cmd_propose(args):
     idx += [f"Time zone: {zone or 'floating local time (no zone set)'}", "",
             "| # | File | When | Hold | Why |", "|---|---|---|---|---|"]
     for i, p in enumerate(sorted(out_dir.glob("*.ics")), 1):
-        t = p.read_text()
+        t = p.read_text(encoding="utf-8")
         when = re.search(r"DTSTART[^:]*:(\d{8}T\d{4})", t).group(1)
         summ = re.search(r"SUMMARY:(.*)", t).group(1).replace("\\,", ",").replace("\\;", ";")
         why = re.search(r"DESCRIPTION:(.*)", t.replace("\r\n ", "")).group(1).split(" Drafted by Kit")[0]

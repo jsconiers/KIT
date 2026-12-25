@@ -228,7 +228,7 @@ def doc_table_terms(path):
 
 def setup_field(label):
     f = KIT / "memory/context/library.md"
-    text = f.read_text(errors="ignore") if f.exists() else ""
+    text = f.read_text(errors="ignore", encoding="utf-8") if f.exists() else ""
     m = re.search(r"^- \*\*" + re.escape(label) + r":\*\*(.*?)(?=^- \*\*|\Z)", text, re.S | re.M)
     t = re.search(r"`([^`]+)`", m.group(1)) if m else None
     return pathlib.Path(os.path.expanduser(t.group(1))) if t else None
@@ -357,7 +357,7 @@ def ignore_list(project):
     f = project / "acronyms-ignore.txt" if project else None
     if not f or not f.is_file():
         return set()
-    return {ln.strip() for ln in f.read_text(errors="ignore").splitlines() if ln.strip() and not ln.startswith("#")}
+    return {ln.strip() for ln in f.read_text(errors="ignore", encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")}
 
 
 def resolve(target, doc):

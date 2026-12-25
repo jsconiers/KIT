@@ -143,7 +143,7 @@ def snapshot(today):
 
 def load_state():
     try:
-        return json.loads((kd.KIT / STATE).read_text())
+        return json.loads((kd.KIT / STATE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -253,11 +253,11 @@ def main(argv):
     if a.write:
         kd.BRIEFS.mkdir(parents=True, exist_ok=True)
         path = kd.BRIEFS / "quiet-day.json"
-        path.write_text(json.dumps(out, indent=1) + "\n")
+        path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
         os.chmod(path, 0o600)
         txt = kd.BRIEFS / "quiet-day.txt"
         if quiet:
-            txt.write_text(instruction(since, max_lines, max_meetings, meeting_count) + "\n")
+            txt.write_text(instruction(since, max_lines, max_meetings, meeting_count) + "\n", encoding="utf-8")
             os.chmod(txt, 0o600)
         else:
             txt.unlink(missing_ok=True)

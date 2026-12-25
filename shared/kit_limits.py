@@ -271,7 +271,7 @@ def cmd_detect(args):
     blob = ""
     for f in args.files:
         try:
-            blob += pathlib.Path(f).read_text(errors="ignore") + "\n"
+            blob += pathlib.Path(f).read_text(errors="ignore", encoding="utf-8") + "\n"
         except OSError:
             pass
     hit = detect(blob)

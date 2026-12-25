@@ -65,6 +65,10 @@ versions follow [semantic versioning](https://semver.org).
 - **A support example** never holds a name or a value you typed, says so when it can't make one up, shrinks every list, and matches only the
   same failure. The extension check isn't satisfied by a guard somewhere else, and the privacy map says when it couldn't look.
 - Making the offline folder again keeps what you put in it.
+- On Windows, a file with symbols or accented letters was garbled when Kit saved it again. Everything is read and written as UTF-8 now, and a
+  check stops a new one that doesn't say so.
+- The standalone PPM Express server starts again without the rest of Kit beside it, and on Python 3.8 a damaged backup is reported.
+- Kit's own checks look at files not committed yet, too.
 - Nine commands never found Kit's shared code as they started, so what they changed couldn't be undone (`kit-permissions`, `kit-settings`,
   `kit-cost`, and `kit-update` among them).
 - `kit-printpatch print` and one line of `kit-sysprofile` needed a newer Python than the 3.8 Kit promises; a check now looks for such calls.

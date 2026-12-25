@@ -70,7 +70,7 @@ def extra_terms():
     """Terms from the labs.md setup line, as (label, compiled pattern) pairs."""
     if not LABS.exists():
         return [], "built-in only (no labs.md)"
-    m = re.search(r"^- \*\*Data rule check terms:\*\*\s*(.+?)(?=^\S|^- \*\*|\Z)", LABS.read_text(errors="ignore"),
+    m = re.search(r"^- \*\*Data rule check terms:\*\*\s*(.+?)(?=^\S|^- \*\*|\Z)", LABS.read_text(errors="ignore", encoding="utf-8"),
                   re.M | re.S)
     if not m:
         return [], f"built-in only ({LABS} has no Data rule check terms line)"
@@ -140,7 +140,7 @@ def check_line(line, rule_list):
 
 
 def check_file(path, rule_list):
-    text = pathlib.Path(path).read_text(errors="ignore")
+    text = pathlib.Path(path).read_text(errors="ignore", encoding="utf-8")
     findings = []
     for n, line in enumerate(text.splitlines(), 1):
         for label, match in check_line(line, rule_list):
@@ -162,7 +162,7 @@ def is_runbook(path, text):
 
 def hardening_warning(path):
     """A warning string when a lab runbook names no hardening baseline, else None."""
-    text = pathlib.Path(path).read_text(errors="ignore")
+    text = pathlib.Path(path).read_text(errors="ignore", encoding="utf-8")
     if not is_runbook(path, text):
         return None
     clean = GUIDANCE.sub(" ", text)

@@ -58,11 +58,16 @@ ok(all(len(line) <= 75 for t in texts.values() for line in t.split(b"\r\n")), "n
 ok(any(b"\r\n " in t for t in texts.values()), "a long line is folded with CRLF + space")
 deep = next(t for n, t in texts.items() if "deep-work" in n)
 unfolded = deep.replace(b"\r\n ", b"").decode()
+try:
+    import zoneinfo  # noqa: F401
+    ZONE = ";TZID=America/New_York"
+except ImportError:                                             # Python 3.8: the holds are in the calendar's own time, with no zone named
+    ZONE = ""
 ok("SUMMARY:Hold: Deep work on the market data platform resilience review\\, with notes\\; commas\\, and a backslash \\\\ é" in unfolded,
    "commas, semicolons and backslashes are escaped; UTF-8 survives folding", unfolded[:400])
-ok("DTSTART;TZID=America/New_York:20261021T100000" in unfolded and "DTEND;TZID=America/New_York:20261021T113000" in unfolded,
+ok(f"DTSTART{ZONE}:20261021T100000" in unfolded and f"DTEND{ZONE}:20261021T113000" in unfolded,
    "DTSTART/DTEND carry the TZID")
-ok("BEGIN:VTIMEZONE" in unfolded and "TZID:America/New_York" in unfolded and "BEGIN:DAYLIGHT" in unfolded
+ok(not ZONE or "BEGIN:VTIMEZONE" in unfolded and "TZID:America/New_York" in unfolded and "BEGIN:DAYLIGHT" in unfolded
    and "BEGIN:STANDARD" in unfolded, "a VTIMEZONE with daylight and standard parts is included")
 ok(b"ATTENDEE" not in allb and b"ORGANIZER" not in allb, "no ATTENDEE or ORGANIZER lines")
 ok(b"METHOD:PUBLISH" in allb and b"TRANSP:OPAQUE" in allb, "METHOD:PUBLISH and TRANSP:OPAQUE")
@@ -78,12 +83,12 @@ ok(any("prep-personal-item" in n for n in texts) and not any("dentist" in n for 
    "a personal to-do's hold is named 'personal item'")
 ok(not any("far-future" in n for n in texts), "to-dos beyond --days are ignored")
 mprep = [t.replace(b"\r\n ", b"").decode() for n, t in texts.items() if "prep-design-review" in n]
-ok(len(mprep) == 1 and re.search(r"DTEND;TZID=America/New_York:20261021T1400", mprep[0]),
+ok(len(mprep) == 1 and re.search(rf"DTEND{ZONE}:20261021T1400", mprep[0]),
    "meeting prep ends by the meeting's start", str(mprep)[:300])
 # overlap between holds and busy times
 def spans(t):
     t = t.replace(b"\r\n ", b"").decode()
-    s = re.search(r"DTSTART;TZID=[^:]+:(\d{8}T\d{6})", t).group(1); e = re.search(r"DTEND;TZID=[^:]+:(\d{8}T\d{6})", t).group(1)
+    s = re.search("DTSTART" + ZONE + r":(\d{8}T\d{6})", t).group(1); e = re.search("DTEND" + ZONE + r":(\d{8}T\d{6})", t).group(1)
     return s, e
 sp = sorted(spans(t) for t in texts.values())
 ok(all(sp[i][1] <= sp[i + 1][0] for i in range(len(sp) - 1)), "holds don't overlap each other")

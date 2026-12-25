@@ -63,7 +63,7 @@ def check_backend_setting():
     """REMINDERS_BACKEND, TODOS_PERSONAL, and TODOS_WORK may name apple; Windows only has outlook."""
     cfg = KIT / ".install/shared/morning/config"
     if cfg.exists():
-        text = cfg.read_text()
+        text = cfg.read_text(encoding="utf-8", errors="replace")
         for key in ("REMINDERS_BACKEND", "TODOS_PERSONAL", "TODOS_WORK"):
             m = re.search(rf"^{key}=[\"']?(\w+)", text, re.M)
             if m and m.group(1).lower() != "outlook":

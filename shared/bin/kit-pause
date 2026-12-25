@@ -65,7 +65,7 @@ def status():
     if not MARKER.exists():
         print("kit-pause: Kit is running (not paused)")
         return 0
-    lines = MARKER.read_text().splitlines()
+    lines = MARKER.read_text(encoding="utf-8").splitlines()
     print(f"kit-pause: Kit is PAUSED: {lines[0] if lines else 'no reason given'}")
     for ln in lines[1:]:
         print("  " + ln)
@@ -81,7 +81,7 @@ def pause(reason, hard, yes):
     body = [reason, f"since {now}"]
     if hard and yes:
         body.append("hard: launchd jobs unloaded")
-    MARKER.write_text("\n".join(body) + "\n")
+    MARKER.write_text("\n".join(body) + "\n", encoding="utf-8")
     if os.name != "nt":
         os.chmod(MARKER, 0o600)
     print(f"kit-pause: Kit is paused ({reason}). Scheduled runs and connector calls stop until "

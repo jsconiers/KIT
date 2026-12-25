@@ -69,7 +69,7 @@ def setting(key, default):
     if os.environ.get(key):
         return os.environ[key]
     try:
-        m = re.search(rf'^{key}="?([^"\n]*)"?\s*$', CONFIG.read_text(errors="ignore"), re.M)
+        m = re.search(rf'^{key}="?([^"\n]*)"?\s*$', CONFIG.read_text(errors="ignore", encoding="utf-8"), re.M)
     except OSError:
         m = None
     return m.group(1).strip() if m and m.group(1).strip() else default

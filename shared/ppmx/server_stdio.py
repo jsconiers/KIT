@@ -9,7 +9,10 @@ import time
 
 from .client import token_key
 from .mcp_core import error
-import kit_logs
+try:
+    import kit_logs
+except ImportError:                             # the standalone server has none of Kit beside it (1.9.3)
+    kit_logs = None
 
 
 def serve(dispatcher, token_source, stdin=None, stdout=None, log=None):
@@ -55,8 +58,8 @@ def _audit(log, facts, token, started):
              "user": f"u:{token_key(token)[:12]}" if token else "-", **facts,
              "ms": round((time.monotonic() - started) * 1000)})
     except Exception:  # noqa: BLE001 - a full disk or a closed log mustn't stop the server answering
-        kit_logs.note()
-        pass
+        if kit_logs:
+            kit_logs.note()
 
 
 def stderr_log(entry):

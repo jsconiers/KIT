@@ -182,7 +182,7 @@ def mcp_permitted(meta, full):
 def library_root(kit):
     lib = kit / "memory/context/library.md"
     if lib.exists():
-        m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", lib.read_text(errors="ignore"))
+        m = re.search(r"\*\*Library root:\*\*\s*`([^`]+)`", lib.read_text(errors="ignore", encoding="utf-8"))
         if m and "not set" not in m.group(1):
             return pathlib.Path(os.path.expanduser(m.group(1))).resolve()
     return None
@@ -243,7 +243,7 @@ def direct_pairs(kit):
     agents = sorted((p.stem for p in (kit / "agents").glob("*.md")), key=len, reverse=True)
     if not roster.exists():
         return pairs
-    text = roster.read_text(errors="ignore")
+    text = roster.read_text(errors="ignore", encoding="utf-8")
     m = re.search(r"except for these direct pairs:\s*\n(.*?)(?:\n\s*\n(?!- )|\Z)", text, re.S)
     if not m:
         return pairs
@@ -313,7 +313,7 @@ class Approver:
 
 
 def write_diff(path, content):
-    old = path.read_text(errors="ignore").splitlines() if path.exists() else []
+    old = path.read_text(errors="ignore", encoding="utf-8").splitlines() if path.exists() else []
     lines = list(difflib.unified_diff(old, content.splitlines(), str(path), str(path), lineterm=""))
     return "\n".join(lines[:400]) + ("\n(diff truncated)" if len(lines) > 400 else "")
 
@@ -500,7 +500,7 @@ class Tools:
             if not self._searchable(f):
                 continue
             try:
-                for i, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
+                for i, line in enumerate(f.read_text(errors="ignore", encoding="utf-8").splitlines(), 1):
                     if rx.search(line):
                         hits.append(f"{f}:{i}: {line.strip()[:200]}")
                         if len(hits) >= 100:
@@ -557,7 +557,7 @@ class Tools:
     def t_skill(self, name):
         d = find_skill(self.cfg, name)
         files = sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file())[:100]
-        return (d / "SKILL.md").read_text(errors="ignore")[:MAX_READ] + "\n\n[files in this skill: " + ", ".join(files) + "]"
+        return (d / "SKILL.md").read_text(errors="ignore", encoding="utf-8")[:MAX_READ] + "\n\n[files in this skill: " + ", ".join(files) + "]"
 
     def t_skill_script(self, skill, script, args=None):
         d = find_skill(self.cfg, skill).resolve()

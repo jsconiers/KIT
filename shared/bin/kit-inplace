@@ -949,7 +949,7 @@ def cmd_history_row(args):
     if not author:
         cfg = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit"))) / \
             ".install/shared/morning/config"
-        m = re.search(r'^OWNER_NAME="?([^"\n]*)"?', cfg.read_text(errors="ignore"), re.M) if cfg.exists() else None
+        m = re.search(r'^OWNER_NAME="?([^"\n]*)"?', cfg.read_text(errors="ignore", encoding="utf-8"), re.M) if cfg.exists() else None
         author = m.group(1).strip() if m else ""
     today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
     values = {"version": version or "", "date": today.strftime(fmt), "author": author, "summary": summary}

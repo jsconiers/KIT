@@ -136,7 +136,7 @@ def shell_value(raw):
 def read_config():
     cfg = {}
     if CONFIG.exists():
-        for line in CONFIG.read_text(errors="replace").splitlines():
+        for line in CONFIG.read_text(errors="replace", encoding="utf-8").splitlines():
             m = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$", line)
             if not m:
                 continue
@@ -170,7 +170,7 @@ def load_state():
 def save_state(st):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, indent=2))
+    tmp.write_text(json.dumps(st, indent=2), encoding="utf-8")
     try:
         os.chmod(tmp, 0o600)              # replies waiting to be resent are kept here: owner-only
     except OSError:
@@ -491,7 +491,7 @@ def cmd_status(args, ctx):
     p = KIT / "STATUS.md"
     if not p.exists():
         return "No STATUS.md yet."
-    lines = [l.strip() for l in p.read_text(errors="replace").splitlines()
+    lines = [l.strip() for l in p.read_text(errors="replace", encoding="utf-8").splitlines()
              if l.strip() and not l.startswith("#")]
     out = "\n".join(lines[:12])
     return out if len(out) <= 900 else out[:890].rsplit(" ", 1)[0] + " ... (STATUS.md has the rest)"
@@ -501,7 +501,7 @@ def cmd_brief(args, ctx):
     for name in ("latest-text-personal.txt", "latest-text.txt"):
         p = KIT / "briefs" / name
         if p.exists():
-            return p.read_text(errors="replace").strip()
+            return p.read_text(errors="replace", encoding="utf-8").strip()
     return "No brief yet today."
 
 
@@ -830,7 +830,7 @@ def pending_load():
 
 def pending_save(p):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    PENDING.write_text(json.dumps(p, indent=1))
+    PENDING.write_text(json.dumps(p, indent=1), encoding="utf-8")
     os.chmod(PENDING, 0o600)
 
 
@@ -1066,7 +1066,7 @@ def do_mail_draft(a, extra, ctx):
     fd, path = tempfile.mkstemp(prefix="kit-draft-", suffix=".txt")
     os.close(fd)
     try:
-        pathlib.Path(path).write_text(a["body"])
+        pathlib.Path(path).write_text(a["body"], encoding="utf-8")
         cmd = ["kitmail", "draft", "--subject", a["subject"], "--body-file", path]
         for t in a["to"]:
             cmd += ["--to", t]
@@ -1217,13 +1217,13 @@ def ask(question, ctx):
     cmd = ask_command(prompt, model)
     started = time.time()
     try:
-        with open(out_path, "w") as f:
+        with open(out_path, "w", encoding="utf-8") as f:
             r = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, text=True, timeout=240, cwd=str(KIT),
                                env=env, stdin=subprocess.DEVNULL)
         rc = r.returncode
     except subprocess.TimeoutExpired:
         rc = 142
-    raw = pathlib.Path(out_path).read_text(errors="replace")
+    raw = pathlib.Path(out_path).read_text(errors="replace", encoding="utf-8")
     if cost.exists():
         run([sys.executable, str(cost), "record", "--mode", "textback", "--rc", str(rc), "--json-file",
              out_path, "--log", str(LOG)], timeout=30)
@@ -1499,7 +1499,7 @@ def main(argv):
     if cmd == "log":
         n = int(argv[1]) if len(argv) > 1 and argv[1].isdigit() else 20
         if LOG.exists():
-            print("\n".join(LOG.read_text(errors="replace").splitlines()[-n:]))
+            print("\n".join(LOG.read_text(errors="replace", encoding="utf-8").splitlines()[-n:]))
         return 0
     if cmd == "status":
         return cmd_status()

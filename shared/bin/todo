@@ -57,7 +57,7 @@ TODAY = dt.date.today()
 def owner():
     """The owner's section: OWNER_NAME from the config when QUEUE.md has a section by that name, otherwise the
     queue's own owner section (a fresh install has one before OWNER_NAME is set)."""
-    name = kq.configured_owner(CONFIG.read_text()) if CONFIG.exists() else None
+    name = kq.configured_owner(CONFIG.read_text(encoding="utf-8", errors="replace")) if CONFIG.exists() else None
     try:
         lines = kq.load(QUEUE)
     except OSError:
@@ -144,7 +144,7 @@ def show():
 
 def threshold():
     try:
-        text = CONFIG.read_text() if CONFIG.exists() else ""
+        text = CONFIG.read_text(encoding="utf-8", errors="replace") if CONFIG.exists() else ""
     except OSError:
         text = ""
     return kq.dup_threshold(text)
@@ -384,7 +384,7 @@ def sprint_cmd(argv):
         slug = re.sub(r"[^a-z0-9]+", "-", sp["name"].lower()).strip("-") or "sprint"
         out = KIT / "briefs" / f"sprint-{slug}.md"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text("\n".join(summary) + "\n")
+        out.write_text("\n".join(summary) + "\n", encoding="utf-8")
         r = sp["range"]
         body = ["", kq.EMPTY_SPRINT, ""]
         if left:

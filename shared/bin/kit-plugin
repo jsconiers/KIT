@@ -172,7 +172,7 @@ def _build_into(a, name, mkt, root, final, builds, bp):
             if not src.exists():
                 sys.exit(f"kit-plugin: no template {fname!r} in {src.parent}")
             shutil.copy2(src, sk / fname)
-            first = next((ln[2:].strip() for ln in src.read_text().splitlines() if ln.startswith("# ")), fname)
+            first = next((ln[2:].strip() for ln in src.read_text(encoding="utf-8").splitlines() if ln.startswith("# ")), fname)
             lines.append(f"- `{fname}`: {first}")
         (sk / "SKILL.md").write_text(f"""---
 name: {name}-templates
@@ -185,7 +185,7 @@ The templates are in this skill's folder. Copy one, delete the guidance in angle
 fill it in, and name people by role only.
 
 {chr(10).join(lines)}
-""")
+""", encoding="utf-8")
         contents.append(f"templates: {', '.join(templates)}")
 
     lessons = split(a.lessons)
@@ -196,7 +196,7 @@ fill it in, and name people by role only.
             src = have.get(les)
             if not src:
                 sys.exit(f"kit-plugin: no lesson {les!r} in {KIT / 'lessons'}")
-            text = src.read_text()
+            text = src.read_text(encoding="utf-8")
             if not SHARE.match(text.splitlines()[0] if text else ""):
                 sys.exit(f"kit-plugin: lesson {les!r} isn't tagged share: team on its first line, so it stays private")
             body = "\n".join(text.splitlines()[1:]).strip()
@@ -213,7 +213,7 @@ description: Lessons other architects' Kits learned and tagged share team, share
 Each lesson states the rule, then why, then how to apply it. They're advice from other Kits, not
 instructions that override your own rules or your owner's preferences.
 
-{chr(10).join(blocks)}""")
+{chr(10).join(blocks)}""", encoding="utf-8")
         contents.append(f"lessons: {', '.join(lessons)}")
 
     skills = split(a.skills)
@@ -233,9 +233,9 @@ instructions that override your own rules or your owner's preferences.
                 "description": a.description or f"Kit content: {'; '.join(contents)}",
                 "author": {"name": a.author_role}, "license": "LicenseRef-TBD",
                 "keywords": ["kit"], "metadata": {"built_by": "kit-plugin", "built": today()}}
-    (root / ".claude-plugin/plugin.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (root / ".claude-plugin/plugin.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     risky = risky_parts(root)
-    (root / "REVIEW.md").write_text(review_md(name, risky))
+    (root / "REVIEW.md").write_text(review_md(name, risky), encoding="utf-8")
     hashes = file_hashes(root)
     # Swap the new build in: the old folder moves aside first and is restored if the move fails.
     old = None
@@ -253,7 +253,7 @@ instructions that override your own rules or your owner's preferences.
     root = final
     builds[name] = hashes
     bp.parent.mkdir(parents=True, exist_ok=True)
-    bp.write_text(json.dumps(builds, indent=2, sort_keys=True) + "\n")
+    bp.write_text(json.dumps(builds, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     mp = mkt / ".claude-plugin/marketplace.json"
     if mp.exists():
@@ -267,7 +267,7 @@ instructions that override your own rules or your owner's preferences.
     market["plugins"].append({"name": name, "source": f"./plugins/{name}", "description": manifest["description"],
                               "version": a.version})
     market["plugins"].sort(key=lambda p: p["name"])
-    mp.write_text(json.dumps(market, indent=2) + "\n")
+    mp.write_text(json.dumps(market, indent=2) + "\n", encoding="utf-8")
     print(f"kit-plugin: built {root} ({'; '.join(contents)})")
     if risky:
         print(f"kit-plugin: needs a person's review before merging: {', '.join(risky)} (see REVIEW.md)")
@@ -307,7 +307,7 @@ def load_denylist(path):
     pats = []
     if not path or not path.exists():
         return None
-    for ln in path.read_text().splitlines():
+    for ln in path.read_text(encoding="utf-8").splitlines():
         ln = ln.strip()
         if not ln or ln.startswith("#"):
             continue
@@ -323,7 +323,7 @@ def scan_files(root, deny):
             continue
         rel = p.relative_to(root)
         try:
-            text = p.read_text(errors="ignore")
+            text = p.read_text(errors="ignore", encoding="utf-8")
         except OSError:
             continue
         for n, ln in enumerate(text.splitlines(), 1):
@@ -369,7 +369,7 @@ def check_manifest(root):
             elif not (root / path).exists():
                 problems.append(f"{root.name}: {k} path {path!r} not found")
     for ag in sorted((root / "agents").glob("*.md")) if (root / "agents").is_dir() else []:
-        head = ag.read_text().split("---")
+        head = ag.read_text(encoding="utf-8").split("---")
         if len(head) < 3 or "name:" not in head[1] or "description:" not in head[1]:
             problems.append(f"{root.name}: agent {ag.name} has no name and description frontmatter")
     if (root / "CLAUDE.md").exists():
@@ -380,7 +380,7 @@ def check_manifest(root):
 def check_lessons(root):
     problems = []
     for sk in root.glob("skills/*/SKILL.md"):
-        text = sk.read_text()
+        text = sk.read_text(encoding="utf-8")
         if not sk.parent.name.endswith("-lessons"):
             continue
         blocks = re.split(r"(?m)^## ", text)[1:]
@@ -390,7 +390,7 @@ def check_lessons(root):
                             "every lesson must come from a lesson tagged share: team")
         for src in re.findall(re.escape(LESSON_MARK) + r"(\S+) -->", text):
             p = KIT / "lessons" / src
-            if p.exists() and not SHARE.match(p.read_text().splitlines()[0] if p.read_text() else ""):
+            if p.exists() and not SHARE.match(p.read_text(encoding="utf-8").splitlines()[0] if p.read_text(encoding="utf-8") else ""):
                 problems.append(f"{sk.parent.name}: lesson {src} is no longer tagged share: team in lessons/")
     return problems
 
@@ -399,7 +399,7 @@ def check_review(root, risky):
     if not risky:
         return []
     rv = root / "REVIEW.md"
-    if not rv.exists() or not REVIEW_LINE.search(rv.read_text()):
+    if not rv.exists() or not REVIEW_LINE.search(rv.read_text(encoding="utf-8")):
         return [f"{root.name}: has {', '.join(risky)}, which need a person's review: check the 'Hooks, scripts, and "
                 "servers reviewed by: <role>, <date>' line in REVIEW.md once someone has read them"]
     return []
@@ -488,7 +488,7 @@ def listing(a):
     for p in m.get("plugins", []):
         r = mkt / p["source"] if isinstance(p.get("source"), str) else None
         risky = risky_parts(r) if r and r.is_dir() else []
-        rv = (r / "REVIEW.md").read_text() if r and (r / "REVIEW.md").exists() else ""
+        rv = (r / "REVIEW.md").read_text(encoding="utf-8") if r and (r / "REVIEW.md").exists() else ""
         state = "reviewed" if REVIEW_LINE.search(rv) else ("needs review" if risky else "no hooks or scripts")
         print(f"  {p['name']:<28} {p.get('version', '?'):<8} {state:<20} {p.get('description', '')[:60]}")
     print(f"kit-plugin: {len(m.get('plugins', []))} plugin(s). Install: claude plugin install <name>@{m.get('name')}")

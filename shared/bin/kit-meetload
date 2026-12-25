@@ -650,7 +650,7 @@ def propose_holds(meetings, blocks, profile, wh, focus_min):
     plan = KIT / "briefs" / f"meetload-holds-{today().isoformat()}.txt"
     plan.parent.mkdir(parents=True, exist_ok=True)
     plan.write_text("".join(f"{s:%Y-%m-%d %H:%M} {min(120, int(g.total_seconds() // 60))}m Focus time\n"
-                            for g, s in sorted(picks, key=lambda x: x[1])))
+                            for g, s in sorted(picks, key=lambda x: x[1])), encoding="utf-8")
     holds = HERE / "kit-holds"
     try:
         r = subprocess.run([sys.executable, str(holds), "propose", "--from-plan", str(plan), "--days", "12"],

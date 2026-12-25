@@ -310,7 +310,7 @@ def _take(f, wait):
 def _open_lock(lock):
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
-        return open(lock, "a+")
+        return open(lock, "a+", encoding="utf-8")
     except OSError:
         return None   # no lock folder (a read-only Kit folder, say): the save still goes through its temporary file
 
