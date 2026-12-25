@@ -43,6 +43,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import kit_logs
 
 ANTHROPIC_VERSION = "2023-06-01"
 # Claude Code takes aliases; the API takes model IDs. A provider's "model_ids" map overrides these.
@@ -98,6 +99,7 @@ def _post(url, headers, body, timeout, retries=None):
             try:
                 detail = e.read().decode("utf-8", "replace")[:300]
             except Exception:  # noqa: BLE001
+                kit_logs.note()
                 pass
             last = f"HTTP {e.code} from {urllib.parse.urlsplit(url).netloc}: {detail}"
             if e.code == 402 or (e.code in (403, 429) and BILLING.search(detail)):

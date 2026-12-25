@@ -26,7 +26,6 @@ import html
 import json
 import os
 import pathlib
-import re
 import subprocess
 import sys
 
@@ -35,6 +34,7 @@ import kit_records as kr  # noqa: E402
 import kit_template  # noqa: E402
 import kit_transport as kt  # noqa: E402
 import kit_teamviews as tv  # noqa: E402
+import kit_logs
 
 HOME = pathlib.Path.home()
 KIT = kt.KIT
@@ -223,6 +223,7 @@ def lessons(recs):
     try:
         me = kt.sharing_settings(KIT).get("kit_id") or ""
     except Exception:  # noqa: BLE001 - the page must render without sharing settings
+        kit_logs.note()
         me = ""
     states = tv.lesson_states(KIT, recs, me)
     for r in sorted((r for r in recs if r["schema"] == "lesson"), key=lambda r: r["updated"], reverse=True):

@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 fails = []
@@ -35,6 +37,7 @@ shutil.copy(ROOT / "shared/bin/kit-author", kit / ".install/shared/bin/kit-autho
 for _p in (ROOT / "shared").glob("kit_author_*.py"):          # its parts (1.9.0)
     shutil.copy(_p, kit / ".install/shared" / _p.name)
 shutil.copy(ROOT / "shared/kit_doctext.py", kit / ".install/shared/kit_doctext.py")
+kitbase.base(kit / ".install/shared")
 (kit / ".install/shared/morning/config").write_text('AUTHOR_NAME="Sam Writer"\n')
 TOOL = kit / ".install/shared/bin/kit-author"
 env = dict(os.environ, KIT_DIR=str(kit), KIT_TODAY="2026-12-10", PYTHONUTF8="1")

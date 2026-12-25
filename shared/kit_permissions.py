@@ -48,6 +48,9 @@ import os
 import pathlib
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # run by its path, isolated too
+import kit_logs  # noqa: E402
+import kit_closed  # noqa: E402
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or str(HOME / "Claude" / "Agents" / "kit")))
@@ -71,9 +74,10 @@ SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 # Each is denied as "Bash(<command> *)", which also matches the command with nothing after it.
 # >>> kit-commands: written by kit-commands sync from shared/commands.json; edit the registry, not these lines
 RECORD_COMMANDS = [
-    ("todo", "the queue"), ("kit-queue", "the queue"), ("kit-triage zero", "the inbox count (.install/state)"),
-    ("kit-triage later", "the threads you've put off"), ("kit-threads", "the list of linked requests"),
-    ("kit-handoffs", "your handoffs and their check-in drafts"),
+    ("todo", "the queue"), ("kit-queue", "the queue"),
+    ("kit-triage read", "what's waiting to be read, and with act, your to-dos"),
+    ("kit-triage zero", "the inbox count (.install/state)"), ("kit-triage later", "the threads you've put off"),
+    ("kit-threads", "the list of linked requests"), ("kit-handoffs", "your handoffs and their check-in drafts"),
     ("kit-commitments mark", "your verdicts on proposed commitments"),
     ("kit-actions approve", "the queue, from meeting actions"), ("kit-actions drop", "the meeting action proposals"),
     ("kit-closure close", "QUEUE.md, from meeting actions"), ("kit-wins reuse", "the reuse log (memory/reuse.json)"),
@@ -138,6 +142,9 @@ RECORD_COMMANDS = [
     ("kit-hooks isolate", "which hooks run on their own (.install/state/hooks.json)"),
     ("kit-hooks restore", "the same"),
     ("kit-hooks run", "the brief's hook sections, the hooks' run log and last good results"),
+    ("kit-logs trim", "compresses a log past the limit and starts it again"),
+    ("kit-upgrades check", "when it last looked (.install/state)"),
+    ("kit-upgrades python", "which Python the scheduled runs use"),
     ("kit-quietday check", "Kit's briefs (quiet-day.json and .txt) and its own state, with --write"),
     ("kit-changes check", "the brief's changes block and its candidate state, with --write"),
     ("kit-changes promote", "the state the next brief's changes are measured from"),
@@ -152,7 +159,9 @@ RECORD_COMMANDS = [
     ("kit-preview stop", "which settings are on trial"), ("kit-privacy declare", "who a folder is for"),
     ("kit-expiry", "the renewals list"), ("kit-toolwatch scan", "the tool watch's record and the tools it holds"),
     ("kit-toolwatch approve", "the tools the tool watch holds"),
-    ("kit-toolwatch hold", "the tools the tool watch holds"), ("kit-commands desk", "a new desk's files"),
+    ("kit-toolwatch hold", "the tools the tool watch holds"),
+    ("kit-formats up", "with --yes, the records whose shape is old"),
+    ("kit-formats down", "with --yes, the records a newer step changed"), ("kit-commands desk", "a new desk's files"),
     ("kit-briefprep", "the brief's extra sections, Kit's brief state, and (with QUEUE_AUTO on) settled queue items")
 ]
 # <<< kit-commands
@@ -447,6 +456,7 @@ def held_tools(kit=None):
         import kit_ledger
         kit_ledger.note(path, got, "kit-toolwatch", kit=kit)
     except Exception:  # noqa: BLE001  (the note is a convenience; the holds below are what matter)
+        kit_logs.note()
         pass
     if isinstance(copy, list):
         print(f"kit_permissions: {TOOLWATCH_REL} {got}; holding what its copy of the held list holds "
@@ -555,11 +565,7 @@ CHAT_KEY = "ALLOW_TOOLS_CHAT"
 CHAT_BASE_DENY = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent", "Skill"]
 # Closed to a chat job for the reason they're closed to texted questions (kit-textback's TEXT_CLOSED): its answer
 # leaves this computer, for the chat's transcript. ALLOW_TOOLS_CHAT opens one only by naming its Read rule exactly.
-CHAT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
-               "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos",
-               "binder", "credit", "household", "offline",
-               "quarter", "career", "threads", "papers")
+CHAT_CLOSED = kit_closed.FOLDERS
 CHAT_SECRETS = ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.azure/**)", "Read(~/.gnupg/**)", "Read(~/.kube/**)",
                 "Read(~/.docker/**)", "Read(~/.config/**)", "Read(~/.netrc)", "Read(~/.claude/**)",
                 "Read(~/.claude.json)", "Read(~/Library/Keychains/**)", "Read(~/AppData/Roaming/Microsoft/**)"]

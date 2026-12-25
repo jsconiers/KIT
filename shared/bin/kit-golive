@@ -33,6 +33,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
 import kit_archdocs as ad  # noqa: E402
 import kit_archsys as sysm  # noqa: E402
 import kit_daily as kd  # noqa: E402
@@ -221,7 +222,7 @@ def step_lines(path):
     for ln in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         s = ln.strip()
         if s.startswith("|"):
-            cells = [c.strip() for c in s.strip("|").split("|")]
+            cells = kit_mdtable.cells(s)
             if not all(re.fullmatch(r":?-*:?", c) for c in cells):
                 out.append(Line(" ".join(cells), "row", cells))
         elif s:
@@ -497,6 +498,8 @@ def cmd_list(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

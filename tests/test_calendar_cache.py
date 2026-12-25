@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 HERE = pathlib.Path(__file__).resolve().parent.parent
 CAL = HERE / "shared/bin/kit-calcache"
 DEG = HERE / "shared/bin/kit-degraded"
@@ -213,6 +215,7 @@ def main():
                 shutil.copy(HERE / "shared/bin" / n, sb / n)
             for n in ("kit_calcache.py", "kit_daily.py", "kit_permissions.py", "kit_apps.py"):
                 shutil.copy(HERE / "shared" / n, k / ".install/shared" / n)
+            kitbase.base(k / ".install/shared")
             (k / ".install/shared/morning").mkdir(parents=True)
             shutil.copy(HERE / "shared/morning/prompt.md", k / ".install/shared/morning/prompt.md")
             (k / ".install/shared/morning/config").write_text(

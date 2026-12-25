@@ -27,6 +27,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import kit_logs  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 PROG = "kit-selfeval"
@@ -90,6 +91,7 @@ def evidence(wins, a, b):
     try:
         pending = [e for e in wins.month_wins(a, b) if e.get("pending")]
     except Exception:                     # a source kit-wins can't read shouldn't stop the draft
+        kit_logs.note()
         pending = []
     for e in pending:
         if wins.key(e["text"]) in seen:
@@ -226,6 +228,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -25,6 +25,7 @@ import math
 import os
 import pathlib
 import re
+import kit_save
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONFIG = KIT / ".install/shared/morning/config"
@@ -377,9 +378,7 @@ def clear(recs):
             f.write(json.dumps({"released": now().isoformat(timespec="seconds"), "held": r.get("held"),
                                 "source": r.get("source")}) + "\n")
     if keep:
-        tmp = HELD.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
-        os.replace(tmp, HELD)
+        kit_save.text(HELD, "".join(json.dumps(r) + "\n" for r in keep))
     else:
         try:
             HELD.unlink()

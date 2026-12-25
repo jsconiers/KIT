@@ -38,6 +38,9 @@ import signal
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHARED = os.path.dirname(HERE)
 DEFAULT_KC = os.path.join(SHARED, "bin", "kit-connect")
@@ -149,11 +152,7 @@ def load_history(path):
 
 
 def save_json_lines(path, rows):
-    tmp = path + f".{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        for r in rows:
-            f.write(json.dumps(r, sort_keys=True) + "\n")
-    os.replace(tmp, path)
+    kit_save.text(path, "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
 
 
 def record(history, results, today):
@@ -317,10 +316,7 @@ def track(results, out_dir, kit, todo, n_streak, today):
                    today)
         del alerts[name]
     if json.dumps(alerts, sort_keys=True) != before:
-        tmp = alerts_path + f".{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(alerts, f, indent=1, sort_keys=True)
-        os.replace(tmp, alerts_path)
+        kit_save.text(alerts_path, json.dumps(alerts, indent=1, sort_keys=True))
         dash = os.path.join(SHARED, "dashboard.py")
         if os.path.exists(dash):
             subprocess.run([sys.executable, dash], capture_output=True, stdin=subprocess.DEVNULL,

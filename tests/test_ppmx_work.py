@@ -6,7 +6,6 @@ reaches the network, the Keychain, or a real PPM Express.
 
 Run: python3 tests/test_ppmx_work.py
 """
-import datetime
 import json
 import os
 import pathlib

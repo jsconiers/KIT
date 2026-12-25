@@ -51,6 +51,7 @@ import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_logs  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_compliance as kc  # noqa: E402
 import kit_daily as kd  # noqa: E402
@@ -102,6 +103,7 @@ def tool_module(name):
     try:
         loader.exec_module(mod)
     except Exception:
+        kit_logs.note()
         return None
     return mod
 
@@ -189,6 +191,7 @@ def adr_files(ddir):
         try:
             adr_file(f, found)
         except Exception:                            # one file that can't be read never stops the digest
+            kit_logs.note()
             continue
     return found
 
@@ -228,6 +231,7 @@ def decisions(root, first, last):
         try:
             ddir = dec.decisions_dir(root)
         except Exception:
+            kit_logs.note()
             ddir = None
     elif root:
         ddir = root / "decisions"
@@ -494,6 +498,7 @@ def build(a):
     try:
         d["portfolio"] = portfolio(ahead)
     except Exception:
+        kit_logs.note()
         d["portfolio"] = None
     try:
         d["tech_debt"] = tech_debt(first, ahead)
@@ -714,6 +719,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

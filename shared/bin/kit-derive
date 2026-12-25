@@ -55,6 +55,7 @@ from xml.etree import ElementTree as ET
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_save  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
 
 PROG = "kit-derive"
@@ -668,9 +669,7 @@ def save_state(master, st):
             shutil.copy2(p, p.with_name(p.name + ".prev"))      # the last good history, for a damaged one (1.8.40)
         except (OSError, ValueError):
             pass
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    kit_save.text(p, json.dumps(st, indent=1))
 
 
 # ---------------------------------------------------------------- commands
@@ -861,6 +860,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

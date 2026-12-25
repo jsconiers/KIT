@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+import kit_save
 
 HISTORY_KEEP = 20
 
@@ -113,9 +114,7 @@ def record(repo, install_dir, now=None):
         history.append(_entry(prev))
     cur["history"] = history[-HISTORY_KEEP:]
     install_dir.mkdir(parents=True, exist_ok=True)
-    tmp = install_dir / "VERSION.json.tmp"
-    tmp.write_text(json.dumps(cur, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, install_dir / "VERSION.json")
+    kit_save.text(install_dir / "VERSION.json", json.dumps(cur, indent=2) + "\n")
     return prev, cur
 
 
@@ -150,7 +149,7 @@ def changelog_between(repo, old, new):
 def release_notes(repo, prev, cur, before, after):
     """Markdown release notes for an update from `prev` to `cur`."""
     short = lambda c: (c or "unknown")[:7]
-    lines = [f"# What changed in Kit",
+    lines = ["# What changed in Kit",
              "",
              f"Updated {cur['installed']}: {prev.get('version')} ({short(prev.get('commit'))}) to "
              f"{cur['version']} ({short(cur['commit'])}).",
@@ -228,12 +227,8 @@ def notes_shown(kit_dir, brief, day):
     while copy.exists():                      # a second update the same day keeps the first day's copy
         copy = briefs / f"kit-release-notes-{day}-{n}.md"
         n += 1
-    tmp = copy.with_name(copy.name + f".{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, copy)
-    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(f"{SHOWN}{day}.\n", encoding="utf-8")
-    os.replace(tmp, p)
+    kit_save.text(copy, text)
+    kit_save.text(p, f"{SHOWN}{day}.\n")
     return "marked shown", copy
 
 

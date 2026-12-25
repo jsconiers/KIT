@@ -33,6 +33,7 @@ import socket
 import sys
 import time
 import urllib.parse
+import kit_logs
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -207,6 +208,7 @@ def summarize(brief, config_text, kit=None, client_for=None, now=time.time):
             kit_usage.record("local-fallback", choice, res.usage if res else {}, rc=rc,
                              duration_ms=int(info["seconds"] * 1000), kit=kit)
         except Exception:  # noqa: BLE001 - the usage log is best effort here
+            kit_logs.note()
             pass
     lines = clean(res.text if res else "")
     if not lines:

@@ -1,0 +1,13 @@
+# Which scheduled runs may go at the same time (1.9.3). One line for each kind of run: what it writes. Two runs that name a thing in
+# common wait for each other; two that don't go together. A run that isn't listed here, or in .install/run-shares (your own runs,
+# the same way), shares everything, so it never goes beside another. Two of one kind never do either.
+#   brief     the brief's files, its sections, the health check, and the texts made from it
+#   calendar  the saved copy of the calendar
+#   journal   the trading journal
+morning: brief calendar
+weekly: brief calendar
+replay: brief calendar
+open: brief
+worklist: brief
+eod: brief
+journal: journal

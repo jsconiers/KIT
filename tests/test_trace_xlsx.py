@@ -10,7 +10,6 @@ can't hold. No Excel or openpyxl needed (openpyxl, when present, also opens it).
 """
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys

@@ -37,6 +37,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
 
@@ -214,6 +215,7 @@ def doc_table_terms(path):
     try:
         blocks = dtx.blocks(path)
     except Exception:  # noqa: BLE001 - a source that can't be read is skipped
+        kit_logs.note()
         return {}
     acrs = {t for t, _b, _s in occurrences(blocks, set())}
     acrs |= {c.strip() for b in blocks if b.kind == "row" and b.cells for c in b.cells[:1] if CAND.fullmatch(c.strip())}
@@ -416,6 +418,8 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -117,7 +117,7 @@ class Unauthorized(http.server.BaseHTTPRequestHandler):
 def main():
     sys.path.insert(0, str(REPO / "shared"))
     spec = {"__file__": str(TOOL), "__name__": "toolwatch"}
-    exec(compile(TOOL.read_text(), str(TOOL), "exec"), spec)
+    exec(compile(TOOL.read_text(), str(TOOL), "exec"), spec)  # noqa: S102 - the code under test
     cls = spec["classify"]
     ok([cls("place_order"), cls("get_quote"), cls("rh_place_order"), cls("review_equity_order"),
         cls("should_i_trade"), cls("frobnicate"), cls("orders"), cls("order_status"), cls("sendMessage"),

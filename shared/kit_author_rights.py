@@ -18,6 +18,7 @@ from kit_author_readers import readers_brief
 from kit_author_blurbs import blurbs_brief
 from kit_author_audio import manuscripts, read_text, the_manuscript
 from kit_author_freeze import labelled
+import kit_logs
 
 # Each translation's quotation limit without written permission, from the publisher's own notice, checked 21-Dec-2026:
 # (verses, the share of the work's text it may reach, the publisher, the page). A notice changes (the ESV's and the
@@ -488,6 +489,7 @@ def writing_days(start, end):
         import kit_restday
         rest = kit_restday.Settings(kit_restday.read_config(CONFIG)).day
     except Exception:  # noqa: BLE001 - no rest day set: every day counts
+        kit_logs.note()
         rest = ""
     n, d = 0, start
     while d <= end:

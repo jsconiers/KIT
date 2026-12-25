@@ -11,7 +11,6 @@ Standard library only.
 """
 import datetime as dt
 import json
-import os
 import pathlib
 import shutil
 import subprocess

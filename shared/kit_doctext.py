@@ -31,6 +31,7 @@ import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kit_daily as kd  # noqa: E402
+import kit_mdtable
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 PML = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -146,7 +147,7 @@ def _text(text):
             out.append(Block(sec, "heading", sec, sec, level=len(m.group(1))))
         elif s.startswith("|") and s.endswith("|"):
             flush()
-            cells = [c.strip() for c in s.strip("|").split("|")]
+            cells = kit_mdtable.cells(s, raw=True)
             if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
                 continue
             row += 1

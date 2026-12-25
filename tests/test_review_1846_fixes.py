@@ -155,7 +155,7 @@ rc, o, e = run("kit-queue", "apply", f"{hid} merge into {hid}")
 ok(rc == 0 and "can't go into itself" in o and Q.read_text(encoding="utf-8") == TWO, "an item into itself: refused", o + e)
 settled()
 Q.write_text(TWO.replace("client B", "client B, edited"), encoding="utf-8")
-rc, o, e = run("kit-queue", "apply", f"H1 merge into H2")
+rc, o, e = run("kit-queue", "apply", "H1 merge into H2")
 ok(rc == 0 and "skipped merge" in o, "a target edited since the list: skipped", o + e)
 
 # ---- N12: a work item counts only once the work side has gone
@@ -194,7 +194,7 @@ CALLS = ["f(1, 2)", "f(a=1, b=2)", "f(1, a=1)", "f(1, b=2)", "f(1, c=3)", "f(1, 
 wrong = []
 for d in DEFS:
     ns = {}
-    exec(d, ns)
+    exec(d, ns)  # noqa: S102 - the code under test
     args = ast.parse(d).body[0].args
     for c in CALLS:
         call = ast.parse(c).body[0].value

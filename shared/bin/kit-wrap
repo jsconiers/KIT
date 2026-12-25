@@ -50,6 +50,8 @@ import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_logs  # noqa: E402
+import kit_mdtable  # noqa: E402
 from kit_apps import command_words  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
@@ -82,6 +84,7 @@ def meetprep():
     try:
         loader.exec_module(mod)
     except Exception:                                   # a broken helper never stops the wrap
+        kit_logs.note()
         return None
     return mod
 
@@ -204,7 +207,7 @@ def action_text(line):
     m = re.match(r"[-*]\s*\[action\]\s*([^|]+)", s, re.I)
     if m:
         return m.group(1).strip()
-    cells = [c.strip() for c in s.strip("|").split("|")]
+    cells = kit_mdtable.cells(s)
     return next((c for c in cells if c and not re.fullmatch(r"[A-Z]?\d+|proposed|confirmed|dropped|owner", c, re.I)),
                 s)[:120]
 
@@ -231,6 +234,7 @@ def unfinished(t, n):
         _rows, new, _skipped = kcm.new_proposals(found)
         out["file"] += [(r["action"], "said today in a session") for r in new]
     except Exception:  # noqa: BLE001 - no transcripts or no module: the rest of the walk-through still shows
+        kit_logs.note()
         pass
     try:
         import kit_cooloff as kco
@@ -239,6 +243,7 @@ def unfinished(t, n):
             ready = dt.datetime.fromisoformat(d.get("ready_at", "")) if d.get("ready_at") else None
             (out["ready"] if ready and ready <= now else out["cooling"]).append(d.get("id", "?"))
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         pass
     for folder in (kd.BRIEFS / "drafts", kd.KIT / "handoffs" / "drafts"):
         if folder.is_dir():
@@ -383,6 +388,7 @@ def needs(e, mp):
             pre = mp.prereads(title)
             review = bool(mp.REVIEW.search(title))
         except Exception:
+            kit_logs.note()
             pre, review = [], False
         if pre:
             lines.append(f"Pre-read ready: {pre[0]}")
@@ -420,6 +426,7 @@ def sessions_tool():
         loader.exec_module(mod)
         return mod
     except Exception:
+        kit_logs.note()
         return None
 
 
@@ -430,6 +437,7 @@ def sessions_section(t):
     try:
         return mod.wrap_section(t)
     except Exception:
+        kit_logs.note()
         return None
 
 
@@ -625,6 +633,7 @@ def main(argv):
         try:
             mod.write(t)
         except Exception:
+            kit_logs.note()
             pass
     print(f"kit-wrap: wrote briefs/eod-{t.isoformat()}.md and the short texts")
     return 0
@@ -632,6 +641,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

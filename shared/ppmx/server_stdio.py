@@ -9,6 +9,7 @@ import time
 
 from .client import token_key
 from .mcp_core import error
+import kit_logs
 
 
 def serve(dispatcher, token_source, stdin=None, stdout=None, log=None):
@@ -54,6 +55,7 @@ def _audit(log, facts, token, started):
              "user": f"u:{token_key(token)[:12]}" if token else "-", **facts,
              "ms": round((time.monotonic() - started) * 1000)})
     except Exception:  # noqa: BLE001 - a full disk or a closed log mustn't stop the server answering
+        kit_logs.note()
         pass
 
 

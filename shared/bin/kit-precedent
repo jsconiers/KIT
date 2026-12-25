@@ -44,6 +44,10 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
+import kit_day  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONTEXT = KIT / "memory/context"
 TEXT_SUFFIXES = {".md", ".txt", ".csv", ".tsv"}
@@ -169,13 +173,7 @@ def text_of(path):
 
 
 def parse_date(s):
-    s = (s or "").strip()
-    for f in DATE_FMTS:
-        try:
-            return dt.datetime.strptime(s, f).date()
-        except ValueError:
-            pass
-    return None
+    return kit_day.whole(s)
 
 
 def vkey(v):
@@ -201,7 +199,7 @@ def table_rows(path):
         if not line.strip().startswith("|"):
             head = None
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        cells = kit_mdtable.cells(line)
         if head is None:
             head = [c.lower() for c in cells]
             continue
@@ -225,7 +223,6 @@ def candidates_from_indexes(root, srcs):
     docs = []
     for _, p in srcs:
         for f in files_in(p):
-            name = f.name.lower()
             idx_kind = "ia" if re.search(r"(^|[-_])ia([-_]|$)", f.stem.lower()) else \
                 "gds" if re.search(r"(^|[-_])gds([-_]|$)", f.stem.lower()) else None
             for r in table_rows(f):
@@ -481,6 +478,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

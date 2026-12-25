@@ -30,6 +30,7 @@ import sys
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
 import kit_audience as ka  # noqa: E402
 import kit_texts  # noqa: E402
 
@@ -231,6 +232,7 @@ def preview(run, day):
         import kit_inbox
         old = kit_inbox.personal_pages({k: v for k, v in cfg.items() if k.startswith(("ONEDRIVE", "PUBLISH"))}, KIT)
     except Exception:  # noqa: BLE001 - a look at the publish folder never stops the preview
+        kit_logs.note()
         old = []
     if old:
         flags.append(f"the publish folder still holds {len(old)} page(s) from when personal items were published; "
@@ -279,6 +281,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -12,7 +12,6 @@ model is asked, and nothing changes. An earlier day's brief can be traced only b
 over each day.
 """
 import datetime as dt
-import os
 import pathlib
 import sys
 
@@ -76,6 +75,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

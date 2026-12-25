@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 HERE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE / "shared"))
 import kit_limits as kl  # noqa: E402
@@ -48,6 +50,8 @@ for text, want in [
     ("5-hour limit reached - resets 3pm (America/New_York)", dt.datetime(2026, 10, 27, 19, tzinfo=UTC)),
     ("Monthly usage limit exceeded", None),
 ]:
+    if sys.version_info < (3, 9) and text.endswith(("(Europe/London)", "(America/New_York)")):
+        continue                                             # 3.8 has no zoneinfo: it takes the time as this computer's
     h = kl.detect(text)
     ok(h is not None and h[1] == want, f"recognised with reset {want}: {text[:50]}", h)
 for text in ["API Error: 429 rate limit exceeded", "overloaded_error: Overloaded", "API Error: 500 internal",
@@ -183,6 +187,7 @@ else:
     for f in ("prompt.md", "prompt-weekly.md", "prompt-worklist.md"):
         shutil.copy(HERE / "shared/morning" / f, sh / "morning" / f)
     shutil.copy(HERE / "shared/kit_limits.py", sh / "kit_limits.py")
+    kitbase.base(sh)
     shutil.copy(HERE / "shared/kit_permissions.py", sh / "kit_permissions.py")
     (sh / "morning/config").write_text('OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\nRETRY_DELAY="1"\nRUN_ALERTS="off"\n')
     # fake deliver.py and kit-degraded record what they were asked to do

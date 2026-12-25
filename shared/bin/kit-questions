@@ -71,6 +71,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
+import kit_day  # noqa: E402
 import kit_arch as ka  # noqa: E402
 
 STATES = ["open", "asked", "answered", "closed", "superseded"]
@@ -101,10 +103,7 @@ def fmt(d):
 
 
 def parse_date(s):
-    try:
-        return dt.datetime.strptime(s.strip(), "%d-%b-%Y").date()
-    except (ValueError, AttributeError):
-        return None
+    return kit_day.whole(s)
 
 
 def clean(s):
@@ -168,7 +167,7 @@ def md_blocks(path):
         if s.startswith("|"):
             if SEP_RX.match(s):
                 continue
-            cells = [c.strip() for c in s.strip("|").split("|")]
+            cells = kit_mdtable.cells(s)
             out.append(("row", cells, head is None))
             head = True
             continue
@@ -417,7 +416,7 @@ def load(folder):
             tr["sources"] = [x.strip() for x in v.split(";") if x.strip() and x.strip() != "none"]
         if not in_q or not s.startswith("|") or SEP_RX.match(s):
             continue
-        cells = [c.strip() for c in s.strip("|").split("|")]
+        cells = kit_mdtable.cells(s)
         if cells[0] == "Q-ID" or not re.fullmatch(r"Q-\d+", cells[0]):
             continue
         cells += [""] * (len(KEYS) - len(cells))
@@ -754,7 +753,7 @@ def cmd_map(a, root):
     if a.json:
         print(json.dumps({"roles": out, "redirected": redir, "answered": len(rows)}, indent=2))
         return 0
-    lines = [f"# Contact map by role", "", f"From {len(rows)} answered question{'s' if len(rows) != 1 else ''}"
+    lines = ["# Contact map by role", "", f"From {len(rows)} answered question{'s' if len(rows) != 1 else ''}"
              + (f" in {a.project}" if a.project else " across the projects") + f", as of {fmt(today())}.", ""]
     if not out:
         lines.append("No answered questions yet: `kit-questions answer ... --by ROLE --write` records who answered.")
@@ -1145,6 +1144,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

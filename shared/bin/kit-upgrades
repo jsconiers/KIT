@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""kit-upgrades: what Kit stands on, a check when it changes, and which Python its jobs use (1.9.3).
+
+  kit-upgrades                    the versions of this computer's system, Python, and Claude Code, and when each last changed
+  kit-upgrades check              check now: that Claude Code starts and is signed in, the schedules, the permissions, the hooks, and
+                                  the connectors
+  kit-upgrades brief              for the brief: the check runs by itself the first time a version is new, before that day's brief is
+                                  written, and says what changed and what needs a look; nothing when nothing changed (UPGRADE_CHECK)
+  kit-upgrades python             the Pythons on this computer, and the one Kit's scheduled runs use
+  kit-upgrades python use PATH    use that one from now on, once it runs Kit's code; `use first` goes back to whichever comes first
+  kit-upgrades packages [--online]    the optional packages Kit can use (shared/packages.txt), which are here, and at what version; --online
+                                  looks each up for known security problems (osv.dev; only names and versions are sent)
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import platform
+import re
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+import kit_save  # noqa: E402
+
+PROG = "kit-upgrades"
+SHARED = pathlib.Path(__file__).resolve().parent.parent
+KIT = desk.kit()
+STATE = KIT / ".install/state/upgrades.json"
+PYDIR = KIT / ".install/python"
+CHECKS = ("check_import", "check_settings", "check_jobs", "check_lock_guard", "check_permissions", "check_connector_hooks", "check_calendar",
+          "check_mail", "check_textback", "check_connectors_quick", "check_mcp_launch")
+NAMES = {"system": {"Darwin": "macOS", "Windows": "Windows"}.get(platform.system(), platform.system()), "python": "Python", "claude": "Claude Code"}
+
+
+def said(cmd, limit=20):
+    try:
+        r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=limit, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (r.stdout or r.stderr).strip() if r.returncode == 0 else ""
+
+
+def job_python():
+    """The Python Kit's jobs run with: the one chosen, else the first."""
+    mine = PYDIR / "python3"
+    if mine.exists():
+        return str(mine)
+    return shutil.which("python3") or shutil.which("python") or sys.executable
+
+
+def version_of(exe):
+    m = re.search(r"\d+\.\d+\.\d+\S*", said([exe, "--version"]))
+    return m.group(0) if m else ""
+
+
+def versions():
+    if os.environ.get("KIT_VERSIONS"):                    # for tests
+        return json.loads(os.environ["KIT_VERSIONS"])
+    system = platform.mac_ver()[0] if sys.platform == "darwin" else platform.version() if os.name == "nt" else platform.release()
+    exe = shutil.which("claude")
+    m = re.search(r"\d+\.\d+\.\d+", said([exe, "--version"])) if exe else None
+    return {"system": system, "python": version_of(job_python()), "claude": m.group(0) if m else ""}
+
+
+def state():
+    try:
+        d = json.loads(STATE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def run_checks():
+    """[(level, name, detail)] from the health check's own parts, the ones an upgrade can break."""
+    r = subprocess.run([sys.executable, str(SHARED / "doctor.py"), "--only", ",".join(CHECKS), "--json"], capture_output=True, encoding="utf-8",
+                       errors="replace", timeout=240, stdin=subprocess.DEVNULL)
+    try:
+        return [tuple(x) for x in json.loads(r.stdout)]
+    except ValueError:
+        return [("FAIL", "Health check", "it didn't run: " + (r.stderr or r.stdout).strip()[-160:])]
+
+
+def note(now, was):
+    """The versions kept, with when each changed, and what's new since WAS: [(which, before, after)]."""
+    new = [(k, was.get("versions", {}).get(k, ""), v) for k, v in now.items() if v and was.get("versions", {}).get(k) not in ("", None, v)]
+    since = dict(was.get("since", {}))
+    for k, v in now.items():
+        if v and was.get("versions", {}).get(k) != v:
+            since[k] = kd.today().isoformat()
+    keep = dict(was.get("versions", {}), **{k: v for k, v in now.items() if v})      # one that couldn't be read keeps its last
+    return dict(was, versions=keep, since=since), new
+
+
+def cmd_show(argv):
+    desk.done(argv, PROG)
+    d, _new = note(versions(), state())
+    for k in ("system", "python", "claude"):
+        v = d["versions"].get(k)
+        print(f"{NAMES[k]}: {v or 'not found'}" + (f", since {kd.fmt(dt.date.fromisoformat(d['since'][k]))} or before" if v and k in d["since"] else ""))
+    last = d.get("checked")
+    print(f"Last checked after a change: {last['day']}, {last['said']}" if last else "No upgrade has been checked yet.")
+    return 0
+
+
+def words_of(rows):
+    bad = [r for r in rows if r[0] != "ok"]
+    return f"{desk.plural(len(bad), 'thing')} to look at" if bad else f"all {len(rows)} checks passed", bad
+
+
+def cmd_check(argv):
+    desk.done(argv, f"{PROG} check")
+    d, new = note(versions(), state())
+    rows = run_checks()
+    text, bad = words_of(rows)
+    for level, name, detail in bad:
+        print(f"  {level}  {name}: {detail}")
+    print(text[0].upper() + text[1:] + ".")
+    if new or not d.get("checked"):
+        d["checked"] = {"day": kd.fmt(kd.today()), "said": text}
+    kit_save.as_json(STATE, d, 0o600)
+    return 1 if any(r[0] == "FAIL" for r in rows) else 0
+
+
+def cmd_brief(argv):
+    was = state()
+    d, new = note(versions(), was)
+    if not was.get("versions"):                           # the first time: only remember
+        kit_save.as_json(STATE, d, 0o600)
+        return 0
+    if not new:
+        return 0
+    text, bad = words_of(run_checks())
+    d["checked"] = {"day": kd.fmt(kd.today()), "said": text}
+    kit_save.as_json(STATE, d, 0o600)
+    print("## After an upgrade\n- " + "; ".join(f"{NAMES[k]} went from {a} to {b}" for k, a, b in new) + f". Kit checked itself: {text}.")
+    for level, name, detail in bad[:4]:
+        print(f"- {name}: {detail}")
+    if len(bad) > 4:
+        print(f"- and {len(bad) - 4} more (kit-upgrades check)")
+    return 0
+
+
+def pythons():
+    out, seen = [], set()
+    where = [pathlib.Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    where += [pathlib.Path(p) for p in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin")]
+    where += sorted(pathlib.Path("/Library/Frameworks/Python.framework/Versions").glob("3.*/bin")) if sys.platform == "darwin" else []
+    for d in where:
+        for n in ("python3", "python.exe") if os.name == "nt" else ("python3",):
+            p = d / n
+            try:
+                real = p.resolve(strict=True)
+            except OSError:
+                continue
+            if d == PYDIR or real in seen or "WindowsApps" in str(p):
+                continue
+            seen.add(real)
+            out.append((str(p), version_of(str(p))))
+    return [x for x in out if x[1]]
+
+
+def cmd_python(argv):
+    if not argv:
+        mine, now = PYDIR / "python3", job_python()
+        for p, v in pythons():
+            print(f"  {v:<9} {p}")
+        chosen = mine.is_symlink()
+        if chosen and not mine.exists():
+            print(f"The one you chose is gone ({os.readlink(str(mine))}); the scheduled runs use the first one until you choose again.")
+        print(f"Scheduled runs use {version_of(now)}, {os.readlink(str(mine)) if chosen and mine.exists() else now}" + (", which you chose." if chosen and mine.exists() else ", the first one found. A new install could change it: "
+              f"`{PROG} python use PATH` keeps one."))
+        return 0
+    if argv[0] != "use" or len(argv) != 2:
+        raise desk.Fail(f"{PROG} python, or {PROG} python use PATH")
+    if os.name == "nt":
+        raise desk.Fail("on Windows the runs use the py launcher's Python 3; set its default in py.ini")
+    link = PYDIR / "python3"
+    if argv[1] == "first":
+        if link.is_symlink():
+            link.unlink()
+        print("Scheduled runs use the first Python found.")
+        return 0
+    p = pathlib.Path(argv[1]).expanduser()
+    p = p / "python3" if p.is_dir() else p
+    v = version_of(str(p)) if p.is_absolute() and p.exists() else ""
+    if not v:
+        raise desk.Fail(f"no Python runs at {argv[1]} (give its whole path)")
+    if tuple(int(x) for x in v.split(".")[:2]) < (3, 8):
+        raise desk.Fail(f"that's Python {v}; Kit needs 3.8 or later")
+    r = subprocess.run([str(p), str(pathlib.Path(__file__).resolve().parent / "kit-tasks"), "--help"], capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    if r.returncode:
+        raise desk.Fail(f"Kit's code doesn't run with it: {r.stderr.strip()[-200:]}")
+    PYDIR.mkdir(parents=True, exist_ok=True)
+    tmp = PYDIR / f".python3.{os.getpid()}"
+    os.symlink(str(p), str(tmp))
+    os.replace(str(tmp), str(link))
+    print(f"Scheduled runs use Python {v}, {p}, from the next one on. If it's ever removed, they go back to the first one found.")
+    return 0
+
+
+def packages():
+    """[(name, version, what it's for)] from packages.txt."""
+    f = SHARED / "packages.txt"
+    if not f.is_file():
+        raise desk.Fail("there's no packages.txt here")
+    text = f.read_text(encoding="utf-8")
+    why = dict(re.findall(r"^# ([A-Za-z0-9_.-]+): (.+)$", text, re.M))
+    return [(n, v, why.get(n, "")) for n, v in re.findall(r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)", text, re.M)]
+
+
+def cmd_packages(argv):
+    from importlib import metadata
+    online = desk.flag(argv, "--online")
+    brief = desk.flag(argv, "--brief")
+    desk.done(argv, f"{PROG} packages [--online]")
+    rows, bad = [], []
+    for n, want, why in packages():
+        try:
+            have = metadata.version(n)
+        except metadata.PackageNotFoundError:
+            have = ""
+        rows.append((n, want, have, why))
+    if online:
+        import urllib.request
+        ask = {"queries": [{"package": {"name": n, "ecosystem": "PyPI"}, "version": have or want} for n, want, have, _w in rows]}
+        try:
+            req = urllib.request.Request(os.environ.get("KIT_OSV_URL", "https://api.osv.dev/v1/querybatch"), json.dumps(ask).encode(), {"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=30) as f:  # noqa: S310 - a fixed https address
+                got = json.loads(f.read().decode("utf-8"))["results"]
+        except (OSError, ValueError, KeyError) as e:
+            if brief:
+                return 0
+            raise desk.Fail(f"osv.dev didn't answer ({type(e).__name__}); nothing was looked up")
+        bad = [(n, have or want, bool(have), [v["id"] for v in g.get("vulns", [])]) for (n, want, have, _w), g in zip(rows, got) if g and g.get("vulns")]
+    if brief:
+        if bad:
+            print("## Kit's packages\n" + "\n".join(f"- {n} {v}{'' if here else ' (not installed here)'} has known security problems: {', '.join(ids[:4])}" for n, v, here, ids in bad))
+        return 0
+    for n, want, have, why in rows:
+        print(f"  {n}: " + (f"{have}" + ("" if have == want else f" (tested with {want})") if have else f"not here (tested with {want})") + (f"; {why}" if why else ""))
+    if online:
+        for n, v, _h, ids in bad:
+            print(f"Known security problems in {n} {v}: {', '.join(ids)}. Details: https://osv.dev/vulnerability/ID")
+        if not bad:
+            print("No known security problems in these versions.")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"check": cmd_check, "brief": cmd_brief, "python": cmd_python, "packages": cmd_packages}, cmd_show, sys.argv[1:]))

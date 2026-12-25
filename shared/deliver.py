@@ -72,6 +72,8 @@ try:
 except ImportError:      # an install without it still delivers, holding a missing personal text the same way
     kit_audience = None
 import kit_job  # noqa: E402  one delivery job for every send and retry (1.8.41)
+import kit_save
+import kit_logs
 
 HOME = pathlib.Path.home()
 KIT = HOME / "Claude/Agents/kit"
@@ -361,6 +363,7 @@ def record_sent(text, source=""):
         import kit_texts
         kit_texts.log_text(text, source)
     except Exception:  # noqa: BLE001 - the copy never stops a text
+        kit_logs.note()
         pass
     try:
         import hashlib
@@ -383,7 +386,7 @@ def let_go_of_the_run_lock():
         import fcntl
         import shutil
         d = pathlib.Path(lock)
-        with open(d.with_name(d.name + ".guard"), "a") as guard:
+        with open(d.with_name(".run.lock.guard"), "a") as guard:
             for _ in range(60):
                 try:
                     fcntl.lockf(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -621,6 +624,8 @@ def later(job, sent):
         if job.get("test") or json.loads(p.read_text(encoding="utf-8")).get("date") != dt.date.today().isoformat() \
                 or str(job.get("made") or "")[:10] != dt.date.today().isoformat():
             return
+        if json.loads(p.read_text(encoding="utf-8")).get("job") != job.get("id"):
+            return                           # a later run of this kind has that receipt now (1.9.3): this job keeps its own account
         merge_receipt(p, {s: v for s, v in receipt_sides(job, sent).items() if s in sent})
         tool = SHARED / "bin" / "kit-queue"
         if tool.exists():
@@ -832,7 +837,7 @@ def main(argv=None):
             say(f"result {name}: {'ok' if res == 'sent' else res.upper() if res == UNCERTAIN else 'FAILED'}")
     sides = receipt_sides(job, sent)
     if a.receipt:
-        write_receipt(a.receipt, {"mode": a.mode, "date": dt.date.today().isoformat(),
+        write_receipt(a.receipt, {"mode": a.mode, "job": job.get("id"), "date": dt.date.today().isoformat(),
                                   "time": dt.datetime.now().isoformat(timespec="seconds"), "split": split,
                                   "test": a.test, "sides": sides})
     if a.only_failed and not a.test:
@@ -894,9 +899,7 @@ def write_receipt(path, data):
     try:
         p = pathlib.Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-        os.replace(tmp, p)
+        kit_save.text(p, json.dumps(data, indent=1) + "\n")
     except OSError as ex:
         say(f"receipt not written: {ex}")
 

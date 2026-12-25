@@ -30,6 +30,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import kit_logs  # noqa: E402
+
 NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 BAD_PATH = re.compile(r"[()*?\[\]\n\r\"'`;]")
 
@@ -83,6 +86,7 @@ def settings(a):
     try:
         guard = load_guard(a.guard_script)
     except Exception:
+        kit_logs.note()
         return "connector-guard can't be loaded", [], ""
     gcfg = {"allowed_servers": list(cfg.get("allowed_servers") or []),
             "allow_tools": list(cfg.get("allow_tools") or []),
@@ -103,6 +107,7 @@ def settings(a):
             if any(w in guard.WRITE_WORDS for w in guard.words(t[len(prefix):])):
                 verdict = "deny"
         except Exception:
+            kit_logs.note()
             verdict = "deny"
         if verdict == "allow":
             tools.append(t)

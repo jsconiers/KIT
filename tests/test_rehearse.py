@@ -13,6 +13,8 @@ import sys
 import tempfile
 import zipfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SHARED = REPO / "shared"
 PASS = FAIL = 0
@@ -39,6 +41,7 @@ bin_.mkdir(parents=True)
 for f in ("kit-rehearse", "kit-preread", "kit-library"):
     shutil.copy(SHARED / "bin" / f, bin_ / f)
 shutil.copy(SHARED / "kit_daily.py", kit / ".install/shared/kit_daily.py")
+kitbase.base(kit / ".install/shared")
 shutil.copy(SHARED / "kit_untrusted.py", kit / ".install/shared/kit_untrusted.py")
 calls = tmp / "calls"
 calls.mkdir()

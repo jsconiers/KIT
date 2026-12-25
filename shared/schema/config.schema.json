@@ -435,6 +435,54 @@
         "edit": true
       }
     },
+    "LOG_BRIEF": {
+      "type": "string",
+      "description": "One line in the weekly review when a log of Kit's grows fast or one error keeps coming (kit-logs): on or off.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Logs: say when one grows fast",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "UPGRADE_CHECK": {
+      "type": "string",
+      "description": "When macOS, Python, or Claude Code has a new version, check Kit before that day's brief and say how it went (kit-upgrades): on or off.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Check after an upgrade",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "PACKAGE_CHECK": {
+      "type": "string",
+      "description": "Look up the optional packages Kit uses for known security problems before the weekly review (kit-upgrades packages; asks osv.dev with names and versions only): on or off.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Packages: known security problems",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "RUN_TOGETHER": {
+      "type": "string",
+      "description": "Scheduled runs that share nothing go at the same time (run-shares): on, or off for one at a time.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Runs that share nothing go together",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "MONEY_DATES_FROM": {
       "type": "string",
       "description": "Commands of your own that know money dates, for kit-expiry year (1.9.1): each prints a JSON list of name, date, and amount; separated by semicolons.",
@@ -2506,6 +2554,21 @@
           "kind": "int",
           "min": 30,
           "max": 7200,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "LOG_LIMIT_MB": {
+      "type": "string",
+      "description": "Each of Kit's logs past this many megabytes is compressed and started again before the next brief, with two older copies kept (kit-logs). 0 is no limit; empty is 20.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Logs: size limit (MB)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 5000,
           "empty": true
         },
         "edit": true

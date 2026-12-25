@@ -13,6 +13,9 @@
                                           the rest day itself, get only meals made ahead
   kit-meals set DAY "MEAL"|out|leftovers  change one evening
   kit-meals have "THING"[, "THING"]       it's in the house already: leave it off the list (until the next plan)
+  kit-meals opened ["THING"[, "THING"] [--on DAY] [--keeps 5]] | finished "THING"
+                                          a package you've opened, and how many days it keeps (1.9.3): the plan puts the meals
+                                          that use it first, before anything is bought for another
   kit-meals list [--write]                one grocery list, by aisle, with amounts of the same thing added up; --write saves a
                                           page to print or take with you
 
@@ -27,6 +30,7 @@ import sys
 from fractions import Fraction
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_desk as desk  # noqa: E402
 
@@ -47,7 +51,55 @@ UNITS = {"lb": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb", "oz": "oz", "cu
 
 
 def load(write=False):
-    return desk.load(DATA, PROG, {"meals": [], "plan": {}, "have": []}, write)
+    return desk.load(DATA, PROG, {"meals": [], "plan": {}, "have": [], "opened": []}, write)
+
+
+KEEPS = 5            # days an opened package is good for when you didn't say
+
+
+def _one(thing):
+    return re.sub(r"(?<=[a-z]{3})(?<!s)s$", "", " ".join(thing.lower().split()))
+
+
+def use_up(d, meal):
+    """The day the soonest opened thing MEAL uses is to be gone by, or "" (1.9.3): those meals come first."""
+    want = {_one(n["thing"]) for n in meal["needs"]}
+    return min((o["by"] for o in d["opened"] if any(o["one"] == w or f" {o['one']}" in f" {w}" or f" {w}" in f" {o['one']}" for w in want)), default="")
+
+
+def cmd_opened(argv):
+    d = load(bool(argv))
+    if not argv:
+        if not d["opened"]:
+            print(f'Nothing opened that has to be used: {PROG} opened "THING" [--keeps 5]')
+            return 0
+        t = kd.today().isoformat()
+        for o in sorted(d["opened"], key=lambda o: o["by"]):
+            meals = [m["name"] for m in d["meals"] if any(_one(n["thing"]) == o["one"] or f" {o['one']}" in f" {_one(n['thing'])}" for n in m["needs"])]
+            print(f"  {o['thing']}, opened {kd.fmt(dt.date.fromisoformat(o['on']))}: use by {kd.fmt(dt.date.fromisoformat(o['by']))}" + (" (PAST IT: look before you use it)" if o["by"] < t else "")
+                  + (f". In: {', '.join(meals[:4])}" if meals else ". No meal you've added uses it"))
+        print(f"{PROG} plan puts the meals that use these first.")
+        return 0
+    on, keeps = desk.opt(argv, "--on"), desk.number(desk.opt(argv, "--keeps", str(KEEPS)), "--keeps", 1, 365, True)
+    day = desk.day_of(on, past=True) if on else kd.today()
+    for thing in [x.strip() for x in " ".join(argv).split(",") if x.strip()]:
+        d["opened"] = [o for o in d["opened"] if o["one"] != _one(thing)] + [
+            {"thing": thing[:80], "one": _one(thing), "on": day.isoformat(), "by": (day + dt.timedelta(days=keeps)).isoformat()}]
+        print(f"Opened: {thing}, to use by {kd.fmt(day + dt.timedelta(days=keeps))}.")
+    desk.save(DATA, d, PROG)
+    return 0
+
+
+def cmd_finished(argv):
+    things = [x.strip() for x in " ".join(argv).split(",") if x.strip()]
+    d = load(True)
+    gone = [o for o in d["opened"] if o["one"] in {_one(x) for x in things}]
+    if not gone:
+        raise desk.Fail(f"{', '.join(things) or 'that'}: not among what's opened ({PROG} opened)")
+    d["opened"] = [o for o in d["opened"] if o not in gone]
+    desk.save(DATA, d, PROG)
+    print(f"Finished: {', '.join(o['thing'] for o in gone)}.")
+    return 0
 
 
 def need(text):
@@ -138,6 +190,7 @@ def rest_days(first, days):
         import kit_restday
         name = (kit_restday.Settings().day or "").lower()
     except Exception:  # noqa: BLE001 - no rest day set
+        kit_logs.note()
         name = ""
     rest = {first + dt.timedelta(days=i) for i in range(days + 1) if name and (first + dt.timedelta(days=i)).strftime("%A").lower() == name}
     return rest | {d - dt.timedelta(days=1) for d in rest}
@@ -166,13 +219,14 @@ def cmd_plan(argv):
         m["last"] = last[m["name"]]
 
     def choose(ok):
-        rows = sorted((m for m in d["meals"] if ok(m) and m["name"] not in used), key=lambda m: (m["last"], m["name"].lower()))
+        rows = sorted((m for m in d["meals"] if ok(m) and m["name"] not in used), key=lambda m: (use_up(d, m) or "9", m["last"], m["name"].lower()))
         if not rows and any(ok(m) for m in d["meals"]):
             return {"what": "leftovers", "why": "every meal that fits is already this week"}
         if not rows:
             return None
         used.append(rows[0]["name"])
-        return {"what": rows[0]["name"], "why": ""}
+        by = use_up(d, rows[0])
+        return {"what": rows[0]["name"], "why": f"uses what's open, by {dt.date.fromisoformat(by):%a %d-%b}" if by else ""}
     for i in range(days):
         day = first + dt.timedelta(days=i)
         ev = busy.get(day)
@@ -275,9 +329,11 @@ def cmd_list(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:
         pass
     sys.exit(desk.run(PROG, __doc__, {"add": cmd_add, "remove": cmd_remove, "known": cmd_known, "plan": cmd_plan, "set": cmd_set, "have": cmd_have,
-                                      "list": cmd_list, "show": cmd_show}, cmd_show, sys.argv[1:]))
+                                      "list": cmd_list, "show": cmd_show, "opened": cmd_opened, "finished": cmd_finished}, cmd_show, sys.argv[1:]))

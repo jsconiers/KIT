@@ -21,6 +21,7 @@ import kit_daily as kd
 import kit_desk as desk
 import kit_doctext as doc
 import kit_promises as kp
+import kit_mdtable
 
 SKIP = {"archive", "old", "superseded", "scratch", ".git", "node_modules", "reviews", "red-team", "threat-model", "standards", "feedback"}
 VER = re.compile(r"(?i)[ _-]*\bv(?:ersion)?[ ._]?(\d+(?:[._]\d+)*)\b")
@@ -329,7 +330,7 @@ def past_comments():
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             if not line.strip().startswith("|"):
                 continue
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            cells = kit_mdtable.cells(line)
             if cells[0] == "ID":
                 head = cells
             elif head and not re.fullmatch(r":?-+:?", cells[0]):
@@ -405,7 +406,7 @@ def cmd_calibrate(argv):
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             if not line.strip().startswith("|"):
                 continue
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            cells = kit_mdtable.cells(line)
             low = [c.lower() for c in cells]
             if any(c.startswith("decision") for c in low) and "source" in low:
                 head = low
@@ -649,7 +650,7 @@ def _past_exceptions():
             if not line.strip().startswith("|"):
                 head = None
                 continue
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            cells = kit_mdtable.cells(line)
             if head is None:
                 head = [c.lower() for c in cells]
             elif not re.fullmatch(r":?-+:?", cells[0] or "-"):

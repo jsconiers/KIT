@@ -26,6 +26,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
 from kit_apps import mail_command  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_drafts  # noqa: E402
@@ -70,9 +71,7 @@ def keep(msg, got, source):
     rows.append({"date": kd.today().isoformat(), "address": msg["address"], "subject": msg["subject"][:80], "asks": got["asks"],
                  "level": got["level"], "source": source})
     SEEN.parent.mkdir(parents=True, exist_ok=True)
-    tmp = SEEN.with_name(f".{SEEN.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(rows[-200:], indent=1) + "\n", encoding="utf-8")
-    os.replace(str(tmp), str(SEEN))
+    kit_save.text(SEEN, json.dumps(rows[-200:], indent=1) + "\n")
     return True
 
 
@@ -272,6 +271,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

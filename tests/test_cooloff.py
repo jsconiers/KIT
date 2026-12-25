@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "shared"))
 import kit_cooloff as kc  # noqa: E402
@@ -66,6 +68,7 @@ INST = HOME / "Claude/Agents/kit/.install"
 (INST / "shared/morning").mkdir(parents=True)
 (INST / "platform/mac/mail").mkdir(parents=True)
 shutil.copy2(REPO / "shared/kit_cooloff.py", INST / "shared/kit_cooloff.py")
+kitbase.base(INST / "shared")
 shutil.copy2(REPO / "platform/mac/mail/kitmail_outlook.py", INST / "platform/mac/mail/kitmail_outlook.py")
 (INST / "shared/morning/config").write_text('KITMAIL_APP="outlook"\nKITMAIL_RECORD="off"\n')
 LOG = T / "osa.log"

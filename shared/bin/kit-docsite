@@ -46,6 +46,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+
 PROG = "kit-docsite"
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE.parent / "docsite/template"
@@ -291,6 +294,7 @@ def outside_fetches(d):
             try:
                 p.feed(text)
             except Exception:  # noqa: BLE001 - a page we can't parse is reported, not fatal
+                kit_logs.note()
                 found.setdefault("(unparsable page)", set()).add(str(page.relative_to(site)))
                 continue
             urls = p.urls
@@ -501,6 +505,8 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

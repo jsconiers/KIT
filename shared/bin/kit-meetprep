@@ -76,6 +76,7 @@ import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_mdtable  # noqa: E402
 from kit_apps import calendar_command, command_words  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
@@ -85,7 +86,12 @@ REVIEW = re.compile(r"\b(design|architecture|architectural|solution|technical|gd
                     r"\b(arb|review board|change board|design authority)\b", re.I)
 
 
-def load_events(args):
+class NoCalendar(Exception):
+    """The calendar wasn't read, which isn't an empty one (1.9.3)."""
+
+
+def load_events(args, strict=False):
+    """The events. With STRICT, a calendar that couldn't be read is NoCalendar and why, never no events."""
     if args.json:
         raw = sys.stdin.read() if args.json == "-" else kd.read(args.json)
     else:
@@ -94,14 +100,22 @@ def load_events(args):
             sys.exit("kit-meetprep: no CALENDAR_JSON_CMD in Kit's config; pass --json FILE")
         cmd = command_words(m.group(1))
         try:
-            raw = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                 timeout=180).stdout
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            raw = r.stdout
+            if strict and (r.returncode or not raw.strip()):
+                raise NoCalendar(f"the calendar command stopped (exit {r.returncode})" if r.returncode else "the calendar command gave nothing")
         except (OSError, subprocess.TimeoutExpired) as e:
+            if strict:
+                raise NoCalendar(f"the calendar command failed ({type(e).__name__})") from None
             sys.exit(f"kit-meetprep: the calendar command failed: {e}")
     try:
         events = json.loads(raw or "[]")
     except ValueError:
+        if strict:
+            raise NoCalendar("the calendar's answer wasn't JSON") from None
         sys.exit("kit-meetprep: the calendar output wasn't JSON")
+    if strict and not (isinstance(events, list) and all(isinstance(e, dict) for e in events)):
+        raise NoCalendar("the calendar's answer isn't a list of events")
     out = []
     for e in events if isinstance(events, list) else []:
         try:
@@ -415,7 +429,7 @@ def brief_reviews(recs):
         if rd.get("cover") and rd["cover"]["fail"]:
             bits.append(f"cover: {rd['cover']['fail']} to fix")
         out.append(f"- {kd.clip(r['title'], 70)}, {when_text(r)}: " + "; ".join(bits) + " [work]")
-    out.append(f"(kit-meetprep --reviews for the detail)")
+    out.append("(kit-meetprep --reviews for the detail)")
     return "\n".join(out) + "\n"
 
 
@@ -430,7 +444,7 @@ def stakeholder_roles(title):
             continue
         roles = []
         for ln in kd.read(sm).splitlines():
-            cells = [c.strip() for c in ln.strip().strip("|").split("|")] if ln.strip().startswith("|") else []
+            cells = kit_mdtable.cells(ln) if ln.strip().startswith("|") else []
             if cells and cells[0] and cells[0].lower() not in ("role",) and not re.fullmatch(r":?-+:?", cells[0]) \
                     and not cells[0].startswith("<"):
                 roles.append(cells[0])
@@ -512,7 +526,7 @@ def attendee_keys(e):
 
 
 def table_cells(ln):
-    return [c.strip() for c in ln.strip().strip("|").split("|")] if ln.strip().startswith("|") else []
+    return kit_mdtable.cells(ln) if ln.strip().startswith("|") else []
 
 
 def waiting(e, title):
@@ -768,14 +782,24 @@ def cmd_quorum(args):
             ld.exec_module(ml)
         finally:
             sys.dont_write_bytecode = old
-        t0 = kd.now()
+        t0 = kd.now()                        # from the start of today: a yes for "today" may be for one that's over (1.9.3)
         events = [dict(e, start=dt.datetime.fromisoformat(e["start"]), end=dt.datetime.fromisoformat(e["end"]))
-                  for e in ml.from_ics(args.ics, t0, t0 + dt.timedelta(days=days))]
+                  for e in ml.from_ics(args.ics, dt.datetime.combine(t0.date(), dt.time()), t0 + dt.timedelta(days=days))]
         note = ""
-    elif args.json or args.from_config:
-        events, note = load_events(args), ""
     else:
-        events, note = calendar_events(days)
+        try:
+            events, note = (load_events(args, True), "") if args.json or args.from_config else calendar_events(days)
+            if not events and note and not note.startswith("from your"):
+                raise NoCalendar(note)
+        except NoCalendar as e:
+            if args.json_out:
+                print(json.dumps({"days": days, "checked": False, "note": str(e), "meetings": []}, indent=2))
+            elif args.brief:
+                print(f"Decision meetings without a quorum [work]\n- [work] Not checked: {e}")
+                return 0
+            else:
+                print(f"kit-meetprep: the quorum wasn't checked: {e}", file=sys.stderr)
+            return 1
     t0 = kd.now()
     recs, found = [], []
     for e in sorted(events, key=lambda e: e["start"]):
@@ -795,7 +819,7 @@ def cmd_quorum(args):
         recs.append(quorum(e, name, meetings[name], roles, said, len(same_day.get((e["start"].date(), name), ())) < 2))
     short = [r for r in recs if not r["ready"]]
     if args.json_out:
-        print(json.dumps({"days": days, "note": note, "meetings": recs}, indent=2))
+        print(json.dumps({"days": days, "checked": True, "note": note, "meetings": recs}, indent=2))
         return 1 if short else 0
     if args.brief:
         if short:
@@ -914,6 +938,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

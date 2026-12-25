@@ -48,6 +48,7 @@ import threading
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
 import kit_pool  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -109,9 +110,7 @@ def load_state():
 
 def save_state(d):
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_name(STATE.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8")
-    os.replace(tmp, STATE)
+    kit_save.text(STATE, json.dumps(d, indent=1) + "\n")
 
 
 def isolated():
@@ -135,9 +134,7 @@ def _record(entry):
             cut = now() - dt.timedelta(days=KEEP_DAYS)
             keep = [ln for ln in LOG.read_text(encoding="utf-8").splitlines()
                     if (when(_field(ln, "at")) or cut) >= cut]
-            tmp = LOG.with_name(LOG.name + ".tmp")
-            tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
-            os.replace(tmp, LOG)
+            kit_save.text(LOG, "\n".join(keep) + "\n")
     except OSError:
         pass
 
@@ -272,11 +269,7 @@ def keep_good(name, mode, out, version):
         if not WINDOWS:
             os.chmod(CACHE, 0o700)
         o, j = cache_paths(name, mode)
-        tmp = o.with_name(o.name + f".{os.getpid()}.tmp")
-        tmp.write_bytes(out)
-        if not WINDOWS:
-            os.chmod(tmp, 0o600)
-        os.replace(tmp, o)
+        kit_save.data(o, out, 0o600)
         j.write_text(json.dumps({"at": stamp(now()), "mode": mode, "version": version}) + "\n", encoding="utf-8")
     except OSError:
         pass
@@ -590,6 +583,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

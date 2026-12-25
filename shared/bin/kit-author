@@ -145,6 +145,12 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                    [--hardcover 24.99] [--ebook 6.99 --mb 1.2]
                                       a price and royalty what-if (1.8.48), by KDP's published US rates and the day they
                                       were checked (author/print-rates.json overrides them); nothing at KDP changes
+  kit-author courtesy ["TITLE" --to NAME --for "WHY" [--edition paperback] [--copies 1] [--again]]
+                                          complimentary copies (1.9.3): which edition, who for, and why; a second one to the same
+                                          person is stopped before you pack it
+  kit-author signatures --pages 243 [--trim 6x9] [--try 5x8,5.5x8.5,6x9] [--multiple 16] [--chapters 1,15,33]
+                                          the blank pages at each trim when a printer prints 16 at a time, and the chapters that
+                                          would open on a left-hand page (1.9.3); an estimate
   kit-author table "EVENT" --date D --bring "TITLE=20@15; TITLE=10@12" [--pay CODE.png]
   kit-author table ["EVENT" [--sold "TITLE=12"] [--follow-up NAME --about "..."]]
                                       a signing table (1.8.48): what to take and the price sign, to print; then what sold,
@@ -272,6 +278,7 @@ from kit_author_extras import (cmd_also, cmd_declined, cmd_discuss, cmd_group, c
 from kit_author_after import cmd_concerns, cmd_index, cmd_outreach, cmd_ripple  # noqa: E402
 from kit_author_freeze import cmd_freeze  # noqa: E402
 from kit_author_rights import cmd_brief, cmd_pace, cmd_rights, cmd_sign, cmd_studio  # noqa: E402
+from kit_author_print import cmd_courtesy, cmd_signatures  # noqa: E402
 from kit_author_stock import cmd_copies, cmd_order, cmd_price, cmd_table  # noqa: E402
 
 
@@ -286,7 +293,7 @@ def main(argv):
             "audiocheck": cmd_audiocheck,
             "pace": cmd_pace, "blurbs": cmd_blurbs, "freeze": cmd_freeze, "rights": cmd_rights,
             "studio": cmd_studio, "sign": cmd_sign, "copies": cmd_copies,
-            "price": cmd_price, "table": cmd_table, "order": cmd_order, "orders": cmd_order, "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "proofs": cmd_proofs, "style": cmd_style,
+            "courtesy": cmd_courtesy, "signatures": cmd_signatures, "price": cmd_price, "table": cmd_table, "order": cmd_order, "orders": cmd_order, "narration": cmd_narration, "chapters": cmd_chapters, "editions": cmd_editions, "proofs": cmd_proofs, "style": cmd_style,
             "names": cmd_names, "promises": cmd_promises, "stories": cmd_stories, "group": cmd_group, "declined": cmd_declined,
             "also": cmd_also, "listing": cmd_listing, "discuss": cmd_discuss, "press": cmd_press,
             "ripple": cmd_ripple, "concerns": cmd_concerns, "outreach": cmd_outreach, "index": cmd_index}
@@ -308,6 +315,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

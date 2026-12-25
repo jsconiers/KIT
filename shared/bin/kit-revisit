@@ -50,6 +50,7 @@ import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_logs  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_ledger  # noqa: E402
 
@@ -185,6 +186,7 @@ def radar_releases():
         root = kr.library_root()
         radar = kr.radar_dir(root) if root else None
     except Exception:  # noqa: BLE001 - no radar set up: no releases from it
+        kit_logs.note()
         return [], None
     if not radar:
         return [], None
@@ -217,6 +219,7 @@ def names(product, radar):
                 for n in list(found):
                     found.update(dr.names_for(n, radar))
         except Exception:  # noqa: BLE001 - the radar's own names aren't needed to match the product's own name
+            kit_logs.note()
             pass
         _NAMES[key] = {norm(n) for n in found if n}
     return _NAMES[key]
@@ -409,7 +412,7 @@ def cmd_brief(a):
         out.append(f"- [work] {r['adr']} {kd.clip(r['title'], 70)}: {kd.clip(r['text'], 70)} ({r['why']})")
         for x in dissents.get(r["adr"], []):
             if norm(x["predicts"]) == norm(r["text"]):
-                out.append(f"  - [work] A dissent said this would happen" + (f" ({x['from']})" if x["from"] else "") + f": \"{kd.clip(x['text'], 160)}\"")
+                out.append("  - [work] A dissent said this would happen" + (f" ({x['from']})" if x["from"] else "") + f": \"{kd.clip(x['text'], 160)}\"")
     print("\n".join(out))
     return 0
 
@@ -463,6 +466,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

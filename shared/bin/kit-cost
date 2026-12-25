@@ -22,6 +22,9 @@
   kit-cost limit --brief            one line for the brief when a limit is recorded, or spend or its
                                     projection has reached COST_WARN_PCT of the limit; nothing otherwise
   kit-cost limit clear              forget a recorded limit (after raising it, say), so the runs go ahead
+  kit-cost sections [--month YYYY-MM] [--json]
+                                    about what each part of the morning brief and the weekly review costs (1.9.3), the
+                                    costliest first, with the setting that turns each one off
   kit-cost tasks [--month YYYY-MM | --days N] [--project SLUG] [--json]
                                     model cost per task (1.8.17): what each IA, GDS, deck, or other document cost
                                     in model use, from Claude Code's transcripts (your sessions and Kit's runs),
@@ -718,6 +721,29 @@ def cmd_tasks(args):
     return 0
 
 
+def cmd_sections(args):
+    import kit_producers as kp
+    import kit_sectioncost as sc
+    month = args.month or today().isoformat()[:7]
+    rows, tot = sc.table(KIT, [r for r in entries() if month_of(r) == month])
+    offs = {p.name: p.switch[0] for p in kp.PRODUCERS if p.switch}
+    if args.json:
+        print(json.dumps({"month": month, "total": tot, "sections": [dict(r, setting=offs.get(r["file"], "")) for r in rows]}, indent=1))
+        return 0
+    if not rows:
+        print(f"No brief with a recorded cost in {month}.")
+        return 0
+    print(f"{month}: {tot['runs']} brief{'' if tot['runs'] == 1 else 's'}, {money(tot['usd'])}. About what each part cost:")
+    for r in rows[:25]:
+        off = offs.get(r["file"], "")
+        print(f"  {money(r['usd']):>8}  {r['section']} ({r['days']} day{'' if r['days'] == 1 else 's'}, about {round(r['words'] / r['days'])} words)" + (f"; {off} turns it off" if off else ""))
+    if len(rows) > 25:
+        print(f"  {money(sum(r['usd'] for r in rows[25:])):>8}  {len(rows) - 25} smaller ones")
+    print(f"  {money(tot['whole']):>8}  the whole brief: reading, connectors, and thinking no one section accounts for")
+    print("An estimate: a run's cost is one number, divided by the words each section was given and got. It's for comparing them.")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-cost", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -752,14 +778,20 @@ def main(argv):
     g.add_argument("--days", type=int)
     tk.add_argument("--project")
     tk.add_argument("--json", action="store_true")
+    sec = sub.add_parser("sections")
+    sec.add_argument("--month")
+    sec.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     handler = {"report": cmd_report, "check": cmd_check, "record": cmd_record,
-               "record-usage": cmd_record_usage, "limit": cmd_limit, "tasks": cmd_tasks}.get(args.cmd, cmd_summary)
+               "record-usage": cmd_record_usage, "limit": cmd_limit, "tasks": cmd_tasks, "sections": cmd_sections}.get(args.cmd, cmd_summary)
     return handler(args)
 
 
 if __name__ == "__main__":
     try:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

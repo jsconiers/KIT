@@ -9,6 +9,9 @@ import os
 import pathlib
 import re
 import sys
+import kit_save
+import kit_day
+import kit_mdtable
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -40,21 +43,7 @@ def fmt(d):
 
 def parse_date(s):
     """DD-Mmm-YYYY, YYYY-MM-DD, 'Mon 19-Oct-2026 09:00', or an ISO datetime. None if none found."""
-    if not s:
-        return None
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)
-    if m:
-        try:
-            return dt.date(int(m[1]), int(m[2]), int(m[3]))
-        except ValueError:
-            return None
-    m = re.search(r"\b(\d{1,2})-([A-Z][a-z]{2})-(\d{4})\b", s)
-    if m and m[2] in MONTHS:
-        try:
-            return dt.date(int(m[3]), MONTHS.index(m[2]) + 1, int(m[1]))
-        except ValueError:
-            return None
-    return None
+    return kit_day.within(s)
 
 
 def read(path):
@@ -67,11 +56,7 @@ def read(path):
 def write(path, text):
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(text)
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    kit_save.text(path, text, 0o600)
     return path
 
 
@@ -123,7 +108,7 @@ def proposal_status(line):
     if s.startswith("|"):
         if re.fullmatch(r"[|\s:-]+", s):
             return None
-        cells = [c.strip().lower() for c in s.strip("|").split("|")]
+        cells = [c.lower() for c in kit_mdtable.cells(s)]
         return next((st for st in ("dropped", "confirmed", "proposed") if st in cells), None)
     m = re.match(r"[-*]\s*\[action\]\s*(.+)$", s, re.I)
     if not m:

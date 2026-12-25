@@ -37,6 +37,7 @@ import zipfile
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
 from kit_diagram import drawio_page_model, parse_style  # noqa: E402
 
 PROG = "kit-legibility"
@@ -151,6 +152,7 @@ def mxfile_models(xml_text):
         try:
             m = drawio_page_model(d)
         except Exception:  # noqa: BLE001 - a damaged page is skipped, not fatal
+            kit_logs.note()
             m = None
         if m is not None:
             out.append(m)
@@ -491,6 +493,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

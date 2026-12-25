@@ -73,6 +73,12 @@ def comp(cid, raw, page, f):
     return {"id": cid, "label": first, "sub": rest, "name": name_of(first), "mult": mult, "page": page, "file": f}
 
 
+def heads(style):
+    """How many arrowheads a draw.io line has: one at its end unless its style says otherwise."""
+    s = dict(x.split("=", 1) for x in (style or "").split(";") if "=" in x)
+    return (s.get("endArrow", "classic") != "none") + (s.get("startArrow", "none") != "none")
+
+
 def read_drawio(path):
     pages = []
     for pname, model in drawio_pages(path):
@@ -93,7 +99,7 @@ def read_drawio(path):
             for c in cells:
                 if c.get("edge") == "1":
                     edges.append({"id": c.get("id"), "from": c.get("source"), "to": c.get("target"),
-                                  "label": clean(c.get("value"))})
+                                  "label": clean(c.get("value")), "heads": heads(c.get("style"))})
             # labels sitting on an edge as a child text cell
             for c in cells:
                 if c.get("vertex") == "1" and c.get("parent") in {e["id"] for e in edges}:
@@ -462,6 +468,8 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

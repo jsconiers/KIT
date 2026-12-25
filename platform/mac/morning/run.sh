@@ -76,7 +76,8 @@ LOGDIR="$KIT/.install/logs"                    # OS-neutral run logs
 TODAY=$(date +%Y-%m-%d)
 LOG="$LOGDIR/$TODAY.log"
 export KIT_SCHEDULED=1          # what these runs change is listed apart (kit-undo list --all)
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export KIT_RUN_ID="$MODE-$(date +%Y%m%d-%H%M%S)"   # one name for all of this run's changes (kit-undo session --run; 1.9.3)
+export PATH="$HOME/Claude/Agents/kit/.install/python:$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 mkdir -p "$LOGDIR" "$KIT/briefs" "$KIT/journal"
 [ -f "$SHAREDIR/config" ] && source "$SHAREDIR/config"
 # Long-lived login (optional): a token from `claude setup-token`, stored in the login Keychain as
@@ -523,6 +524,9 @@ finish() {
     python3 "$KIT/.install/shared/bin/kit-briefprep" delivered "$MODE" >> "$LOG" 2>&1 || true
   fi
 
+  # Two runs can end together (1.9.3): the alerts, the history, and the dashboard are one run's at a time.
+  local endfd
+  [ -n "$LOCK_GUARD_OK" ] && : >> "$LOGDIR/.run.end.guard" 2>/dev/null && zsystem flock -t 180 -f endfd "$LOGDIR/.run.end.guard" 2>/dev/null
   # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
   run_alerts
 
@@ -549,7 +553,12 @@ finish() {
 # No guard, no run (1.8.6): if this zsh can't load zsh/system (zsystem flock), the run doesn't start. The morning
 # brief is written by kit-degraded with the reason, any other run sends a notice, and the health check says how to
 # fix it. Before 1.8.6 such a zsh ran without the guard, so two runs clearing a stale lock could race again.
+# Runs that share nothing go together (1.9.3; shared/morning/run-shares says what each writes, and .install/run-shares does for your
+# own). Each run going has a lock of its own, .run.lock or .run.lock.MODE, whose "shares" file says what it writes; a run waits
+# only for one that shares something with it. One that isn't listed shares "all", and goes alone, as every run did before.
 LOCKDIR="$LOGDIR/.run.lock"
+SHARES=$(cat "$KIT/.install/run-shares" "$SHAREDIR/run-shares" 2>/dev/null | awk -F: -v m="$MODE" '$1 == m { print $2; exit }')
+SHARES="${${=SHARES}:-all}"; [ "${RUN_TOGETHER:-on}" = "off" ] && SHARES="all"
 LOCKGUARD="$LOGDIR/.run.lock.guard"
 LOCKTOKEN="$$.$(date +%s).$RANDOM"
 waited=0; OWN_LOCK=""; LOCK_REASON=""; HMODE=""; got=1
@@ -577,12 +586,25 @@ guarded() {   # run "$@" holding the guard; status 3 if the guard couldn't be ha
   zsystem flock -u $gfd 2>/dev/null
   return $rc
 }
-lock_take() {   # under the guard: take the lock if it's free or stale, filled in before the guard is let go
-  if [ -e "$LOCKDIR" ]; then
-    lock_stale || return 1
-    rm -rf "$LOCKDIR" || return 1
-  fi
+lock_shared() {   # does the lock at $LOCKDIR share anything with this run?
+  local theirs s
+  [ "$(cat "$LOCKDIR/mode" 2>/dev/null)" = "$MODE" ] && return 0
+  theirs=(${=$(cat "$LOCKDIR/shares" 2>/dev/null)}); [ "${#theirs}" -eq 0 ] && return 0
+  [[ "${theirs[(r)all]}" = all || " $SHARES " = *" all "* ]] && return 0
+  for s in ${=SHARES}; do [[ "${theirs[(r)$s]}" = "$s" ]] && return 0; done
+  return 1
+}
+lock_take() {   # under the guard: take a lock if no run going shares anything with this one, filled in before the guard is let go
+  local d mine="$LOGDIR/.run.lock"
+  for d in "$LOGDIR"/.run.lock(N/) "$LOGDIR"/.run.lock.*(N/); do
+    LOCKDIR="$d"
+    if lock_stale; then rm -rf "$d" || return 1; continue; fi
+    lock_shared && return 1                          # LOCKDIR is the one in the way, so what's said names it
+    [ "$d" = "$LOGDIR/.run.lock" ] && mine="$LOGDIR/.run.lock.$MODE"
+  done
+  LOCKDIR="$mine"
   mkdir "$LOCKDIR" 2>/dev/null || return 1
+  print -r -- "$SHARES" > "$LOCKDIR/shares"
   print -r -- "$LOCKTOKEN" > "$LOCKDIR/token"; echo $$ > "$LOCKDIR/pid"; print -r -- "$MODE" > "$LOCKDIR/mode"
   date +%s > "$LOCKDIR/started"
 }

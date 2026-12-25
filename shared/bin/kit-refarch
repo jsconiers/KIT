@@ -37,6 +37,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_day  # noqa: E402
 import kit_arch as ka  # noqa: E402
 
 GOOD = 4          # a candidate below this score isn't a good match
@@ -44,12 +45,7 @@ DATE_FORMATS = ("%d-%b-%Y", "%Y-%m-%d", "%d %b %Y", "%Y/%m/%d")
 
 
 def parse_date(s):
-    for f in DATE_FORMATS:
-        try:
-            return dt.datetime.strptime((s or "").strip(), f).date()
-        except ValueError:
-            pass
-    return None
+    return kit_day.whole(s)
 
 
 def phrases(text):
@@ -333,6 +329,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -233,7 +233,7 @@ def secret_patterns():
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_records
         return list(kit_records.SECRET_PATTERNS)
-    except Exception:  # noqa: BLE001 - a copy of this tool on its own still scans
+    except Exception:  # noqa: BLE001 - quiet: a copy of this tool on its own still scans
         return list(FALLBACK_SECRETS)
 
 
@@ -272,7 +272,8 @@ def scan(repo, remote, branch, version, commit=None, notes=None):
     rng, commits = outgoing(repo, remote, branch, version, commit)
     cmd = setting("RELEASE_SCAN_CMD")
     if cmd:
-        r = subprocess.run(cmd, shell=True, cwd=str(repo), capture_output=True, text=True,
+        r = subprocess.run(cmd, shell=True,  # noqa: S602 - the command you gave
+                           cwd=str(repo), capture_output=True, text=True,
                            env=dict(os.environ, RELEASE_VERSION=version, RELEASE_RANGE=rng, RELEASE_REMOTE=remote,
                                     RELEASE_COMMIT=commit or "", RELEASE_NOTES=str(notes or "")))
         said = (r.stdout + r.stderr).strip()
@@ -977,7 +978,7 @@ def main(argv):
         for f, text in edits.items():
             (repo / f).write_bytes(text.encode("utf-8"))
         if a.build_docs:
-            r = subprocess.run(a.build_docs, shell=True, cwd=str(repo), capture_output=True, text=True)
+            r = subprocess.run(a.build_docs, shell=True, cwd=str(repo), capture_output=True, text=True)  # noqa: S602 - the command you gave
             if r.returncode != 0:
                 raise Stop(f"--build-docs failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-300:]}")
             changed = (git(repo, "diff", "--name-only", "--", "docs").splitlines()
@@ -1073,6 +1074,8 @@ def publish_only(a):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

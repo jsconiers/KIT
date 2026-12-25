@@ -13,6 +13,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import kit_save
 
 STATE = ".install/state/power.json"
 
@@ -63,9 +64,7 @@ def waiting(kit):
 def _save(kit, d):
     p = pathlib.Path(kit) / STATE
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps({"waiting": d}, indent=1) + "\n", encoding="utf-8")
-    os.replace(str(tmp), str(p))
+    kit_save.text(p, json.dumps({"waiting": d}, indent=1) + "\n")
 
 
 def wait(kit, name, cmd):

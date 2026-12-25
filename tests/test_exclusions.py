@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "shared"))
 import kit_schema as ks  # noqa: E402
@@ -80,6 +82,7 @@ def main():
             inst = home / "Claude/Agents/kit/.install"
             (inst / "shared").mkdir(parents=True)
             shutil.copy(REPO / "shared/kit_schema.py", inst / "shared/kit_schema.py")
+            kitbase.base(inst / "shared")
             shutil.copytree(REPO / "shared/schema", inst / "shared/schema")
             for kind, tool in (("mail", "kitmail"), ("calendar", "kitcal")):
                 wrapper = REPO / f"platform/mac/{kind}/{tool}"

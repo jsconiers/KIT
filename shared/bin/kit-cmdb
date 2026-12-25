@@ -27,6 +27,8 @@ export, and the difference between two exports (1.8.40). Work content: it lives 
   kit-cmdb domains [set DOMAIN --owner ROLE --dcs N --retires DATE | from FILE.csv | used | drop DOMAIN]
         directory domains (1.9.2): owners, controllers, retirement dates; `used` finds the documents that name one, and
         what they say that the register doesn't
+  kit-cmdb owners OLD.csv NEW.csv
+        services that changed hands between two exports (1.9.3), and the runbooks and contact lists to look at for each
 
 FILTER: clauses joined by ";" or " and ": COLUMN=VALUE (VALUE may use * and | for "or"), COLUMN!=VALUE, COLUMN~TEXT
 (contains), COLUMN!~TEXT. Columns are matched by name, case and spaces aside; values case aside. For example:
@@ -35,9 +37,7 @@ cmdb-counts.json; nothing is sent anywhere and nothing in the CMDB is changed. K
 """
 import argparse
 import csv
-import datetime as dt
 import fnmatch
-import hashlib
 import io
 import json
 import os
@@ -493,7 +493,7 @@ def cmd_brief(a):
 
 
 def main(argv):
-    new = {"diagram": "kit_archsys.cmd_diagram", "domains": "kit_archsys.cmd_domains"}
+    new = {"diagram": "kit_archsys.cmd_diagram", "domains": "kit_archsys.cmd_domains", "owners": "kit_archlists.cmd_owners"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk
@@ -526,6 +526,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

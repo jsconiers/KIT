@@ -1,0 +1,13 @@
+# The code checker for Kit (1.9.3), run on every push by .github/workflows/checks.yml. It started with the rules the code
+# already passes; add one when the code passes it.
+#   F    names never used or never defined, and the like        E9   code that can't be read
+#   B    a few known traps                                      PLE  errors Python would raise
+#   S    risky calls: eval and exec, a temporary file anyone can guess, loading pickled data, weak TLS, shell=True
+target-version = "py38"
+line-length = 200
+include = ["*.py", "shared/bin/kit-*", "shared/bin/vsdx-finish", "shared/bin/todo"]
+extend-exclude = ["shared/bin/kit-hook"]   # shell scripts
+
+[lint]
+select = ["F", "E9", "PLE", "B006", "B008", "B012", "B018", "B020", "S102", "S113", "S301", "S306", "S307",
+          "S323", "S501", "S506", "S602", "S604", "S605"]

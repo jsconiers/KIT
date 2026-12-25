@@ -13,6 +13,10 @@ run without asking.
       What one command needs (1.8.48), read from its code: the files it reads and writes in Kit's folder, the settings,
       the programs it calls and the ones it can do without, and the other commands and shared code it uses. It can miss
       what's put together as it runs; DEPENDENCIES.md says what to do without a program.
+  kit-commands cost NAME [NAME...] [--json] [--root DIR]
+      What keeping a command costs (1.9.3): its lines, the shared code only it uses, the tests that run it, the other
+      code and documents that name it, its settings and programs, and what's different on one system; two names stand
+      side by side.
   kit-commands contracts [--root DIR] [--update NAME|all]
       The JSON each command promises to the ones that read it (1.8.49): every example in shared/contracts.json run on
       invented records in a throwaway Kit, its keys, kinds, and exit code compared with what's written there. Exit 1
@@ -316,6 +320,35 @@ def cmd_contracts(root, args):
     return 1 if bad else 0
 
 
+def cmd_cost(root, args):
+    import kit_needs
+    got = [kit_needs.cost(n, root) for n in args.names]
+    for n, g in zip(args.names, got):
+        if g is None:
+            print(f"kit-commands: no command {n!r} written in Python (kit-commands list)", file=sys.stderr)
+            return 1
+    if args.json:
+        print(json.dumps(got, indent=1))
+        return 0
+    rows = [("Lines of its own", lambda g: g["lines"]), ("Modules only it uses", lambda g: len(g["own_modules"])), ("Modules it shares", lambda g: g["shared_modules"]),
+            ("Tests that run it", lambda g: len(g["tests"])), ("Other code that names it", lambda g: len(g["used_from"])), ("Different on one system", lambda g: g["platform_branches"]),
+            ("Settings", lambda g: len(g["settings"])), ("Other programs", lambda g: len(g["programs"])), ("Records it writes", lambda g: len(g["writes"])),
+            ("Documents that name it", lambda g: len(g["documents"]))]
+    wide = max(18, *(len(n) + 2 for n in args.names))
+    if len(got) > 1:
+        print(" " * 26 + "".join(f"{n:>{wide}}" for n in args.names))
+    for title, f in rows:
+        print(f"{title:<26}" + "".join(f"{f(g):>{wide},}" for g in got))
+    if len(got) == 1:
+        g = got[0]
+        for title, xs in (("Only it uses", g["own_modules"]), ("Named in", g["used_from"]), ("Tests", g["tests"])):
+            if xs:
+                print(textwrap.fill(f"{title}: " + ", ".join(xs[:20]) + (f", and {len(xs) - 20} more" if len(xs) > 20 else ""), width=width(), subsequent_indent="    ", break_on_hyphens=False))
+    if not (root / "tests").is_dir():
+        print("(The tests and documents are in Kit's repository: --root CLONE counts them.)")
+    return 0
+
+
 def cmd_needs(root, args):
     import kit_needs
     got = kit_needs.needs(args.name, root / "shared")
@@ -403,6 +436,10 @@ def main():
     n.add_argument("name")
     n.add_argument("--json", action="store_true")
     n.add_argument("--root")
+    x = sp.add_parser("cost")                                   # 1.9.3
+    x.add_argument("names", nargs="+", metavar="NAME")
+    x.add_argument("--json", action="store_true")
+    x.add_argument("--root")
     k = sp.add_parser("contracts")
     k.add_argument("--root")
     k.add_argument("--update", metavar="NAME|all")
@@ -430,6 +467,8 @@ def main():
     root = pathlib.Path(args.root).resolve() if args.root else kc.ROOT
     if args.cmd == "contracts":
         return cmd_contracts(root, args)
+    if args.cmd == "cost":
+        return cmd_cost(root, args)
     if args.cmd == "needs":
         return cmd_needs(root, args)
     if args.cmd == "check":
@@ -475,6 +514,8 @@ def main():
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

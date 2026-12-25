@@ -35,6 +35,7 @@ if str(HERE) not in sys.path:
 import kit_compliance as kc  # noqa: E402  (kit_dir, setting, MONTHS)
 import kit_records  # noqa: E402  (SECRET_PATTERNS)
 import kit_schema  # noqa: E402  (the schemas: shared/schema/config.schema.json and setup.schema.json)
+import kit_save
 
 SETUP_UNSET = kit_schema.SETUP_UNSET     # what "unset on purpose" looks like ("not set.", "optional. ...", "none.")
 
@@ -1005,12 +1006,7 @@ def apply_edit(kit, sid, value, expect=None, platform=None, rebuild=True):
     kit = kit_dir(kit)
     s, path, old, new, value, diff = plan_edit(kit, sid, value, expect, platform)
     bak = backup(kit, path)
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-    tmp = path.with_name(path.name + f".{os.getpid()}.kit-settings.tmp")
-    tmp.write_bytes(new.encode("utf-8"))
-    if os.name != "nt":
-        os.chmod(tmp, mode)
-    os.replace(str(tmp), str(path))
+    kit_save.text(path, new, kit_save.mode_of(path))
     where = f"{s['source']}" + (f" ({s['section']})" if s["section"] else "")
     committed, cmsg = git_commit(kit, path, f"Settings: {s['name']} in {where}")
     old_value = s["raw"]

@@ -276,12 +276,14 @@ def main(argv):
                "owner approves, changes, or rejects each.\n",
                [template_text(p, today) for p in new])
     (BRIEFS / "quality.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print(f"kit-quality: wrote briefs/quality.json" + (", pending-lessons.md, pending-template-changes.md" if new else ""))
+    print("kit-quality: wrote briefs/quality.json" + (", pending-lessons.md, pending-template-changes.md" if new else ""))
     return 0
 
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

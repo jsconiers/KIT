@@ -72,6 +72,9 @@ import statistics
 import sys
 from collections import Counter, defaultdict
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import kit_logs  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEVERITIES = ("critical", "warning", "info")
 DEFAULTS = {
@@ -122,6 +125,7 @@ try:
     _loader.exec_module(_guard)
     READ_WORDS, WRITE_WORDS = set(_guard.READ_WORDS), set(_guard.WRITE_WORDS)
 except Exception:  # noqa: BLE001  (the copies above are the fallback)
+    kit_logs.note()
     pass
 
 
@@ -1374,6 +1378,8 @@ def _audit_main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -15,11 +15,11 @@ kit_settings.apply_edit: a preview first, a backup, a one-field write, a commit 
 """
 import datetime as dt
 import json
-import os
 import pathlib
 import re
 
 import kit_settings as ks
+import kit_save
 
 STATE = ".install/setup-wizard.json"
 
@@ -145,9 +145,7 @@ def save_state(kit, st):
     p.parent.mkdir(parents=True, exist_ok=True)
     st = {k: v for k, v in st.items() if k != "new"}
     st["updated"] = dt.datetime.now().isoformat(timespec="minutes")
-    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(st, indent=1), encoding="utf-8")
-    os.replace(str(tmp), str(p))
+    kit_save.text(p, json.dumps(st, indent=1))
     return st
 
 

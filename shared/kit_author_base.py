@@ -4,6 +4,8 @@ import json
 import os
 import pathlib
 import re
+import kit_save
+import kit_day
 
 SHARED_CODE = pathlib.Path(__file__).resolve().parent      # where Kit's shared code is
 
@@ -117,21 +119,10 @@ def many(argv, name):
 
 
 def parse_day(s):
-    s = (s or "").strip().lower().rstrip(".,")
-    if s in ("", "today"):
-        return today()
-    for f in ("%Y-%m-%d", "%d-%b-%Y", "%m/%d/%Y"):
-        try:
-            return dt.datetime.strptime(s, f).date()
-        except ValueError:
-            pass
-    for f in ("%d-%b", "%m/%d", "%b %d"):
-        try:
-            d = dt.datetime.strptime(f"{s} {today().year}", f + " %Y").date()
-            return d if d >= today() - dt.timedelta(days=60) else d.replace(year=d.year + 1)
-        except ValueError:
-            pass
-    raise Fail(f"not a date: {s!r} (2027-02-17, 17-Feb, today)")
+    d = kit_day.read(s or "today", today(), back=60)
+    if d is None:
+        raise Fail(kit_day.no(s))
+    return d
 
 
 def fmt(d):
@@ -154,11 +145,7 @@ def write(path, text, private=False):
                 top.mkdir(parents=True, exist_ok=True)
                 os.chmod(top, 0o700)
                 (top / ".gitignore").write_text("*\n", encoding="utf-8")
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    if private:
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    kit_save.text(path, text, 0o600 if private else None)
 
 
 def jload(path, default):

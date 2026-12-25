@@ -103,6 +103,9 @@ for cand in (BIN.parent, pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR
         break
 import kit_compliance as kc  # noqa: E402
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+
 try:   # the credential patterns Kit's records use, minus the loose ones ("password: 12 characters" is an answer)
     import kit_records
     STRONG = [(re.compile(p), w) for p, w in kit_records.SECRET_PATTERNS
@@ -1003,6 +1006,7 @@ def credential_elsewhere(src):
                 if scrub(raw)[1] or scrub(html.unescape(re.sub(r"<[^>]+>", "", raw)))[1]:
                     return True
     except Exception:
+        kit_logs.note()
         return True
     return False
 
@@ -2071,6 +2075,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

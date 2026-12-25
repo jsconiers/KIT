@@ -10,6 +10,9 @@
                                               add a term, or change one (--also: other accepted spellings; --avoid:
                                               forms that shouldn't be used, such as "fail-over" for failover)
   kit-glossary remove PROJECT TERM [--write]
+  kit-glossary page DRAFT | page PROJECT DRAFT [--known "API; SLA"] [--write]
+                                              one page for a reader outside the team (1.9.3): only the terms and acronyms
+                                              that draft uses, in plain words, and the ones nobody has explained
   kit-glossary retired [add "OLD" "CURRENT" [--kind system|team|product] [--since DATE] | remove "OLD" | FILE...]
                                               old system, team, and product names (1.9.1), and where a document still uses
                                               one, with the current name; "Atlas (formerly Orion)" is left alone. Exits 1
@@ -56,6 +59,9 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import kit_logs  # noqa: E402
+import kit_mdtable  # noqa: E402
+import kit_save  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
 
 PROG = "kit-glossary"
@@ -108,7 +114,7 @@ def read_sheet(project):
         s = line.strip()
         if not (s.startswith("|") and s.endswith("|")):
             continue
-        cells = [c.strip() for c in s.strip("|").split("|")]
+        cells = kit_mdtable.cells(s, raw=True)
         if not cells or cells[0].lower() in ("term", "acronym") or re.fullmatch(r":?-{2,}:?", cells[0]):
             continue
         cells += [""] * (len(HEAD) - len(cells))
@@ -125,9 +131,7 @@ def write_sheet(project, rows):
     for r in sorted(rows, key=lambda r: r["term"].lower()):
         out.append("| " + " | ".join(cell(r[k]) for k in ("term", "meaning", "also", "avoid", "source")) + " |")
     path = project / SHEET
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    kit_save.text(path, "\n".join(out) + "\n")
     return path
 
 
@@ -159,6 +163,7 @@ def read_blocks(paths):
         try:
             out[p] = dtx.blocks(p)
         except Exception:  # noqa: BLE001 - a document that can't be read is skipped and named
+            kit_logs.note()
             out[p] = None
     return out
 
@@ -346,7 +351,6 @@ def check(project):
     for p, bl in blocks.items():
         for ac, m in expansions(bl).items():
             meanings.setdefault(ac, []).append((m, label(project, p)))
-    gloss = {r["term"]: r for r in rows}
     for ac, lst in sorted(meanings.items()):
         g = find(rows, ac)
         if g:
@@ -790,6 +794,11 @@ def cmd_insert(project, a):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "page":              # 1.9.3
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_archlists
+        return kit_desk.call(PROG, kit_archlists.cmd_page, argv[1:])
     if argv and argv[0] == "retired":           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk
@@ -841,6 +850,8 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -34,6 +34,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
 import kit_radar as kr  # noqa: E402
 
 PROG = "kit-depradar"
@@ -186,6 +187,7 @@ def blocks(path):
                 out.append((section, line))
         return out
     except Exception:  # noqa: BLE001 - a document that can't be read is reported, not fatal
+        kit_logs.note()
         return None
 
 
@@ -347,6 +349,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

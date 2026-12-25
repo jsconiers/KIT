@@ -163,6 +163,87 @@ class Release:
                 return
 
 
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+class Scopes:
+    """What a name is where it's used, and whether that use is behind a check for it (1.9.3: a check on something else, or a
+    parameter of the same name in another function, hid what a release had taken away)."""
+    def __init__(self, tree):
+        self.up, self.binds, self.set_on = {}, {}, set()
+        for n in ast.walk(tree):
+            for c in ast.iter_child_nodes(n):
+                self.up[c] = n
+        for n in ast.walk(tree):
+            if isinstance(n, FUNCTIONS):
+                a = n.args
+                self.binds.setdefault(n, set()).update(x.arg for x in getattr(a, "posonlyargs", []) + a.args + a.kwonlyargs + [v for v in (a.vararg, a.kwarg) if v])
+            elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and not self.nothing(n):
+                self.binds.setdefault(self.function(n), set()).add(n.id)
+            elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name):
+                self.set_on.add((n.value.id, n.attr))
+
+    def function(self, n):
+        n = self.up.get(n)
+        while n is not None and not isinstance(n, FUNCTIONS):
+            n = self.up.get(n)
+        return n                                               # None: the file itself
+
+    def nothing(self, n):
+        """`kit_x = None`, for when it can't be imported: where it could be, it's still the module."""
+        p = self.up.get(n)
+        return isinstance(p, ast.Assign) and isinstance(p.value, ast.Constant) and p.value.value is None
+
+    def rebound(self, n, name):
+        f = self.function(n)
+        while f is not None:
+            if name in self.binds.get(f, ()):
+                return True
+            f = self.function(f)
+        return name in self.binds.get(None, ())
+
+    @staticmethod
+    def asks(test, name, attr):
+        """1 when TEST holds only if NAME has ATTR, -1 when it holds only if it hasn't, else 0."""
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return -Scopes.asks(test.operand, name, attr)
+        if isinstance(test, ast.BoolOp):
+            want = 1 if isinstance(test.op, ast.And) else -1
+            return want if any(Scopes.asks(v, name, attr) == want for v in test.values) else 0
+        return int(isinstance(test, ast.Call) and isinstance(test.func, ast.Name) and test.func.id == "hasattr" and len(test.args) == 2
+                   and isinstance(test.args[0], ast.Name) and test.args[0].id == name and isinstance(test.args[1], ast.Constant) and test.args[1].value == attr)
+
+    def guarded(self, n, name, attr):
+        if (name, attr) in self.set_on:
+            return True
+        at, p = n, self.up.get(n)
+        while p is not None:
+            if isinstance(p, (ast.If, ast.IfExp, ast.While)) and at is not p.test:
+                body = p.body if isinstance(p.body, list) else [p.body]
+                if self.asks(p.test, name, attr) == (1 if at in body else -1):
+                    return True
+            if isinstance(p, ast.BoolOp) and at in p.values:
+                want = 1 if isinstance(p.op, ast.And) else -1
+                if any(self.asks(v, name, attr) == want for v in p.values[:p.values.index(at)]):
+                    return True
+            if isinstance(p, ast.Try) and at in p.body and any(self.catches(h.type) for h in p.handlers):
+                return True
+            for part in ("body", "orelse", "finalbody"):       # if not hasattr(...): return, before it
+                rows = getattr(p, part, None)
+                if isinstance(rows, list) and at in rows and any(isinstance(s, ast.If) and self.asks(s.test, name, attr) == -1 and s.body
+                                                                 and isinstance(s.body[-1], (ast.Return, ast.Raise, ast.Continue, ast.Break)) for s in rows[:rows.index(at)]):
+                    return True
+            if isinstance(p, FUNCTIONS) and at is not p:
+                break
+            at, p = p, self.up.get(p)
+        return False
+
+    @staticmethod
+    def catches(kind):
+        names = [kind] if not isinstance(kind, ast.Tuple) else kind.elts
+        return kind is None or any(isinstance(k, ast.Name) and k.id in ("AttributeError", "Exception", "BaseException") for k in names)
+
+
 def python_file(rel, tree, local):
     found, uses, mods, names = [], 0, {}, {}
     for n in ast.walk(tree):
@@ -185,29 +266,20 @@ def python_file(rel, tree, local):
                     found.append((n.lineno, f"{n.module} has no {a.name}"))
                 elif a.name != "*":
                     names[a.asname or a.name] = (m, f"{n.module}.{a.name}", a.name)
-    rebound = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
-    rebound |= {a.arg for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.Lambda))
-                for a in n.args.args + n.args.kwonlyargs}
-    guarded = set()                                    # hasattr(kit_x, "name"), or its AttributeError caught
+    see = Scopes(tree)
     for n in ast.walk(tree):
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("hasattr", "getattr") \
-                and len(n.args) > 1 and isinstance(n.args[1], ast.Constant):
-            guarded.add(n.args[1].value)
-        if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load):
-            guarded.add(n.attr)
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in mods and n.value.id not in rebound:
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in mods and not see.rebound(n, n.value.id):
             name = mods[n.value.id]
             m = rel.module(name)
             uses += 1
-            if n.attr not in m.names and not m.open and n.attr not in guarded and not n.attr.startswith("__"):
+            if n.attr not in m.names and not m.open and not see.guarded(n, n.value.id, n.attr) and not n.attr.startswith("__"):
                 found.append((n.lineno, f"{name} has no {n.attr}"))
         if isinstance(n, ast.Call):
             f, sig, label = n.func, None, ""
             if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in mods \
-                    and f.value.id not in rebound and f.attr not in guarded:
+                    and not see.rebound(n, f.value.id) and not see.guarded(f, f.value.id, f.attr):
                 sig, label = rel.module(mods[f.value.id]).calls.get(f.attr), f"{mods[f.value.id]}.{f.attr}"
-            elif isinstance(f, ast.Name) and f.id in names and f.id not in rebound:
+            elif isinstance(f, ast.Name) and f.id in names and not see.rebound(n, f.id):
                 m, label, real = names[f.id]
                 sig = m.calls.get(real)
             why = misfit(label, sig, n) if sig else ""

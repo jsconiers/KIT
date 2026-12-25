@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SHARED = REPO / "shared"
 PASS = FAIL = 0
@@ -42,6 +44,7 @@ briefs = kit / "briefs"
 for f in ("kit-wrap", "kit-meetprep", "todo"):
     shutil.copy(SHARED / "bin" / f, bin_ / f)
 shutil.copy(SHARED / "kit_daily.py", kit / ".install/shared/kit_daily.py")
+kitbase.base(kit / ".install/shared")
 shutil.copy(SHARED / "kit_apps.py", kit / ".install/shared/kit_apps.py")
 shutil.copy(SHARED / "kit_queue.py", kit / ".install/shared/kit_queue.py")
 

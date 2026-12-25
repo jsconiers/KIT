@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import struct
+import kit_day
 
 BOXES = {b"moov", b"trak", b"udta", b"meta", b"mdia", b"minf"}
 
@@ -96,25 +97,7 @@ def clean(text):
 
 def day_of(by, today):
     """The date BY means ("friday", "tomorrow", "january 3rd"), or None."""
-    import datetime as dt
-    w = (by or "").lower()
-    if w in ("today", "tonight"):
-        return today
-    if w == "tomorrow":
-        return today + dt.timedelta(days=1)
-    if w == "next week":
-        return today + dt.timedelta(days=7 - today.weekday())
-    days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-    if w in days:
-        return today + dt.timedelta(days=(days.index(w) - today.weekday() - 1) % 7 + 1)
-    months = "january february march april may june july august september october november december".split()
-    m = next((i for i, x in enumerate(months, 1) if x in w), 0)
-    n = re.search(r"\d{1,2}", w)
-    try:
-        d = dt.date(today.year, m, int(n.group(0))) if m and n else None
-        return d.replace(year=d.year + 1) if d and d < today else d
-    except ValueError:
-        return None
+    return kit_day.read(by, today, today_counts=False)
 
 
 def topics_of(text):

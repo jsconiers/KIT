@@ -220,8 +220,8 @@ else:
 real_walk = kb.os.walk
 
 
-def failing_walk(root, onerror=None, **kw):
-    for dirpath, dirnames, filenames in real_walk(root, **kw):
+def failing_walk(root, topdown=True, onerror=None, followlinks=False):         # the order Python 3.8 calls it back in
+    for dirpath, dirnames, filenames in real_walk(root, topdown, onerror, followlinks):
         if pathlib.Path(dirpath).name == "deep":
             err = PermissionError(13, "Permission denied", str(pathlib.Path(dirpath, "er")))
             if onerror:

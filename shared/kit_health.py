@@ -28,6 +28,8 @@ import json
 import os
 import pathlib
 import re
+import kit_save
+import kit_logs
 
 PART = 25.0
 FIELD = re.compile(r"^\s*[-*]\s+\*\*([^*\n]+?)\*\*\s*:?(.*)$", re.M)
@@ -130,6 +132,7 @@ def runs(kit, report=None):
             mod = _reliability(kit)
             report = mod.analyse() if mod else None
         except Exception:  # noqa: BLE001  (a reliability problem shouldn't break the dashboard)
+            kit_logs.note()
             report = None
     if report is None:
         return _part("Runs", PART / 2, "run history couldn't be read", ["kit-reliability couldn't be read"])
@@ -290,9 +293,7 @@ def record(res, kit=None, today=None):
     path = kit / HISTORY
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-        tmp.write_text("".join(json.dumps(r) + "\n" for r in sorted(keep, key=lambda r: r["date"])), encoding="utf-8")
-        os.replace(tmp, path)
+        kit_save.text(path, "".join(json.dumps(r) + "\n" for r in sorted(keep, key=lambda r: r["date"])))
     except OSError:
         pass
     return rec

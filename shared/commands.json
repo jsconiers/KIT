@@ -16,6 +16,15 @@
       "changes": "the queue"
     },
     {
+      "name": "kit",
+      "area": "ops",
+      "help": "Every one of Kit's commands by one word (1.9.3): `kit dates`, `kit quarter goal`; alone it lists them by area, `find` looks for one by what it does, `--json` gives any command's answer as JSON, and `completion` sets up the Tab key",
+      "session": {
+        "ask": ["*"],
+        "ask_why": "It runs any of Kit's commands, so a session uses the full names, which your rules know."
+      }
+    },
+    {
       "name": "kit-queue",
       "area": "day",
       "help": "Queue hygiene: stale items, likely duplicates, items already settled (shipped or recovered), the trend; applies verdicts you approve, and `auto` drops a settled item itself once the brief has proposed it for QUEUE_AUTO_DAYS days with no answer (QUEUE_AUTO=\"on\"; logged, with the queue backed up first)",
@@ -29,12 +38,12 @@
     {
       "name": "kit-triage",
       "area": "day",
-      "help": "Suggests reply, decide, delegate, read later, or ignore per inbox message; never acts; `zero` works the inbox down a sitting at a time, and `later` brings a thread back when a person replies, a file arrives, or a day comes (1.9.2)",
+      "help": "Suggests reply, decide, delegate, read later, or ignore per inbox message; never acts; `zero` works the inbox down a sitting at a time, and `later` brings a thread back when a person replies, a file arrives, or a day comes (1.9.2); `read` counts what only has to be read in minutes, apart from what's to be done (1.9.3)",
       "session": {
-        "allow": ["zero *", "later", "later *"],
+        "allow": ["zero *", "later", "later *", "read *"],
         "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed."
       },
-      "changes": {"zero": "the inbox count (.install/state)", "later": "the threads you've put off"}
+      "changes": { "read": "what's waiting to be read, and with act, your to-dos","zero": "the inbox count (.install/state)", "later": "the threads you've put off"}
     },
     {
       "name": "kit-awaiting",
@@ -177,7 +186,7 @@
     {
       "name": "kit-meetload",
       "area": "day",
-      "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; `focus` turns the week's three priorities into focus blocks around your meetings, the hours in FOCUS_AVOID (trading hours, say), and the rest day, drafted as holds; `declutter` finds a recurring meeting you declined, skipped, or sat through without a part three times running and drafts a note to step out or take it by mail; `timemap` is the week's meeting hours by project, matched to the demand register (rules in memory/context/timemap.md; `--write`, `--json`, `--ics`), and the weekly review shows last week's with TIMEMAP_BRIEF=\"on\"; `travel` (1.8.41) flags back-to-back appointments in different places where the gap is shorter than the drive (places and drives in memory/context/places.md), with a remote option or a later start proposed before anything changes (`--draft` writes a note for you to send), and the morning brief lists today's and tomorrow's, times and places only; reads the calendar, a JSON file, or an .ics export; `fit` is a day that fits (1.8.42): the to-dos due (and overdue) against the day's open time, and when the day is overfull, a shortlist of what to move (the lowest first, never an overdue or (firm) one, each to the next day with room) with the `todo due` command for each; the morning brief shows it only when the day is overfull; a to-do marked `[unbroken 90m]` (1.8.46) is checked against the day's longest free stretch, with the meeting that splits it or the next day that has one; `start` (1.8.47) works back from a deadline through your steps and your open time to the latest day the first one can safely start; `gap` (1.8.49) says what's ready to do in the time that just opened up, and `versions` compares one week with a change (office days, hours, a meeting moved); `lighter` is a day with the must-do appointments kept and the simple work grouped, when you ask for one, and `worth` is your one-word answer after a recurring meeting, and each quarter the ones that aren't earning their hour (1.9.1)",
+      "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; `focus` turns the week's three priorities into focus blocks around your meetings, the hours in FOCUS_AVOID (trading hours, say), and the rest day, drafted as holds; `declutter` finds a recurring meeting you declined, skipped, or sat through without a part three times running and drafts a note to step out or take it by mail; `timemap` is the week's meeting hours by project, matched to the demand register (rules in memory/context/timemap.md; `--write`, `--json`, `--ics`), and the weekly review shows last week's with TIMEMAP_BRIEF=\"on\"; `travel` (1.8.41) flags back-to-back appointments in different places where the gap is shorter than the drive (places and drives in memory/context/places.md), with a remote option or a later start proposed before anything changes (`--draft` writes a note for you to send), and the morning brief lists today's and tomorrow's, times and places only; reads the calendar, a JSON file, or an .ics export; `fit` is a day that fits (1.8.42): the to-dos due (and overdue) against the day's open time, and when the day is overfull, a shortlist of what to move (the lowest first, never an overdue or (firm) one, each to the next day with room) with the `todo due` command for each; the morning brief shows it only when the day is overfull; a to-do marked `[unbroken 90m]` (1.8.46) is checked against the day's longest free stretch, with the meeting that splits it or the next day that has one; `start` (1.8.47) works back from a deadline through your steps and your open time to the latest day the first one can safely start; `gap` (1.8.49) says what's ready to do in the time that just opened up, and `versions` compares one week with a change (office days, hours, a meeting moved); `lighter` is a day with the must-do appointments kept and the simple work grouped, when you ask for one, and `worth` is your one-word answer after a recurring meeting, and each quarter the ones that aren't earning their hour (1.9.1); `gap --with` offers only what the tools at hand can do, and `projects` shows a day of three projects at most, and what that puts off (1.9.3)",
       "session": {
         "allow": ["*"],
         "allow_why": "It reads the calendar and the minutes; it writes only Kit's own files: the report with --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes with --draft. Nothing reaches the calendar or anyone's mail."
@@ -201,7 +210,7 @@
     {
       "name": "kit-author",
       "area": "day",
-      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); `blurbs` (1.8.33): the endorsements for each book, who was asked and when, the reply, and the quote approved, with the ask, the follow-up, and the thank-you drafted (never sent; counts only in briefs); `freeze` (1.8.40): the manuscript locked at a named milestone, and every paragraph changed since listed by chapter as a second-proof checklist; `rights` (1.8.40): the rights and permissions log, the quotations, songs and poems, images, and each Bible translation's verses and share of the text against its publisher's limit, each permission's edition, uses, languages, and expiry, with a use outside them flagged; `audiocheck` (1.8.42) checks an audiobook's files against ACX's audio requirements before you upload: RMS, peaks, the noise floor, room tone and spacing, MP3 at 192 kbps or more CBR 44.1 kHz, one channel format, 120 minutes a file, file names, the retail sample; `narration` (1.8.46) lines a transcript of the recording up with the manuscript for a pickup list (sentences left out, lines read twice, likely substitutions), `chapters` checks the audiobook's files against the table of contents, `editions` lists what changed between two editions and drafts the reader's guide to it, and `style` keeps a series' style sheet and checks manuscripts against it, quotations left alone; personal, never tagged work; `sign` (1.8.47) gives short messages to write by hand in a book at a signing or in one you mail, for the person and the occasion, none repeated until the others are used, with an offline page of them for a phone or a printer; `studio` turns a timed sample of your own reading into studio time for each chapter, with retakes and breaks counted apart; `copies`, `price`, `table`, and `order` (1.8.48): your own copies by title and what each cost you, a price and royalty what-if by KDP's published rates, a signing table's list and price sign and what sold, and books bought from you directly, with the packing slip and label; `bible SERIES scene` and `timeline` (1.8.49) put the series' scenes in story order and flag one set before what it depends on, `refs` finds scripture references that can't exist, and `proofs` checks each proofreader's corrections, by page and paragraph, against the next proof; and, since 1.9.1, `names` to practice before recording, the cover's `promises` tied to the book, `stories` told twice, a reading `group`'s plan, edits you `declined`, the `also` in this series page checked in each book, the store `listing` against your copy, a discussion guide (`discuss`), and a `press` page; and, since 1.9.2, `ripple` (what a chapter edit or a move touches), `concerns` (advance readers' comments by passage, shared trouble apart from opposite wishes), `outreach` (churches, bookstores, and libraries, with pitches drafted), and `index` (each index entry against the proof)",
+      "help": "The author's desk: book launches on a dated checklist (the usual one, or yours), a bible for each series with a consistency check over the manuscripts (names spelled close to one in it, facts and ages that disagree, names it doesn't know yet), and KDP and IngramSpark royalties as totals with a chart; `dashboard` puts each book's milestones (done, overdue, next), its royalties month by month, and a forecast range for the next months on one page; `readers`: the advance reader team (who got which book, reviews in, and review requests drafted for the ones to ask, never sent; counts only in briefs); `printcheck FILE.pdf`: the print PDF checked against KDP's and IngramSpark's rules before you upload (the trim and bleed, the margins for the page count, every font embedded, images at 300 ppi, the page count for the trim and paper, a locked file) with the spine width and full cover size KDP's template will ask for (`--cover` checks the cover); `pace`: a manuscript's words a day lately against the words a day needed to make its date, with the chapters left (the weekly review gives it); `blurbs` (1.8.33): the endorsements for each book, who was asked and when, the reply, and the quote approved, with the ask, the follow-up, and the thank-you drafted (never sent; counts only in briefs); `freeze` (1.8.40): the manuscript locked at a named milestone, and every paragraph changed since listed by chapter as a second-proof checklist; `rights` (1.8.40): the rights and permissions log, the quotations, songs and poems, images, and each Bible translation's verses and share of the text against its publisher's limit, each permission's edition, uses, languages, and expiry, with a use outside them flagged; `audiocheck` (1.8.42) checks an audiobook's files against ACX's audio requirements before you upload: RMS, peaks, the noise floor, room tone and spacing, MP3 at 192 kbps or more CBR 44.1 kHz, one channel format, 120 minutes a file, file names, the retail sample; `narration` (1.8.46) lines a transcript of the recording up with the manuscript for a pickup list (sentences left out, lines read twice, likely substitutions), `chapters` checks the audiobook's files against the table of contents, `editions` lists what changed between two editions and drafts the reader's guide to it, and `style` keeps a series' style sheet and checks manuscripts against it, quotations left alone; personal, never tagged work; `sign` (1.8.47) gives short messages to write by hand in a book at a signing or in one you mail, for the person and the occasion, none repeated until the others are used, with an offline page of them for a phone or a printer; `studio` turns a timed sample of your own reading into studio time for each chapter, with retakes and breaks counted apart; `copies`, `price`, `table`, and `order` (1.8.48): your own copies by title and what each cost you, a price and royalty what-if by KDP's published rates, a signing table's list and price sign and what sold, and books bought from you directly, with the packing slip and label; `bible SERIES scene` and `timeline` (1.8.49) put the series' scenes in story order and flag one set before what it depends on, `refs` finds scripture references that can't exist, and `proofs` checks each proofreader's corrections, by page and paragraph, against the next proof; and, since 1.9.1, `names` to practice before recording, the cover's `promises` tied to the book, `stories` told twice, a reading `group`'s plan, edits you `declined`, the `also` in this series page checked in each book, the store `listing` against your copy, a discussion guide (`discuss`), and a `press` page; and, since 1.9.2, `ripple` (what a chapter edit or a move touches), `concerns` (advance readers' comments by passage, shared trouble apart from opposite wishes), `outreach` (churches, bookstores, and libraries, with pitches drafted), and `index` (each index entry against the proof); `courtesy` keeps complimentary copies and stops a second one to the same person, and `signatures` estimates the blank pages at each trim (1.9.3)",
       "session": {
         "allow": ["", "*"],
         "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.",
@@ -282,7 +291,7 @@
     {
       "name": "kit-lent",
       "area": "day",
-      "help": "Lent and borrowed (1.9.1): what's out with friends and what's theirs with you, and since when, with a friendly reminder drafted (never sent); the brief says when something you borrowed is due back",
+      "help": "Lent and borrowed (1.9.1): what's out with friends and what's theirs with you, and since when, with a friendly reminder drafted (never sent); the brief says when something you borrowed is due back; `returns` follows a purchase going back, from the last day to the refund (1.9.3)",
       "changes": "the list of things lent and borrowed",
       "session": {
         "allow": ["", "*"],
@@ -292,7 +301,7 @@
     {
       "name": "kit-meals",
       "area": "day",
-      "help": "The week's meals and one list (1.9.1): a meal for each evening from the ones you make, set against the evenings you're out and your rest day, and one grocery list by aisle with the amounts added up",
+      "help": "The week's meals and one list (1.9.1): a meal for each evening from the ones you make, set against the evenings you're out and your rest day, and one grocery list by aisle with the amounts added up; `opened` puts the meals that use an opened package first (1.9.3)",
       "changes": "the meal plan",
       "session": {
         "allow": ["", "*"],
@@ -312,26 +321,15 @@
     {
       "name": "kit-library",
       "area": "day",
-      "help": "Catalogs folders you choose (collections): tags, full-text and scripture search, scanned PDFs read on the Mac; delivers finished work to an output folder, mirrored to a synced folder if you like (Claude Code asks before mirror and fetch; work and confidential material is never mirrored)",
+      "help": "Catalogs folders you choose (collections): tags, full-text and scripture search, scanned PDFs read on the Mac; delivers finished work to an output folder, mirrored to a synced folder if you like (Claude Code asks before mirror and fetch; work and confidential material is never mirrored); `outbox` is what's finished and hasn't arrived, and why (1.9.3)",
       "session": {
-        "allow": [
-          "search *", "find *", "show *", "recent *", "collections *", "tags *", "rules *", "output *", "status *",
-          "--check *", "deliver *", "index *", "flush *", "", "search", "find", "recent", "collections", "tags",
-          "output", "status", "--check"
-        ],
+        "allow": ["search *", "find *", "show *", "recent *", "collections *", "tags *", "rules *", "output *", "status *", "--check *", "deliver *", "index *", "flush *", "", "search", "find", "recent", "collections", "tags", "output", "status", "--check", "outbox"],
         "allow_why": "Finding and reading cataloged documents, refreshing the catalog, and delivering finished work to the output folder (which never overwrites without --replace); the reading commands are listed with nothing after them too.",
-        "ask": [
-          "add *", "remove *", "about *", "tag *", "untag *", "rule *", "unrule *", "exclude *", "include *",
-          "define *", "mirror", "mirror *", "fetch *"
-        ],
+        "ask": ["add *", "remove *", "about *", "tag *", "untag *", "rule *", "unrule *", "exclude *", "include *", "define *", "mirror", "mirror *", "fetch *"],
         "ask_why": "Changing what the library catalogs (collections, tags, rules, exclusions) asks first; copying to the phone mirror (iCloud) and staging a file to text both send files off the Mac, so they ask too.",
         "retired_allow": ["mirror *", "fetch *"]
       },
-      "changes": {
-        "deliver": "the library's output folder",
-        "index": "the library's catalog",
-        "flush": "the library's catalog"
-      }
+      "changes": {"deliver": "the library's output folder", "index": "the library's catalog", "flush": "the library's catalog"}
     },
     {
       "name": "kit-textback",
@@ -581,10 +579,10 @@
     {
       "name": "kit-glossary",
       "area": "arch",
-      "help": "Glossary keeper per project (`PROJECT/glossary.md`: term, meaning, also written, avoid, source): `build --write` starts one from the project's documents, `add`/`remove` keep it, `check` finds terms spelled several ways, a form to avoid, an acronym expanded differently across documents, acronyms missing from the glossary, and glossary terms no document uses; `table PROJECT [DOC]` gives a paste-ready glossary table; `insert PROJECT DOC --out NEW` puts the terms DOC uses into a copy of it, in place of its Glossary table or as a new section (Word or Markdown; DOC is never changed). kit-acronyms reads it first; `retired` finds old system, team, and product names in a document, with the current ones (1.9.1)",
+      "help": "Glossary keeper per project (`PROJECT/glossary.md`: term, meaning, also written, avoid, source): `build --write` starts one from the project's documents, `add`/`remove` keep it, `check` finds terms spelled several ways, a form to avoid, an acronym expanded differently across documents, acronyms missing from the glossary, and glossary terms no document uses; `table PROJECT [DOC]` gives a paste-ready glossary table; `insert PROJECT DOC --out NEW` puts the terms DOC uses into a copy of it, in place of its Glossary table or as a new section (Word or Markdown; DOC is never changed). kit-acronyms reads it first; `retired` finds old system, team, and product names in a document, with the current ones (1.9.1); `page` makes one page of only the terms a draft uses, for a reader outside the team (1.9.3)",
       "changes": "the project's glossary, and a new copy of a document (never the original)",
       "session": {
-        "allow": ["show *", "check *", "table *", "retired"],
+        "allow": ["show *", "check *", "table *", "retired", "page *"],
         "allow_why": "Its reading commands; build, add, and remove change the glossary only with --write, so Claude Code asks."
       }
     },
@@ -730,9 +728,9 @@
     {
       "name": "kit-diaglint",
       "area": "arch",
-      "help": "Checks draw.io and Visio diagrams against your team's diagramming standard (a JSON rules file): palette, fonts, title block, legend, line types, connectors, shapes, view labels; `single` finds the boxes and links whose loss stops the service, and `flows` each arrow's data class, encryption, and control (1.9.2)",
+      "help": "Checks draw.io and Visio diagrams against your team's diagramming standard (a JSON rules file): palette, fonts, title block, legend, line types, connectors, shapes, view labels; `single` finds the boxes and links whose loss stops the service, and `flows` each arrow's data class, encryption, and control (1.9.2); `arrows` lists the ones with no purpose, direction, or interface named (1.9.3)",
       "session": {
-        "allow": ["single *", "flows *"],
+        "allow": ["single *", "flows *", "arrows *"],
         "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed."
       }
     },
@@ -899,9 +897,9 @@
     {
       "name": "kit-cmdb",
       "area": "arch",
-      "help": "The CMDB counts a document cites (1.8.40), each kept with the filter that gives it (`cite`), counted again against each new export of the CMDB (`snapshot` a CSV, or CMDB_EXPORT or CMDB_EXPORT_CMD each week), with the change since the document and since the last snapshot flagged at CMDB_DRIFT_PCT (`check`), and `diff` between two snapshots: rows added, removed, and changed, and the counts by a column; the weekly review says which cited counts drifted. Work content in the library; the CMDB is never changed; a key on more than one row is reported as unresolved, and `--key` takes two columns (1.8.46); `diagram` checks a diagram and the inventory both ways, and `domains` keeps the directory domains (1.9.2)",
+      "help": "The CMDB counts a document cites (1.8.40), each kept with the filter that gives it (`cite`), counted again against each new export of the CMDB (`snapshot` a CSV, or CMDB_EXPORT or CMDB_EXPORT_CMD each week), with the change since the document and since the last snapshot flagged at CMDB_DRIFT_PCT (`check`), and `diff` between two snapshots: rows added, removed, and changed, and the counts by a column; the weekly review says which cited counts drifted. Work content in the library; the CMDB is never changed; a key on more than one row is reported as unresolved, and `--key` takes two columns (1.8.46); `diagram` checks a diagram and the inventory both ways, and `domains` keeps the directory domains (1.9.2); `owners` finds services that changed hands between two exports, and the documents that still name who had them (1.9.3)",
       "session": {
-        "allow": ["cites", "cites *", "check", "diff", "diff *", "brief", "diagram *", "domains", "domains *"],
+        "allow": ["cites", "cites *", "check", "diff", "diff *", "brief", "diagram *", "domains", "domains *", "owners *"],
         "allow_why": "Its reading commands: the counts cited, the check against the latest snapshot, and the difference between snapshots; cite, uncite, snapshot, and check --write change the library, so they ask."
       },
       "changes": {
@@ -1039,9 +1037,9 @@
     {
       "name": "kit-lifecycle",
       "area": "arch",
-      "help": "End-of-support early warning from an inventory and sourced dates: past, extended (inside paid extended support), urgent, warning; a data-quality section; `--import` turns a CMDB export into the inventory; `standards` finds what cites a standard's old version, and `retire` follows a service until nothing uses it (1.9.2)",
+      "help": "End-of-support early warning from an inventory and sourced dates: past, extended (inside paid extended support), urgent, warning; a data-quality section; `--import` turns a CMDB export into the inventory; `standards` finds what cites a standard's old version, and `retire` follows a service until nothing uses it (1.9.2); `used` keeps a standard's first real use, and `unused` the ones nobody has used in two cycles (1.9.3)",
       "session": {
-        "allow": ["standards", "standards *", "retire", "retire *"],
+        "allow": ["standards", "standards *", "retire", "retire *", "used *", "unused"],
         "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed."
       },
       "changes": {"standards": "the standards kept", "retire": "the retirement list"}
@@ -1068,9 +1066,9 @@
     {
       "name": "kit-roadmap",
       "area": "arch",
-      "help": "Drafts a 1-to-3-year technology roadmap; `estimates` shows why a project's estimate changed, and each jump nobody has explained (1.9.2)",
+      "help": "Drafts a 1-to-3-year technology roadmap; `estimates` shows why a project's estimate changed, and each jump nobody has explained (1.9.2); `basis` says what each estimate rests on, finished work like it or a guess, and `finished` keeps what one took (1.9.3)",
       "session": {
-        "allow": ["estimates", "estimates *"],
+        "allow": ["estimates", "estimates *", "basis", "finished *"],
         "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed."
       },
       "changes": {"estimates": "the estimates kept"}
@@ -1402,11 +1400,31 @@
     {
       "name": "kit-tasks",
       "area": "ops",
-      "help": "What Kit is doing now, several of its commands at once, and where its runs get in each other's way (1.9.2): `run` starts only commands your settings already allow, `waits` is who waited for whom, and `wasted` is what runs often and says nothing",
+      "help": "What Kit is doing now, several of its commands at once, and where its runs get in each other's way (1.9.2): `run` starts only commands your settings already allow, `waits` is who waited for whom, and `wasted` is what runs often and says nothing; `follow` shows a run's steps as they finish, and `stop` ends one cleanly (1.9.3)",
       "session": {
-        "allow": ["", "waits", "waits *", "wasted", "wasted *", "run *"],
+        "allow": ["", "waits", "waits *", "wasted", "wasted *", "run *", "follow", "follow *", "stop", "stop morning"],
         "allow_why": "It reads Kit's logs; `run` refuses any command Claude Code would ask about first, by your own settings, and anything that isn't one of Kit's."
       }
+    },
+    {
+      "name": "kit-logs",
+      "area": "ops",
+      "help": "Kit's logs (1.9.3): the largest and any growing fast, each trimmed past LOG_LIMIT_MB with two compressed copies kept; the errors commands went on from without a word, by where and how often; and `quiet` runs a program with its repeated lines folded to a count; `waits` says which commands waited for another, and how long",
+      "session": {
+        "allow": ["", "errors", "errors *", "trim", "waits"],
+        "allow_why": "It reads Kit's own records and logs; what it keeps is its own state, and nothing is sent."
+      },
+      "changes": {"trim": "compresses a log past the limit and starts it again"}
+    },
+    {
+      "name": "kit-upgrades",
+      "area": "ops",
+      "help": "What Kit stands on (1.9.3): the versions of macOS, Python, and Claude Code, a check of the schedules, permissions, hooks, and connectors the first day one is new, which Python the scheduled runs use, and the optional packages with their known security problems",
+      "session": {
+        "allow": ["", "check", "python", "packages", "packages --online"],
+        "allow_why": "It runs the health check's own reading parts; --online sends only package names and versions to osv.dev."
+      },
+      "changes": {"check": "when it last looked (.install/state)", "python": "which Python the scheduled runs use"}
     },
     {
       "name": "kit-quietday",
@@ -1567,18 +1585,10 @@
     {
       "name": "kit-undo",
       "area": "ops",
-      "help": "Puts back what a Kit command changed (1.9.0): every command keeps a copy of each file in Kit's folder just before changing it, for UNDO_DAYS (14). `kit-undo` lists the last changes, `last` shows what putting the newest back would do and `last --yes` does it, `show ID` names the files; a file something changed since is left alone unless you say `--anyway`. It can't call back what left Kit: a text, an opened draft, a release",
-      "changes": {
-        "forget": "the copies kept for undoing"
-      },
+      "help": "Puts back what a Kit command changed (1.9.0): every command keeps a copy of each file in Kit's folder just before changing it, for UNDO_DAYS (14). `kit-undo` lists the last changes, `last` shows what putting the newest back would do and `last --yes` does it, `show ID` names the files; a file something changed since is left alone unless you say `--anyway`. It can't call back what left Kit: a text, an opened draft, a release; `session` puts back all that one conversation, or one scheduled run, changed (1.9.3)",
+      "changes": {"forget": "the copies kept for undoing"},
       "session": {
-        "allow": [
-          "",
-          "list",
-          "list *",
-          "show *",
-          "last"
-        ],
+        "allow": ["", "list", "list *", "show *", "last", "session", "session --run"],
         "allow_why": "They only read the copies Kit kept; putting files back needs --yes, which asks."
       }
     },
@@ -1643,7 +1653,11 @@
     {
       "name": "kit-cost",
       "area": "ops",
-      "help": "What scheduled runs cost, by run and model, against an optional monthly budget; `limit` shows a recorded Claude usage limit (the scheduled runs stand down until its reset) and spend against `USAGE_LIMIT_MONTHLY_USD`; `limit clear` lets them go ahead early; `tasks` estimates what each IA, GDS, deck, or other document cost in model use, from Claude Code's transcripts, by document and project"
+      "help": "What scheduled runs cost, by run and model, against an optional monthly budget; `limit` shows a recorded Claude usage limit (the scheduled runs stand down until its reset) and spend against `USAGE_LIMIT_MONTHLY_USD`; `limit clear` lets them go ahead early; `tasks` estimates what each IA, GDS, deck, or other document cost in model use, from Claude Code's transcripts, by document and project; `sections` is about what each part of the brief costs (1.9.3)",
+      "session": {
+        "allow": ["sections", "sections *"],
+        "allow_why": "It reads the ledger and the briefs."
+      }
     },
     {
       "name": "kit-expiry",
@@ -1712,6 +1726,18 @@
       "help": "Shows what's new on GitHub; `--apply` moves your clone and reinstalls, or just reinstalls when the clone is current but the install isn't; `--reinstall` reinstalls anyway. `--zip FILE` checks a release zip (for installs with no clone) and shows what it would change; `--zip FILE --apply` installs it and keeps it for rollback; the zip's signature (`--sig`, else FILE.sig beside it) is checked against RELEASE_SIGNERS or RELEASE_CA: one that doesn't check out always refuses, and RELEASE_REQUIRE_SIGNATURE=\"on\" refuses an unsigned zip or an untrusted signer. `--files` (1.9.0) is a targeted update: only the files that changed, each checked first, with your own edits merged or left alone, agents' model lines kept, and the permission rules the version adds listed for your yes (`--files --rules --yes`); `--files-back` undoes it. `--losing VERSION` (1.9.0) names the records an older version couldn't keep, before a rollback"
     },
     {
+      "name": "kit-formats",
+      "area": "ops",
+      "help": "Numbered changes to the shape of Kit's records, each able to run backward (1.9.3): an update does the new ones, and `down` undoes them before going back to an older Kit, listing what can't be carried back",
+      "session": {
+        "allow": ["", "up", "down *"],
+        "allow_why": "Without --yes they only show what would change.",
+        "ask": ["*--yes*"],
+        "ask_why": "--yes rewrites Kit's records (a copy of each is kept)."
+      },
+      "changes": {"up": "with --yes, the records whose shape is old", "down": "with --yes, the records a newer step changed"}
+    },
+    {
       "name": "kit-version",
       "area": "ops",
       "help": "Installed version and commit, and whether GitHub is ahead"
@@ -1728,9 +1754,9 @@
     {
       "name": "kit-commands",
       "area": "ops",
-      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge; `needs NAME` (1.8.48) lists what one command needs, read from its code: files, settings, programs, and the ones it can do without; `contracts` (1.8.49) runs an example of every JSON answer another command reads, and says when one stops keeping its promise; `retire` (1.9.0) reports what could go: commands that read as if they do the same job, ones nobody and nothing has called lately, and hooks that never have anything to say, with an alias and a grace period proposed for each; `desk` makes a new private desk: its command, folder, brief line, test, and place on the privacy map (1.9.2)",
+      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge; `needs NAME` (1.8.48) lists what one command needs, read from its code: files, settings, programs, and the ones it can do without; `contracts` (1.8.49) runs an example of every JSON answer another command reads, and says when one stops keeping its promise; `retire` (1.9.0) reports what could go: commands that read as if they do the same job, ones nobody and nothing has called lately, and hooks that never have anything to say, with an alias and a grace period proposed for each; `desk` makes a new private desk: its command, folder, brief line, test, and place on the privacy map (1.9.2); `cost` counts what a command takes to keep (1.9.3)",
       "session": {
-        "allow": ["", "list", "list *", "show *", "check", "check *", "usage", "usage *", "contracts", "retire", "retire *"],
+        "allow": ["", "list", "list *", "show *", "check", "check *", "usage", "usage *", "cost *", "contracts", "retire", "retire *"],
         "allow_why": "Listing, showing, checking, and the usage report only read the registry, the files written from it, and your session and shell history; sync writes a clone's files, so Claude Code asks."
       },
       "changes": {"desk": "a new desk's files"}

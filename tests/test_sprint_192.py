@@ -215,7 +215,7 @@ import kit_audience  # noqa: E402
 check("plants" in str(kit_audience.declared_private(kit)), "and texts and other models can't read it", kit_audience.declared_private(kit))
 check(run("kit-commands", "desk", "plants", "--about", "again")[0] == 1, "never over one that's there")
 files = {"a.json": json.dumps({"rows": [{"n": i} for i in range(40)]}), "b.csv": "n\n" + "".join(f"{i}\n" for i in range(30))}
-got, tries, whole = ks.smallest(files, lambda f: any(r["n"] == 17 for r in json.loads(f["a.json"])["rows"]) and "\n9\n" in f["b.csv"])
+got, tries, whole = __import__("kit_support").smallest(files, lambda f: any(r["n"] == 17 for r in json.loads(f["a.json"])["rows"]) and "\n9\n" in f["b.csv"])
 check(json.loads(got["a.json"])["rows"] == [{"n": 17}] and got["b.csv"] == "n\n9\n" and whole and tries < 200, "the smallest example that still fails", (got, tries))
 put("artifacts/atlas/drafts/GDS v1.0.md", "# Atlas\n\nThe quorum lives in two sites.\n", lib)
 put("artifacts/atlas/notes.txt", "Lunch </script> notes\n", lib)

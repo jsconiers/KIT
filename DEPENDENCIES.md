@@ -97,6 +97,8 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-settings` | Python 3.8 | Same code | Edit `.install/shared/morning/config` by hand |
 | `kit-stakeholders` | Python 3.8; the demand register, minutes, status reports, intake notes; for `--prep`, kit-questions, kit-digest, and kit-decisions beside it | Same code | Fill the stakeholder map template by hand |
 | `kit-update` | Python 3.8; git and the repo clone (`--zip`: a release zip, no git; checking its signature needs kit_sign.py and openssl, or PowerShell on Windows) | Same code | Rerun the installer from the repo, or unzip a release and run its installer |
+| `kit` | Python 3.8 (standard library only); zsh, bash, or PowerShell for the Tab key | Same code | Use the full names |
+| `kit-formats` | Python 3.8 (standard library only) | Same code | None needed until a release brings a step |
 | `kit-viewpoints` | Python 3.8; kit-drawio; pdftotext for PDFs (optional) | Same code | Draw the viewpoints by hand |
 | `kit-sizing` | Python 3.8 | Same code | Size by hand from the template |
 | `kit-diagram-diff` | Python 3.8 | Same code | Compare diagrams by eye |
@@ -152,6 +154,8 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-incidents` | Python 3.8 (standard library only); the notes and exports you give it; time zones as `kit-golive` | Same code | Give times in UTC |
 | `kit-interface` | Python 3.8 (standard library only); PyYAML only to read a .yaml file | Same code | Save the file as JSON |
 | `kit-tasks` | Python 3.8 (standard library only); Kit's own logs; your Claude Code settings, to know what may run | Same code; the next start is read from Task Scheduler where it can be | Run the commands one at a time |
+| `kit-upgrades` | Python 3.8 (standard library only); the health check (doctor.py); osv.dev for `packages --online` only | Same code; `python use` is the Mac's alone (Windows has py.ini) | Run doctor.py by hand after an upgrade |
+| `kit-logs` | Python 3.8 (standard library only); Kit's logs folder | Same code | Remove an old log by hand |
 | `kit-author` | Python 3.8; Kit's `author/` folder; the manuscripts as Markdown, Word, or text for the series bible check (`shared/kit_doctext.py`); Poppler (`pdfinfo`, `pdffonts`, `pdfimages`, `pdftotext`) for `printcheck` (`shared/kit_printcheck.py`); for `audiocheck` (1.8.42, `shared/kit_audiocheck.py`), ffmpeg or macOS's own afconvert to decode MP3s (WAV masters are read as they are; with neither, an MP3's encoding is still checked and its levels skipped); numpy only makes it faster | Same code; tested on Windows in CI | Keep the launch checklist, the series facts, and the royalty totals by hand; check the print PDF with KDP's and IngramSpark's own previewers |
 | `kit-techdebt` | Python 3.8; the library root (the register is `tech-debt.md` in the radar folder, started from the template); kit-lifecycle's summary and kit-exceptions' register for the ranking (optional) | Same code; tested on Windows in CI | Keep the register by hand from `templates/tech-debt-register-template.md` |
 | `kit-calcache` | Python 3.8; a calendar JSON command (`CALENDAR_CACHE_CMD` or `CALENDAR_JSON_CMD`) to save a copy | Same code | The brief has no calendar when Outlook doesn't answer |

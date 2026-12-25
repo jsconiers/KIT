@@ -55,6 +55,10 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_closed  # noqa: E402
+import kit_logs  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 INSTALL = KIT / ".install"
 SHARED = pathlib.Path(__file__).resolve().parent.parent          # .install/shared
@@ -70,6 +74,7 @@ def untrusted():
         import kit_untrusted
         return kit_untrusted
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return None
 
 
@@ -102,11 +107,7 @@ PATH = (f"{pathlib.Path.home()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr
 TRIGGER = re.compile(r"^\s*kit\b[\s,:;.!-]*(.*)$", re.I | re.S)
 PREFIX = "Kit · "
 # Kit's folders closed to texted questions; kit-library's text-safe mode keeps the same list.
-TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
-               "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos",
-               "binder", "credit", "household", "offline",
-               "quarter", "career", "threads", "papers")
+TEXT_CLOSED = kit_closed.FOLDERS
 SAFE_ENV = {"KIT_LIBRARY_SAFE": "1"}
 DRY = False          # kit-textback test: nothing is sent, confirmed, or changed
 # Subcommands that only read; under a dry run anything else is described instead of run.
@@ -238,6 +239,7 @@ def record_sent(text, source="reply"):
         import kit_texts
         kit_texts.log_text(text, source)
     except Exception:  # noqa: BLE001 - the copy never stops a reply
+        kit_logs.note()
         pass
 
 
@@ -1510,6 +1512,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

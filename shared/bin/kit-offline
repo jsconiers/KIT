@@ -9,13 +9,15 @@ pick beside it, and a list of the links in them that would still need one.
 The folder is offline/DATE in Kit's folder: open day.html there, or copy the whole folder to your phone or a drive before you
 leave. day.html has the day's appointments (with each place and any phone number in it), your to-dos due by then, that day's
 morning brief when there is one, the files, and "Needs a connection": each link in the appointments and the files. Nothing is
-fetched and nothing is sent. The files are copies: a change you make there doesn't come back on its own.
+fetched and nothing is sent. The files are copies: a change you make there doesn't come back on its own. Making the day again keeps
+what you've added to the folder, or changed in it.
 
 What's left out, and said: a file from one of Kit's confidential folders (care notes, letters, the binder, and any folder you've
 declared private or care). offline/ is readable only by you, never goes in Kit's history, and is closed to texts and chats.
 --json FILE and --ics FILE read the calendar from a file. Works the same on macOS and Windows.
 """
 import datetime as dt
+import hashlib
 import html
 import json
 import os
@@ -102,9 +104,10 @@ def cmd_make(argv):
             why = "it's over 200 MB"
         (left if why else picked).append((p, why))
     evs, problem = events(day, js, ics)
-    out = TOP / day.isoformat()
+    done_at, out = TOP / day.isoformat(), TOP / f".making-{day.isoformat()}"
+    mend(done_at)
     if out.exists():
-        shutil.rmtree(out)                         # the last one Kit made for this day
+        shutil.rmtree(out)                         # one that never finished
     if not TOP.exists():
         TOP.mkdir(parents=True, mode=0o700 if os.name != "nt" else 0o777)
         desk.write_private(TOP / ".gitignore", "*\n")
@@ -158,14 +161,69 @@ def cmd_make(argv):
         inner = re.search(r"(?s)<main[^>]*>(.*)</main>", kit_readable.page(kd.read(brief), day))
         body.append("<h2>That day's brief</h2>" + re.sub(r"<(/?)h[1-6]\b[^>]*>", r"<\1h3>", inner.group(1)) if inner else "")
     desk.write_private(out / "day.html", desk.page(f"{day:%A}, {kd.fmt(day)}", "\n".join(b for b in body if b)))
+    yours = finish(out, done_at)
     print(f"Saved offline/{day.isoformat()}/day.html: {desk.plural(len(evs), 'appointment')}, {desk.plural(len(todo), 'to-do')}, "
           f"{desk.plural(len(picked), 'file')}; {desk.plural(len(seen), 'link')} would still need a connection.")
+    if yours:
+        print(f"Your own files are still there: {', '.join(yours[:6])}{' and more' if len(yours) > 6 else ''}.")
     if problem:
         print(problem)
     for p, why in left:
         print(f"Left out {p.name}: {why}.")
     print("Copy the folder to your phone or a drive before you go, and open day.html there.")
     return 0
+
+
+MADE = ".kit-made.json"                      # what Kit put in the folder, each with its digest (1.9.3)
+
+
+def digest(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def made_in(folder):
+    """({name: digest} of what Kit put there, the names of what's yours: added, or changed since)."""
+    try:
+        got = json.loads((folder / MADE).read_text(encoding="utf-8"))
+        got = got if isinstance(got, dict) else {}
+    except (OSError, ValueError):                  # made before 1.9.3: its page is Kit's, and the rest is kept
+        got = {"day.html": digest(folder / "day.html")} if (folder / "day.html").is_file() else {}
+    here = [p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() or p.is_symlink()]
+    return got, sorted(n for n in here if n not in (MADE, ".DS_Store") and ((folder / n).is_symlink() or got.get(n) != digest(folder / n)))
+
+
+def mend(folder):
+    """A run that stopped between the two moves below: the folder as it was."""
+    old = folder.with_name(f".old-{folder.name}")
+    if old.exists() and not folder.exists():
+        old.rename(folder)
+    elif old.exists():
+        shutil.rmtree(old)
+
+
+def finish(new, folder):
+    """NEW takes FOLDER's place, with what you'd added or changed there carried over; the one before is there until it has."""
+    new_names = {p.relative_to(new).as_posix(): digest(p) for p in new.rglob("*") if p.is_file()}
+    yours = []
+    if folder.is_dir():
+        for n in made_in(folder)[1]:
+            src, to = folder / n, new / n
+            if not src.is_symlink() and new_names.get(n) == digest(src):
+                continue
+            k = 1
+            while to.exists() or to.is_symlink():
+                k += 1
+                to = (new / n).with_name(f"{pathlib.Path(n).stem}-yours{'' if k == 2 else k - 1}{pathlib.Path(n).suffix}")
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, to, follow_symlinks=False)
+            yours.append(to.relative_to(new).as_posix())
+    desk.write_private(new / MADE, json.dumps(new_names, indent=1) + "\n")
+    old = folder.with_name(f".old-{folder.name}")
+    if folder.exists():
+        folder.rename(old)
+    new.rename(folder)
+    shutil.rmtree(old, ignore_errors=True)
+    return yours
 
 
 def folders():
@@ -189,14 +247,27 @@ def cmd_remove(argv):
     gone = [p for p in folders() if (dt.date.fromisoformat(p.name) < t if argv[0] == "old" else p.name == desk.day_of(argv[0]).isoformat())]
     if not gone and argv[0] != "old":
         gone = [p for p in folders() if p.name == desk.day_of(argv[0], past=True).isoformat()]
+    kept = 0
     for p in gone:
-        shutil.rmtree(p)
-    print(f"Took away {desk.plural(len(gone), 'day folder')}.")
+        yours = made_in(p)[1]
+        if not yours:
+            shutil.rmtree(p)
+            continue
+        kept += 1
+        for x in sorted(p.rglob("*"), reverse=True):
+            if x.is_file() and not x.is_symlink() and x.relative_to(p).as_posix() not in yours:
+                x.unlink()
+            elif x.is_dir() and not any(x.iterdir()):
+                x.rmdir()
+        print(f"{p.name}: kept, with only what's yours in it: {', '.join(yours[:6])}{' and more' if len(yours) > 6 else ''}.")
+    print(f"Took away {desk.plural(len(gone) - kept, 'day folder')}.")
     return 0
 
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.none("copies of files that are still where they came from")
     except ImportError:

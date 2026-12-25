@@ -78,6 +78,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import kit_save  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHARED = os.path.dirname(HERE)
 BIN = os.path.join(SHARED, "bin")
@@ -459,10 +462,7 @@ def write_draft(kit, a, text):
     if os.path.exists(path):
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + f".{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    kit_save.text(path, text)
     a["draft_sha"] = sha(text)
 
 
@@ -653,10 +653,7 @@ def preview_lines(state, only=None):
 
 
 def save_state(path, state):
-    tmp = path + f".{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=1, sort_keys=True, default=str)
-    os.replace(tmp, path)
+    kit_save.text(path, json.dumps(state, indent=1, sort_keys=True, default=str))
 
 
 def compute(kit, now, only=None, track=True, todo=DEFAULT_TODO, dashboard=True):

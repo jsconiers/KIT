@@ -43,9 +43,11 @@ One audience decision for every outbound field (1.8.41):
 """
 import datetime as dt
 import json
-import os
 import pathlib
 import re
+import kit_save
+import kit_day
+import kit_closed
 
 AUDIENCES = ("work", "mixed", "personal", "church", "care", "kit", "private")
 
@@ -76,6 +78,7 @@ BUILTIN_EXTRAS = {
     "lent": "personal", "purchases": "personal", "model-changes": "kit",   # 1.9.1
     "threads": "private", "later": "mixed", "promises": "mixed", "kept-answers": "mixed",   # 1.9.2
     "assumptions": "work", "retirements": "work", "sweep": "kit",
+    "upgrades": "kit", "outbox": "mixed", "logs": "kit", "packages": "kit",   # 1.9.3
     "canaries": "kit", "privacy": "kit", "retire": "kit", "trials": "kit",   # 1.9.0
 }
 
@@ -325,12 +328,7 @@ def write_record(kit, run, day=None):
     rec = record(kit, run, day)
     p = record_path(kit, run)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(rec, f, indent=1, ensure_ascii=False)
-        f.write("\n")
-    os.replace(str(tmp), str(p))
+    kit_save.as_json(p, rec, 0o600, ensure_ascii=False)
     return rec
 
 
@@ -355,18 +353,12 @@ def extras_for(kit, run=None, day=None):
 
 def day_of(name):
     """The date in a brief's file name (2026-12-21.md, weekly-2026-12-21.md), or None."""
-    m = re.search(r"(\d{4}-\d{2}-\d{2})", str(name))
-    try:
-        return dt.date.fromisoformat(m.group(1)) if m else None
-    except ValueError:
-        return None
+    return kit_day.within(name)
 
 
 # Kit's confidential folders: nothing in them goes to another model (a second opinion, a model lane). One list for
 # every place a file could leave by (1.8.41: kit-lane read any file it was given, and prayer requests weren't on it).
-PROTECTED_FOLDERS = ("care", "church/prayer", "letters/signature", "feedback", "memory/personal", "journal",
-                     "receipts", "binder", "credit", ".install", "decision-journal", "memos", "inbox/memos",
-                     "household", "offline", "quarter", "career", "threads", "papers")
+PROTECTED_FOLDERS = kit_closed.TO_MODELS
 
 
 def declared_private(kit):

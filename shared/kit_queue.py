@@ -15,6 +15,7 @@ import re
 import stat
 import tempfile
 import time
+import kit_day
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 QUEUE = KIT / "QUEUE.md"
@@ -32,10 +33,7 @@ def fmt(d):
 
 
 def parse_date(s):
-    try:
-        return dt.datetime.strptime(s, "%d-%b-%Y").date()
-    except (TypeError, ValueError):
-        return None
+    return kit_day.whole(s)
 
 
 # ---------------------------------------------------------------- structure
@@ -588,8 +586,11 @@ def row_identity(lines, it):
     text = "\n".join(lines[it["line"]:it["end"] if not it["parent"] else it["line"] + 1])
     return {"occurrence": next((k for k, o in enumerate(same, 1) if o["line"] == it["line"]), 1),
             "of": len(same), "digest": hashlib.sha1(text.encode("utf-8")).hexdigest()[:16],
-            "core": hashlib.sha1(re.sub(r"(?: \(|, )updated " + DATE + r"\)?", "", text.replace(")", "")).encode("utf-8")
-                                 ).hexdigest()[:16], "work": "[work]" in lines[it["line"]].lower()}
+            "core": hashlib.sha1(re.sub(r" \(updated " + DATE + r"\)|, updated " + DATE + r"(?=\))", "", text).encode("utf-8")
+                                 ).hexdigest()[:16],
+            # as it was worked out before 1.9.3, without any bracket at all: for a key kept then
+            "core_was": hashlib.sha1(re.sub(r"(?: \(|, )updated " + DATE + r"\)?", "", text.replace(")", "")).encode("utf-8")
+                                     ).hexdigest()[:16], "work": "[work]" in lines[it["line"]].lower()}
 
 
 def exact_row(lines, r):
@@ -611,12 +612,16 @@ def settled_key(r):
 def keep_key(e):
     """The key a kept verdict is remembered by (1.8.48): this row and the evidence that it's done. Its "updated" stamp
     doesn't count (keeping it adds one); new evidence, or a change to what it says, asks again."""
-    return "kept||" + "||".join([settled_key(e["item"]), e["item"].get("core") or "", e.get("evidence") or ""])
+    return _kept(e, "core")
+
+
+def _kept(e, which):
+    return "kept||" + "||".join([settled_key(e["item"]), e["item"].get(which) or "", e.get("evidence") or ""])
 
 
 def was_kept(e, ignore):
-    """Whether an entry was kept. A key from before 1.8.48 counts only while one open row has that title."""
-    return keep_key(e) in ignore or settled_key(e["item"]) in ignore and e["item"].get("of", 1) == 1
+    """Whether an entry was kept. A key from before 1.9.3, or before 1.8.48, counts only while one open row has that title."""
+    return keep_key(e) in ignore or e["item"].get("of", 1) == 1 and (_kept(e, "core_was") in ignore or settled_key(e["item"]) in ignore)
 
 
 def notice_key(e):

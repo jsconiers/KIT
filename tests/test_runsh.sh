@@ -16,10 +16,10 @@ KIT="$S/home/Claude/Agents/kit"
 M="$KIT/.install/shared/morning"
 mkdir -p "$M" "$KIT/.install/logs" "$KIT/briefs" "$S/home/.local/bin"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$M/"
-cp "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
+cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
 mkdir -p "$KIT/.install/shared/bin"   # the table of sections both platforms run from (1.9.0)
 cp "$HERE/shared/bin/kit-briefprep" "$KIT/.install/shared/bin/"
-cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
+cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 run() { HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" "$1" >/dev/null 2>&1; }
 fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/briefs/"*-text*.txt; }
@@ -124,7 +124,7 @@ mv "$S/kit_permissions.saved" "$KIT/.install/shared/kit_permissions.py"
 printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 mkdir -p "$KIT/.install/brief.d"
 printf '#!/bin/sh\ntouch "%s/hook-ran"\necho Hook\n' "$S" > "$KIT/.install/brief.d/40-marker"; chmod +x "$KIT/.install/brief.d/40-marker"
-mkdir -p "$KIT/.install/logs/.run.lock"; sleep 60 & HOLDER=$!; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"
+mkdir -p "$KIT/.install/logs/.run.lock"; sleep 200 & HOLDER=$!; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"
 echo weekly > "$KIT/.install/logs/.run.lock/mode"
 fresh; rm -f "$S/hook-ran"; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
 grep -q "waiting for another run (weekly) to finish" "$LOG" && ok "lock: waits while another run holds it, and names it" || bad "lock wait line"
@@ -140,6 +140,19 @@ grep -q "Kit never runs two at once" "$KIT/.install/logs/skipped-morning.txt" 2>
 fresh; run worklist
 grep -q "worklist run skipped: another run (weekly)" "$LOG" && [ ! -f "$ARGS" ] && ok "lock: the same for the other runs" \
   || bad "worklist lock skip"
+# Runs that share nothing go together (1.9.3): mine writes essays, the one going writes the brief.
+echo "brief calendar" > "$KIT/.install/logs/.run.lock/shares"
+printf 'A run of my own. Write NO TEXT to briefs/mine-text.txt.\n' > "$KIT/.install/prompts/prompt-mine.md"
+printf 'mine: essays\nworklist: brief\n' > "$KIT/.install/run-shares"
+fresh; start=$(date +%s); run mine; took=$(( $(date +%s) - start ))
+[ "$took" -lt 12 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" && [ "$(cat "$KIT/.install/logs/.run.lock/pid")" = "$HOLDER" ] \
+  && [ ! -e "$KIT/.install/logs/.run.lock.mine" ] && ok "lock: a run that shares nothing with the one going runs beside it, and each lets go of its own" || bad "side by side ($took s)"
+fresh; run worklist
+grep -q "worklist run skipped: another run (weekly)" "$LOG" && [ ! -f "$ARGS" ] && ok "lock: one that shares the brief still waits" || bad "sharing run went alongside"
+printf 'mine: essays\n' > "$KIT/.install/run-shares"; printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="1"\nRUN_TOGETHER="off"\n' > "$M/config"
+fresh; run mine; [ ! -f "$ARGS" ] && grep -q "mine run skipped" "$LOG" && ok "lock: RUN_TOGETHER off is one at a time" || bad "RUN_TOGETHER off"
+printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
+rm -f "$KIT/.install/prompts/prompt-mine.md" "$KIT/.install/run-shares" "$KIT/.install/logs/.run.lock/shares"
 date +%s | awk '{print $1 - 20000}' > "$KIT/.install/logs/.run.lock/started"
 fresh; start=$(date +%s); run worklist; took=$(( $(date +%s) - start ))
 [ "$took" -lt 10 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
@@ -251,7 +264,7 @@ rm -f "$KIT/.install/brief.d/40-marker" "$S/hook-ran"
 # ---- degraded mode ---------------------------------------------------------------------------
 rm -rf "$KIT/.install/logs/.run.lock"
 mkdir -p "$KIT/.install/shared/bin"
-cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE/shared/kit_calcache.py" "$KIT/.install/shared/"
+cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_calcache.py" "$KIT/.install/shared/"
 BRIEF="$KIT/briefs/$(date +%Y-%m-%d).md"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; FAKE_FAIL=1 run morning

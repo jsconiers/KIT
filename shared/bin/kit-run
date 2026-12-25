@@ -61,6 +61,8 @@ import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 import kit_hooks  # noqa: E402
 import kit_mcp_client  # noqa: E402
 import kit_models  # noqa: E402
@@ -393,6 +395,7 @@ class Tools:
             try:
                 srv.close()
             except Exception:
+                kit_logs.note()
                 pass
 
     def specs(self):
@@ -515,9 +518,7 @@ class Tools:
             bak = self.kit / ".install/backups/kit-run" / f"{dt.datetime.now():%Y%m%d-%H%M%S}-{p.name}"
             bak.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, bak)
-        tmp = p.with_name(p.name + ".kit-run-tmp")
-        tmp.write_text(content, encoding="utf-8")
-        os.replace(tmp, p)
+        kit_save.text(p, content)
         return f"wrote {p}"
 
     def t_run_kit_tool(self, tool, args=None):
@@ -784,6 +785,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

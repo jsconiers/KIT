@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""kit-formats: numbered changes to the shape of Kit's records, each one able to run backward (1.9.3).
+
+  kit-formats                     the steps this Kit knows, and which are done
+  kit-formats up [--yes]          do the ones that aren't: shown first, done with --yes. kit-update does this after an update
+  kit-formats down N [--yes]      undo every step past N (0 undoes them all), newest first, before going back to an older Kit. What a
+                                  step can't carry back is listed
+A step changes all its files or none, and a copy of each is kept in .install/backups/formats/. Your own private steps go in
+.install/formats.d/, numbered from 1000.
+"""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_desk as desk  # noqa: E402
+import kit_formats as kf  # noqa: E402
+
+PROG = "kit-formats"
+
+
+def said(rows, yes):
+    for s, way, files, gone in rows:
+        head = f"  {s.number}. {s.about} ({s.since})" + (", backward" if way == "down" else "")
+        print(head + (f": {desk.plural(len(files), 'file')} changed" + (": " + ", ".join(files[:4]) if files else "") if yes else ""))
+        for g in gone:
+            print(f"     couldn't be carried back: {g}")
+    if not yes and rows:
+        print("Nothing was changed. Add --yes to do it.")
+
+
+def go(argv, to):
+    yes = desk.flag(argv, "--yes")
+    desk.done(argv, f"{PROG} up, or {PROG} down N")
+    try:
+        rows = kf.move(desk.kit(), to, yes)
+    except kf.Fail as e:
+        raise desk.Fail(str(e))
+    said(rows, yes)
+    if not rows:
+        print("Kit's records are in the shape this Kit uses." if to is None else "There's nothing to undo.")
+    return 0
+
+
+def cmd_down(argv):
+    if not argv or not argv[0].isdigit():
+        raise desk.Fail(f"{PROG} down N: the last step to keep (0 for none)")
+    return go(argv[1:], int(argv[0]))
+
+
+def cmd_show(argv):
+    desk.done(argv, PROG)
+    try:
+        rows = kf.status(desk.kit())
+    except kf.Fail as e:
+        raise desk.Fail(str(e))
+    for s, is_done in rows:
+        print(f"  {s.number}. {s.about} ({s.since}): {'done' if is_done else 'not yet'}")
+    if not rows:
+        print("No record has needed a new shape yet.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(desk.run(PROG, __doc__, {"up": lambda a: go(a, None), "down": cmd_down}, cmd_show, sys.argv[1:]))

@@ -32,6 +32,9 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 LOGS = KIT / ".install" / "logs"
 PROG = "kit-sync-doctor"
@@ -295,12 +298,7 @@ def cmd_scrub(a):
     for p, text, new, n in plans:
         prev = p.with_name(p.name + ".prev")
         prev.write_text(text, encoding="utf-8")
-        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-        tmp.write_text(new, encoding="utf-8")
-        if os.name != "nt":
-            os.chmod(tmp, 0o600)
-            os.chmod(prev, 0o600)
-        os.replace(tmp, p)
+        kit_save.text(p, new, 0o600)
     print(f"{PROG}: took the to-do titles out of {total} failure line(s); the logs before are kept as NAME.prev "
           "(delete them once you've looked)")
     return 0
@@ -331,6 +329,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

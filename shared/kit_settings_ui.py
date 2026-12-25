@@ -62,6 +62,7 @@ import kit_settings as ks
 import kit_settings_guide as kg
 import kit_settings_page as kp
 import kit_setupq as sq
+import kit_logs
 
 e = html.escape
 MAX_BODY = 64 * 1024
@@ -121,6 +122,7 @@ def review_projects(st):
         rv = st.review()
         root = rv.kd.library_root()
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return {}
     base = root / "artifacts" if root else None
     if not base or not base.is_dir():
@@ -170,6 +172,7 @@ def review_section(st):
     try:
         each, how = rv.per_run_cost()
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         each, how = rv.ASSUMED_RUN_USD, "assumed"
     job = job_state(st)
     status = ""
@@ -276,6 +279,7 @@ def second_opinion_section(st):
         names = sorted(kit_models.profiles(cfg))
         _prof, _pname, prov, _kind = so.describe(cfg, s["profile"])
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         names, prov = [], {}
     if on_item and on_item.get("editable"):
         toggle = (f'<button type="button" data-act="so-toggle" data-value="{"off" if on else "on"}" '
@@ -318,6 +322,7 @@ def second_opinion_section(st):
     try:
         cur_model = (kit_models.profiles(cfg).get(s["profile"]) or {}).get("model") or ""
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         pass
     cmd = prov.get("command")
     cmd = " ".join(cmd) if isinstance(cmd, list) else (cmd or "")

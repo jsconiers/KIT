@@ -14,6 +14,7 @@ import os
 import pathlib
 import re
 import time
+import kit_save
 
 VERBS = {"skip": "skip", "skipped": "skip", "drop": "skip", "less": "less", "shorter": "less", "more": "more",
          "longer": "more"}
@@ -41,11 +42,7 @@ def setting(key, default):
 
 def _write(path, text, private=True):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if private else 0o644)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    kit_save.text(path, text, 0o600 if private else 0o644)
 
 
 def known_sections():

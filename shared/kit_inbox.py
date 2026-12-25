@@ -46,6 +46,8 @@ import pathlib
 import re
 import secrets
 import sys
+import kit_save
+import kit_logs
 
 if str(pathlib.Path(__file__).resolve().parent) not in sys.path:   # kit_audience, beside this file
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -79,11 +81,7 @@ def _fmt(d):
 
 def _private_write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    kit_save.text(path, text, 0o600)
 
 
 def _append(path, line, header):
@@ -361,6 +359,7 @@ def _md_to_html(md):
         spec.loader.exec_module(mod)
         return mod.md_to_html(md)
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return "<pre>" + html.escape(md) + "</pre>"
 
 

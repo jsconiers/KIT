@@ -139,6 +139,7 @@ if ($Delivery.Trim() -eq "") {
 # Every Python this run starts, and the Kit tools Claude starts during it, run in UTF-8 mode: Kit's files are
 # UTF-8, and before Python 3.15 Windows reads and writes text in the ANSI code page (as the command shims do).
 $env:PYTHONUTF8 = "1"
+$env:KIT_RUN_ID = "$Mode-$(Get-Date -Format yyyyMMdd-HHmmss)"   # one name for all of this run's changes (kit-undo session --run; 1.9.3)
 $env:KIT_SCHEDULED = "1"      # what these runs change is listed apart (kit-undo list --all)
 function Resolve-Python {
     if (Get-Command py -ErrorAction SilentlyContinue)     { return @{ Exe = "py";     Args = @("-3") } }
@@ -799,7 +800,17 @@ if (((Cfg "REST_DAY" "") -ne "" -or (Cfg "QUIET_HOURS" "") -ne "") -and (Test-Pa
 # clears it, so two runs clearing the same stale lock can't remove the one the other has just taken; New-Item's
 # check-then-create can't let two runs both take it; and a run fills in its lock before anyone else can look. A run
 # removes a lock only while it carries its own token.
+# Runs that share nothing go together (1.9.3): each run going has a lock of its own, .run.lock or .run.lock.MODE, whose "shares"
+# file says what it writes (shared/morning/run-shares, and .install/run-shares for your own runs), and a run waits only for one
+# that shares something with it. One that isn't listed shares "all", and goes alone, as every run did before.
 $LockDir = Join-Path $LogDir ".run.lock"
+$Shares = @("all")
+if ((Cfg "RUN_TOGETHER" "on") -ne "off") {
+    foreach ($sf in @((Join-Path $KitHome ".install/run-shares"), (Join-Path $KitHome ".install/shared/morning/run-shares"))) {
+        $sl = @(Get-Content -LiteralPath $sf -ErrorAction SilentlyContinue | Where-Object { $_ -match "^$([regex]::Escape($Mode)):\s*(.+)$" })
+        if ($sl.Count -gt 0) { $Shares = @(($sl[0] -replace "^[^:]+:\s*", "").Trim() -split "\s+"); break }
+    }
+}
 $LockGuard = Join-Path $LogDir ".run.lock.guard"
 $LockToken = "$PID.$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()).$(Get-Random)"
 $LockWait = if ($Mode -eq "replay") { 0 } else { [int](Cfg "RUN_LOCK_WAIT" "1800") }
@@ -840,13 +851,28 @@ function Invoke-LockGuarded([scriptblock]$Body) {
     }
     try { if (& $Body) { return 0 } else { return 1 } } finally { $guard.Dispose() }
 }
-function Enter-RunLock {   # under the guard: take the lock if it's free or stale, filled in before the guard is let go
-    if (Test-Path -LiteralPath $LockDir) {
-        if (-not (Test-LockStale)) { return $false }
-        Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue
-        if (Test-Path -LiteralPath $LockDir) { return $false }
+function Test-LockShared {   # does the lock at $LockDir share anything with this run?
+    if ((Get-LockFile "mode") -eq $Mode) { return $true }
+    $theirs = @((Get-LockFile "shares") -split "\s+" | Where-Object { $_ })
+    if ($theirs.Count -eq 0 -or $theirs -contains "all" -or $Shares -contains "all") { return $true }
+    return @($Shares | Where-Object { $theirs -contains $_ }).Count -gt 0
+}
+function Enter-RunLock {   # under the guard: take a lock if no run going shares anything with this one, filled in before the guard is let go
+    $first = Join-Path $LogDir ".run.lock"
+    $mine = $first
+    foreach ($d in @(Get-ChildItem -LiteralPath $LogDir -Directory -Force -Filter ".run.lock*" -ErrorAction SilentlyContinue)) {
+        $script:LockDir = $d.FullName
+        if (Test-LockStale) {
+            Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $d.FullName) { return $false }
+            continue
+        }
+        if (Test-LockShared) { return $false }     # LockDir is the one in the way, so what's said names it
+        if ($d.Name -eq ".run.lock") { $mine = "$first.$Mode" }
     }
+    $script:LockDir = $mine
     try { $null = New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop } catch { return $false }
+    Set-Content -LiteralPath (Join-Path $LockDir "shares") -Value ($Shares -join " ") -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $LockDir "token") -Value $LockToken -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $LockDir "pid") -Value $PID -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $LockDir "mode") -Value $Mode -Encoding ASCII

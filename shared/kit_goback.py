@@ -9,7 +9,6 @@ A field is one the older release can't keep when it's in your records, today's c
 file it never names is left where it is and not shown. Nothing is opened beyond Kit's own JSON records, and only names of fields
 and counts come out. Standard library only.
 """
-import ast
 import json
 import pathlib
 import re
@@ -20,21 +19,34 @@ SKIP = {".git", ".install", "library", "releases", "node_modules"}
 STATE_SKIP = {"undo", "logs", "cache", "tmp", "backups", "snapshots", "releases", "tests", "shared", "platform", "kit", "dist"}
 
 
+_said = {}
+
+
+def _constants(code):
+    """Every text constant of compiled code, the names of keyword arguments among them."""
+    todo = [code]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, str):
+            yield x
+        elif isinstance(x, (tuple, frozenset)):
+            todo += x
+        elif hasattr(x, "co_consts"):
+            todo += x.co_consts
+
+
 def literals(files):
+    """(Read from the compiled code since 1.9.3, and once for a file two releases share: it took twelve seconds.)"""
     out = set()
     for name, text in files.items():
-        try:
-            tree = ast.parse(text)
-        except (SyntaxError, ValueError):
-            out |= set(re.findall(r"[A-Za-z0-9_.-]+", text))
-            continue
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Constant) and isinstance(n.value, str):
-                out.add(n.value)
-                if len(n.value) < 200:
-                    out |= set(re.findall(r"[A-Za-z0-9_.-]+", n.value))
-            elif isinstance(n, ast.keyword) and n.arg:          # d.update(field=...)
-                out.add(n.arg)
+        if text not in _said:
+            try:
+                got = set(_constants(compile(text, name, "exec", dont_inherit=True)))
+                got |= {w for s in got if len(s) < 200 for w in re.findall(r"[A-Za-z0-9_.-]+", s)}
+            except (SyntaxError, ValueError):
+                got = set(re.findall(r"[A-Za-z0-9_.-]+", text))
+            _said[text] = got
+        out |= _said[text]
     return out
 
 

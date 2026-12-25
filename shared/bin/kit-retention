@@ -12,7 +12,8 @@
   kit-retention holds --brief          one line for the morning brief (empty when there are none)
   kit-retention sweep [N ... --yes]    records inside Kit's desks that are finished and past their keep period (1.9.2):
                                        a settled thread after two years, a returned loan after one. Proposed by desk;
-                                       with --yes the ones you number are archived or deleted. Your own rules go in
+                                       with --yes the ones you number are archived or deleted: the ones you saw, and if
+                                       any has changed since, nothing is. A hold keeps a record too. Your own rules go in
                                        memory/context/desk-retention.json
 
 Kit's briefs, minutes, drafts, and notes may count as business records. Until you set rules from
@@ -28,7 +29,7 @@ Rules live in ~/Claude/Agents/kit/memory/context/retention.json (see retention.m
 patterns relative to the root. A file is eligible when a dispose rule matches it, it's older than
 older_than_days (by last change), and no hold covers it.
 
-A hold covers a file when the project's name is a folder in the file's path (for example
+A list of holds that can't be read holds everything. A hold covers a file when the project's name is a folder in the file's path (for example
 artifacts/<project>/...) or the file is a text file that tags the project as [<project>]. The
 project "all" holds everything. Holds are kept in memory/context/legal-holds.json, and the morning
 brief and the dashboard list them.
@@ -40,7 +41,6 @@ eligible. Note that older versions stay in Kit's local git history; the policy o
 whether that history needs the same treatment.
 """
 import datetime
-import fnmatch
 import json
 import os
 import pathlib
@@ -48,12 +48,14 @@ import re
 import shutil
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_holds  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 RULES = KIT / "memory/context/retention.json"
 HOLDS = KIT / "memory/context/legal-holds.json"
 REPORT = KIT / ".install/retention-report.json"
 NEVER = {".git", ".install"}
-TEXT = (".md", ".txt", ".json", ".csv", ".html")
 PROJECT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
 
@@ -70,7 +72,10 @@ def load_rules():
 
 
 def load_holds():
-    return json.loads(HOLDS.read_text(encoding="utf-8-sig")) if HOLDS.exists() else {}
+    try:
+        return kit_holds.read(KIT)
+    except kit_holds.Unreadable as e:
+        sys.exit(f"kit-retention: {e}, so nothing is moved, and no hold is changed, until it's mended ({HOLDS})")
 
 
 def save_holds(holds):
@@ -90,26 +95,7 @@ def holding_dir(cfg):
     return h if h.is_absolute() else KIT / h
 
 
-def held_by(path, rel, holds):
-    """The hold covering a file, or None."""
-    if not holds:
-        return None
-    if "all" in holds:
-        return "all"
-    parts = set(pathlib.PurePosixPath(rel).parts[:-1])
-    for project in holds:
-        if project in parts:
-            return project
-    if path.suffix.lower() in TEXT:
-        try:
-            if path.stat().st_size <= 2_000_000:
-                text = path.read_text(errors="ignore")
-                for project in holds:
-                    if f"[{project}]" in text:
-                        return project
-        except OSError:
-            return next(iter(holds))   # can't read it: treat it as held
-    return None
+held_by = kit_holds.on_file
 
 
 def protected(path, root, cfg):
@@ -278,6 +264,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

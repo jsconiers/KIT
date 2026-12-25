@@ -83,6 +83,33 @@ def inventory(path, where, col):
     return rows, name, pick(PLACE), pick(VERSION)
 
 
+def name_of(col):
+    return {"dc": "data center", "datacenter": "data center"}.get(col, col)
+
+
+# Words under a box that say what it does or how it's set up, not where it is.
+NOT_A_PLACE = set("""active passive primary secondary standby read replica replicas node nodes cluster clustered pair instance instances server servers service
+services database db app web api vm vms pod pods container containers windows linux ubuntu rhel oracle cache queue load balancer tier prod production dev test
+staging uat dr backup shared internal external public private new existing legacy planned managed hosted ha tls https http https sso mfa version size small medium
+large per for and the with only""".split())
+
+
+def strange_place(b, rows):
+    """A place written under a box that the inventory has nowhere, or "" (1.9.3: only places another row had were looked for). It's
+    said to be one ("Site: Dayton", "in Dayton"), or it's a line or part of its own: a capital, letters only, three words at most, and
+    none of them in what the inventory says about the thing itself."""
+    said = re.search(r"(?i)\b(?:site|location|region|data ?cent(?:er|re)|dc)\s*[:=]\s*([\w][\w .-]{1,30})", b["under"]) or \
+        re.search(r"\b(?:in|at)\s+([A-Z][\w-]+(?: [A-Z][\w-]+){0,2})\s*$", b["under"])
+    if said:
+        return said.group(1).strip()
+    known = {w for r in rows for v in r.values() for w in re.findall(r"[a-z]+", (v or "").lower())} | NOT_A_PLACE
+    for part in re.split(r"[\n,;|()/]+", b["under"]):
+        words = part.split()
+        if 0 < len(words) <= 3 and all(re.fullmatch(r"[A-Z][a-z]{2,}\.?", w) for w in words) and not {w.lower().strip(".") for w in words} & known:
+            return " ".join(words)
+    return ""
+
+
 def cmd_diagram(argv):
     exp, where, col, as_json = desk.opt(argv, "--export"), desk.opt(argv, "--where"), desk.opt(argv, "--name"), desk.flag(argv, "--json")
     if not argv or not exp:
@@ -96,8 +123,8 @@ def cmd_diagram(argv):
     for d in argv:
         for pg in pages(d):
             for c in pg["comps"].values():
-                boxes.setdefault(norm(c["name"]), {"name": c["name"], "say": (c["label"] + " " + c["sub"]).strip(), "mult": c["mult"], "at": f"{pg['file']}, {pg['page']}"})
-    used, only, short, differ = set(), [], [], []
+                boxes.setdefault(norm(c["name"]), {"name": c["name"], "say": (c["label"] + " " + c["sub"]).strip(), "under": c["sub"], "mult": c["mult"], "at": f"{pg['file']}, {pg['page']}"})
+    used, only, short, differ, check = set(), [], [], [], []
     for k, b in sorted(boxes.items()):
         hit = {k} & set(inv) or {i for i in inv if len(k) > 3 and len(i) > 3 and (re.fullmatch(re.escape(k) + r"\d{1,4}[a-z]?", i) or re.fullmatch(re.escape(i) + r"\d{1,4}[a-z]?", k))}
         if not hit:
@@ -117,6 +144,10 @@ def cmd_diagram(argv):
             real = {(r.get(place) or "").strip() for r in got} - {""}
             if named and real - named:
                 differ.append((b, f"the diagram says {', '.join(sorted(named))}; the inventory says {', '.join(sorted(real))}"))
+            elif real and not named:
+                odd = strange_place(b, got)
+                if odd:
+                    check.append((b, f"the diagram says {odd}, which is no {name_of(place)} in the inventory; it has {', '.join(sorted(real))}"))
         if ver:
             for r in got:
                 has, cell = re.findall(r"\b(?:v|version\s*)?(\d{4}|\d+(?:\.\d+)+|\d+)\b", re.sub(re.escape(b["name"].lower()), " ", say)), (r.get(ver) or "").lower()
@@ -127,18 +158,18 @@ def cmd_diagram(argv):
                     break
     missing = [inv[i][0].get(name) for i in sorted(set(inv) - used)]
     if as_json:
-        print(json.dumps({"only_in_diagram": [b["name"] for b in only], "only_in_inventory": missing, "counts": [[b["name"], b["mult"], n] for b, n in short], "differ": [[b["name"], w] for b, w in differ]}, indent=1, ensure_ascii=False))
-        return 1 if only or missing or short or differ else 0
+        print(json.dumps({"only_in_diagram": [b["name"] for b in only], "only_in_inventory": missing, "counts": [[b["name"], b["mult"], n] for b, n in short], "differ": [[b["name"], w] for b, w in differ], "to_check": [[b["name"], w] for b, w in check]}, indent=1, ensure_ascii=False))
+        return 1 if only or missing or short or differ or check else 0
     print(f"{desk.plural(len(boxes), 'box', 'boxes')} in {desk.plural(len(argv), 'diagram')} against {desk.plural(sum(map(len, inv.values())), 'inventory row')}: {len(boxes) - len(only)} found.")
     for title, got in (("In the diagram, not in the inventory (planned, renamed, or outside the filter)", [f"{b['name']} ({b['at']})" for b in only]), ("In the inventory, not in a diagram", missing),
-                       ("A different number", [f"{b['name']}: {b['mult']} drawn, {n} in the inventory" for b, n in short]), ("A different place or version", [f"{b['name']}: {w}" for b, w in differ])):
+                       ("A different number", [f"{b['name']}: {b['mult']} drawn, {n} in the inventory" for b, n in short]), ("A different place or version", [f"{b['name']}: {w}" for b, w in differ]), ("Maybe a different place: look", [f"{b['name']}: {w}" for b, w in check])):
         if got:
             print(f"{title}:")
             for g in got[:40]:
                 print(f"  {g}")
             if len(got) > 40:
                 print(f"  and {len(got) - 40} more")
-    return 1 if only or missing or short or differ else 0
+    return 1 if only or missing or short or differ or check else 0
 
 
 # ------------------------------------------------------------------ directory domains (29)
@@ -148,21 +179,40 @@ def cmd_domains(argv):
     if sub == "from":
         if len(argv) != 1 or not pathlib.Path(argv[0]).expanduser().is_file():
             raise desk.Fail(f"{prog} domains from FILE.csv (columns like domain, owner, dcs, retires, forest)")
-        cols, rows = tool("kit-cmdb").read_csv(pathlib.Path(argv[0]).expanduser().read_text(encoding="utf-8-sig", errors="replace"))
-        g = lambda r, *ks: next((r[k].strip() for k in cols for x in ks if x in k and r.get(k, "").strip()), "")  # noqa: E731
-        got = [(g(r, "domain", "name"), g(r, "owner"), g(r, "dcs", "controller", "dccount"), g(r, "retire", "decom", "endoflife"), g(r, "forest")) for r in rows]
-        got = [x for x in got if x[0]]
-        if not got:
-            raise desk.Fail("no domain column found")
-        for n, own, dcs, ret, forest in got:
-            _domain(path, prog, n, own, dcs, ret, forest, pathlib.Path(argv[0]).name)
-        print(f"{desk.plural(len(got), 'domain')} taken in from {pathlib.Path(argv[0]).name}.")
+        p = pathlib.Path(argv[0]).expanduser()
+        cols, rows = tool("kit-cmdb").read_csv(p.read_text(encoding="utf-8-sig", errors="replace"))
+        at = columns(cols, DOMAIN_COLUMNS)
+        if "name" not in at:
+            raise desk.Fail(f"no column of {p.name} is the domain's name. It has {', '.join(cols.values()) or 'none'}: head the right one Domain")
+        got, wrong = {}, []
+        for n, r in enumerate(rows, 2):                      # every row looked at before anything is saved (1.9.3)
+            f = {k: (r.get(c) or "").strip() for k, c in at.items()}
+            if not f["name"]:
+                wrong += [f"row {n} has no domain"] if any(f.values()) else []
+                continue
+            try:
+                x = domain_fields(f["name"], *(f.get(k, "") for k in ("owner", "dcs", "retires", "forest")))
+            except desk.Fail as e:
+                wrong.append(f"row {n}: {e}")
+                continue
+            if got.setdefault(x["name"], (n, x))[1] != x:
+                wrong.append(f"rows {got[x['name']][0]} and {n} both have {x['name']}, and they differ")
+        if wrong or not got:
+            raise desk.Fail(f"nothing was taken in from {p.name}: " + ("; ".join(wrong[:6]) + (f"; and {len(wrong) - 6} more" if len(wrong) > 6 else "") if wrong else "no domain in it"))
+        d = desk.load(path, prog, {"rows": []}, True)
+        for _n, x in got.values():
+            put_domain(d, x, p.name)
+        desk.save(path, d, prog)
+        print(f"{desk.plural(len(got), 'domain')} taken in from {p.name}, by " + ", ".join(f"{k} from {cols[c]!r}" for k, c in at.items()) + ".")
         return 0
     if sub == "set":
         own, dcs, ret, forest, src = (desk.opt(argv, "--" + k) for k in ("owner", "dcs", "retires", "forest", "source"))
         if len(argv) != 1:
             raise desk.Fail(f'{prog} domains set corp.example.com [--owner ROLE] [--dcs N] [--retires DATE|no] [--forest F] [--source "Q-14 answer"]')
-        x = _domain(path, prog, argv[0], own, dcs, ret, forest, src or "said by you")
+        new = domain_fields(argv[0], own, dcs, ret, forest)
+        d = desk.load(path, prog, {"rows": []}, True)
+        x = put_domain(d, new, src or "said by you")
+        desk.save(path, d, prog)
         print(f"{x['name']}: " + _said(x))
         return 0
     if sub == "drop":
@@ -205,22 +255,40 @@ def _said(x):
                      + ([f"forest {x['forest']}"] if x["forest"] else []) + [f"from {x['source']}, {day(x['on'])}"])
 
 
-def _domain(path, prog, name, own, dcs, ret, forest, src):
+DOMAIN_COLUMNS = {"name": ("domain", "domainname", "dnsname", "fqdn", "name"), "owner": ("owner", "ownername", "domainowner", "businessowner", "ownedby"),
+                  "dcs": ("dcs", "dc", "domaincontrollers", "controllers", "dccount", "numberofdcs"), "forest": ("forest", "forestname"),
+                  "retires": ("retires", "retire", "retirement", "retirementdate", "decom", "decommission", "decomdate", "endoflife")}
+
+
+def columns(cols, wanted):
+    """{field: the column that has it}: a heading that is one of its names, in the order they're listed, and only then one that has
+    one of its longer names in it. No column is taken twice, so where they stand in the file changes nothing (1.9.3)."""
+    out = {f: next(n for n in names if n in cols) for f, names in wanted.items() if any(n in cols for n in names)}
+    for f, names in wanted.items():
+        if f not in out:
+            near = sorted({c for c in cols if c not in out.values() and any(len(n) > 4 and n in c for n in names)})
+            if len(near) == 1:
+                out[f] = near[0]
+    return out
+
+
+def domain_fields(name, own="", dcs=None, ret=None, forest=""):
+    """What's kept about a domain, from what was typed or read: None for what wasn't said."""
     name = name.strip().lower()
     if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*", name):
         raise desk.Fail(f"not a domain name: {name!r}")
     n = desk.number(dcs, "--dcs", 0, 10000, True) if dcs not in (None, "") else None
     r = "" if ret and ret.strip().lower() in ("no", "none", "never") else desk.day_of(ret, past=bool(re.search(r"\d{4}", ret))).isoformat() if ret else None
-    d = desk.load(path, prog, {"rows": []}, True)
-    x = next((x for x in d["rows"] if x["name"] == name), None)
+    return {"name": name, "owner": own or None, "dcs": n, "retires": r, "forest": forest or None}
+
+
+def put_domain(d, new, src):
+    x = next((x for x in d["rows"] if x["name"] == new["name"]), None)
     if x is None:
-        x = {"id": max([y["id"] for y in d["rows"]] or [0]) + 1, "name": name, "owner": "", "dcs": None, "retires": "", "forest": ""}
+        x = {"id": max([y["id"] for y in d["rows"]] or [0]) + 1, "name": new["name"], "owner": "", "dcs": None, "retires": "", "forest": ""}
         d["rows"].append(x)
-    for k, v in (("owner", own), ("dcs", n), ("retires", r), ("forest", forest)):
-        if v is not None and v != "" or k == "retires" and r == "":
-            x[k] = v
+    x.update({k: v for k, v in new.items() if v is not None})
     x.update(source=src[:80], on=kd.today().isoformat())
-    desk.save(path, d, prog)
     return x
 
 

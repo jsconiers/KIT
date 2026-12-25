@@ -10,10 +10,10 @@ profile`. Kept in .install/state/settings-profiles.json.
 One is on at a time. Only the run settings the page can edit can be in one.
 """
 import json
-import os
 import pathlib
 
 import kit_settings as ks
+import kit_save
 
 STATE = ".install/state/settings-profiles.json"
 
@@ -32,9 +32,7 @@ def load(kit):
 def _save(kit, d):
     p = pathlib.Path(kit) / STATE
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(str(tmp), str(p))
+    kit_save.text(p, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
 
 
 def _settings(kit):

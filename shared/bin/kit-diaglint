@@ -11,6 +11,9 @@
                                                   each arrow's data class, encryption, and control, and the ones with
                                                   none (1.9.2)
 
+  kit-diaglint arrows DIAGRAM...                  arrows with no purpose, no direction, or no interface named, with the
+                                                  box at each end (1.9.3)
+
 Without --rules it reads the "Lint rules" field in ~/Claude/Agents/kit/memory/context/diagrams.md
 (KIT_DIR moves the Kit folder). A folder is searched (not recursively) for .drawio, .vsdx, and draw.io
 .xml files. Compressed draw.io pages are read too. Read-only: it never changes a diagram.
@@ -707,7 +710,7 @@ def render(result):
 
 
 def main(argv):
-    new = {"single": "kit_archsys.cmd_single", "flows": "kit_archsys.cmd_flows"}
+    new = {"single": "kit_archsys.cmd_single", "flows": "kit_archsys.cmd_flows", "arrows": "kit_archlists.cmd_arrows"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk
@@ -751,6 +754,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

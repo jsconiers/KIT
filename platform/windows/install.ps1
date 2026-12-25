@@ -221,17 +221,17 @@ try {
     # The everyday commands from shared\bin (the Mac links the same ones into ~/.local/bin).
     # >>> kit-commands: written by kit-commands sync from shared/commands.json; edit the registry, not these lines
     # kit-textback and kit-outlook are macOS-only, so they have no shim here.
-    $kitCommands = @("todo", "kit-queue", "kit-meetprep", "kit-triage", "kit-awaiting", "kit-threads", "kit-handoffs",
-                     "kit-heatmap", "kit-commitments", "kit-actions", "kit-closure", "kit-holds", "kit-oneonone",
-                     "kit-wins", "kit-feedback", "kit-decision-journal", "kit-edits", "kit-cooloff", "kit-meetload",
-                     "kit-tradeinsights", "kit-author", "kit-dates", "kit-touch", "kit-memo", "kit-imposter",
-                     "kit-errands", "kit-offline", "kit-quarter", "kit-lent", "kit-meals", "kit-household",
-                     "kit-library", "kit-letter", "kit-settings", "kit-docs-archive", "kit-config", "kit-airegister",
-                     "kit-answers", "kit-bundle", "kit-recovery", "kit-fitness", "kit-refarch", "kit-precedent",
-                     "kit-sysprofile", "kit-signoff", "kit-inplace", "kit-spcheck", "kit-derive", "kit-pdfdiff",
-                     "kit-render", "kit-cover", "kit-legibility", "kit-comments", "kit-diagtext", "kit-dedupe",
-                     "kit-acronyms", "kit-glossary", "kit-tables", "kit-pages", "kit-docsite", "kit-upkeep",
-                     "kit-audio-brief", "kit-facts", "kit-drift", "kit-docs", "kit-selfeval", "kit-360",
+    $kitCommands = @("todo", "kit", "kit-queue", "kit-meetprep", "kit-triage", "kit-awaiting", "kit-threads",
+                     "kit-handoffs", "kit-heatmap", "kit-commitments", "kit-actions", "kit-closure", "kit-holds",
+                     "kit-oneonone", "kit-wins", "kit-feedback", "kit-decision-journal", "kit-edits", "kit-cooloff",
+                     "kit-meetload", "kit-tradeinsights", "kit-author", "kit-dates", "kit-touch", "kit-memo",
+                     "kit-imposter", "kit-errands", "kit-offline", "kit-quarter", "kit-lent", "kit-meals",
+                     "kit-household", "kit-library", "kit-letter", "kit-settings", "kit-docs-archive", "kit-config",
+                     "kit-airegister", "kit-answers", "kit-bundle", "kit-recovery", "kit-fitness", "kit-refarch",
+                     "kit-precedent", "kit-sysprofile", "kit-signoff", "kit-inplace", "kit-spcheck", "kit-derive",
+                     "kit-pdfdiff", "kit-render", "kit-cover", "kit-legibility", "kit-comments", "kit-diagtext",
+                     "kit-dedupe", "kit-acronyms", "kit-glossary", "kit-tables", "kit-pages", "kit-docsite",
+                     "kit-upkeep", "kit-audio-brief", "kit-facts", "kit-drift", "kit-docs", "kit-selfeval", "kit-360",
                      "kit-timeoff", "kit-trace", "kit-iadrift", "kit-csf", "kit-sizing", "kit-diagram-diff",
                      "kit-diaglint", "kit-onepager", "kit-readtime", "kit-patterns", "kit-preread", "kit-review-loop",
                      "kit-second-opinion", "kit-rehearse", "kit-notecoach", "kit-decisions", "kit-principles",
@@ -245,12 +245,12 @@ try {
                      "kit-reportcard", "kit-pause", "kit-permissions", "kit-connect", "kit-mcp-env", "kit-ppmx",
                      "kit-backup", "kit-selftest", "kit-audit-export", "kit-restday", "kit-unsent", "kit-textaudit",
                      "kit-audience", "kit-a11y", "kit-power", "kit-storage", "kit-sandbox", "kit-sync-doctor",
-                     "kit-hooks", "kit-tasks", "kit-quietday", "kit-changes", "kit-approvals", "kit-sections",
-                     "kit-tuning", "kit-shortcuts", "kit-retention", "kit-calcache", "kit-degraded", "kit-whatsnew",
-                     "kit-life", "kit-wrap", "kit-sessions", "kit-reliability", "kit-replay", "kit-undo", "kit-why",
-                     "kit-home", "kit-preview", "kit-privacy", "kit-cost", "kit-expiry", "kit-tickets",
-                     "kit-mcp-watch", "kit-toolwatch", "kit-metrics", "kit-update", "kit-version", "kit-schema",
-                     "kit-commands", "kit-sign", "kit-audit")
+                     "kit-hooks", "kit-tasks", "kit-logs", "kit-upgrades", "kit-quietday", "kit-changes",
+                     "kit-approvals", "kit-sections", "kit-tuning", "kit-shortcuts", "kit-retention", "kit-calcache",
+                     "kit-degraded", "kit-whatsnew", "kit-life", "kit-wrap", "kit-sessions", "kit-reliability",
+                     "kit-replay", "kit-undo", "kit-why", "kit-home", "kit-preview", "kit-privacy", "kit-cost",
+                     "kit-expiry", "kit-tickets", "kit-mcp-watch", "kit-toolwatch", "kit-metrics", "kit-update",
+                     "kit-formats", "kit-version", "kit-schema", "kit-commands", "kit-sign", "kit-audit")
     # <<< kit-commands
     $sharedBin = Join-Path $kitHome ".install\shared\bin"
     foreach ($tool in $kitCommands) {

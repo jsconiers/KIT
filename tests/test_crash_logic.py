@@ -100,10 +100,10 @@ ok(kit_queue.owner_section(q, "Alex") == "Alex", "owner_section uses OWNER_NAME 
 ok(kit_queue.owner_section(["## Sprint", "## Alex", "## Kit", "## Reading"]) == "Alex", "a custom heading after Kit's is ignored")
 ok(kit_queue.owner_section(["## Sprint", "## Kit"]) is None, "no owner section: None")
 
-# ---- kit-touch 02/29
+# ---- kit-touch 02/29 (since 1.9.3 its last real one, as everywhere: kit_day)
 kt = load("kit-touch")
-for today_, want in ((dt.date(2026, 11, 2), dt.date(2026, 2, 28)), (dt.date(2028, 11, 2), dt.date(2028, 2, 29)),
-                     (dt.date(2027, 1, 15), dt.date(2026, 2, 28))):
+for today_, want in ((dt.date(2026, 11, 2), dt.date(2024, 2, 29)), (dt.date(2028, 11, 2), dt.date(2028, 2, 29)),
+                     (dt.date(2027, 1, 15), dt.date(2024, 2, 29))):
     kt.today = lambda t=today_: t
     got = kt.parse_day("02/29")
     ok(got == want, f"kit-touch: 02/29 on {today_} is {want}", str(got))

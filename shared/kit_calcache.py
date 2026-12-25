@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import subprocess
+import kit_save
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 WEEKDAYS = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
@@ -78,11 +79,7 @@ def save(kit, events, days=1, now=None, keep=14):
     doc = {"saved": now.isoformat(timespec="minutes"), "covers_from": today.isoformat(),
            "covers_to": covers_to.isoformat(), "events": events}
     path = d / f"calendar-{today.isoformat()}.json"
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(doc, f)
-    os.replace(tmp, path)
+    kit_save.as_json(path, doc, 0o600, indent=None)
     if os.name != "nt":
         os.chmod(path, 0o600)
     prune(kit, today, keep)

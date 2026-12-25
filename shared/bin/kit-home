@@ -22,6 +22,8 @@ import sys
 
 SHARED = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SHARED))
+import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 import kit_commands  # noqa: E402
 import kit_home  # noqa: E402
 import kit_ledger  # noqa: E402
@@ -44,6 +46,7 @@ def most_used(days=30):
         since = end - dt.timedelta(days=days)
         return list(cu.report(names, cu.from_transcripts(claude, since, end) + cu.from_history(cu.histories(), since, end))["used"])
     except Exception:  # noqa: BLE001 - the palette is only shorter without it
+        kit_logs.note()
         return []
 
 
@@ -93,11 +96,7 @@ def main(argv):
     out = KIT / "briefs/home.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     text = kit_home.build(KIT, SHARED, today(), most_used())
-    tmp = out.with_name(".home.html.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, out)
+    kit_save.text(out, text, 0o600)
     if "--open" in argv:
         if os.name == "nt":
             os.startfile(str(out))  # noqa: S606  (Windows only)
@@ -110,6 +109,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

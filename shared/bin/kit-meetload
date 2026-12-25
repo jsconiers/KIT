@@ -75,6 +75,9 @@
 
   kit-meetload fit [--date DATE] [--profile P] [--json FILE | --ics FILE] [--as-json]
   kit-meetload fit brief
+  kit-meetload projects [3] [--date DAY] [--json]
+      a day that touches three projects at most (1.9.3): which to keep, with anything firm always kept, and what that puts
+      off and for how long. A to-do's project is its tag, like [Atlas]. Nothing is moved.
   kit-meetload start "WHAT" --due DATE[ HH:MM] --steps "draft 3h; figures 90m; review wait 2d; fix 1h"
                [--profile P] [--json FILE | --ics FILE] [--as-json]
         the latest safe start (1.8.47): worked back from the deadline through the steps, in your open time (the same
@@ -94,11 +97,12 @@
         hours in a row hold it and eight free quarters don't; a day without the stretch says which meeting splits
         it, or the next day (of the coming seven) that has one.
 
-  kit-meetload gap [--minutes N | --until HH:MM] [--at PLACE] [--profile P] [--json FILE | --ics FILE] [--as-json]
+  kit-meetload gap [--minutes N | --until HH:MM] [--at PLACE] [--with "laptop, printer"] [--profile P] [--json FILE | --ics FILE] [--as-json]
         a gap that just opened up (1.8.49): how long you have before the next thing on your calendar (less the drive to
         it, when both places are in places.md), and up to three to-dos that fit, an overdue one first, with its document
         when the line names one. A to-do that's waiting on someone, or can only be done somewhere else (@office, @home
-        in its line), isn't offered as ready. Nothing on the calendar or the list changes
+        in its line), isn't offered as ready. --with says what you have by you (1.9.3): one tagged [needs printer] is offered
+        only when it's there. Nothing on the calendar or the list changes
   kit-meetload versions --change "..." [--change "..."] [--office "Mon,Wed"] [--week this|next|DATE] [--profile P]
                [--json FILE | --ics FILE] [--as-json]
         one week two ways (1.8.49): as it is, and with your changes, on the same commitments: "office Tue,Thu", "hours
@@ -121,8 +125,11 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+import kit_mdtable  # noqa: E402
 from kit_apps import calendar_command  # noqa: E402
 import kit_daily as kd  # noqa: E402
+import kit_dayparts  # noqa: E402
 import kit_slots  # noqa: E402
 import kit_times  # noqa: E402
 
@@ -201,6 +208,7 @@ def ics_time(value, params):
             from zoneinfo import ZoneInfo
             t = t.replace(tzinfo=ZoneInfo(zone.group(1).strip())).astimezone().replace(tzinfo=None)
         except Exception:  # noqa: BLE001 - an unknown zone name (a Windows one, say): read the time as local
+            kit_logs.note()
             pass
     return t, False
 
@@ -540,7 +548,7 @@ def report(a, start, end, profile, wh, source, note):
              ". Declined meetings, events marked free, and all-day events don't count." +
              (f" Note: {note}." if note and profile == "work" else ""), ""]
     if a.get("spans"):
-        lines += [f"Left out as trips or long events (12 hours or more): " +
+        lines += ["Left out as trips or long events (12 hours or more): " +
                   "; ".join(f"{x['title'][:40]} ({x['s']:%d-%b})" for x in a["spans"][:6]) + ".", ""]
     head = ("| Week of | Meetings | Hours | Share of working hours | Back-to-back runs | Focus blocks | Outside hours "
             "| Double-booked |" if profile == "work" else
@@ -689,6 +697,7 @@ def rest_windows(start, end):
             at = w[1] + dt.timedelta(minutes=1)
         return out
     except Exception:  # noqa: BLE001 - the plan still works without the rest day
+        kit_logs.note()
         return []
 
 
@@ -868,7 +877,7 @@ def had_part(text, owner):
 
 def cmd_declutter(argv):
     weeks = int(opt(argv, "--weeks", "6"))
-    profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
+    opt(argv, "--profile")                     # still taken, and no longer needed
     js, ics, write = opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--write")
     if argv:
         raise Fail(f"unknown: {' '.join(argv)} (kit-meetload --help)")
@@ -946,7 +955,7 @@ stand-up touch base office hours ask chat follow followup follow-up kickoff kick
 
 
 def _cells(line):
-    return [c.strip() for c in line.strip().strip("|").split("|")]
+    return kit_mdtable.cells(line)
 
 
 def register():
@@ -1400,34 +1409,31 @@ def effort_of(text):
     return int(number_setting("DAYFIT_DEFAULT_MIN", 30, 5, 480)), False
 
 
+def read_todo(ln, n, took):
+    """One open to-do from its line, dated or not: how long it takes, and the least it needs in one stretch. One reader for every
+    command that fits to-dos into time (1.9.3: `gap` had its own, which let "[unbroken 90 min]" into 15 minutes)."""
+    m = re.match(r"- \[ \] \*\*(.+?)\*\*", ln)
+    title = m.group(1) if m else ln[6:].strip()
+    minutes, said = effort_of(UNBROKEN.sub("", ln))
+    usual = kit_times.typical(EFFORT.sub("", UNBROKEN.sub("", title)), took) if took else None
+    if usual and not said:
+        minutes, said = usual["minutes"], True
+    u, whole = UNBROKEN.search(ln), 0
+    if u:
+        whole = int(round(float(u.group(1)) * (60 if u.group(2).lower().startswith("h") else 1))) if u.group(1) else minutes
+        minutes = max(minutes, whole)
+        said = said or bool(u.group(1))
+        title = UNBROKEN.sub("", title).strip()
+    return {"n": n, "title": title.strip(), "due": kd.due_of(ln), "minutes": minutes, "said": said, "unbroken": whole,
+            "work": bool(re.search(r"(?i)\[work\]", ln)), "firm": bool(FIRM.search(ln)), "usual": usual}
+
+
 def due_todos(day):
-    """Your open to-dos due on DAY or before it: [{n (todo's number), title, line, due, minutes, said, work, firm}]."""
-    lines = kd.queue_lines()
+    """Your open to-dos due on DAY or before it: read_todo's rows."""
+    lines, took = kd.queue_lines(), kit_times.load()
     name = kd.owner_section(lines)
-    out, n, took = [], 0, kit_times.load()
-    for ln in kd.section(lines, name) if name else []:
-        if not ln.startswith("- [ ]"):           # todo numbers your open items, sub-items left with their item
-            continue
-        n += 1
-        title, rest = (re.match(r"- \[ \] \*\*(.+?)\*\*(.*)", ln).groups() if re.match(r"- \[ \] \*\*(.+?)\*\*", ln)
-                       else (ln[6:].strip(), ""))
-        due = kd.due_of(ln)
-        if not due or due > day:
-            continue
-        minutes, said = effort_of(UNBROKEN.sub("", ln))
-        usual = kit_times.typical(EFFORT.sub("", UNBROKEN.sub("", title)), took) if took else None
-        if usual and not said:
-            minutes, said = usual["minutes"], True
-        u, whole = UNBROKEN.search(ln), 0
-        if u:
-            whole = int(round(float(u.group(1)) * (60 if u.group(2).lower().startswith("h") else 1))) if u.group(1) else minutes
-            minutes = max(minutes, whole)
-            said = said or bool(u.group(1))
-            title = UNBROKEN.sub("", title).strip()
-        out.append({"n": n, "title": title.strip(), "due": due, "minutes": minutes, "said": said, "unbroken": whole,
-                    "work": bool(re.search(r"(?i)\[work\]", ln)), "firm": bool(FIRM.search(ln)),
-                    "usual": usual})
-    return out
+    rows = [ln for ln in (kd.section(lines, name) if name else []) if ln.startswith("- [ ]")]
+    return [t for t in (read_todo(ln, n, took) for n, ln in enumerate(rows, 1)) if t["due"] and t["due"] <= day]
 
 
 def open_minutes(day, meetings, spans, wh, start_at=None):
@@ -1543,23 +1549,24 @@ def fit_plan(day, raw, profile, wh, now=None):
     over = load - usable
     rest = rest_windows(day, horizon)
     room, open_then, moves = {}, {}, []
+    # What each of the next seven days has left, once what's due then has its place: one account of it for the moves below and for
+    # where a to-do that needs one stretch could go (1.9.3: the second looked at the days afresh, and gave two the same two hours).
+    due_later = {}
+    for t in [t for t in due_todos(horizon) if t["due"] > day]:
+        due_later.setdefault(t["due"], []).append(t)
+    for d in (day + dt.timedelta(days=i) for i in range(1, 8)):
+        noon = dt.datetime.combine(d, dt.time(12))
+        if d in away or any(a <= noon < b for a, b in rest):
+            continue
+        f, _, _ = open_minutes(d, meetings, spans, wh)
+        room[d] = int(f * pct) - sum(t["minutes"] for t in due_later.get(d, []))
+        # Real time on that day, not just enough minutes in all (1.8.48): what's due then has its place first,
+        # the ones that need one stretch before the ones that don't.
+        slots = kit_slots.merged(stretches(d, meetings, spans, wh))
+        for t in sorted(due_later.get(d, []), key=lambda t: -t["unbroken"]):
+            slots = reserve(slots, t)[1]
+        open_then[d] = slots
     if over > 0:
-        later = [day + dt.timedelta(days=i) for i in range(1, 8)]
-        due_later = {}
-        for t in [t for t in due_todos(horizon) if t["due"] > day]:
-            due_later.setdefault(t["due"], []).append(t)
-        for d in later:
-            noon = dt.datetime.combine(d, dt.time(12))
-            if d in away or any(a <= noon < b for a, b in rest):
-                continue
-            f, _, _ = open_minutes(d, meetings, spans, wh)
-            room[d] = int(f * pct) - sum(t["minutes"] for t in due_later.get(d, []))
-            # Real time on that day, not just enough minutes in all (1.8.48): what's due then has its place first,
-            # the ones that need one stretch before the ones that don't.
-            slots = kit_slots.merged(stretches(d, meetings, spans, wh))
-            for t in sorted(due_later.get(d, []), key=lambda t: -t["unbroken"]):
-                slots = reserve(slots, t)[1]
-            open_then[d] = slots
         movable = [t for t in todos if t["due"] == day and not t["firm"]]
         for t in reversed(movable):                     # the lowest on your list first
             if over <= 0:
@@ -1581,13 +1588,12 @@ def fit_plan(day, raw, profile, wh, now=None):
     for t in broken:
         t["longest"] = int((open_now[0][1] - open_now[0][0]).total_seconds() // 60) if open_now else 0
         t["next"] = None
-        for d in (day + dt.timedelta(days=i) for i in range(1, 8)):
-            if d in away or any(a <= dt.datetime.combine(d, dt.time(12)) < b for a, b in rest) \
-                    or t["work"] and d.weekday() >= 5:
+        for d in sorted(open_then):
+            if t["work"] and d.weekday() >= 5:
                 continue
-            got, _none = one_stretch([t], stretches(d, meetings, spans, wh))
-            if got:
-                t["next"] = got[t["n"]]
+            got, left = one_stretch([t], open_then[d]), reserve(open_then[d], t)
+            if got[0] and left[0]:
+                t["next"], open_then[d] = got[0][t["n"]], left[1]
                 break
     return {"held": held, "broken": broken, "day": day, "todos": todos, "load": load, "free": free, "usable": usable, "taken": taken,
             "window": window, "over": load - usable, "after": over, "moves": moves,
@@ -1803,44 +1809,38 @@ DOC = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)|`([^`]+\.\w{2,5})`|((?:~|\.{0,2})?/?[
 
 
 def open_todos():
-    """Every open to-do of yours: due_todos' rows, with no due date too, and whether it's ready, where, and its file."""
-    far = dt.date.max
-    lines = kd.queue_lines()
+    """Your open to-dos, each with whether it's waiting on something, where it has to be done, and its document."""
+    lines, out, took = kd.queue_lines(), [], kit_times.load()
     name = kd.owner_section(lines)
-    dated, out, n = {t["n"]: t for t in due_todos(far)}, [], 0
-    for ln in kd.section(lines, name) if name else []:
-        if not ln.startswith("- [ ]"):
-            continue
-        n += 1
-        if n in dated:
-            t = dict(dated[n])
-        else:
-            m = re.match(r"- \[ \] \*\*(.+?)\*\*", ln)
-            minutes, said = effort_of(UNBROKEN.sub("", ln))
-            u = UNBROKEN.search(ln)
-            t = {"n": n, "title": UNBROKEN.sub("", m.group(1) if m else ln[6:]).strip(), "due": None, "minutes": minutes,
-                 "said": said, "unbroken": minutes if u else 0, "work": bool(re.search(r"(?i)\[work\]", ln))}
+    for n, ln in enumerate([ln for ln in (kd.section(lines, name) if name else []) if ln.startswith("- [ ]")], 1):
         doc = DOC.search(ln)
-        t.update(blocked=bool(BLOCKED.search(ln)), at=[x.lower() for x in SPOT.findall(ln)],
-                 doc=next((g for g in doc.groups() if g), "") if doc else "")
-        out.append(t)
+        out.append(dict(read_todo(ln, n, took), needs=kit_dayparts.tools_of(ln), blocked=bool(BLOCKED.search(ln)), at=[x.lower() for x in SPOT.findall(ln)],
+                        doc=next((g for g in doc.groups() if g), "") if doc else ""))
     return out
+
+
+def none_free(minutes, until, why, words, as_json, start=""):
+    """No time worth filling, in words or in the same shape as when there is some."""
+    print(json.dumps({"minutes": max(0, minutes), "from": start, "until": until, "why": why, "waiting": 0, "elsewhere": 0, "todos": []}, indent=1)
+          if as_json else words)
+    return 0
 
 
 def cmd_gap(argv):
     argv = list(argv)
     minutes, until, at = opt(argv, "--minutes"), opt(argv, "--until"), opt(argv, "--at")
+    tools = opt(argv, "--with")
+    tools = None if tools is None else [] if tools.strip().lower() in ("nothing", "none") else kit_dayparts.names(tools)
     profile = opt(argv, "--profile") or ("work" if os.name == "nt" else "personal")
     js, ics, as_json = opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--as-json")
     if argv or minutes and until:
-        raise Fail("kit-meetload gap [--minutes N | --until HH:MM] [--at PLACE]")
+        raise Fail("kit-meetload gap [--minutes N | --until HH:MM] [--at PLACE] [--with \"laptop, printer\"]")
     now = kd.now().replace(second=0, microsecond=0)
     if any(a <= now < b for a, b in rest_windows(now.date() - DAY, now.date() + 2 * DAY)):
-        print("It's your rest day: nothing to fill the time with.")
-        return 0
+        return none_free(0, "", "it's your rest day", "It's your rest day: nothing to fill the time with.", as_json)
     where, drives = places()
     here = next((n for n, ws in where.items() if at and at.lower() in [w.lower() for w in ws]), at or "")
-    why, end = "", None
+    why, end, start = "", None, now
     if minutes:
         if not re.fullmatch(r"\d{1,3}", minutes) or not int(minutes):
             raise Fail("--minutes is a number, like 45")
@@ -1856,9 +1856,13 @@ def cmd_gap(argv):
         s_dt, e_dt = dt.datetime.combine(now.date(), dt.time()), dt.datetime.combine(now.date() + DAY, dt.time())
         raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig")) if js else from_ics(ics, s_dt, e_dt) if ics \
             else from_kitcal(now.date(), now.date() + DAY)
-        coming = [ev for ev in travel_events(raw, s_dt, e_dt) if ev["s"] > now]
+        evs = travel_events(raw, s_dt, e_dt)
+        for ev in evs:                               # in one now, and any that start before it's over: the time is after them (1.9.3)
+            if ev["s"] <= start < ev["e"]:
+                start, busy = ev["e"], ev["title"]
+        coming = [ev for ev in evs if ev["s"] > start]
         _a, close = day_bounds(now.date(), profile, working_hours()[:2])
-        if coming and coming[0]["s"] < max(close, now):
+        if coming and coming[0]["s"] < max(close, start):
             nxt = coming[0]
             end, why = nxt["s"], f"{nxt['title']} is at {nxt['s']:%H:%M}"
             place = place_of(nxt, where)
@@ -1868,14 +1872,18 @@ def cmd_gap(argv):
                 end -= dt.timedelta(minutes=mins)
                 why += f", {mins} min away"
         else:
-            end, why = max(close, now), "nothing else is on the calendar today"
-    have = int((end - now).total_seconds() // 60)
+            end, why = max(close, start), "nothing else is on the calendar today"
+        if start > now:
+            why = f"after {busy}; " + why
+    have = int((end - start).total_seconds() // 60)
+    later = start.strftime("%H:%M") if start > now else ""
     if have < 10:
-        print(f"{'No' if have <= 0 else f'Only {have}'} minutes free" + (f" ({why})" if why else "") + ": take the break.")
-        return 0
+        return none_free(have, end.strftime("%H:%M"), why or "too short for anything on the list",
+                         f"{'No' if have <= 0 else f'Only {have}'} minutes free" + (f" ({why})" if why else "") + ": take the break.", as_json, later)
     rows = open_todos()
     spot = {here.lower(), at.lower() if at else ""} - {""}
-    ready = [t for t in rows if not t["blocked"] and (not t["at"] or spot & set(t["at"]))
+    lacks = lambda t: [] if tools is None else [n for n in t["needs"] if not any(n in x or x in n for x in tools)]  # noqa: E731
+    ready = [t for t in rows if not t["blocked"] and (not t["at"] or spot & set(t["at"])) and not lacks(t)
              and max(t["minutes"], t["unbroken"]) <= have]
     late = sorted((t for t in ready if t["due"] and t["due"] < now.date()), key=lambda t: t["due"])
     soon = sorted((t for t in ready if t not in late), key=lambda t: (t["due"] or dt.date.max, t["n"]))
@@ -1883,22 +1891,25 @@ def cmd_gap(argv):
     waiting = sum(t["blocked"] for t in rows)
     elsewhere = sum(1 for t in rows if not t["blocked"] and t["at"] and not spot & set(t["at"]))
     if as_json:
-        print(json.dumps({"minutes": have, "until": end.strftime("%H:%M"), "why": why, "waiting": waiting, "elsewhere": elsewhere,
+        print(json.dumps({"minutes": have, "from": later, "until": end.strftime("%H:%M"), "why": why, "waiting": waiting, "elsewhere": elsewhere, "without": sorted({n for t in rows if not t["blocked"] for n in lacks(t)}),
                           "todos": [{"n": t["n"], "title": t["title"], "minutes": t["minutes"], "said": t["said"],
                                      "due": t["due"] and t["due"].isoformat(), "doc": t["doc"], "work": t["work"]} for t in pick]}, indent=1))
         return 0
-    print(f"You have {hm(have)}, until {end:%H:%M}" + (f" ({why})" if why else "") + ".")
+    print(f"You have {hm(have)}, {f'from {later} ' if later else ''}until {end:%H:%M}" + (f" ({why})" if why else "") + ".")
     for t in pick:
         tag = " [work]" if t["work"] and "[work]" not in t["title"].lower() else ""
         due = "" if not t["due"] else f", overdue since {t['due']:%a %d-%b}" if t["due"] < now.date() else \
             ", due today" if t["due"] == now.date() else f", due {t['due']:%a %d-%b}"
         print(f"- {t['n']}. {t['title']}{tag} ({hm(t['minutes'])}{'' if t['said'] else ', a guess'}{due})"
-              + (f": {t['doc']}" if t["doc"] else ""))
+              + (f", needs the {' and '.join(t['needs'])}" if t["needs"] and tools is None else "") + (f": {t['doc']}" if t["doc"] else ""))
     if not pick:
         print("Nothing on your list that's ready fits." if rows else "Your list is empty.")
-    left = [f"{waiting} waiting on someone" if waiting else "", f"{elsewhere} for another place" if elsewhere else ""]
+    short = [t for t in rows if not t["blocked"] and lacks(t)]
+    left = [f"{waiting} waiting on someone" if waiting else "", f"{elsewhere} for another place" if elsewhere else "",
+            f"{len(short)} that need the {', '.join(sorted({n for t in short for n in lacks(t)}))}" if short else ""]
     if any(left):
-        print("Left out: " + " and ".join(x for x in left if x) + ".")
+        left = [x for x in left if x]
+        print("Left out: " + ", ".join(left[:-1]) + (" and " if left[1:] else "") + left[-1] + ".")
     return 0
 
 
@@ -2112,6 +2123,9 @@ def main(argv):
             return cmd_versions(argv[1:])
         if argv and argv[0] == "fit":
             return cmd_fit(argv[1:])
+        if argv and argv[0] == "projects":                 # 1.9.3
+            import kit_desk
+            return kit_desk.call("kit-meetload", lambda a: kit_dayparts.cmd_projects(sys.modules[__name__], a), argv[1:])
         if argv and argv[0] in ("lighter", "worth"):       # 1.9.1
             import kit_desk
             import kit_lighter
@@ -2177,6 +2191,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -187,9 +187,10 @@ def cmd_table(argv):
             raise Fail(f"what sold at {t['name']} is noted already; a correction goes in kit-author copies")
         rows = _pairs(sold)
         price = {title: p for title, _n, p in t["bring"]}
-        for title, n, _p in rows:
-            if n > _left(d, title)["left"]:
-                raise Fail(f"{n} of {title} is more than you had ({_left(d, title)['left']})")
+        for title in dict.fromkeys(title for title, _n, _p in rows):      # the whole sale, a book named twice counted together (1.9.3)
+            n, have = sum(k for x, k, _p in rows if x == title), _left(d, title)["left"]
+            if n > have:
+                raise Fail(f"{n} of {title} is more than you had ({have}), so nothing was noted")
         for title, n, p in rows:
             each = p if p is not None else price.get(title) or 0
             _move(d, title, "sold", n, got=round(n * each, 2), note=t["name"])

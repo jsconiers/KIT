@@ -54,6 +54,8 @@ import sys
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
+import kit_day  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
 
@@ -86,7 +88,7 @@ def read_sheet(project):
         s = line.strip()
         if not (s.startswith("|") and s.endswith("|")):
             continue
-        cells = [c.strip() for c in s.strip("|").split("|")]
+        cells = kit_mdtable.cells(s, raw=True)
         if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c) or cells[0].lower() == "key":
             continue
         cells += [""] * (len(FIELDS) - len(cells))
@@ -141,7 +143,7 @@ def read_lib():
         s_ = line.strip()
         if not (s_.startswith("|") and s_.endswith("|")):
             continue
-        cells = [c.strip() for c in s_.strip("|").split("|")]
+        cells = kit_mdtable.cells(s_, raw=True)
         if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c) or cells[0].lower() == "key":
             continue
         cells += [""] * (len(LIB_FIELDS) - len(cells))
@@ -170,10 +172,7 @@ def write_lib(rows):
 
 
 def day_of(s):
-    try:
-        return dt.datetime.strptime(s.strip(), "%d-%b-%Y").date()
-    except (ValueError, AttributeError):
-        return kd.parse_date(s or "")
+    return kit_day.whole(s) or kd.parse_date(s or "")
 
 
 def expiry_state(r, days=30):
@@ -487,14 +486,10 @@ def cmd_show(project, a):
 
 
 def parse_date(s):
-    if not s:
-        return kd.fmt(kd.today())
-    for f in ("%Y-%m-%d", "%d-%b-%Y"):
-        try:
-            return kd.fmt(dt.datetime.strptime(s, f).date())
-        except ValueError:
-            pass
-    raise dtx.Stop(f"a date is YYYY-MM-DD or DD-Mmm-YYYY, not {s}")
+    d = kit_day.read(s, kd.today(), past=True) if s else kd.today()
+    if d is None:
+        raise dtx.Stop(kit_day.no(s))
+    return kd.fmt(d)
 
 
 def cmd_set(project, a):
@@ -657,6 +652,8 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

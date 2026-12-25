@@ -33,6 +33,10 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+import kit_day  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 PROG = "kit-cover"
 
@@ -78,13 +82,7 @@ def today():
 
 
 def parse_day(s):
-    s = (s or "").strip()
-    for f in ("%d-%b-%Y", "%d %b %Y", "%d-%B-%Y", "%d %B %Y", "%Y-%m-%d", "%B %d, %Y", "%b %d, %Y", "%m/%d/%Y"):
-        try:
-            return dt.datetime.strptime(re.sub(r"\s*,\s*", ", ", s), f).date()
-        except ValueError:
-            pass
-    return None
+    return kit_day.whole(s)
 
 
 def props(path):
@@ -227,6 +225,7 @@ def check(path):
         import kit_doctext
         body = [b for b in kit_doctext.blocks(path) if b.kind != "heading"]
     except Exception:  # noqa: BLE001 - the body is a second look; the cover checks stand without it
+        kit_logs.note()
         body = []
     cover_texts = {squash(t) for label, paras in ip.text_parts(path) for t in paras}
     hits = []
@@ -309,6 +308,8 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

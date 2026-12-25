@@ -19,6 +19,7 @@ import pathlib
 import re
 
 import kit_policy_drift as pd
+import kit_save
 
 STATE = ".install/state/rule-use.json"
 OPEN = {"python3": "any Python program", "python": "any Python program", "node": "any Node program", "npx": "any package from the web", "bash": "any shell command",
@@ -136,9 +137,7 @@ def note(kit, rules, root, today, days=90, save=True):
     if save:
         p = pathlib.Path(kit) / STATE
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
-        os.replace(str(tmp), str(p))
+        kit_save.text(p, json.dumps(rec, indent=1) + "\n")
     return rec, parts
 
 
@@ -216,7 +215,5 @@ def take_out(settings, manifest, rules, backup):
         s = man["settings"]
         s["added"]["allow"] = [r for r in added if r not in ours]
         s["declined"] = sorted(set(s.get("declined") or []) | set(ours))
-        t = pathlib.Path(manifest).with_name(".manifest.tmp")
-        t.write_text(json.dumps(man, indent=2) + "\n", encoding="utf-8")
-        os.replace(str(t), str(manifest))
+        kit_save.text(manifest, json.dumps(man, indent=2) + "\n")
     return gone

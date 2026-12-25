@@ -7,7 +7,6 @@ most-waived). Throwaway Kits and made-up meetings only.
 
 Run: python3 tests/test_workweek.py
 """
-import datetime as dt
 import json
 import os
 import pathlib

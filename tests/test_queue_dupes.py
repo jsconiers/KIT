@@ -8,8 +8,6 @@ QUEUE_DUP_THRESHOLD (and "off"), `todo dupes`, the phone sync (kit_sync_core), a
   python3 tests/test_queue_dupes.py
 """
 import datetime as dt
-import importlib.machinery
-import importlib.util
 import os
 import pathlib
 import shutil
@@ -42,7 +40,7 @@ shutil.copy(TODO, KIT / ".install/shared/bin/todo")
 QUEUE = KIT / "QUEUE.md"
 TODAY = dt.date.today()
 D = TODAY.strftime("%d-%b-%Y")
-SEED = f"""# Queue
+SEED = """# Queue
 
 ## Alex
 

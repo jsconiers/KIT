@@ -38,6 +38,7 @@
                                        Markdown becomes a Word file (--as-md keeps it markdown,
                                        --keep-md delivers both); names start with the date unless
                                        --no-date; an existing file is never overwritten unless --replace
+  kit-library outbox                   finished documents that haven't reached the output folder, how long, and why (1.9.3)
   kit-library mirror                   copy Kit Output one way to the synced folder in output.mirror (an
                                        iCloud Drive folder, say): new and changed files only, never deletes;
                                        every delivery does this on its own. Work and confidential material
@@ -91,6 +92,11 @@ import time
 import uuid
 import zipfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+import kit_closed  # noqa: E402
+import kit_mdtable  # noqa: E402
+
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 LIBRARY = KIT / "library"
@@ -112,11 +118,7 @@ APP_COMMANDS = {"index", "flush", "mirror", "fetch", "--check"}
 # kit-textback sets, or --safe) also keeps these Kit folders and output kinds out of show and search;
 # kit-textback closes the same folders to its file tools.
 WORK_CLASSES = {"work", "confidential"}
-TEXT_CLOSED = ("care", "letters", "feedback", ".install", "journal", "receipts", "church", "memory/personal",
-               "decision-journal", "handoffs", "homelab", "money", "trading", "author/royalties", "author/readers",
-               "author/blurbs", "author/signing", "author/sales", "author/proofs", "memos", "inbox/memos",
-               "binder", "credit", "household", "offline",
-               "quarter", "career", "threads", "papers")
+TEXT_CLOSED = kit_closed.FOLDERS
 TEXT_CLOSED_KINDS = ("letters", "receipts")
 SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
 NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material
@@ -1740,7 +1742,7 @@ def md_to_html(md, title):
     def end_table():
         if not table:
             return
-        rows = [[c.strip() for c in r.strip().strip("|").split("|")] for r in table
+        rows = [kit_mdtable.cells(r) for r in table
                 if not re.match(r"^\s*\|?[\s:|-]+\|?\s*$", r)]
         cells = []
         for i, r in enumerate(rows):
@@ -2238,6 +2240,28 @@ def cmd_output(argv):
 
 
 # ------------------------------------------------------------------ status
+def cmd_outbox(argv):
+    """What's waiting, how long, and why it may be; --brief is one line for the brief once something is a day old (1.9.3)."""
+    brief = flag(argv, "--brief")
+    if argv:
+        raise Fail("kit-library outbox [--brief]")
+    old = kit_logs.stuck(KIT, 1 if brief else 0)
+    if brief and not old:
+        return 0
+    why = ""
+    if LOG.is_file():
+        last = [ln for ln in LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-200:] if "didn't answer" in ln]
+        why = " KitLibrary.app didn't answer the last time, which usually means a macOS question about a folder is waiting on this Mac's screen." if last else ""
+    if brief:
+        print(f"## Documents that never arrived\n- {len(old)} finished document{'' if len(old) == 1 else 's'} waiting for the library's folder, the oldest {old[0][1]} "
+              f"day{'' if old[0][1] == 1 else 's'} ({old[0][0]}).{why} `kit-library flush` sends {'it' if len(old) == 1 else 'them'} on.")
+        return 0
+    for name, days in old:
+        print(f"  {name}: {'since today' if not days else str(days) + ' day' + ('' if days == 1 else 's')}")
+    print(f"{len(old)} waiting.{why} `kit-library flush` sends them on." if old else "Nothing is waiting to be delivered.")
+    return 0
+
+
 def cmd_status(argv):
     cfg = load_config()
     if not cfg["collections"]:
@@ -2304,7 +2328,7 @@ COMMANDS = {"collections": cmd_collections, "add": cmd_add, "remove": cmd_remove
             "unrule": cmd_unrule, "exclude": cmd_exclude, "include": lambda a: cmd_exclude(a, include=True),
             "define": cmd_define, "tags": cmd_tags, "index": cmd_index, "search": cmd_search, "find": cmd_search,
             "show": cmd_show, "recent": cmd_recent, "output": cmd_output, "deliver": cmd_deliver,
-            "flush": cmd_flush, "mirror": cmd_mirror, "fetch": cmd_fetch, "status": cmd_status}
+            "flush": cmd_flush, "outbox": cmd_outbox, "mirror": cmd_mirror, "fetch": cmd_fetch, "status": cmd_status}
 
 
 def main(argv):
@@ -2336,6 +2360,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

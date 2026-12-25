@@ -535,6 +535,11 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `MODEL_CHANGE_BRIEF` | on | The weekly review says when a model Kit uses was changed to another version (`kit-evals changed`; 1.9.1) |
 | `PARALLEL` | auto | How many of Kit's own commands run at once, for the brief's sections, brief hooks, and `kit-tasks run`: auto (half the cores, 2 to 4; 2 on battery), off, or 2, 3, 4, 6, 8 (1.9.2) |
 | `BRIEF_PREP_LIMIT` | empty | Seconds the brief's sections may take in all; empty is 220 for the morning, 900 for the weekly review (1.9.2) |
+| `LOG_LIMIT_MB` | 20 | Each of Kit's logs past this many megabytes is compressed and started again before the next brief, two older copies kept; 0 is no limit (`kit-logs`; 1.9.3) |
+| `LOG_BRIEF` | on | The weekly review says when a log grows by 10 MB a day, or one error came 20 times (1.9.3) |
+| `UPGRADE_CHECK` | on | The first brief after a new macOS, Python, or Claude Code says what changed and whether Kit still works on it (`kit-upgrades`; 1.9.3) |
+| `PACKAGE_CHECK` | on | Before the weekly review, the optional packages are looked up for known security problems: osv.dev gets their names and versions, nothing else (1.9.3) |
+| `RUN_TOGETHER` | on | Scheduled runs that share nothing go at the same time; off is one at a time (1.9.3) |
 | `DESK_SWEEP_BRIEF` | on | The first weekly review of a month says how many finished desk records are past their keep period (`kit-retention sweep`; 1.9.2) |
 | `MONEY_DATES_FROM` | empty | Commands of your own that know money dates, for `kit-expiry year` (1.9.1), separated by semicolons |
 | `AUTHOR_SAY_GUIDE` | empty | The pronunciation guide `kit-author names` reads (1.9.1); empty is preaching/pronunciation.md in Kit's folder |
@@ -648,8 +653,24 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Decisions and boards (1.9.1):** `kit-wsjf waiting add`, `kit-pbc same`, `kit-readtime agenda FOLDER --meeting DATE`, `kit-revisit dissent`,
   `kit-wins reuse add`, and `kit-oncall gaps`.
 - **Kit itself (1.9.1):** `kit-replay slow` after a late brief; `kit-evals changed` when a model moves; `kit-homelab best`.
+- **One word (1.9.3):** `kit dates` runs kit-dates, `kit` lists every command, and `kit find WORDS` looks for one. For the Tab key, add the
+  lines `kit completion zsh` prints (or bash, or powershell) to your shell's startup file. `kit --json NAME` gives any answer as JSON.
+- **Options, everywhere (1.9.3):** `NAME help` is `NAME --help`; an option a command doesn't have stops it before it does anything. Exit
+  status 0 is done, 1 is "found something wrong or couldn't", 2 is "wasn't asked right". A date is read one way: 14-Jan-2027, 1/14,
+  Friday, next Friday (the one in next week), tomorrow, in 3 days.
+- **Runs side by side (1.9.3):** `shared/morning/run-shares` says what each scheduled run writes. For runs of your own, make
+  `.install/run-shares` the same way (`myrun: essays`); one that isn't listed goes alone. `kit-tasks follow` shows a run's steps, and
+  `kit-tasks stop MODE --yes` ends one cleanly.
+- **Which Python (1.9.3, Mac):** `kit-upgrades python` lists them; `kit-upgrades python use PATH` keeps the scheduled runs on one.
+- **Undo a session (1.9.3):** `kit-undo session` shows all that the last conversation changed, and `--yes` puts it back; `--run morning`
+  does it for a scheduled run.
+- **What the brief costs (1.9.3):** `kit-cost sections`, with the setting that turns each part off.
 - **Several things at once (1.9.2):** `kit-tasks` says what Kit is doing now; `kit-tasks run "kit-dates" "kit-expiry"` runs several of its
   commands together; `kit-tasks waits` says who waited for whom. Set PARALLEL=off to go back to one at a time.
+- **Small ones (1.9.3):** `kit-triage read FILE` for what only has to be read; `kit-meetload projects` for a day of three projects;
+  `kit-meetload gap --with "laptop"` (tag a to-do `[needs printer]`); `kit-lent returns add "THING" --to STORE --by DATE`; `kit-meals opened
+  "THING"`; `kit-author courtesy` and `signatures`; `kit-diaglint arrows`, `kit-cmdb owners OLD NEW`, `kit-roadmap basis`, `kit-lifecycle
+  unused`, `kit-glossary page DRAFT`; and `kit-logs waits`.
 - **The inbox (1.9.2):** `kit-triage zero` for a sitting; `kit-triage later "THREAD" --day DATE` puts one off until a day, a reply, or a file.
 - **Promises and answers (1.9.2):** `kit-cooloff promises` before you send several drafts; `kit-answers keep` for a question you keep
   getting; `kit-threads new "THE REQUEST" --decides WHO` when one is asked in several places.

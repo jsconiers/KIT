@@ -50,6 +50,7 @@ import urllib.request
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_save  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_ledger  # noqa: E402
 
@@ -520,9 +521,7 @@ def cmd_kit_model(a):
     saved = backup_models()
     for pname, url in changes:
         cfg["providers"][pname]["base_url"] = url
-    tmp = path.with_name("models.json.tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    kit_save.text(path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
     print(f"Changed {len(changes)} address{'es' if len(changes) != 1 else ''} in models.json (the old one is "
           f"{saved.relative_to(kd.KIT)}).")
     return 0
@@ -630,6 +629,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -90,7 +90,7 @@ SKIP_DIRS = {"viewpoints", "onepager"}
 
 def rows_of(lines):
     """Markdown tables as (heading above, header cells lower, [row cells]), one per table."""
-    out, head, cur, heading = [], None, None, ""
+    out, cur, heading = [], None, ""
     for line in lines + [""]:
         s = line.strip()
         m = re.match(r"^#{1,6}\s+(.*)", s)
@@ -964,6 +964,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

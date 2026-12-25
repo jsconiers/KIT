@@ -33,6 +33,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import kit_settings as ks  # noqa: E402
+import kit_logs
 
 STARTUP = (".zshenv", ".zprofile", ".zshrc", ".bash_profile", ".bashrc", ".profile")
 EXPORT = re.compile(r"""^\s*export\s+([A-Z_][A-Z0-9_]*)=(.*?)\s*(?:#.*)?$""")
@@ -49,6 +50,7 @@ def schema_keys(kit):
         import kit_schema
         schema, _bad = kit_schema.config_schema(kit)
     except Exception:            # the schema module can't be read: Kit's own file, with no private additions
+        kit_logs.note()
         schema = {}
         for p in (pathlib.Path(kit) / ".install/shared/schema/config.schema.json", HERE / "schema/config.schema.json"):
             try:

@@ -56,6 +56,7 @@ import sys
 import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_day  # noqa: E402
 from kit_apps import calendar_command  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -182,21 +183,10 @@ def find(d, name, required=True):
 
 
 def parse_day(s):
-    s = (s or "").strip().lower()
-    if s in ("", "today"):
-        return today()
-    if s == "yesterday":
-        return today() - dt.timedelta(days=1)
-    for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%m/%d/%Y", "%d-%b", "%m/%d"):
-        try:
-            if fmt in ("%d-%b", "%m/%d"):      # no year: Python 3.15 won't parse a day without one
-                d = dt.datetime.strptime(f"{s} {today().year}", fmt + " %Y").date()
-            else:
-                d = dt.datetime.strptime(s, fmt).date()
-            return d
-        except ValueError:
-            pass
-    raise Fail(f"not a date: {s!r}")
+    d = kit_day.read(s or "today", today(), past=True)
+    if d is None:
+        raise Fail(kit_day.no(s))
+    return d
 
 
 def opt(argv, name, default=None):
@@ -770,6 +760,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

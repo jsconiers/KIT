@@ -36,6 +36,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import kit_daily as kd  # noqa: E402
 import kit_queue as kq  # noqa: E402
+import kit_save
 
 WORK = "[work]"
 OUT = kd.KIT / "life.html"
@@ -209,11 +210,7 @@ def main(argv):
             print(f"Nothing right now: {', '.join(empty)}")
         return 0
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    tmp = OUT.with_name(OUT.name + f".{os.getpid()}.tmp")
-    tmp.write_text(page(found, empty), encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, OUT)
+    kit_save.text(OUT, page(found, empty), 0o600)
     print(f"Life: {OUT} ({len(found)} panel(s))")
     if "--open" in argv:
         if os.name == "nt":

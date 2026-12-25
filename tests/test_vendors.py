@@ -15,6 +15,8 @@ import tempfile
 import zipfile
 from xml.sax.saxutils import escape
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SHARED = REPO / "shared"
 PASS = FAIL = 0
@@ -41,6 +43,7 @@ lib.mkdir()
 shutil.copy(SHARED / "bin/kit-vendors", bin_ / "kit-vendors")
 for f in ("kit_compliance.py", "kit_records.py"):
     shutil.copy(SHARED / f, kit / ".install/shared" / f)
+kitbase.base(kit / ".install/shared")
 LIBMD = kit / "memory/context/library.md"
 env = dict(os.environ, KIT_DIR=str(kit), KIT_TODAY="2026-11-02", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
 

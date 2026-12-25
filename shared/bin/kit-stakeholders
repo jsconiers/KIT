@@ -58,6 +58,8 @@ import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_logs  # noqa: E402
+import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 MARK = "<!-- kit-stakeholders -->"
@@ -125,7 +127,7 @@ def roles_in(text):
 
 def cells(line):
     s = line.strip()
-    return [c.strip() for c in s.strip("|").split("|")] if s.startswith("|") else None
+    return kit_mdtable.cells(s, raw=True) if s.startswith("|") else None
 
 
 def is_sep(cs):
@@ -139,19 +141,7 @@ def empty(s):
 
 def tables(lines):
     """[(header cells, [row cells...], start line)] for each markdown table."""
-    out, i = [], 0
-    while i < len(lines) - 1:
-        h, s = cells(lines[i]), cells(lines[i + 1])
-        if h and is_sep(s):
-            rows, j = [], i + 2
-            while j < len(lines) and cells(lines[j]) is not None:
-                rows.append(cells(lines[j]) + [""] * max(0, len(h) - len(cells(lines[j]))))
-                j += 1
-            out.append((h, rows, i))
-            i = j
-        else:
-            i += 1
-    return out
+    return [(t.head, t.rows, t.at - 1) for t in kit_mdtable.tables(lines)]
 
 
 def section(lines, rx):
@@ -523,7 +513,7 @@ def render(project, m, tmpl):
                 seen.add((g, r))
                 vals = [g if "gate" in x.lower() else r if "sign" in x.lower() else c or "to be confirmed"
                         if "consult" in x.lower() else src for x in h]
-                rows.append("| " + " | ".join(vals) + f" |")
+                rows.append("| " + " | ".join(vals) + " |")
             rows = rows or ["| " + " | ".join(["to be confirmed"] + [""] * (len(h) - 1)) + " |"]
         elif "concern" in name:
             h = h or ["Role", "Concern", "Owner", "Next step"]
@@ -910,6 +900,7 @@ def prep(root, role, only=None):
                 elif st.startswith(("accepted", "approved", "adopted", "decided")) and d and (today - d).days <= 30:
                     decisions.append(f"{aid} {r.get('title', '')}: {r.get('status')} {kd.fmt(d)}")
         except Exception:  # noqa: BLE001 - decisions are a nice-to-have on the page
+            kit_logs.note()
             pass
     # the last minutes they were in
     last = []
@@ -1074,6 +1065,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

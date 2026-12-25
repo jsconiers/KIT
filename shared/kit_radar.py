@@ -4,10 +4,11 @@ Finds the library root and the radar folder from Kit's setup files, and reads th
 the planner keeps (RADAR.md, tech-debt.md, poc/INDEX.md). Read-only; nothing here reaches outside
 this computer.
 """
-import datetime as dt
 import os
 import pathlib
 import re
+import kit_day
+import kit_mdtable
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONTEXT = KIT / "memory/context"
@@ -43,21 +44,7 @@ def norm(s):
 
 def tables(text):
     """Every markdown table in text, as (header names lower-cased, list of row dicts)."""
-    out, lines, i = [], text.splitlines(), 0
-    while i < len(lines):
-        if lines[i].lstrip().startswith("|") and i + 1 < len(lines) and re.match(r"^\s*\|[\s:|-]+\|\s*$", lines[i + 1]):
-            head = [norm(c) for c in lines[i].strip().strip("|").split("|")]
-            rows, j = [], i + 2
-            while j < len(lines) and lines[j].lstrip().startswith("|"):
-                cells = [c.strip() for c in lines[j].strip().strip("|").split("|")]
-                cells += [""] * (len(head) - len(cells))
-                rows.append(dict(zip(head, cells)))
-                j += 1
-            out.append((head, rows))
-            i = j
-        else:
-            i += 1
-    return out
+    return [(t.names, t.dicts()) for t in kit_mdtable.tables(text)]
 
 
 def pick(row, *names):
@@ -82,13 +69,8 @@ DATE_FORMATS = ("%Y-%m-%d", "%d-%b-%Y", "%d %b %Y", "%Y/%m/%d", "%Y-%m")
 
 
 def parse_date(s):
-    s = (s or "").strip()
-    for f in DATE_FORMATS:
-        try:
-            return dt.datetime.strptime(s, f).date()
-        except ValueError:
-            pass
-    return None
+    m = re.fullmatch(r"(\d{4})-(\d{2})", (s or "").strip())
+    return kit_day.whole(s if not m else s.strip() + "-01")
 
 
 def fmt(d):

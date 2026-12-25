@@ -71,9 +71,11 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_day  # noqa: E402
 import kit_steps as ks  # noqa: E402
 import kit_audience as kat  # noqa: E402
 
@@ -91,17 +93,10 @@ def fmt(d):
 
 
 def parse_date(s, today):
-    s = (s or "today").strip().lower()
-    if s == "today":
-        return today
-    if s == "yesterday":
-        return today - dt.timedelta(days=1)
-    for f in ("%Y-%m-%d", "%d-%b-%Y"):
-        try:
-            return dt.datetime.strptime(s.title() if f == "%d-%b-%Y" else s, f).date()
-        except ValueError:
-            pass
-    raise ValueError(f"not a date: {s!r} (use today, yesterday, DD-Mmm-YYYY, or YYYY-MM-DD)")
+    d = kit_day.read(s or "today", today, past=True)
+    if d is None:
+        raise ValueError(kit_day.no(s))
+    return d
 
 
 def non_working(cfg):
@@ -164,34 +159,14 @@ def pid_alive(pid):
 
 
 def lock_holder(kit, cfg):
-    """The mode of the run holding the lock, or None when it's free (or stale, which the runner clears)."""
-    d = kit / ".install" / "logs" / ".run.lock"
-    if not d.is_dir():
-        return None
-
-    def part(n):
-        try:
-            return (d / n).read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            return ""
-    now = int(dt.datetime.now().timestamp())
-    try:
-        started = int(part("started"))
-    except ValueError:
-        started = int(d.stat().st_mtime)
-    pid = part("pid")
-    if not pid:
-        return (part("mode") or "unknown") if now - started <= 120 else None
-    try:
-        if not pid_alive(int(pid)):
-            return None
-    except ValueError:
-        return None
+    """The mode of the run a replay would wait for, or None when there's none (or only a stale lock, which the runner clears)."""
+    import kit_runs
+    r = kit_runs.in_the_way(kit, "replay")
     try:
         stale = int(cfg.get("RUN_LOCK_STALE", "10800") or 10800)
     except ValueError:
         stale = 10800
-    return (part("mode") or "unknown") if now - started <= stale else None
+    return r.mode if r and time.time() - r.since <= stale else None
 
 
 def plan(records, only=None):
@@ -529,6 +504,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

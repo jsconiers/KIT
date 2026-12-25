@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 HERE = pathlib.Path(__file__).resolve().parents[1]
 REPLAY = HERE / "shared/bin/kit-replay"
 passed = failed = 0
@@ -53,6 +55,7 @@ def run(tmp):
         shutil.copy(HERE / "shared/morning" / f, sh / "morning" / f)
     for f in ("kit_steps.py", "kit_permissions.py"):
         shutil.copy(HERE / "shared" / f, sh / f)
+    kitbase.base(sh)
     shutil.copy(HERE / "platform/mac/morning/run.sh", kit / ".install/platform/mac/morning/run.sh")
     (sh / "morning/config").write_text('OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\nRUN_ALERTS="off"\n'
                                        'RETRY_ON="off"\nCALENDAR_CACHE="off"\n')

@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="kit-publish-"))
 R = TMP / "KIT"
@@ -49,6 +51,7 @@ for d in ("kit", "shared/bin", "platform/mac", "platform/windows", "docs"):
     (R / d).mkdir(parents=True)
 shutil.copy2(REPO / "shared/bin/kit-release", R / "shared/bin/kit-release")
 shutil.copy2(REPO / "shared/kit_records.py", R / "shared/kit_records.py")
+kitbase.base(R / "shared")
 (R / "VERSION").write_text("1.0.0\n")
 (R / "kit/KIT.md").write_text("# Kit\n")
 (R / "platform/mac/install.sh").write_text("#!/bin/bash\n")

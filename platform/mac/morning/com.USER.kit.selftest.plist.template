@@ -7,7 +7,7 @@
        morning brief gives it one line. If the Mac is asleep at 02:30, launchd runs it when the Mac wakes. Skipped
        while Kit is paused (kit-pause) or with SELFTEST="off". The tests build their own throwaway Kits. -->
   <key>ProgramArguments</key>
-  <array><string>/bin/zsh</string><string>-c</string><string>export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; echo "== $(date) selftest" ; exec python3 "$HOME/Claude/Agents/kit/.install/shared/bin/kit-selftest" run --scheduled --quiet</string></array>
+  <array><string>/bin/zsh</string><string>-c</string><string>export PATH="$HOME/Claude/Agents/kit/.install/python:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; echo "== $(date) selftest" ; exec python3 "$HOME/Claude/Agents/kit/.install/shared/bin/kit-selftest" run --scheduled --quiet</string></array>
   <key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>30</integer></dict>
   <key>LowPriorityIO</key><true/>

@@ -33,7 +33,6 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import sys
 import datetime as dt
 import hashlib
@@ -42,6 +41,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
+import kit_save  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
 
 PROG = "kit-comments"
@@ -330,7 +331,7 @@ def read_tracker(path):
         t = line.strip()
         if not (t.startswith("|") and t.endswith("|")):
             continue
-        cells = [c.strip() for c in t.strip("|").split("|")]
+        cells = kit_mdtable.cells(t)
         if head is None:
             if cells and cells[0] == "ID":
                 head = cells
@@ -353,9 +354,7 @@ def write_tracker(path, project, rows, order):
     for k in order:
         r = rows[k]
         out.append("| " + " | ".join(cellv(r.get(c, "")) for c in COLS) + " |")
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    kit_save.text(path, "\n".join(out) + "\n")
 
 
 def harvest(project, files, today):
@@ -535,6 +534,8 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

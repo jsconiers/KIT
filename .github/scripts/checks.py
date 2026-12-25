@@ -22,6 +22,7 @@
 
 Exits 1 if anything fails.
 """
+import ast
 import json
 import os
 import plistlib
@@ -121,6 +122,72 @@ for p in jsons:
     except ValueError as e:
         fails.append(f"{rel(p)}: {e}")
 counts["JSON files"] = len(jsons)
+
+# 5a. Errors caught without a word (1.9.3): in the shared code, a handler for every kind of error says so (kit_logs.note()), prints,
+# raises, uses the error, or has "quiet:" and a reason beside it. A brief section that quietly came back empty hid behind one.
+def says_nothing(node, lines):
+    if not (node.type is None or ast.unparse(node.type) in ("Exception", "BaseException")):
+        return False
+    body = [x for y in node.body for x in ast.walk(y)]
+    if node.name and any(isinstance(x, ast.Name) and x.id == node.name for x in body) or any(isinstance(x, ast.Raise) for x in body):
+        return False
+    text = "\n".join(lines[node.lineno - 1:node.end_lineno])
+    return not re.search(r"kit_logs\.note\(|\bprint\(|sys\.exit|exc_info|quiet: \w", text)
+
+
+TREES = {}
+if sys.version_info >= (3, 9):                 # (ast.unparse)
+    for p in py:
+        if rel(p).startswith("shared/"):
+            text = p.read_text(encoding="utf-8")
+            TREES[rel(p)] = tree = ast.parse(text)
+            for n in ast.walk(tree):
+                if isinstance(n, ast.ExceptHandler) and says_nothing(n, text.split("\n")):
+                    fails.append(f"{rel(p)}:{n.lineno}: this catches every error and says nothing; call kit_logs.note(), or put 'quiet:' and why beside it")
+
+# 5c. What Python 3.8 doesn't have (1.9.3): the oldest Kit promises to run on. A line that asks sys.version_info first is fine.
+NEWER = {"is_relative_to": "3.9", "removeprefix": "3.9", "removesuffix": "3.9", "with_stem": "3.9", "randbytes": "3.9", "lcm": "3.9",
+         "readlink": "3.9 on a path", "hardlink_to": "3.10", "pairwise": "3.10", "bit_count": "3.10", "batched": "3.12"}
+for f, tree in TREES.items():
+    lines = (ROOT / f).read_text(encoding="utf-8").split("\n")
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and "version_info" not in lines[n.lineno - 1]:
+            name, owner = n.func.attr, getattr(n.func.value, "id", "")
+            if name in NEWER and not (name == "readlink" and owner == "os"):
+                fails.append(f"{f}:{n.lineno}: {name}() needs Python {NEWER[name]}, and Kit runs on 3.8")
+            if name == "write_text" and any(k.arg == "newline" for k in n.keywords):
+                fails.append(f"{f}:{n.lineno}: write_text(newline=) needs Python 3.10, and Kit runs on 3.8; use kit_save.text()")
+
+# 5b. One list written out twice (1.9.3): a list of Kit's commands, sections, or folders in two files that share most of their
+# names, so a name added to one and not the other goes unseen. TWICE names the pairs that are meant, with why.
+TWICE = {
+    ("kit-briefprep", "kit_audience.py"): "one is a test run's options for a few sections, the other who every section is for",
+    ("kit_permissions.py", "kit_privacy.py"): "one is what no unattended run may change, the other what each file holds and who may see it",
+}
+
+
+def known_names():
+    d = json.loads((ROOT / "shared/commands.json").read_text(encoding="utf-8"))
+    names = {c["name"] for c in d["commands"] if "name" in c}
+    names |= set(re.findall(r'^    P\("([a-z0-9-]+)"', (ROOT / "shared/kit_producers.py").read_text(encoding="utf-8"), re.M))
+    names |= set(re.findall(r'^    "([a-z][\w./-]*)": \(', (ROOT / "shared/kit_privacy.py").read_text(encoding="utf-8"), re.M))
+    return names | {n + "/" for n in names}
+
+
+names, lists = known_names() if (ROOT / "shared/commands.json").is_file() else set(), []
+for f, tree in TREES.items():
+    for n in ast.walk(tree):
+        items = n.elts if isinstance(n, (ast.Tuple, ast.List, ast.Set)) else n.keys if isinstance(n, ast.Dict) else []
+        got = {x.value.rstrip("/") for x in items if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value in names}
+        if len(got) >= 6:
+            lists.append((f, n.lineno, got))
+for i, (f, a, x) in enumerate(lists):
+    for g, b, y in lists[i + 1:]:
+        if f != g and len(x & y) >= 6 and len(x & y) >= .7 * min(len(x), len(y)):
+            pair = tuple(sorted((os.path.basename(f), os.path.basename(g))))
+            if pair not in TWICE:
+                fails.append(f"{f}:{a} and {g}:{b}: {len(x & y)} of the same names in both ({', '.join(sorted(x & y)[:4])}, ...); keep one list, or say why in TWICE")
+counts["lists compared"] = len(lists)
 
 # 6. Personal details
 # The fourth Gospel and its letters in Bible references, not a person: a chapter and verse after the name,

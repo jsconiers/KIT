@@ -14,7 +14,6 @@ Lengths: a line; two or three sentences; or half a page. {title} is the book, an
 import hashlib
 import html
 import json
-import re
 
 WHO = {
     "reader": ("a reader", "reader new stranger customer"),

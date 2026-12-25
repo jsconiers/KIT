@@ -28,6 +28,11 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 LIST = KIT / "upkeep.md"
 TODO = pathlib.Path(__file__).resolve().parent / "todo"
@@ -100,15 +105,7 @@ def parse_months(text):
 
 
 def parse_date(text):
-    t = (text or "").strip()
-    if not t or t in ("-", "never"):
-        return None
-    for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%m/%d/%Y"):
-        try:
-            return dt.datetime.strptime(t, fmt).date()
-        except ValueError:
-            continue
-    return None
+    return kit_day.whole(text)
 
 
 def load():
@@ -120,7 +117,7 @@ def load():
     for i, ln in enumerate(lines):
         if not ln.startswith("|") or ln.startswith("|---") or ln.strip() == HEADER:
             continue
-        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        cells = kit_mdtable.cells(ln)
         cells += [""] * (5 - len(cells))
         if not cells[0] or cells[0].lower() == "task":
             continue
@@ -134,9 +131,7 @@ def row(t):
 
 
 def save(lines):
-    tmp = LIST.with_name(LIST.name + ".tmp")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.replace(str(tmp), str(LIST))
+    kit_save.text(LIST, "\n".join(lines) + "\n")
 
 
 def next_due(t, on):
@@ -343,6 +338,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

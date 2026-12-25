@@ -28,6 +28,7 @@ import pathlib
 import re
 import sys
 import time
+import kit_logs
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -221,6 +222,7 @@ def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit
                                       "model": ch["model"], "prices": ch["prices"]}, usage,
                              rc=0 if outcome == "ok" else 1, duration_ms=int(secs * 1000), kit=kit)
         except Exception:  # noqa: BLE001 - the cost ledger is best effort here
+            kit_logs.note()
             pass
     if outcome != "ok":
         raise Failed(f"{ch['profile']} ({ch['provider_name']}) didn't answer: {why}" if res is None

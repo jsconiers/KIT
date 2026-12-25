@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 
 from . import __version__
+import kit_logs
 
 # Paths under the tenant's base URL (https://<host>/@<tenant>/v1.0). CONFIRMED on 02-Nov-2026 against PPM
 # Express's OpenAPI 3.0 description (<host>/v1.0/swagger.json, 72 paths, all lowercase) and, for the reads,
@@ -322,6 +323,7 @@ def http_message(e):
     try:
         detail = scrub(e.read(600).decode("utf-8", "replace"))
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         pass
     return f"PPM Express answered {code}" + (f": {detail}" if detail else "")
 

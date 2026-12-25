@@ -27,6 +27,7 @@ import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 MARK = "kit-decisions: source="
@@ -96,7 +97,7 @@ def cells(line):
     s = line.strip()
     if not s.startswith("|"):
         return None
-    return [c.strip() for c in s.strip("|").split("|")]
+    return kit_mdtable.cells(s)
 
 
 def is_sep(cs):
@@ -318,7 +319,7 @@ def draft(num, d, tmpl):
         "rationale": [f"To be confirmed. Why the draft was made: the decision {d['reason']} (kit-decisions rule; inferred)."],
         "consequences": [f"- **Positive:** {TBC}", f"- **Negative:** {TBC}",
                          f"- **Risks and mitigations:** {TBC}", f"- **Standards and compliance:** {TBC}",
-                         f"- **Follow-up actions:** confirm the decider and date with the meeting's chair (role)"],
+                         "- **Follow-up actions:** confirm the decider and date with the meeting's chair (role)"],
         "sources": [f"- Meeting minutes {cite}"],
         "change log": ["| Date | Change | By (role) |", "|---|---|---|",
                        f"| {kd.fmt(kd.today())} | Drafted as proposed from meeting minutes by kit-decisions | decision recorder |"],
@@ -496,6 +497,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

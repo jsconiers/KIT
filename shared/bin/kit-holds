@@ -43,6 +43,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 from kit_apps import command_words  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
@@ -85,6 +87,7 @@ def working_hours():
         try:
             ZoneInfo(zone)
         except Exception:
+            kit_logs.note()
             zone = None
     return start, end, zone, note
 
@@ -386,11 +389,7 @@ def load_pairs():
 
 def save_pairs(rows):
     HOLDS.mkdir(parents=True, exist_ok=True)
-    tmp = PAIRS.with_name(".pairs.json.tmp")
-    tmp.write_text(json.dumps(rows, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(str(tmp), str(PAIRS))
+    kit_save.text(PAIRS, json.dumps(rows, indent=1, ensure_ascii=False) + "\n", 0o600)
 
 
 def pair_time(text):
@@ -565,6 +564,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

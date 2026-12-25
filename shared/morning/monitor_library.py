@@ -30,11 +30,13 @@ leaves any open alert as it was.
 import argparse
 import datetime as dt
 import os
-import pathlib
 import re
 import sys
 import time
 import unicodedata
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import kit_mdtable  # noqa: E402
 
 DATE = r"\d{2}-[A-Z][a-z]{2}-\d{4}"
 SKIP_NAMES = {"desktop.ini", "thumbs.db", "icon\r"}
@@ -106,7 +108,7 @@ def index_info(path):
     for ln in text.splitlines():
         if not ln.lstrip().startswith("|"):
             continue
-        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        cells = kit_mdtable.cells(ln)
         if col is None and any(c.lower() == "file" for c in cells):
             col = [c.lower() for c in cells].index("file")
             continue

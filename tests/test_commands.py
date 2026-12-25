@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TOOL = REPO / "shared/bin/kit-commands"
 sys.path.insert(0, str(REPO / "shared"))
@@ -83,6 +85,7 @@ def copy_repo(dest):
                   + "".join(f"| `{n}` | Python 3.8 | both | Nothing |\n" for n in names))
             continue
         shutil.copy2(REPO / rel, dest / rel)
+    kitbase.base(dest / "shared")
     shutil.copytree(REPO / "shared/bin", dest / "shared/bin", ignore=shutil.ignore_patterns("__pycache__"))
 
 

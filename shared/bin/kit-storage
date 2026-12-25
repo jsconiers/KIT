@@ -20,6 +20,9 @@ import shutil
 import statistics
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 DATA = KIT / ".install/state/storage.json"
 GB, NEED, KEEP = 1024 ** 3, 7, 120
@@ -84,9 +87,7 @@ def sample():
     sizes["the rest of Kit"] = max(0, size(KIT) - sum(size(p) for p in places().values() if KIT in p.parents and p.is_dir()))
     rows = (rows + [{"day": today(), "free": shutil.disk_usage(str(KIT)).free, "sizes": sizes}])[-KEEP:]
     DATA.parent.mkdir(parents=True, exist_ok=True)
-    tmp = DATA.with_name(f".{DATA.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(rows) + "\n", encoding="utf-8")
-    os.replace(str(tmp), str(DATA))
+    kit_save.text(DATA, json.dumps(rows) + "\n")
     return rows
 
 
@@ -153,6 +154,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

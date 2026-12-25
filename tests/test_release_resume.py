@@ -18,6 +18,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="kit-resume-"))
 R = TMP / "KIT"
@@ -179,6 +181,7 @@ for d in ("kit", "shared/bin", "platform/mac", "platform/windows", "docs"):
 shutil.copy2(REPO / "shared/bin/kit-release", R / "shared/bin/kit-release")
 for m in ("kit_records.py", "kit_claims.py"):
     shutil.copy2(REPO / "shared" / m, R / "shared" / m)
+kitbase.base(R / "shared")
 (R / "VERSION").write_text("1.0.0\n")
 (R / "kit/KIT.md").write_text("# Kit\n")
 (R / "platform/mac/install.sh").write_text("#!/bin/bash\n")
@@ -243,7 +246,7 @@ r = run("1.0.1", "--publish-only", GH_FAIL="create")
 ok(r.returncode == 1 and "the release failed (exit 1)" in r.stderr and "the branch and the tag are pushed" in r.stderr
    and "kit-release 1.0.1 --publish-only picks up from here" in r.stderr, "a failed release says where it stopped",
    r.stdout + r.stderr)
-ok(f"refs/tags/v1.0.1" in refs(REMOTE) and "acme/kit:v1.0.1" not in releases(), "the tag is there, the release isn't")
+ok("refs/tags/v1.0.1" in refs(REMOTE) and "acme/kit:v1.0.1" not in releases(), "the tag is there, the release isn't")
 m = record("1.0.1")
 ok(m.get("destination") == {"remote": "origin", "url": "ssh://github.com/acme/kit.git", "repo": "acme/kit"}
    and m.get("refs") == {"branch": "main", "tag": "v1.0.1", "commit": commit1}

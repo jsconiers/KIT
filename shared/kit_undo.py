@@ -7,10 +7,13 @@
   forget(*paths)          drop every copy already kept of the files under those paths too, and keep none this run
   entries(kit)            [{"id", "at", "what", "scheduled", "files": [{"path", "before", "after", "copy"}]}], newest first; a command and
                           the ones it ran are one entry
-  put_back(kit, entry, anyway=False)   ([put back], [left alone, with why]). A file changed since is left alone, unless ANYWAY
+  sessions(kit, runs=False)       the same, a whole conversation (or scheduled run) to an entry (1.9.3)
+  put_back(kit, entry, anyway=False)   ([put back], [left alone, with why]). A file something else changed since, or in between Kit's
+                          own changes, is left alone, unless ANYWAY
   prune(kit)              forget the ones older than UNDO_DAYS (14), or past 400
 
-The copies are in .install/undo/, readable only by you, never in Kit's history, a brief, a text, or a chat. The name of the
+The copies are in .install/undo/, readable only by you, never in Kit's history, a backup, a brief, a text, or a chat. What Kit keeps
+for days only (LOCAL_ONLY: the texts it sent) is never copied, so it's gone when it expires. The name of the
 command and its first word are kept with them, never the rest of what you typed. Not covered: files outside Kit's folder, logs,
 caches, databases, files over 5 MB, and changes made by the shell scripts or by hand. UNDO="off" keeps nothing.
 
@@ -33,6 +36,7 @@ OWNER = 0o700 if os.name != "nt" else 0o777
 SKIP_TOP = {".git", "node_modules"}
 SKIP_INSTALL = {"undo", "logs", "cache", "tmp", "backups", "releases", "snapshots", "PAUSED", "library", "tests"}
 SKIP_NAME = re.compile(r"(?:\.tmp|\.lock|\.pyc|\.db|\.db-\w+|\.sqlite\d?|\.log|\.pid|\.sock|~)$|\.tmp\.|^\.~|__pycache__")
+LOCAL_ONLY = re.compile(r"^\.install/textback/\.?sent-texts")          # kept for days only, on this computer only (1.9.3)
 SKIP_BRIEF = re.compile(r"^briefs/(?:extra-|audience-|sections-|preview-|steps-|.*\.tmp$)")
 _run = None
 
@@ -64,6 +68,14 @@ def _sha(path):
         return None
 
 
+def _session():
+    """The scheduled run this is part of ("run:morning-20261224-063000"), or a short mark for the Claude Code session, or ""."""
+    if os.environ.get("KIT_RUN_ID"):
+        return "run:" + re.sub(r"[^\w-]", "", os.environ["KIT_RUN_ID"])[:60]
+    s = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID") or os.environ.get("TERM_SESSION_ID") or ""
+    return "s:" + hashlib.sha256(s.encode()).hexdigest()[:10] if s else ""
+
+
 class Run:
     def __init__(self, kit):
         self.kit, self.seen, self.size, self.off = kit, {}, 0, False
@@ -87,7 +99,7 @@ class Run:
         rel = full[len(self.kit) + 1:].replace(os.sep, "/")
         parts = rel.split("/")
         if parts[0] in SKIP_TOP or parts[0] == ".install" and (len(parts) < 2 or parts[1] in SKIP_INSTALL) or SKIP_NAME.search(rel) \
-                or SKIP_BRIEF.match(rel) or rel.startswith("letters/signature"):      # your signature is never copied
+                or SKIP_BRIEF.match(rel) or LOCAL_ONLY.match(rel) or rel.startswith("letters/signature"):      # your signature is never copied
             return None
         return rel
 
@@ -99,13 +111,13 @@ class Run:
         path = os.path.abspath(os.fspath(path))
         rel = self.wanted(path)
         if rel is None or rel in self.seen:
-            return
+            return rel
         real = os.path.realpath(path)
         row = {"path": rel, "before": None, "copy": None}
         try:
             st = os.stat(real)
             if not os.path.isfile(real):
-                return
+                return None
             if st.st_size > MAX_FILE or self.size + st.st_size > MAX_RUN:
                 row["before"] = "too big to keep"
             else:
@@ -121,9 +133,65 @@ class Run:
         except OSError:
             row["before"] = "couldn't be read"
         self.seen[rel] = row
+        return rel
+
+    # What each write of this run's did, [when, the file before it, the file after it], so that a change something else made between
+    # them, or before the run ended, isn't taken for this run's (1.9.3). A rename is exact: what's moved into place is what it'll be.
+    # After an open, the contents are looked at before the next write, before a program is started, and at the end.
+    def _real(self, rel):
+        return self.settings if rel == "~settings.json" else os.path.join(self.kit, rel)
+
+    def settle(self, rel):
+        """What the last open for writing left. Written over by another program's rename, or not what was there when this run looked
+        and only added to since: that was something else."""
+        row = self.seen[rel]
+        if "open" not in row:
+            return
+        ino, look, now, step = row.pop("open"), row.pop("look", None), self.digest(rel), row["steps"][-1]
+        try:
+            other = ino is not None and os.stat(self._real(rel)).st_ino != ino
+        except OSError:
+            other = False
+        step[2] = look[1] if look and self.start(rel, look[0]) != look[1] else "written over" if other else now
+
+    def digest(self, rel):
+        try:
+            if os.path.getsize(self._real(rel)) > MAX_FILE:
+                return "too big to keep"
+        except OSError:
+            return None
+        return _sha(self._real(rel))
+
+    def step(self, rel, after="", opened=False):
+        if rel is None:
+            return
+        self.settle(rel)
+        row, now = self.seen[rel], self.digest(rel)
+        steps = row.setdefault("steps", [])
+        if steps and steps[-1][2] == now:
+            steps[-1][2] = after
+        elif len(steps) < 40:
+            steps.append([time.time(), now, after])
+        if opened:
+            try:
+                row["open"] = os.stat(self._real(rel)).st_ino
+            except OSError:
+                row["open"] = None
+
+    def look(self):
+        """Before another program starts: what the files opened for writing hold now. One still being added to only grows."""
+        for rel, row in self.seen.items():
+            if "open" in row:
+                try:
+                    with open(self._real(rel), "rb") as f:
+                        raw = f.read(MAX_FILE)
+                    row["open"] = os.stat(self._real(rel)).st_ino
+                except OSError:
+                    continue
+                row["look"] = [len(raw), hashlib.sha256(raw).hexdigest()]
 
     def hook(self, event, args):
-        if self.off or event not in ("open", "os.rename", "os.remove", "os.truncate"):
+        if self.off or event not in ("open", "os.rename", "os.remove", "os.truncate", "subprocess.Popen"):
             return
         if getattr(self.busy, "on", False):
             return
@@ -133,25 +201,42 @@ class Run:
                 flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
                 mode = args[1] if len(args) > 1 and isinstance(args[1], str) else ""
                 if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND) or re.search(r"[wax+]", mode):
-                    self.keep(args[0])
+                    self.step(self.keep(args[0]), opened=True)
             elif event == "os.rename":
-                self.keep(args[1])
-                self.keep(args[0])
+                self.step(self.keep(args[1]), after=_sha(args[0]))
+                self.step(self.keep(args[0]), after=None)
+            elif event == "os.remove":
+                self.step(self.keep(args[0]), after=None)
+            elif event == "os.truncate":
+                self.step(self.keep(args[0]), opened=True)
             else:
-                self.keep(args[0])
-        except Exception:  # noqa: BLE001 - keeping a copy must never stop the command
+                self.look()
+        except Exception:  # noqa: BLE001 - quiet: keeping a copy must never stop the change itself, and note() would write from inside it
             pass
         finally:
             self.busy.on = False
+
+    def start(self, rel, n):
+        try:
+            with open(self._real(rel), "rb") as f:
+                return hashlib.sha256(f.read(n)).hexdigest()
+        except OSError:
+            return None
 
     def finish(self):
         self.busy.on = True
         try:
             rows = []
             for r in [] if self.off else self.seen.values():
-                now = _sha(self.settings if r["path"] == "~settings.json" else os.path.join(self.kit, r["path"]))
-                if now != r["before"]:
-                    rows.append(dict(r, after=now))
+                self.settle(r["path"])
+                now = self.digest(r["path"])
+                steps = r.get("steps") or [[time.time(), r["before"], now]]
+                if len(steps) > 1 and steps[-1][2] != now == steps[-1][1]:
+                    steps.pop()                                         # the last one didn't happen after all
+                elif steps[-1][2] != now == steps[-1][1]:
+                    continue
+                if steps[-1][2] != r["before"]:
+                    rows.append(dict(r, after=steps[-1][2], steps=steps))
             if not rows:
                 shutil.rmtree(self.dir, ignore_errors=True)
                 return
@@ -163,14 +248,14 @@ class Run:
                     f.write("*\n")
             words = [os.path.basename(sys.argv[0] or "python")] + [a for a in sys.argv[1:2] if re.fullmatch(r"[a-z][a-z-]{0,20}", a)]
             rec = {"id": self.id, "group": self.group, "at": dt.datetime.now().isoformat(timespec="milliseconds"), "what": " ".join(words),
-                   "scheduled": scheduled(), "files": rows}
+                   "scheduled": scheduled(), "files": rows, "session": _session()}
             tmp = os.path.join(self.dir, "entry.tmp")
             with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
                 f.write(json.dumps(rec, indent=1) + "\n")
             os.replace(tmp, os.path.join(self.dir, "entry.json"))
             if self.group == self.id:
                 prune(self.kit)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - quiet: keeping a copy must never stop the change itself, and note() would write from inside it
             pass
 
 
@@ -222,6 +307,16 @@ def forget(*prefixes, kit=None):
             os.replace(path + ".tmp", path)
 
 
+def _mixed(steps):
+    """Whether something else changed the file between these changes: one starts from what none of them left."""
+    steps = sorted(steps, key=lambda s: s[0])
+    return any(b[1] != a[2] for a, b in zip(steps, steps[1:]))
+
+
+def _steps(r, at):
+    return r.get("steps") or [[dt.datetime.fromisoformat(at).timestamp(), r["before"], r["after"]]]
+
+
 def entries(kit=None):
     top, groups = folder(kit), {}
     for name in sorted(os.listdir(top), reverse=True) if os.path.isdir(top) else []:
@@ -231,7 +326,7 @@ def entries(kit=None):
         except (OSError, ValueError):
             continue
         g = groups.setdefault(e.get("group") or e["id"], {"id": e.get("group") or e["id"], "at": e["at"], "what": e["what"], "scheduled": e.get("scheduled"),
-                                                         "files": [], "parts": []})
+                                                         "session": e.get("session") or "", "files": [], "parts": []})
         if e["id"] == g["id"]:
             g.update(what=e["what"], scheduled=e.get("scheduled"))
         g["at"] = max(g["at"], e["at"])
@@ -239,11 +334,44 @@ def entries(kit=None):
         for r in e["files"]:
             old = next((x for x in g["files"] if x["path"] == r["path"]), None)
             if old is None:
-                g["files"].append(dict(r, dir=name, order=e["at"]))
+                g["files"].append(dict(r, dir=name, order=e["at"], steps=_steps(r, e["at"]), mixed=_mixed(_steps(r, e["at"]))))
             else:                                       # two of its commands changed the same file: the first copy, the last result
                 early, late = (r, old) if name < old["dir"] else (old, r)
-                old.update(before=early["before"], copy=early["copy"], after=late["after"], dir=min(name, old["dir"]), mode=early.get("mode"))
+                steps = sorted(old["steps"] + _steps(r, e["at"]), key=lambda s: s[0])
+                old.update(before=early["before"], copy=early["copy"], after=steps[-1][2] if all(x.get("steps") for x in (r, old)) else late["after"],
+                           dir=min(name, old["dir"]), mode=early.get("mode"), steps=steps, mixed=_mixed(steps))
     return sorted(groups.values(), key=lambda g: g["at"], reverse=True)
+
+
+def sessions(kit=None, runs=False):
+    """Whole conversations, or with RUNS whole scheduled runs, newest first: entries put together, each file from before the first
+    change to after the last. Changes from before 1.9.3, or a terminal that doesn't say which one it is, go together when they're
+    within 30 minutes of each other."""
+    out, last = [], None
+    for e in entries(kit):                              # newest first
+        if bool(e["scheduled"] or e["session"].startswith("run:")) != runs:
+            continue
+        at = dt.datetime.fromisoformat(e["at"])
+        g = next((x for x in out if e["session"] and x["session"] == e["session"]), None)
+        if g is None and not e["session"] and last is not None and not last["session"] and dt.datetime.fromisoformat(last["from"]) - at < dt.timedelta(minutes=30):
+            g = last
+        if g is None:
+            g = dict(e, files=[], parts=[], whats=[], **{"from": e["at"]})
+            out.append(g)
+        last = g
+        g["from"], g["parts"] = e["at"], g["parts"] + e["parts"]
+        g["whats"] += [e["what"]] if e["what"] not in g["whats"] else []
+        for r in e["files"]:
+            new = next((x for x in g["files"] if x["path"] == r["path"]), None)
+            if new is None:
+                g["files"].append(dict(r))
+            else:                                       # E is older: its copy is the one from before it all
+                steps = sorted(r["steps"] + new["steps"], key=lambda s: s[0])
+                new.update(before=r["before"], copy=r["copy"], dir=r["dir"], mode=r.get("mode"), steps=steps, mixed=_mixed(steps))
+    for g in out:
+        g["what"] = ", ".join(g["whats"][:4]) + (f", and {len(g['whats']) - 4} more" if len(g["whats"]) > 4 else "")
+        g["files"] = [f for f in g["files"] if f["before"] != f["after"]]      # one changed and changed back is as it was
+    return [g for g in out if g["files"]]
 
 
 def put_back(kit, entry, anyway=False):
@@ -257,6 +385,9 @@ def put_back(kit, entry, anyway=False):
             continue
         if now != r["after"] and not anyway:
             left.append((shown, "something changed it since"))
+            continue
+        if r.get("mixed") and not anyway:
+            left.append((shown, "something else changed it in between Kit's changes, and that would go too"))
             continue
         if r["before"] is not None and not r["copy"]:
             left.append((shown, "no copy was kept (" + str(r["before"]) + ")"))
@@ -280,6 +411,25 @@ def put_back(kit, entry, anyway=False):
     return done, left
 
 
+def _drop_local(top, names):
+    """Copies an older Kit made of what's kept for days only (LOCAL_ONLY; 1.9.3)."""
+    for name in names:
+        path = os.path.join(top, name, "entry.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                e = json.load(f)
+            hit = [r for r in e["files"] if r.get("copy") and LOCAL_ONLY.match(r["path"])]
+            for r in hit:
+                os.remove(os.path.join(top, name, r["copy"]))
+                r.update(copy=None, before="kept for days only")
+            if hit:
+                with open(os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                    f.write(json.dumps(e, indent=1) + "\n")
+                os.replace(path + ".tmp", path)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+
+
 def prune(kit=None, days=None, keep=KEEP):
     top = folder(kit)
     if not os.path.isdir(top):
@@ -288,6 +438,7 @@ def prune(kit=None, days=None, keep=KEEP):
     names = sorted((n for n in os.listdir(top) if re.fullmatch(r"\d{8}-\d{12}-\d+", n)), reverse=True)
     floor = (dt.datetime.now() - dt.timedelta(days=days)).strftime("%Y%m%d-%H%M%S")
     n = 0
+    _drop_local(top, names)
     for i, name in enumerate(names):
         stale = i >= keep or name[:15] < floor or name[:15] < (dt.datetime.now() - dt.timedelta(days=1)).strftime("%Y%m%d-%H%M%S") \
             and not os.path.exists(os.path.join(top, name, "entry.json"))

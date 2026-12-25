@@ -17,6 +17,7 @@ import re
 import statistics
 
 import kit_queue as kq
+import kit_save
 
 NEED, NEED_WAITS, KEEP, ALIKE = 5, 3, 1000, 0.5
 
@@ -49,11 +50,7 @@ def record(what, took, est=None, waited=None, place=""):
     row.update({k: v for k, v in (("est", est), ("waited", waited), ("place", place)) if v})
     rows = (load() + [row])[-KEEP:]
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(rows, f, indent=0, ensure_ascii=False)
-    os.replace(str(tmp), str(p))
+    kit_save.as_json(p, rows, 0o600, indent=0, ensure_ascii=False)
 
 
 def like(what, rows):

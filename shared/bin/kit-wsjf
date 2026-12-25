@@ -40,6 +40,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 CLOSED = re.compile(r"(?i)^(?:closed|resolved|cancell?ed|completed?|done|rejected|withdrawn)\b")
@@ -51,7 +52,7 @@ SHIRT = {"xs": 1, "s": 2, "small": 2, "m": 3, "medium": 3, "l": 5, "large": 5, "
 
 
 def cells(line):
-    return [c.strip() for c in line.strip().strip("|").split("|")]
+    return kit_mdtable.cells(line)
 
 
 def register_path(arg=None):
@@ -315,6 +316,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

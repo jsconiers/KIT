@@ -15,6 +15,8 @@ import json
 import os
 import pathlib
 import re
+import kit_save
+import kit_logs
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.environ.get("KIT_DIR", HOME / "Claude/Agents/kit")).expanduser()
@@ -170,11 +172,7 @@ def write_pending(rows, kit=None):
     p.parent.mkdir(parents=True, exist_ok=True)
     body = "".join(f"| {r['id']} | {r['status']} | {r['action']} | {r['role']} | {r['due']} | {r['source']} | {r['found']} |\n"
                    for r in rows)
-    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(HEADER + body, encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, p)
+    kit_save.text(p, HEADER + body, 0o600)
 
 
 def new_proposals(found, kit=None):
@@ -284,6 +282,7 @@ def _setting(key):
         import kit_restday
         return kit_restday.setting(kit_restday.read_config(), key, "")
     except Exception:  # noqa: BLE001 - an install without it: the environment only
+        kit_logs.note()
         return os.environ.get(key, "")
 
 

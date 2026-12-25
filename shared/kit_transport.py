@@ -65,6 +65,7 @@ import re
 import sqlite3
 
 import kit_records as kr
+import kit_save
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -106,9 +107,7 @@ def sha256(data):
 
 def atomic_write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    kit_save.text(path, text)
 
 
 def owner_only(path, directory=False):

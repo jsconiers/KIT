@@ -33,6 +33,7 @@ import shutil
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
 import kit_models as km  # noqa: E402  (shared/kit_models.py)
 
 KIT = km.KIT
@@ -158,9 +159,7 @@ def cmd_apply(args):
         if path.exists():
             shutil.copy2(str(path), str(backup / path.name))
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(str(tmp), str(path))
+        kit_save.text(path, text)
     agent_changes = sum(1 for p, _, _ in changes if p.suffix == ".md")
     print(f"\nkit-models: {len(changes)} file(s) changed; originals in {backup}")
     if agent_changes and folder == KIT / "agents":
@@ -192,6 +191,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

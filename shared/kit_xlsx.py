@@ -109,7 +109,6 @@ def _filters(names, sheets):
 
 def write(path, sheets, title="", author="Kit"):
     """Write SHEETS (a list of Sheet) to PATH, replacing it atomically."""
-    import os
     import pathlib
     path = pathlib.Path(path)
     names, seen = [], set()

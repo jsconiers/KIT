@@ -36,6 +36,9 @@ import os
 import pathlib
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # run by its path, isolated too
+import kit_save  # noqa: E402
+import kit_logs  # noqa: E402
 
 try:
     from zoneinfo import ZoneInfo
@@ -96,6 +99,7 @@ def _tz(name):
         try:
             return ZoneInfo(n)
         except Exception:  # noqa: BLE001  (an unknown zone name: fall back to local time)
+            kit_logs.note()
             return None
     return None
 
@@ -189,9 +193,7 @@ def load(kit=None):
 def _write(st, kit=None):
     p = paths(kit)["state"]
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    kit_save.text(p, json.dumps(st, indent=2) + "\n")
 
 
 def _log(msg, kit=None):

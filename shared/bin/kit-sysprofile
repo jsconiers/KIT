@@ -29,6 +29,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
 import kit_arch as ka  # noqa: E402
 
 PER_SECTION = 10
@@ -50,6 +51,7 @@ def radar_dir(root):
         import kit_radar
         return kit_radar.radar_dir(root)
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return root / "radar"
 
 
@@ -159,7 +161,7 @@ def collect(root, names):
     for title, pats in SECTIONS:
         hits = []
         for pat in pats:
-            pat = pat.replace("{radar}", str(rd.relative_to(root)) if rd.is_relative_to(root) else str(rd))
+            pat = pat.replace("{radar}", str(rd.relative_to(root)) if root in rd.parents or rd == root else str(rd))
             base = pathlib.Path(pat)
             paths = sorted((root / base.parent).glob(base.name)) if "*" in pat else [root / pat]
             if not paths or not any(p.exists() for p in paths):
@@ -253,6 +255,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

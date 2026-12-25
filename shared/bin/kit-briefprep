@@ -80,6 +80,7 @@ import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_save  # noqa: E402
 KIT_BRIEFS = None
 
 
@@ -165,9 +166,7 @@ def note(section, status, took):
         with open(p, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": dt.datetime.now().isoformat(timespec="seconds"), "section": section, "status": status, "run_ms": int(took * 1000)}) + "\n")
         if p.stat().st_size > 900_000:
-            tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
-            tmp.write_text("\n".join(p.read_text(encoding="utf-8").splitlines()[-5000:]) + "\n", encoding="utf-8")
-            os.replace(tmp, p)
+            kit_save.text(p, "\n".join(p.read_text(encoding="utf-8").splitlines()[-5000:]) + "\n")
     except OSError:
         pass
 
@@ -176,7 +175,9 @@ def together(steps, limit=None):
     """Run STEPS, each (args, {out, timeout, keep, env}), several at once (kit_pool, PARALLEL). What each says is printed in
     the order given. One there was no time for is named, and its old section is taken away. {command line: exit code}."""
     import kit_pool
-    tasks = [kit_pool.Task(" ".join(a), lambda left, a=a, kw=kw: do(a, left=left, **kw), SHARE.get(a[0], a[0])) for a, kw in steps]
+    took = kit_pool.usual(kit())                         # the ones that usually take longest start first (1.9.3)
+    tasks = [kit_pool.Task(" ".join(a), lambda left, a=a, kw=kw: do(a, left=left, **kw), SHARE.get(a[0], a[0]),
+                           took.get((kw.get("out") or "")[6:-4], 0.0)) for a, kw in steps]
     out = {}
     for (a, kw), d in zip(steps, kit_pool.run(tasks, kit_pool.jobs(kit()), limit)):
         if d.value is None:
@@ -226,6 +227,7 @@ def before(mode, test):
     limit = setting("BRIEF_PREP_LIMIT", "900" if mode == "weekly" else "220")
     limit = float(limit) if limit.isdigit() and int(limit) >= 30 else 220.0
     if not test:
+        run(["kit-logs", "trim", "--quiet"])                                    # 1.9.3: LOG_LIMIT_MB
         run(["kit-settings", "profile", "check"])                               # 1.8.48: one whose day has come goes back
     # Every section of kit_producers' table that isn't one of the first ones. Until 1.9.2 this was a list of its own, and five
     # sections added to the table since 1.9.0 (settings trials, canaries, privacy, commands to retire, and a model's new
@@ -265,6 +267,11 @@ def before(mode, test):
 
 
 def after_model(mode, brief):
+    try:
+        import kit_sectioncost
+        kit_sectioncost.keep(kit(), mode, kit() / brief, today().isoformat())      # for kit-cost sections (1.9.3)
+    except (ImportError, OSError, ValueError) as e:
+        print(f"kit-briefprep: the sections' sizes weren't kept ({type(e).__name__})", file=sys.stderr)
     run(["kit-sections", "append", mode, brief])
     run(["kit-audience", "preview", "--run", mode, "--write"])
     return 0
@@ -303,6 +310,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

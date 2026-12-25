@@ -18,12 +18,12 @@ import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 SHARED = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SHARED))
+import kit_logs  # noqa: E402
 BRIEFS = KIT / "briefs"
 PAGE = BRIEFS / "decisions-waiting.md"
 
@@ -40,6 +40,7 @@ def commitments():
         import kit_commitments as kc
         rows = kc.read_pending(KIT)
     except Exception:  # noqa: BLE001 - a desk that can't be read is left out, never stops the page
+        kit_logs.note()
         return []
     return [(f"{r['id']}: {r['action'][:90]}" + (f" (due {r['due']})" if r.get("due") and r["due"] != "-" else ""),
              f"kit-commitments mark {r['id']} confirmed (or dropped)") for r in rows if r["status"] == "proposed"]
@@ -55,6 +56,7 @@ def meeting_actions():
             if kd.proposal_status(ln) != "proposed":
                 continue
         except Exception:  # noqa: BLE001
+            kit_logs.note()
             continue
         m = re.search(r"\bid:\s*(A\d+)\b", ln)
         aid = m.group(1) if m else "A?"
@@ -87,6 +89,7 @@ def ledgers():
         import kit_ledger
         probs = kit_ledger.problems(KIT)
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return []
     return [(f"{p['path']} {p['why']}" + (f" ({p['desk']} stops)" if p.get("desk") else ""),
              f"fix it, or put back its copy from the save before: {p['path']}.prev") for p in probs]
@@ -97,6 +100,7 @@ def texts():
         import kit_texts
         rows = kit_texts.unsent()
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return []
     return [(f"{r['what']}, {r['age']} old", r["how"]) for r in rows]
 
@@ -125,6 +129,7 @@ def tuning():
         import kit_tuning as kt
         items = (kt.load_state().get("proposed") or {}).get("items") or []
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return []
     return [(f"{p['change']} for {p['section']}", f"kit-tuning yes {p['id']}") for p in items]
 
@@ -243,6 +248,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

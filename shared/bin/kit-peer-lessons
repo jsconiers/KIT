@@ -38,6 +38,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
 import kit_records as kr  # noqa: E402
 import kit_teamviews as tv  # noqa: E402
 import kit_transport as kt  # noqa: E402
@@ -79,11 +80,7 @@ def load_state():
 
 def save_state(s):
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_name(STATE.name + ".tmp")
-    tmp.write_text(json.dumps(s, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, STATE)
+    kit_save.text(STATE, json.dumps(s, indent=1, ensure_ascii=False) + "\n", 0o600)
 
 
 def peer_lessons(cache_path=None):
@@ -274,6 +271,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

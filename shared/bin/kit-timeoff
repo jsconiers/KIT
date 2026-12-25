@@ -50,6 +50,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import kit_save  # noqa: E402
 from kit_apps import calendar_command  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_untrusted  # noqa: E402  (outside text, marked for the handoff brief)
@@ -444,11 +445,7 @@ LOOK_BACK = 21
 def utf8_write(path, text):
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(str(tmp), str(path))
+    kit_save.text(path, text, 0o600)
     return path
 
 
@@ -743,6 +740,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

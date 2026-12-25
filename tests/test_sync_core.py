@@ -21,6 +21,8 @@ import sys
 import tempfile
 import types
 
+import kitbase
+
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
 SHARED = REPO / "shared"
@@ -87,6 +89,7 @@ def main():
     (kit / ".install/shared/bin").mkdir(parents=True)
     shutil.copy(SHARED / "bin/todo", kit / ".install/shared/bin/todo")
     shutil.copy(SHARED / "kit_queue.py", kit / ".install/shared/kit_queue.py")
+    kitbase.base(kit / ".install/shared")
     (kit / ".install/shared/morning").mkdir(parents=True)
     (kit / ".install/shared/morning/config").write_text('OWNER_NAME="Alex"\nREMINDERS_BACKEND="outlook"\n')
     os.environ["KIT_DIR"] = str(kit)

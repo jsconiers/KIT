@@ -39,6 +39,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+import kit_day  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_ledger  # noqa: E402
 import kit_slots  # noqa: E402
@@ -79,29 +81,10 @@ def save(d):
 
 def day_of(s):
     """A day to come: today, tomorrow, a weekday, or a date (one with no year is the next one)."""
-    s = (s or "").strip().lower()
-    t = kd.today()
-    if s in ("today", "tomorrow"):
-        return t + dt.timedelta(days=s == "tomorrow")
-    if s[:3] in DAYS and "monday tuesday wednesday thursday friday saturday sunday".find(s) >= 0:
-        return t + dt.timedelta(days=(DAYS.index(s[:3]) - t.weekday()) % 7)
-    d = kd.parse_date(s.title())
-    if d:
-        return d
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
-        try:
-            return dt.datetime.strptime(s, fmt).date()
-        except ValueError:
-            pass
-    for fmt in ("%m/%d", "%d-%b"):
-        for y in (t.year, t.year + 1):
-            try:
-                d = dt.datetime.strptime(f"{s} {y}", fmt + " %Y").date()
-            except ValueError:
-                continue
-            if d >= t:
-                return d
-    raise Fail(f"not a date: {s!r}")
+    d = kit_day.read(s, kd.today())
+    if d is None:
+        raise Fail(kit_day.no(s))
+    return d
 
 
 def clock(s):
@@ -165,6 +148,7 @@ def rest_windows(start, end):
             at = w[1] + dt.timedelta(minutes=1)
         return out
     except Exception:  # noqa: BLE001 - the errands still list without the rest day
+        kit_logs.note()
         return []
 
 
@@ -461,12 +445,16 @@ def cmd_plan(argv):
     closing = lambda x: max((e for _s, e in hours.get(x["place"], [])), default=stop)  # noqa: E731
     # The earliest closing first, then the soonest needed; each takes its own minutes out of the trip (1.8.47).
     for x in sorted(d["errands"], key=lambda x: (closing(x), x.get("by") or "9999", x["id"])):
-        usual = 0 if x["place"] in can else (kit_times.waits(x["place"], times) or (0,))[0]    # one line for the whole stop
-        got, free = kit_slots.take(free, x.get("minutes", 15) + usual, hours.get(x["place"], []))
-        lined += usual if got else 0
+        # A place that closes at midday is two stops (1.9.3): first the ones already planned, with no second time in line.
+        been = [w[1:] for w in can if w[0] == x["place"]]
+        got, free = kit_slots.take(free, x.get("minutes", 15), been) if been else (None, free)
+        if not got:
+            usual = (kit_times.waits(x["place"], times) or (0,))[0]
+            got, free = kit_slots.take(free, x.get("minutes", 15) + usual, hours.get(x["place"], []))
+            lined += usual if got else 0
         if got:
             s, e = next(w for w in kit_slots.merged(hours[x["place"]]) if w[0] <= got[0] and got[1] <= w[1])
-            can.setdefault(x["place"], [s, e, []])[2].append(x)
+            can.setdefault((x["place"], s, e), []).append(x)
             late += bool(x.get("by")) and x["by"] < day.isoformat()
         else:
             wait.append(x)
@@ -475,7 +463,7 @@ def cmd_plan(argv):
         return 0
     area = {p["name"]: p.get("area") or "" for p in d["places"]}
     groups = {}
-    for place, (s, e, rows) in can.items():
+    for (place, s, e), rows in can.items():
         groups.setdefault(area.get(place, ""), []).append((e, s, place, rows))
     print(f"Errands, {day:%a %d-%b-%Y}" + (f" from {start:%H:%M}" if start.time() != dt.time() else "")
           + (f" to {stop:%H:%M}" if to else "") + ":")
@@ -542,6 +530,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

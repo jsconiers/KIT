@@ -23,8 +23,10 @@ import re
 import sys
 import tempfile
 import time
+import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import kit_logs  # noqa: E402
 
 DAYS_DEFAULT = 14
 
@@ -61,7 +63,7 @@ def keep_days():
 
 def log_text(text, source=""):
     """Keep a copy of a text that went (owner-only); trims what's older than SENT_TEXTS_DAYS. Never raises."""
-    _rewrite({"t": int(time.time()), "source": str(source or "")[:40], "text": str(text)})
+    _rewrite({"id": uuid.uuid4().hex, "t": int(time.time()), "source": str(source or "")[:40], "text": str(text)})
 
 
 def expire():
@@ -85,13 +87,14 @@ def _rewrite(add):
         try:
             with kit_ledger.locked(path, kit=kit_dir(), desk="kit_texts", wait=10):
                 _rewrite_held(path, add)
-        except kit_ledger.LedgerBusy:
+        except (kit_ledger.LedgerBusy, OSError):             # busy, or it couldn't be read just now: nothing in it is touched
             if add is not None:
                 fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".sent-texts-", suffix=".part")
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(json.dumps(add) + "\n")
                 os.replace(tmp, tmp[:-len(".part")] + WAITING)      # whole before a reader can see it
     except Exception:  # noqa: BLE001 - keeping a copy never stops a text
+        kit_logs.note()
         pass
 
 
@@ -110,7 +113,10 @@ def _rewrite_held(path, add):
             return
         path.parent.mkdir(parents=True, exist_ok=True)
         cutoff = time.time() - keep_days() * 86400
-        rows = sorted(_read(path) + [r for w in waited for r in _read(w)], key=lambda r: r.get("t", 0))
+        once = {}                            # one that couldn't be taken away last time is here twice: it's the same text
+        for r in _must_read(path) + [r for w in waited for r in _must_read(w)]:
+            once.setdefault(r.get("id") or (r.get("t"), r.get("source"), r["text"]), r)
+        rows = sorted(once.values(), key=lambda r: r.get("t", 0))
         keep = [r for r in rows if r.get("t", 0) >= cutoff]
         if add is None and len(keep) == len(rows) and not waited:
             return
@@ -124,25 +130,46 @@ def _rewrite_held(path, add):
         if os.name != "nt":
             os.chmod(path, 0o600)
         for w in waited:                     # in the log now
-            w.unlink()
+            try:
+                w.unlink()
+            except OSError:
+                kit_logs.note()              # known by its id the next time
     finally:
         if tmp and os.path.exists(tmp):
             os.unlink(tmp)
 
 
-def _read(path):
+def _must_read(path):
+    """The texts in a file; none when it isn't there. One that can't be read is tried again, and then says so (1.9.3: it counted as
+    empty, and what was in it was written over)."""
+    for n in range(3):
+        try:
+            return _rows(path)
+        except FileNotFoundError:
+            return []
+        except OSError:
+            if n == 2:
+                raise
+            time.sleep(.05)
+
+
+def _rows(path):
     out = []
-    try:
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(r, dict) and r.get("text"):
-                out.append(r)
-    except OSError:
-        pass
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and r.get("text"):
+            out.append(r)
     return out
+
+
+def _read(path):
+    try:
+        return _rows(path)
+    except OSError:
+        return []
 
 
 def sent(days=7):

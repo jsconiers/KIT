@@ -21,8 +21,10 @@ Standard library only.
 import datetime as dt
 import hashlib
 import json
-import os
 import pathlib
+import uuid
+
+import kit_save
 
 FORMAT = 2
 DONE = ("sent", "sent before", "nothing", "confirmed")
@@ -47,7 +49,7 @@ def path_for(kit, mode):
 
 def new(mode, test=False, split=False, shown=""):
     """A job for one delivery of MODE; SHOWN is the date as the run's texts and subjects give it."""
-    return {"job": FORMAT, "mode": mode, "made": stamp(), "date": dt.date.today().isoformat(), "shown": shown,
+    return {"job": FORMAT, "id": uuid.uuid4().hex[:16], "mode": mode, "made": stamp(), "date": dt.date.today().isoformat(), "shown": shown,
             "test": bool(test), "split": bool(split), "sides": {}, "attempts": []}
 
 
@@ -88,12 +90,7 @@ def save(path, job):
     """Written whole or not at all, owner-only."""
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(job, f, indent=1, ensure_ascii=False)
-        f.write("\n")
-    os.replace(str(tmp), str(p))
+    kit_save.as_json(p, job, 0o600, ensure_ascii=False)
 
 
 ASIDE_DAYS = 7
@@ -130,8 +127,10 @@ def set_aside(path):
     while dest.exists():
         n += 1
         dest = p.with_name(f"{head}@{made}-{n}.job.json")
-    save(dest, dict(job, aside=dt.datetime.now().isoformat(timespec="seconds")))
-    p.unlink()
+    # Marked where it is, then moved in one step (1.9.3): a copy made first and the first one taken away after left two jobs for one
+    # message when it stopped in between.
+    save(p, dict(job, aside=dt.datetime.now().isoformat(timespec="seconds")))
+    p.replace(dest)
     return dest
 
 

@@ -26,6 +26,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 HERE = pathlib.Path(__file__).resolve().parent
 for cand in (HERE.parent, KIT / ".install/shared"):
@@ -156,6 +159,7 @@ def reliability():
                 rep = mod.analyse()
                 return {"by_mode": rep["windows"]["30"], "alerts": rep["alerts"]}
             except Exception:  # noqa: BLE001
+                kit_logs.note()
                 return {}
     return {}
 
@@ -261,6 +265,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

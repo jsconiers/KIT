@@ -66,6 +66,8 @@ import kit_audience  # noqa: E402  the one list of Kit's confidential folders (1
 import kit_daily as kd  # noqa: E402
 import kit_models  # noqa: E402
 import kit_untrusted  # noqa: E402
+import kit_save
+import kit_mdtable
 
 DEFAULTS = {"SECOND_OPINION": "off", "SECOND_OPINION_PROFILE": "second-opinion",
             "SECOND_OPINION_DATA_CLASS": "confidential", "SECOND_OPINION_MAX_CHARS": "200000",
@@ -394,12 +396,7 @@ def prompt(name, text, ia=None, kind="architecture"):
 
 # ---- the answer ----------------------------------------------------------------------------------------------------
 def split_row(line):
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
+    return kit_mdtable.cells(line)
 
 
 def tidy(s, n):
@@ -1023,11 +1020,7 @@ def apply_provider(profile, fields, expect=None, kit=None):
     kitd = ks.kit_dir(kit)
     bak = ks.backup(kitd, path)
     text = json.dumps(new, indent=2, ensure_ascii=False) + "\n"
-    tmp = path.with_name(path.name + f".{os.getpid()}.kit-settings.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, (path.stat().st_mode & 0o777) if path.exists() else 0o600)
-    os.replace(str(tmp), str(path))
+    kit_save.text(path, text, kit_save.mode_of(path))
     committed, cmsg = ks.git_commit(kitd, path, f"Settings: the second opinion's provider ({profile}) in models.json")
     ks.log_edit(kitd, {"source": "models.json", "name": f"second opinion provider {profile}", "secret": False},
                 "", "; ".join(changes), cmsg)

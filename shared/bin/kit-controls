@@ -37,6 +37,9 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
+
 DATA = pathlib.Path(os.environ.get("KIT_CONTROLS_DATA") or
                     pathlib.Path(__file__).resolve().parent.parent / "data")
 FILES = {"nist": "nist-800-53r5.json", "attack": "mitre-attack-enterprise.json", "map": "attack-to-800-53.json"}
@@ -348,12 +351,7 @@ def show_search(words, r):
 # ---------------------------------------------------------------- map
 
 def cells(line):
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|"):
-        s = s[:-1]
-    return [c.strip() for c in s.split("|")]
+    return kit_mdtable.cells(line)
 
 
 def blank(v):
@@ -582,6 +580,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -21,6 +21,7 @@ import subprocess
 import time
 
 import kit_audience
+import kit_closed
 import kit_permissions
 
 # Who a folder is for: work, mixed (both), personal, church, care, private (yours alone), or kit (Kit's own upkeep).
@@ -121,22 +122,24 @@ def closed(name, folders):
 
 
 def _ignored(kit, names):
-    """{name: 'yes' | 'no' | 'part'}: whether Kit's git history leaves it out."""
+    """{name: "in history" | "in older history" | "left out" | "unknown" | "no history"}: whether Kit's git history has it: now, or
+    only in versions from before. A git that didn't answer is "unknown", never "left out" (1.9.3)."""
     if not (kit / ".git").exists():
         return {n: "no history" for n in names}
-    try:
-        r = subprocess.run(["git", "-C", str(kit), "ls-files", "-z"], capture_output=True, timeout=60)
-        tracked = {f.split("/", 1)[0] if "/" in f else f for f in r.stdout.decode("utf-8", "replace").split("\0") if f}
-        inner = {tuple(f.split("/")[:2]) for f in r.stdout.decode("utf-8", "replace").split("\0") if f.count("/") >= 1}
-    except (OSError, subprocess.TimeoutExpired):
+
+    def files(*args):
+        try:
+            r = subprocess.run(["git", "-C", str(kit), *args], capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return {f for f in r.stdout.decode("utf-8", "replace").split("\0") if f} if r.returncode == 0 else None
+    now = files("ls-files", "-z")
+    if now is None:
         return {n: "unknown" for n in names}
-    out = {}
-    for n in names:
-        if "/" in n:
-            out[n] = "in history" if tuple(n.split("/")[:2]) in inner else "left out"
-        else:
-            out[n] = "in history" if n in tracked else "left out"
-    return out
+    under = lambda n, fs: any(f == n or f.startswith(n + "/") for f in fs)  # noqa: E731
+    older = files("log", "--all", "--diff-filter=D", "--no-renames", "--format=", "--name-only", "-z")
+    return {n: "in history" if under(n, now) else "left out" if older is not None and not under(n, older)
+            else "unknown" if older is None else "in older history" for n in names}
 
 
 def _rules(kit):
@@ -184,7 +187,7 @@ def places(kit):
     decl, problem = declarations(kit)
     cfg = _config(kit)
     shared = pathlib.Path(__file__).resolve().parent
-    texts = declared_list(shared / "bin/kit-textback", "TEXT_CLOSED") or ()
+    texts = kit_closed.FOLDERS
     skip = declared_list(shared / "bin/kit-backup", "SKIP_DIRS") or (".install/logs", ".install/library")
     encrypted = cfg.get("BACKUP_ENCRYPT", "off").lower() in ("on", "yes", "true", "1")
     if not cfg.get("BACKUP_DIR") and pathlib.Path("~/Claude/Agents/kit-backups").expanduser().is_dir():
@@ -236,7 +239,7 @@ def problems(m):
             continue
         if r["readable"]:
             out.append(f"{r['name']}: other people who use this computer could open some of its files")
-        if r["audience"] in ("private", "care") and r["history"] == "in history":
+        if r["audience"] in ("private", "care") and r["history"] in ("in history", "in older history"):
             out.append(f"{r['name']}: {r['audience']}, but in Kit's git history")
         if r["audience"] in ("private", "care"):
             for where, say in (("texts", "texted questions"), ("chat", "chats"), ("models", "other models")):
@@ -248,7 +251,7 @@ def problems(m):
 
 
 def page(m, day):
-    out = [f"# Where Kit keeps things, and who can see them", "", f"As of {day}. Counts and rules only: nothing here is from a "
+    out = ["# Where Kit keeps things, and who can see them", "", f"As of {day}. Counts and rules only: nothing here is from a "
            "record itself.", ""]
     bad = problems(m)
     out += ["## To look at", ""] + ([f"- {b}" for b in bad] or ["Nothing: every folder is declared, and the lists agree."]) + [""]

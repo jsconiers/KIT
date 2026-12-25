@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TOOL = REPO / "platform/mac/mail/kitmail_both.py"
 P = F = 0
@@ -351,6 +353,7 @@ try:
             shutil.copy2(REPO / "platform/mac/mail" / f, plat / f)
         (I2 / "shared/morning").mkdir(parents=True)
         shutil.copy2(REPO / "shared/kit_schema.py", I2 / "shared/kit_schema.py")
+        kitbase.base(I2 / "shared")
         shutil.copytree(REPO / "shared/schema", I2 / "shared/schema")
         for d in ("mail", "calendar"):
             (I2 / d).mkdir()

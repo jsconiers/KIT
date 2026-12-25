@@ -75,7 +75,7 @@ ASK = [
 # each command with its reason.
 ALLOW += [
     # kit-triage: They read, or keep Kit's own records; nothing is sent, and no document is changed.
-    "Bash(kit-triage zero *)", "Bash(kit-triage later)", "Bash(kit-triage later *)",
+    "Bash(kit-triage zero *)", "Bash(kit-triage later)", "Bash(kit-triage later *)", "Bash(kit-triage read *)",
     # kit-threads: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
     "Bash(kit-threads)", "Bash(kit-threads *)",
     # kit-handoffs: Its reading commands; checkins --write saves only Kit's own drafts, never sent.
@@ -151,7 +151,7 @@ ALLOW += [
     "Bash(kit-library --check *)", "Bash(kit-library deliver *)", "Bash(kit-library index *)",
     "Bash(kit-library flush *)", "Bash(kit-library)", "Bash(kit-library search)", "Bash(kit-library find)",
     "Bash(kit-library recent)", "Bash(kit-library collections)", "Bash(kit-library tags)", "Bash(kit-library output)",
-    "Bash(kit-library status)", "Bash(kit-library --check)",
+    "Bash(kit-library status)", "Bash(kit-library --check)", "Bash(kit-library outbox)",
     # kit-textback: The status and the log only read Kit's own files.
     "Bash(kit-textback status *)", "Bash(kit-textback log *)",
     # kit-letter: Building a letter leaves room for a pen signature and changes nothing else.
@@ -217,7 +217,7 @@ ALLOW += [
     # kit-glossary: Its reading commands; build, add, and remove change the glossary only with --write, so
     # Claude Code asks.
     "Bash(kit-glossary show *)", "Bash(kit-glossary check *)", "Bash(kit-glossary table *)",
-    "Bash(kit-glossary retired)",
+    "Bash(kit-glossary retired)", "Bash(kit-glossary page *)",
     # kit-tables: It reads the files you name and changes nothing.
     "Bash(kit-tables *)",
     # kit-pages: It reads documents and writes, only with --write, a report in reviews/.
@@ -248,7 +248,7 @@ ALLOW += [
     # kit-iadrift: It only reads the IA and the GDS.
     "Bash(kit-iadrift *)",
     # kit-diaglint: They read, or keep Kit's own records; nothing is sent, and no document is changed.
-    "Bash(kit-diaglint single *)", "Bash(kit-diaglint flows *)",
+    "Bash(kit-diaglint single *)", "Bash(kit-diaglint flows *)", "Bash(kit-diaglint arrows *)",
     # kit-readtime: It reads the files you give it and writes only Kit's briefs.
     "Bash(kit-readtime)", "Bash(kit-readtime *)",
     # kit-patterns: Its reading commands; draft --write adds a card, so Claude Code asks.
@@ -288,7 +288,7 @@ ALLOW += [
     # difference between snapshots; cite, uncite, snapshot, and check --write change the library, so they ask.
     "Bash(kit-cmdb cites)", "Bash(kit-cmdb cites *)", "Bash(kit-cmdb check)", "Bash(kit-cmdb diff)",
     "Bash(kit-cmdb diff *)", "Bash(kit-cmdb brief)", "Bash(kit-cmdb diagram *)", "Bash(kit-cmdb domains)",
-    "Bash(kit-cmdb domains *)",
+    "Bash(kit-cmdb domains *)", "Bash(kit-cmdb owners *)",
     # kit-wsjf: It reads the demand register and writes only Kit's own briefs.
     "Bash(kit-wsjf)", "Bash(kit-wsjf *)",
     # kit-oncall: Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.
@@ -319,7 +319,7 @@ ALLOW += [
     "Bash(kit-precheck *)",
     # kit-lifecycle: They read, or keep Kit's own records; nothing is sent, and no document is changed.
     "Bash(kit-lifecycle standards)", "Bash(kit-lifecycle standards *)", "Bash(kit-lifecycle retire)",
-    "Bash(kit-lifecycle retire *)",
+    "Bash(kit-lifecycle retire *)", "Bash(kit-lifecycle used *)", "Bash(kit-lifecycle unused)",
     # kit-depradar: It reads kit-lifecycle's flags and the library's documents; --write saves only its report in
     # the radar folder.
     "Bash(kit-depradar)", "Bash(kit-depradar *)",
@@ -327,7 +327,8 @@ ALLOW += [
     # reviews/ folder.
     "Bash(kit-timeline)", "Bash(kit-timeline *)",
     # kit-roadmap: They read, or keep Kit's own records; nothing is sent, and no document is changed.
-    "Bash(kit-roadmap estimates)", "Bash(kit-roadmap estimates *)",
+    "Bash(kit-roadmap estimates)", "Bash(kit-roadmap estimates *)", "Bash(kit-roadmap basis)",
+    "Bash(kit-roadmap finished *)",
     # kit-techdebt: Only the reading commands: add, set, accept, and close change the team's register in the
     # library with --write, so Claude Code asks first, as for kit-facts set.
     "Bash(kit-techdebt)", "Bash(kit-techdebt list)", "Bash(kit-techdebt list *)", "Bash(kit-techdebt show *)",
@@ -401,7 +402,15 @@ ALLOW += [
     # kit-tasks: It reads Kit's logs; `run` refuses any command Claude Code would ask about first, by your own
     # settings, and anything that isn't one of Kit's.
     "Bash(kit-tasks)", "Bash(kit-tasks waits)", "Bash(kit-tasks waits *)", "Bash(kit-tasks wasted)",
-    "Bash(kit-tasks wasted *)", "Bash(kit-tasks run *)",
+    "Bash(kit-tasks wasted *)", "Bash(kit-tasks run *)", "Bash(kit-tasks follow)", "Bash(kit-tasks follow *)",
+    "Bash(kit-tasks stop)", "Bash(kit-tasks stop morning)",
+    # kit-logs: It reads Kit's own records and logs; what it keeps is its own state, and nothing is sent.
+    "Bash(kit-logs)", "Bash(kit-logs errors)", "Bash(kit-logs errors *)", "Bash(kit-logs trim)",
+    "Bash(kit-logs waits)",
+    # kit-upgrades: It runs the health check's own reading parts; --online sends only package names and versions
+    # to osv.dev.
+    "Bash(kit-upgrades)", "Bash(kit-upgrades check)", "Bash(kit-upgrades python)", "Bash(kit-upgrades packages)",
+    "Bash(kit-upgrades packages --online)",
     # kit-quietday: It reads Kit's own files; --write saves only briefs/quiet-day.json, briefs/quiet-day.txt,
     # and its state.
     "Bash(kit-quietday)", "Bash(kit-quietday *)",
@@ -429,6 +438,7 @@ ALLOW += [
     "Bash(kit-replay)", "Bash(kit-replay *)",
     # kit-undo: They only read the copies Kit kept; putting files back needs --yes, which asks.
     "Bash(kit-undo)", "Bash(kit-undo list)", "Bash(kit-undo list *)", "Bash(kit-undo show *)", "Bash(kit-undo last)",
+    "Bash(kit-undo session)", "Bash(kit-undo session --run)",
     # kit-why: It only reads the briefs and the pieces they were made from.
     "Bash(kit-why *)",
     # kit-home: It reads Kit's own files and writes only its own page, for you alone.
@@ -439,6 +449,8 @@ ALLOW += [
     "Bash(kit-preview status)", "Bash(kit-preview show)", "Bash(kit-preview show *)", "Bash(kit-preview brief)",
     # kit-privacy: It reads names, counts, dates, and settings, never what's in a file.
     "Bash(kit-privacy)", "Bash(kit-privacy show *)", "Bash(kit-privacy page)", "Bash(kit-privacy brief)",
+    # kit-cost: It reads the ledger and the briefs.
+    "Bash(kit-cost sections)", "Bash(kit-cost sections *)",
     # kit-expiry: Kit's own renewals list: Kit keeps its own notes without prompting.
     "Bash(kit-expiry *)",
     # kit-tickets: The ticket watcher's last check only reads Kit's own logs.
@@ -450,20 +462,24 @@ ALLOW += [
     "Bash(kit-toolwatch)", "Bash(kit-toolwatch status)", "Bash(kit-toolwatch show *)", "Bash(kit-toolwatch held)",
     "Bash(kit-toolwatch brief)", "Bash(kit-toolwatch brief *)", "Bash(kit-toolwatch scan)",
     "Bash(kit-toolwatch scan *)", "Bash(kit-toolwatch hold *)",
+    # kit-formats: Without --yes they only show what would change.
+    "Bash(kit-formats)", "Bash(kit-formats up)", "Bash(kit-formats down *)",
     # kit-schema: It only reads the configuration files and the schemas.
     "Bash(kit-schema)", "Bash(kit-schema *)",
     # kit-commands: Listing, showing, checking, and the usage report only read the registry, the files written
     # from it, and your session and shell history; sync writes a clone's files, so Claude Code asks.
     "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
     "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
-    "Bash(kit-commands usage *)", "Bash(kit-commands contracts)", "Bash(kit-commands retire)",
-    "Bash(kit-commands retire *)",
+    "Bash(kit-commands usage *)", "Bash(kit-commands cost *)", "Bash(kit-commands contracts)",
+    "Bash(kit-commands retire)", "Bash(kit-commands retire *)",
     # kit-sign: verify and fingerprint only read; sign uses your key, so Claude Code asks.
     "Bash(kit-sign verify *)", "Bash(kit-sign fingerprint *)",
     # kit-printpatch: check only reads; print and rebuild write files, so Claude Code asks.
     "Bash(kit-printpatch check *)",
 ]
 ASK += [
+    # kit: It runs any of Kit's commands, so a session uses the full names, which your rules know.
+    "Bash(kit *)",
     # kit-commitments: mark records your verdict on a proposed commitment, so it asks every time.
     "Bash(kit-commitments mark *)",
     # kit-actions: Approving a meeting action puts it in the queue, and dropping one decides it: each asks,
@@ -546,6 +562,8 @@ ASK += [
     # kit-toolwatch: Approving lets every unattended run use a new tool that may write, send, or trade, so it
     # asks.
     "Bash(kit-toolwatch approve *)",
+    # kit-formats: --yes rewrites Kit's records (a copy of each is kept).
+    "Bash(kit-formats *--yes*)",
 ]
 # Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
 # record shows Kit added them (an owner's own rule of the same text stays).
@@ -644,7 +662,7 @@ def _windows_full_name():
         buf = ctypes.create_unicode_buffer(size.value)
         if get(3, buf, ctypes.byref(size)) and buf.value.strip():   # 3 = NameDisplay
             return buf.value.strip()
-    except Exception:
+    except Exception:  # noqa: BLE001 - quiet: the installer runs before Kit's log folder is there
         pass
     try:
         import ctypes
@@ -663,7 +681,7 @@ def _windows_full_name():
                 return (ctypes.cast(ptr, ctypes.POINTER(USER_INFO_10)).contents.full_name or "").strip()
             finally:
                 netapi.NetApiBufferFree(ptr)
-    except Exception:
+    except Exception:  # noqa: BLE001 - quiet: the installer runs before Kit's log folder is there
         pass
     return ""
 
@@ -681,7 +699,7 @@ def _interactive():
             handle = msvcrt.get_osfhandle(sys.stdin.fileno())
             return bool(ctypes.windll.kernel32.GetConsoleMode(ctypes.c_void_p(handle), ctypes.byref(mode)))
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - quiet: the installer runs before Kit's log folder is there
         return False
 
 
@@ -701,7 +719,7 @@ def _owner_name():
         try:
             import pwd  # POSIX only
             full = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0]
-        except Exception:
+        except Exception:  # noqa: BLE001 - quiet: the installer runs before Kit's log folder is there
             full = ""
     if full.strip().lower() == login.lower():   # the "full name" is just the login again
         full = ""
@@ -929,7 +947,7 @@ def _models_line(name, live_text):
         cfg = km.load(KIT)
         if cfg.get("_path") or cfg.get("_per_agent"):
             return km.resolve_agent(cfg, name)["model"]
-    except Exception:   # a broken models.json is kit-models check's to report, not the installer's
+    except Exception:   # a broken models.json is kit-models check's to report, not the installer's  # noqa: BLE001 - quiet: the installer runs before Kit's log folder is there
         pass
     m = re.search(r"(?m)^model:\s*(\S+)", live_text or "")
     return m.group(1) if m else None
@@ -941,7 +959,7 @@ def _with_model(text, model):
     try:
         import kit_models as km
         return km.set_model_line(text, model)
-    except Exception:
+    except Exception:  # noqa: BLE001 - quiet: the installer runs before Kit's log folder is there
         return text
 
 

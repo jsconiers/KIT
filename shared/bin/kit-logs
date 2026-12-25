@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""kit-logs: Kit's logs, their sizes, and the errors its commands went on from (1.9.3).
+
+  kit-logs                        the largest logs, any growing fast, and the older copies kept
+  kit-logs trim [--limit MB]      each log past LOG_LIMIT_MB (20) is compressed and started again; two older copies are kept. The
+                                  morning brief's run does this by itself. Data files (.jsonl) are never touched
+  kit-logs errors [--days 7]      errors a command caught and went on from: where in the code, what kind, and how often. A brief
+                                  section that quietly came back empty because of one is here
+  kit-logs waits [--days 14]      which commands waited for another one, and how long, and which held a record for long, with how
+                                  much of that was the writing itself (1.9.3). Commands and seconds only, never what's in a record
+  kit-logs brief                  one line when a log grows by 10 MB a day or more, or one error came 20 times this week
+  kit-logs quiet -- COMMAND ...   run a program with its repeated lines folded: the first of a kind is shown, then only a count.
+                                  Its exit code is kept, and stopping this stops it
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import signal
+import subprocess
+import sys
+import threading
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+import kit_logs  # noqa: E402
+
+PROG = "kit-logs"
+KIT = desk.kit()
+LOGS = KIT / ".install/logs"
+
+
+def mb(n):
+    return f"{n / 1e6:,.1f} MB" if n >= 100_000 else f"{max(1, round(n / 1000)):,} KB"
+
+
+def limit(argv):
+    import kit_producers
+    return kit_logs.limit_of(desk.opt(argv, "--limit") or kit_producers.reader(KIT)("LOG_LIMIT_MB", "20"))
+
+
+def cmd_show(argv):
+    top = limit(argv)
+    desk.done(argv, PROG)
+    rows = sorted(((p.stat().st_size, p.name) for p in kit_logs.files(LOGS)), reverse=True)
+    if not rows:
+        print("No logs yet.")
+        return 0
+    print(f"{desk.plural(len(rows), 'log')}, {mb(sum(r[0] for r in rows))}. The largest:")
+    for size, name in rows[:8]:
+        print(f"  {name}: {mb(size)}" + (" (past the limit; the next run trims it, or kit-logs trim)" if top and size > top else ""))
+    for name, _size, rate in kit_logs.growth(KIT, LOGS, save=False):
+        print(f"  {name} grows about {mb(rate)} a day.")
+    old = sorted(LOGS.glob("*.[0-9].gz"))
+    if old:
+        print(f"Older copies: {len(old)}, {mb(sum(p.stat().st_size for p in old))}.")
+    print(f"Limit: {mb(top)} each (LOG_LIMIT_MB)." if top else "No limit (LOG_LIMIT_MB is 0).")
+    return 0
+
+
+def cmd_trim(argv):
+    top, quiet = limit(argv), desk.flag(argv, "--quiet")
+    desk.done(argv, f"{PROG} trim [--limit MB]")
+    kit_logs.growth(KIT, LOGS)
+    done = kit_logs.trim(LOGS, top)
+    for name, size in done:
+        print(f"{name}: {mb(size)}, compressed to {name}.1.gz and started again.")
+    if not done and not quiet:
+        print("No log is past the limit." if top else "No limit is set (LOG_LIMIT_MB is 0).")
+    return 0
+
+
+def cmd_errors(argv):
+    days = desk.number(desk.opt(argv, "--days", "7"), "--days", 1, 400, True)
+    desk.done(argv, f"{PROG} errors [--days 7]")
+    rows = kit_logs.noted(KIT, days)
+    if not rows:
+        print(f"No command went on from an error in the last {desk.plural(days, 'day')}.")
+        return 0
+    print(f"Errors a command went on from, the last {desk.plural(days, 'day')}:")
+    for r in rows[:30]:
+        print(f"  {r['n']} x {r['kind']} at {r['where']}, last {r['last'][:16].replace('T', ' ')}" + (f" ({', '.join(b for b in r['by'][:3] if b)})" if any(r["by"]) else ""))
+    if len(rows) > 30:
+        print(f"  and {len(rows) - 30} more")
+    print("Many are harmless (a file that isn't there on this computer). One that's new or frequent is worth a look.")
+    return 0
+
+
+def cmd_waits(argv):
+    days = desk.number(desk.opt(argv, "--days", "14"), "--days", 1, 90, True)
+    desk.done(argv, f"{PROG} waits [--days 14]")
+    first, by = (kd.today() - dt.timedelta(days=days)).isoformat(), {}
+    try:
+        lines = (LOGS / "lock-waits.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for ln in lines:
+        try:
+            r = json.loads(ln)
+            if r["on"] >= first:
+                by.setdefault(r["by"], []).append((r["what"], float(r["waited"]), float(r["held"]), float(r["saving"])))
+        except (ValueError, KeyError, TypeError):
+            continue
+    if not by:
+        print(f"Nothing waited for another command, or held a record for long, in {desk.plural(days, 'day')}.")
+        return 0
+    waited = sorted(((sum(r[1] for r in rs), max(r[1] for r in rs), sum(r[1] >= 0.1 for r in rs), k) for k, rs in by.items()), reverse=True)
+    gave = {k: sum(r[0] == "gave up" for r in rs) for k, rs in by.items()}
+    print(f"Waiting for another Kit command, {desk.plural(days, 'day')}:")
+    for total, top, n, k in waited[:8]:
+        if n:
+            print(f"  {k}: {desk.plural(n, 'time')}, {total:,.1f} seconds in all, the longest {top:,.1f}" + (f"; gave up {gave[k]}" if gave[k] else ""))
+    held = sorted(((sum(r[2] for r in rs if r[0] != "save"), sum(r[3] for r in rs if r[0] != "save"), k) for k, rs in by.items()), reverse=True)
+    if held[0][0] >= 1:
+        print("Holding others up:")
+        for total, saving, k in held[:8]:
+            if total >= 1:
+                print(f"  {k}: {total:,.1f} seconds, {saving:,.1f} of it writing; the rest was reading, the network, or another program")
+    return 0
+
+
+def cmd_brief(argv):
+    said = [f"{n} grows about {mb(rate)} a day ({mb(size)} now)" for n, size, rate in kit_logs.growth(KIT, LOGS, save=False)[:2]]
+    said += [f"{r['kind']} at {r['where']} came {r['n']} times this week" for r in kit_logs.noted(KIT, 7) if r["n"] >= 20][:2]
+    if said:
+        print("## Kit's logs\n- " + "; ".join(said) + ". `kit-logs` and `kit-logs errors` have the rest.")
+    return 0
+
+
+def cmd_quiet(argv):
+    argv = argv[1:] if argv[:1] == ["--"] else argv
+    if not argv:
+        raise desk.Fail(f"{PROG} quiet -- COMMAND ...")
+    try:
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", bufsize=1)
+    except OSError as e:
+        raise desk.Fail(f"{argv[0]} didn't start: {e.strerror or e}")
+
+    def stop(sig, _frame):
+        p.send_signal(sig)
+    for s in ("SIGTERM", "SIGINT", "SIGHUP"):
+        if hasattr(signal, s) and os.name != "nt":
+            signal.signal(getattr(signal, s), stop)
+
+    def pour(src, to):
+        fold = kit_logs.Folder(lambda x: (to.write(x), to.flush()))
+        for line in src:
+            fold(line)
+        fold.end()
+    lanes = [threading.Thread(target=pour, args=a) for a in ((p.stdout, sys.stdout), (p.stderr, sys.stderr))]
+    for t in lanes:
+        t.start()
+    for t in lanes:
+        t.join()
+    rc = p.wait()
+    return 128 - rc if rc < 0 else rc
+
+
+if __name__ == "__main__":
+    try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    a = sys.argv[1:]
+    if a[:1] == ["quiet"]:                     # its command's own options are its own
+        try:
+            sys.exit(cmd_quiet(a[1:]))
+        except desk.Fail as e:
+            print(f"{PROG}: {e}", file=sys.stderr)
+            sys.exit(2)
+    sys.exit(desk.run(PROG, __doc__, {"trim": cmd_trim, "errors": cmd_errors, "waits": cmd_waits, "brief": cmd_brief}, cmd_show, a))

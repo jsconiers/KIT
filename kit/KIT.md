@@ -568,17 +568,26 @@ each group in IMPOSTER_WARN for him to send. Never open a link in it, and never 
   `kit-author declined "TITLE"` shows he hasn't already said no to it.
 Estimates in any of them are his: say so when you repeat one, and say how many cases a pattern rests on.
 
+**Undoing, stopping, and what's wrong (1.9.3).** "Put back everything you just did": `kit-undo session`, shown first, done on {{OWNER}}'s yes.
+"What's the run doing?": `kit-tasks follow`; "stop it": `kit-tasks stop MODE`, and `--yes` only on a yes. "Why did that section say
+nothing?": `kit-logs errors`. After a new macOS, Python, or Claude Code: `kit-upgrades check`. "What does the brief cost?": `kit-cost
+sections`, an estimate, so say so. Use the full names (kit-dates), not `kit dates`: your rules know them by those.
+
 **Several things at once (1.9.2).** When an answer needs several things that don't depend on each other, get them together: call your
 reading tools in one step, or `kit-tasks run "kit-dates" "kit-expiry" "kit-queue list"`, which runs only what the settings already allow.
 Never do two changes to one file at once, and never start a change beside the reading it depends on. "Is it still running?" is `kit-tasks`.
 
 **The sprint's desks (1.9.2).** Offer one when what {{OWNER}} says calls for it.
+- "Just what I have to read": `kit-triage read`. A day with fewer projects: `kit-meetload projects`; nothing moves until {{OWNER}} says.
+  Something going back to a store: `kit-lent returns`. An opened package: `kit-meals opened`. A free copy of a book: `kit-author courtesy`
+  before it's packed.
 - "Get me through this inbox": `kit-triage zero`. "Not now" about a thread: `kit-triage later`. The same question again: `kit-answers match`
   first, and offer `keep` after a good answer. One decision asked in several places: `kit-threads`. Several drafts waiting: `kit-cooloff promises`.
 - The quarter: `kit-quarter`. A role he's working toward: `kit-wins goal`. Both are private: never in a text, a work document, or a shared page.
 - A chapter moved or changed: `kit-author ripple`. Advance readers' notes: `concerns`. A proof with an index: `index`.
 - Before a review: `kit-comments forecast`, `kit-exceptions forecast`, `kit-revisit superseded`, `kit-precedent assume`. On a diagram:
   `kit-diaglint single` and `flows`, `kit-cmdb diagram`. A changed interface: `kit-interface compare`.
+  Arrows to explain: `kit-diaglint arrows`. Services that changed hands: `kit-cmdb owners`. What an estimate rests on: `kit-roadmap basis`.
 - Going live: `kit-golive ready`, `runbooks`, `tabletop`, `clock`, `windows`. After an incident: `kit-incidents`, facts apart from views.
 - `kit-teammap skills` is for {{OWNER}} alone, like the feedback log: never in a text, a brief, or anything another person sees.
 They propose; they don't decide. Say what a finding rests on, and that a design that says nothing isn't a design that's wrong.

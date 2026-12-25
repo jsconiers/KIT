@@ -43,6 +43,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_xlsx  # noqa: E402  (shared/kit_xlsx.py: standard library only)
 
@@ -144,7 +145,7 @@ class Doc:
             if not s.startswith("|"):
                 head = None
                 continue
-            cells = [c.strip() for c in s.strip("|").split("|")]
+            cells = kit_mdtable.cells(s, raw=True)
             if head is None:
                 head = [re.sub(r"[*_`]", "", c).lower() for c in cells]
                 continue
@@ -307,7 +308,7 @@ def trace_gds(gds, reqs, req_rx, unknown):
             if r["gds"]:
                 break
             label = gds.sections.get(ref)
-            note = f"cited in the IA" if label else "cited in the IA; section not found in the GDS"
+            note = "cited in the IA" if label else "cited in the IA; section not found in the GDS"
             link(r["gds"], {"ref": label or f"GDS {ref}", "section": ref, "how": note, "source": r["ia_location"]})
     sec_terms = {label: terms(text) for label, text in gds.section_text.items()}
     nums = {label: num for num, label in gds.sections.items()}
@@ -336,7 +337,7 @@ def units(doc, kind):
             cur = None
             if SEP_RX.match(s) or s == "|":
                 continue
-            cells = [c.strip() for c in s.strip("|").split("|")]
+            cells = kit_mdtable.cells(s, raw=True)
             if kind == "test":
                 m = next((TEST_RX.fullmatch(re.sub(r"[*`]", "", c)) for c in cells[:2]
                           if TEST_RX.fullmatch(re.sub(r"[*`]", "", c))), None)
@@ -771,6 +772,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -24,6 +24,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import kit_logs
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -92,6 +93,7 @@ def details(kit):
         if root:
             out["radar"] = _json(kr.radar_dir(root) / "lifecycle/dependency-radar.json")
     except Exception:  # noqa: BLE001 - the radar is optional
+        kit_logs.note()
         pass
     try:
         import kit_transport as kt
@@ -109,6 +111,7 @@ def details(kit):
                               "accepted": sum(1 for v in states.values() if v == "accepted"),
                               "declined": sum(1 for v in states.values() if v == "declined")}
     except Exception:  # noqa: BLE001 - no team cache is fine
+        kit_logs.note()
         pass
     return out
 

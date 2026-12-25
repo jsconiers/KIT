@@ -10,6 +10,9 @@
   kit-roadmap estimates [PROJECT] | estimates add PROJECT --scope TEXT --effort 40d [--sure low|medium|high] [--change CHG-1]
               [--because TEXT] | estimates why PROJECT DATE "REASON"
                                     a project's scope, effort, and confidence over time (1.9.2), each jump tied to a change
+  kit-roadmap basis [--under 2] | finished PROJECT 52d [--scope TEXT] [--on DATE]
+                                    what each open estimate rests on (1.9.3): finished work like it and what that took, or a
+                                    guess, the weakest first; finished keeps what one took
                                     or marked as needing a reason
 
 Sources, all in the radar folder unless noted, each optional:
@@ -177,7 +180,7 @@ def to_markdown(items, start, today):
 
 
 def main(argv):
-    new = {"estimates": "kit_archdocs.cmd_estimates"}
+    new = {"estimates": "kit_archdocs.cmd_estimates", "basis": "kit_archlists.cmd_basis", "finished": "kit_archlists.cmd_finished"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk
@@ -215,6 +218,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

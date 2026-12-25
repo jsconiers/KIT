@@ -40,6 +40,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import kit_day  # noqa: E402
 import kit_ledger  # noqa: E402
 
 PROG = "kit-fitness"
@@ -87,17 +88,10 @@ def today():
 
 
 def parse_day(s):
-    s = (s or "").strip().lower()
-    if s in ("", "today"):
-        return today()
-    if s == "yesterday":
-        return today() - dt.timedelta(days=1)
-    for f in ("%Y-%m-%d", "%d-%b-%Y", "%d %b %Y", "%b %d %Y", "%d-%B-%Y"):
-        try:
-            return dt.datetime.strptime(s.title() if "%b" in f or "%B" in f else s, f).date()
-        except ValueError:
-            continue
-    raise Fail(f"a date like 21-Dec-2026 or 2026-12-21, not {s!r}")
+    d = kit_day.read(s or "today", today(), past=True)
+    if d is None:
+        raise Fail(kit_day.no(s))
+    return d
 
 
 def fmt(d):
@@ -433,6 +427,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

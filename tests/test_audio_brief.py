@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TOOL = REPO / "shared/bin/kit-audio-brief"
 P = F = 0
@@ -53,6 +55,7 @@ SHARED = TMP / "shared"
 (SHARED / "bin").mkdir(parents=True)
 shutil.copy(TOOL, SHARED / "bin/kit-audio-brief")
 shutil.copy(REPO / "shared/kit_daily.py", SHARED / "kit_daily.py")
+kitbase.base(SHARED)
 (SHARED / "bin/kit-dates").write_text(
     "import sys\nprint('TOMORROW Fri 11-Dec: Sam\\'s birthday (son). Action: card. Draft needed: briefs/cards/x.md')\n"
     "print('[work] Mon 14-Dec (in 4 days): Dana\\'s work anniversary.')\n")

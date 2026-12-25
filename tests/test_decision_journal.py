@@ -113,10 +113,10 @@ ok(rc == 2 and "--look-back" in err, "a bad look-back", err)
 rc, out, err = run("add", "X", "--chose", "Y", "--confidence", "140")
 ok(rc == 2 and "0 to 100" in err, "confidence is 0 to 100", err)
 
+CLOSED = (REPO / "shared/kit_closed.py").read_text(encoding="utf-8").split("MODELS_MAY = ")[0]
 for name in ("kit-textback", "kit-library"):
     src = (REPO / "shared/bin" / name).read_text(encoding="utf-8")
-    closed = src.split("TEXT_CLOSED = (")[1].split(")")[0]
-    ok('"decision-journal"' in closed, f"{name} keeps the journal from texts")
+    ok('"decision-journal"' in CLOSED and "TEXT_CLOSED = kit_closed.FOLDERS" in src, f"{name} keeps the journal from texts")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-decision-journal tests: {P} passed, {F} failed")

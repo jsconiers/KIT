@@ -159,9 +159,10 @@ ok(rc == 2 and "http(s)" in out, "a bad address is refused", out)
 (KIT / "homelab/lab.json").write_text("{nope")
 rc, out = run("list")
 ok(rc != 0 and "lab.json" in out, "an unreadable lab file stops the command", out)
+CLOSED = (REPO / "shared/kit_closed.py").read_text(encoding="utf-8").split("MODELS_MAY = ")[0]
 for name in ("kit-textback", "kit-library"):
     src = (REPO / "shared/bin" / name).read_text(encoding="utf-8")
-    ok('"homelab"' in src.split("TEXT_CLOSED = (")[1].split(")")[0], f"{name} keeps the lab from texts")
+    ok('"homelab"' in CLOSED and "TEXT_CLOSED = kit_closed.FOLDERS" in src, f"{name} keeps the lab from texts")
 
 vllm.shutdown()
 olla.shutdown()

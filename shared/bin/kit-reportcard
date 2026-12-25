@@ -32,6 +32,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 PROG = "kit-reportcard"
@@ -224,7 +225,7 @@ def from_reviews(cards, start, end):
             s = line.strip()
             if not (s.startswith("|") and s.endswith("|")):
                 continue
-            cells = [c.strip() for c in s.strip("|").split("|")]
+            cells = kit_mdtable.cells(s)
             low = [c.lower() for c in cells]
             if "source" in low and any(c.startswith("decision") for c in low):
                 head = low
@@ -418,6 +419,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

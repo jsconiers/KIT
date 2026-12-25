@@ -53,6 +53,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 PROG = "kit-signoff"
@@ -132,7 +133,7 @@ def read_ledger(proj):
         if not ln.strip().startswith("|"):
             head = None if not ln.strip() else head
             continue
-        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        cells = kit_mdtable.cells(ln, raw=True)
         if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
             continue
         if head is None:
@@ -228,17 +229,20 @@ def status(proj):
         files = doc_files(proj, doc)
         versions = set(files) | {r["version"] for r in rs if r["version"]}
         latest = max(versions, key=vkey) if versions else ""
-        on_latest = sorted({r["role"] for r in rs if r["version"] == latest})
-        older = sorted({r["role"] for r in rs if r["version"] != latest} - set(on_latest))
+        # Each role by itself, against the file as it is now (1.9.3): the ledger keeps what was signed before an edit, and a role
+        # that signed again since has signed this. A file that isn't there has nobody's signature.
+        digest, signed = sha256(files[latest]) if latest in files else None, {}
+        for r in (r for r in rs if r["version"] == latest):
+            good = digest is not None and r["sha256"] in ("", digest)
+            signed[r["role"].lower()] = (r["role"], good or signed.get(r["role"].lower(), ("", False))[1])
+        on_latest = sorted(name for name, good in signed.values() if good)
+        edited = sorted(name for name, good in signed.values() if not good) if digest else []
+        older = sorted({r["role"] for r in rs if r["version"] != latest} - {name for name, _g in signed.values()})
         missing = [x for x in required if x.lower() not in {y.lower() for y in on_latest}]
-        changed = False
-        if latest in files:
-            digest = sha256(files[latest])
-            changed = any(r["version"] == latest and r["sha256"] and r["sha256"] != digest for r in rs)
         out.append({"document": doc, "latest": latest, "latest_file": str(files.get(latest, "")),
                     "approved_latest_by": on_latest, "approved_older_only": older, "still_needed": missing,
-                    "latest_edited_since_approval": changed,
-                    "approved": bool(on_latest) and not missing and not changed})
+                    "signed_before_edit": edited, "latest_edited_since_approval": bool(edited), "file_missing": bool(latest) and digest is None,
+                    "approved": bool(on_latest) and not missing and not edited and digest is not None})
     return required, out
 
 
@@ -358,7 +362,7 @@ def adr_parts(text):
     title = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), "")
     fields = {}
     for ln in text.splitlines():
-        cs = [c.strip() for c in ln.strip().strip("|").split("|")] if ln.strip().startswith("|") else []
+        cs = kit_mdtable.cells(ln, raw=True) if ln.strip().startswith("|") else []
         if len(cs) >= 2 and cs[0] and not re.fullmatch(r":?-+:?", cs[0]) and cs[0].lower() not in ("field",):
             fields.setdefault(cs[0].lower(), cs[1])
     sections, cur = {}, None
@@ -373,17 +377,25 @@ def adr_parts(text):
 
 
 def verdicts(proj):
-    """kit-review-loop's readiness for the project, or None."""
+    """kit-review-loop's readiness for the project, or {"unread": why} when it couldn't be asked (1.9.3: that looked the same as
+    nothing being wrong)."""
     import subprocess
     tool = pathlib.Path(__file__).resolve().parent / "kit-review-loop"
     if not tool.is_file():
-        return None
+        return {"unread": "kit-review-loop isn't here"}
     try:
         r = subprocess.run([sys.executable, str(tool), "score", str(proj), "--json"], capture_output=True, text=True,
                            timeout=120)
-        return json.loads(r.stdout) if r.returncode == 0 else None
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return None
+        if r.returncode:
+            return {"unread": f"kit-review-loop stopped (exit {r.returncode})"}
+        got = json.loads(r.stdout)
+        if not isinstance(got, dict) or not isinstance(got.get("open"), dict):
+            return {"unread": "kit-review-loop gave something else than a score"}
+        return got
+    except subprocess.TimeoutExpired:
+        return {"unread": "kit-review-loop took too long"}
+    except (OSError, ValueError) as e:
+        return {"unread": f"kit-review-loop couldn't be read ({type(e).__name__})"}
 
 
 def packet(proj, adr):
@@ -441,8 +453,9 @@ def packet(proj, adr):
     if not [c for c in cited if c["kind"] == "document"]:
         gaps.append("the ADR cites no document version (name it as \"<document> v<version>\")")
     rv = verdicts(proj)
-    if not rv:
-        gaps.append("no review verdicts found (kit-review-loop)")
+    if not rv or rv.get("unread"):
+        gaps.append("the review verdicts couldn't be read: " + ((rv or {}).get("unread") or "no answer") + " (kit-review-loop)")
+        rv = None
     elif rv.get("verdict") != "ready":
         gaps.append(f"the review loop says: {rv.get('headline')}")
     dis = sorted(proj.glob("review-disagreements-*.md"))
@@ -579,7 +592,7 @@ def consent(proj, board, exceptions, unread=""):
         if others:
             why.append("votes still open: " + ", ".join(others))
         if d["latest_edited_since_approval"]:
-            why.append("the file changed after it was signed")
+            why.append("the file changed after it was signed by " + ", ".join(d["signed_before_edit"]))
         elif not d["latest_file"]:
             why.append(f"the file for v{d['latest'] or '?'} isn't in the project")
         elif not signed:
@@ -590,7 +603,9 @@ def consent(proj, board, exceptions, unread=""):
         for r in signed:
             if QUALIFIED.search(f"{r['how']} {r['evidence']}"):
                 why.append(f"{r['role']}: \"{(r['how'] + ' ' + r['evidence']).strip()[:80]}\"")
-        if rv:
+        if not rv or rv.get("unread"):
+            why.append(f"its reviews couldn't be checked: {(rv or {}).get('unread') or 'no answer'}")
+        else:
             o = rv.get("open", {})
             n = o.get("must fix", 0) + o.get("should fix", 0)
             if n:
@@ -681,6 +696,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -3,9 +3,13 @@
 
   kit-undo                       the last things you had Kit change, newest first: when, which command, and which files
   kit-undo last [--yes]          put back the last one: shows what would change, and does it with --yes
-  kit-undo ID [--yes]            put back that one (U1 is the newest in the list, or its long ID)
+  kit-undo ID [--yes]            put back that one (U1 is the newest in the list, or its long ID, which never moves). If U1, or last, has
+                                 become another one since you saw it, --yes stops and says so
   kit-undo show ID               its files, each with what the undo would change (a count of lines, never the words)
-  kit-undo ... --anyway          also the files something changed since; what's there now is kept, so that can be undone too
+  kit-undo session [2] [--yes]   put back everything the last conversation changed (or the one before it), in one step: shows the list,
+                                 and does it with --yes
+  kit-undo session --run [MODE] [--yes]   the same for the last scheduled run
+  kit-undo ... --anyway          also the files something else changed since, or in between Kit's changes; what's there now is kept, so that can be undone too
   kit-undo list --all [--json]   the scheduled runs' too
   kit-undo forget (ID | all)     drop the copies
 
@@ -23,6 +27,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
 import kit_undo as ku  # noqa: E402
 
 KIT = pathlib.Path(ku._kit())
@@ -35,6 +40,8 @@ def files_said(e):
 
 def change(f):
     """What undoing it does to one file, in lines."""
+    if f.get("mixed"):
+        return "something else changed it in between Kit's changes, so it's left alone (--anyway takes that back too)"
     if f["before"] is None:
         return "new, so it's taken away"
     if not f["copy"]:
@@ -63,6 +70,24 @@ def find(rows, ident):
     return next((e for e in ku.entries(KIT) if e["id"] == ident), None)
 
 
+def shown_file():
+    return pathlib.Path(ku.folder(KIT)) / ".shown.json"
+
+
+def shown():
+    """{what you typed: the long ID you saw for it} from the last list or preview, for a day."""
+    try:
+        got = json.loads(shown_file().read_text(encoding="utf-8"))
+        return got["ids"] if dt.datetime.now() - dt.datetime.fromisoformat(got["at"]) < dt.timedelta(days=1) else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def show_ids(ids):
+    if shown_file().parent.is_dir():
+        kit_save.as_json(shown_file(), {"at": dt.datetime.now().isoformat(timespec="seconds"), "ids": {**shown(), **ids}}, 0o600)
+
+
 def main(argv):
     for s in (sys.stdout, sys.stderr):
         try:
@@ -81,6 +106,7 @@ def main(argv):
             return 0
         for i, e in enumerate(rows[:200 if every else 15], 1):
             print(f"U{i:<3} {dt.datetime.fromisoformat(e['at']):%a %d-%b %H:%M}  {e['what']}{' (scheduled)' if e['scheduled'] else ''}: {files_said(e)}")
+        show_ids({**{f"u{i}": e["id"] for i, e in enumerate(rows, 1)}, **({"last": rows[0]["id"]} if rows else {})})
         if not rows:
             print("Nothing to undo yet." + ("" if every else " (kit-undo list --all has the scheduled runs' changes.)"))
         elif not every:
@@ -100,6 +126,23 @@ def main(argv):
             shutil.rmtree(os.path.join(ku.folder(KIT), p), ignore_errors=True)
         print(f"Dropped the copies from {e['what']}.")
         return 0
+    typed = " ".join(argv).lower()
+    if argv[0] == "session":
+        run = "--run" in argv
+        more = [a for a in argv[1:] if a != "--run"]
+        got = ku.sessions(KIT, run)
+        if run and more and not more[0].isdigit():
+            got = [g for g in got if g["session"].startswith(f"run:{more[0]}-") or g["what"].split()[0] == more[0]]
+            more = more[1:]
+        n = int(more[0]) if len(more) == 1 and more[0].isdigit() else 1 if not more else 0
+        if not n:
+            print("kit-undo: kit-undo session [2] [--run [MODE]] [--yes]", file=sys.stderr)
+            return 2
+        if n > len(got):
+            print("Nothing to undo there." if got else "Nothing to undo yet.", file=sys.stderr)
+            return 1
+        rows, argv = [got[n - 1]], ["last"]
+        typed = f"session {'--run ' if run else ''}{n}"
     show = argv[0] == "show"
     if show:
         argv = argv[1:]
@@ -116,20 +159,31 @@ def main(argv):
         for f in e["files"]:
             print(f"  {'Claude Code settings' if f['path'] == '~settings.json' else f['path']}: {change(f)}")
         if not show:
-            print("Nothing was changed. Add --yes to put it back.")
+            show_ids({typed: e["id"]})
+            exact = "kit-undo " + (typed if typed.startswith("session") else e["id"]) + (" --anyway" if anyway else "") + " --yes"
+            print(f"Nothing was changed. To put it back: {exact}")
         return 0
+    seen = shown().get(typed)
+    if seen and seen != e["id"]:
+        print(f"kit-undo: {typed} is another change now ({e['what']}, {when}), not the one you looked at. Nothing was changed. "
+              + ("Look again: kit-undo " + typed if typed.startswith("session") else f"For the one you saw: kit-undo {seen} --yes"), file=sys.stderr)
+        return 1
     ku.watch()                                          # so an undo can itself be undone
     done, left = ku.put_back(KIT, e, anyway)
     for name, why in done:
         print(f"{name}: {why}")
     for name, why in left:
         print(f"{name}: left alone; {why}")
-    if any(why == "something changed it since" for _n, why in left):
+    if any(why.startswith("something") for _n, why in left):
         print("--anyway puts those back too. What's there now is kept, so that can be undone.")
     if done:
         print("`kit-undo last` would reverse this.")
+        kit_save.as_json(shown_file(), {"at": dt.datetime.now().isoformat(timespec="seconds"),
+                                        "ids": {k: v for k, v in shown().items() if k[:1] == "u"}}, 0o600)
     return 0 if done else 1
 
 
 if __name__ == "__main__":
+    import kit_opts
+    kit_opts.ready()
     sys.exit(main(sys.argv[1:]))

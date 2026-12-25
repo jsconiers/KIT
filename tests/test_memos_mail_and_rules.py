@@ -41,10 +41,8 @@ sys.path.insert(0, str(REPO / "shared"))
 import kit_awkward as ka  # noqa: E402
 import kit_contracts as kx  # noqa: E402
 import kit_imposter as ki  # noqa: E402
-import kit_lookahead  # noqa: E402
 import kit_memos as km  # noqa: E402
 import kit_producers as kp  # noqa: E402
-import kit_prune as pr  # noqa: E402
 import kit_setup  # noqa: E402
 P = F = 0
 
@@ -57,7 +55,7 @@ def ok(cond, name, detail=""):
 
 def run(tool, *args, stdin=None, **env):
     r = subprocess.run([sys.executable, str(REPO / "shared/bin" / tool), *map(str, args)], capture_output=True, text=True, input=stdin,
-                       encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="utf-8", **env), timeout=300)
+                       encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="utf-8", KIT_OSV_URL="http://127.0.0.1:9", **env), timeout=300)
     return r.returncode, r.stdout, r.stderr
 
 

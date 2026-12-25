@@ -36,6 +36,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import kit_settings as ks  # noqa: E402
+import kit_save
+import kit_logs
 
 SNAP_REL = ".install/snapshots"
 ID_RE = re.compile(r"^\d{8}-\d{6}(?:-\d{1,3})?$")
@@ -95,6 +97,7 @@ def kit_rules(kit):
         for name in ("ALLOW", "ASK", "DENY"):
             rules |= {r for r in getattr(kit_setup, name, []) if isinstance(r, str)}
     except Exception:  # noqa: BLE001  (kit_setup ships next to this file; a broken import mustn't stop a snapshot)
+        kit_logs.note()
         pass
     try:
         m = json.loads((kit_dir(kit) / ".install/manifest.json").read_text(encoding="utf-8-sig"))
@@ -248,11 +251,7 @@ def _private_dir(p):
 
 def _write_private(path, text):
     _private_dir(path.parent)
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_bytes(text.encode("utf-8"))
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(str(tmp), str(path))
+    kit_save.data(path, text.encode("utf-8"), 0o600)
 
 
 def ids(kit):
@@ -552,21 +551,11 @@ def restore(kit, sid, include_permissions=False, commit=True):
     before = snapshot(kit, note=f"before restoring {sid}", prune_after=False)
     written = []
     for rel, path, old, new in plan["changes"]:
-        mode = (path.stat().st_mode & 0o777) if path.exists() else 0o600
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + f".{os.getpid()}.kit-config.tmp")
-        tmp.write_bytes(new.encode("utf-8"))
-        if os.name != "nt":
-            os.chmod(tmp, mode)
-        os.replace(str(tmp), str(path))
+        kit_save.text(path, new, kit_save.mode_of(path))
         written.append(rel)
     if plan["permissions"]:
         p = claude_settings_path()
-        tmp = p.with_name(p.name + f".{os.getpid()}.kit-config.tmp")
-        tmp.write_text(json.dumps(plan["permissions"][1], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        if os.name != "nt":
-            os.chmod(tmp, (p.stat().st_mode & 0o777) if p.exists() else 0o600)
-        os.replace(str(tmp), str(p))
+        kit_save.text(p, json.dumps(plan["permissions"][1], indent=2, ensure_ascii=False) + "\n", kit_save.mode_of(p))
         written.append(PERMS)
     commits = 0
     if commit:

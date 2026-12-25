@@ -42,6 +42,8 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import kit_logs  # noqa: E402
+import kit_day  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_ledger  # noqa: E402
 
@@ -92,6 +94,7 @@ def rest_day():
         import kit_restday
         return kit_restday.Settings().day
     except Exception:  # noqa: BLE001 - no rest day setting: none
+        kit_logs.note()
         return ""
 
 
@@ -128,9 +131,9 @@ def default_check(by, side):
 
 
 def parse_day(s, what):
-    d = kd.parse_date(s or "")
-    if not d:
-        raise Stop(f"{what} is a date (2027-01-15 or 15-Jan-2027), not {s!r}")
+    d = kit_day.read(s, kd.today())
+    if d is None:
+        raise Stop(f"{what}: {kit_day.no(s)}")
     return d
 
 
@@ -518,6 +521,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

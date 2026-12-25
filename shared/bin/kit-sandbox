@@ -53,7 +53,6 @@ change it (1.8.40).
 Everything in it is invented (names, projects, notes); nothing in it is real, and nothing leaves this computer.
 """
 import argparse
-import ast
 import datetime as dt
 import fnmatch
 import hashlib
@@ -230,7 +229,7 @@ def cmd_new(a):
 
 def build(d, day, settings, own_models=True):
     """The invented records in Kit home d, with these settings in its config; what models.json it got."""
-    cfg = [f'OWNER_NAME="Sam Example"', f'CALENDAR_JSON_CMD="{sys.executable} {d / "bin/fake-calendar.py"}"']
+    cfg = ['OWNER_NAME="Sam Example"', f'CALENDAR_JSON_CMD="{sys.executable} {d / "bin/fake-calendar.py"}"']
     cfg += [f'{k}="{v}"' for k, v in settings.items()]
     write(d / ".install/shared/morning/config", "\n".join(cfg) + "\n")
     write(d / "memory/context/library.md", f"- **Library root:** `{d / 'library'}`\n")
@@ -295,21 +294,16 @@ def second_opinions(d, meta, changes):
     return {str(pathlib.Path(f).relative_to(d)): v for f, v in res.items()}, ""
 
 
-def text_closed():
-    src = (BIN / "kit-textback").read_text(encoding="utf-8", errors="replace")
-    m = re.search(r"^TEXT_CLOSED = (\(.*?\))\n", src, re.M | re.S)
-    return ast.literal_eval(m.group(1)) if m else ()
-
-
 def texted_reads(d, meta, changes):
     """The sandbox's files a texted question may read: none with TEXTBACK off; else every one outside the closed
-    folders (kit-textback's TEXT_CLOSED)."""
+    folders (kit_closed)."""
     cfg = (d / ".install/shared/morning/config").read_text(encoding="utf-8")
     on = (changes or {}).get("TEXTBACK", config_value(cfg, "TEXTBACK") or "off").lower() == "on"
     if not on:
         return set()
     import kit_audience
-    closed = kit_audience.closed_to(text_closed(), d)
+    import kit_closed
+    closed = kit_audience.closed_to(kit_closed.FOLDERS, d)
     out = set()
     for p in d.rglob("*"):
         if not p.is_file():
@@ -497,6 +491,7 @@ def scratch_kit(entry, day):
                                   "copied": [], "dryrun": True}) + "\n")
     (home / ".claude").mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("KIT_") and k not in SHARING}
+    env["KIT_OSV_URL"] = "http://127.0.0.1:9"      # a trial looks nothing up (1.9.3)
     env.update(KIT_DIR=str(kit), HOME=str(home), USERPROFILE=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"),
                KIT_TODAY=day.isoformat(), PYTHONDONTWRITEBYTECODE="1",
                PATH=str(kit / "bin") + os.pathsep + os.environ.get("PATH", ""))
@@ -603,7 +598,8 @@ def cmd_bundle(a):
             rel = p.relative_to(KIT.resolve()).as_posix()
         except ValueError:
             raise Stop(f"{f} isn't in Kit's folder")
-        shut = [c for c in text_closed() if not c.startswith(".install")] + ["care", "letters", "binder", "credit",
+        import kit_closed
+        shut = [c for c in kit_closed.FOLDERS if not c.startswith(".install")] + ["care", "letters", "binder", "credit",
                                                                              ".install/shared/morning/config"]
         if any(rel.lower() == c or rel.lower().startswith(c + "/") for c in shut) or rel.endswith((".key", ".pem")):
             raise Stop(f"{rel} is private: it never goes in a bundle, even with its values replaced")
@@ -611,13 +607,17 @@ def cmd_bundle(a):
             files[rel] = p.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
             raise Stop(f"can't read {rel} as text ({type(e).__name__})")
-    source = tool.read_text(encoding="utf-8", errors="replace")
-    for m in sorted(set(re.findall(r"\b(kit_[a-z_]+)\b", source))):
+    sources = [tool.read_text(encoding="utf-8", errors="replace")]
+    for m in sorted(set(re.findall(r"\b(kit_[a-z_]+)\b", sources[0]))):
         lib = BIN.parent / f"{m}.py"
-        source += lib.read_text(encoding="utf-8", errors="replace") if lib.is_file() else ""
-    inv = kit_invent.Inventor(kit_invent.words_of(source), [w for w in (a.keep or "").split(",") if w.strip()],
+        sources += [lib.read_text(encoding="utf-8", errors="replace")] if lib.is_file() else []
+    source = "".join(sources)
+    inv = kit_invent.Inventor(kit_invent.words_of(sources) - kit_support.typed(step[1:], source), [w for w in (a.keep or "").split(",") if w.strip()],
                               seed=len(source))
-    inv.learn([*files.values(), *files, *step[1:]])
+    try:
+        inv.learn([*files.values(), *files, *step[1:]])
+    except kit_invent.Crowded as e:
+        raise Stop(f"these files have {e}. Take some rows out first (--file with a shorter copy)")
     made = {}
     for rel, text in files.items():
         made["/".join(inv.plain(w, form=True) for w in rel.split("/"))] = inv.text(text, rel)
@@ -634,7 +634,6 @@ def cmd_bundle(a):
             shutil.rmtree(scratch, ignore_errors=True)
     how = kit_support.outcome(got["yours"], got["made"], inv, a.shows or "")
     if a.smallest:                                      # 1.9.2: rows taken out of the made-up copy while it still fails
-        import kit_kitself
         if not how["same"]:
             print("Not made smaller: the made-up copy doesn't show the failure yet.")
         else:
@@ -647,7 +646,7 @@ def cmd_bundle(a):
                 finally:
                     shutil.rmtree(scratch, ignore_errors=True)
             was = sum(t.count("\n") for t in made.values())
-            made, tries, whole = kit_kitself.smallest(made, still)
+            made, tries, whole = kit_support.smallest(made, still)
             scratch, kit, env = scratch_kit({"files": made}, day)
             try:
                 for rel, text in made.items():
@@ -740,6 +739,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

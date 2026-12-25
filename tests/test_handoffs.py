@@ -138,9 +138,10 @@ ok(rc == 2 and "no handoff W9" in out, "an unknown ID is refused", out)
 (KIT / "handoffs/personal.json").write_text("{not json")
 rc, out = run("list", "--personal")
 ok(rc != 0 and "personal.json" in out, "an unreadable ledger stops the command", out)
+CLOSED = (REPO / "shared/kit_closed.py").read_text(encoding="utf-8").split("MODELS_MAY = ")[0]
 for name in ("kit-textback", "kit-library"):
     src = (REPO / "shared/bin" / name).read_text(encoding="utf-8")
-    ok('"handoffs"' in src.split("TEXT_CLOSED = (")[1].split(")")[0], f"{name} keeps handoffs from texts")
+    ok('"handoffs"' in CLOSED and "TEXT_CLOSED = kit_closed.FOLDERS" in src, f"{name} keeps handoffs from texts")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-handoffs tests: {P} passed, {F} failed")

@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SHARED = REPO / "shared"
 PASS = FAIL = 0
@@ -43,6 +45,7 @@ for f in ("kit-chat", "kit-permissions", "kit-brieflint"):
     shutil.copy(SHARED / "bin" / f, bin_ / f)
 for f in ("kit_permissions.py", "kit_policy_drift.py", "kit_untrusted.py", "kit_audience.py"):
     shutil.copy(SHARED / f, shared / f)
+kitbase.base(shared)
 for d in ("memory/context", "briefs", "care", "journal", "letters"):
     (kit / d).mkdir(parents=True, exist_ok=True)
 (kit / "QUEUE.md").write_text("# Queue\n")
@@ -204,7 +207,7 @@ brief.write_text("Goal: list the open questions in memory/context.\nBring back: 
 r, made = run(["researcher", "--brief", str(brief)], stdin="")
 ok(r.returncode == 0 and made and "list the open questions" in made[0]["prompt"], "the brief from a file")
 
-config(f'ALLOW_TOOLS_CHAT="Bash(kit-library search *);Bash(cat *)"\n')
+config('ALLOW_TOOLS_CHAT="Bash(kit-library search *);Bash(cat *)"\n')
 r, made = run(["researcher"])
 ok(made and "Bash(kit-library search *)" in made[0]["kw"]["allowed"], "ALLOW_TOOLS_CHAT reaches the run")
 ok("ALLOW_TOOLS_CHAT: Bash(cat *) is left out" in r.stderr, "a rule it can't give is named", r.stderr)
@@ -273,6 +276,7 @@ if os.name == "nt":
     print("skip the command line test on Windows (kit_claude looks for claude.exe or claude.cmd there)")
 else:
     shutil.copy(SHARED / "kit_claude.py", shared / "kit_claude.py")
+    kitbase.base(shared)
     lbin = home / ".local" / "bin"
     lbin.mkdir(parents=True)
     seen = tmp / "claude-call.json"

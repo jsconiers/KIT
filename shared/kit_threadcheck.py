@@ -20,6 +20,7 @@ import datetime as dt
 import os
 import pathlib
 import re
+import kit_logs
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONFIG = KIT / ".install/shared/morning/config"
@@ -266,6 +267,7 @@ def report(d, out):
             return []
         notes = check(d)
     except Exception:  # noqa: BLE001 - a check that fails never stops the draft
+        kit_logs.note()
         return []
     if notes:
         print("kitmail: before you send this draft, check:", file=out)

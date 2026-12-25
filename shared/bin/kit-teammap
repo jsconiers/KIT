@@ -59,6 +59,7 @@ import time
 BIN = pathlib.Path(__file__).resolve().parent
 SHARED = BIN.parent
 sys.path.insert(0, str(SHARED))
+import kit_logs  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_compliance as kc  # noqa: E402
 
@@ -529,6 +530,7 @@ def read_ppmx(args):
                             on.add(m)
                     out["tasks_read"] += 1
                 except Exception:   # one project's tasks: counted, never fatal
+                    kit_logs.note()
                     out["not_read"] += 1
             out["projects"].append({"name": name, "people": sorted(on)})
         try:
@@ -539,6 +541,7 @@ def read_ppmx(args):
                 for m in names_in(pick(res, "name")[1]):
                     person(m)["res_raw"] = share
         except Exception:   # allocation is a bonus: counts still give the load
+            kit_logs.note()
             pass
         scale = tenant_scale([v for p in people.values() for v in ([p["res_raw"]] if p["res_raw"] else [])
                               + p["task_raw"]])
@@ -585,6 +588,7 @@ def team_expertise():
         finally:
             cache.close()
     except Exception:
+        kit_logs.note()
         return [], tv, "the team cache can't be read"
     return recs, tv, f"{len({r.get('kit_id') for r in recs})} Kit(s) in the team cache"
 
@@ -858,6 +862,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

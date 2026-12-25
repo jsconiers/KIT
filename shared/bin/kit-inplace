@@ -65,6 +65,7 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
 try:
     import kit_spid  # noqa: E402  (shared/kit_spid.py: the same item, by the sync client's ID first; 1.8.32)
 except ImportError:  # an install without it: the file ID alone, as before
@@ -132,9 +133,7 @@ def save_record(path, rec):
     d = state_dir()
     d.mkdir(parents=True, exist_ok=True)
     p = record_path(path)
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(rec, indent=2), encoding="utf-8")
-    os.replace(str(tmp), str(p))  # Kit's own record, not the document
+    kit_save.text(p, json.dumps(rec, indent=2))
 
 
 # ---------- reading the document ----------
@@ -1175,6 +1174,8 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

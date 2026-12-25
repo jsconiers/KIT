@@ -52,6 +52,7 @@ import urllib.parse
 
 SHARED = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SHARED))
+import kit_save  # noqa: E402
 import kit_secrets  # noqa: E402
 from ppmx import __version__  # noqa: E402
 from ppmx.client import Client, token_key  # noqa: E402
@@ -358,9 +359,7 @@ def cmd_desktop(env, remove=False, show=False):
         servers["ppmx"] = entry
     saved = backup(path) if text else None
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".kit-tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(str(tmp), str(path))
+    kit_save.as_json(path, data, indent=2, ensure_ascii=False)
     print(f"kit-ppmx: {'took Kit' if remove else 'added Kit'}'s PPM Express server "
           f"{'out of' if remove else 'to'} Claude Desktop's config: {path}")
     if saved:
@@ -432,12 +431,9 @@ def cmd_setup(env):
 def private_write(path, text):
     """Write a file only this account can read (snapshots and proposals hold work data)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
     if not WINDOWS:
         os.chmod(path.parent, 0o700)
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    kit_save.text(path, text, 0o600)
 
 
 def snapshots():
@@ -739,7 +735,7 @@ def apply_proposal(env, n, name=None, again=False):
         res = json.loads(text)
         p.update(status="applied", result_id=res.get("id"), applied=datetime.datetime.now().isoformat(timespec="seconds"))
         p.pop("error", None)
-        print(f"kit-ppmx: done" + (f" (ID {res.get('id')})" if res.get("id") else ""))
+        print("kit-ppmx: done" + (f" (ID {res.get('id')})" if res.get("id") else ""))
     elif any(u in text for u in UNCONFIRMED):
         p.update(status="unconfirmed", error=text[:300])
         print(f"kit-ppmx: {text}", file=sys.stderr)
@@ -819,6 +815,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

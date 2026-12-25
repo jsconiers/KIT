@@ -136,3 +136,38 @@ def needs(name, shared):
     return {"command": name, "modules": sorted(out["modules"]), "reads": keep(reads), "writes": keep(writes),
             "settings": sorted(out["settings"]), "programs": sorted(out["programs"] - out["optional"]),
             "can_do_without": sorted(out["optional"]), "commands": sorted(out["commands"])}
+
+
+PLATFORM = re.compile(r"""os\.name\s*[!=]=|sys\.platform|platform\.system\(""")
+
+
+def cost(name, root):
+    """What keeping a command costs (1.9.3), counted in a clone or an installed Kit: its own lines and the shared code only it uses, the
+    tests that run it, where it hooks in, and what's different on one system. None when it isn't written in Python."""
+    root = pathlib.Path(root)
+    shared = root / "shared"
+    got = needs(name, shared)
+    if got is None:
+        return None
+    read = lambda p: p.read_text(encoding="utf-8", errors="replace")  # noqa: E731
+    lines = lambda t: sum(1 for x in t.splitlines() if x.strip() and not x.strip().startswith("#"))  # noqa: E731
+    own = [shared / "bin" / name]
+    texts = {p: read(p) for d in (shared / "bin", shared) for p in d.iterdir() if p.is_file() and p.suffix in ("", ".py", ".sh", ".ps1", ".zsh") and not p.name.startswith(".")}
+    uses = lambda p, m: re.search(rf"\b{re.escape(m)}\b", texts.get(p, ""))  # noqa: E731
+    todo, alone, common = list(got["modules"]), [], []
+    for m in todo:
+        f = shared / f"{m}.py"
+        if not f.is_file():
+            continue
+        others = [p for p in texts if p not in own and p != f and uses(p, m) and (p.stem not in got["modules"])]
+        (common if others else alone).append(m)
+    own += [shared / f"{m}.py" for m in alone]
+    whole = re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])")
+    tests = sorted(p.name for p in (root / "tests").glob("test_*.py") if whole.search(read(p))) if (root / "tests").is_dir() else []
+    hooks = sorted(p.name for p, t in texts.items() if p not in own and p.name not in ("kit_commands.py", "kit_setup.py", "kit_permissions.py") and whole.search(
+        "\n".join(x for x in t.splitlines() if not x.lstrip().startswith("#"))) and p.suffix in ("", ".sh", ".ps1", ".zsh", ".py"))
+    where = [f.relative_to(root).as_posix() for d in ("docs", "kit", "agents", ".github") if (root / d).is_dir() for f in sorted((root / d).rglob("*"))
+             if f.is_file() and f.suffix in (".md", ".yml") and whole.search(read(f))]
+    return {"command": name, "lines": sum(lines(texts[p]) for p in own if p in texts), "own_modules": alone, "shared_modules": len(common), "tests": tests, "used_from": hooks,
+            "platform_branches": sum(len(PLATFORM.findall(texts[p])) for p in own if p in texts), "settings": got["settings"], "programs": got["programs"] + got["can_do_without"],
+            "writes": got["writes"], "documents": where}

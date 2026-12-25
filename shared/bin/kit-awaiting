@@ -18,7 +18,6 @@ older than N days with no answer are listed with a draft nudge; N comes from "Aw
 in memory/context/meetings.md (default 3). Writes briefs/awaiting-<date>.md. Never sends anything.
 """
 import argparse
-import datetime as dt
 import pathlib
 import re
 import sys
@@ -112,6 +111,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -9,16 +9,14 @@ made-up texts only.
 Run: python3 tests/test_brief_phone.py
 """
 import datetime as dt
-import importlib.util
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
 import time
-from importlib.machinery import SourceFileLoader
+
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SHARED = REPO / "shared"
@@ -124,7 +122,7 @@ kit = fresh()
                                                                    "kind": "rest day"}) + "\n")
 rc, out, err = cmd(kit, "kit-unsent")
 today = dt.date.today().isoformat()
-ok(rc == 0 and f"the morning run's text (the personal side didn't go)" in out
+ok(rc == 0 and "the morning run's text (the personal side didn't go)" in out
    and f"kit-replay {today} --resend" in out, "a failed morning text, the side that didn't go, and kit-replay", out + err)
 ok("the eod run's text" in out and "kit-unsent resend eod --yes" in out, "any other run: kit-unsent resend", out)
 ok("a text-back reply to \"what's today\"" in out and "every few minutes" in out, "a text-back reply that didn't go", out)
@@ -235,6 +233,9 @@ k = pathlib.Path({str(kit)!r})
 (k / ".install/shared/bin").mkdir(parents=True, exist_ok=True)
 shutil.copy({str(BIN / "todo")!r}, k / ".install/shared/bin/todo")
 shutil.copy({str(SHARED / "kit_queue.py")!r}, k / ".install/shared/kit_queue.py")
+sys.path.insert(0, {str(pathlib.Path(__file__).resolve().parent)!r})
+import kitbase
+kitbase.base(k / ".install/shared")
 todo = core.load_todo(k)
 dev = Device(["todo: call the bank #work", "todo: order filters #home", "todo: refresh the runbook #kit",
               "pray: Ann (NG): surgery Friday", "trade: 10:42 SPX breakout, took it early"])
@@ -272,7 +273,7 @@ log = kit / ".install/textback/sent-texts.jsonl"
 log.write_text(json.dumps({"t": old, "source": "x", "text": "expired"}) + "\n")
 rc, out, err = py(kit, """
 import subprocess, time, json, kit_texts
-real = kit_texts._read
+real = kit_texts._must_read
 def slow(path):
     rows = real(path)
     p = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import kit_texts; "
@@ -280,10 +281,10 @@ def slow(path):
     time.sleep(1.5)
     slow.p = p
     return rows
-kit_texts._read = slow
+kit_texts._must_read = slow
 kit_texts.expire()
 slow.p.wait()
-kit_texts._read = real
+kit_texts._must_read = real
 print([r["text"] for r in kit_texts.sent(7)])
 """)
 ok(out.strip() == "['logged meanwhile']", "an append during a trim isn't lost", out + err)

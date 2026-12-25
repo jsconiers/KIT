@@ -22,6 +22,9 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
+
 DATA = pathlib.Path(__file__).resolve().parent.parent / "data" / "csf2.json"
 STATUS = {"yes": "yes", "y": "yes", "addressed": "yes",
           "partial": "partial", "partly": "partial", "partially": "partial", "partly addressed": "partial",
@@ -41,12 +44,7 @@ def load_data():
 
 
 def cells(line):
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|"):
-        s = s[:-1]
-    return [c.strip() for c in s.split("|")]
+    return kit_mdtable.cells(line)
 
 
 def blank(v):
@@ -294,6 +292,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

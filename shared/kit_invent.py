@@ -10,6 +10,7 @@ KEEP is the words that are part of the form: those the command itself looks for 
 a form word can be: a heading, a label before a colon, a table's header row, a JSON key, a [tag], a (word) alone in
 brackets. Everywhere else only small words stay. Standard library only.
 """
+import ast
 import json
 import random
 import re
@@ -42,16 +43,39 @@ PIECE = re.compile(rf"(?P<date>{DATE})|(?P<num>\d[\d,]*\d|\d)|(?P<word>{WORD})")
 CONS, VOW = "bcdfghklmnprstvz", "aeiou"
 
 
+class Crowded(Exception):
+    """There aren't enough numbers of one length to replace all of these with others that were never in the files."""
+
+
 def words_of(source):
-    """The words a command's own source has, lower case: its headings, labels, tags, and keys are among them."""
-    return {w.lower() for w in re.findall(r"[A-Za-z]{2,}", source)}
+    """The words a command's own source looks for or prints, lower case: its headings, labels, tags, and keys are among them. SOURCE is
+    a file's text, or a list of them. What's only in its help and comments, or in quotes in an example, isn't: a name used to show how
+    a command is typed says nothing about what its files hold (1.9.3)."""
+    out = set()
+    for text in [source] if isinstance(source, str) else source:
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            out |= {w.lower() for w in re.findall(r"[A-Za-z]{2,}", text)}
+            continue
+        docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef))
+                and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+                out |= {w.lower() for w in re.findall(r"[A-Za-z]{2,}", re.sub(r"[\"\u201c][^\"\u201c\u201d]{2,60}[\"\u201d]", " ", n.value))}
+    return out
 
 
 def _distinct(rng, size, n, avoid):
     """N different numbers of SIZE digits, none of them in AVOID when there's room, in order."""
     lo, hi = 10 ** (size - 1), 10 ** size
-    if size <= 3 and hi - lo - len(avoid) < n:
+    free = hi - lo - sum(1 for x in avoid if lo <= int(x) < hi)
+    if free < n and size <= 3:
         return sorted(rng.sample(range(lo, hi), n)) if hi - lo >= n else list(range(lo, lo + n))
+    if free < n:
+        raise Crowded(f"{n:,} different {size}-digit numbers: there are only {free:,} others to put in their place")
+    if hi - lo <= 1_000_000:
+        return sorted(rng.sample([x for x in range(lo, hi) if str(x) not in avoid], n))
     got = set()
     while len(got) < n:                  # one at a time: a range this wide can't be counted (1.8.47)
         x = rng.randrange(lo, hi)

@@ -10,6 +10,7 @@ Text only: the page has no script and loads nothing. Standard library only.
 import datetime as dt
 import html
 import re
+import kit_mdtable
 
 MONTHS = "January February March April May June July August September October November December".split()
 MON3 = [m[:3] for m in MONTHS]
@@ -84,7 +85,7 @@ def inline(text):
 
 
 def cells(line):
-    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+    return kit_mdtable.cells(line)
 
 
 def blocks(md):
@@ -188,7 +189,7 @@ def page(md, on, title="Brief"):
                 refs += 1
                 ref = f"i{refs}"
                 decisions.append((ref, b[1]))
-            body.append(f"<p{f' id=' + chr(34) + ref + chr(34) + ' tabindex=' + chr(34) + '-1' + chr(34) if ref else ''}>"
+            body.append(f"<p{' id=' + chr(34) + ref + chr(34) + ' tabindex=' + chr(34) + '-1' + chr(34) if ref else ''}>"
                         f"{inline(b[1])}</p>")
     close()
     nav = ['<nav aria-label="Go to"><h2>Go to</h2><ul>']

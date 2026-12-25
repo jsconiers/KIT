@@ -31,6 +31,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import kit_save  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 PROG = "kit-360"
@@ -250,13 +251,7 @@ def write_private(name, text):
     except OSError:
         pass
     f = FEEDBACK / name
-    tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    os.replace(tmp, f)
+    kit_save.text(f, text, 0o600)
     return f
 
 
@@ -292,6 +287,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

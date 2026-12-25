@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TOOL = REPO / "shared/bin/kit-sync-doctor"
 fails = []
@@ -128,6 +130,7 @@ home = tmp / "home"
 (home / "Claude/Agents/kit/.install/shared/bin").mkdir(parents=True)
 shutil.copy(REPO / "shared/bin/todo", home / "Claude/Agents/kit/.install/shared/bin/todo")
 shutil.copy(REPO / "shared/kit_queue.py", home / "Claude/Agents/kit/.install/shared/kit_queue.py")
+kitbase.base(home / "Claude/Agents/kit/.install/shared")
 os.environ["HOME"] = str(home)
 real_run = subprocess.run
 seen = {}

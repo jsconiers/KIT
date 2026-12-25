@@ -818,13 +818,18 @@ def losing(version, quiet=False):
               ".install/releases has it")
         return 1
     print("\n".join(kit_goback.lines(found, version)))
+    import kit_formats
+    n = kit_formats.before(KIT, version)
+    if any(d and s.number > n for s, d in kit_formats.status(KIT)):
+        print(f"First: kit-formats down {n} --yes, so {version} finds its records in the shape it knows.")
     return 0
 
 
 def targeted(args):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_targeted as kt
-    lock = INSTALL / "logs/.run.lock"
+    import kit_runs
+    busy = kit_runs.going(INSTALL.parent)
     settings, manifest = HOME / ".claude/settings.json", INSTALL / "manifest.json"
 
     def say_rules(shared):
@@ -839,6 +844,14 @@ def targeted(args):
             print("Once you've read them: kit-update --files --rules --yes")
         return got
     if args.files_back is not None:
+        import kit_formats
+        try:                                    # first the records, by the Kit that knows how (1.9.3)
+            was = (json.loads((INSTALL / "VERSION.json").read_text(encoding="utf-8")).get("previous") or {}).get("version") or "0"
+            for s, _way, files, gone in kit_formats.move(KIT, kit_formats.before(KIT, was), True):
+                print(f"Records: step {s.number} undone ({s.about}, {len(files)} files)" + (f"; couldn't be carried back: {', '.join(gone)}" if gone else ""))
+        except (OSError, ValueError, kit_formats.Fail) as e:
+            print(f"kit-update: the records' shapes: {e}. Nothing was put back.")
+            return 1
         try:
             name, left = kt.put_back(KIT, args.files_back or None)
         except kt.Stop as e:
@@ -901,7 +914,7 @@ def targeted(args):
     if not args.apply:
         print("\nNothing changed. To do it: kit-update --files --apply")
         return 0
-    if lock.exists():
+    if busy:
         print("kit-update: one of Kit's runs is going; try again when it's done")
         return 1
     if not args.yes:
@@ -936,12 +949,15 @@ def targeted(args):
     kt.settle(KIT, done["backup"], record)
     notes = kit_version.write_release_notes(KIT, REPO, prev, cur, before, kit_version.inventory(INSTALL))
     new = [n for n in kit_version.inventory(INSTALL)["commands"] if n not in before["commands"]]
-    made, other = kt.links(KIT, HOME, new) if not IS_WIN else ([], [])
+    made, other = kt.links(KIT, HOME, new, done["backup"]) if not IS_WIN else ([], [])
     kt.prune(KIT)
     print(f"\nkit-update: Kit {prev.get('version')} -> {cur['version']} ({cur['commit'][:7]}): {done['done'] - 1} files"
           + (f"; new commands: {', '.join(made)}" if made else "") + (f"; not linked, since something else has the name: {', '.join(other)}" if other else ""))
     if notes:
         print("The next morning brief lists what changed (briefs/kit-release-notes.md).")
+    shape = subprocess.run([sys.executable, str(INSTALL / "shared/bin/kit-formats"), "up", "--yes"], capture_output=True, encoding="utf-8", errors="replace")
+    if shape.returncode or "changed" in shape.stdout:                          # numbered data changes (1.9.3)
+        print((shape.stdout + shape.stderr).strip())
     say_rules(INSTALL / "shared")
     print("\nTo put these files back: kit-update --files-back")
     return 0
@@ -1054,6 +1070,9 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

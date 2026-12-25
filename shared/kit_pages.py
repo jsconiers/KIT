@@ -38,6 +38,8 @@ import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kit_doctext as dtx  # noqa: E402
+import kit_mdtable
+import kit_logs
 
 PAGED = {".pdf", ".docx"}
 FACTS = "facts.md"
@@ -151,6 +153,7 @@ def sections(path, top=5):
     try:
         blocks = dtx.blocks(path)
     except Exception:  # noqa: BLE001 - a section list is a nice-to-have
+        kit_logs.note()
         return []
     sizes = {}
     for b in blocks:
@@ -171,7 +174,7 @@ def budgets(project):
         s = line.strip()
         if not (s.startswith("|") and s.endswith("|")):
             continue
-        cells = [c.strip() for c in s.strip("|").split("|")]
+        cells = kit_mdtable.cells(s)
         cells += [""] * (len(FIELDS) - len(cells))
         r = dict(zip(FIELDS, cells))
         if r["unit"].lower() not in ("pages", "page"):

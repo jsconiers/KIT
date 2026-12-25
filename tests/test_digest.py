@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SHARED = REPO / "shared"
 PASS = FAIL = 0
@@ -230,6 +232,7 @@ fake = tmp / "fake"
 shutil.copy(str(SHARED / "bin/kit-digest"), str(fake / "bin/kit-digest"))
 for mod in ("kit_arch.py", "kit_compliance.py", "kit_daily.py", "kit_records.py"):
     shutil.copy(str(SHARED / mod), str(fake / mod))
+kitbase.base(fake)
 (fake / "bin/kit-refarch").write_text("def parse_date(text):\n    return 1 // 0\n")
 (fake / "bin/kit-lifecycle").write_text("print('[\"x\", 1]')\n")
 (fake / "bin/kit-exceptions").write_text(

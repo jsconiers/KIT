@@ -47,6 +47,7 @@ import textwrap
 from pathlib import Path
 
 from kit_policy_drift import base_command, matches, proposed_rule  # the drift test's own model of the matching
+import kit_save
 
 HERE = Path(__file__).resolve().parent          # shared/
 ROOT = HERE.parent                               # the repository (or Kit's .install copy of it)
@@ -581,10 +582,7 @@ def sync(root=None, dry_run=False):
         for rel in changed:
             _, new, nl = rendered[rel]
             path = root / rel
-            tmp = path.with_name(path.name + f".{os.getpid()}.kit-commands.tmp")
-            tmp.write_bytes(new.replace("\n", nl).encode("utf-8"))
-            os.chmod(tmp, path.stat().st_mode & 0o7777)
-            os.replace(tmp, path)
+            kit_save.text(path, new.replace("\n", nl))
     return changed, []
 
 

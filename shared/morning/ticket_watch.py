@@ -28,6 +28,8 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import kit_logs  # noqa: E402
 import demand_refresh as dr  # noqa: E402  (the same tool rules as the weekly demand refresh)
 
 TICKETS_CMD = "{py} ~/Claude/Agents/kit/.install/shared/bin/kit-tickets diff"
@@ -56,6 +58,7 @@ def read_only_tools(a):
     try:
         guard = dr.load_guard(a.guard_script)
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return "connector-guard can't be loaded", []
     gcfg = {"allowed_servers": list(cfg.get("allowed_servers") or []),
             "allow_tools": list(cfg.get("allow_tools") or []),
@@ -72,6 +75,7 @@ def read_only_tools(a):
             if any(w in guard.WRITE_WORDS for w in guard.words(t[len(prefix):])):
                 verdict = "deny"
         except Exception:  # noqa: BLE001
+            kit_logs.note()
             verdict = "deny"
         if verdict == "allow":
             tools.append(t)

@@ -24,6 +24,7 @@ import kit_template  # noqa: E402  (shared/kit_template.py)
 import kit_queue  # noqa: E402  (shared/kit_queue.py)
 import kit_settings  # noqa: E402  (shared/kit_settings.py: the Settings panel)
 import kit_health  # noqa: E402  (shared/kit_health.py: the health score badge)
+import kit_logs
 try:
     import kit_calcache as kcal  # noqa: E402  (the calendar command's result, and the saved calendar)
 except ImportError:  # an older install without it
@@ -269,6 +270,7 @@ def connector_banner():
     try:
         alerts = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return ""
     if not isinstance(alerts, dict) or not alerts:
         return ""
@@ -296,6 +298,7 @@ def alerts_banner():
     try:
         alerts = (json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}).get("alerts") or {}
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return ""
     if not isinstance(alerts, dict):
         return ""
@@ -354,6 +357,7 @@ def cost_stop_alert_open():
         return any(isinstance(a, dict) and a.get("kind") == "cost" and a.get("level") == "stop"
                    for a in alerts.values())
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return False
 
 
@@ -383,6 +387,7 @@ def state_banners():
     try:
         holds = json.loads(holds_file.read_text(encoding="utf-8-sig")) if holds_file.exists() else {}
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         holds = {"(unreadable holds file)": {}}
     if holds:
         names = ", ".join(f"{p} (since {h.get('since', '?')})" if isinstance(h, dict) else p
@@ -406,6 +411,7 @@ def state_banners():
             out += (f'<div class="banner" role="alert"><strong>Budget</strong> {e(str(st.get("pct_used")))}% of this '
                     "month's budget for scheduled runs is used; only the essential runs go ahead (kit-cost).</div>")
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         pass
     return out
 
@@ -416,6 +422,7 @@ def audit():
     try:
         st = json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         return "", '<p class="empty">No audit status yet. The morning run writes it with kit-audit --daily.</p>'
     sev_class = {"critical": "fail", "warning": "warn", "info": "ok"}
 
@@ -423,6 +430,7 @@ def audit():
         try:
             return dt.datetime.fromisoformat(r["generated"]).strftime("%a %d-%b %H:%M")
         except Exception:  # noqa: BLE001
+            kit_logs.note()
             return ""
 
     def findings(r, info=False):

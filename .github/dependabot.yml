@@ -1,0 +1,10 @@
+# Once a month, a pull request when a build step Kit pins has a newer version (1.9.3). Nothing is merged by itself.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      build-steps:
+        patterns: ["*"]

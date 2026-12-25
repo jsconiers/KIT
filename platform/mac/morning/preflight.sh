@@ -10,7 +10,7 @@ KIT="$HOME/Claude/Agents/kit"
 SHAREDIR="$KIT/.install/shared/morning"
 LOGDIR="$KIT/.install/logs"
 LOG="$LOGDIR/preflight.log"
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="$HOME/Claude/Agents/kit/.install/python:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 mkdir -p "$LOGDIR"
 [ -f "$SHAREDIR/config" ] && source "$SHAREDIR/config"
 if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then

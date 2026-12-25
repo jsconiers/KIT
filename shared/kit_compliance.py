@@ -8,6 +8,9 @@ import datetime as dt
 import os
 import pathlib
 import re
+import kit_save
+import kit_day
+import kit_mdtable
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
@@ -33,21 +36,7 @@ def fmt(d):
 
 def parse_date(s):
     """DD-Mmm-YYYY or YYYY-MM-DD (anywhere in the text), else None."""
-    if not s:
-        return None
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)
-    if m:
-        try:
-            return dt.date(int(m[1]), int(m[2]), int(m[3]))
-        except ValueError:
-            return None
-    m = re.search(r"\b(\d{1,2})-([A-Z][a-z]{2})-(\d{4})\b", s)
-    if m and m[2] in MONTHS:
-        try:
-            return dt.date(int(m[3]), MONTHS.index(m[2]) + 1, int(m[1]))
-        except ValueError:
-            return None
-    return None
+    return kit_day.within(s)
 
 
 def cred_hits(text):
@@ -64,11 +53,7 @@ def read(path):
 def write(path, text):
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    kit_save.text(path, text, 0o600)
     return path
 
 
@@ -112,11 +97,7 @@ def template(kit, name):
 # ---------- Markdown tables ----------
 
 def cells(line):
-    s = line.strip()
-    if not s.startswith("|"):
-        return None
-    s = s.strip().strip("|")
-    return [c.strip() for c in re.split(r"(?<!\\)\|", s)]
+    return kit_mdtable.cells(line, raw=True) if line.strip().startswith("|") else None
 
 
 def is_sep(cs):

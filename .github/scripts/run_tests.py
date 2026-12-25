@@ -4,12 +4,17 @@ zsh), each in its own process with a time limit, several at once. One line per t
 end, and a summary. Exits 1 if any test failed or ran out of time.
 
   python3 .github/scripts/run_tests.py [--jobs N] [--timeout SECONDS] [--only NAME]... [--skip NAME]... [--list]
+                                       [--as-scheduled]
 
 NAME is a test's file name (test_wrap.py) or its stem (test_wrap). The macOS job in .github/workflows/checks.yml runs
 all of them, the way the Mac runs Kit; a test that needs something the machine lacks (pwsh, a 'python' command,
 python-docx) says so and passes. Tests that check how long something took run one at a time, after the rest, so a
 busy machine can't make them fail. Each run gets a temporary folder of its own that nobody else can open (1.9.1), as on a
 Mac; Windows keeps its own. Standard library only.
+
+--as-scheduled (1.9.3) gives each test the surroundings of a job the Mac starts by itself, not a Terminal's: a short PATH, no
+language or terminal settings, no editor or shell of yours, the name launchd gives a job, and the root folder to start in. One
+test failed only there, every night, and passed whenever anyone looked.
 """
 import argparse
 import atexit
@@ -47,13 +52,25 @@ def command(path):
     return [shell_for(path), str(path)]
 
 
+def scheduled_env():
+    e = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "SYSTEMROOT", "GITHUB_ACTIONS", "TZ") if k in os.environ}
+    here = os.path.dirname(sys.executable)
+    e["PATH"] = os.pathsep.join([here, os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+    e["XPC_SERVICE_NAME"], e["XPC_FLAGS"] = "com.example.kit.selftest", "0x0"
+    return e
+
+
+SCHEDULED = False
+
+
 def run_one(path, timeout):
     started = time.time()
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    env = dict(scheduled_env() if SCHEDULED else os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
+               KIT_OSV_URL="http://127.0.0.1:9")                 # no test looks anything up
     if PRIVATE_TMP:
         env["TMPDIR"] = PRIVATE_TMP
     try:
-        r = subprocess.run(command(path), cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+        r = subprocess.run(command(path), cwd="/" if SCHEDULED else str(ROOT), capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL)
         rc, out = r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired as e:
@@ -75,7 +92,10 @@ def main(argv):
     ap.add_argument("--only", action="append", default=[])
     ap.add_argument("--skip", action="append", default=[])
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--as-scheduled", action="store_true")
     a = ap.parse_args(argv)
+    global SCHEDULED
+    SCHEDULED = a.as_scheduled and os.name != "nt"
     want = {x for x in a.only}
     skip = {x for x in a.skip}
     tests = []

@@ -12,7 +12,6 @@ command and say what went wrong, drafts, and a page to print.
 
 Standard library only. Works the same on macOS and Windows.
 """
-import datetime as dt
 import html
 import os
 import pathlib
@@ -21,6 +20,7 @@ import sys
 
 import kit_daily as kd
 import kit_ledger
+import kit_day
 
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 CODEWORDS = re.compile(r"(?i)\b(?:pass(?:word|code|phrase)|pin|alarm code|gate code|door code|code|combination)\b(?:\s+(?:is|=)|\s*[:=])?\s*#?\d{3,}"
@@ -76,30 +76,10 @@ def number(text, what, low=0, high=None, whole=False):
 
 
 def day_of(text, past=False):
-    s, t = (text or "").strip().lower(), kd.today()
-    if s in ("today", "tomorrow", "yesterday"):
-        return t + dt.timedelta(days={"today": 0, "tomorrow": 1, "yesterday": -1}[s])
-    if len(s) >= 3 and any(d.startswith(s) for d in DAYS):
-        want = next(i for i, d in enumerate(DAYS) if d.startswith(s))
-        return t - dt.timedelta(days=(t.weekday() - want) % 7) if past else t + dt.timedelta(days=(want - t.weekday()) % 7)
-    d = kd.parse_date(s.title())
-    if d:
-        return d
-    for f in ("%m/%d/%Y", "%Y-%m-%d"):
-        try:
-            return dt.datetime.strptime(s, f).date()
-        except ValueError:
-            pass
-    years = (t.year, t.year - 1, t.year - 2, t.year - 3, t.year - 4) if past else tuple(range(t.year, t.year + 9))
-    for f in ("%m/%d", "%d-%b", "%d %b", "%b %d", "%B %d"):
-        for y in years:                       # 29 February finds the next (or the last) leap year
-            try:
-                d = dt.datetime.strptime(f"{s} {y}", f + " %Y").date()
-            except ValueError:
-                continue
-            if (d <= t) if past else (d >= t):
-                return d
-    raise Fail(f"not a date: {text!r} (like 14-Jan-2027, 01/14, Friday, or tomorrow)")
+    d = kit_day.read(text, kd.today(), past)
+    if d is None:
+        raise Fail(kit_day.no(text))
+    return d
 
 
 def no_secret(*texts):
@@ -154,12 +134,16 @@ def save(path, d, desk):
 
 
 def find(rows, key, what, field="name"):
-    """The one row named KEY: its number (from 1), its id, its whole name, or the start of or words in it."""
+    """The one row named KEY: its whole name, or the start of or words in it. A number is the id a list prints beside the row, never
+    the row's place in the list (1.9.3: once one was dropped, or the list was sorted or filtered, "2" was the row printed as 3)."""
     k = " ".join(str(key or "").lower().split())
     if not k:
         raise Fail(f"which {what}?")
-    if k.isdigit() and 1 <= int(k) <= len(rows):
-        return rows[int(k) - 1]
+    if k.isdigit() and any(isinstance(r.get("id"), int) for r in rows):
+        hit = next((r for r in rows if r.get("id") == int(k)), None)
+        if not hit:
+            raise Fail(f"no {what} {k}")
+        return hit
     for test in (lambda r: str(r.get("id", "")).lower() == k, lambda r: r[field].lower() == k,
                  lambda r: r[field].lower().startswith(k), lambda r: k in r[field].lower()):
         hits = [r for r in rows if test(r)]

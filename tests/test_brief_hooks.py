@@ -34,7 +34,7 @@ kit = tmp / "kit"
 hooks = kit / ".install/brief.d"
 hooks.mkdir(parents=True)
 (kit / "briefs").mkdir()
-ENV = dict(os.environ, KIT_DIR=str(kit), PYTHONUTF8="1", HOOK_TIMEOUT="5", HOOK_SLOW="2")
+ENV = dict(os.environ, KIT_DIR=str(kit), PYTHONUTF8="1", HOOK_TIMEOUT="5", HOOK_SLOW="1")
 BY_KIND = ["--by-kind"] if WINDOWS else []
 
 
@@ -72,7 +72,7 @@ slow, child = f"40-slow{ext}", f"50-child{ext}"
 hook(good, "print('Good hook')\nprint('- mode ' + sys.argv[1])\n")
 hook(empty, "pass\n")
 hook(broken, "print('half')\nsys.exit(4)\n")
-hook(slow, "time.sleep(0.3)\nprint('Slow hook', flush=True)\ntime.sleep(2.5)\nprint('- done')\n")
+hook(slow, "time.sleep(0.3)\nprint('Slow hook', flush=True)\ntime.sleep(1.2)\nprint('- done')\n")
 # A hook that starts a child which would outlive it: stopping the hook stops the child too.
 marker = tmp / "child-still-ran"
 grandchild = tmp / "grandchild.py"
@@ -95,10 +95,10 @@ ok((kit / f"briefs/extra-{good}.txt").read_text(encoding="utf-8") == "Good hook\
 ok(not (kit / f"briefs/extra-{broken}.txt").exists() and not (kit / f"briefs/extra-{empty}.txt").exists(),
    "a failed or empty hook leaves no section")
 ok(rows.get(child) == ["timeout", "after 5 s"] and took < 30, "a hook past HOOK_TIMEOUT is stopped", (rows, took))
-time.sleep(9)
+time.sleep(4)
 ok(not marker.exists(), "and so is what it started", marker)
 recs = {r["hook"]: r for r in log()}
-ok(recs[slow]["status"] == "ok" and 200 <= (recs[slow]["startup_ms"] or 0) < 2000 and recs[slow]["run_ms"] >= 2700,
+ok(recs[slow]["status"] == "ok" and 200 <= (recs[slow]["startup_ms"] or 0) < 2000 and recs[slow]["run_ms"] >= 1400,
    "each run is timed: start-up to the first output, and the whole run", recs[slow])
 ok(recs[empty]["startup_ms"] is None and recs[broken]["rc"] == 4, "no output: no start-up time; a failure's exit "
    "status", (recs[empty], recs[broken]))
@@ -121,6 +121,7 @@ ok(rc == 0 and slow in out and "start-up" in out, "the report: each hook's runs 
 rc, out = kh("show", slow)
 ok(rc == 0 and out.count("\n") == 3 and "ok" in out, "show: its runs", out)
 
+hook(child, "pass\n")                    # (it has been stopped three times; each more is five seconds)
 # ---- isolate and restore ---------------------------------------------------------------------------------------
 rc, out = kh("isolate", slow)
 ok(rc == 0 and "Add --yes" in out and not (kit / ".install/state/hooks.json").exists(),

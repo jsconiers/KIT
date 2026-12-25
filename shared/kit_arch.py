@@ -7,6 +7,7 @@ be cited by file and line. Read-only; nothing here reaches outside this computer
 import os
 import pathlib
 import re
+import kit_mdtable
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONTEXT = KIT / "memory/context"
@@ -130,21 +131,7 @@ def read_lines(path, limit=5 * 1024 * 1024):
 
 def table_rows(path):
     """Markdown table rows of a file as (line number, header-lower dict). Skips the separator."""
-    out, head = [], None
-    for n, line in enumerate(read_lines(path), 1):
-        s = line.strip()
-        if not s.startswith("|"):
-            head = None
-            continue
-        cells = [c.strip() for c in s.strip("|").split("|")]
-        if head is None:
-            head = [c.lower() for c in cells]
-            continue
-        if re.fullmatch(r"[\s:|-]+", s):
-            continue
-        cells += [""] * (len(head) - len(cells))
-        out.append((n, dict(zip(head, cells))))
-    return out
+    return [(n, d) for t in kit_mdtable.tables(read_lines(path), strict=False) for n, d in zip(t.lines, t.dicts())]
 
 
 def cell(row, *names):

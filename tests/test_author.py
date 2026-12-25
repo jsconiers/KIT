@@ -15,6 +15,8 @@ import sys
 import tempfile
 import zipfile
 
+import kitbase
+
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent                                   # the repo, or the installed copy (.install)
 fails = []
@@ -36,6 +38,7 @@ shutil.copy(ROOT / "shared/bin/kit-author", kit / ".install/shared/bin/kit-autho
 for _p in (ROOT / "shared").glob("kit_author_*.py"):          # its parts (1.9.0)
     shutil.copy(_p, kit / ".install/shared" / _p.name)
 shutil.copy(ROOT / "shared/kit_doctext.py", kit / ".install/shared/kit_doctext.py")
+kitbase.base(kit / ".install/shared")
 shutil.copy(ROOT / "shared/kit_manuscript.py", kit / ".install/shared/kit_manuscript.py")
 TOOL = kit / ".install/shared/bin/kit-author"
 env = dict(os.environ, KIT_DIR=str(kit), KIT_TODAY="2026-12-10", PYTHONUTF8="1")
@@ -104,7 +107,7 @@ check("Eliah in book1.md: the text gives 17, 19" in o, "check: two ages in one b
 check("Eliah: younger in a later manuscript (17 then 16" in o, "check: younger in a later book", o)
 check("- Tabor (3 times)" in o, "check: names the bible doesn't have", o)
 check("Mirah's town" not in o.split("## Facts")[1].split("##")[0] or "says Bethel" not in o, "a fact that agrees isn't flagged", o)
-check((kit / f"author/bible/lamp/check-2026-12-10.md").exists(), "--write saves the report")
+check((kit / "author/bible/lamp/check-2026-12-10.md").exists(), "--write saves the report")
 (kit / ".install/shared/morning/config").write_text('AUTHOR_COMMON_WORDS="Tabor, Gate"\n', encoding="utf-8")
 rc, o, e = run("bible", "Lamp", "check", str(tmp / "book1.md"), str(tmp / "book2.md"))
 check(rc == 0 and "Tabor (" not in o and "Elliah" in o, "AUTHOR_COMMON_WORDS: a word your books use isn't a name", o + e)

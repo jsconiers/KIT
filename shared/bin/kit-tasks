@@ -7,13 +7,17 @@
                                   several of Kit's commands at once, each one's output under its own name, in the order you
                                   gave. Only commands your Claude Code settings already let run without asking: anything
                                   else is refused and named, and nothing is run. Exits 1 when one of them failed
+  kit-tasks follow [MODE] [--for MINUTES]
+                                  a run's steps as each one finishes, until it ends (or for 10 minutes)
+  kit-tasks stop [MODE] --yes     end a scheduled run that's going, with everything it started. Nothing is left half-written, its lock is
+                                  let go, and what it had already changed is listed, with how to put it back. No other program is touched
   kit-tasks waits [--days 30]     the times a run waited for another or was skipped, how long, what held it, and scheduled
                                   starts that fall together
   kit-tasks wasted [--days 30]    what runs often and says nothing: hooks and sections by how many of their runs were empty
                                   and the time they took, and starts minutes apart that could share one waking. Proposals
                                   only; nothing is changed
 
-It reads Kit's own logs and settings; it starts nothing but the commands you name to `run`. How many run at once is the
+It reads Kit's own logs and settings; it starts nothing but the commands you name to `run`, and stops nothing but a run of Kit's. How many run at once is the
 PARALLEL setting (auto: half the cores, from 2 to 4, and 2 on battery).
 """
 import datetime as dt
@@ -22,6 +26,8 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -30,29 +36,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_daily as kd  # noqa: E402
 import kit_desk as desk  # noqa: E402
 import kit_pool  # noqa: E402
+import kit_runs  # noqa: E402
 
 PROG = "kit-tasks"
 BIN = pathlib.Path(__file__).resolve().parent
 KIT = desk.kit()
 LOGS = KIT / ".install/logs"
 DAY3 = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-
-
-def alive(pid):
-    try:
-        pid = int(str(pid).strip())
-    except ValueError:
-        return False
-    if os.name == "nt":
-        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, errors="replace")
-        return str(pid) in r.stdout
-    try:
-        os.kill(pid, 0)
-        return True
-    except PermissionError:
-        return True
-    except OSError:
-        return False
 
 
 def words(p):
@@ -89,14 +79,14 @@ def cmd_now(argv):
     desk.done(argv, PROG)
     import kit_power
     now, said = kd.now() if hasattr(kd, "now") else dt.datetime.now(), 0
-    lock = LOGS / ".run.lock"
-    if lock.is_dir():
-        mode, pid, started = words(lock / "mode") or "a run", words(lock / "pid"), words(lock / "started")
-        long = f", for {minutes((time.time() - int(started)) / 60)}" if started.isdigit() else ""
-        print(f"Going: the {mode} run{long}." if alive(pid) else f"The {mode} run's lock was left behind (its program is gone); the next run clears it.")
+    for r in kit_runs.going(KIT):
+        print(f"Going: the {r.mode} run, for {minutes((time.time() - r.since) / 60)}.")
+        said += 1
+    for r in kit_runs.left(KIT):
+        print(f"The {r.mode} run's lock was left behind (its program is gone); the next run clears it.")
         said += 1
     for p in sorted(LOGS.glob(".sending-*")):
-        if alive(words(p)):
+        if kit_runs.alive(words(p)):
             print(f"Waiting to send: the {p.name[9:]} run, until quiet hours end. It holds nothing up.")
             said += 1
     for p in sorted((KIT / ".install/cache/hooks").glob("*.lock")):
@@ -164,6 +154,118 @@ def cmd_run(argv):
     return 1 if bad else 0
 
 
+def one_run(argv, usage):
+    """The run named, or the only one going; None when there's none."""
+    rows = kit_runs.going(KIT)
+    want = argv.pop(0) if argv and not argv[0].startswith("-") else ""
+    desk.done(argv, usage)
+    if want:
+        rows = [r for r in rows if r.mode == want]
+    if len(rows) > 1:
+        raise desk.Fail("which one? Going now: " + ", ".join(r.mode for r in rows))
+    if not rows:
+        print(f"No {want + ' ' if want else ''}run is going.")
+    return rows[0] if rows else None
+
+
+LINE = re.compile(r"^== (?:\w{3} \w{3} +\d+ (\d\d:\d\d):\d\d \S+ \d{4} )?(.*)$")
+
+
+def steps_since(run, seen):
+    """Lines to show for RUN past SEEN: its steps' record, and the lines of today's log that name it."""
+    day = dt.datetime.fromtimestamp(run.since).date().isoformat()
+    out = []
+    for r in lines_of(LOGS / "steps" / f"{day}-{run.mode}.jsonl", ""):
+        at = str(r.get("ts") or "")
+        out.append(f"{at[11:16]}  {r.get('step', '')}: {r.get('status', '')}" + (f" ({r['detail']})" if r.get("detail") else ""))
+    for ln in words(LOGS / f"{day}.log").splitlines():
+        m = LINE.match(ln)
+        if m and re.match(rf"(?:start |end )?{re.escape(run.mode)}\b", m.group(2)):
+            out.append(f"{m.group(1) or '     '}  {m.group(2)[:160]}")
+    return out[seen:], len(out)
+
+
+def cmd_follow(argv):
+    most = desk.number(desk.opt(argv, "--for", "10"), "--for", 0, 240) * 60
+    run = one_run(argv, f"{PROG} follow [MODE] [--for MINUTES]")
+    if not run:
+        return 0
+    print(f"The {run.mode} run, going for {minutes((time.time() - run.since) / 60)}:", flush=True)
+    seen, until = 0, time.monotonic() + most
+    while True:
+        new, seen = steps_since(run, seen)
+        for ln in new:
+            print("  " + ln, flush=True)
+        if not kit_runs.alive(run.pid):
+            print(f"The {run.mode} run ended.")
+            return 0
+        if time.monotonic() >= until:
+            print(f"Still going. `{PROG} follow {run.mode}` picks it up again.")
+            return 0
+        time.sleep(2)
+
+
+def family(pid):
+    """PID and everything it started, the deepest first."""
+    if os.name == "nt":
+        return [pid]
+    kids = {}
+    r = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, errors="replace")
+    for ln in r.stdout.splitlines():
+        p, up = (int(x) for x in ln.split())
+        kids.setdefault(up, []).append(p)
+    out, todo = [], [pid]
+    while todo:
+        p = todo.pop()
+        out.append(p)
+        todo += kids.get(p, [])
+    return out[::-1]
+
+
+def cmd_stop(argv):
+    yes = desk.flag(argv, "--yes")
+    run = one_run(argv, f"{PROG} stop [MODE] --yes")
+    if not run:
+        return 0
+    if not run.pid.isdigit() or int(run.pid) < 2:
+        raise desk.Fail(f"the {run.mode} run's lock doesn't say which program it is; nothing was stopped")
+    pids = family(int(run.pid))
+    if not yes:
+        print(f"The {run.mode} run has gone for {minutes((time.time() - run.since) / 60)}, with {desk.plural(len(pids), 'program')}. Nothing was stopped: add --yes to end it.")
+        return 0
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", run.pid, "/T", "/F"], capture_output=True)
+    else:
+        for sig, wait in ((signal.SIGTERM, 8), (signal.SIGKILL, 3)):
+            for p in pids if sig == signal.SIGTERM else [p for p in pids if kit_runs.alive(p)]:
+                try:
+                    os.kill(p, sig)
+                except OSError:
+                    pass
+            end = time.monotonic() + wait
+            while time.monotonic() < end and any(kit_runs.alive(p) for p in pids):
+                time.sleep(0.2)
+    if kit_runs.alive(run.pid):
+        raise desk.Fail(f"the {run.mode} run didn't stop")
+    if run.folder.is_dir() and words(run.folder / "pid") == run.pid:         # it was ended before it could let go
+        shutil.rmtree(run.folder, ignore_errors=True)
+    (LOGS / f".sending-{run.mode}").unlink() if (LOGS / f".sending-{run.mode}").exists() else None
+    ours = {str(p) for p in pids}
+    for d in (KIT / "briefs", LOGS, KIT):                                    # a file being written when it stopped: the real one is whole
+        for p in d.glob(".*.tmp"):
+            if ours & set(p.name.split(".")):
+                p.unlink()
+    with open(LOGS / f"{dt.date.today().isoformat()}.log", "a", encoding="utf-8") as f:
+        f.write(f"== {time.strftime('%a %b %d %H:%M:%S %Z %Y')} {run.mode} run stopped by you (kit-tasks stop)\n")
+    print(f"Stopped the {run.mode} run. Today's brief and texts may be missing or old; the next run is on its schedule.")
+    import kit_undo
+    did = [e for e in kit_undo.entries(KIT) if e["scheduled"] and dt.datetime.fromisoformat(e["at"]).timestamp() >= run.since]
+    if did:
+        files = sorted({f["path"] for e in did for f in e["files"]})
+        print(f"It had already changed {desk.plural(len(files), 'file')}: {', '.join(files[:6])}" + (f", and {len(files) - 6} more" if len(files) > 6 else "") + ". `kit-undo session --run` lists them and can put them back.")
+    return 0
+
+
 STAMP = re.compile(r"^== \w{3} (\w{3}) +(\d+) (\d\d:\d\d:\d\d) \S+ (\d{4}) (.*)$")
 
 
@@ -213,7 +315,7 @@ def cmd_waits(argv):
     import kit_schedule
     for day, at, names in kit_schedule.clashes(jobs_now()):
         print(f"  Start together: {DAY3[day - 1]} {at}, {', '.join(names)}")
-    print("Two runs that write the brief's files never go at the same time; one waits up to RUN_LOCK_WAIT seconds.")
+    print("Runs that share nothing go together (shared/morning/run-shares, and .install/run-shares for your own); one that does waits up to RUN_LOCK_WAIT seconds.")
     return 0
 
 
@@ -290,8 +392,10 @@ def cmd_wasted(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"run": cmd_run, "waits": cmd_waits, "wasted": cmd_wasted, "now": cmd_now}, cmd_now, sys.argv[1:]))
+    sys.exit(desk.run(PROG, __doc__, {"run": cmd_run, "follow": cmd_follow, "stop": cmd_stop, "waits": cmd_waits, "wasted": cmd_wasted, "now": cmd_now}, cmd_now, sys.argv[1:]))

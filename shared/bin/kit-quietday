@@ -33,6 +33,8 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 import kit_daily as kd  # noqa: E402
 try:
     import kit_calcache as kc  # noqa: E402
@@ -123,6 +125,7 @@ def meetings(today):
     try:
         evs, _label, kind = kc.lookup(kd.KIT, today)
     except Exception:  # noqa: BLE001 - the saved calendar is a help, never a requirement
+        kit_logs.note()
         return None
     if kind != "cache":
         return None
@@ -148,10 +151,7 @@ def load_state():
 def save_state(state):
     path = kd.KIT / STATE
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(state))
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    kit_save.text(path, json.dumps(state), 0o600)
 
 
 def promote(today):
@@ -274,6 +274,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -5,6 +5,71 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **`kit`**, one word for every command: `kit dates`, `kit quarter goal`, `kit find runbook`, Tab completion for zsh, bash, and PowerShell,
+  and `kit --json NAME` for any answer as JSON.
+- **`kit-undo session`** puts back all that one conversation changed, or with `--run` one scheduled run.
+- **Runs that share nothing go together.** A run used to wait for any other. `run-shares` says what each writes, and only two that write the
+  same thing take turns. `kit-tasks follow` shows a run's steps as they finish; `kit-tasks stop` ends one and all it started.
+- **`kit-logs`**: a size limit for every log, with two compressed copies kept; a line when one grows fast; the errors commands went on from
+  without a word; and `quiet`, which folds a program's repeated lines to a count.
+- **`kit-upgrades`**: a check the first day macOS, Python, or Claude Code is new; which Python the scheduled runs use; and the optional
+  packages, now listed with versions and checksums in `packages.txt` and looked up each week for known security problems.
+- **`kit-formats`**: numbered changes to the shape of Kit's records, each able to run backward, done by an update and undone before going back.
+- **`kit-cost sections`**: about what each part of the brief costs, with the setting that turns it off.
+- **`kit-library outbox`**, and a line in the brief when a finished document hasn't arrived in a day.
+- **A day and an inbox.** `kit-meetload gap --with "laptop, printer"` offers only what the tools at hand can do, and `projects` shows a day of
+  three projects at most, with what that puts off. `kit-triage read` counts what only has to be read, in minutes, and moves one to your list
+  when it turns out to want something.
+- **Architecture.** `kit-diaglint arrows` (no purpose, direction, or interface named), `kit-cmdb owners` (services that changed hands, and the
+  documents that still name who had them), `kit-roadmap basis` and `finished` (what each estimate rests on), `kit-lifecycle used` and `unused`
+  (a standard's first real use), and `kit-glossary page` (only the terms one draft uses).
+- **Books and the house.** `kit-author signatures` (blank pages and left-hand chapter openings at each trim) and `courtesy` (complimentary
+  copies, with a second one to the same person stopped); `kit-lent returns` (the last day, the box, the receipt, the refund); `kit-meals
+  opened` (the meals that use an opened package come first).
+- **Kit itself.** `kit-logs waits` (which commands waited for another, and how long), `kit-commands cost` (what a command takes to keep), and
+  `tests/review_cases.py`: every finding of a code review as a case that can be run again, and the ones with none.
+- The overnight self-test says how much of a long run was sleep, or waiting.
+
+### Changed
+- One reader for dates, one for Markdown tables, one way to save a file, and one list of closed folders, where there were about thirty,
+  thirteen, forty, and four. A bar inside a table cell no longer splits it, "next Friday" is the one in next week everywhere, and 29
+  February finds its next leap year.
+- Every command takes `help`, and stops at an option it doesn't have. Ten used to pass over one and go ahead, `kit-pause` among them.
+- The brief's sections that usually take longest start first.
+- Going back to an older Kit is compared in a second, not twelve.
+- GitHub's checks run on Python 3.8 and 3.15 too, in the surroundings of a scheduled job on macOS, with a code checker (Ruff), a speed
+  limit against the release before, pinned build steps, and a monthly map of what no test reaches.
+
+### Fixed
+- **Undo** puts back only what Kit wrote. A change another program or you made after Kit's, or in between, is left alone and named (`--anyway`
+  puts it back too). `--yes` does the change you were shown, even when there's a newer one, and texts sent never get into undo's copies or
+  the backup.
+- **Going back from an update** checks every saved copy first and stops whole when one is missing or damaged; a link it made is taken away
+  again; a file you changed is never lost to a second `.new`, and a program or picture you changed is in the plan too.
+- **Clearing old records** respects a project's hold, stops when the holds can't be read, and does only what you were shown.
+- **A number is the one printed beside a row.** About twenty commands took "2" as the second in the list, so once one was dropped it was
+  another row.
+- **What was sent.** A retry can't change another run's receipt, an interrupted one leaves one job and not two, a queue timer starts only for a
+  proposal that arrived, a sent text isn't lost when its log is busy, and two items that differ only in punctuation are two.
+- **Approvals.** One counts only for the file as it is now, and never when the document or the reviewer's scores can't be read.
+- **Your time.** `gap` never offers time inside a meeting or part of a stretch a task needs whole; `fit` gives each hour once; errands are
+  matched to the opening they fit; a calendar that can't be read is said, never shown as a free day; a chain of close starts is all listed;
+  one confirmation covers one meeting.
+- **People.** A call is credited to a whole name, never part of one; a topic kept from someone is kept back when they're in the meeting; and
+  work and personal topics for one person are both shown, apart.
+- **Imports.** A list of domains is read by its headings, checked whole, and saved once or not at all; a diagram's place that the inventory
+  doesn't know is named; a book sold twice in one line is counted together.
+- **A support example** never holds a name or a value you typed, says so when it can't make one up, shrinks every list, and matches only the
+  same failure. The extension check isn't satisfied by a guard somewhere else, and the privacy map says when it couldn't look.
+- Making the offline folder again keeps what you put in it.
+- Nine commands never found Kit's shared code as they started, so what they changed couldn't be undone (`kit-permissions`, `kit-settings`,
+  `kit-cost`, and `kit-update` among them).
+- `kit-printpatch print` and one line of `kit-sysprofile` needed a newer Python than the 3.8 Kit promises; a check now looks for such calls.
+- 110 places that caught every error and said nothing now leave a line; a check keeps new ones out, and lists kept in two places.
+
 ## [1.9.2] - 2026-12-24
 
 ### Added

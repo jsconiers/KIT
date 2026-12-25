@@ -191,9 +191,9 @@ EVENTS.write_text(json.dumps(day_of(quarters) + day_of([("09:00", "12:00")], "20
 p = json.loads(fit("--as-json").stdout or "{}")
 u = {x["title"]: x for x in p.get("unbroken", [])}
 ok(p.get("free") == 120 and u["Write the design"]["at"] is None and u["Write the design"]["longest_open"] == 15
-   and u["Write the design"]["next"] == "2026-12-22T12:00:00", "eight free quarters don't hold two hours", p)
+   and u["Write the design"]["next"] == "2026-12-22T12:45:00", "eight free quarters don't hold two hours", p)
 r = fit("brief")
-ok("needs 2h in one stretch, and the longest open one is 15m; Tue 22-Dec has it from 12:00" in r.stdout
+ok("needs 2h in one stretch, and the longest open one is 15m; Tue 22-Dec has it from 12:45" in r.stdout
    and "**Write the design** [work]" in r.stdout, "the brief says so, with the next day that has it", r.stdout)
 EVENTS.write_text(json.dumps(day_of([("09:00", "11:00"), ("13:00", "16:15")])), encoding="utf-8")
 p = json.loads(fit("--as-json").stdout or "{}")

@@ -29,7 +29,6 @@ marks a request provided. Neither changes the tracker: update the status and evi
 Local files only.
 """
 import argparse
-import datetime as dt
 import json
 import os
 import pathlib
@@ -203,7 +202,7 @@ def cmd_draft(args):
              f"| Control IDs | {', '.join(r['control_ids']) or 'none named'} |",
              f"| Requester (role) | {r['requester']} |", f"| Due date | {r['due']} |",
              f"| Owner (role) | {r['owner']} |", f"| Status in the tracker | {r['status']} |",
-             f"| Classification | <internal or confidential: set before sending> |",
+             "| Classification | <internal or confidential: set before sending> |",
              f"| Drafted | {kc.fmt(on)} by kit-pbc |", "", "## Response", ""]
     gaps = []
     if data:
@@ -225,7 +224,7 @@ def cmd_draft(args):
     lines += ["- Check that every attached file is in scope for the request and holds nothing confidential "
               "beyond what was asked for.",
               "- Confirm the period matches the audit's.",
-              f"- After sending, set the status in the tracker to provided and add the evidence link."]
+              "- After sending, set the status in the tracker to provided and add the evidence link."]
     if r["notes"]:
         lines += ["", "## Notes from the tracker", "", r["notes"]]
     text = "\n".join(lines) + "\n"
@@ -293,6 +292,9 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

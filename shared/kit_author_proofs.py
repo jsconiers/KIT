@@ -257,7 +257,7 @@ def cmd_editions(argv):
             guide.append(f"- **Revised in {ch}:** {sum(1 for r in rep['rewritten'] if r[0] == ch)} passage(s). [What "
                          "changed, and why.]")
         for x, y in dict.fromkeys((x, y) for x, y, _t in rep["moved"]):
-            guide.append(f"- **Moved:** " + (f"material within {y} is in a new order." if x == y else
+            guide.append("- **Moved:** " + (f"material within {y} is in a new order." if x == y else
                                              f"material from {x} is now in {y}."))
         for ch in dict.fromkeys(ch for ch, _n, _t in rep["removed"]):
             guide.append(f"- **Taken out of {ch}:** [what, and why].")

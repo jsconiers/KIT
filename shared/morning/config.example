@@ -801,6 +801,19 @@ MODEL_CHANGE_BRIEF="on"
 # Records inside Kit's desks that are finished and past their keep period (kit-retention sweep, 1.9.2), as one line in the
 # first weekly review of a month: "on" or "off". Nothing is archived or deleted without your yes.
 DESK_SWEEP_BRIEF="on"
+# Kit's logs (1.9.3; kit-logs). Each .log, .err, and .out file past this many megabytes is compressed and started again before the next
+# brief, with two older copies kept: a number, or 0 for no limit. Data files are never touched.
+LOG_LIMIT_MB="20"
+# One line in the weekly review when a log grows by 10 MB a day or one error came 20 times: "on" or "off".
+LOG_BRIEF="on"
+# When macOS, Python, or Claude Code has a new version, check the schedules, permissions, hooks, and connectors before that day's
+# brief, and say how it went (1.9.3; kit-upgrades): "on" or "off".
+UPGRADE_CHECK="on"
+# Look up the optional packages Kit uses for known security problems, before the weekly review (1.9.3; kit-upgrades packages). It asks
+# osv.dev with their names and versions, nothing else: "on" or "off".
+PACKAGE_CHECK="on"
+# Scheduled runs that share nothing go at the same time (1.9.3; run-shares): "on", or "off" for one at a time.
+RUN_TOGETHER="on"
 # Commands of your own that know money dates, for kit-expiry year: each prints [{"name", "date", "amount"}], separated by ";".
 MONEY_DATES_FROM=""
 # The new-tool alarm watches the skills, plugins, and hooks Claude Code loads too; "off" leaves them out.

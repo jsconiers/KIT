@@ -36,6 +36,7 @@ import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_logs  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 PROG = "kit-archradar"
@@ -53,6 +54,7 @@ def tool_module(name):
     try:
         loader.exec_module(mod)
     except Exception:  # noqa: BLE001 - a tool that won't load is a source that's missing
+        kit_logs.note()
         return None
     return mod
 
@@ -82,6 +84,7 @@ def gather(today, back, ahead):
     try:
         ddir = dec.decisions_dir(root) if dec is not None else (root / "decisions" if root else None)
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         ddir = None
     if not ddir or not ddir.is_dir():
         notes.append("decisions folder: " + ("none yet" if ddir else "no library root set (library.md)"))
@@ -271,6 +274,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

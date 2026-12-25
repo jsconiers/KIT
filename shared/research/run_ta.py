@@ -25,6 +25,7 @@ os.environ["TRADINGAGENTS_QUICK_THINK_LLM"] = QUICK
 
 from tradingagents.default_config import DEFAULT_CONFIG  # noqa: E402
 from tradingagents.graph.trading_graph import TradingAgentsGraph  # noqa: E402
+import kit_logs
 
 
 def notify(message):
@@ -58,6 +59,7 @@ try:
     import kit_untrusted
     mark = kit_untrusted.header(f"TradingAgents research on {ticker}: news, filings, and market data", "research")
 except Exception:  # noqa: BLE001
+    kit_logs.note()
     mark = f'<!-- kit:untrusted kind="research" source="TradingAgents research on {ticker}" -->'
 out.write_text(
     mark + "\n"

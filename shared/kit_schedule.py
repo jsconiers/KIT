@@ -94,12 +94,12 @@ def clashes(rows):
     for day in WEEK:
         at = sorted((int(t["at"][:2]) * 60 + int(t["at"][3:]), j["name"]) for j in rows for t in j["times"]
                     if day in t["days"] and len(j["times"]) < 24)
-        i = 0
-        while i < len(at):
-            group = [x for x in at[i:] if x[0] - at[i][0] < 5]
-            if len({n for _m, n in group}) > 1:
-                out.append((day, f"{at[i][0] // 60:02d}:{at[i][0] % 60:02d}", sorted({n for _m, n in group})))
-            i += len(group)
+        said = 0                              # each run of five minutes that holds two jobs, unless one already said has them all (1.9.3)
+        for i, (start, _name) in enumerate(at):
+            end = next((k for k in range(i, len(at)) if at[k][0] - start >= 5), len(at))
+            if end > said and len({n for _m, n in at[i:end]}) > 1:
+                out.append((day, f"{start // 60:02d}:{start % 60:02d}", sorted({n for _m, n in at[i:end]})))
+                said = end
     return out
 
 

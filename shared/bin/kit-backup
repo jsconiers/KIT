@@ -86,9 +86,13 @@ import sys
 import tarfile
 import tempfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONFIG = KIT / ".install/shared/morning/config"
-SKIP_DIRS = {".git", "__pycache__", ".install/logs", ".install/library"}   # library: the catalog, rebuilt by kit-library index
+SKIP_DIRS = {".git", "__pycache__", ".install/logs", ".install/library", ".install/undo"}
+# library: the catalog, rebuilt by kit-library index. undo: copies kept for days, of things some of which you've since let go (1.9.3)
 SKIP_NAMES = {".DS_Store"}
 # Copies that are local and kept for days only (1.8.40): a backup would keep them for as long as the backup lasts.
 SKIP_FILES = {".install/textback/sent-texts.jsonl", ".install/textback/sent-texts.tmp"}
@@ -333,9 +337,7 @@ def note_status(archive, ok, problems=0):
                      "checked": datetime.datetime.now().isoformat(timespec="seconds"), "ok": bool(ok),
                      "problems": int(problems), "encrypted": name.endswith(".enc")})
         STATUS.parent.mkdir(parents=True, exist_ok=True)
-        tmp = STATUS.with_name(STATUS.name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-        os.replace(tmp, STATUS)
+        kit_save.text(STATUS, json.dumps(data, indent=1) + "\n")
     except OSError:
         pass
 
@@ -614,9 +616,7 @@ def _offsite_status(update=None):
         data.update(update)
         try:
             OFFSITE_STATUS.parent.mkdir(parents=True, exist_ok=True)
-            tmp = OFFSITE_STATUS.with_name(OFFSITE_STATUS.name + ".tmp")
-            tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-            os.replace(tmp, OFFSITE_STATUS)
+            kit_save.text(OFFSITE_STATUS, json.dumps(data, indent=1) + "\n")
         except OSError:
             pass
     return data
@@ -819,9 +819,7 @@ def _note_rehearsal(result):
         data = _status()
         data["rehearsal"] = result
         STATUS.parent.mkdir(parents=True, exist_ok=True)
-        tmp = STATUS.with_name(STATUS.name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-        os.replace(tmp, STATUS)
+        kit_save.text(STATUS, json.dumps(data, indent=1) + "\n")
     except OSError:
         pass
 
@@ -1257,6 +1255,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

@@ -47,6 +47,9 @@ for cand in (BIN.parent,
         break
 import kit_permissions as kp  # noqa: E402
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+
 PROG = "kit-chat"
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,79}$")
@@ -138,6 +141,7 @@ def untrusted_rule():
         import kit_untrusted
         return kit_untrusted.RULE
     except Exception:          # an old install without it: the short form
+        kit_logs.note()
         return UNTRUSTED_FALLBACK
 
 
@@ -305,6 +309,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

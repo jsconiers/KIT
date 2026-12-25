@@ -15,9 +15,9 @@
 import datetime as dt
 import hashlib
 import json
-import os
 import pathlib
 import re
+import kit_save
 
 STATE = ".install/state/settings-page.json"
 KEEP = 10
@@ -270,11 +270,7 @@ def state(kit):
 def _save(kit, d):
     p = pathlib.Path(kit) / STATE
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(d, f, indent=1)
-    os.replace(str(tmp), str(p))
+    kit_save.as_json(p, d, 0o600)
 
 
 def set_theme(kit, theme):
@@ -328,12 +324,7 @@ def undo(kit):
     out = []
     for source, f in s["files"].items():
         path = pathlib.Path(kit) / source
-        mode = path.stat().st_mode & 0o777
-        tmp = path.with_name(path.name + f".{os.getpid()}.kit-settings.tmp")
-        tmp.write_bytes(pathlib.Path(f["backup"]).read_bytes())
-        if os.name != "nt":
-            os.chmod(tmp, mode)
-        os.replace(str(tmp), str(path))
+        kit_save.data(path, pathlib.Path(f["backup"]).read_bytes())
         out.append(source)
     d = state(kit)
     d["saves"] = (d.get("saves") or [])[1:]

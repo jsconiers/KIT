@@ -27,6 +27,9 @@ import os
 import pathlib
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # run by its path, isolated too
+import kit_save  # noqa: E402
+import kit_logs  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 STATE = KIT / ".install/state/cooloff"
@@ -193,13 +196,7 @@ def _private_dir():
 
 
 def _write(path, data):
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    os.replace(tmp, path)
+    kit_save.text(path, json.dumps(data, indent=1) + "\n", 0o600)
 
 
 def log(event, **fields):
@@ -254,6 +251,7 @@ def thread_check(d, out):
         import kit_threadcheck
         kit_threadcheck.report(d, out)
     except Exception:  # noqa: BLE001 - never stops a draft
+        kit_logs.note()
         pass
     return 0
 

@@ -8,6 +8,10 @@ with a friendly reminder drafted when it's time.
   kit-lent back ID [--on DATE]            it came home (or you returned it)
   kit-lent remind [ID]                    a note to ask for it, or to say it's on its way back, drafted: the ones past their day,
                                           or 60 days out with no day set. A thing isn't asked about twice in two weeks
+  kit-lent returns [add "THING" --to STORE --by DATE [--with "charger, box"] [--refund 40] | packed ID
+                   | sent ID [--receipt "WHERE IT IS"] | refunded ID [--got 40] | drop ID]
+                                          something you bought that's going back (1.9.3): the last day, what has to be in the
+                                          box, the carrier's receipt, and the refund, each its own step
   kit-lent brief                          one line for the brief when something you borrowed is due back within three days, or
                                           something of yours is a week late
 
@@ -28,7 +32,7 @@ LONG, AGAIN = 60, 14
 
 
 def load(write=False):
-    return desk.load(DATA, PROG, {"things": []}, write)
+    return desk.load(DATA, PROG, {"things": [], "returns": []}, write)
 
 
 def day(s):
@@ -128,8 +132,67 @@ def cmd_remind(argv):
     return 0
 
 
+def cmd_returns(argv):
+    """Something bought that's going back to a store: the window, what has to be in the box, the carrier's receipt, and the refund, each its own step."""
+    usage = f'{PROG} returns [add "THING" --to STORE --by DATE [--with "charger, box"] [--refund 40] | packed ID | sent ID [--receipt "WHERE IT IS"] | refunded ID [--got 40] | drop ID]'
+    what = argv.pop(0) if argv else ""
+    if not what:
+        rows = [r for r in load()["returns"] if not r["refunded"]]
+        print("\n".join(return_line(r) for r in sorted(rows, key=lambda r: (bool(r["sent"]), r["by"]))) or f"Nothing is going back. {usage}")
+        return 0
+    to, by, inside, refund = desk.opt(argv, "--to"), desk.opt(argv, "--by"), desk.opt(argv, "--with", ""), desk.opt(argv, "--refund")
+    receipt, got = desk.opt(argv, "--receipt", ""), desk.opt(argv, "--got")
+    d = load(True)
+    if what == "add":
+        if len(argv) != 1 or not to or not by:
+            raise desk.Fail(usage)
+        desk.no_secret(argv[0], inside)
+        x = {"id": max([r["id"] for r in d["returns"]] or [0]) + 1, "thing": argv[0][:120], "to": to[:80], "by": desk.day_of(by).isoformat(), "with": [w.strip()[:60] for w in inside.split(",") if w.strip()],
+             "refund": round(desk.number(refund, "--refund", 0, 1_000_000), 2) if refund else None, "on": kd.today().isoformat(), "packed": "", "sent": "", "receipt": "", "refunded": "", "got": None}
+        d["returns"].append(x)
+    elif what in ("packed", "sent", "refunded", "drop") and len(argv) == 1:
+        x = desk.find([r for r in d["returns"] if not r["refunded"]], argv[0], "return", "thing")
+        if what == "drop":
+            d["returns"].remove(x)
+            desk.save(DATA, d, PROG)
+            print(f"Taken off: {x['thing']}.")
+            return 0
+        x[what] = kd.today().isoformat()
+        if what == "sent":
+            x["receipt"] = receipt[:160]
+        if what == "refunded":
+            x["got"] = round(desk.number(got, "--got", 0, 1_000_000), 2) if got else x["refund"]
+    else:
+        raise desk.Fail(usage)
+    desk.save(DATA, d, PROG)
+    print(return_line(x))
+    if what == "refunded" and x["refund"] and x["got"] is not None and x["got"] < x["refund"]:
+        print(f"  ${x['refund'] - x['got']:.2f} less than you expected.")
+        return 1
+    return 0
+
+
+def return_line(x):
+    t, left = kd.today(), (day(x["by"]) - kd.today()).days
+    s = f"{x['id']}. {x['thing']}, back to {x['to']}: "
+    if x["refunded"]:
+        return s + "refunded" + (f", ${x['got']:.2f}" if x["got"] is not None else "")
+    if x["sent"]:
+        return s + f"sent {kd.fmt(day(x['sent']))}, " + (f"receipt: {x['receipt']}" if x["receipt"] else "NO RECEIPT KEPT") + (f"; ${x['refund']:.2f} to come" if x["refund"] else "; the refund to come") + (
+            f", {desk.plural((t - day(x['sent'])).days, 'day')} on" if t > day(x["sent"]) else "")
+    return s + (f"by {kd.fmt(day(x['by']))}" + (f", {desk.plural(left, 'day')} left" if left > 0 else ", today" if not left else ", THE WINDOW HAS CLOSED")) + (
+        "; packed" if x["packed"] else "; to pack: " + ", ".join([x["thing"]] + x["with"]) + ", and the label")
+
+
 def cmd_brief(argv):
     t, out = kd.today(), []
+    for x in load()["returns"]:
+        if x["refunded"]:
+            continue
+        if not x["sent"] and (day(x["by"]) - t).days <= 3:
+            out.append(f"- {x['thing']} goes back to {x['to']} " + (f"by {kd.fmt(day(x['by']))}" if day(x["by"]) >= t else f"(the window closed {kd.fmt(day(x['by']))})"))
+        elif x["sent"] and (t - day(x["sent"])).days in range(21, 24):
+            out.append(f"- No refund noted yet for {x['thing']}, sent back to {x['to']} three weeks ago")
     for x in load()["things"]:
         if x["done"] or not x["back"]:
             continue
@@ -146,9 +209,11 @@ def cmd_brief(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:
         pass
     sys.exit(desk.run(PROG, __doc__, {"out": lambda a: record("out", a), "in": lambda a: record("in", a), "back": cmd_back, "remind": cmd_remind,
-                                      "brief": cmd_brief, "list": cmd_list}, cmd_list, sys.argv[1:]))
+                                      "brief": cmd_brief, "list": cmd_list, "returns": cmd_returns}, cmd_list, sys.argv[1:]))

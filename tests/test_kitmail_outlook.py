@@ -16,12 +16,24 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TOOL = REPO / "platform/mac/mail/kitmail_outlook.py"
 P = F = 0
 
 
+try:
+    import zoneinfo  # noqa: F401 - Python 3.9 and later
+    ZONED = ()
+except ImportError:      # 3.8 knows no zone but this computer's: Kit says "not a zone this computer knows", and these four can't hold
+    ZONED = ("a series set in India time", "conflicts --text names the day", "recurring: the zone each series", "Berlin time:")
+
+
 def ok(cond, name, detail=""):
+    if ZONED and name.startswith(ZONED):
+        print("skip " + name + " (this Python has no zoneinfo)")
+        return
     global P, F
     if cond:
         P += 1
@@ -732,6 +744,7 @@ try:
         shutil.copy2(TOOL, plat / "kitmail_outlook.py")
         (INST / "shared/morning").mkdir(parents=True)
         shutil.copy2(REPO / "shared/kit_schema.py", INST / "shared/kit_schema.py")
+        kitbase.base(INST / "shared")
         shutil.copytree(REPO / "shared/schema", INST / "shared/schema")
         (INST / "shared/morning/config").write_text('KITMAIL_APP="outlook"\nKITMAIL_RECORD="off"\n')
         wenv = dict(ENV, KITMAIL_RECORD="off")

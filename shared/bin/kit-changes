@@ -17,12 +17,13 @@ tagged [work] keeps its tag, and a moved meeting is tagged [work] when the calen
 """
 import datetime as dt
 import json
-import os
 import pathlib
 import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_texts  # noqa: E402  (settings)
 try:
@@ -49,11 +50,7 @@ def load_state():
 def save_state(d):
     p = state_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(json.dumps(d, indent=1) + "\n")
-    os.replace(tmp, p)
+    kit_save.as_json(p, d, 0o600)
 
 
 def queue_snapshot():
@@ -86,6 +83,7 @@ def calendar_snapshot():
     try:
         got = kc.copies(kd.KIT)
     except Exception:  # noqa: BLE001 - the saved calendar is a help, never a requirement
+        kit_logs.note()
         return {}, []
     if not got:
         return {}, []
@@ -283,6 +281,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

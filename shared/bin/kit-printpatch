@@ -263,9 +263,9 @@ def cmd_print(a):
     cover, body, info = layout(src, data, a.rows, a.width)
     out = pathlib.Path(a.output) if a.output else src.with_name(src.name + (".print.txt" if a.text else ".print.html"))
     if a.text:
-        out.write_text(to_text(cover, body), encoding="utf-8", newline="\n")
+        out.write_bytes(to_text(cover, body).encode("utf-8"))
     else:
-        out.write_text(to_html(f"{src.name} (printed patch)", cover, body), encoding="utf-8", newline="\n")
+        out.write_bytes(to_html(f"{src.name} (printed patch)", cover, body).encode("utf-8"))
     print(f"{PROG}: {info['lines']} lines on {info['pages']} page{'s' if info['pages'] != 1 else ''} after the cover, "
           f"{len(info['files'])} file{'s' if len(info['files']) != 1 else ''}, SHA-256 {info['sha256'][:16]}...: {out}")
     return 0
@@ -618,6 +618,8 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

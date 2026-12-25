@@ -154,11 +154,24 @@ def plan(repo, kit, home, base, ref="HEAD", owner="", date="", computer="Mac"):
                 row.update(what="copy", new=b, why="")
             else:
                 text, clash = merge(mine, a or b"", b)
-                if text == mine:
+                if text == mine and not clash:      # two versions that can't be merged are never "nothing to do" (1.9.3: a binary was)
                     continue
                 row.update(what="clash" if clash else "merge", new=b if clash else text, why="you've changed the same lines" if clash else "with your changes kept")
+            if row["what"] == "clash":
+                row["beside"] = str(beside(to, row["new"]))
+                row["beside_had"] = sha(read(row["beside"]))
             rows.append(row)
     return rows
+
+
+def beside(to, new):
+    """Where the release's version goes when yours stays: NAME.new, or NAME.new2... when that one holds something else (1.9.3)."""
+    to = pathlib.Path(to)
+    for n in range(1, 100):
+        p = to.with_name(to.name + (".new" if n == 1 else f".new{n}"))
+        if read(p) in (None, new):
+            return p
+    raise Stop(f"{to.name} has ninety-nine .new files beside it: take some away")
 
 
 def put(path, data, execute=False, mode=None):
@@ -188,9 +201,9 @@ def apply(rows, kit, now=None):
     for i, r in enumerate(rows):
         to = pathlib.Path(r["to"])
         if r["what"] == "clash":
-            to = to.with_name(to.name + ".new")
+            to = beside(to, r["new"])         # looked at again now: one written since the plan isn't written over
         old = read(to)
-        entry = {"to": str(to), "copy": None, "mode": None, "after": None if r["what"] == "remove" else sha(r["new"])}
+        entry = {"to": str(to), "copy": None, "mode": None, "existed": old is not None, "before": sha(old), "after": None if r["what"] == "remove" else sha(r["new"])}
         if r["what"] == "keep":
             continue
         if old is not None:
@@ -217,20 +230,30 @@ def put_back(kit, name=None):
     root = next((p for p in all_ if p.name == name), None) if name else all_[-1] if all_ else None
     if not root:
         raise Stop("there's no targeted update to put back" + (f" called {name}" if name else ""))
-    left = []
-    for e in json.loads((root / "files.json").read_text(encoding="utf-8"))["files"]:
-        to = pathlib.Path(e["to"])
-        cur = read(to)
+    # Every copy that's needed is looked at before any file is changed (1.9.3): one that was gone took the working file with it.
+    left, todo, bad, record = [], [], [], json.loads((root / "files.json").read_text(encoding="utf-8"))
+    for e in record["files"]:
+        cur, existed = read(e["to"]), e.get("existed", bool(e["copy"]))
         was = read(root / e["copy"]) if e["copy"] else None
-        if cur == was:
-            continue
-        if sha(cur) != e["after"]:
-            left.append(e["to"])
-            continue
+        if existed and (was is None or e.get("before", sha(was)) != sha(was)):
+            if sha(cur) != e.get("before"):
+                bad.append(pathlib.Path(e["to"]).name + (" (its copy is gone)" if was is None else " (its copy is damaged)"))
+        elif cur != was:
+            if sha(cur) != e["after"]:
+                left.append(e["to"])
+            else:
+                todo.append((pathlib.Path(e["to"]), was, e["mode"]))
+    if bad:
+        raise Stop(f"{root.name} can't be put back whole, so nothing was changed: {', '.join(bad[:5])}")
+    for to, was, mode in todo:
         if was is None:
             to.unlink()
         else:
-            put(to, was, mode=e["mode"])
+            put(to, was, mode=mode)
+    for k in record.get("links", []):                    # only one still pointing where this update pointed it
+        at = pathlib.Path(k["at"])
+        if at.is_symlink() and os.readlink(at) == k["to"] and not os.path.exists(k["to"]):
+            at.unlink()
     return root.name, left
 
 
@@ -244,8 +267,9 @@ def settle(kit, name, path):
     put(f, json.dumps(d, indent=1).encode())
 
 
-def links(kit, home, names):
-    """~/.local/bin/NAME for each command, to Kit's own copy; anything else already there is left alone."""
+def links(kit, home, names, backup=None):
+    """~/.local/bin/NAME for each command, to Kit's own copy; anything else already there is left alone. With BACKUP, the update they
+    belong to, going back takes them away again."""
     made, other = [], []
     for n in names:
         at, to = pathlib.Path(home) / ".local/bin" / n, pathlib.Path(kit) / ".install/shared/bin" / n
@@ -258,6 +282,11 @@ def links(kit, home, names):
         at.parent.mkdir(parents=True, exist_ok=True)
         at.symlink_to(to)
         made.append(n)
+    if backup and made:
+        f = pathlib.Path(kit) / BACKUPS / backup / "files.json"
+        d = json.loads(f.read_text(encoding="utf-8"))
+        d["links"] = [{"at": str(pathlib.Path(home) / ".local/bin" / n), "to": str(pathlib.Path(kit) / ".install/shared/bin" / n)} for n in made]
+        put(f, json.dumps(d, indent=1).encode())
     return made, other
 
 

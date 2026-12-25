@@ -14,6 +14,7 @@ import re
 
 import kit_daily as kd
 import kit_desk as desk
+import kit_mdtable
 
 SURE = {"high": 1.0, "medium": .6, "low": .3}
 
@@ -95,19 +96,7 @@ def version_in(text):
 
 def table_rows(path):
     """Rows of the Markdown tables in PATH, as {column in lower case: cell}."""
-    rows, head = [], None
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.lstrip().startswith("|"):
-            head = None
-            continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if all(re.fullmatch(r":?-+:?", c or "-") for c in cells):
-            continue
-        if head is None:
-            head = [c.lower() for c in cells]
-            continue
-        rows.append(dict(zip(head, cells)))
-    return rows
+    return kit_mdtable.rows(path.read_text(encoding="utf-8", errors="replace"), strict=False)
 
 
 def cmd_same(rows, argv):

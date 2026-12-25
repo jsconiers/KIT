@@ -49,6 +49,7 @@ import shutil
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_save  # noqa: E402
 import kit_queue as q  # noqa: E402  (shared/kit_queue.py)
 
 SAVED = q.KIT / "briefs/hygiene.json"
@@ -89,9 +90,7 @@ def load_auto():
 
 def save_auto(state):
     AUTO.parent.mkdir(parents=True, exist_ok=True)
-    tmp = AUTO.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, AUTO)
+    kit_save.text(AUTO, json.dumps(state, indent=1, sort_keys=True) + "\n")
 
 
 def remember_proposals(h):
@@ -118,11 +117,9 @@ def remember_proposals(h):
 
 
 def run_going():
-    """The scheduled run that's going (morning, weekly, ...), from the lock it holds; "" when none is."""
-    try:
-        return (q.KIT / ".install/logs/.run.lock/mode").read_text(encoding="utf-8-sig").strip()
-    except OSError:
-        return ""
+    """The scheduled run that's writing the brief's files now (morning, weekly, ...), from the lock it holds; "" when none is."""
+    import kit_runs
+    return next((r.mode for r in kit_runs.going(q.KIT) if r.shares & {"brief", "all"}), "")
 
 
 def went(mode):
@@ -148,7 +145,8 @@ def sides_ids(mode):
 def promote(mode):
     """MODE's brief went: what it proposed starts its count today (1.8.40). Called by kit-briefprep delivered. Only a
     proposal this run staged, that its brief names (by title or H number), after a text went to the side that sees
-    it: a run with nothing to send, or another run's brief, starts no count (1.8.44, N12)."""
+    it: a run with nothing to send, or another run's brief, starts no count (1.8.44, N12). When what was delivered names H
+    numbers, only those count, whatever else the brief says (1.9.3)."""
     state = load_auto()
     staged = state.get("staged") or {}
     sides, when = went(mode)
@@ -166,7 +164,7 @@ def promote(mode):
         named = bool(title) and (re.sub(r"[*_`]", "", title).lower() in plain
                                  or re.search(rf"\b{rec.get('id')}\b", brief) is not None)
         ids = {i for s in seen for i in named_in.get(s) or []}
-        if rec.get("run") != mode or not seen or not (named or rec.get("id") in ids) or str(rec.get("at")) > when:
+        if rec.get("run") != mode or not seen or not (rec.get("id") in ids if ids else named) or str(rec.get("at")) > when:
             continue
         state["proposed"].setdefault(key, {"first": q.today().isoformat(), "evidence": rec.get("evidence", "")})
         del staged[key]
@@ -563,6 +561,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

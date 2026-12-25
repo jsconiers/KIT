@@ -124,7 +124,6 @@ def main():
     ok("Write the network design note" not in stale, "a touched item isn't stale")
     ok("Shared connectivity between Kits: build" not in stale, "a recent item isn't stale")
     pairs = {(e["a"]["title"], e["b"]["title"]) for e in h["entries"] if e["kind"] == "duplicate"}
-    flat = {t for p in pairs for t in p}
     ok(any("Kit publish" in p and any("kit-publish" in t for t in p) for p in pairs),
        "duplicate: 'Kit publish' and the item that moves kit-publish", str(pairs))
     ok(not any("Jira" in a and "Confluence" in b or "Confluence" in a and "Jira" in b for a, b in pairs),

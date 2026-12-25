@@ -27,6 +27,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import kit_logs  # noqa: E402
 try:            # the configuration files' schemas (shared/schema/), beside this file
     import kit_schema
     SCHEMA_ERROR = ""
@@ -306,6 +307,7 @@ def _schema_path_fields():
     try:
         defs = kit_schema.load("setup").get("$defs") or {}
     except Exception:  # noqa: BLE001  (no schema: check_config_files says so)
+        kit_logs.note()
         return ()
     out = []
     for fname, spec in defs.items():
@@ -437,6 +439,7 @@ def check_offsite():
         newest = dt.datetime.fromisoformat(made) if made else dt.datetime.fromisoformat(data["last_ok"])
         ran = dt.datetime.fromisoformat(data["last_ok"])
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         add("warn", "Off-computer backup", "its status file can't be read")
         return
     now = dt.datetime.now()
@@ -605,12 +608,34 @@ def check_paused():
         add("warn", "Kit paused", f"{why}; scheduled runs and connector calls are stopped (kit-pause resume)")
 
 
+def check_logs():
+    """A log growing by 10 MB a day or more (1.9.3): one did for a month, to 492 MB, and nothing said so."""
+    for name, size, rate in kit_logs.growth(KIT, LOGS, save=False)[:3]:
+        add("warn", "Logs", f"{name} grows about {rate / 1e6:.0f} MB a day ({size / 1e6:.0f} MB now); kit-logs")
+
+
+def check_formats():
+    """Numbered changes to the shape of Kit's records that haven't been done (1.9.3)."""
+    import kit_formats
+    n = sum(1 for _s, d in kit_formats.status(KIT) if not d)
+    if n:
+        add("warn", "Records", f"{n} change(s) to their shape not done yet; kit-formats up")
+
+
+def check_outbox():
+    """Documents Kit finished that never reached the library's folder (1.9.3)."""
+    old = kit_logs.stuck(KIT)
+    if old:
+        add("warn", "Deliveries waiting", f"{len(old)}, the oldest {old[0][1]} days: {old[0][0]}; kit-library outbox")
+
+
 def check_ledgers():
     """Desk ledgers Kit couldn't read (kit_ledger notes them; 1.8.25): the desk stops until the file is fixed
     or its copy from the save before (NAME.prev) is put back, so it's named here and in the brief's health lines."""
     try:
         import kit_ledger
     except Exception:  # noqa: BLE001  (an older install without it: nothing to report)
+        kit_logs.note()
         return
     for p in kit_ledger.problems(os.environ.get("KIT_DIR") or KIT):
         desk = f"{p['desk']} " if p.get("desk") else ""
@@ -640,6 +665,7 @@ def check_holds():
     try:
         holds = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         add("warn", "Legal holds", f"{f} can't be read; treat every project as held until it's fixed")
         return
     if holds:
@@ -655,6 +681,7 @@ def check_cost():
         r = subprocess.run([sys.executable, str(tool), "check", "--json"], capture_output=True, text=True, timeout=30)
         st = json.loads(r.stdout)
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         add("warn", "Cost", "kit-cost check didn't run")
         return
     spend = f"${st['spend_usd']:.2f} this month over {st['runs']} scheduled run(s), projected ${st['projection_usd']:.2f}"
@@ -843,6 +870,7 @@ def check_mail():
     try:
         ok = code == 0 and len(json.loads(out)) > 0
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         ok = False
     check(ok, "Mail access", "kitmail can read Mail", "kitmail can't read Mail: " + out.strip()[:120], "warn")
 
@@ -855,6 +883,7 @@ def check_calendar():
     try:
         ok = code == 0 and len(json.loads(out)) > 0
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         ok = False
     check(ok, "Calendar access", "kitcal can read your calendars",
           "kitcal can't read your calendars: " + out.strip()[:120], "warn")
@@ -1030,6 +1059,7 @@ def check_guard():
         with open(HOME / f"Library/LaunchAgents/{label('guard')}.plist", "rb") as f:
             armed = (_plistlib.load(f).get("EnvironmentVariables") or {}).get("TRAIL_GUARD_ALLOW_LIVE") == "1"
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         pass
     accts = cfg.get("live_accounts") or []
     live = cfg.get("mode") == "live" and armed and accts
@@ -1257,17 +1287,23 @@ def main(argv):
         r = readiness()
         print(json.dumps(r, indent=1) if "--json" in argv else render_readiness(r))
         return 0
+    only = set(argv[argv.index("--only") + 1].split(",")) if "--only" in argv[:-1] else None        # some of them, by name (1.9.3)
     for fn in (check_import, check_settings, check_policy_drift, check_index, check_setup_paths, check_config_files, check_jobs, check_lock_guard, check_runs, check_tokens, check_expiry, check_offsite, check_textback, check_library, check_feedback, check_mail_index,
                check_secrets, check_permissions, check_agents, check_connector_hooks, check_git, check_calendar, check_mail,
                check_guard, check_grammar, check_delivery, check_paused, check_outlook, check_holds, check_ledgers,
                check_cost, check_version, check_models, check_direct_models, check_sharing_policy,
-               check_connectors_quick, check_mcp_launch, check_phone, check_reliability, check_readiness):
+               check_connectors_quick, check_mcp_launch, check_phone, check_reliability, check_readiness, check_logs, check_outbox, check_formats):
+        if only and fn.__name__ not in only:
+            continue
         try:
             fn()
         except Exception as e:  # noqa: BLE001
             add("warn", fn.__name__, f"check crashed: {e}")
     if "--servers" in argv:
         check_servers()
+    if only and "--json" in argv:
+        print(json.dumps(results))
+        return 1 if any(r[0] == "FAIL" for r in results) else 0
     if "--brief" in argv:
         for level, name, detail in results:
             if level != "ok":

@@ -39,6 +39,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 LOG = kd.KIT / "memory/accomplishments.md"
@@ -98,19 +99,7 @@ def from_queue():
 
 
 def table_rows(path):
-    rows, header = [], None
-    for ln in kd.read(path).splitlines():
-        if not ln.strip().startswith("|"):
-            header = None if not ln.strip() else header
-            continue
-        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
-        if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
-            continue
-        if header is None:
-            header = [c.lower() for c in cells]
-            continue
-        rows.append(dict(zip(header, cells)))
-    return rows
+    return kit_mdtable.rows(kd.read(path), strict=False)
 
 
 def pick(row, *names):
@@ -381,7 +370,7 @@ def month_html(md, title):
     body, table = [], None
     for ln in md.splitlines():
         if ln.startswith("|"):
-            cells = [c.strip() for c in ln.strip("|").split("|")]
+            cells = kit_mdtable.cells(ln)
             if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
                 continue
             if table is None:
@@ -488,6 +477,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

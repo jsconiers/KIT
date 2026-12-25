@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SHARED = REPO / "shared"
 PASS = FAIL = 0
@@ -38,6 +40,7 @@ def main():
     for f in ("kit_queue.py",):
         if (SHARED / f).exists():
             shutil.copy(SHARED / f, kit / ".install/shared/" / f)
+    kitbase.base(kit / ".install/shared")
     (kit / "QUEUE.md").write_text(
         "# Queue\n\n## Alex\n\n- [ ] **Existing work item** [work] (added 01-Oct-2026)\n"
         "- [ ] **Personal errand** (added 01-Oct-2026)\n\n## Kit\n\n- [ ] **Kit thing** (added 01-Oct-2026)\n"

@@ -5,7 +5,6 @@
   cmd_loops(argv)                      kit-sync-doctor loops: an item two sides keep moving back and forth, and a pause for it
   cmd_sweep(argv)                      kit-retention sweep: desk records past their keep period, archived or deleted on your yes
   cmd_newdesk(argv)                    kit-commands desk: a new private desk from one command
-  smallest(files, test, limit)         the fewest rows of FILES that still make TEST true
   cmd_pack(argv)                       kit-project pack: a closed project that can still be read without Kit
 """
 import csv
@@ -18,12 +17,15 @@ import os
 import pathlib
 import re
 import sys
-import time
 import zipfile
 
-import kit_daily as kd
-import kit_desk as desk
-import kit_ledger
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # run by its path, isolated too
+import kit_daily as kd  # noqa: E402
+import kit_desk as desk  # noqa: E402
+import kit_holds  # noqa: E402
+import kit_ledger  # noqa: E402
+import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 
 SYNC = ".install/state/sync-history.json"
 KEEP = 21                                   # days of the sync's memory
@@ -192,17 +194,37 @@ def past(rule, d, today):
     return out
 
 
+def _plan_file(kit):
+    return kit / ".install" / "retention-sweep.json"
+
+
+def _planned(r, gone):
+    """What a line of the sweep stands for: the desk, what's done, and exactly which records (1.9.3)."""
+    ids = sorted(hashlib.sha256(json.dumps(x, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16] for _b, _k, x in gone)
+    return {"file": r["file"], "list": r["list"], "action": r["action"], "records": hashlib.sha256(" ".join(ids).encode()).hexdigest()[:20], "n": len(ids)}
+
+
+def _due(r, d, today, holds):
+    """(the records past their time that no hold covers, how many a hold keeps)."""
+    got = past(r, d, today)
+    folders = {p.lower() for p in holds} & {x.lower() for x in pathlib.PurePosixPath(r["file"]).parts[:-1]}
+    free = [] if folders else [g for g in got if not kit_holds.on_record(g[2], holds)]
+    return free, len(got) - len(free)
+
+
 def cmd_sweep(argv):
     yes, brief = desk.flag(argv, "--yes"), desk.flag(argv, "--brief")
     kit, today = desk.kit(), kd.today()
-    holds = {}
-    hp = kit / "memory" / "context" / "legal-holds.json"
-    for p in (hp, kit / "memory" / "context" / "holds.json"):
-        try:
-            holds.update(json.loads(p.read_text(encoding="utf-8")))
-        except (OSError, ValueError, TypeError):
-            pass
-    found = []
+    try:
+        holds = kit_holds.read(kit)
+    except kit_holds.Unreadable as e:
+        if brief:
+            print(f"Records past their keep period\n- Not looked at: {e}")
+            return 0
+        raise desk.Fail(f"{e}, so nothing is archived or deleted until it's mended")
+    if "all" in holds and not brief:
+        raise desk.Fail("there's a legal hold on everything: nothing is archived or deleted until it's released (kit-retention holds)")
+    found, kept = [], 0
     for r in sweep_rules():
         p = kit / r["file"]
         if not p.is_file():
@@ -213,46 +235,69 @@ def cmd_sweep(argv):
             if not brief:
                 print(f"{r['desk']}: its file can't be read, so nothing in it is looked at")
             continue
-        n = len(past(r, d, today))
-        if n:
-            found.append((r, n))
+        gone, held = _due(r, d, today, holds)
+        kept += held
+        if gone:
+            found.append((r, gone))
     if brief:
         if found:
-            print(f"Records past their keep period\n- {desk.plural(sum(n for _r, n in found), 'record')} in {desk.plural(len(found), 'desk')}: kit-retention sweep")
+            print(f"Records past their keep period\n- {desk.plural(sum(len(g) for _r, g in found), 'record')} in {desk.plural(len(found), 'desk')}: kit-retention sweep")
         return 0
+    plan = _plan_file(kit)
     if not yes:
         desk.done(argv, "kit-retention sweep [N ...] [--yes]")
-        for i, (r, n) in enumerate(found, 1):
-            print(f"{i}. {r['desk']}: {desk.plural(n, 'record')} finished more than {desk.plural(r['days'], 'day')} ago; {r['action']}")
+        for i, (r, g) in enumerate(found, 1):
+            print(f"{i}. {r['desk']}: {desk.plural(len(g), 'record')} finished more than {desk.plural(r['days'], 'day')} ago; {r['action']}")
+        if kept:
+            print(f"{desk.plural(kept, 'record')} past the time, kept by a hold (kit-retention holds).")
         print("Nothing was changed. kit-retention sweep N [N ...] --yes does the ones you name. Archived ones go to .install/archive/desks, for you alone; deleted ones are gone from Kit "
               "(a backup may still have them until it ages out)." if found else "No desk has a record past its keep period.")
+        kit_save.as_json(plan, {"on": today.isoformat(), "lines": [_planned(r, g) for r, g in found]}, 0o600)
         return 0
-    if not argv or not all(a.isdigit() and 1 <= int(a) <= len(found) for a in argv):
-        raise desk.Fail(f"which ones? kit-retention sweep N [N ...] --yes, by number (1 to {len(found)})")
-    if "all" in holds:
-        raise desk.Fail("there's a legal hold on everything: nothing is archived or deleted until it's released (kit-retention holds)")
+    try:
+        saw = json.loads(plan.read_text(encoding="utf-8"))
+        lines = saw["lines"] if saw["on"] == today.isoformat() else []
+    except (OSError, ValueError, KeyError, TypeError):
+        lines = []
+    if not lines:
+        raise desk.Fail("look at the list first, today: kit-retention sweep")
+    if not argv or not all(a.isdigit() and 1 <= int(a) <= len(lines) for a in argv):
+        raise desk.Fail(f"which ones? kit-retention sweep N [N ...] --yes, by number (1 to {len(lines)})")
+    # Each file is held and read again, and what it would lose is compared with what you saw, before any is changed.
+    todo, files, rules = [], {}, {(r["file"], r["list"], r["action"]): r for r in sweep_rules()}
     for i in sorted({int(a) for a in argv}):
-        r = found[i - 1][0]
+        want = lines[i - 1]
+        r = rules.get((want["file"], want.get("list"), want["action"]))
+        if want["file"] not in files:
+            files[want["file"]] = kit_ledger.load(kit / want["file"], {}, desk="kit-retention", for_update=True)
+        d = files[want["file"]]
+        gone = _due(r, d, today, holds)[0] if r else []
+        if not r or _planned(r, gone) != want:
+            raise desk.Fail(f"{i} isn't what you looked at any more, so nothing was changed. See the list again: kit-retention sweep")
+        todo.append((r, d, gone))
+    for r, d, gone in todo:
         p = kit / r["file"]
-        d = kit_ledger.load(p, {}, desk="kit-retention", for_update=True)
-        gone = past(r, d, today)
         if r["action"] == "archive":
             a = kit / ".install" / "archive" / "desks" / f"{re.sub(r'[^a-z0-9]+', '-', r['file'].lower()).strip('-')}-{today.year}.json"
             a.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             had = kit_ledger.load(a, {"records": []}, desk="kit-retention", for_update=True)
             had["records"] += [{"desk": r["desk"], "archived": today.isoformat(), "record": x} for _b, _k, x in gone]
             kit_ledger.save(a, had, desk="kit-retention")
-        for box, k, x in sorted(gone, key=lambda t: -t[1] if isinstance(t[1], int) else 0):
-            box.pop(k)
+        for box, k, x in gone:
+            at = k if isinstance(box, dict) else next((i for i, y in enumerate(box) if y is x), None)
+            if at is not None:
+                box.pop(at)
         kit_ledger.save(p, d, desk="kit-retention")
         prev = kit_ledger.previous(p)
         if r["action"] == "delete" and prev.is_file():
             prev.unlink()                                   # the copy one save back still had them
         print(f"{r['desk']}: {desk.plural(len(gone), 'record')} {'archived' if r['action'] == 'archive' else 'deleted'}.")
+    plan.unlink()
     try:
         import kit_undo
-        kit_undo.forget(*[found[int(a) - 1][0]["file"] for a in argv if found[int(a) - 1][0]["action"] == "delete"])
+        kit_undo.forget(*[r["file"] for r, _d, _g in todo if r["action"] == "delete"])
     except Exception:  # noqa: BLE001 - undo's copies age out by themselves
+        kit_logs.note()
         pass
     return 0
 
@@ -447,76 +492,6 @@ def cmd_newdesk(argv):
     return r.returncode
 
 
-# ------------------------------------------------------------------ the smallest example that still fails (19)
-def _rows(name, text):
-    """(rows, how to put them back): a JSON file's longest list, else the lines after a heading row."""
-    if name.endswith(".json"):
-        try:
-            d = json.loads(text)
-        except ValueError:
-            d = None
-        spots = []
-
-        def walk(x, path):
-            if isinstance(x, list) and len(x) > 1:
-                spots.append((len(x), path))
-            for k, v in (x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ()):
-                walk(v, path + [k])
-        walk(d, [])
-        if spots:
-            _n, path = max(spots, key=lambda s: s[0])
-
-            def back(rows):
-                out = json.loads(text)
-                if not path:
-                    return json.dumps(rows, indent=1, ensure_ascii=False) + "\n"
-                at = out
-                for k in path[:-1]:
-                    at = at[k]
-                at[path[-1]] = rows
-                return json.dumps(out, indent=1, ensure_ascii=False) + "\n"
-            at = d
-            for k in path:
-                at = at[k]
-            return list(at), back
-        if d is not None:
-            return [], lambda rows: text
-    lines = text.splitlines(keepends=True)
-    head = 1 if name.endswith((".csv", ".tsv")) and lines else 0
-    return lines[head:], lambda rows: "".join(lines[:head] + rows)
-
-
-def smallest(files, test, limit=120.0):
-    """FILES, {name: text}, with as many rows taken out as possible while TEST(files) stays true: halves, then smaller pieces,
-    then one at a time (delta debugging). Stops after LIMIT seconds with the smallest so far. (files, tries, finished)."""
-    t0, tries, cur, done = time.monotonic(), 0, dict(files), True
-    again = True
-    while again and done:
-        again = False
-        for name in sorted(cur, key=lambda n: -len(cur[n])):
-            rows, back = _rows(name, cur[name])
-            size = max(1, len(rows) // 2)
-            while rows:
-                i, cut = 0, False
-                while i < len(rows):
-                    if time.monotonic() - t0 > limit:
-                        done = False
-                        break
-                    less = rows[:i] + rows[i + size:]
-                    tries += 1
-                    if test(dict(cur, **{name: back(less)})):
-                        rows, cut, again = less, True, True
-                        cur[name] = back(less)
-                    else:
-                        i += size
-                if not done or size == 1 and not cut:
-                    break
-                size = max(1, size // 2) if not cut or size > len(rows) else size
-            if not done:
-                break
-    return cur, tries, done
-
-
 # ------------------------------------------------------------------ a closed project you can still read (20)
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>@TITLE@</title>
@@ -576,6 +551,7 @@ def cmd_pack(argv):
             try:
                 text = " ".join(b.text for b in kit_doctext.blocks(p)) if p.suffix.lower() in (".docx", ".md", ".txt", ".pdf", ".pptx") else p.read_text(encoding="utf-8", errors="replace")
             except Exception:  # noqa: BLE001 - a file Kit can't read is still packed, and still listed
+                kit_logs.note()
                 text = ""
         text = " ".join(text.split())[:200_000]
         docs.append({"p": rel, "t": text, "w": kd.clip(text, 240) if text else "(no text to search)"})

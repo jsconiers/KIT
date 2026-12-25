@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tests"))
 import docfixtures as fx  # noqa: E402
@@ -42,6 +44,7 @@ sh = tmp / "shared"
 (sh / "bin").mkdir(parents=True)
 shutil.copy(REPO / "shared/bin/kit-meetprep", sh / "bin/kit-meetprep")
 shutil.copy(REPO / "shared/kit_daily.py", sh / "kit_daily.py")
+kitbase.base(sh)
 shutil.copy(REPO / "shared/kit_apps.py", sh / "kit_apps.py")
 STUBS = {
     "kit-review-loop": r'''

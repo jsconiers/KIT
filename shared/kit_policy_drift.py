@@ -32,10 +32,10 @@ proposes the rule that would close it, for the owner to add.
 """
 import datetime as dt
 import json
-import os
 import pathlib
 import re
 import sys
+import kit_save
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path.home()
@@ -364,9 +364,7 @@ def save(report, kit):
     p = pathlib.Path(kit) / "briefs" / "policy-drift.json"
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(f".{os.getpid()}.json.tmp")
-        tmp.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
-        os.replace(tmp, p)
+        kit_save.text(p, json.dumps(report, indent=1) + "\n")
         return p
     except OSError:
         return None

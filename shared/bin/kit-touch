@@ -54,6 +54,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_day  # noqa: E402
 from kit_apps import calendar_command  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -100,8 +101,11 @@ def find(d, name, required=True):
     exact = [p for p in d["people"] if n == norm(p["name"]) or n in [norm(a) for a in p.get("aliases", [])]]
     if exact:
         return exact[0]
-    first = [p for p in d["people"] if norm(p["name"]).split(" ")[0] == n.split(" ")[0]
-             and (len(n.split()) == 1 or n in norm(p["name"]))]
+    # A first name, or a first and last with something between them ("Alex Green" for Alex J. Green). Part of a longer surname isn't
+    # that person (1.9.3: a call to Alex Green went down as Alex Greenson's).
+    words = n.split()
+    first = [p for p in d["people"] if norm(p["name"]).split(" ")[0] == words[0]
+             and (len(words) == 1 or words[-1] == norm(p["name"]).split(" ")[-1] and set(words) <= set(norm(p["name"]).split()))]
     if len(first) == 1:
         return first[0]
     if len(first) > 1:
@@ -111,43 +115,11 @@ def find(d, name, required=True):
     return None
 
 
-def last_such_day(s, fmt):
-    """The most recent MM/DD (or DD-Mmm) on or before today. 29 February counts as 28 February in a year
-    that has no 29th, so "02/29" always works, in every year."""
-    for year in (today().year, today().year - 1):
-        try:
-            d = dt.datetime.strptime(f"{s} {year}", fmt + " %Y").date()
-        except ValueError:
-            leap = dt.datetime.strptime(f"{s} 2000", fmt + " %Y").date()    # 2000 had a 29 February
-            if (leap.month, leap.day) != (2, 29):
-                raise
-            d = dt.date(year, 2, 28)
-        if d <= today():
-            return d
-    return d
-
-
 def parse_day(s):
-    s = (s or "").strip().lower()
-    if s in ("", "today"):
-        return today()
-    if s == "yesterday":
-        return today() - dt.timedelta(days=1)
-    days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-    for i, name in enumerate(days):
-        if name.startswith(s) and len(s) >= 3:
-            back = (today().weekday() - i) % 7 or 7          # the last such day
-            return today() - dt.timedelta(days=back)
-    for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%m/%d/%Y", "%m/%d", "%d-%b"):
-        try:
-            if fmt in ("%m/%d", "%d-%b"):      # no year: Python 3.15 won't parse a day without one
-                d = last_such_day(s, fmt)
-            else:
-                d = dt.datetime.strptime(s, fmt).date()
-            return d
-        except ValueError:
-            pass
-    raise Fail(f"not a date: {s!r}")
+    d = kit_day.read(s or "today", today(), past=True, today_counts=False)
+    if d is None:
+        raise Fail(kit_day.no(s))
+    return d
 
 
 def opt(argv, name, default=None):
@@ -661,6 +633,27 @@ def said_in(name, title, known):
     return any(re.search(r"(?i)(?<![\w'])" + re.escape(x) + r"(?![\w])", title) for x in [name] + ([first] if alone and len(first) > 2 else []))
 
 
+def coming(e):
+    """(the names of who's invited, or None when the calendar gives none; how many, 0 when it doesn't say)."""
+    a = e.get("replies") or e.get("attendees")
+    if not isinstance(a, list):
+        return None, int(a or 0)
+    names = [x if isinstance(x, str) else str(x.get("name") or x.get("email") or "") for x in a if isinstance(x, (str, dict))]
+    return [norm(re.sub(r"[._]", " ", n.split("@")[0])) for n in names if n], len(a)
+
+
+def suits(r, title, there, known, names, n):
+    """Whether what's saved can come up there. What's only for the two of you, or not with someone, waits when the calendar doesn't
+    say who's coming (1.9.3)."""
+    if r["alone"] and (len(there) > 1 or n > 2 or n == 0):
+        return False
+    if any(said_in(x, title, known | {x}) for x in r["not_with"]):
+        return False
+    if r["not_with"] and (names is None and n != 2 or names is not None and any(norm(x) in names for x in r["not_with"])):
+        return False
+    return True
+
+
 def topics_for(d, events):
     """[(event, name, [what suits], how many were left out)] for the events that name someone you're saving things for."""
     known = {r["name"] for r in d.get("topics", [])} | {p["name"] for p in d["people"]}
@@ -669,16 +662,14 @@ def topics_for(d, events):
         title = str(e.get("title") or e.get("subject") or "")
         if e.get("all_day") or str(e.get("my_response") or "").lower() in ("declined", "decline"):
             continue
-        n = e.get("attendees")
-        n = len(n) if isinstance(n, list) else int(n or 0)
+        names, n = coming(e)
         there = [k for k in known if said_in(k, title, known)]
         for name in sorted({r["name"] for r in d.get("topics", [])}):
             if name not in there:
                 continue
             mine = [r for r in d["topics"] if r["name"] == name]
-            suits = [r for r in mine if not (r["alone"] and (len(there) > 1 or n > 2))
-                     and not any(said_in(x, title, known | {x}) for x in r["not_with"])]
-            out.append((e, name, suits, len(mine) - len(suits)))
+            fit = [r for r in mine if suits(r, title, there, known, names, n)]
+            out.append((e, name, fit, len(mine) - len(fit)))
     return out
 
 
@@ -711,7 +702,7 @@ def topic_line(e, who, suits, left):
         when = f"{dt.datetime.fromisoformat(when):%a %d-%b %H:%M}"
     except ValueError:
         pass
-    return f"{when}, with {who}: " + ("; ".join(r["what"] for r in suits) or "nothing that suits who's there") + (
+    return f"{when}, with {who}: " + ("; ".join(r["what"] for r in suits) or "nothing that suits who's there, or the calendar doesn't say who's coming") + (
         f" ({left} kept back)" if left and suits else "")
 
 
@@ -728,8 +719,10 @@ def cmd_brief(argv):
         if soon:
             print("Saved for a conversation")
             for e, who, suits, left in soon[:5]:
-                w = all(r["work"] for r in suits)
-                print(("[work] " if w else "") + topic_line(e, who, [r for r in suits if w or not r["work"]], 0) + ".")
+                for w in (False, True):              # each to its own side, and none of them dropped (1.9.3)
+                    mine = [r for r in suits if bool(r["work"]) == w]
+                    if mine:
+                        print(("[work] " if w else "") + topic_line(e, who, mine, 0) + ".")
             print()
     if not d["people"] and not calls:
         return 0
@@ -793,6 +786,8 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

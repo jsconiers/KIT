@@ -597,7 +597,7 @@ def main(event, agent, raw):
                 entry["result_rows"] = rows
             try:
                 why, flags, match = filter_check(cfg, data, total, rows, agent)
-            except Exception:  # noqa: BLE001 - the check never stops the result from being logged
+            except Exception:  # noqa: BLE001 - quiet: the guard must answer whatever happens
                 why, flags, match = None, 0, None
             if why:
                 entry["filter_flag"] = why

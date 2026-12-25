@@ -315,6 +315,32 @@ def _open_lock(lock):
         return None   # no lock folder (a read-only Kit folder, say): the save still goes through its temporary file
 
 
+SLOW_WAIT, SLOW_HOLD = 0.1, 2.0      # seconds that make a wait, or a hold, worth a line in the log
+_SAVING = [0.0]                      # seconds this command has spent writing ledgers
+
+
+def _note_lock(desk, what, waited, held, saving=0.0, kit=None):
+    """A line in .install/logs/lock-waits.jsonl about a lock that was slow to get, or held for long (1.9.3): which command, how long,
+    and how much of it was the write itself. Never which record, or what's in it. kit-logs waits adds them up."""
+    if waited < SLOW_WAIT and held < SLOW_HOLD:
+        return
+    try:
+        p = pathlib.Path(kit or kit_dir()) / ".install" / "logs" / "lock-waits.jsonl"
+        if not p.parent.is_dir():
+            return
+        if p.is_file() and p.stat().st_size > 1_000_000:
+            os.replace(p, p.with_name("lock-waits.1.jsonl"))
+        row = {"on": time.strftime("%Y-%m-%d"), "by": desk or pathlib.Path(sys.argv[0] or "kit").name or "kit", "what": what, "waited": round(waited, 2),
+               "held": round(held, 2), "saving": round(min(saving, held), 2)}
+        fd = os.open(str(p), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.write(fd, (json.dumps(row) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError, TypeError):
+        pass
+
+
 def _busy(path, desk, wait):
     desk = desk or pathlib.Path(sys.argv[0] or "kit").name or "kit"
     return LedgerBusy(f"{desk}: {_rel(path)} is in use by another Kit command, which didn't finish within "
@@ -330,12 +356,17 @@ def _lock(path, wait=None, kit=None, desk=""):
     if f is None:
         yield
         return
+    asked = got = time.monotonic()
     try:
-        if not _take(f, wait):
+        ok = _take(f, wait)
+        got = time.monotonic()
+        if not ok:
             raise _busy(path, desk, wait)
         yield
     finally:
         f.close()  # closing releases the lock on both
+        now = time.monotonic()
+        _note_lock(desk, "save", got - asked, now - got, now - got, kit)
 
 
 def locked(path, kit=None, desk="", wait=None):
@@ -346,6 +377,7 @@ def locked(path, kit=None, desk="", wait=None):
 
 # ---- Holds: one change to a ledger, from its read to its save, at a time (1.8.40) ------------------------------
 
+_SINCE = {}  # lock file -> (desk, what, seconds waited, when it was got, seconds spent saving before then)
 _HELD = {}   # lock file -> its open file, held until release() or the end of the command
 HOLD_MAX = 48   # ledgers one command holds at most; past that its desk's turn and the save's check cover the rest
 
@@ -362,10 +394,15 @@ def _hold_file(lock, wait, path, desk):
     f = _open_lock(lock)
     if f is None:
         return False
-    if not _take(f, wait):
+    asked = time.monotonic()
+    ok = _take(f, wait)
+    got = time.monotonic()
+    if not ok:
         f.close()
+        _note_lock(desk, "gave up", got - asked, 0.0)
         raise _busy(path, desk, wait)
     _HELD[key] = f
+    _SINCE[key] = (desk, "turn" if key == str(_gate_file(desk)) else "change", got - asked, got, _SAVING[0])
     return True
 
 
@@ -394,6 +431,8 @@ def _drop(key):
     if f is not None:
         with contextlib.suppress(OSError):
             f.close()
+        desk, what, waited, got, saved = _SINCE.pop(key, ("", "change", 0.0, time.monotonic(), _SAVING[0]))
+        _note_lock(desk, what, waited, time.monotonic() - got, _SAVING[0] - saved)
 
 
 def release(path=None, desk=None):
@@ -437,6 +476,7 @@ def write_text(path, text, mode=0o600, keep_previous=True, desk=""):
     this command read is saved only if it's still what it read (1.8.40): LedgerConflict otherwise."""
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    began = time.monotonic()
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
@@ -459,6 +499,8 @@ def write_text(path, text, mode=0o600, keep_previous=True, desk=""):
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+    finally:
+        _SAVING[0] += time.monotonic() - began
 
 
 def save(path, data, indent=1, ensure_ascii=False, mode=0o600, desk="", trailing_newline=True, sort_keys=False):

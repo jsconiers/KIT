@@ -65,6 +65,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CANDIDATES_CASES = [HERE.parent.parent / "tests/evals", KIT / ".install/tests/evals"]
@@ -463,6 +466,7 @@ def run_one(row, system, case, max_output):
         ku.record("evals", choice, out.get("usage") or {}, rc=1 if out.get("error") or refusal else 0,
                   duration_ms=int(secs * 1000), kit=KIT)
     except Exception:            # recording never stops the comparison
+        kit_logs.note()
         pass
     cost = out.get("cost")
     if cost is None and row.get("prices"):
@@ -600,6 +604,8 @@ def compare_main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:

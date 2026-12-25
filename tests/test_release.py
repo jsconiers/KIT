@@ -16,6 +16,8 @@ import sys
 import tempfile
 import zipfile
 
+import kitbase
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 P = F = 0
 
@@ -192,6 +194,7 @@ rc, out, err = rel("1.7.2", "--sign")
 ok(rc == 1 and "--sign needs RELEASE_SIGN" in err, "--sign with nothing to sign with: refused before anything", err)
 if shutil.which("openssl"):
     shutil.copy2(REPO / "shared/kit_sign.py", R / "shared/kit_sign.py")
+    kitbase.base(R / "shared")
     sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(TMP / "k.pem"), "-out",
        str(TMP / "c.pem"), "-subj", "/CN=Kit Release Test", "-days", "2")
     (R / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n\n### Fixed\n- Another fix.\n\n"

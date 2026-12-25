@@ -23,6 +23,7 @@ import kit_commands
 import kit_health
 import kit_producers
 import kit_queue
+import kit_logs
 
 e = html.escape
 SEARCHES = [("Search my documents for", 'kit-library search "{}"', False), ("Why did Kit do this:", 'kit-why "{}"', False),
@@ -109,6 +110,7 @@ def waiting(shared):
         ap = _module(shared, "kit-approvals")
         return [(title, items) for title, items in ap.collect() if items]
     except Exception:  # noqa: BLE001 - a desk that can't be read never stops the page
+        kit_logs.note()
         return []
 
 
@@ -197,6 +199,7 @@ def build(kit, shared, today=None, used=(), registry=None):
     try:
         health = kit_health.score(kit, today)
     except Exception:  # noqa: BLE001
+        kit_logs.note()
         health = None
     brief = kit / "briefs" / f"{today.isoformat()}.md"
     d = lambda x: f"{x.day}-{x:%b}"  # noqa: E731

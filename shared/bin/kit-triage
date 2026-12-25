@@ -7,6 +7,9 @@
   kit-triage zero FILE|- [--minutes 25]
                          the inbox worked down a sitting at a time (1.9.2): threads once each, in the order that
                          empties it fastest, and how many cleared since the last time
+  kit-triage read [FILE|-] [--minutes 15] | read done N... | read act N "WHAT YOU'LL DO" [--due DATE]
+                         what only has to be read (1.9.3), counted in minutes and kept apart from what has to be done; act
+                         puts one that turned out to want something on your list
   kit-triage later "SUBJECT" --until-reply NAME | --until-file | --until DAY
                          put a thread off until something happens, whichever is first; it stays out of `zero` until then
   kit-triage later [check FILE|- | done N | brief]
@@ -107,6 +110,10 @@ def build(msgs):
 
 
 def main(argv):
+    if argv and argv[0] == "read":                              # 1.9.3
+        import kit_dayparts
+        import kit_desk
+        return kit_desk.call("kit-triage", lambda a: kit_dayparts.cmd_read(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("zero", "later"):                   # 1.9.2
         import kit_desk
         import kit_inboxzero as z
@@ -130,6 +137,8 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
         import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
         kit_undo.watch()
     except ImportError:
