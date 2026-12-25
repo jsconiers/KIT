@@ -2,7 +2,8 @@
 
   ready()      called as a command starts. `NAME help` is `NAME --help`. An option the command doesn't have stops it before it does
                anything, with exit status 2 and the nearest one it does have; ten commands used to pass over one and go ahead, so
-               `kit-pause --jsut-checking` paused Kit. A command that reads its options with argparse already does this
+               `kit-pause --jsut-checking` paused Kit. --help or -h anywhere is only ever a question: the help, and nothing done. A
+               command that reads its options with argparse already does this
   known(path)  the options a command's code names, its own shared modules' too
 
 Exit status, everywhere: 0 done (or nothing to say), 1 it found something wrong or couldn't do it, 2 it wasn't asked right.
@@ -48,10 +49,14 @@ def ready(argv=None):
         a[1] = "--help"
         return
     rest = a[1:a.index("--")] if "--" in a else a[1:]
-    said = [x.split("=")[0] for x in rest if re.fullmatch(r"--[a-z][a-z0-9-]*(=.*)?", x, re.S)]
-    if not said or "--help" in said:
+    said = [x.split("=")[0] for x in rest if re.match(r"--[^\s=-]", x) and not re.search(r"\s", x.split("=")[0])]
+    asked = "--help" in rest or "-h" in rest
+    if not said and not asked:
         return
     if re.search(r"^\s*(?:import|from) argparse\b", _read(a[0]), re.M):
+        return
+    if asked:
+        a[1:] = ["--help"]
         return
     have = known(a[0]) | {"--help"}
     for x in said:

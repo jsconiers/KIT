@@ -59,7 +59,7 @@ def cmd_new(argv):
     if not what or not who:
         raise desk.Fail(f'{PROG} new "THE REQUEST" --decides "WHO" [--record "PLACE; PLACE"]')
     d = load(True)
-    d["requests"].append({"id": max([r["id"] for r in d["requests"]] or [0]) + 1, "what": what[:200], "decides": who[:80], "on": kd.today().isoformat(), "links": [],
+    d["requests"].append({"id": desk.new_id(d, "requests"), "what": what[:200], "decides": who[:80], "on": kd.today().isoformat(), "links": [],
                           "record": [{"where": x.strip()[:80], "done": ""} for x in rec.split(";") if x.strip()], "outcome": "", "settled": "", "closed": ""})
     desk.save(DATA, d, PROG)
     n = d["requests"][-1]["id"]

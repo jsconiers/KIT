@@ -120,21 +120,31 @@ def look(words, have):
     return 0 if hits else 1
 
 
+def has_json(cmd, name, args):
+    """Whether the command answers in JSON itself for these words, by its own help and its options, known before it's started."""
+    try:
+        text = pathlib.Path(cmd[-1]).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    first = next((a for a in args if not a.startswith("-")), "")
+    said = [re.sub(r"\s{3,}.*", "", ln) for ln in re.findall(rf"(?m)^\s*{re.escape(name)}\b[^\n]*", text) if re.search(r"--json\b", ln)]
+    for ln in said:
+        word = re.match(rf"\s*{re.escape(name)}\s+([a-z][\w|-]*)", ln)
+        if first in (word.group(1).split("|") if word else [""]):
+            return True
+    return not said and "add_subparsers" not in text and bool(re.search(r"add_argument\([^)\n]*[\"']--json[\"']", text))
+
+
 def as_json(cmd, name, args):
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    own = "--json" in cmd[-1:] or re.search(r"--json\b", pathlib.Path(cmd[-1]).read_text(encoding="utf-8", errors="replace"))
-    if own and "--json" not in args:
-        r = subprocess.run(cmd + args + ["--json"], capture_output=True, encoding="utf-8", errors="replace", env=env)
-        try:
-            json.loads(r.stdout)
-            print(r.stdout, end="")
-            return r.returncode
-        except ValueError:
-            if r.returncode == 0:                         # it took the option and said something else
-                print(json.dumps({"command": name, "exit": 0, "lines": r.stdout.splitlines(), "errors": r.stderr.splitlines()}, indent=1, ensure_ascii=False))
-                return 0
-    r = subprocess.run(cmd + args, capture_output=True, encoding="utf-8", errors="replace", env=env)
-    print(json.dumps({"command": name, "exit": r.returncode, "lines": r.stdout.splitlines(), "errors": r.stderr.splitlines()}, indent=1, ensure_ascii=False))
+    """Its answer as JSON. It's run once, whatever it says or how it ends: a second go could do again what the first one did."""
+    more = ["--json"] if "--json" not in args and has_json(cmd, name, args) else []
+    r = subprocess.run(cmd + args + more, capture_output=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    try:
+        json.loads(r.stdout)
+        print(r.stdout, end="")
+        print(r.stderr, end="", file=sys.stderr)
+    except ValueError:
+        print(json.dumps({"command": name, "exit": r.returncode, "lines": r.stdout.splitlines(), "errors": r.stderr.splitlines()}, indent=1, ensure_ascii=False))
     return r.returncode
 
 

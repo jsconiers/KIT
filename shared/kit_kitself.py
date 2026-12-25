@@ -212,6 +212,13 @@ def _due(r, d, today, holds):
     return free, len(got) - len(free)
 
 
+def _holds_now(kit):
+    try:
+        return kit_holds.read(kit)
+    except kit_holds.Unreadable as e:
+        raise desk.Fail(f"{e}, so nothing more is archived or deleted until it's mended")
+
+
 def cmd_sweep(argv):
     yes, brief = desk.flag(argv, "--yes"), desk.flag(argv, "--brief")
     kit, today = desk.kit(), kd.today()
@@ -243,40 +250,55 @@ def cmd_sweep(argv):
         if found:
             print(f"Records past their keep period\n- {desk.plural(sum(len(g) for _r, g in found), 'record')} in {desk.plural(len(found), 'desk')}: kit-retention sweep")
         return 0
-    plan = _plan_file(kit)
+    plan, which = _plan_file(kit), desk.opt(argv, "--plan")
+    try:                                                 # every list looked at today, each by its own name (1.9.3)
+        seen = json.loads(plan.read_text(encoding="utf-8"))
+        seen = dict(seen["plans"]) if seen["on"] == today.isoformat() else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        seen = {}
     if not yes:
-        desk.done(argv, "kit-retention sweep [N ...] [--yes]")
+        desk.done(argv, "kit-retention sweep [N ... --plan ID --yes]")
+        lines = [_planned(r, g) for r, g in found]
+        name = hashlib.sha256(json.dumps(lines, sort_keys=True).encode()).hexdigest()[:6]
         for i, (r, g) in enumerate(found, 1):
             print(f"{i}. {r['desk']}: {desk.plural(len(g), 'record')} finished more than {desk.plural(r['days'], 'day')} ago; {r['action']}")
         if kept:
             print(f"{desk.plural(kept, 'record')} past the time, kept by a hold (kit-retention holds).")
-        print("Nothing was changed. kit-retention sweep N [N ...] --yes does the ones you name. Archived ones go to .install/archive/desks, for you alone; deleted ones are gone from Kit "
+        print(f"Nothing was changed. kit-retention sweep N [N ...] --plan {name} --yes does the ones you name. Archived ones go to .install/archive/desks, for you alone; deleted ones are gone from Kit "
               "(a backup may still have them until it ages out)." if found else "No desk has a record past its keep period.")
-        kit_save.as_json(plan, {"on": today.isoformat(), "lines": [_planned(r, g) for r, g in found]}, 0o600)
+        seen.pop(name, None)
+        if lines:
+            seen[name] = lines
+        kit_save.as_json(plan, {"on": today.isoformat(), "plans": dict(list(seen.items())[-20:])}, 0o600)
         return 0
-    try:
-        saw = json.loads(plan.read_text(encoding="utf-8"))
-        lines = saw["lines"] if saw["on"] == today.isoformat() else []
-    except (OSError, ValueError, KeyError, TypeError):
-        lines = []
-    if not lines:
+    if not seen:
         raise desk.Fail("look at the list first, today: kit-retention sweep")
+    if which and which not in seen:
+        raise desk.Fail(f"no list {which} was shown today: kit-retention sweep")
+    if not which and len(seen) > 1:
+        raise desk.Fail("the list has been shown more than one way today, so say which you mean by its --plan, as it was printed. Nothing was changed")
+    lines = seen[which or next(iter(seen))]
     if not argv or not all(a.isdigit() and 1 <= int(a) <= len(lines) for a in argv):
         raise desk.Fail(f"which ones? kit-retention sweep N [N ...] --yes, by number (1 to {len(lines)})")
-    # Each file is held and read again, and what it would lose is compared with what you saw, before any is changed.
+    # No hold can be put on or let go while this goes on (kit-retention hold waits its turn), and the list of them is read again once
+    # every file is held, and once more before each is saved. Each file is held and read again, and what it would lose is compared with what you saw, before any is changed.
+    kit_ledger.hold(kit / kit_holds.WHERE, desk="kit-retention holds")
     todo, files, rules = [], {}, {(r["file"], r["list"], r["action"]): r for r in sweep_rules()}
     for i in sorted({int(a) for a in argv}):
         want = lines[i - 1]
         r = rules.get((want["file"], want.get("list"), want["action"]))
         if want["file"] not in files:
             files[want["file"]] = kit_ledger.load(kit / want["file"], {}, desk="kit-retention", for_update=True)
+            holds = _holds_now(kit)
         d = files[want["file"]]
         gone = _due(r, d, today, holds)[0] if r else []
         if not r or _planned(r, gone) != want:
             raise desk.Fail(f"{i} isn't what you looked at any more, so nothing was changed. See the list again: kit-retention sweep")
         todo.append((r, d, gone))
-    for r, d, gone in todo:
-        p = kit / r["file"]
+    for n, (r, d, gone) in enumerate(todo):
+        p, holds = kit / r["file"], _holds_now(kit)
+        if len(_due(r, d, today, holds)[0]) != len(gone):
+            raise desk.Fail(f"a hold was put on while this was going, so {r['desk']} wasn't touched" + (" (the ones above were done)" if n else "") + ". See the list again: kit-retention sweep")
         if r["action"] == "archive":
             a = kit / ".install" / "archive" / "desks" / f"{re.sub(r'[^a-z0-9]+', '-', r['file'].lower()).strip('-')}-{today.year}.json"
             a.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -353,7 +375,7 @@ def cmd_add(argv):
         if got.get(f):
             got[f] = desk.day_of(got[f]).isoformat()
     d = load(True)
-    d["rows"].append(dict(got, id=max([r["id"] for r in d["rows"]] or [0]) + 1, what=what[:300], added=kd.today().isoformat(), done=""))
+    d["rows"].append(dict(got, id=desk.new_id(d), what=what[:300], added=kd.today().isoformat(), done=""))
     desk.save(DATA, d, PROG)
     print(f"{d['rows'][-1]['id']}. {what}")
     return 0

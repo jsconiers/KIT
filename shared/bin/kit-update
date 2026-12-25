@@ -825,6 +825,22 @@ def losing(version, quiet=False):
     return 0
 
 
+def shapes(do):
+    """Bring Kit's records to the shape this version knows: 0, or 3 when some are still in the older one. The files are in place then,
+    and the same command again takes it up from there."""
+    tool = INSTALL / "shared/bin/kit-formats"
+    if not tool.is_file():
+        return 0
+    r = subprocess.run([sys.executable, str(tool), "up"] + (["--yes"] if do else []), capture_output=True, encoding="utf-8", errors="replace")
+    if r.returncode or "changed" in r.stdout:
+        print((r.stdout + r.stderr).strip())
+    if r.returncode:
+        print("kit-update: INCOMPLETE. This version's files are in, but Kit's records aren't all in the shape it knows. Once that's mended: "
+              "kit-update --files --apply (or kit-formats up --yes)")
+        return 3
+    return 0
+
+
 def targeted(args):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_targeted as kt
@@ -845,17 +861,26 @@ def targeted(args):
         return got
     if args.files_back is not None:
         import kit_formats
-        try:                                    # first the records, by the Kit that knows how (1.9.3)
-            was = (json.loads((INSTALL / "VERSION.json").read_text(encoding="utf-8")).get("previous") or {}).get("version") or "0"
-            for s, _way, files, gone in kit_formats.move(KIT, kit_formats.before(KIT, was), True):
+        try:                                    # the update asked for, whole, before a record is touched (1.9.3)
+            root, kept, _todo, _left = kt.look_back(KIT, args.files_back or None)
+            n = kit_formats.before(KIT, kt.version_in(KIT, root, kept))
+        except (kt.Stop, kit_formats.Fail) as e:
+            print(f"kit-update: {e}. Nothing was put back.")
+            return 1
+        try:                                    # then the records, by the Kit that knows how
+            for s, _way, files, gone in kit_formats.move(KIT, n, True):
                 print(f"Records: step {s.number} undone ({s.about}, {len(files)} files)" + (f"; couldn't be carried back: {', '.join(gone)}" if gone else ""))
         except (OSError, ValueError, kit_formats.Fail) as e:
-            print(f"kit-update: the records' shapes: {e}. Nothing was put back.")
+            print(f"kit-update: the records' shapes: {e}. No file was put back.")
             return 1
         try:
-            name, left = kt.put_back(KIT, args.files_back or None)
-        except kt.Stop as e:
+            name, left = kt.put_back(KIT, root.name)
+        except (kt.Stop, OSError) as e:
             print(f"kit-update: {e}")
+            try:
+                kit_formats.move(KIT, None, True)
+            except (OSError, ValueError, kit_formats.Fail) as e2:
+                print(f"kit-update: and the records are still in the older shape ({e2}): kit-formats up --yes")
             return 1
         print(f"kit-update: {name}'s files are back as they were." + (f" Left alone, since they changed after it: {', '.join(left)}" if left else ""))
         print("The version record went back with them." if not left else "")
@@ -890,7 +915,7 @@ def targeted(args):
         return 1
     if git("rev-parse", ref) == base:
         print("kit-update: nothing to copy")
-        return 0
+        return shapes(args.apply)
     if install_state(ref)[0] == "newer":
         print("kit-update: the install is newer than the clone. kit-update --losing VERSION says what going back would lose")
         return 1
@@ -955,12 +980,10 @@ def targeted(args):
           + (f"; new commands: {', '.join(made)}" if made else "") + (f"; not linked, since something else has the name: {', '.join(other)}" if other else ""))
     if notes:
         print("The next morning brief lists what changed (briefs/kit-release-notes.md).")
-    shape = subprocess.run([sys.executable, str(INSTALL / "shared/bin/kit-formats"), "up", "--yes"], capture_output=True, encoding="utf-8", errors="replace")
-    if shape.returncode or "changed" in shape.stdout:                          # numbered data changes (1.9.3)
-        print((shape.stdout + shape.stderr).strip())
+    rc = shapes(True)                           # numbered data changes (1.9.3)
     say_rules(INSTALL / "shared")
     print("\nTo put these files back: kit-update --files-back")
-    return 0
+    return rc
 
 
 def main(argv):

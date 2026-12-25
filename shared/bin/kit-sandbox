@@ -584,6 +584,11 @@ def result_of(step, scratch, kit, env):
     return {"exit": r.returncode, "out": clean(r.stdout), "err": clean(r.stderr)}
 
 
+SAME = "Every value in these files is invented. The dates, the order, the duplicates, the lengths, and numbers under three digits are the real ones'."
+STEPS = ["1. `kit-sandbox new TRY`", "2. Copy what's in `files/` into it, over what's there."]
+SAYS = ["## To see it", "## What happens", "## What should happen", "## Versions", "Not said."]
+
+
 def cmd_bundle(a):
     import kit_invent
     import kit_support
@@ -613,7 +618,7 @@ def cmd_bundle(a):
         sources += [lib.read_text(encoding="utf-8", errors="replace")] if lib.is_file() else []
     source = "".join(sources)
     inv = kit_invent.Inventor(kit_invent.words_of(sources) - kit_support.typed(step[1:], source), [w for w in (a.keep or "").split(",") if w.strip()],
-                              seed=len(source))
+                              seed=len(source), names=kit_support.names(step[1:], source))
     try:
         inv.learn([*files.values(), *files, *step[1:]])
     except kit_invent.Crowded as e:
@@ -663,9 +668,7 @@ def cmd_bundle(a):
     clone = BIN.parent.parent / "VERSION"
     version = version or (clone.read_text(encoding="utf-8").strip() if clone.is_file() else "unknown")
     readme = "\n".join([
-        f"# {a.what.strip()}", "", "Every value in these files is invented. The dates, the order, the "
-        "duplicates, the lengths, and numbers under three digits are the real ones'.", "", "## To see it", "",
-        "1. `kit-sandbox new TRY`", "2. Copy what's in `files/` into it, over what's there.",
+        f"# {a.what.strip()}", "", SAME, "", "## To see it", "", *STEPS,
         f"3. `KIT_DIR=TRY KIT_TODAY={day.isoformat()} {' '.join(shlex.quote(w) for w in step_made)}`", "", "## What happens", "",
         f"Exit {got['made']['exit']}.", "", "```", (got["made"]["out"] + got["made"]["err"]).strip()[-4000:], "```", "",
         "## What should happen", "", a.expect or "Not said.", "", "## Versions", "",
@@ -683,7 +686,7 @@ def cmd_bundle(a):
     kept = [w for w in inv.kept([n + "\n" + t for n, t in entries.items()]) if w in inv.real]
     print(f"Words that came through as they are ({len(kept)}): " + (", ".join(kept) or "none"))
     print("Kept on purpose: dates, times, and numbers under three digits.")
-    left = kit_support.leftovers(entries, [*files.values(), *files, *step[1:]], inv)
+    left = kit_support.leftovers(entries, [*files.values(), *files, *step[1:]], inv, "\n".join([SAME, *SAYS, *STEPS]))
     if left:
         print("STILL IN IT from your own files: " + "; ".join(f"{w} (in {n})" for n, w in left[:20]))
         if a.write:

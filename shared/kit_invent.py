@@ -4,7 +4,8 @@ itself to someone else, and none of what the file says.
   Inventor(keep, seed).text(s, name)   the same text with every word that isn't part of the form replaced by one of the
                                        same length and case, the same word always by the same one, so duplicates,
                                        order, and line lengths stay; numbers of three digits or more replaced by ones
-                                       of the same length in the same order of size; dates and times as they are
+                                       of the same length in the same order of size, one with a decimal point as a
+                                       whole; dates and times as they are
 
 KEEP is the words that are part of the form: those the command itself looks for (words_of its source), and only where
 a form word can be: a heading, a label before a colon, a table's header row, a JSON key, a [tag], a (word) alone in
@@ -39,7 +40,8 @@ WORD = rf"[^\W\d_](?:[^\W\d_]|[{_marks()}])*"
 DATE = (r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?|\d{1,2}-(?:Jan|Feb|Mar|Apr|May|"
         r"Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:-\d{4})?|\d{1,2}:\d{2}(?::\d{2})?|\d{8}T\d{6}Z?|"
         r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b")
-PIECE = re.compile(rf"(?P<date>{DATE})|(?P<num>\d[\d,]*\d|\d)|(?P<word>{WORD})")
+DEC = r"(?<![\d.])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d+(?!\d|\.\d)"         # a version or an address has two points, and isn't one
+PIECE = re.compile(rf"(?P<date>{DATE})|(?P<dec>{DEC})|(?P<num>\d[\d,]*\d|\d)|(?P<word>{WORD})")
 CONS, VOW = "bcdfghklmnprstvz", "aeiou"
 
 
@@ -84,9 +86,31 @@ def _distinct(rng, size, n, avoid):
     return sorted(got)
 
 
+def _digits(n):
+    return len(re.sub(r"\D", "", n.partition("e")[0]).lstrip("0"))
+
+
+def _floats(text):
+    """The numbers with a decimal point in JSON text as Python reads them: 1.10 and 1.1 are one, and so are 5e-06 and 0.000005."""
+    out = []
+    if text.lstrip()[:1] not in ("[", "{"):
+        return out
+    try:
+        json.loads(text, parse_float=lambda s: out.append(float(s)))
+    except ValueError:
+        for ln in text.splitlines():
+            try:
+                json.loads(ln, parse_float=lambda s: out.append(float(s)))
+            except ValueError:
+                continue
+    return [x for x in out if x == x and abs(x) != float("inf")]
+
+
 class Inventor:
-    def __init__(self, keep=(), always=(), seed=0):
-        self.keep, self.always = set(keep), {w.lower() for w in always} | SMALL
+    def __init__(self, keep=(), always=(), seed=0, names=()):
+        """NAMES are words typed as somebody's: a small word that's also a name ("Will") goes like any other."""
+        self.keep, self.always = set(keep) - set(names), {w.lower() for w in always} | (SMALL - set(names))
+        self.dec = {}
         self.rng = random.Random(seed)
         self.words, self.used, self.nums, self.real = {}, set(), {}, set()
 
@@ -95,6 +119,8 @@ class Inventor:
         made up again."""
         texts = list(texts)
         self.real |= {w.lower() for t in texts for w in re.findall(WORD, t)}
+        self.decimals({m.group("dec").replace(",", "") for t in texts for m in PIECE.finditer(t) if m.group("dec")}
+                      | {repr(abs(x)) for t in texts for x in _floats(t)})
         by_len = {}
         for t in texts:
             for m in PIECE.finditer(t):
@@ -103,6 +129,37 @@ class Inventor:
                     by_len.setdefault(len(n), set()).add(n)
         for size, have in by_len.items():
             self.nums.update(zip(sorted(have), map(str, _distinct(self.rng, size, len(have), have))))
+
+    def decimals(self, have):
+        """Every number with a decimal point and three digits or more gets another one: as many digits on each side of the point, and
+        in the same order by size among those written alike."""
+        have, by = [d for d in have if d not in self.dec and _digits(d) >= 3], {}
+        taken = {float(d) for d in [*have, *self.dec, *self.dec.values()]}
+        for d in have:
+            whole, _p, part = d.partition(".")
+            by.setdefault((len(whole), whole == "0", len(part.partition("e")[0]), part.partition("e")[2]), []).append((float(d), d))
+        for (size, zero, places, power), rows in sorted(by.items()):
+            lo, hi, made = 0 if zero else 10 ** (size - 1), 1 if zero else 10 ** size, []
+            for _r in rows:
+                for _t in range(2000):
+                    new = f"{self.rng.uniform(lo, hi):.{places}f}" if places else str(self.rng.randrange(lo, hi))
+                    new += f"e{power}" if power else ""
+                    if float(new) not in taken and len(new.partition(".")[0].partition("e")[0]) == size:
+                        break
+                else:
+                    raise Crowded(f"more numbers like {'9' * size}.{'9' * places} than there are others to put in their place")
+                taken.add(float(new))
+                made.append((float(new), new))
+            self.dec.update((d, new) for (_x, d), (_y, new) in zip(sorted(rows), sorted(made)))
+
+    def decimal(self, n):
+        plain = n.replace(",", "")
+        if _digits(plain) < 3:
+            return n
+        if plain not in self.dec:
+            self.decimals({plain})
+        whole, _p, part = self.dec[plain].partition(".")
+        return f"{int(whole):,}.{part}" if "," in n else self.dec[plain]
 
     def word(self, w):
         k = w.lower()
@@ -132,6 +189,8 @@ class Inventor:
         def one(m):
             if m.group("date"):
                 return m.group(0)
+            if m.group("dec"):
+                return self.decimal(m.group(0))
             if m.group("num"):
                 return self.number(m.group(0))
             w = m.group(0)
@@ -164,8 +223,8 @@ class Inventor:
         if isinstance(x, int):
             return (-1 if x < 0 else 1) * int(self.number(str(abs(x))))
         if isinstance(x, float):
-            return float(re.sub(r"\d+(?=\.|$)", lambda m: self.number(m.group(0)), repr(abs(x)), count=1)) * (-1 if x < 0 else 1) \
-                if re.fullmatch(r"\d+\.\d+", repr(abs(x))) else x
+            n = repr(abs(x))
+            return (float(self.decimal(n)) if re.fullmatch(r"\d+(?:\.\d+)?(?:e-?\d+)?", n) else x) * (-1 if x < 0 else 1)
         return x
 
     def text(self, s, name=""):

@@ -474,7 +474,7 @@ def cmd_retire(argv):
         d = desk.load(path, prog, {"rows": []}, True)
         if any(r["name"].lower() == name.lower() and not r["off"] for r in d["rows"]):
             raise desk.Fail(f"{name} is on the list")
-        d["rows"].append({"id": max([r["id"] for r in d["rows"]] or [0]) + 1, "name": name[:100], "owner": own[:60], "by": desk.day_of(by).isoformat(), "decision": why[:60], "on": kd.today().isoformat(), "users": [], "data": [], "support": "", "signoff": "",
+        d["rows"].append({"id": desk.new_id(d), "name": name[:100], "owner": own[:60], "by": desk.day_of(by).isoformat(), "decision": why[:60], "on": kd.today().isoformat(), "users": [], "data": [], "support": "", "signoff": "",
                           "seen": [], "off": ""})
         desk.save(path, d, prog)
         print(f"{name}: off by {day(d['rows'][-1]['by'])}. Who still uses it? {prog} retire user \"{name}\" \"WHO\"")

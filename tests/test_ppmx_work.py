@@ -340,6 +340,7 @@ ok(stopped and len(fake.writes) == n2 + 1 and len(optics()) == 1,
 p3 = json.loads(P3.read_text())["proposals"][0]
 ok(p3["status"] == "sending" and len(p3.get("attempt", "")) == 12,
    "the proposal says it was being sent, with an attempt ID", str(p3))
+(kpm.KIT / ".install/state/ppmx-sent.json").unlink()          # as if that hadn't been saved either
 rc, o, e = kp("actions", "apply", "1", "--file", str(P3))
 ok(rc == 2 and "a run stopped while it was sending it" in e and "--again" in e and len(fake.writes) == n2 + 1,
    "a proposal left sending isn't sent again on its own", e)

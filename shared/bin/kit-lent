@@ -147,7 +147,7 @@ def cmd_returns(argv):
         if len(argv) != 1 or not to or not by:
             raise desk.Fail(usage)
         desk.no_secret(argv[0], inside)
-        x = {"id": max([r["id"] for r in d["returns"]] or [0]) + 1, "thing": argv[0][:120], "to": to[:80], "by": desk.day_of(by).isoformat(), "with": [w.strip()[:60] for w in inside.split(",") if w.strip()],
+        x = {"id": desk.new_id(d, "returns"), "thing": argv[0][:120], "to": to[:80], "by": desk.day_of(by).isoformat(), "with": [w.strip()[:60] for w in inside.split(",") if w.strip()],
              "refund": round(desk.number(refund, "--refund", 0, 1_000_000), 2) if refund else None, "on": kd.today().isoformat(), "packed": "", "sent": "", "receipt": "", "refunded": "", "got": None}
         d["returns"].append(x)
     elif what in ("packed", "sent", "refunded", "drop") and len(argv) == 1:

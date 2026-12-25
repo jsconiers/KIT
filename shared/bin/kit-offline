@@ -181,13 +181,24 @@ def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+def untouched(page):
+    """Whether a day's page was last saved when it says it was made."""
+    try:
+        said = re.search(r"Made (\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2})\.", page.read_text(encoding="utf-8"))
+        return bool(said) and abs(page.stat().st_mtime - dt.datetime.strptime(said.group(1), "%d-%b-%Y %H:%M").timestamp()) < 180
+    except (OSError, ValueError):
+        return False
+
+
 def made_in(folder):
     """({name: digest} of what Kit put there, the names of what's yours: added, or changed since)."""
     try:
         got = json.loads((folder / MADE).read_text(encoding="utf-8"))
         got = got if isinstance(got, dict) else {}
-    except (OSError, ValueError):                  # made before 1.9.3: its page is Kit's, and the rest is kept
-        got = {"day.html": digest(folder / "day.html")} if (folder / "day.html").is_file() else {}
+    except FileNotFoundError:                      # made before 1.9.3: its page is Kit's when it was never saved again since
+        got = {"day.html": digest(folder / "day.html")} if untouched(folder / "day.html") else {}
+    except (OSError, ValueError):                  # it can't say what's Kit's, so it's all yours
+        got = {}
     here = [p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() or p.is_symlink()]
     return got, sorted(n for n in here if n not in (MADE, ".DS_Store") and ((folder / n).is_symlink() or got.get(n) != digest(folder / n)))
 
@@ -255,7 +266,7 @@ def cmd_remove(argv):
             continue
         kept += 1
         for x in sorted(p.rglob("*"), reverse=True):
-            if x.is_file() and not x.is_symlink() and x.relative_to(p).as_posix() not in yours:
+            if x.is_file() and not x.is_symlink() and x.relative_to(p).as_posix() not in yours and x.name != MADE:
                 x.unlink()
             elif x.is_dir() and not any(x.iterdir()):
                 x.rmdir()

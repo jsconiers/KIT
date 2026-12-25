@@ -43,6 +43,30 @@
    "T40": "A short gap can break JSON output",
    "T41": "A chain of close starts hides a scheduling conflict",
    "U01": "Undoing a session can erase an edit made in between"
+  },
+  "1.9.3": {
+   "S02": "Private command values in support archives",
+   "V12": "Exact decimal values survive support substitution",
+   "T01": "Record cleanup ignores project holds",
+   "T02": "The selected retention action can change after review",
+   "T04": "Undo can reverse another writer's completed change",
+   "T05": "Rebuilding an offline day removes owner files",
+   "T06": "An unreadable review score can still permit consent",
+   "T14": "Undo numbers can move between preview and approval",
+   "V01": "The JSON launcher can run a command twice",
+   "V02": "A PPM Express preview can point to another proposal",
+   "V03": "Two callers can create the same external task",
+   "V04": "Undo restores permission to repeat a completed PPM action",
+   "V05": "An unreadable pending delivery can be replaced",
+   "V07": "Rollback can convert records before validating the backup",
+   "V08": "A failed release read can become a deletion",
+   "V09": "An edit made during installation can disappear",
+   "V10": "A failed conversion receipt allows a second conversion",
+   "V11": "Asking for help can resume scheduled operations",
+   "V13": "A stale run lock can point to an unrelated process",
+   "V14": "A missing undo copy leaves a partly restored group",
+   "V15": "The confirmation for a selected run drops its mode",
+   "V16": "An update can report success after a conversion fails"
   }
  }
 }

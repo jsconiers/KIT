@@ -67,10 +67,40 @@ def marks(texts, inv):
          if len(n.replace(",", "")) >= 5}
 
 
-def leftovers(entries, originals, inv):
+def names(words, source):
+    """The small words among a command's values that are somebody's name there: "Will" anywhere, and another one written with a capital
+    where a sentence wouldn't have it ("An Nguyen", "Pat So")."""
+    out, place, option = set(), 0, ""
+    for w in words:
+        m = OPTION.match(w)
+        v = m.group(2) or "" if m else "" if re.match(r"^-[A-Za-z]$", w) else w[2:] if re.match(r"^-[A-Za-z]", w) else w
+        if v and not (not m and declared(v, source, 0 if option else place)):
+            said = re.findall(kit_invent.WORD, v)
+            for i, x in enumerate(said):
+                if x.lower() in kit_invent.SMALL and (x == "Will" or x.lower() == "will" and len(said) == 1 or x[0].isupper() and x.lower() not in ("a", "the")
+                                                      and (i or len(said) == 1 or said[1][0].isupper())):
+                    out.add(x.lower())
+        place, option = place + (0 if m or w.startswith("-") else 1) if not option else place, w if m and m.group(2) is None else ""
+    return out
+
+
+def points(texts):
+    """{size: as written} of the numbers with a decimal point and four digits or more: 11.7891, 11.78910 and 1.17891e1 are one."""
+    out = {}
+    for t in texts:
+        for n in re.findall(r"(?<![\w.])\d[\d,]*\.\d+(?:[eE][-+]?\d+)?(?!\w|\.\d)", re.sub(kit_invent.DATE, " ", t)):
+            if len(re.sub(r"\D", "", re.split("[eE]", n)[0]).strip("0")) >= 4:
+                out.setdefault(float(n.replace(",", "")), n)
+    return out
+
+
+def leftovers(entries, originals, inv, fixed=""):
+    """FIXED is the wording every bundle has: a small word that was typed as somebody's name isn't looked for in that."""
     words, numbers = marks(originals, inv)
-    out = []
+    out, dots, ours = [], points(originals), {ln.strip() for ln in fixed.splitlines()}
     for name, text in entries.items():
+        out += [(name, n) for x, n in sorted(points([text]).items()) if x in dots]
+        text = "\n".join(ln for ln in text.split("\n") if ln.strip() not in ours)
         whole = name + "\n" + text
         have = {w.lower(): w for w in re.findall(kit_invent.WORD, whole)}
         out += [(name, have[w]) for w in sorted(set(have) & words)]

@@ -229,6 +229,10 @@ def cmd_stop(argv):
         return 0
     if not run.pid.isdigit() or int(run.pid) < 2:
         raise desk.Fail(f"the {run.mode} run's lock doesn't say which program it is; nothing was stopped")
+    other = kit_runs.whose(run)
+    if other:
+        raise desk.Fail(f"the {run.mode} run's lock names program {run.pid}, but {other}. Nothing was stopped"
+                        + ("; the next run clears that lock by itself" if "number" in other or "isn't" in other else ""))
     pids = family(int(run.pid))
     if not yes:
         print(f"The {run.mode} run has gone for {minutes((time.time() - run.since) / 60)}, with {desk.plural(len(pids), 'program')}. Nothing was stopped: add --yes to end it.")

@@ -49,7 +49,7 @@ def cmd_waiting(argv):
         d = desk.load(path, prog, {"rows": []}, write=True)
         x = next((r for r in d["rows"] if not r["done"] and r["what"].lower() == what.lower()), None)
         if not x:
-            x = {"id": max([r["id"] for r in d["rows"]] or [0]) + 1, "what": what[:200], "since": kd.today().isoformat(), "done": ""}
+            x = {"id": desk.new_id(d), "what": what[:200], "since": kd.today().isoformat(), "done": ""}
             d["rows"].append(x)
         if since:
             x["since"] = desk.day_of(since, past=True).isoformat()
@@ -263,7 +263,7 @@ def cmd_reuse(argv):
         if not what or not where or hours is None:
             raise desk.Fail('kit-wins reuse add "WHAT WAS REUSED" --in "THE DESIGN" --hours 12 [--cost 4000] [--basis "WHAT IT TOOK LAST TIME"] [--on DATE]')
         d = desk.load(path, prog, {"rows": []}, write=True)
-        x = {"id": max([r["id"] for r in d["rows"]] or [0]) + 1, "what": what[:160], "in": where[:160], "hours": desk.number(hours, "--hours", 0, 10000),
+        x = {"id": desk.new_id(d), "what": what[:160], "in": where[:160], "hours": desk.number(hours, "--hours", 0, 10000),
              "cost": desk.number(cost, "--cost") if cost else 0, "kind": (src or "")[:40], "basis": (why or "")[:200],
              "on": (desk.day_of(on, past=True) if on else kd.today()).isoformat()}
         if any((r["what"].lower(), r["in"].lower()) == (x["what"].lower(), x["in"].lower()) for r in d["rows"]):

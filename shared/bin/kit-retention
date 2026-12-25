@@ -10,7 +10,8 @@
   kit-retention release PROJECT        end a project's hold
   kit-retention holds                  list active holds
   kit-retention holds --brief          one line for the morning brief (empty when there are none)
-  kit-retention sweep [N ... --yes]    records inside Kit's desks that are finished and past their keep period (1.9.2):
+  kit-retention sweep [N ... --plan ID --yes]
+                                       records inside Kit's desks that are finished and past their keep period (1.9.2):
                                        a settled thread after two years, a returned loan after one. Proposed by desk;
                                        with --yes the ones you number are archived or deleted: the ones you saw, and if
                                        any has changed since, nothing is. A hold keeps a record too. Your own rules go in
@@ -50,6 +51,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_holds  # noqa: E402
+import kit_ledger  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 RULES = KIT / "memory/context/retention.json"
@@ -71,7 +73,9 @@ def load_rules():
     return cfg
 
 
-def load_holds():
+def load_holds(change=False):
+    if change:
+        kit_ledger.hold(HOLDS, desk="kit-retention holds")     # a sweep that's going finishes first
     try:
         return kit_holds.read(KIT)
     except kit_holds.Unreadable as e:
@@ -202,7 +206,7 @@ def cmd_hold(project, reason):
         sys.exit("kit-retention: a project name is letters, digits, dots, hyphens, or underscores")
     if not reason:
         sys.exit("kit-retention: a hold needs --reason, for example the matter or who asked")
-    holds = load_holds()
+    holds = load_holds(True)
     holds[project] = {"since": f"{now():%d-%b-%Y}", "reason": reason}
     save_holds(holds)
     print(f"kit-retention: {project} is under legal hold ({reason}). None of its files will be disposed of.")
@@ -210,7 +214,7 @@ def cmd_hold(project, reason):
 
 
 def cmd_release(project):
-    holds = load_holds()
+    holds = load_holds(True)
     if project not in holds:
         sys.exit(f"kit-retention: {project} isn't under hold")
     del holds[project]

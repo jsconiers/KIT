@@ -4,12 +4,14 @@
                           settings.json) as it was, just before the first time it's written over, renamed over, moved, or
                           deleted. A run that changes nothing leaves nothing behind
   none(why)               this run keeps no copies: for a command whose job is to forget something (an address, an old note)
-  forget(*paths)          drop every copy already kept of the files under those paths too, and keep none this run
+  forget(*paths)          drop every copy already kept of the files under those paths too, and keep none this run; HOLDING: only the copies
+                          with one of those words in them; NAMES: the files' names go from the list as well
   entries(kit)            [{"id", "at", "what", "scheduled", "files": [{"path", "before", "after", "copy"}]}], newest first; a command and
                           the ones it ran are one entry
   sessions(kit, runs=False)       the same, a whole conversation (or scheduled run) to an entry (1.9.3)
   put_back(kit, entry, anyway=False)   ([put back], [left alone, with why]). A file something else changed since, or in between Kit's
-                          own changes, is left alone, unless ANYWAY
+                          own changes, is left alone, unless ANYWAY. Every copy is looked at before the first file is touched, and
+                          if one can't be written the ones before it go back: all of an entry, or none of it (1.9.3)
   prune(kit)              forget the ones older than UNDO_DAYS (14), or past 400
 
 The copies are in .install/undo/, readable only by you, never in Kit's history, a backup, a brief, a text, or a chat. What Kit keeps
@@ -20,8 +22,10 @@ caches, databases, files over 5 MB, and changes made by the shell scripts or by 
 It uses Python's own audit events, so a command doesn't have to say what it's about to change. Standard library only.
 """
 import atexit
+import builtins
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import re
@@ -29,6 +33,7 @@ import shutil
 import sys
 import threading
 import time
+import weakref
 
 MAX_FILE, MAX_RUN, KEEP = 5_000_000, 60_000_000, 400
 # On Windows a folder made with 0o700 gets its own access list instead of its parent's, which is already yours alone.
@@ -37,6 +42,7 @@ SKIP_TOP = {".git", "node_modules"}
 SKIP_INSTALL = {"undo", "logs", "cache", "tmp", "backups", "releases", "snapshots", "PAUSED", "library", "tests"}
 SKIP_NAME = re.compile(r"(?:\.tmp|\.lock|\.pyc|\.db|\.db-\w+|\.sqlite\d?|\.log|\.pid|\.sock|~)$|\.tmp\.|^\.~|__pycache__")
 LOCAL_ONLY = re.compile(r"^\.install/textback/\.?sent-texts")          # kept for days only, on this computer only (1.9.3)
+SENT = re.compile(r"^\.install/state/ppmx-sent\.json")                 # what another system has already been told can't be taken back here
 SKIP_BRIEF = re.compile(r"^briefs/(?:extra-|audience-|sections-|preview-|steps-|.*\.tmp$)")
 _run = None
 
@@ -99,7 +105,7 @@ class Run:
         rel = full[len(self.kit) + 1:].replace(os.sep, "/")
         parts = rel.split("/")
         if parts[0] in SKIP_TOP or parts[0] == ".install" and (len(parts) < 2 or parts[1] in SKIP_INSTALL) or SKIP_NAME.search(rel) \
-                or SKIP_BRIEF.match(rel) or LOCAL_ONLY.match(rel) or rel.startswith("letters/signature"):      # your signature is never copied
+                or SKIP_BRIEF.match(rel) or LOCAL_ONLY.match(rel) or SENT.match(rel) or rel.startswith("letters/signature"):      # your signature is never copied
             return None
         return rel
 
@@ -137,7 +143,8 @@ class Run:
 
     # What each write of this run's did, [when, the file before it, the file after it], so that a change something else made between
     # them, or before the run ended, isn't taken for this run's (1.9.3). A rename is exact: what's moved into place is what it'll be.
-    # After an open, the contents are looked at before the next write, before a program is started, and at the end.
+    # After an open, they're looked at as the file is closed, so that what another program writes there a moment later isn't taken for
+    # this run's. One this run never saw closed is looked at before the next write, before a program is started, and at the end.
     def _real(self, rel):
         return self.settings if rel == "~settings.json" else os.path.join(self.kit, rel)
 
@@ -148,6 +155,9 @@ class Run:
         if "open" not in row:
             return
         ino, look, now, step = row.pop("open"), row.pop("look", None), self.digest(rel), row["steps"][-1]
+        if "closed" in row:
+            step[2] = row.pop("closed")
+            return
         try:
             other = ino is not None and os.stat(self._real(rel)).st_ino != ino
         except OSError:
@@ -177,6 +187,45 @@ class Run:
                 row["open"] = os.stat(self._real(rel)).st_ino
             except OSError:
                 row["open"] = None
+
+    def opened(self, f, name):
+        """F is open for writing: when it's closed, what's in it then is what this run wrote."""
+        if self.off or getattr(self.busy, "on", False):
+            return
+        self.busy.on = True
+        try:
+            if isinstance(name, int):                   # by its number, after os.open
+                at = os.fstat(name)
+                rel = next((k for k, r in self.seen.items() if "open" in r and self.same(k, at)), None)
+            else:
+                rel = self.wanted(os.path.abspath(os.fsdecode(name)))
+            if rel not in self.seen or "open" not in self.seen[rel]:
+                return
+            shut, me = type(f).close, weakref.ref(f)     # never F itself: a file nobody closes is closed when nothing holds it any more
+
+            def closing():
+                f = me()
+                if f.closed:
+                    return
+                shut(f)
+                row = self.seen.get(rel, {})
+                if "open" in row:
+                    was, self.busy.on = getattr(self.busy, "on", False), True
+                    try:
+                        row["closed"] = self.digest(rel)
+                    finally:
+                        self.busy.on = was
+            f.close = closing
+        except Exception:  # noqa: BLE001 - quiet: as in hook(), below
+            pass
+        finally:
+            self.busy.on = False
+
+    def same(self, rel, at):
+        try:
+            return os.path.samestat(os.stat(self._real(rel)), at)
+        except OSError:
+            return False
 
     def look(self):
         """Before another program starts: what the files opened for writing hold now. One still being added to only grows."""
@@ -273,6 +322,19 @@ def watch():
     _run = Run(kit)
     atexit.register(_run.finish)
     sys.addaudithook(_run.hook)
+    _see_closes(_run)
+
+
+def _see_closes(run):
+    real = io.open
+
+    def opening(file, mode="r", *more, **named):
+        f = real(file, mode, *more, **named)
+        if isinstance(mode, str) and re.search(r"[wax+]", mode):
+            run.opened(f, file)
+        return f
+    opening.__doc__, opening.__name__ = real.__doc__, "open"
+    io.open = builtins.open = opening
 
 
 def none(why=""):
@@ -282,11 +344,12 @@ def none(why=""):
         shutil.rmtree(_run.dir, ignore_errors=True)
 
 
-def forget(*prefixes, kit=None):
+def forget(*prefixes, kit=None, holding=(), names=False):
     """Drop every copy kept of the files under PREFIXES (in Kit's folder), this run's included, and keep none from here on: for a
-    command that takes someone's details off the record."""
+    command that takes someone's details off the record. HOLDING: only the copies with one of those words in them. NAMES: the files go
+    from the lists too, when it's their names that say it. Returns how many copies couldn't be taken away."""
     none()
-    top = folder(kit)
+    top, stuck, words = folder(kit), 0, [w.encode("utf-8") for w in holding if w]
     for name in os.listdir(top) if os.path.isdir(top) else []:
         path = os.path.join(top, name, "entry.json")
         try:
@@ -294,17 +357,38 @@ def forget(*prefixes, kit=None):
                 e = json.load(f)
         except (OSError, ValueError):
             continue
-        hit = [r for r in e["files"] if r.get("copy") and r["path"].startswith(tuple(prefixes))]
+        hit = [r for r in e["files"] if r["path"].startswith(tuple(prefixes)) and (r.get("copy") or names)]
+        if holding:
+            hit = [r for r in hit if r.get("copy") and _has(os.path.join(top, name, r["copy"]), words)]
         for r in hit:
             try:
-                os.remove(os.path.join(top, name, r["copy"]))
-            except OSError:
+                if r.get("copy"):
+                    os.remove(os.path.join(top, name, r["copy"]))
+            except FileNotFoundError:
                 pass
+            except OSError:
+                stuck += 1
+                continue
             r.update(copy=None, before="forgotten since")
         if hit:
+            if names:
+                e["files"] = [r for r in e["files"] if r not in hit or r.get("copy")]
+                if not e["files"]:
+                    shutil.rmtree(os.path.join(top, name), ignore_errors=True)
+                    continue
             with open(os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
                 f.write(json.dumps(e, indent=1) + "\n")
             os.replace(path + ".tmp", path)
+    return stuck
+
+
+def _has(path, words):
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return True                                     # it can't be looked at, so it goes
+    return any(w in raw for w in words)
 
 
 def _mixed(steps):
@@ -375,40 +459,67 @@ def sessions(kit=None, runs=False):
 
 
 def put_back(kit, entry, anyway=False):
-    kit, done, left = str(kit or _kit()), [], []
-    for r in entry["files"]:
+    kit, todo, left, bad = str(kit or _kit()), [], [], []
+    for r in entry["files"]:                            # all of them looked at before the first is touched (1.9.3)
         real = os.path.realpath(os.path.expanduser("~/.claude/settings.json")) if r["path"] == "~settings.json" else os.path.join(kit, r["path"])
         shown = "Claude Code's settings" if r["path"] == "~settings.json" else r["path"]
         now = _sha(real)
         if now == r["before"]:
             left.append((shown, "it's already the way it was"))
-            continue
-        if now != r["after"] and not anyway:
+        elif now != r["after"] and not anyway:
             left.append((shown, "something changed it since"))
-            continue
-        if r.get("mixed") and not anyway:
+        elif r.get("mixed") and not anyway:
             left.append((shown, "something else changed it in between Kit's changes, and that would go too"))
-            continue
-        if r["before"] is not None and not r["copy"]:
+        elif r["before"] is not None and not r["copy"]:
             left.append((shown, "no copy was kept (" + str(r["before"]) + ")"))
-            continue
-        if r["before"] is None:
-            os.remove(real)                             # this run's own copy of it is kept, so this can be undone too
-            done.append((shown, "taken away: it was new"))
-            continue
-        with open(os.path.join(folder(kit), r["dir"], r["copy"]), "rb") as f:
-            raw = f.read()
-        if hashlib.sha256(raw).hexdigest() != r["before"]:
-            left.append((shown, "its copy is damaged"))
-            continue
-        os.makedirs(os.path.dirname(real), exist_ok=True)
-        tmp = os.path.join(os.path.dirname(real), f".{os.path.basename(real)}.{os.getpid()}.tmp")
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
-            f.write(raw)
-        os.chmod(tmp, r.get("mode") or 0o600)
-        os.replace(tmp, real)
-        done.append((shown, "put back"))
+        elif r["before"] is None:
+            todo.append((r, shown, real, None))
+        else:
+            try:
+                with open(os.path.join(folder(kit), r["dir"], r["copy"]), "rb") as f:
+                    raw = f.read()
+            except OSError:
+                bad.append((shown, "its copy is gone"))
+                continue
+            if hashlib.sha256(raw).hexdigest() != r["before"]:
+                bad.append((shown, "its copy is damaged"))
+            else:
+                todo.append((r, shown, real, raw))
+    if bad:
+        return [], left + bad + [(shown, "it goes with the one above, so nothing was put back") for _r, shown, _p, _w in todo]
+    done, undo = [], []
+    for r, shown, real, raw in todo:
+        try:
+            was = None
+            if os.path.exists(real):
+                with open(real, "rb") as f:
+                    was = f.read()
+            if raw is None:
+                os.remove(real)                         # this run's own copy of it is kept, so this can be undone too
+            else:
+                _write(real, raw, r.get("mode") or 0o600)
+            undo.append((real, was, r.get("mode") or 0o600))
+            done.append((shown, "taken away: it was new" if raw is None else "put back"))
+        except OSError as e:
+            stuck = []
+            for at, old, mode in reversed(undo):
+                try:
+                    os.remove(at) if old is None else _write(at, old, mode)
+                except OSError:
+                    stuck.append(os.path.basename(at))
+            why = f"it couldn't be written ({e.strerror or type(e).__name__}), so " + (
+                f"the rest went back, except {', '.join(stuck)}: look at that yourself" if stuck else "nothing was put back")
+            return [], left + [(shown, why)]
     return done, left
+
+
+def _write(real, raw, mode):
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    tmp = os.path.join(os.path.dirname(real), f".{os.path.basename(real)}.{os.getpid()}.tmp")
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(raw)
+    os.chmod(tmp, mode)
+    os.replace(tmp, real)
 
 
 def _drop_local(top, names):

@@ -12,6 +12,7 @@ import pathlib
 import re
 
 FILES = ("legal-holds.json", "holds.json")
+WHERE = "memory/context/legal-holds.json"                    # held (kit_ledger.hold) by whoever changes it, and while a sweep goes on
 TEXT = (".md", ".txt", ".json", ".csv", ".html")
 
 

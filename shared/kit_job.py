@@ -21,6 +21,7 @@ Standard library only.
 import datetime as dt
 import hashlib
 import json
+import os
 import pathlib
 import uuid
 
@@ -74,11 +75,19 @@ def attempt(job, side, channel, result, by):
     job["attempts"].append({"at": stamp(), "side": side, "channel": channel, "result": result, "by": by})
 
 
-def load(path):
-    """The job at PATH, or None when there's none (or it isn't one)."""
+class Unreadable(Exception):
+    """There's a file where a job goes, and what it says can't be read now: it may hold a message that never went."""
+
+
+def load(path, strict=False):
+    """The job at PATH, or None when there's none (or it isn't one). STRICT: one that's there and can't be read raises Unreadable."""
     try:
         job = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        if strict:
+            raise Unreadable(f"{pathlib.Path(path).name}: {type(e).__name__}") from None
         return None
     if not isinstance(job, dict) or job.get("job") != FORMAT or not isinstance(job.get("sides"), dict):
         return None
@@ -115,8 +124,11 @@ def set_aside(path):
                 old.unlink()
         except (OSError, TypeError, ValueError):
             pass
-    job = load(p)
-    if job is None or not left(job):
+    try:
+        job, unread = load(p, strict=True), False
+    except Unreadable:                       # moved as it is, which takes no reading: it may be the only copy of a message (1.9.3)
+        job, unread = {}, True
+    if not unread and (job is None or not left(job)):
         return None
     try:
         made = dt.datetime.fromisoformat(job["made"]).strftime("%Y-%m-%d-%H%M%S")
@@ -129,6 +141,10 @@ def set_aside(path):
         dest = p.with_name(f"{head}@{made}-{n}.job.json")
     # Marked where it is, then moved in one step (1.9.3): a copy made first and the first one taken away after left two jobs for one
     # message when it stopped in between.
+    if unread:
+        p.replace(dest)
+        os.utime(dest)                       # its week starts now
+        return dest
     save(p, dict(job, aside=dt.datetime.now().isoformat(timespec="seconds")))
     p.replace(dest)
     return dest

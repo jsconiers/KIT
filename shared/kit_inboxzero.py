@@ -93,7 +93,7 @@ def cmd_later(argv):
         raise desk.Fail("that day has passed")
     key = kd.norm_subject(subj).lower()
     d["rows"] = [r for r in d["rows"] if r["done"] or r["key"] != key]
-    d["rows"].append({"id": max([r["id"] for r in d["rows"]] or [0]) + 1, "subject": subj[:150], "key": key, "who": (who or "")[:60], "file": fil, "day": when.isoformat() if when else "",
+    d["rows"].append({"id": desk.new_id(d), "subject": subj[:150], "key": key, "who": (who or "")[:60], "file": fil, "day": when.isoformat() if when else "",
                       "on": kd.now().isoformat(timespec="minutes"), "back": "", "done": ""})
     d["rows"] = d["rows"][-400:]
     desk.save(path, d, PROG)

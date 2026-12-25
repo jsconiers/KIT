@@ -108,9 +108,16 @@ def resume(hard, yes):
 def main(argv):
     args = [a for a in argv if a not in ("--hard", "--yes")]
     hard, yes = "--hard" in argv, "--yes" in argv
-    if not args or args[0] in ("-h", "--help", "help"):
+    if not args or args[0] == "help" or "-h" in args or "--help" in args:
         print(__doc__)
         return 0
+    odd = [a for a in args if a.startswith("-") and " " not in a]
+    if odd:
+        print(f"kit-pause: no option {odd[0]}; nothing was changed (kit-pause --help)", file=sys.stderr)
+        return 2
+    if args[0] in ("status", "resume") and len(args) > 1:
+        print(f"kit-pause: kit-pause {args[0]} takes nothing after it; nothing was changed (kit-pause --help)", file=sys.stderr)
+        return 2
     if args[0] == "status":
         return status()
     if args[0] == "resume":

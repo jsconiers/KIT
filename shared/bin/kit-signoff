@@ -389,7 +389,9 @@ def verdicts(proj):
         if r.returncode:
             return {"unread": f"kit-review-loop stopped (exit {r.returncode})"}
         got = json.loads(r.stdout)
-        if not isinstance(got, dict) or not isinstance(got.get("open"), dict):
+        opened = got.get("open") if isinstance(got, dict) else None
+        if not isinstance(opened, dict) or not all(isinstance(opened.get(k), int) and not isinstance(opened.get(k), bool) for k in ("must fix", "should fix")) \
+                or not isinstance(got.get("missing"), list) or not isinstance(got.get("stale"), list):
             return {"unread": "kit-review-loop gave something else than a score"}
         return got
     except subprocess.TimeoutExpired:

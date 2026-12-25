@@ -439,6 +439,7 @@ jobs:
       - name: the 1.9.2 review's findings, and the small additions, on Windows
         run: |
           python tests/test_review_192.py
+          python tests/test_review_193.py
           python tests/test_small_ideas_193.py
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)

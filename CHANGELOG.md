@@ -44,6 +44,20 @@ versions follow [semantic versioning](https://semver.org).
   limit against the release before, pinned build steps, and a monthly map of what no test reaches.
 
 ### Fixed
+- **Second review.** `kit --json` runs a command once, whatever it answers. `--help` anywhere on a command's line is only a question, and
+  `kit-pause` changes nothing over an option it doesn't have.
+- **PPM Express.** The command a list prints names the list and the proposal's own mark, so another one is never sent in its place; two
+  applies at once send one; and what was made is kept where undo can't take it back, so it isn't made twice.
+- **An update** never takes a file it couldn't read for one the release dropped, keeps an edit made while it's going, looks at the whole
+  backup before it turns a record back, and says INCOMPLETE (exit 3) when the records didn't all change shape. A change of shape that was cut
+  off is put back before it's tried again.
+- **A message that never went** isn't written over when its file can't be read for a moment.
+- **`kit-tasks stop`** checks that the program a lock names is really the run.
+- **Undo, all or none.** Every copy is looked at before the first file is touched. The number you saw with `show` is the one `--yes` does, and a
+  write by another program is told from Kit's own as each file is closed.
+- **`kit-retention sweep`** gives each list it shows a name (`--plan`), and no hold can be put on or lifted while it works.
+- **A support example** replaces numbers with a decimal point whole, and a name that's also a small word, like Will.
+- An edited offline page stays yours however often the folder is made or removed, and a new record never gets a dropped one's number.
 - **Undo** puts back only what Kit wrote. A change another program or you made after Kit's, or in between, is left alone and named (`--anyway`
   puts it back too). `--yes` does the change you were shown, even when there's a newer one, and texts sent never get into undo's copies or
   the backup.

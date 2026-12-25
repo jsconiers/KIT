@@ -120,7 +120,7 @@ as PPM Express now has it.
   Read only. It waits out PPM Express's request limit, so a large portfolio takes a few minutes.
 - **`kit-ppmx actions`** reads the meeting scribe's Actions block (actions.py) and proposes, per action, a task
   to create or the matching open task to update (its due date, an assignee when it has none, Completed when
-  the action says it's done). Proposing only reads; `kit-ppmx actions apply N` makes one proposal through the
+  the action says it's done). Proposing only reads; `kit-ppmx actions apply N --file NAME --is MARK` (as `show` prints it) makes one proposal through the
   `create_task` or `update_task` tool, with its audit line, and never makes the same one twice.
 
 ## Settings

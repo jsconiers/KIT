@@ -11,19 +11,24 @@ in reverse, so an older Kit finds its records the way it knows them. Which steps
   status(kit)           [(step, done)]
   before(kit, version)  the last step a Kit of VERSION knows: where to stand before going back to it
   move(kit, to, yes)    run what's needed to stand at step TO (None: all of them; 0: none). A step is all or nothing: every file is
-                        changed in memory and read back first, and a copy of each is kept in .install/backups/formats/. Returns
+                        changed in memory and read back first, and a copy of each is kept in .install/backups/formats/. What it's
+                        about to do is written down before it starts, so one that was cut off is put back before anything else
+                        is done, and never done twice. Returns
                         [(step, "up" or "down", files, [what couldn't be carried back])]
 
 Standard library only.
 """
 import datetime as dt
+import hashlib
 import importlib.util
 import json
 import pathlib
+import tempfile
 
 import kit_save
 
 STATE = ".install/state/formats.json"
+DOING = ".install/state/formats-doing.json"
 
 
 class Step:
@@ -83,7 +88,41 @@ def before(kit, version):
     return max([s.number for s in steps(kit) if s.number < 1000 and n(s.since) <= n(version)] or [0])
 
 
-def _one(kit, step, way):
+def _sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def recover(kit):
+    """A step that was cut off before it was written down as done: its files as they were. Returns the step's number, or None."""
+    kit = pathlib.Path(kit)
+    try:
+        d = json.loads((kit / DOING).read_text(encoding="utf-8"))
+        rows, keep = d["files"], kit / d["keep"]
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Fail(f"{DOING} can't be read, so it can't be told what a step that was cut off had done; nothing was converted")
+    if (d["step"] in done(kit)) == (d["way"] == "up"):              # it was written down as done after all
+        (kit / DOING).unlink()
+        return None
+    back = []
+    for r in rows:
+        p = kit / r["path"]
+        now = _sha(p.read_text(encoding="utf-8")) if p.is_file() else None
+        if now == r["before"]:
+            continue
+        old = (keep / r["path"]).read_text(encoding="utf-8") if (keep / r["path"]).is_file() else None
+        if now != r["after"] or old is None or _sha(old) != r["before"]:
+            raise Fail(f"step {d['step']} was cut off, and {r['path']} has changed since, so it isn't touched. Its copy from before is in {d['keep']}")
+        back.append((p, old))
+    for p, old in back:
+        kit_save.text(p, old)
+    (kit / DOING).unlink()
+    return d["step"]
+
+
+def _one(kit, step, way, record):
+    """RECORD() writes down that it's done; if that fails, everything goes back."""
     kit, fn, plan = pathlib.Path(kit), getattr(step, way), []
     for pat in step.files:
         for p in sorted(kit.glob(pat)):
@@ -96,22 +135,28 @@ def _one(kit, step, way):
             if p.suffix == ".json":
                 json.loads(new)
             plan.append((p, old, new))
-    keep = kit / ".install/backups/formats" / f"{dt.datetime.now():%Y%m%d-%H%M%S}-step{step.number}-{way}"
+    top = kit / ".install/backups/formats"
+    top.mkdir(parents=True, exist_ok=True)
+    keep = pathlib.Path(tempfile.mkdtemp(prefix=f"{dt.datetime.now():%Y%m%d-%H%M%S}-step{step.number}-{way}-", dir=top))
     for p, old, _new in plan:
         kit_save.text(keep / p.relative_to(kit), old, 0o600)
-    put = []
+    names = [p.relative_to(kit).as_posix() for p, _o, _n in plan]
+    kit_save.as_json(kit / DOING, {"step": step.number, "way": way, "keep": keep.relative_to(kit).as_posix(),
+                                   "files": [{"path": n, "before": _sha(o), "after": _sha(w)} for n, (_p, o, w) in zip(names, plan)]}, 0o600)
     try:
-        for p, old, new in plan:
+        for p, _old, new in plan:
             kit_save.text(p, new)
-            put.append((p, old))
-    except OSError:
-        for p, old in put:
-            kit_save.text(p, old)
+        record(len(plan))
+    except BaseException:
+        recover(kit)
         raise
-    return [p.relative_to(kit).as_posix() for p, _o, _n in plan]
+    (kit / DOING).unlink()
+    return names
 
 
 def move(kit, to=None, yes=False):
+    if yes:
+        recover(kit)
     rows, have, out = steps(kit), done(kit), []
     up = [s for s in rows if s.number not in have and (to is None or s.number <= to)]
     down = [s for s in reversed(rows) if to is not None and s.number in have and s.number > to]
@@ -124,14 +169,16 @@ def move(kit, to=None, yes=False):
             if not yes:
                 out.append((s, way, [], []))
                 continue
+            def record(n, s=s, way=way):
+                now = {k: v for k, v in have.items() if k != s.number}
+                if way == "up":
+                    now[s.number] = {"at": dt.datetime.now().isoformat(timespec="seconds"), "files": n}
+                kit_save.as_json(pathlib.Path(kit) / STATE, {"done": {str(k): v for k, v in sorted(now.items())}}, 0o600)
+                have.clear()
+                have.update(now)
             try:
-                files = _one(kit, s, way)
+                files = _one(kit, s, way, record)
             except (ValueError, KeyError, TypeError, AttributeError, OSError) as e:
-                raise Fail(f"step {s.number} ({s.about}) stopped before it changed anything: {type(e).__name__}: {e}")
-            if way == "up":
-                have[s.number] = {"at": dt.datetime.now().isoformat(timespec="seconds"), "files": len(files)}
-            else:
-                have.pop(s.number, None)
-            kit_save.as_json(pathlib.Path(kit) / STATE, {"done": {str(k): v for k, v in sorted(have.items())}}, 0o600)
+                raise Fail(f"step {s.number} ({s.about}) stopped, and nothing was changed: {type(e).__name__}: {e}")
             out.append((s, way, files, list(_lost)))
     return out

@@ -23,8 +23,11 @@ projects), and create or update them, each change approved by you.
                               meeting actions into PPM Express: from minutes (or briefs/pending-actions.md),
                               propose a task to create or update for each action, and save the proposals.
                               Read only
-  kit-ppmx actions apply N    make proposal N, and only it; Claude Code asks first (show lists them; map
-                              SLUG PROJECT says which PPM Express project a library project is)
+  kit-ppmx actions apply N --file NAME --is MARK
+                              make proposal N, and only it; Claude Code asks first. show lists them, with the whole
+                              command: MARK is that proposal's own, so another one is never sent in its place. What
+                              was made is also kept apart from the proposals, where kit-undo can't take it back
+                              (map SLUG PROJECT says which PPM Express project a library project is)
 
 Works on macOS and Windows. Settings: PPMX_BASE_URL (https://<host>/@<tenant>/v1.0, from PPM Express >
 Automation) and the other PPMX_* settings in shared/ppmx/README.md, from the environment or Kit's config
@@ -43,6 +46,7 @@ Exit codes: 0 fine, 1 PPM Express refused or failed, 2 not set up (no address or
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -52,6 +56,7 @@ import urllib.parse
 
 SHARED = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SHARED))
+import kit_ledger  # noqa: E402
 import kit_save  # noqa: E402
 import kit_secrets  # noqa: E402
 from ppmx import __version__  # noqa: E402
@@ -550,6 +555,7 @@ def cmd_pulse(env, argv):
 # ---------------------------------------------------------------- meeting actions into PPM Express
 
 CURRENT = WORK_DIR / "actions-current"                  # the proposals file the last `kit-ppmx actions` made
+SHOWN = WORK_DIR / "actions-shown"                      # the one looked at last
 TASK_TOOLS = {"create_task": {"project_id", "name", "fields"}, "update_task": {"project_id", "task_id", "fields"}}
 UNCONFIRMED = ("couldn't confirm", "accepted the change but")
 
@@ -575,6 +581,31 @@ def load_proposals(name=None):
     return f, json.loads(f.read_text(encoding="utf-8"))
 
 
+def mark_of(p):
+    """A proposal's own mark: what it would change, and nothing about its place in a list."""
+    return hashlib.sha256(json.dumps([p.get("tool"), p.get("args")], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:8]
+
+
+SENT = KIT / ".install" / "state" / "ppmx-sent.json"     # kit_undo never touches it: undoing a file here undoes nothing there
+
+
+def sent_before(p, made):
+    """The record of this same change being sent, or None. An update can rightly be made again from a later list."""
+    d = kit_ledger.load(SENT, {}, desk="kit-ppmx")
+    return next((r for r in reversed(d.get("rows", [])) if r["is"] == mark_of(p) and (p["kind"] == "create" or r.get("list") == made)
+                 and r["state"] != "failed"), None)
+
+
+def note_sent(p, name, made):
+    with kit_ledger.edit(SENT, {}, desk="kit-ppmx") as d:
+        rows = d.setdefault("rows", [])
+        row = next((r for r in rows if r["attempt"] == p["attempt"]), None)
+        if row is None:
+            row = {"attempt": p["attempt"], "is": mark_of(p), "from": name, "list": made, "kind": p["kind"]}
+            rows.append(row)
+        row.update(state=p["status"], id=p.get("result_id"), at=datetime.datetime.now().isoformat(timespec="seconds"))
+
+
 def project_map():
     try:
         value = json.loads(PROJECT_MAP.read_text(encoding="utf-8-sig"))
@@ -592,7 +623,10 @@ def show_proposals(f, data):
                                                   else ""))
     todo = [p["n"] for p in data["proposals"] if p.get("status") == "proposed" and p["kind"] in ("create", "update")]
     if todo:
-        print(f"To make one, say which (one at a time; Claude Code asks before each): kit-ppmx actions apply {todo[0]}")
+        first = next(p for p in data["proposals"] if p["n"] == todo[0])
+        print(f"To make one (one at a time; Claude Code asks before each): kit-ppmx actions apply {todo[0]} --file {f.stem[len('actions-'):]} --is {mark_of(first)}")
+        if len(todo) > 1:
+            print("  the others' marks: " + ", ".join(f"{p['n']} {mark_of(p)}" for p in data["proposals"] if p["n"] in todo[1:]))
 
 
 def cmd_actions(env, argv):
@@ -602,15 +636,17 @@ def cmd_actions(env, argv):
         a = ap.parse_args(argv[1:])
         f, data = load_proposals(a.file)
         show_proposals(f, data)
+        private_write(SHOWN, f.name + "\n")
         return 0
     if argv[:1] == ["apply"]:
         ap = argparse.ArgumentParser(prog="kit-ppmx actions apply")
         ap.add_argument("n", type=int, help="the proposal's number (one at a time)")
         ap.add_argument("--file")
+        ap.add_argument("--is", dest="mark", help="the proposal's mark, from show: it stops if N is another one now")
         ap.add_argument("--again", action="store_true",
                         help="send a change PPM Express didn't confirm once more, after you've checked it isn't there")
         a = ap.parse_args(argv[1:])
-        return apply_proposal(env, a.n, a.file, a.again)
+        return apply_proposal(env, a.n, a.file, a.again, a.mark)
     if argv[:1] == ["map"]:
         if len(argv) != 3:
             print('kit-ppmx: kit-ppmx actions map SLUG "PROJECT NAME or ID"', file=sys.stderr)
@@ -671,6 +707,7 @@ def cmd_actions(env, argv):
     print(f"kit-ppmx: {len(acts)} action(s) in {src.name}" + (f", {dropped} dropped and left out" if dropped else "")
           + ". Nothing has changed in PPM Express.")
     show_proposals(out, data)
+    private_write(SHOWN, out.name + "\n")
     for p in props:
         if p["kind"] == "no-project" and p.get("slug"):
             print(f'  (for "{p["slug"]}": kit-ppmx actions map {p["slug"]} "PROJECT NAME", then run this again)')
@@ -678,59 +715,32 @@ def cmd_actions(env, argv):
     return 0
 
 
-def apply_proposal(env, n, name=None, again=False):
+def apply_proposal(env, n, name=None, again=False, mark=None):
     """Make one proposal in PPM Express, through the same tool the MCP server runs (and its audit line). Only a
-    task's create or update, as proposed; never one that was made, or that may have been, unless --again."""
-    f, data = load_proposals(name)
-    p = next((x for x in data["proposals"] if x.get("n") == n), None)
-    if not p:
-        print(f"kit-ppmx: there's no proposal {n} in {f.name}", file=sys.stderr)
+    task's create or update, as proposed; never one that was made, or that may have been, unless --again. It's
+    claimed under a lock before it's sent, so two of these at once send it once."""
+    f, _data = load_proposals(name)
+    seen = SHOWN.read_text(encoding="utf-8").strip() if SHOWN.is_file() else ""
+    if not name and seen and seen != f.name:
+        print(f"kit-ppmx: the list you looked at last is {seen}, and the newest is {f.name}. Say which: "
+              f"kit-ppmx actions show --file {seen[len('actions-'):-len('.json')]}", file=sys.stderr)
         return 2
-    if p.get("kind") not in ("create", "update"):
-        print(f"kit-ppmx: proposal {n} has nothing to make: {p.get('says')}", file=sys.stderr)
+    try:                                             # one at a time, from the look at the list to the result
+        with kit_ledger.locked(WORK_DIR / "actions-apply", desk="kit-ppmx", wait=2):
+            return send(env, f, n, again, mark)
+    except kit_ledger.LedgerBusy:
+        print("kit-ppmx: another proposal is being sent now, so nothing was sent. Try again when it's done", file=sys.stderr)
         return 2
-    tool, args = p.get("tool"), p.get("args")
-    if tool not in TASK_TOOLS or not isinstance(args, dict) or not set(args) <= TASK_TOOLS[tool] \
-            or tool != {"create": "create_task", "update": "update_task"}[p["kind"]]:
-        print(f"kit-ppmx: proposal {n} in {f.name} isn't a task change as kit-ppmx proposes them (was the file "
-              "edited?); propose again with kit-ppmx actions", file=sys.stderr)
-        return 2
-    if p.get("status") == "applied":
-        print(f"kit-ppmx: proposal {n} was made already ({p.get('result_id') or 'see PPM Express'})", file=sys.stderr)
-        return 2
-    maybe = p.get("status") in ("unconfirmed", "sending")
-    if maybe and not again:
-        why = ("a run stopped while it was sending it" if p["status"] == "sending" else
-               "it didn't confirm last time")
-        print(f"kit-ppmx: PPM Express may already have proposal {n} ({why}). Check there; if it isn't, "
-              f"kit-ppmx actions apply {n} --again", file=sys.stderr)
-        return 2
-    got = ready(env)
-    if not got:
-        return 2
-    settings, token = got
-    if maybe and p["kind"] == "create":   # it may be there already: look before a second create
-        try:
-            found = made_task(settings, token, args)
-        except PPMXError as e:
-            print(f"kit-ppmx: couldn't check PPM Express for proposal {n} ({e}), so nothing was sent", file=sys.stderr)
-            return 1
-        if found:
-            p.update(status="applied", result_id=found, applied=datetime.datetime.now().isoformat(timespec="seconds"),
-                     error="found in PPM Express after a send that wasn't confirmed; not sent again")
-            private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
-            print(f"kit-ppmx: PPM Express already has it (ID {found}); marked made, and nothing was sent")
-            return 0
-    # Before anything is sent, the proposal says it's being sent: a run that stops after PPM Express takes the change
-    # (and before the result is saved) leaves "sending", which the next apply treats as unconfirmed.
-    p.update(status="sending", attempt=os.urandom(6).hex(), sending=datetime.datetime.now().isoformat(timespec="seconds"))
-    try:
-        private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
-    except OSError as e:
-        print(f"kit-ppmx: couldn't note that proposal {n} is being sent ({e}), so nothing was sent", file=sys.stderr)
-        return 1
+
+
+def send(env, f, n, again, mark):
+    with kit_ledger.locked(f, desk="kit-ppmx"):
+        rc, got = claim(env, f, n, again, mark)
+    if rc is not None:
+        return rc
+    p, made, settings, token = got
     print(f"kit-ppmx: making {n} from {f.name}: {p['says']}")
-    good, text = call(settings, token, tool, args, tables_for(settings), via="kit-ppmx actions apply")
+    good, text = call(settings, token, p["tool"], p["args"], tables_for(settings), via="kit-ppmx actions apply")
     if good:
         res = json.loads(text)
         p.update(status="applied", result_id=res.get("id"), applied=datetime.datetime.now().isoformat(timespec="seconds"))
@@ -742,8 +752,79 @@ def apply_proposal(env, n, name=None, again=False):
     else:
         p.update(status="failed", error=text[:300])
         print(f"kit-ppmx: PPM Express didn't make it: {text}", file=sys.stderr)
-    private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
+    note_sent(p, f.name, made)
+    with kit_ledger.locked(f, desk="kit-ppmx"):              # the list may have been made again meanwhile: only this attempt's row
+        data = json.loads(f.read_text(encoding="utf-8"))
+        row = next((x for x in data["proposals"] if x.get("attempt") == p["attempt"]), None)
+        if row is not None:
+            row.clear()
+            row.update(p)
+            private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
     return 0 if good else 1
+
+
+def claim(env, f, n, again, mark):
+    """(an exit code, None), or (None, (the proposal, when its list was made, settings, token)) with the proposal marked as being sent."""
+    data = json.loads(f.read_text(encoding="utf-8"))
+    p = next((x for x in data["proposals"] if x.get("n") == n), None)
+    if not p:
+        print(f"kit-ppmx: there's no proposal {n} in {f.name}", file=sys.stderr)
+        return 2, None
+    if p.get("kind") not in ("create", "update"):
+        print(f"kit-ppmx: proposal {n} has nothing to make: {p.get('says')}", file=sys.stderr)
+        return 2, None
+    tool, args = p.get("tool"), p.get("args")
+    if tool not in TASK_TOOLS or not isinstance(args, dict) or not set(args) <= TASK_TOOLS[tool] \
+            or tool != {"create": "create_task", "update": "update_task"}[p["kind"]]:
+        print(f"kit-ppmx: proposal {n} in {f.name} isn't a task change as kit-ppmx proposes them (was the file "
+              "edited?); propose again with kit-ppmx actions", file=sys.stderr)
+        return 2, None
+    if mark and mark != mark_of(p):
+        print(f"kit-ppmx: proposal {n} in {f.name} isn't the one with the mark {mark} any more. Nothing was sent; look again: "
+              f"kit-ppmx actions show --file {f.stem[len('actions-'):]}", file=sys.stderr)
+        return 2, None
+    was = sent_before(p, data.get("made"))
+    if was and (p.get("status") in ("proposed", "failed") or was["state"] == "applied" and p.get("status") != "applied"):          # the list was put back or made again, and PPM Express wasn't
+        p.update(status=was["state"], result_id=was.get("id"), attempt=was["attempt"])
+        private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
+    if p.get("status") == "applied":
+        print(f"kit-ppmx: proposal {n} was made already ({p.get('result_id') or 'see PPM Express'})", file=sys.stderr)
+        return 2, None
+    maybe = p.get("status") in ("unconfirmed", "sending")
+    if maybe and not again:
+        why = ("a run stopped while it was sending it" if p["status"] == "sending" else
+               "it didn't confirm last time")
+        print(f"kit-ppmx: PPM Express may already have proposal {n} ({why}). Check there; if it isn't, "
+              f"kit-ppmx actions apply {n} --again", file=sys.stderr)
+        return 2, None
+    got = ready(env)
+    if not got:
+        return 2, None
+    settings, token = got
+    if maybe and p["kind"] == "create":   # it may be there already: look before a second create
+        try:
+            found = made_task(settings, token, args)
+        except PPMXError as e:
+            print(f"kit-ppmx: couldn't check PPM Express for proposal {n} ({e}), so nothing was sent", file=sys.stderr)
+            return 1, None
+        if found:
+            p.update(status="applied", result_id=found, applied=datetime.datetime.now().isoformat(timespec="seconds"),
+                     error="found in PPM Express after a send that wasn't confirmed; not sent again")
+            if p.get("attempt"):
+                note_sent(p, f.name, data.get("made"))
+            private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
+            print(f"kit-ppmx: PPM Express already has it (ID {found}); marked made, and nothing was sent")
+            return 0, None
+    # Before anything is sent, the proposal says it's being sent: a run that stops after PPM Express takes the change
+    # (and before the result is saved) leaves "sending", which the next apply treats as unconfirmed.
+    p.update(status="sending", attempt=os.urandom(6).hex(), sending=datetime.datetime.now().isoformat(timespec="seconds"))
+    try:
+        note_sent(p, f.name, data.get("made"))
+        private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
+    except (OSError, kit_ledger.LedgerError) as e:
+        print(f"kit-ppmx: couldn't note that proposal {n} is being sent ({e}), so nothing was sent", file=sys.stderr)
+        return 1, None
+    return None, (p, data.get("made"), settings, token)
 
 
 def made_task(settings, token, args):

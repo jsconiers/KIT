@@ -816,11 +816,17 @@ def main(argv=None):
                     "its text)")
                 job_path = None
         if job_path:
-            kept = kit_job.set_aside(job_path)   # an earlier run's, unfinished: this one never writes over it
+            try:
+                kept = kit_job.set_aside(job_path)   # an earlier run's, unfinished: this one never writes over it
+            except OSError as ex:
+                say(f"the last {a.mode} delivery's job can't be moved ({ex.strerror or type(ex).__name__}), so it stays, and this "
+                    "delivery doesn't keep its own (the runner keeps its text)")
+                kept = job_path = None
             if kept:
                 say(f"an earlier {a.mode} text hasn't all gone, so it's kept: kit-unsent lists it as "
                     f"{kit_job.key_of(kept)}")
-            kit_job.save(job_path, job)      # frozen before anything goes: a resend sends exactly these
+            if job_path:
+                kit_job.save(job_path, job)  # frozen before anything goes: a resend sends exactly these
         sent = send_sides(job, [s for s, v in job["sides"].items() if v["state"] == "pending"], cfg,
                           a.channels if not split else None, ctx, job_path, "run")
 

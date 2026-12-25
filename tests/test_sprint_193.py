@@ -187,8 +187,8 @@ try:
     if not WIN:
         child = tmp / "child.txt"
         (tmp / "grand.py").write_text(f"import time, pathlib\ntime.sleep(4)\npathlib.Path({str(child)!r}).write_text('x')\n")
-        (tmp / "parent.py").write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, {str(tmp / 'grand.py')!r}])\ntime.sleep(60)\n")
-        r = subprocess.Popen([sys.executable, str(tmp / "parent.py")])
+        (tmp / "run.sh").write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, {str(tmp / 'grand.py')!r}])\ntime.sleep(60)\n")
+        r = subprocess.Popen([sys.executable, str(tmp / "run.sh")])
         lock_for(".run.lock.weekly", "weekly", "brief", r.pid)
         today = dt.date.today().isoformat()
         (logs / "steps").mkdir(exist_ok=True)

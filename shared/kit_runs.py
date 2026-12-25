@@ -1,6 +1,8 @@
 """kit_runs: the scheduled runs going now, from the locks they hold (1.9.3).
 
   going(kit)      [Run] whose program is alive, the one that started first first: .mode, .pid, .since (seconds), .shares, .folder
+  whose(run)      "" when the program with the run's number is the run (or something it's known to be), else why not: a number is given
+                  out again once its program has ended, so an old lock can name a program that has nothing to do with Kit
   left(kit)       the locks of runs whose program is gone, which the next run clears
   shares(kit, mode)   what a kind of run writes, by .install/run-shares and shared/morning/run-shares: {"all"} when neither says
   in_the_way(kit, mode)   the run going that one of MODE would wait for, or None
@@ -9,6 +11,7 @@ Two runs that share nothing go together since 1.9.3, so there can be more than o
 """
 import os
 import pathlib
+import re
 import subprocess
 import time
 
@@ -43,6 +46,39 @@ def alive(pid):
         return True
     except OSError:
         return False
+
+
+def _program(pid):
+    """(when it started, its command) of a program, or (None, None) when the computer won't say."""
+    try:
+        if os.name == "nt":
+            q = f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}'; if ($p) {{ [DateTimeOffset]::new($p.CreationDate).ToUnixTimeSeconds(); $p.CommandLine }}"
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", q], capture_output=True, text=True, errors="replace", timeout=30)
+            when, _nl, what = r.stdout.strip().partition("\n")
+            return int(when), what.strip()
+        r = subprocess.run(["ps", "-o", "etime=,command=", "-p", str(int(pid))], capture_output=True, text=True, errors="replace", timeout=30)
+        ago, _sp, what = r.stdout.strip().partition(" ")
+        days, _d, clock = ago.rpartition("-")
+        secs = 0
+        for x in clock.split(":"):
+            secs = secs * 60 + int(x)
+        return time.time() - secs - int(days or 0) * 86400, what.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None, None
+
+
+SLACK = 90                       # a lock says when it was taken to the second, and ps how long ago a program started
+
+
+def whose(run):
+    when, what = _program(run.pid)
+    if when is None:
+        return "the computer won't say what it is"
+    if when > run.since + SLACK:
+        return "it started after the run did, so it's another program with the same number"
+    if not re.search(r"\brun\.(?:sh|ps1)\b", what):
+        return "it isn't one of Kit's runs"
+    return ""
 
 
 def _locks(kit):

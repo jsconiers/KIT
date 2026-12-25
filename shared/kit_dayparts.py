@@ -130,7 +130,7 @@ def cmd_read(tri, argv):
                 if counted and not was["counted"]:
                     was.update(minutes=n, counted=True)
                 continue
-            d["rows"].append({"id": max([r["id"] for r in d["rows"]] or [0]) + 1, "key": key, "subject": (m["subject"] or "(no subject)")[:150], "from": m["sender"][:80],
+            d["rows"].append({"id": desk.new_id(d), "key": key, "subject": (m["subject"] or "(no subject)")[:150], "from": m["sender"][:80],
                               "minutes": n, "counted": counted, "state": "to read", "on": kd.today().isoformat()})
         old = (kd.today() - dt.timedelta(days=90)).isoformat()
         d["rows"] = [r for r in d["rows"] if r["state"] == "to read" or r.get("done", "") > old]

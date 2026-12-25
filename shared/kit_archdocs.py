@@ -166,7 +166,7 @@ def cmd_assumptions(argv):
             raise desk.Fail(f'{prog} assumptions add "WHAT YOU ASSUME" --owner ROLE [--evidence TEXT --on DATE] [--expires 6m] [--in "IA atlas 3.2"]...')
         d = desk.load(path, prog, {"rows": []}, True)
         when = desk.day_of(on, past=True) if on else kd.today()
-        d["rows"].append({"id": max([r["id"] for r in d["rows"]] or [0]) + 1, "what": text[:300], "owner": own[:60], "evidence": ev[:300], "on": when.isoformat(), "expires": kp.ahead(exp, when).isoformat(),
+        d["rows"].append({"id": desk.new_id(d), "what": text[:300], "owner": own[:60], "evidence": ev[:300], "on": when.isoformat(), "expires": kp.ahead(exp, when).isoformat(),
                           "in": [x[:120] for x in use]})
         desk.save(path, d, prog)
         print(f"{d['rows'][-1]['id']}. {text}: {own}, good until {kd.fmt(dt.date.fromisoformat(d['rows'][-1]['expires']))}" + ("." if ev else ". No evidence given."))

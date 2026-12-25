@@ -142,10 +142,12 @@ def main(argv):
             print("Nothing to undo there." if got else "Nothing to undo yet.", file=sys.stderr)
             return 1
         rows, argv = [got[n - 1]], ["last"]
-        typed = f"session {'--run ' if run else ''}{n}"
+        kind = next((a for a in typed.split()[1:] if a != "--run" and not a.isdigit()), "") if run else ""
+        typed = "session " + ("--run " if run else "") + (kind + " " if kind else "") + str(n)
     show = argv[0] == "show"
     if show:
         argv = argv[1:]
+        typed = " ".join(argv).lower()
     if len(argv) != 1:
         print("kit-undo: kit-undo last, kit-undo U2, or kit-undo --help", file=sys.stderr)
         return 2
@@ -158,10 +160,9 @@ def main(argv):
         print(f"{e['what']}, {when}:")
         for f in e["files"]:
             print(f"  {'Claude Code settings' if f['path'] == '~settings.json' else f['path']}: {change(f)}")
-        if not show:
-            show_ids({typed: e["id"]})
-            exact = "kit-undo " + (typed if typed.startswith("session") else e["id"]) + (" --anyway" if anyway else "") + " --yes"
-            print(f"Nothing was changed. To put it back: {exact}")
+        show_ids({typed: e["id"]})                      # whichever way it was looked at, that's the one the short name means now
+        exact = "kit-undo " + (typed if typed.startswith("session") else e["id"]) + (" --anyway" if anyway else "") + " --yes"
+        print(f"Nothing was changed. To put it back: {exact}")
         return 0
     seen = shown().get(typed)
     if seen and seen != e["id"]:

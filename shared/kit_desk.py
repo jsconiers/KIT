@@ -154,6 +154,18 @@ def find(rows, key, what, field="name"):
     raise Fail(f"no {what} {key!r}")
 
 
+def new_id(d, key="rows"):
+    """A number no record of this desk has had: once one is dropped, its number isn't given to another (1.9.3)."""
+    d["last_id"] = max([r["id"] for r in d[key] if isinstance(r.get("id"), int)] + [d.get("last_id") or 0]) + 1
+    return d["last_id"]
+
+
+def drop(d, r, key="rows"):
+    """Take R out of a desk, and keep its number from being given again."""
+    d["last_id"] = max([x["id"] for x in d[key] if isinstance(x.get("id"), int)] + [d.get("last_id") or 0])
+    d[key].remove(r)
+
+
 def esc(s):
     return html.escape(str(s), quote=True)
 

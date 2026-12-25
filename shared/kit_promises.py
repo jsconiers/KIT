@@ -201,7 +201,7 @@ def cmd_keep(argv):
     path, d = _kept(True)
     x = next((r for r in d["rows"] if words(r["q"]) and words(r["q"]) == words(q)), None)
     if x is None:
-        x = {"id": max([r["id"] for r in d["rows"]] or [0]) + 1, "asked": 0}
+        x = {"id": desk.new_id(d), "asked": 0}
         d["rows"].append(x)
     x.update(q=q[:300], a=ans[:6000], topic=topic.strip().lower()[:40], source=src[:200], reviewed=kd.today().isoformat(), check=ahead(chk, kd.today()).isoformat())
     desk.save(path, d, "kit-answers")

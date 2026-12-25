@@ -46,6 +46,14 @@ def blob(repo, ref, path):
     return r.stdout if r.returncode == 0 else None
 
 
+def need(repo, ref, path):
+    """A file the change list says is there: one that can't be read stops the update, and is never taken for one the release dropped."""
+    data = blob(repo, ref, path)
+    if data is None:
+        raise Stop(f"git can't read {path} at {ref[:12]}, which should be there. Nothing was changed; try `git fsck` in the clone")
+    return data
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest() if data is not None else None
 
@@ -123,8 +131,9 @@ def plan(repo, kit, home, base, ref="HEAD", owner="", date="", computer="Mac"):
     repo, rows = pathlib.Path(repo), []
     listed = _git(repo, "diff", "--name-status", "--no-renames", "-z", base, ref).decode("utf-8").split("\0")
     changed = list(zip(listed[1::2], listed[0::2]))
-    for path, _status in changed:
-        old, new = blob(repo, base, path), blob(repo, ref, path)
+    for path, status in changed:
+        old = None if status[:1] == "A" else need(repo, base, path)
+        new = None if status[:1] == "D" else need(repo, ref, path)
         for to, kind in targets(path, kit, home):
             a, b = old, new
             if kind != "package":
@@ -209,10 +218,13 @@ def apply(rows, kit, now=None):
         if old is not None:
             entry.update(copy=f"{i:04d}", mode=to.stat().st_mode & 0o777)
             put(root / entry["copy"], old, mode=0o600)
-        kept.append((entry, r, to))
-    put(root / "files.json", json.dumps({"made": stamp, "files": [e for e, _r, _t in kept]}, indent=1).encode())
+        kept.append((entry, r, to, sha(old)))
+    put(root / "files.json", json.dumps({"made": stamp, "files": [e for e, _r, _t, _h in kept]}, indent=1).encode())
     try:
-        for entry, r, to in kept:
+        for entry, r, to, had in kept:
+            if sha(read(to)) != had:             # looked at again now: someone saved it while the ones before it were written (1.9.3)
+                put_back(kit, root.name)
+                raise Stop(f"{to.name} was changed while this was being installed. That change is kept, and everything else is back as it was; try again")
             if r["what"] == "remove":
                 to.unlink()
             else:
@@ -223,15 +235,21 @@ def apply(rows, kit, now=None):
     return {"backup": root.name, "done": len(kept)}
 
 
-def put_back(kit, name=None):
-    """One update's files as they were (the newest, without a name): [what was left alone, since it changed after]."""
+def look_back(kit, name=None):
+    """(its folder, its record, [what's put back], [what's left alone]) for one update, the newest without a name: every copy that's
+    needed is there and whole, or it stops. Changes nothing."""
     kit = pathlib.Path(kit)
     all_ = sorted(p for p in (kit / BACKUPS).glob("update-*") if (p / "files.json").is_file())
     root = next((p for p in all_ if p.name == name), None) if name else all_[-1] if all_ else None
     if not root:
         raise Stop("there's no targeted update to put back" + (f" called {name}" if name else ""))
     # Every copy that's needed is looked at before any file is changed (1.9.3): one that was gone took the working file with it.
-    left, todo, bad, record = [], [], [], json.loads((root / "files.json").read_text(encoding="utf-8"))
+    left, todo, bad = [], [], []
+    try:
+        record = json.loads((root / "files.json").read_text(encoding="utf-8"))
+        record["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Stop(f"{root.name}'s own list can't be read, so nothing was changed") from None
     for e in record["files"]:
         cur, existed = read(e["to"]), e.get("existed", bool(e["copy"]))
         was = read(root / e["copy"]) if e["copy"] else None
@@ -245,6 +263,23 @@ def put_back(kit, name=None):
                 todo.append((pathlib.Path(e["to"]), was, e["mode"]))
     if bad:
         raise Stop(f"{root.name} can't be put back whole, so nothing was changed: {', '.join(bad[:5])}")
+    return root, record, todo, left
+
+
+def version_in(kit, root, record):
+    """The version an update's files were before it: from its own copy of the version record, not from the latest one."""
+    for e in record["files"]:
+        if pathlib.Path(e["to"]) == pathlib.Path(kit) / ".install/VERSION.json" and e.get("copy"):
+            try:
+                return json.loads((root / e["copy"]).read_text(encoding="utf-8")).get("version") or "0"
+            except (OSError, ValueError, AttributeError):
+                break
+    raise Stop(f"{root.name} doesn't say which version it came from, so nothing was changed")
+
+
+def put_back(kit, name=None):
+    """One update's files as they were (the newest, without a name): [what was left alone, since it changed after]."""
+    root, record, todo, left = look_back(kit, name)
     for to, was, mode in todo:
         if was is None:
             to.unlink()

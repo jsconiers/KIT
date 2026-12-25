@@ -664,6 +664,8 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 - **Which Python (1.9.3, Mac):** `kit-upgrades python` lists them; `kit-upgrades python use PATH` keeps the scheduled runs on one.
 - **Undo a session (1.9.3):** `kit-undo session` shows all that the last conversation changed, and `--yes` puts it back; `--run morning`
   does it for a scheduled run.
+- **What an update's exit says (1.9.3):** `kit-update --files` ends with 3 when the files are in and Kit's records aren't all in the new shape;
+  the same command again takes it up from there.
 - **What the brief costs (1.9.3):** `kit-cost sections`, with the setting that turns each part off.
 - **Several things at once (1.9.2):** `kit-tasks` says what Kit is doing now; `kit-tasks run "kit-dates" "kit-expiry"` runs several of its
   commands together; `kit-tasks waits` says who waited for whom. Set PARALLEL=off to go back to one at a time.
@@ -1072,7 +1074,7 @@ match. `shared/ppmx/README.md` has the details.
 8. **Meeting actions** (optional). After the meeting scribe writes minutes, `kit-ppmx actions MINUTES.md`
    proposes a PPM Express task for each action. If an action's project isn't matched, `kit-ppmx actions map
    SLUG "PROJECT NAME"` remembers it (in `memory/context/ppmx-projects.json`). Kit makes each proposal only
-   on your yes, one at a time (`kit-ppmx actions apply N`), and Claude Code asks before each.
+   on your yes, one at a time (the whole command `kit-ppmx actions show` prints, with the list and the proposal's mark), and Claude Code asks before each.
 
 How changes stay yours: in Claude Code, Kit's permission rules make every `create_` and `update_` tool ask
 you first, even if you allow the rest of the server, and a scheduled run can't answer, so it never makes a
