@@ -87,7 +87,7 @@ def ics_time(value, params):
     utc = v.endswith("Z")
     t = dt.datetime.strptime(v.rstrip("Z")[:15], "%Y%m%dT%H%M%S")
     zone = re.search(r"TZID=\"?([^\";:]+)", params, re.I)
-    if utc:
+    if utc or zone and re.fullmatch(r"(?i)(?:etc/)?(?:utc|gmt|z|zulu)", zone.group(1).strip()):      # known without a zone list (Python 3.8 has none)
         t = t.replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
     elif zone:
         try:
