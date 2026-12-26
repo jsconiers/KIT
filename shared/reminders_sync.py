@@ -35,7 +35,6 @@ import importlib.util
 import json
 import os
 import pathlib
-import re
 import subprocess
 import sys
 
@@ -50,7 +49,19 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kit_sync_core as core  # noqa: E402  the sync itself, shared with Windows
 from kit_sync_core import WORK_TAG, is_work, kit_inbox  # noqa: E402,F401  (kept for callers)
 
-todo = core.load_todo(KIT)
+
+
+class _Todo:
+    """The to-do command, loaded when it's first used: a program that loads this file for one of its functions doesn't need the
+    command there, and used to stop on a Kit that isn't installed yet (1.9.7)."""
+
+    def __getattr__(self, name):
+        mod = core.load_todo(KIT)
+        globals()["todo"] = mod
+        return getattr(mod, name)
+
+
+todo = _Todo()
 
 JS_COMMON = r"""
 function ensure(app, name) {
@@ -167,11 +178,8 @@ class AppleRemindersBackend:
 
 
 def setting(key):
-    if CONFIG.exists():
-        m = re.search(rf"^{key}=[\"']?(\w+)", CONFIG.read_text(encoding="utf-8", errors="replace"), re.M)
-        if m:
-            return m.group(1).lower()
-    return None
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, "", env=False).lower() or None
 
 
 def backend_name():

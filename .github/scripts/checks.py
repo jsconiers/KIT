@@ -199,6 +199,83 @@ for f, tree in TREES.items():
             if not said and (n.func.attr == "read_text" and not n.args or n.func.attr == "write_text" and len(n.args) < 2):
                 fails.append(f'{f}:{n.lineno}: {n.func.attr} without encoding="utf-8"')
 
+# 5e. One reader of Kit's settings (1.9.7): shared/kit_runconfig.py. About 85 files each read the config their own way, and disagreed about a
+# note after a value, a line written twice and an indented one, so a setting could have two values in two commands. A function that takes
+# the config's lines apart itself fails here. OWN_READERS are the ones that must: they edit the file, check it line by line, or keep a
+# stricter rule on purpose.
+OWN_READERS = {"shared/kit_runconfig.py": "the one reader", "shared/kit_settings.py": "the settings page edits lines in place, and shows a commented-out line",
+               "shared/kit_config.py": "snapshots keep and merge whole lines", "shared/kit_schema.py": "the checker names the line a mistake is on",
+               "shared/bin/kit-settings": "it writes the file", "shared/bin/kit-ppmx": "a PPMX_WRITES line it can't read counts as off, and a token line is never read",
+               "shared/kit_secrets.py": "another file's format (a credential store's list)"}
+READS_LINES = re.compile(r"\{(?:key|name|k|var|what)\}\s*=|re\.escape\((?:key|name)\) \+ r\"=|CONFIG_LINE\.match|=\(\.\*\)\$|\[A-Z_?\]\[A-Z0-9_\]\*\)\\?s?\*?=")
+for p in py:
+    name = rel(p).replace(os.sep, "/")
+    if not name.startswith(("shared/", "platform/")) or name in OWN_READERS:
+        continue
+    text = p.read_text(encoding="utf-8")
+    for m in re.finditer(r"^(?:def|    def) (\w+)\((.*?)\):\n((?:(?:[ \t]+.*)?\n)+)", text, re.M):
+        body = m.group(3)
+        if READS_LINES.search(body) and re.search(r"CONFIG|morning/config|config_text|\bcfg\b", body) and "kit_runconfig" not in body and re.search(r"re\.(?:search|match|findall|finditer|compile)", body):
+            fails.append(f"{name}:{text[:m.start()].count(chr(10)) + 1}: {m.group(1)}() takes Kit's settings apart itself; use kit_runconfig (get, at, read, or parse), "
+                         "or say in OWN_READERS why it must")
+counts["files looked at for their own settings reader"] = len([p for p in py if rel(p).replace(os.sep, "/").startswith(("shared/", "platform/"))])
+
+# 5f. Layers that point one way (1.9.7). Kit's shared modules stand in layers, and each may load only what's below it: files and time
+# (what every command stands on), then records, then everything a desk shares. Two pairs of modules used to load each other (the two
+# transports; the list of unreadable files and the ledgers), which is how a change at the bottom comes to need the top. Checked here:
+#   - no module of shared/ loads one that, directly or through others, loads it back;
+#   - a module of the bottom layer loads only the bottom layer, and one of the records layer only those two;
+#   - a shared module that loads a command file as if it were a module is one of the ones that already did (LOADS_A_COMMAND): the
+#     working parts of a command belong in a module with its own name (kit_costs, kit_libtext, kit_libsearch were the first out).
+BOTTOM = {"kit_save", "kit_day", "kit_args", "kit_runconfig", "kit_lock", "kit_call", "kit_closed", "kit_logs", "kit_mdtable", "kit_recur", "kit_read", "kit_shown",
+          "kit_discreet", "kit_libtext", "kit_opts", "kit_untrusted", "kit_sharing", "kit_records", "kit_steps", "kit_holds", "kit_stuck", "kit_spoken"}
+RECORDS = {"kit_ledger", "kit_runs", "kit_undo", "kit_halfway", "kit_queue", "kit_daily", "kit_formats", "kit_drafts", "kit_libsearch", "kit_costs", "kit_limits"}
+LOADS_A_COMMAND = {"kit_canary": "it runs each command it watches", "kit_contracts": "it tries a command's output against its contract", "kit_sync_core": "the to-do list's own rules",
+                   "doctor": "it asks two commands for their checks", "kit_archdocs": "kit-arch's parts were commands first", "kit_home": "the home page shows three commands' answers",
+                   "reminders_sync": "the to-do list's own rules", "kit_archsys": "kit-arch's parts were commands first", "kit_settings_ui": "one page of the settings is a command's"}
+shared_mods = {p.stem: p for p in (ROOT / "shared").glob("*.py")}
+loads, by_path = {}, {}
+for name, p in shared_mods.items():
+    text = p.read_text(encoding="utf-8")
+    got = set()
+    for node in ast.walk(ast.parse(text)):
+        names = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else [node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.module and not node.level else []
+        got |= {n for n in names if n in shared_mods and n != name}
+    loads[name] = got
+    if "SourceFileLoader" in text and re.search(r"[\"'](?:kit-[a-z0-9-]+|todo)[\"']", text):
+        by_path[name] = True
+for name in sorted(by_path):
+    if name not in LOADS_A_COMMAND:
+        fails.append(f"shared/{name}.py loads a command file as if it were a module: move what it needs into a module with its own name, or say in LOADS_A_COMMAND why it must")
+for name, got in sorted(loads.items()):
+    up = sorted(got - BOTTOM) if name in BOTTOM else sorted(got - BOTTOM - RECORDS) if name in RECORDS else []
+    if up:
+        fails.append(f"shared/{name}.py is in the {'bottom' if name in BOTTOM else 'records'} layer and loads {', '.join(up)}, which {'is' if len(up) == 1 else 'are'} above it: "
+                     "what both need belongs in a module below both")
+
+
+def _loop(start):
+    """A way from START back to itself through what each module loads, or None."""
+    seen, stack = set(), [(start, [start])]
+    while stack:
+        at, way = stack.pop()
+        for nxt in sorted(loads.get(at, ())):
+            if nxt == start:
+                return way + [start]
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append((nxt, way + [nxt]))
+    return None
+
+
+told = set()
+for name in sorted(loads):
+    way = _loop(name)
+    if way and not told & set(way):
+        told |= set(way)
+        fails.append("shared modules that load each other: " + " -> ".join(way) + ". What they both need belongs in a third, below them")
+counts["shared modules looked at for which way their imports point"] = len(loads)
+
 # 6. Personal details
 # The fourth Gospel and its letters in Bible references, not a person: a chapter and verse after the name,
 # a numbered letter, or the name alone in quotes (the library's table of books). Spelled in two parts so

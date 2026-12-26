@@ -57,7 +57,6 @@ retention.json (older_than_days) apply to cached team records. A purge moves rec
 table; it never deletes them, and records in a held project are never purged.
 """
 import datetime as dt
-import hashlib
 import json
 import os
 import pathlib
@@ -66,12 +65,14 @@ import sqlite3
 
 import kit_records as kr
 import kit_save
+# What both transports stand on is in kit_sharing (1.9.7): the policy, and the few things a transport needs. Every name is still here.
+from kit_sharing import (DEFAULT_POLICY, KIT_ID, LEVELS, POLICY_FILE, TransportError, canonical, describe_policy, load_policy,  # noqa: F401
+                         local_id, policy_check, root_verdict, sha256)
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 DEFAULT_DB = KIT / ".install/cache/team.db"
 MAX_BYTES = 256 * 1024
-KIT_ID = re.compile(r"[a-z0-9][a-z0-9-]{2,39}")
 CONFLICT = re.compile(r"conflicted copy|-DESKTOP-|\s\(\d+\)\.json$|^~\$|\.tmp$", re.I)
 INBOX_VERSION = "0"    # the older inbox wrapper, still read
 MESSAGE_FILE = re.compile(r"^([a-z0-9][a-z0-9-]{2,39})--message--([a-z0-9][a-z0-9._-]{0,95})\.json$")
@@ -92,19 +93,6 @@ def chain_rewritten(known, seq, hashes):
     return hashes[old_seq - 1] != old_head
 
 
-class TransportError(Exception):
-    pass
-
-
-def canonical(rec):
-    """The exact text kit-publish has always written for a record."""
-    return json.dumps(rec, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
-
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
-
-
 def atomic_write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     kit_save.text(path, text)
@@ -113,11 +101,6 @@ def atomic_write(path, text):
 def owner_only(path, directory=False):
     if os.name != "nt":
         os.chmod(path, 0o700 if directory else 0o600)
-
-
-def local_id(rec):
-    parts = str(rec.get("id", "")).split(":", 2)
-    return parts[2] if len(parts) == 3 else ""
 
 
 # ---------- the hash chain in each Kit's manifest ----------
@@ -171,108 +154,6 @@ def verify_chain(manifest):
     if state != manifest.get("files"):
         return ["the file list doesn't match the chain (records changed outside the chain)"]
     return []
-
-
-# ---------- the organization profile (sharing policy) ----------
-
-LEVELS = {"public": 0, "internal": 1, "confidential": 2}
-POLICY_FILE = "memory/context/sharing-policy.json"
-DEFAULT_POLICY = {
-    "allowed_transports": ["folder"],   # transports records may leave by
-    "allowed_roots": [],                # shared roots must start with one of these (empty: any)
-    "blocked_root_patterns": [],        # a shared root containing one of these is refused
-    "max_classification": {"folder": "internal"},
-    "allow_confidential": False,        # confidential records never leave unless this is true
-    "outbox_counts_as_leaving": True,   # the outbox is copied to the team by hand, so it's checked too
-}
-
-
-def load_policy(kit=None):
-    """The organization profile from memory/context/sharing-policy.json, merged over the defaults.
-    A missing file means the defaults (confidential never leaves; internal may). A file that can't be
-    read refuses everything, so a broken policy never opens the door."""
-    kit = pathlib.Path(kit) if kit else KIT
-    pol = dict(DEFAULT_POLICY)
-    path = kit / POLICY_FILE
-    if not path.exists():
-        pol["_source"] = "defaults (no sharing-policy.json)"
-        return pol
-    try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-        if not isinstance(data, dict):
-            raise ValueError("not a JSON object")
-    except (OSError, ValueError) as ex:
-        return {"_broken": f"{path} can't be read ({ex}); nothing is shared until it's fixed",
-                "_source": str(path)}
-    pol.update({k: v for k, v in data.items() if not k.startswith("_")})
-    pol["_source"] = str(path)
-    return pol
-
-
-def _norm(path):
-    return os.path.normcase(str(pathlib.Path(os.path.expanduser(str(path))).resolve()))
-
-
-def root_verdict(transport, policy=None):
-    """Whether the organization profile allows this transport and shared root at all: None or a
-    reason. Only the shared layout is a place records leave by."""
-    pol = policy or load_policy()
-    if pol.get("_broken"):
-        return pol["_broken"]
-    kind = getattr(transport, "kind", "folder")
-    if kind not in [t.lower() for t in pol.get("allowed_transports") or []]:
-        return f"transport {kind!r} isn't in allowed_transports ({pol['_source']})"
-    if getattr(transport, "layout", "shared") != "shared" or kind != "folder":
-        return None
-    root = _norm(transport.root)
-    for pat in pol.get("blocked_root_patterns") or []:
-        if str(pat).lower() in str(transport.root).lower() or str(pat).lower() in root.lower():
-            return f"shared root {transport.root} matches blocked pattern {pat!r} ({pol['_source']})"
-    allowed = pol.get("allowed_roots") or []
-    if allowed and not any(root == _norm(a) or root.startswith(_norm(a).rstrip(os.sep) + os.sep)
-                           for a in allowed):
-        return (f"shared root {transport.root} isn't under an allowed root "
-                f"({', '.join(map(str, allowed))}; {pol['_source']})")
-    return None
-
-
-def policy_check(rec, transport, policy=None):
-    """The organization profile's verdict on rec leaving through transport: None to allow, or a
-    reason to refuse. Checks the transport and shared root, then the record's classification against
-    the transport's ceiling; confidential records never leave unless allow_confidential is true."""
-    pol = policy or load_policy()
-    if pol.get("_broken"):
-        return pol["_broken"]
-    if getattr(transport, "layout", "shared") == "outbox" and not pol.get("outbox_counts_as_leaving", True):
-        return None
-    why = root_verdict(transport, pol)
-    if why:
-        return why
-    cls = str(rec.get("classification") or "internal").lower()
-    if cls not in LEVELS:
-        return f"unknown classification {cls!r}"
-    if cls == "confidential" and not pol.get("allow_confidential"):
-        return "confidential records never leave this Kit (allow_confidential is false)"
-    kind = getattr(transport, "kind", "folder")
-    ceiling = str((pol.get("max_classification") or {}).get(kind, "internal")).lower()
-    if LEVELS.get(cls, 9) > LEVELS.get(ceiling, 1):
-        return f"classification {cls} is above this transport's limit ({ceiling})"
-    return None
-
-
-def describe_policy(policy=None):
-    """One line for kit-team status and the health check."""
-    pol = policy or load_policy()
-    if pol.get("_broken"):
-        return "BROKEN: " + pol["_broken"]
-    bits = [f"transports {', '.join(pol.get('allowed_transports') or ['none'])}",
-            f"up to {(pol.get('max_classification') or {}).get('folder', 'internal')}",
-            "confidential allowed" if pol.get("allow_confidential") else "confidential never leaves"]
-    if pol.get("allowed_roots"):
-        bits.append(f"{len(pol['allowed_roots'])} allowed root(s)")
-    if pol.get("blocked_root_patterns"):
-        bits.append("blocked: " + ", ".join(map(str, pol["blocked_root_patterns"])))
-    return "; ".join(bits) + f" ({pol['_source']})"
 
 
 # ---------- the folder transport ----------

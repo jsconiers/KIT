@@ -15,6 +15,12 @@
                                   starts that fall together
   kit-tasks life [RUN] [--on DAY] one run from due to done (1.9.5): when it was due, began, waited, did each step, and ended, so a
                                   slow one isn't taken for one that never ran
+  kit-tasks stopped [--json]      every job of Kit's that ended halfway, in any desk (1.9.7): what it had done, what's left, and the
+                                  command that finishes it or puts it back. A job that changes several files writes its steps down
+                                  first, and the note is what's read here
+  kit-tasks stopped N finish|back [--yes]
+                                  that command, shown; --yes runs it. `stopped N forget --yes` takes the note away, for one you've
+                                  settled by hand
   kit-tasks missed [RUN --start]  runs due today that never began, as when the computer was off (1.9.5). The to-do sync starts one by
                                   itself ten minutes later while it's still of use, once a day (RUN_MISSED, RUN_USEFUL)
   kit-tasks wasted [--days 30]    what runs often and says nothing: hooks and sections by how many of their runs were empty
@@ -84,10 +90,10 @@ def cmd_now(argv):
     import kit_power
     now, said = kd.now() if hasattr(kd, "now") else dt.datetime.now(), 0
     for r in kit_runs.going(KIT):
-        print(f"Going: the {r.mode} run, for {minutes((time.time() - r.since) / 60)}.")
+        print(f"Going: the {r.mode} run, for {minutes((time.time() - r.since) / 60)}." + (f" It can't be told for sure: {r.why}." if r.state != "going" else ""))
         said += 1
     for r in kit_runs.left(KIT):
-        print(f"The {r.mode} run's lock was left behind (its program is gone); the next run clears it.")
+        print(f"The {r.mode} run's lock was left behind ({r.why}); the next run clears it.")
         said += 1
     for p in sorted(LOGS.glob(".sending-*")):
         if kit_runs.alive(words(p)):
@@ -102,6 +108,12 @@ def cmd_now(argv):
         said += 1
     if not said:
         print("Nothing of Kit's is running.")
+    try:                                      # work in several steps that was cut off (1.9.7)
+        half = [r for r in stopped_rows() if not r["going"]]
+        if half:
+            print(f"{desk.plural(len(half), 'job')} ended halfway ({', '.join(r['job'] for r in half[:3])}{' and more' if len(half) > 3 else ''}): {PROG} stopped")
+    except ImportError:
+        pass
     n = next_start(jobs_now(), now)
     if n:
         print(f"Next: {n[1]}, {DAY3[n[0].weekday()]} {n[0]:%H:%M}.")
@@ -248,7 +260,13 @@ def family(pid):
 
 def cmd_stop(argv):
     yes = desk.flag(argv, "--yes")
-    run = one_run(argv, f"{PROG} stop [MODE] --yes")
+    want = argv[0] if argv and not argv[0].startswith("-") else ""
+    old = [] if kit_runs.going(KIT) else [r for r in kit_runs.left(KIT) if r.pid and kit_runs.alive(r.pid) and want in ("", r.mode)]
+    if old:                # no run is counted as going, but a lock's number is still some program's: a run past the runner's limit, or not the run at all
+        desk.done(argv[1:] if want else argv, f"{PROG} stop [MODE] --yes")
+        run = old[0]
+    else:
+        run = one_run(argv, f"{PROG} stop [MODE] --yes")
     if not run:
         return 0
     if not run.pid.isdigit() or int(run.pid) < 2:
@@ -430,6 +448,10 @@ def cmd_missed(argv):
     rows = [r for r in kit_missed.missed(KIT, now) if not want or r["mode"] == want]
     for r in rows:
         print(f"The {r['mode']} run was due at {r['due']:%H:%M} and never began" + (f"; it was of use until {r['until']:%H:%M}." if r["late"] else f". It's of use until {r['until']:%H:%M}: {PROG} missed {r['mode']} --start"))
+        if r.get("held"):
+            print(f"  A lock that may be an old one is in its way ({r['held']}). The runner clears it when it's {kit_runs.span(kit_runs.limit(KIT))} old.")
+        for t in kit_missed.tries(KIT, r["mode"], now.date()):
+            print(f"  Tried at {t['at']:%H:%M}: " + ("started" if t["ok"] else f"it couldn't be started ({t['why'] or 'it was cut off'})") + ".")
     if not rows:
         print(f"No {want + ' ' if want else ''}run was missed today.")
         return 0
@@ -438,13 +460,110 @@ def cmd_missed(argv):
             raise desk.Fail("one at a time: " + ", ".join(r["mode"] for r in rows))
         if kit_runs.in_the_way(KIT, rows[0]["mode"]):
             raise desk.Fail("another run is going that writes the same files; try again when it's done")
-        if not kit_missed.claim(KIT, rows[0]["mode"], now.date()):
-            raise desk.Fail(f"the {rows[0]['mode']} run was started this way once today already")
+        n = kit_missed.claim(KIT, rows[0]["mode"], now.date(), now)
+        if not n:
+            raise desk.Fail(kit_missed.may_try(KIT, rows[0]["mode"], now.date(), now)[1] or f"the {rows[0]['mode']} run is being started by something else right now")
         ok, why = kit_missed.start(rows[0])
+        kit_missed.tried(KIT, rows[0]["mode"], now.date(), n, now, ok, why)
         if not ok:
             raise desk.Fail(f"it couldn't be started: {why}")
         print(f"Started. `{PROG} follow {rows[0]['mode']}` shows its steps.")
     return 0
+
+
+def stopped_rows():
+    """Every job that ended halfway: the notes of work in several steps (kit_halfway), and an update that began going back and didn't
+    finish. Each: {"job", "about", "at", "done", "left", "finish", "back", "going", "unreadable", "note"}."""
+    import kit_firstrun
+    import kit_halfway
+    rows = []
+    for d in kit_halfway.left(KIT):
+        rows.append({"job": d["job"], "about": d.get("about", ""), "at": str(d.get("at") or ""), "done": [x["name"] for x in d["steps"] if x.get("done")],
+                     "left": [x["name"] for x in d["steps"] if not x.get("done")], "finish": list(d.get("finish") or []), "back": list(d.get("back") or []),
+                     "going": bool(d.get("going")), "unreadable": bool(d.get("unreadable")), "note": str(d["file"])})
+    line = kit_firstrun.waiting(KIT)
+    if line:
+        by_hand = line.rsplit("by hand: ", 1)[-1].strip() if "by hand: " in line else ""
+        rows.append({"job": "going back after an update", "about": line.split(". The next", 1)[0], "at": "", "done": ["begun"], "left": ["its files put back"], "finish": [],
+                     "back": [by_hand] if by_hand else [], "going": False, "unreadable": False, "note": ""})
+    return rows
+
+
+def _own(words):
+    """The program for a command of Kit's (its first word), or None: a note names only Kit's own commands, and nothing else is run from one."""
+    name = words[0] if words else ""
+    if not re.fullmatch(r"kit-[a-z0-9-]+|todo|kit", name):
+        return None
+    for top in (BIN, BIN.parent.parent / "bin"):
+        if (top / name).is_file():
+            return top / name
+    return None
+
+
+def cmd_stopped(argv):
+    import kit_shown
+    js, yes = desk.flag(argv, "--json"), desk.flag(argv, "--yes")
+    rows = stopped_rows()
+    names = [r["job"] for r in rows]
+    if argv:
+        if len(argv) != 2 or not argv[0].isdigit() or argv[1] not in ("finish", "back", "forget"):
+            raise desk.Fail(f"{PROG} stopped [--json] | stopped N finish|back [--yes] | stopped N forget --yes")
+        if not rows:
+            raise desk.Fail("no job of Kit's ended halfway")
+        r = rows[kit_shown.number("tasks-stopped", int(argv[0]), names, f"{PROG} stopped", desk.Fail, kit=KIT)]
+        if r["going"]:
+            raise desk.Fail(f"{r['job']} is still going; nothing was done")
+        if argv[1] == "forget":
+            if not r["note"]:
+                raise desk.Fail("that one has no note to take away: the next morning or weekly run settles it")
+            if not yes:
+                print(f"Would take away the note of {r['job']}, and nothing else: what it had changed stays as it is. Add --yes.")
+                return 0
+            pathlib.Path(r["note"]).unlink()
+            print(f"The note of {r['job']} is gone. What it had changed is as it was left.")
+            return 0
+        cmds = r["finish" if argv[1] == "finish" else "back"]
+        if not cmds:
+            other = "back" if argv[1] == "finish" else "finish"
+            raise desk.Fail(f"{r['job']} has no command to " + ("finish it" if argv[1] == "finish" else "put it back") + (f"; it has one to {'put it back' if other == 'back' else 'finish it'}: {PROG} stopped {argv[0]} {other}" if r[other] else ""))
+        if not yes:
+            print(f"To {'finish' if argv[1] == 'finish' else 'put back'} {r['job']}: " + "; then ".join(cmds) + ". Add --yes and Kit runs it.")
+            return 0
+        for c in cmds:
+            words_ = shlex.split(c)
+            tool = _own(words_)
+            if not tool:
+                raise desk.Fail(f"`{c}` isn't one of Kit's own commands, so Kit won't run it from a note. Run it yourself if it's right")
+            print(f"$ {c}")
+            got = subprocess.run([sys.executable, str(tool), *words_[1:]])
+            if got.returncode != 0:
+                raise desk.Fail(f"`{c}` ended with {got.returncode}; the note stays, and {PROG} stopped shows where it stands")
+        left = [x for x in stopped_rows() if x["job"] == r["job"]]
+        print(f"{r['job']}: " + ("settled." if not left else f"still listed ({len(left[0]['left'])} step{'s' if len(left[0]['left']) != 1 else ''} left): {PROG} stopped"))
+        return 0 if not left else 1
+    if js:
+        print(json.dumps([{k: v for k, v in r.items() if k != "note"} for r in rows], indent=1))
+        return 1 if rows else 0
+    kit_shown.show("tasks-stopped", names, KIT)
+    if not rows:
+        print("No job of Kit's ended halfway.")
+        return 0
+    for n, r in enumerate(rows, 1):
+        when = f", since {r['at'][:16].replace('T', ' ')}" if r["at"] else ""
+        if r["unreadable"]:
+            print(f"{n}. {r['job']}: its note can't be read ({r['note']}). Look at what that command last changed; `{PROG} stopped {n} forget --yes` takes the note away.")
+            continue
+        print(f"{n}. {r['job']}" + (f" ({r['about']})" if r["about"] else "") + f"{when}" + (": still going." if r["going"] else ":"))
+        if r["going"]:
+            continue
+        print(f"     done: {', '.join(r['done']) or 'nothing yet'}; left: {', '.join(r['left']) or 'nothing (only the note)'}")
+        for word, cmds in (("finish", r["finish"]), ("back", r["back"])):
+            if cmds:
+                print(f"     to {'finish it' if word == 'finish' else 'put it back'}: " + "; then ".join(cmds) + f"   ({PROG} stopped {n} {word} --yes)")
+        if not r["finish"] and not r["back"]:
+            print("     the next morning or weekly run settles it." if not r["note"] else f"     the command that left it settles it when it next runs; `{PROG} stopped {n} forget --yes` once you've seen to it by hand.")
+    print(f"{desk.plural(len(rows), 'job')} ended halfway. Nothing was changed.")
+    return 1
 
 
 def cmd_life(argv):
@@ -467,4 +586,4 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"run": cmd_run, "follow": cmd_follow, "stop": cmd_stop, "waits": cmd_waits, "wasted": cmd_wasted, "missed": cmd_missed, "life": cmd_life, "now": cmd_now}, cmd_now, sys.argv[1:]))
+    sys.exit(desk.run(PROG, __doc__, {"run": cmd_run, "follow": cmd_follow, "stop": cmd_stop, "waits": cmd_waits, "wasted": cmd_wasted, "missed": cmd_missed, "life": cmd_life, "now": cmd_now, "stopped": cmd_stopped}, cmd_now, sys.argv[1:]))

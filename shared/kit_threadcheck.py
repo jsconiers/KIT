@@ -8,7 +8,9 @@ body (--body or --body-file), and Kit's --thread FILE (the thread as kitmail rea
   - a question in the last message from someone else that the draft may not answer (one whose words the draft
     doesn't use);
   - an attachment the draft promises ("attached", "please find", "enclosed"): a Kit draft never carries one, so it's
-    yours to add in the mail app before you send.
+    yours to add in the mail app before you send;
+  - a weekday that doesn't fit its date ("Tuesday the 14th" when the 14th is a Monday), and a date the draft looks ahead
+    to that has already passed (1.9.7, kit_saiddates). In your own words only, never the quoted thread.
 
 crossed() (1.8.46) is for a reply you were writing when another message landed: what the new one answers, and which of
 your paragraphs it may have put out of date (kit-cooloff crossed).
@@ -35,14 +37,8 @@ MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
 def setting(key, default=""):
-    if os.environ.get(key):
-        return os.environ[key]
-    try:
-        text = CONFIG.read_text(encoding="utf-8-sig")
-    except OSError:
-        return default
-    m = re.search(rf'^{key}="?([^"\n]*)"?', text, re.M)
-    return m.group(1).strip() if m and m.group(1).strip() else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default)
 
 
 def own_words(text):
@@ -167,6 +163,12 @@ def check(d):
     if ATTACH.search(body):
         notes.append("it says something is attached, but a Kit draft carries no attachment: add it in the mail app "
                      "before you send")
+    try:                                      # a weekday that doesn't fit its date, or a date that has passed (1.9.7)
+        import kit_day
+        import kit_saiddates
+        notes += kit_saiddates.notes((d.get("subject") or "") + "\n" + body, kit_day.today())
+    except Exception:  # noqa: BLE001 - a look at the dates never stops the other checks
+        kit_logs.note()
     msgs = messages(d.get("thread", ""))
     if not msgs:
         return notes

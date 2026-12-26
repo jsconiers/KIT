@@ -344,7 +344,7 @@ def check(doc, diagrams):
         if b.kind != "row":
             header_ok = False
             continue
-        if b.where.endswith("table row 1"):
+        if dtx.first_row(b):
             header_ok = bool(b.cells) and dtx.norm(b.cells[0]).strip() in COMPONENT_HEADS
             continue
         if not header_ok or not b.cells or not b.cells[0].strip():

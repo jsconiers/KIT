@@ -23,7 +23,7 @@ M="$KIT/.install/shared/morning"
 mkdir -p "$M" "$KIT/.install/shared/bin" "$KIT/.install/logs" "$KIT/briefs" "$S/bin"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$M/"
 cp "$HERE/shared/bin/kit-cost" "$KIT/.install/shared/bin/"
-cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
+cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 LEDGER="$KIT/.install/logs/cost.jsonl"
 # A local stand-in for the API, so the connection check before each run never reaches the internet: every
@@ -243,7 +243,7 @@ printf 'DELIVERY="local"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 
 # ---- degraded mode ---------------------------------------------------------------------------
 rm -rf "$KIT/.install/logs/.run.lock"
-cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
+cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 BRIEF="$KIT/briefs/$(date +%Y-%m-%d).md"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; FAKE_FAIL=1 run morning
@@ -386,7 +386,7 @@ rm -rf "$KIT/.install/prompts"
 
 # ---- dates, renewals, brief.d hooks, PPM Express pulse, architecture digest ---------------------------
 cp "$HERE/shared/bin/kit-briefprep" "$B/"        # the table of sections both platforms run from (1.9.0)
-cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_audience.py" "$KIT/.install/shared/"
+cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_audience.py" "$KIT/.install/shared/"
 for t in kit-dates kit-expiry kit-ppmx kit-digest; do
   printf 'import sys\nprint("%s " + " ".join(sys.argv[1:]))\nprint("caf\\u00e9 line")\n' "$t" > "$B/$t"
 done
@@ -526,7 +526,7 @@ ls "$KIT/.install/logs/".preflight-* >/dev/null 2>&1 && bad "preflight: temp fil
 rm -f "$LEDGER" "$KIT/.install/logs/login-lapsed"
 
 # ---- the step record and kit-replay's runner mode (run.ps1 replay) ------------------------------------------
-cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_steps.py" "$KIT/.install/shared/"
+cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_steps.py" "$KIT/.install/shared/"
 cp "$HERE/shared/morning/prompt-replay.md" "$M/"
 printf 'DELIVERY="local"\nRUN_ALERTS="off"\n' > "$M/config"
 TD=$(date +%Y-%m-%d); REC="$KIT/.install/logs/steps/$TD-morning.jsonl"

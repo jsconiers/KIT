@@ -41,23 +41,43 @@ def why(ev, now=None):
     return out if "a reason" in out or "time to prepare" in out or notes is not None and len(out) and not topic else []
 
 
+def series_of(ev):
+    """What makes two invitations one thing to ask about: the series they belong to, by the calendar's own word, else the title and who
+    sent it (1.9.7). The title alone was used, so a second person's "Quick call" was never listed, and never got a question."""
+    series = str(ev.get("series") or (str(ev.get("id")).split("|")[0] if ev.get("recurring") and ev.get("id") else "")).strip()
+    title = str(ev.get("title") or ev.get("subject") or "").strip().lower()
+    return ("series", series, title) if series else ("title", title, str(ev.get("organizer") or "").split("<")[0].strip().lower())
+
+
 def rows_of(events, now):
-    out, seen = [], set()
+    out, seen = [], {}
     for ev in sorted(events, key=lambda e: str(e.get("start"))):
         if ev.get("all_day") or people(ev) < 2 or ev.get("i_organize") or str(ev.get("my_response") or "").lower() in ("organizer", "declined", "decline"):
             continue
         title = str(ev.get("title") or ev.get("subject") or "").strip()
         lack = why(ev, now)
-        if lack and title.lower() not in seen:
-            seen.add(title.lower())
-            out.append({"title": title or "(no title)", "start": str(ev["start"])[:16].replace("T", " "), "lacks": lack, "organizer": str(ev.get("organizer") or "").split("<")[0].strip()})
+        if not lack:
+            continue
+        key, start = series_of(ev), str(ev["start"])[:16].replace("T", " ")
+        if key in seen:                                         # one row for a series, which says how many dates it stands for
+            if start not in seen[key]["dates"]:
+                seen[key]["dates"].append(start)
+            continue
+        seen[key] = {"title": title or "(no title)", "start": start, "lacks": lack, "organizer": str(ev.get("organizer") or "").split("<")[0].strip(), "dates": [start]}
+        out.append(seen[key])
     return out
+
+
+def more(r):
+    """" (and 2 more dates)" for a row that stands for several."""
+    n = len(r.get("dates") or []) - 1
+    return f" (and {n} more date{'s' if n > 1 else ''})" if n > 0 else ""
 
 
 def ask(r):
     want = {"a reason": "what it's for", "what's to be decided": "what we need to decide", "time to prepare": "what I should read first"}
     need = [want[x] for x in r["lacks"]]
-    return (f"Hi{' ' + r['organizer'].split(',')[-1].split()[0] if r['organizer'] else ''}, I have \"{r['title']}\" on {r['start']}. Could you tell me "
+    return (f"Hi{' ' + r['organizer'].split(',')[-1].split()[0] if r['organizer'] else ''}, I have \"{r['title']}\" on {r['start']}{more(r)}. Could you tell me "
             + (", ".join(need[:-1]) + " and " + need[-1] if len(need) > 1 else need[0]) + "? I'd like to come ready, or send the right person.")
 
 
@@ -78,7 +98,8 @@ def cmd(argv):
         return 0
     print(f"{desk.plural(len(rows), 'invitation')} in the next {days} days without much said" + ("" if known else " (by the titles: this calendar doesn't give their notes, so look before you ask)") + ":")
     for r in rows:
-        print(f"  {r['start']}  {r['title']}: doesn't say {' or '.join(x if x != 'time to prepare' else 'how you would prepare' for x in r['lacks'])}")
+        print(f"  {r['start']}  {r['title']}" + (f", from {r['organizer']}" if r["organizer"] and sum(1 for x in rows if x["title"].lower() == r["title"].lower()) > 1 else "") + more(r)
+              + f": doesn't say {' or '.join(x if x != 'time to prepare' else 'how you would prepare' for x in r['lacks'])}")
     if write:
         p = desk.draft(f"invitations-{t.isoformat()}", "# Notes to organizers\n\nDrafts. Send the ones you want, yourself.\n\n" + "\n\n".join(ask(r) for r in rows) + "\n")
         print(f"A note to each organizer is drafted in {p}. Nothing was sent.")

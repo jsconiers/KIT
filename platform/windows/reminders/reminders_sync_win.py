@@ -25,7 +25,6 @@ the two Tasks subfolders if they do not exist.
 """
 import os
 import pathlib
-import re
 import sys
 
 HOME = pathlib.Path.home()                 # %USERPROFILE% on Windows
@@ -61,13 +60,12 @@ def reconcile(todo_mod, backend, me, inbox_name, mirror_name):
 
 def check_backend_setting():
     """REMINDERS_BACKEND, TODOS_PERSONAL, and TODOS_WORK may name apple; Windows only has outlook."""
-    cfg = KIT / ".install/shared/morning/config"
-    if cfg.exists():
-        text = cfg.read_text(encoding="utf-8", errors="replace")
-        for key in ("REMINDERS_BACKEND", "TODOS_PERSONAL", "TODOS_WORK"):
-            m = re.search(rf"^{key}=[\"']?(\w+)", text, re.M)
-            if m and m.group(1).lower() != "outlook":
-                log(f"{key}={m.group(1)} isn't available on Windows; using outlook")
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    conf = kit_runconfig.read(KIT / ".install/shared/morning/config")
+    for key in ("REMINDERS_BACKEND", "TODOS_PERSONAL", "TODOS_WORK"):
+        v = conf.get(key, "").strip()
+        if v and v.lower() != "outlook":
+            log(f"{key}={v} isn't available on Windows; using outlook")
 
 
 def main(backend=None):

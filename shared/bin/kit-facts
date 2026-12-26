@@ -9,6 +9,11 @@
   kit-facts source DOC [--in FILE|FOLDER]... [--all]
                                            where each figure came from (1.9.6): the file and its date, the ones a newer
                                            source disagrees with, and the ones with no source
+  kit-facts rests PROJECT [--top 5] [--json]
+                                           the number everything rests on (1.9.7): the agreed figures the drafts lean on most
+                                           (sections that name each, and the sums and costs among them), with who gave each and
+                                           when it was last checked; one with no source, no name, or a date over six months old
+                                           is marked
   kit-facts check PROJECT DOC [--json]     check one draft (a file in the project or its drafts/ folder, or a path)
   kit-facts check-all PROJECT [--json]     check every draft in drafts/
 
@@ -575,6 +580,10 @@ def run_checks(project, docs, a):
 
 def main(argv=None):
     said = sys.argv[1:] if argv is None else list(argv)
+    if said[:1] == ["rests"]:                                  # 1.9.7: the figures the most rests on
+        import kit_archmore
+        import kit_desk
+        return kit_desk.call(PROG, lambda a: kit_archmore.cmd_rests(sys.modules[__name__], a), said[1:])
     if said[:1] == ["source"]:                                 # 1.9.6
         import kit_desk
         import kit_figures

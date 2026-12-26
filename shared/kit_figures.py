@@ -86,6 +86,23 @@ def trace(rows, sources):
     return out
 
 
+def table_text(text):
+    """A CSV file's rows as lines of text, each cell whole (1.9.7). Every comma used to be read as the end of a cell, so "1,200 users"
+    inside quotation marks became 1 and 200 users, and a right figure was reported as wrong. Commas, semicolons, or tabs between cells."""
+    import csv
+    import io
+    first = text[:4000]
+    try:
+        by = csv.Sniffer().sniff(first, delimiters=",;\t|").delimiter
+    except csv.Error:
+        by = max(",;\t", key=first.count) if first else ","
+    try:
+        rows = list(csv.reader(io.StringIO(text), delimiter=by))
+    except csv.Error:
+        return text
+    return "\n".join(" | ".join(c.strip() for c in r) for r in rows) + "\n"
+
+
 def cmd(argv):
     """kit-facts source DOC [--in FILE|FOLDER]... [--all]"""
     import kit_daily as kd
@@ -108,7 +125,7 @@ def cmd(argv):
 
     def read(p):
         try:
-            return kit_doctext.text_of(p) if p.suffix.lower() not in (".md", ".txt", ".csv") else p.read_text(encoding="utf-8-sig", errors="replace").replace(",", ", ") if p.suffix.lower() == ".csv" \
+            return kit_doctext.text_of(p) if p.suffix.lower() not in (".md", ".txt", ".csv") else table_text(p.read_text(encoding="utf-8-sig", errors="replace")) if p.suffix.lower() == ".csv" \
                 else p.read_text(encoding="utf-8-sig", errors="replace")
         except (OSError, ValueError, KeyError, SystemExit):
             return ""

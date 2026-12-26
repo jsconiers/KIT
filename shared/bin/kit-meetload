@@ -29,6 +29,16 @@
         calendar, the hours in FOCUS_AVOID (like trading hours, "Mon-Fri 09:30-11:30"), and the rest day
         (REST_DAY), as calendar holds for you to save (kit-holds); --dry-run shows the plan only. It plans the rest
         of this week (Monday to Thursday) or the next (Friday on)
+  kit-meetload back [DAY] [--hours 9-17] [--margin 60] [--write]
+        two hours back (1.9.7): when a day has no margin left, the two meetings that would give back the most (never one you
+        can't miss), with what to say to move each and a time the next working day; --write keeps the drafts
+  kit-meetload evening add DAY [--from 18:00] [--note TEXT] | evening [--days 30] | evening remove DAY
+        an evening you've set aside (1.9.7): what has landed on it, and two other evenings to offer instead
+  kit-meetload routine "every tue" "every wed" [--from DAY] [--moved DAY,DAY] [--holidays DAY,DAY]
+        try a change to a routine (1.9.7): the next eight dates under the new rule, the ones on a holiday, and the dates
+        you'd already moved under the old one
+  kit-meetload waitlist add NAME [--has DAY] [--note TEXT] | waitlist | waitlist free DAY [TIME] | waitlist remove NAME
+        someone who'd take the slot (1.9.7): when a time opens, who's waiting for an earlier one, the longest first
   kit-meetload lighter [DAY] [--simple 20]
         a lighter day, when you ask for one (1.9.1): what has to stay (other people, somewhere to be, a firm date),
         what could move, the short simple work grouped by kind, and what to leave for another day. It only
@@ -140,8 +150,8 @@ DAY = dt.timedelta(days=1)
 
 
 def setting(key, default):
-    m = re.search(rf'^\s*{key}="?([^"\n]*)"?', kd.read(kd.CONFIG), re.M)
-    return (m.group(1).strip() if m else "") or os.environ.get(key) or default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kd.CONFIG, key, default)
 
 
 def today():
@@ -1678,22 +1688,11 @@ def cmd_gap(argv):
     return 0
 
 
-def opt(argv, name, default=None):
-    if name in argv:
-        i = argv.index(name)
-        if i + 1 >= len(argv):
-            raise Fail(f"{name} needs a value")
-        v = argv[i + 1]
-        del argv[i:i + 2]
-        return v
-    return default
+import kit_args  # noqa: E402
+opt = kit_args.taking(Fail)          # Kit's one opt, with this command's own kind of error (1.9.7)
 
 
-def flag(argv, name):
-    if name in argv:
-        argv.remove(name)
-        return True
-    return False
+from kit_args import flag  # noqa: E402 - Kit's one flag (1.9.7)
 
 
 def main(argv):
@@ -1722,6 +1721,11 @@ def main(argv):
         if argv and argv[0] == "projects":                 # 1.9.3
             import kit_desk
             return kit_desk.call("kit-meetload", lambda a: kit_dayparts.cmd_projects(sys.modules[__name__], a), argv[1:])
+        if argv and argv[0] in ("back", "evening", "routine", "waitlist"):       # 1.9.7
+            import kit_day_more
+            import kit_desk
+            fn = getattr(kit_day_more, "cmd_" + argv[0])
+            return kit_desk.call("kit-meetload", lambda a: fn(sys.modules[__name__], a), argv[1:])
         if argv and argv[0] in ("lighter", "worth"):       # 1.9.1
             import kit_desk
             import kit_lighter

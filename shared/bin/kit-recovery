@@ -5,6 +5,9 @@
   kit-recovery --gds FILE [--ia FILE]
   ... --json                         the result as JSON
   ... --strict                       count the risks as failures too (exit 1)
+  kit-recovery card DESIGN [--write] the first hour of an outage (1.9.7): a one-page card from the design's own sentences:
+                                     what users would see, what to look at first, and whom to call, by role. What the design
+                                     doesn't say is left blank and marked (exit 1); a name, an address, or a number is left out
 
 It reads the stated targets (RTO, RPO, availability) and the design meant to meet them, then tests one against the
 other:
@@ -374,6 +377,10 @@ def render(res):
 
 
 def main(argv):
+    if argv[:1] == ["card"]:                  # 1.9.7: the first hour of an outage, from the design's own text
+        import kit_archmore
+        import kit_desk
+        return kit_desk.call(PROG, kit_archmore.cmd_card, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project", nargs="?")
     ap.add_argument("--gds")

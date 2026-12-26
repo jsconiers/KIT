@@ -11,12 +11,18 @@ brief, and its own check-in drafts.
         --done-when "WHAT DONE LOOKS LIKE", --may "WHAT THEY MAY DECIDE ALONE", and --ask "WHAT TO CHECK WITH YOU" are
         the finish line (1.9.1)
   kit-handoffs ID brief [--done-when T] [--may T] [--ask T] [--write]
+  kit-handoffs brief-for ID                the same page, only shown: nothing is filled in or saved
         one short page to give them (1.9.1): what done looks like, by when, what they may decide alone, and what to
         check with you first; it says what you haven't filled in. --write drafts it; Kit never sends it
   kit-handoffs [list] [--work|--church|--personal] [--all]
         the open handoffs (--all: done and dropped too), soonest first, with the ones due a check-in marked
   kit-handoffs ID done [--note TEXT]        it's done (or handed back)
   kit-handoffs ID drop [--note TEXT]        it's no longer needed
+  kit-handoffs ID reopened --missing "WHAT WAS MISSING"
+                                            it came back (1.9.7): open again, with what the handoff left out
+  kit-handoffs missed [--work|--church|--personal]
+        what the handoff missed (1.9.7): the ones that came back within a week, what each was missing, the most common gap,
+        and a change to the page that would close it
   kit-handoffs ID push DATE [--check DATE]  a new by-date (agreed with them); the check-in moves with it
   kit-handoffs ID checked [--next DATE]     you've checked in; the next check-in (default: the by-date, or 3 days on
                                             once that's passed)
@@ -482,6 +488,10 @@ def main(argv):
         if argv and argv[0] in ("-h", "--help", "help"):
             print(__doc__)
             return 0
+        if argv[:1] == ["brief-for"]:                 # the same page with what varies last (1.9.7): it only reads, so nothing may follow the ID
+            if len(argv) != 2 or not re.fullmatch(r"[WCPwcp]\d+", argv[1]):
+                raise Stop("brief-for ID, and nothing more: it only shows the page. To fill it in or save it: ID brief --done-when ... --write")
+            return cmd_card(argv[1], argparse.Namespace(done_when=None, may=None, ask=None, write=False))
         if argv and re.fullmatch(r"[WCPwcp]\d+", argv[0]):
             ident, rest = argv[0], argv[1:]
             if not rest:
@@ -504,12 +514,20 @@ def main(argv):
                 a = ip.parse_args(rest[1:])
                 a.id = ident
                 return cmd_checked(a)
+            if act == "reopened":             # 1.9.7: it came back; what was missing is kept
+                import kit_archrecords
+                import kit_desk
+                return kit_desk.call(PROG, lambda r: kit_archrecords.handoff_reopened(sys.modules[__name__], ident, r), rest[1:])
             if act == "brief":
                 for name in ("--done-when", "--may", "--ask"):
                     ip.add_argument(name)
                 ip.add_argument("--write", action="store_true")
                 return cmd_card(ident, ip.parse_args(rest[1:]))
             raise Stop(f"{ident} brief | done | drop | push DATE | checked, not {act!r}")
+        if argv[:1] == ["missed"]:            # 1.9.7: what the handoffs that came back were missing
+            import kit_archrecords
+            import kit_desk
+            return kit_desk.call(PROG, lambda r: kit_archrecords.handoffs_missed(sys.modules[__name__], r), argv[1:])
         if not argv or argv[0].startswith("--"):
             argv = ["list"] + argv
         a = p.parse_args(argv)

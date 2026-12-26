@@ -47,10 +47,9 @@ STATE = ".install/state/quiet-day.json"
 
 
 def setting(name, default=""):
-    if os.environ.get(name) is not None:
-        return os.environ[name]
-    m = re.search(rf'^{name}="([^"]*)"', kd.read(kd.CONFIG), re.M)
-    return m.group(1) if m else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    raw = kit_runconfig.raw_at(kd.CONFIG, name)
+    return default if raw is None else raw
 
 
 def number(name, default, lo, hi):
@@ -142,15 +141,15 @@ def snapshot(today):
 
 
 def load_state():
-    try:
-        return json.loads((kd.KIT / STATE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    import kit_read                           # damaged isn't the same as none (1.9.7)
+    return kit_read.data(kd.KIT / STATE, {}, what="so the next brief can't be compared with the last one", kit=kd.KIT)
 
 
 def save_state(state):
     path = kd.KIT / STATE
     path.parent.mkdir(parents=True, exist_ok=True)
+    import kit_read
+    kit_read.keep(path, kd.KIT)
     kit_save.text(path, json.dumps(state), 0o600)
 
 

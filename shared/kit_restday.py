@@ -35,17 +35,8 @@ DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sun
 
 
 def read_config(path=None):
-    cfg = {}
-    p = pathlib.Path(path) if path else CONFIG
-    try:
-        text = p.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return cfg
-    for line in text.splitlines():
-        m = re.match(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*"?([^"\n]*?)"?\s*$', line)
-        if m:
-            cfg[m.group(1)] = m.group(2)
-    return cfg
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return dict(kit_runconfig.read(pathlib.Path(path) if path else CONFIG))
 
 
 def setting(cfg, key, default=""):

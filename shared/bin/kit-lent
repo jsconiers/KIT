@@ -12,6 +12,16 @@ with a friendly reminder drafted when it's time.
                    | sent ID [--receipt "WHERE IT IS"] | refunded ID [--got 40] | drop ID]
                                           something you bought that's going back (1.9.3): the last day, what has to be in the
                                           box, the carrier's receipt, and the refund, each its own step
+  kit-lent returns by | returns carrier ID CARRIER [--label print|code|none] [--drop "WHERE"]
+                                          returns by where they go (1.9.7): grouped by carrier, the soonest last day first, with
+                                          the ones that need a label printed
+  kit-lent terms [ID [--with "case; charger"] [--shape "like new"] | ID back same|"WHAT'S DIFFERENT"]
+                                          lending with terms (1.9.7): what went with it and its shape, looked at again when it's
+                                          back (kit-lent back says so)
+  kit-lent owed [add "WHAT" --from WHO --promised DATE [--amount 86] [--kind cancel|claim|refund] [--statement "the card ending 4417"]
+                | came N [--got 86] | drop N]
+                                          the refund that never came (1.9.7): canceled services and claims, with the date promised
+                                          and the statement to look in; a return sent three weeks ago with no refund shows here too
   kit-lent brief                          one line for the brief when something you borrowed is due back within three days, or
                                           something of yours is a week late
 
@@ -106,6 +116,9 @@ def cmd_back(argv):
     x["done"] = (desk.day_of(on, past=True) if on else kd.today()).isoformat()
     desk.save(DATA, d, PROG)
     print(f"{x['thing']}: " + ("back with you." if x["way"] == "out" else f"back with {x['who']}."))
+    if x.get("with") or x.get("shape"):         # 1.9.7: it went out with terms, so it's looked at again
+        import kit_homemore
+        print(kit_homemore.back_note(x))
     return 0
 
 
@@ -135,6 +148,9 @@ def cmd_remind(argv):
 def cmd_returns(argv):
     """Something bought that's going back to a store: the window, what has to be in the box, the carrier's receipt, and the refund, each its own step."""
     usage = f'{PROG} returns [add "THING" --to STORE --by DATE [--with "charger, box"] [--refund 40] | packed ID | sent ID [--receipt "WHERE IT IS"] | refunded ID [--got 40] | drop ID]'
+    if argv[:1] in (["by"], ["carrier"]):       # 1.9.7: by where they go
+        import kit_homemore
+        return kit_homemore.cmd_returns_more(sys.modules[__name__], argv)
     what = argv.pop(0) if argv else ""
     if not what:
         rows = [r for r in load()["returns"] if not r["refunded"]]
@@ -184,6 +200,18 @@ def return_line(x):
         "; packed" if x["packed"] else "; to pack: " + ", ".join([x["thing"]] + x["with"]) + ", and the label")
 
 
+def cmd_terms(argv):
+    """What went with a loan and its shape, looked at again when it's back (1.9.7)."""
+    import kit_homemore
+    return kit_homemore.cmd_terms(sys.modules[__name__], argv)
+
+
+def cmd_owed(argv):
+    """Money you're waiting on that isn't a return: canceled services and claims, with the date promised and the statement to look in (1.9.7)."""
+    import kit_moneymore
+    return kit_moneymore.cmd_owed(sys.modules[__name__], argv)
+
+
 def cmd_brief(argv):
     t, out = kd.today(), []
     for x in load()["returns"]:
@@ -216,4 +244,4 @@ if __name__ == "__main__":
     except ImportError:
         pass
     sys.exit(desk.run(PROG, __doc__, {"out": lambda a: record("out", a), "in": lambda a: record("in", a), "back": cmd_back, "remind": cmd_remind,
-                                      "brief": cmd_brief, "list": cmd_list, "returns": cmd_returns}, cmd_list, sys.argv[1:]))
+                                      "brief": cmd_brief, "list": cmd_list, "returns": cmd_returns, "owed": cmd_owed, "terms": cmd_terms}, cmd_list, sys.argv[1:]))

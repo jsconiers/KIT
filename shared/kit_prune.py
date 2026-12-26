@@ -19,6 +19,7 @@ import pathlib
 import re
 
 import kit_policy_drift as pd
+import kit_read
 import kit_save
 
 STATE = ".install/state/rule-use.json"
@@ -32,11 +33,7 @@ OPEN = {"python3": "any Python program", "python": "any Python program", "node":
 
 
 def _json(path):
-    try:
-        d = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return kit_read.json_file(path, {}).data
 
 
 def uses(root, since, until):
@@ -109,7 +106,7 @@ def last_used(rules, parts, tools):
 
 
 def record(kit):
-    d = _json(pathlib.Path(kit) / STATE)
+    d = kit_read.data(pathlib.Path(kit) / STATE, {}, what="so the record of when each rule was last used starts again from the sessions still on this computer", kit=kit)
     return {"from": str(d.get("from") or ""), "to": str(d.get("to") or ""), "last": d.get("last") if isinstance(d.get("last"), dict) else {},
             "since": d.get("since") if isinstance(d.get("since"), dict) else {}}
 
@@ -137,6 +134,7 @@ def note(kit, rules, root, today, days=90, save=True):
     if save:
         p = pathlib.Path(kit) / STATE
         p.parent.mkdir(parents=True, exist_ok=True)
+        kit_read.keep(p, kit)                 # a damaged record is kept beside the new one, not written over (1.9.7)
         kit_save.text(p, json.dumps(rec, indent=1) + "\n")
     return rec, parts
 

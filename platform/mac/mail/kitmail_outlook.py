@@ -774,26 +774,18 @@ def window(frm, to, today):
 
 # ---------------------------------------------------------------- settings (1.8.34)
 RUN_CONFIG = INSTALL / "shared/morning/config"
+for _top in (pathlib.Path(__file__).resolve().parents[3], INSTALL):      # Kit's shared modules (its one reader of its settings; 1.9.7): beside this
+    if (_top / "shared" / "kit_runconfig.py").is_file():                 # file's own platform folder, or in the install
+        if str(_top / "shared") not in sys.path:
+            sys.path.insert(0, str(_top / "shared"))
+        break
 
 
 def setting(key, default=""):
     """A setting from the environment, else from Kit's config (the last KEY="value" line there wins, as when the shell
     reads it)."""
-    v = os.environ.get(key, "")
-    if v.strip():
-        return v.strip()
-    try:
-        text = RUN_CONFIG.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return default
-    found = None
-    for m in re.finditer(r"^\s*(?:export\s+)?" + re.escape(key) + r"=(.*)$", text, re.M):
-        found = m.group(1).strip()
-    if found is None:
-        return default
-    m = re.match(r"""^"([^"]*)"|^'([^']*)'""", found)          # a quoted value, a comment after it or not
-    found = (m.group(1) if m.group(1) is not None else m.group(2)) if m else re.split(r"\s+#", found)[0]
-    return found.strip() or default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(RUN_CONFIG, key, default)
 
 
 def clock_range(s):
@@ -986,12 +978,7 @@ def ical_one(ev, name):
 
 
 def parse_rrule(value):
-    rule = {}
-    for part in (value or "").split(";"):
-        k, _, v = part.partition("=")
-        if k.strip():
-            rule[k.strip().upper()] = v.strip().upper()
-    return rule
+    return kit_recur.parse(value)
 
 
 def as_date(s):
@@ -1065,118 +1052,18 @@ def rule_from_record(text):
     return None                                  # an end that can't be read: never guess a series runs on
 
 
-def month_days(y, m, rule, default_day):
-    import calendar as _cal
-    last = _cal.monthrange(y, m)[1]
-    if rule.get("BYMONTHDAY"):
-        out = []
-        for x in rule["BYMONTHDAY"].split(","):
-            try:
-                d = int(x)
-            except ValueError:
-                continue
-            d = d if d > 0 else last + 1 + d
-            if 1 <= d <= last:
-                out.append(d)
-        return sorted(set(out))
-    if rule.get("BYDAY"):
-        picked = []
-        for tok in rule["BYDAY"].split(","):
-            mm = re.fullmatch(r"([+-]?\d{1,2})?([A-Z]{2})", tok.strip())
-            if not mm or mm.group(2) not in WD:
-                continue
-            wd = WD.index(mm.group(2))
-            all_wd = [d for d in range(1, last + 1) if dt.date(y, m, d).weekday() == wd]
-            if mm.group(1):
-                k = int(mm.group(1))
-                if 1 <= k <= len(all_wd):
-                    picked.append(all_wd[k - 1])
-                elif -len(all_wd) <= k <= -1:
-                    picked.append(all_wd[k])
-            else:
-                picked += all_wd
-        picked = sorted(set(picked))
-        if rule.get("BYSETPOS"):
-            out = []
-            for x in rule["BYSETPOS"].split(","):
-                try:
-                    k = int(x)
-                except ValueError:
-                    continue
-                if 1 <= k <= len(picked):
-                    out.append(picked[k - 1])
-                elif -len(picked) <= k <= -1:
-                    out.append(picked[k])
-            return sorted(set(out))
-        return picked
-    return [default_day] if default_day <= last else []
+# The rules for repeating dates are Kit's one set (shared/kit_recur.py; 1.9.7): the calendar-file reader uses the same ones.
+def _shared_folder():
+    here = pathlib.Path(__file__).resolve()
+    tops = ([here.parents[3]] if len(here.parents) > 3 else []) + [pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or "~/Claude/Agents/kit")) / ".install"]
+    return next((str(t / "shared") for t in tops if (t / "shared" / "kit_recur.py").is_file()), None)
 
 
-def series_dates(rule, first, stop):
-    """The dates a rule gives from the series' first day FIRST up to STOP (a date), in order, honoring COUNT and UNTIL;
-    None for a rule this doesn't know."""
-    freq = rule.get("FREQ")
-    try:
-        interval = max(1, int(rule.get("INTERVAL") or 1))
-        count = int(rule["COUNT"]) if rule.get("COUNT") else None
-    except ValueError:
-        return None
-    until = None
-    if rule.get("UNTIL"):
-        u, _ = ical_time({}, rule["UNTIL"])
-        if u is None:
-            return None
-        until = u.date()
-    wkst = WD.index(rule["WKST"]) if rule.get("WKST") in WD else 0
-    byday = [WD.index(x[-2:]) for x in (rule.get("BYDAY") or "").split(",") if x[-2:] in WD]
-    bymonth = [int(x) for x in (rule.get("BYMONTH") or "").split(",") if x.strip().isdigit()]
-    out, n, k = [], 0, 0
-    if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY"):
-        return None
-    if freq == "WEEKLY" and any(re.match(r"[+-]?\d", x) for x in (rule.get("BYDAY") or "").split(",") if x):
-        return None
-    week0 = first - dt.timedelta(days=(first.weekday() - wkst) % 7)
-    while k < MAX_STEPS:
-        if freq == "DAILY":
-            d = first + dt.timedelta(days=k * interval)
-            cands = [d] if (not byday or d.weekday() in byday) and (not bymonth or d.month in bymonth) else []
-            period_start = d
-        elif freq == "WEEKLY":
-            ws = week0 + dt.timedelta(days=7 * k * interval)
-            days = byday or [first.weekday()]
-            cands = sorted(ws + dt.timedelta(days=(wd - wkst) % 7) for wd in days)
-            cands = [c for c in cands if not bymonth or c.month in bymonth]
-            period_start = ws
-        elif freq == "MONTHLY":
-            mi = first.month - 1 + k * interval
-            y, mo = first.year + mi // 12, mi % 12 + 1
-            cands = [dt.date(y, mo, d) for d in month_days(y, mo, rule, first.day)] \
-                if not bymonth or mo in bymonth else []
-            period_start = dt.date(y, mo, 1)
-        else:
-            y = first.year + k * interval
-            cands = []
-            for mo in (bymonth or [first.month]):
-                cands += [dt.date(y, mo, d) for d in month_days(y, mo, rule if (rule.get("BYDAY") or
-                                                                                rule.get("BYMONTHDAY")) else {},
-                                                                first.day)]
-            cands.sort()
-            period_start = dt.date(y, 1, 1)
-        if period_start > stop:
-            break
-        for c in cands:
-            if c < first:
-                continue
-            if until and c > until:
-                return out
-            n += 1
-            if count is not None and n > count:
-                return out
-            if c > stop:
-                return out
-            out.append(c)
-        k += 1
-    return out
+if _shared_folder() and _shared_folder() not in sys.path:
+    sys.path.insert(0, _shared_folder())
+import kit_recur  # noqa: E402
+
+month_days, series_dates = kit_recur.month_days, kit_recur.dates
 
 
 # ---------------------------------------------------------------- time zones (1.8.34)

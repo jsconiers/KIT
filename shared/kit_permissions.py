@@ -331,22 +331,9 @@ def split_list(text, sep=";"):
 
 # ---- the config ----------------------------------------------------------------------------------------------------
 def read_config(kit=None):
-    """KEY -> value from the run config, the way run.ps1 reads it (no shell expansion)."""
-    cfg = {}
-    try:
-        text = ((kit or KIT) / CONFIG_REL).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return cfg
-    for line in text.splitlines():
-        if line.lstrip().startswith("#"):
-            continue
-        m = CONFIG_LINE.match(line)
-        if m:
-            v = m.group(2).strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                v = v[1:-1]
-            cfg[m.group(1)] = v
-    return cfg
+    """KEY -> value from the run config, by Kit's one reader, as both runners read it (no shell expansion)."""
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return dict(kit_runconfig.read((kit or KIT) / CONFIG_REL))
 
 
 def mode_tools_key(mode):
@@ -679,8 +666,7 @@ def chat_inherited(kit=None):
 
 def chat_closed(kit=None):
     """CHAT_CLOSED, and the folders you've declared private or care (kit-privacy declare; 1.9.1)."""
-    import kit_audience
-    return kit_audience.closed_to(CHAT_CLOSED, kit or KIT)
+    return kit_closed.closed_for("chat", kit or KIT)       # the one list of who may read what (1.9.7)
 
 
 def chat_lists(cfg=None, kit=None, platform=None):

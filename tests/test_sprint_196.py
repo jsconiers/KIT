@@ -163,12 +163,12 @@ check(rc != 0 and "Full Disk Access" in err and "yours to give" in err, "unreada
 
 # ------------------------------------------------------------------ a page for one call
 rc, out, err = run(home, "kit-touch", "cue", "The clinic's office", "--ask", "What date is the estimate good until?", "--ref", "Case 4417", "--number", "555 010 0142", "--said", "Two weeks")
-page = kit / "briefs/drafts/call-the-clinic-s-office.html"
+page = next(iter((kit / "briefs/drafts").glob("call-the-clinic-s-office-*.html")), kit / "briefs/drafts/none")       # with a short number of its own since 1.9.7
 check(rc == 0 and page.is_file(), "the page is written", out + err)
 text = page.read_text(encoding="utf-8")
 check(all(w in text for w in ("What date is the estimate good until?", "Case 4417", "Two weeks", "kit-gone-after", "This page has cleared itself")), "everything on it, and it clears", text[:600])
 rc, out, err = run(home, "kit-touch", "cue", "Bank", "--ask", "Why?", "--ref", "4417 1234 5678 9012")
-check(rc != 0 and "looks like an account" in err and not (kit / "briefs/drafts/call-bank.html").exists(), "no account or card number", out + err)
+check(rc != 0 and "looks like an account" in err and not list((kit / "briefs/drafts").glob("call-bank*.html")), "no account or card number", out + err)
 check(run(home, "kit-touch", "cue", "Bank")[0] != 0, "no question, no page")
 check(kit_cue.sweep(kit, dt.datetime.now()) == 0 and page.exists(), "not yet")
 check(kit_cue.sweep(kit, dt.datetime.now() + dt.timedelta(days=400)) == 1 and not page.exists(), "its time is up: gone")

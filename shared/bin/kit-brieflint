@@ -163,9 +163,11 @@ def lint(text):
 
 
 def setting(key, default):
-    m = re.search(rf'^\s*{key}="?([^"\n]*)"?\s*$', CONFIG.read_text(encoding="utf-8", errors="replace")
-                  if CONFIG.exists() else "", re.M)
-    return (os.environ.get(key) or (m.group(1) if m else "") or default).strip().lower()
+    shared = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))       # Kit's shared folder: this command is in its bin
+    if shared not in sys.path:
+        sys.path.insert(0, shared)
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default).strip().lower()
 
 
 def render(res, show_notes=True):

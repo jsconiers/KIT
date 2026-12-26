@@ -14,6 +14,11 @@ each turned out.
         are due
   kit-decision-journal review D-003 --outcome "WHAT HAPPENED" --turned-out right|partly|wrong [--lesson "..."]
                        [--write]          record how it turned out
+  kit-decision-journal closed D-003 "THE OPTION YOU DIDN'T CHOOSE" --back "WHAT IT WOULD COST NOW TO GO BACK" [--renews DAY]
+  kit-decision-journal closed [D-003] [--due] [--brief]
+        what this decision closed off (1.9.7): for each option you didn't choose, what going back to it would cost now; said
+        again later, the earlier answer is shown beside it. --renews is the day a contract renews: within 90 days of it the
+        decision is due a second look (--due, and --brief for the weekly review)
   kit-decision-journal stats             how your reviewed decisions turned out: right, partly, wrong, and against
                                          the confidence you stated when you made them
 
@@ -254,6 +259,11 @@ def cmd_stats(a):
 
 
 def main(argv=None):
+    said = sys.argv[1:] if argv is None else list(argv)
+    if said[:1] == ["closed"]:                # 1.9.7: what a decision closed off, and what going back would cost now
+        import kit_archrecords
+        import kit_desk
+        return kit_desk.call(PROG, lambda a: kit_archrecords.cmd_closed_off(sys.modules[__name__], a), said[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     ad = sub.add_parser("add")

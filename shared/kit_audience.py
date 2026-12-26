@@ -81,6 +81,7 @@ BUILTIN_EXTRAS = {
     "assumptions": "work", "retirements": "work", "sweep": "kit",
     "upgrades": "kit", "outbox": "mixed", "logs": "kit", "packages": "kit",   # 1.9.3
     "canaries": "kit", "privacy": "kit", "retire": "kit", "trials": "kit",   # 1.9.0
+    "said-dates": "mixed", "stand-ins": "mixed",   # 1.9.7
 }
 
 # The old word list stays as a second line of defence: a heading with one of these words is never work.
@@ -364,39 +365,25 @@ PROTECTED_FOLDERS = kit_closed.TO_MODELS
 
 def declared_private(kit):
     """The folders you've declared private or care in .install/privacy.json (kit-privacy declare), which Kit closes to
-    texted questions, chats, and other models along with its own lists (1.9.1). A declaration file that can't be read
-    could have named any folder, so until it's fixed every folder counts."""
-    kit = pathlib.Path(kit).expanduser()
-    p = kit / ".install" / "privacy.json"
-    if not p.exists():
-        return ()
-    try:
-        got = json.loads(p.read_text(encoding="utf-8-sig"))["folders"]
-        if not all(d["audience"] in AUDIENCES for d in got.values()):
-            raise ValueError("an audience Kit doesn't know")
-        names = [n.strip("/") for n, d in got.items() if d["audience"] in ("private", "care")]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        names = [d.name for d in kit.iterdir() if d.is_dir()]
-    return tuple(sorted(n for n in names if n))
+    texted questions, chats, and other models along with its own lists (1.9.1). Kept with the lists themselves now
+    (kit_closed.declared, 1.9.7)."""
+    return kit_closed.declared(kit)
 
 
 def closed_to(listed, kit):
     """One of Kit's lists of closed folders, with your own declared ones added where it doesn't already cover them."""
-    return tuple(listed) + tuple(n for n in declared_private(kit) if not any(n == d or n.startswith(d + "/") for d in listed))
+    return kit_closed.closed_to(listed, kit)
 
 
 def file_decision(path, kit):
     """Why Kit won't send this file to another model, or None: one of Kit's confidential folders, or a credit
-    letter. A file outside Kit's folder is yours to send."""
-    kit = pathlib.Path(kit).expanduser().resolve()
-    path = pathlib.Path(path).expanduser().resolve()
-    try:
-        inside = path.relative_to(kit).as_posix()
-    except ValueError:
-        return None
-    for d in closed_to(PROTECTED_FOLDERS, kit):
-        if inside == d or inside.startswith(d + "/"):
-            return f"{d}/ is one of Kit's confidential folders, so nothing in it goes to another model"
-    if re.match(r"letters/[^/]*credit[^/]*/", inside, re.I):
+    letter. A file outside Kit's folder is yours to send. The folders are asked of kit_closed (1.9.7), which follows
+    links first and doesn't let other capitals open a door: on a disk that reads Care/ as care/, this used to."""
+    kit = pathlib.Path(kit).expanduser()
+    d = kit_closed.folder_of(path, "model", kit)
+    if d:
+        return f"{d}/ is one of Kit's confidential folders, so nothing in it goes to another model"
+    inside = kit_closed.inside(path, kit)
+    if inside is not None and re.match(r"letters/[^/]*credit[^/]*/", inside, re.I):
         return "credit letters never go to another model"
     return None

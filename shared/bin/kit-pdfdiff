@@ -11,6 +11,10 @@ have come from, two PDFs, or any two of .pdf, .docx, .pptx, .md, and .txt.
   kit-pdfdiff A B --deck OUT.pptx        a short "what changed since the last version" deck: a summary, a slide per
                                          changed section, and what was removed; on the slide template writing.md's
                                          Decks line names (--template T for another, --plain for none)
+  kit-pdfdiff form LAST-YEAR THIS-YEAR [--have "W-2; photo ID" | --folder DIR]
+                                         this form and last year's (1.9.7): the fields added or gone, the instructions
+                                         that changed, and what it asks you to attach, set against what you have, before
+                                         last year's answers are used again
 
 Sections are paired by their headings with the numbers left out, so Word's automatic numbering (printed in the PDF,
 not held in the .docx text) isn't a difference, and a PDF heading without a number is still found when the other
@@ -24,7 +28,6 @@ Exit status: 0 the text is the same, 1 there are differences, 2 a file can't be 
 page, or deck you ask for. Nothing is sent.
 """
 import argparse
-import datetime as dt
 import json
 import os
 import pathlib
@@ -39,8 +42,7 @@ PROG = "kit-pdfdiff"
 OK_SUFFIXES = dtx.READABLE
 
 
-def today():
-    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
 def load_pair(a, b, strict):
@@ -67,6 +69,11 @@ def report_path(a, b):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["form"]:                  # 1.9.7: this form and last year's
+        import kit_desk
+        import kit_formdiff
+        return kit_desk.call(PROG, kit_formdiff.cmd, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("a", help="the older or reference copy")
     ap.add_argument("b", help="the newer copy, or the one to check")

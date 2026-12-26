@@ -47,8 +47,10 @@ def blame(kit, p):
     return out
 
 
-def _id(rel, text):
-    return hashlib.sha256(f"{rel}\n{text}".encode("utf-8")).hexdigest()[:5]
+def _id(rel, text, head="", nth=0):
+    """A note's number: from its file, its heading, its line, and how many lines above it under that heading read the same (1.9.7). The
+    file and the line alone gave "Prefers email" under two headings one number, so a fix could reach the wrong one."""
+    return hashlib.sha256(f"{rel}\n{head}\n{text}\n{nth}".encode("utf-8")).hexdigest()[:5]
 
 
 def notes(kit, personal=False):
@@ -60,7 +62,7 @@ def notes(kit, personal=False):
             old = dt.date.fromtimestamp(p.stat().st_mtime)
         except (OSError, UnicodeDecodeError):
             continue
-        days, head, fence, matter = blame(kit, p), "", False, text.startswith("---\n")
+        days, head, fence, matter, had = blame(kit, p), "", False, text.startswith("---\n"), {}
         for n, ln in enumerate(text.splitlines(), 1):
             if matter:
                 matter = not (n > 1 and ln.strip() == "---")
@@ -72,7 +74,8 @@ def notes(kit, personal=False):
             m = POINT.match(ln)
             if fence or not m or m.group(2).startswith("<!--") or not re.search(r"[A-Za-z]{2}", m.group(2)):
                 continue
-            out.append({"id": _id(rel, ln), "file": rel, "line": n, "raw": ln, "text": m.group(2), "day": min(days.get(n, old), dt.date.today()), "of": head})
+            had[(head, ln)] = had.get((head, ln), -1) + 1
+            out.append({"id": _id(rel, ln, head, had[(head, ln)]), "file": rel, "line": n, "raw": ln, "text": m.group(2), "day": min(days.get(n, old), dt.date.today()), "of": head})
     return sorted(out, key=lambda r: (r["day"], r["file"], r["line"]))
 
 
@@ -132,7 +135,7 @@ def cmd(argv):
     most = len(rows) if every or about else 25
     print(f"{desk.plural(len(rows), 'note')}, the oldest first" + ("" if personal else "; memory/personal is left out (--personal)") + ":")
     for r in rows[:most]:
-        print(f"  {r['id']}  {kd.fmt(r['day'])}  {r['text'][:150]}  ({r['file']})")
+        print(f"  {r['id']}  {kd.fmt(r['day'])}  {r['text'][:150]}  ({r['file']}" + (f", under {r['of']}" if r["of"] and sum(1 for x in rows if x["text"] == r["text"] and x["file"] == r["file"]) > 1 else "") + ")")
     if len(rows) > most:
         print(f"  and {len(rows) - most} newer (--all, or --write for a page)")
     print('To fix one: kit-facts mine ID "WHAT IT SHOULD SAY". To take one out: kit-facts mine ID --cross-out.')

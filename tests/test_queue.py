@@ -173,7 +173,7 @@ def main():
     road_items = q.roadmap_subitems(queue.read_text().splitlines())
     n_cost = [i for i, it in enumerate(road_items, 1) if it["title"] == "Cost control agent"][0]
     r = run(todo + ["sprint", "add", str(n_cost), "M"], home)
-    ok(r.returncode == 0 and "**Cost control agent** (M) [open] (roadmap)" in queue.read_text(),
+    ok(r.returncode == 0 and "**Cost control agent** (M) [open] (roadmap: " in queue.read_text(),      # with the roadmap it came from, since 1.9.7
        "sprint add by roadmap number", r.stdout + r.stderr)
     r = run(todo + ["sprint", "add", "Write", "the", "runbook", "S"], home)
     r2 = run(todo + ["sprint", "add", "Sprint", "view", "L"], home)
@@ -183,7 +183,7 @@ def main():
     ok("**Sprint view** (L) [blocked]" in queue.read_text(), "sprint mark sets a status")
     r = run(todo + ["sprint", "done", "1"], home)
     text = queue.read_text()
-    ok(f"- [x] **Cost control agent** (M) [done {d(0)}] (roadmap)" in text, "sprint done checks it off", r.stderr)
+    ok(f"- [x] **Cost control agent** (M) [done {d(0)}] (roadmap: " in text, "sprint done checks it off", r.stderr)
     ok("  - [ ] Cost control agent" not in text and "**Cost control agent**: Kit, done" in text,
        "sprint done closes the roadmap item it came from")
     sp = q.sprint(text.splitlines())

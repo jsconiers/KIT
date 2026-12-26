@@ -100,19 +100,8 @@ def today():
 
 
 def setting(key, default=""):
-    try:
-        text = CONFIG.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return default
-    val = default
-    for line in text.splitlines():
-        m = CONFIG_LINE.match(line)
-        if m and m.group(1) == key and not line.lstrip().startswith("#"):
-            v = m.group(2).strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                v = v[1:-1]
-            val = v
-    return val
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default, env=False)
 
 
 def norm(s):

@@ -260,11 +260,8 @@ def permissions(home=None):
 
 # ---------------------------------------------------------------- the page's own file: the theme, and the last saves
 def state(kit):
-    try:
-        d = json.loads((pathlib.Path(kit) / STATE).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    import kit_read                           # damaged isn't the same as none (1.9.7)
+    return kit_read.data(pathlib.Path(kit) / STATE, {}, what="so the settings page starts again from what's in the config now", kit=kit)
 
 
 def _save(kit, d):

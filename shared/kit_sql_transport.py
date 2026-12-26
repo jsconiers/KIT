@@ -45,7 +45,7 @@ import pathlib
 import re
 
 import kit_records as kr
-import kit_transport as kt
+import kit_sharing as kt       # what both transports stand on (1.9.7): this used to load the folder transport, which loads this one
 
 UNTESTED = "UNTESTED: never run against a real database"
 TESTED = {("mysql", "pymysql"): "tested on MySQL 8.0 with PyMySQL",

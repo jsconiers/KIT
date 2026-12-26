@@ -337,7 +337,8 @@ check(not kit_handbook.problems(text, pages), "KIT.md and its pages agree", kit_
 check(len(text) < 32000, "KIT.md stays short enough to read in every session", len(text))
 for must in ("Untrusted text", "Ask {{OWNER}} first", "Keep work and personal apart", "undo", "mail-style"):
     check(must in text, f"KIT.md itself still says: {must}")
-whole = "# K\n\n## What you keep\n\nIntro.\n\n**Queue (`QUEUE.md`).** Q.\n\n**Vendor evaluations (`v/`).** V one.\n\nV two.\n\n**A thing of mine.** M.\n\n## Loaded\n\n@x\n"
+whole = ("# K\n\n## What you keep\n\nIntro.\n\n**Queue (`QUEUE.md`).** Q.\n\n**Vendor evaluations (`v/`).** V one." + " A vendor's answers are kept with the date they came." * 30
+         + "\n\nV two.\n\n**A thing of mine.** M.\n\n## Loaded\n\n@x\n")           # long enough to be worth moving: one that would save nothing isn't offered (1.9.7)
 short, pg, moved = kit_handbook.split(whole)
 check(moved == [("Vendor evaluations (`v/`)", "architecture")] and "V two." in pg["architecture"] and "V one" not in short and "**A thing of mine.** M." in short and short.endswith("## Loaded\n\n@x\n"),
       "a desk's part moves whole, and yours stays", short)

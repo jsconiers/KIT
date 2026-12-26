@@ -14,6 +14,18 @@
                                    a year of money dates (1.9.1): twelve months of insurance, registrations, taxes, tuition,
                                    and yearly bills, with each month's total and the heavy months marked; and what your own
                                    commands add (MONEY_DATES_FROM). --write saves a page in briefs/
+  kit-expiry lumps [add "WHAT" MONTH AMOUNT [--likely] | drop N] [--from 2027-01] [--cushion 0]
+                                   a year of irregular money (1.9.7): income that comes in lumps (a royalty, an honorarium, a
+                                   bonus) laid over the year's dated bills, month by month, with the running total and the
+                                   thin months
+  kit-expiry benefits [add "WHAT" --last DATE [--kind benefit|credit|warranty] [--worth 300] [--form "..."] | used "WHAT" [--amount N]
+                      | drop "WHAT"]
+                                   the benefit you haven't used (1.9.7): employer benefits, card credits, and warranties
+                                   that run out this year, with the last day and the form each one needs
+  kit-expiry trip --back DATE [--leave DATE] [--margin MONTHS]
+                                   papers for the trip (1.9.7): the licenses, passports, cards, and policies on your list
+                                   that run out before the day you're back; --margin 6 for a border that wants a passport
+                                   good for six months more
   kit-expiry set NAME DATE         set or change an item's date (YYYY-MM-DD, 12-May-2031, or 05/12/2031)
   kit-expiry renewed NAME [--to DATE]   renewed: the date moves on by its period (--every), or to DATE
   kit-expiry remove NAME
@@ -78,6 +90,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_day  # noqa: E402
+import kit_ledger  # noqa: E402
 import kit_secrets  # noqa: E402  (shared/kit_secrets.py: Keychain metadata by name)
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -107,6 +120,11 @@ def cert_expiry(host):
 def domain_expiry(domain):
     """The registry's expiry date, from RDAP over HTTPS (rdap.org finds the right registry)."""
     url = f"https://rdap.org/domain/{domain}"
+    try:                                      # one list of the places Kit may reach (1.9.7)
+        import kit_places
+        kit_places.check(url, "the domain registry")
+    except ImportError:
+        pass
     if shutil.which("curl"):
         r = subprocess.run(["curl", "-sL", "--max-time", "25", url], capture_output=True, text=True, timeout=35)
         body = r.stdout
@@ -157,16 +175,13 @@ def add_period(d, spec):
 
 
 def load():
-    if not LIST.exists():
-        return {"warn_days": 30, "items": []}
-    return json.loads(LIST.read_text(encoding="utf-8-sig"))
+    """What runs out, and when. A file Kit can't read stops the command, with the file as it was (kit_ledger; 1.9.7)."""
+    return kit_ledger.load(LIST, {"warn_days": 30, "items": []}, desk="kit-expiry", for_update=__name__ == "__main__")
 
 
 def save(cfg):
-    LIST.parent.mkdir(parents=True, exist_ok=True)
-    tmp = LIST.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(LIST)
+    LIST.parent.mkdir(parents=True, exist_ok=True)       # a full disk used to leave half an expiry.tmp behind (1.9.7)
+    kit_ledger.save(LIST, cfg, indent=2, ensure_ascii=True, desk="kit-expiry")
 
 
 def find(cfg, name):
@@ -342,15 +357,8 @@ def cmd_missing(argv):
     return 0
 
 
-def opt(argv, flag, default=None):
-    if flag in argv:
-        i = argv.index(flag)
-        if i + 1 >= len(argv):
-            raise ValueError(f"{flag} needs a value")
-        val = argv[i + 1]
-        del argv[i:i + 2]
-        return val
-    return default
+import kit_args  # noqa: E402
+opt = kit_args.taking(ValueError)          # Kit's one opt, with this command's own kind of error (1.9.7)
 
 
 def cmd_add(argv):
@@ -534,6 +542,16 @@ def main(argv):
         import kit_desk
         import kit_buys
         return kit_desk.call("kit-expiry", lambda a: kit_buys.year(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] in ("lumps", "benefits"):   # 1.9.7: money that comes unevenly, and what runs out unused
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_moneymore
+        return kit_desk.call("kit-expiry", lambda a: getattr(kit_moneymore, "cmd_" + argv[0])(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] == "trip":                  # 1.9.7: papers for the trip
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_homemore
+        return kit_desk.call("kit-expiry", lambda a: kit_homemore.cmd_trip(sys.modules[__name__], a), argv[1:])
     cmds = {"tokens": cmd_tokens, "brief": cmd_brief, "missing": cmd_missing, "add": cmd_add, "set": cmd_set,
             "renewed": cmd_renewed, "cost": cmd_cost, "remove": cmd_remove}
     if argv[:1] in (["--help"], ["-h"], ["help"]):

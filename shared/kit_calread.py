@@ -13,10 +13,11 @@ import datetime as dt
 import json
 import pathlib
 import re
-import subprocess
+import sys
 
 import kit_daily as kd
 import kit_logs
+import kit_recur
 from kit_apps import calendar_command
 
 KIT = kd.KIT
@@ -67,11 +68,13 @@ def kitcal_cmd():
 
 
 def from_kitcal(start, end):
-    r = subprocess.run(kitcal_cmd() + ["events", "--from", start.isoformat(), "--to", (end - DAY).isoformat()],
-                       capture_output=True, text=True, timeout=300)
-    if r.returncode != 0:
-        raise Fail(f"the calendar couldn't be read: {(r.stderr or r.stdout).strip()[:200]}")
-    return json.loads(r.stdout or "[]")
+    """A calendar that fails, never answers, or answers with something that isn't a list of events is one plain Fail (1.9.7: an error
+    page in place of the events showed a traceback, and so did a calendar that hung)."""
+    import kit_call
+    try:
+        return kit_call.answer(kitcal_cmd() + ["events", "--from", start.isoformat(), "--to", (end - DAY).isoformat()], limit=CAL_LIMIT, what="the calendar", kind=list)
+    except kit_call.Failed as e:
+        raise Fail(str(e)) from None
 
 
 def unfold(text):
@@ -108,45 +111,28 @@ def ics_until(value):
     return ics_time(v, "")[0]
 
 
+UNKNOWN = []                 # the rules of repeating events this couldn't work out, for a command that wants to say so itself
+
+
 def expand(ev, rule, start, end):
-    """Occurrence starts of a repeating event inside [start, end): DAILY, WEEKLY (BYDAY), MONTHLY (the same day
-    of the month), with INTERVAL, COUNT, and UNTIL. Other rules give the first occurrence only."""
-    r = dict(p.split("=", 1) for p in rule.split(";") if "=" in p)
-    freq, step = r.get("FREQ", ""), int(r.get("INTERVAL", "1") or 1)
-    count = int(r["COUNT"]) if r.get("COUNT", "").isdigit() else None
+    """Occurrence starts of a repeating event inside [start, end), by Kit's one set of rules (kit_recur; 1.9.7): daily, weekly,
+    monthly (a day of the month, the second Tuesday, the last Friday, the first weekday), and yearly, with INTERVAL, COUNT, UNTIL,
+    and BYMONTH. Before, a monthly rule was read as the same date every month. A rule Kit doesn't know gives the first occurrence
+    only, and that is said on standard error, never passed over."""
+    first, r = ev["start"], kit_recur.parse(rule)
     until = ics_until(r["UNTIL"]) if r.get("UNTIL") else None
-    codes = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
-    days = [d[-2:] for d in r.get("BYDAY", "").split(",") if d[-2:] in codes]
-    first, out, n, k, cur = ev["start"], [], 0, 0, ev["start"]
-    if freq not in ("DAILY", "WEEKLY", "MONTHLY"):
+    days = kit_recur.dates(r, first.date(), (end - dt.timedelta(microseconds=1)).date())
+    if days is None:
+        UNKNOWN.append((ev.get("title", ""), rule))
+        print(f"kit: \"{ev.get('title') or 'an event'}\" repeats by a rule Kit doesn't know ({rule[:80]}), so only its first date is counted", file=sys.stderr)
         return [first] if start <= first < end else []
-    for _ in range(5000):
-        if freq == "MONTHLY":
-            y, m = divmod(first.month - 1 + k * step, 12)
-            k += 1
-            try:
-                cur = first.replace(year=first.year + y, month=m + 1)
-            except ValueError:                   # the 31st in a shorter month: no meeting that month
-                continue
-        if freq == "WEEKLY" and days:
-            monday = cur - dt.timedelta(days=cur.weekday())
-            cands = sorted(monday + dt.timedelta(days=codes.index(d)) for d in days)
-        elif freq == "DAILY" and days and codes[cur.weekday()] not in days:
-            cands = []
-        else:
-            cands = [cur]
-        for c in cands:
-            if c < first:
-                continue
-            if (until and c > until) or (count is not None and n >= count) or c >= end:
-                return out
-            n += 1
-            if c >= start:
-                out.append(c)
-        if freq == "DAILY":
-            cur += dt.timedelta(days=step)
-        elif freq == "WEEKLY":
-            cur += dt.timedelta(weeks=step)
+    out = []
+    for d in days:
+        c = dt.datetime.combine(d, first.time())
+        if until and c > until or c >= end:
+            break
+        if c >= start:
+            out.append(c)
     return out
 
 
@@ -180,7 +166,10 @@ def from_ics(path, start, end):
                 elif name == "RECURRENCE-ID":
                     cur["recurrence_id"] = ics_time(value, params)[0]
                 elif name == "UID":
-                    cur["uid"] = value
+                    cur["uid"] = value.strip()
+                elif name == "ORGANIZER":
+                    cn = re.search(r'(?i)(?:^|;)CN=(?:"([^"]*)"|([^;]*))', params)
+                    cur["organizer"] = ((cn.group(1) or cn.group(2) or "") if cn else "").strip() or re.sub(r"(?i)^mailto:", "", value).strip()
                 elif name == "ATTENDEE":
                     cur["attendees"] = cur.get("attendees", 0) + 1
                     cn = re.search(r'(?i)(?:^|;)CN=(?:"([^"]*)"|([^;]*))', params)
@@ -211,6 +200,8 @@ def from_ics(path, start, end):
                         "end": (s + length).isoformat(sep=" ", timespec="minutes"), "all_day": e.get("all_day", False),
                         "recurring": bool(e.get("rrule") or e.get("recurrence_id")),
                         "attendees": e.get("attendees", 0), "show_as": e.get("show_as"),
+                        **({"id": f"{e['uid']}|{s.isoformat(timespec='minutes')}", "series": e["uid"]} if e.get("uid") else {}),
+                        **({"organizer": e["organizer"]} if e.get("organizer") else {}),
                         **({"replies": e["replies"]} if e.get("replies") else {})})
     return out
 
@@ -218,13 +209,35 @@ def from_ics(path, start, end):
 TRAVEL = re.compile(r"\b(flights?|fly|rental|pick ?up|drop ?off|reminder|hotel|check[- ]?in|check[- ]?out|travel|"
                     r"trip|depart|departs|arrive|arrives)\b", re.I)
 LONG = dt.timedelta(hours=12)
+CAL_LIMIT = 300                     # seconds the calendar may take to answer
+
+
+def who_runs(ev):
+    """An event's organizer as a name to compare, "" when it doesn't say."""
+    o = ev.get("organizer")
+    o = o.get("name") or o.get("email") or "" if isinstance(o, dict) else str(o or "")
+    return re.sub(r"\s*<[^>]*>", "", o).strip().lower()
+
+
+def one_event(a, b):
+    """Why two events with one title and one start are taken as one, or "" when they're two (1.9.7). The calendar's own number first;
+    without one, the end and the organizer. Only the title and the start were looked at, so the shorter of two meetings could hide
+    the longer, and which one depended on their order."""
+    if a.get("id") and a.get("id") == b.get("id"):
+        return "the calendar gives them one number"
+    if a["organizer"] and b["organizer"] and a["organizer"] != b["organizer"]:
+        return ""
+    if a["e"] == b["e"]:
+        return "one title, start and end" + ("" if a.get("calendar") == b.get("calendar") else ", on two calendars")
+    return f"one title and start; one ends at {min(a['e'], b['e']):%H:%M} and the other at {max(a['e'], b['e']):%H:%M}, and the longer is kept"
 
 
 def normalize(raw, start, end, profile):
     """Events inside the window that count: (meetings, own blocks, long spans). Each is a dict with s, e, title,
     and so on. A timed event of 12 hours or more (a trip, a conference) is a span, not a meeting, and the same
-    event on two calendars counts once."""
-    meetings, blocks, spans, seen = [], [], [], set()
+    event on two calendars counts once: one_event() says when two are one, and a row's "joined" why its end was taken
+    from another."""
+    meetings, blocks, spans, seen = [], [], [], {}
     for ev in raw if isinstance(raw, list) else []:
         if ev.get("all_day"):
             continue
@@ -239,11 +252,28 @@ def normalize(raw, start, end, profile):
         people = len(n) if isinstance(n, list) else int(n or 0)
         row = {"s": s, "e": e, "title": (ev.get("title") or ev.get("subject") or "").strip() or "(no title)",
                "recurring": bool(ev.get("recurring")), "people": people,
-               "mine": bool(ev.get("i_organize")) or str(ev.get("my_response") or "").lower() == "organizer"}
-        key = (row["title"].lower(), s)
-        if key in seen:
+               "mine": bool(ev.get("i_organize")) or str(ev.get("my_response") or "").lower() == "organizer",
+               "id": str(ev.get("id") or ev.get("uid") or ""), "organizer": who_runs(ev), "calendar": str(ev.get("calendar") or ""), "joined": ""}
+        key, twin = (row["title"].lower(), s), None
+        for old in seen.get(key, []):
+            why = one_event(old, row)
+            if why:
+                twin = old
+                if row["e"] > old["e"]:                              # the longer stands, whichever came first, and its row says another was joined to it
+                    was = old["e"]
+                    old["e"] = row["e"]
+                    if (old["e"] - s >= LONG) != (was - s >= LONG):
+                        for group in (meetings, blocks, spans):
+                            if old in group:
+                                group.remove(old)
+                        spans.append(old)
+                if "longer" in why:
+                    old["joined"] = why
+                old["people"], old["mine"] = max(old["people"], people), old["mine"] or row["mine"]
+                break
+        if twin is not None:
             continue
-        seen.add(key)
+        seen.setdefault(key, []).append(row)
         if e - s >= LONG:
             spans.append(row)
         elif profile == "work" and people == 0 and not row["mine"]:

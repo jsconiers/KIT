@@ -26,6 +26,7 @@ import kit_holds  # noqa: E402
 import kit_ledger  # noqa: E402
 import kit_logs  # noqa: E402
 import kit_save  # noqa: E402
+import kit_shown  # noqa: E402
 
 SYNC = ".install/state/sync-history.json"
 KEEP = 21                                   # days of the sync's memory
@@ -103,9 +104,17 @@ def cmd_loops(argv):
         _p, d = _sync(desk.kit())
         hold = argv[0] == "pause"
         rows = [i for i, _w, _e in loops(d)] if hold else sorted(d.get("paused", []))
-        if len(argv) != 2 or not argv[1].isdigit() or not 1 <= int(argv[1]) <= len(rows):
+        if len(argv) != 2 or not argv[1].isdigit():
             raise desk.Fail(f"{prog} loops {argv[0]} N, by its number in the list (1 to {len(rows)})")
-        i = rows[int(argv[1]) - 1]
+        seen = (kit_shown.last("sync-loops") or {}).get("rows") if hold else None
+        if seen:                              # the item that was N when the list was last shown: the list is worked out again each time,
+            if not 1 <= int(argv[1]) <= len(seen):                                 # and over the days you asked for then (1.9.7)
+                raise desk.Fail(f"{prog} loops pause N, by its number in the list you were shown (1 to {len(seen)})")
+            i = seen[int(argv[1]) - 1]
+        elif not 1 <= int(argv[1]) <= len(rows):
+            raise desk.Fail(f"{prog} loops {argv[0]} N, by its number in the list (1 to {len(rows)})")
+        else:
+            i = rows[int(argv[1]) - 1]
         d["paused"] = sorted(set(d.get("paused", [])) | {i}) if hold else [x for x in d.get("paused", []) if x != i]
         kit_ledger.write_text(p, json.dumps(d) + "\n", keep_previous=False)
         print(f"{'Paused' if hold else 'Resumed'}: {_titles().get(i, 'an item no longer on your list')}." + (" It stays in QUEUE.md and leaves the phone's list until you resume it." if hold else ""))
@@ -114,6 +123,7 @@ def cmd_loops(argv):
     desk.done(argv, f"{prog} loops [--days 7] | loops pause N | loops resume N")
     _p, d = _sync(desk.kit())
     names, got = _titles(), loops(d, days)
+    kit_shown.show("sync-loops", [i for i, _w, _e in got])                          # `loops pause N` goes by these numbers (1.9.7)
     for n, (i, why, es) in enumerate(got, 1):
         print(f"{n}. {names.get(i, 'an item no longer on your list')}: {why}" + (" (paused)" if i in d.get("paused", []) else ""))
         for e in es:

@@ -2,6 +2,9 @@
 """kit-awaiting: sent mail that asked for something and hasn't had a reply.
 
   kit-awaiting --sent FILE --inbox FILE [--days N] [--print]
+  kit-awaiting agenda [NAME] [--json]     what's waiting on each person (1.9.7): a short agenda for each, the longest wait first,
+                                          from every open item in QUEUE.md that says "waiting on NAME" (or blocked by, or needs a
+                                          decision from). With NAME, that person's alone
 
 --sent takes `kitmail sent-dump` or `kitmail sent-read` output (headers, a dashed line, the body;
 several messages separated by '=== message' lines). --inbox takes `kitmail inbox` lines or `kitmail
@@ -16,8 +19,14 @@ a request ("can you", "please confirm", "let me know", "any update"). It's answe
 message with the same subject (Re:, Fwd:, and [External] prefixes ignored) arrived after it. Asks
 older than N days with no answer are listed with a draft nudge; N comes from "Awaiting reply after"
 in memory/context/meetings.md (default 3). Writes briefs/awaiting-<date>.md. Never sends anything.
+
+They're away, so don't nudge (1.9.7): an automatic reply in the inbox ("Automatic reply: ...", "Out of office: ...") that says
+when they're back ("until Monday, December 14", "returning 12/14", "through the 18th") holds that nudge until the day after,
+and the page shows both days. One with no day Kit can read is noted beside the nudge. An inbox listing has no message text,
+so the day comes only from `kitmail read` messages.
 """
 import argparse
+import datetime as dt
 import pathlib
 import re
 import sys
@@ -49,8 +58,24 @@ def asks(text):
     return ""
 
 
-def find(sent, inbox, days, base):
+AUTO = re.compile(r"(?i)^\s*(?:automatic reply|auto[- ]?reply|autoreply|out of (?:the )?office(?: reply)?|ooo|away)\s*[:\-]\s*")
+
+
+def away(inbox, base):
+    """[(the subject it answers, who sent it, the day they're back or None)] from the automatic replies in the inbox (1.9.7)."""
+    import kit_saiddates
     out = []
+    for r in inbox:
+        m = AUTO.match(r.get("subject") or "")
+        if m:
+            said = r["when"].date() if r.get("when") else base
+            out.append((kd.norm_subject(r["subject"][m.end():]), (r.get("sender") or "").strip().lower(),
+                        kit_saiddates.back_day(kd.own_text(r.get("body") or ""), said)))
+    return out
+
+
+def find(sent, inbox, days, base):
+    out, gone = [], away(inbox, base)
     for m in sent:
         ask = asks(m["body"])
         if not ask or not m["when"]:
@@ -64,8 +89,15 @@ def find(sent, inbox, days, base):
         role = m["head"].get("role") or "recipient"
         nudge = (f"Following up on my note of {kd.fmt(m['when'].date())} about \"{kd.clip(m['subject'], 60)}\": "
                  f"{kd.clip(ask, 80)} Could you let me know where this stands?")
-        out.append({"when": m["when"], "age": age, "role": role, "subject": kd.clip(m["subject"], 70),
-                    "ask": kd.clip(ask, 80), "nudge": nudge})
+        row = {"when": m["when"], "age": age, "role": role, "subject": kd.clip(m["subject"], 70), "ask": kd.clip(ask, 80), "nudge": nudge}
+        to = (m["head"].get("to") or "").lower()
+        theirs = [a for a in gone if a[0] == subj or a[1] and a[1] in to]
+        backs = [a[2] for a in theirs if a[2]]
+        if backs and max(backs) + dt.timedelta(days=1) > base:      # they're away: the nudge waits for the day after they're back
+            row["back"], row["held"] = max(backs), max(backs) + dt.timedelta(days=1)
+        elif theirs and not backs:
+            row["away"] = True
+        out.append(row)
     out.sort(key=lambda r: -r["age"])
     return out
 
@@ -76,14 +108,24 @@ def build(rows, days):
            "drafts for you to send, or not; Kit never sends mail.", ""]
     if not rows:
         return "\n".join(out + ["Nothing outstanding.", ""])
-    out += ["| Sent | Days | To (role) | Subject | Asked |", "|---|---|---|---|---|"]
-    out += [f"| {kd.fmt(r['when'].date())} | {r['age']} | {r['role']} | {r['subject'].replace('|', '/')} | "
-            f"{r['ask'].replace('|', '/')} |" for r in rows]
-    out += ["", "## Draft nudges", ""] + [f"- **{r['subject']}:** {r['nudge']}" for r in rows] + [""]
+    held, rows = [r for r in rows if r.get("held")], [r for r in rows if not r.get("held")]
+    if rows:
+        out += ["| Sent | Days | To (role) | Subject | Asked |", "|---|---|---|---|---|"]
+        out += [f"| {kd.fmt(r['when'].date())} | {r['age']} | {r['role']} | {r['subject'].replace('|', '/')} | "
+                f"{r['ask'].replace('|', '/')} |" for r in rows]
+        out += ["", "## Draft nudges", ""] + [f"- **{r['subject']}:** {r['nudge']}" + (" (An automatic reply came back with no return day Kit could read: "
+                                              "they may be away.)" if r.get("away") else "") for r in rows] + [""]
+    if held:                                  # 1.9.7: an out-of-office reply holds the nudge until the day after they're back
+        out += ["## Held while they're away", ""]
+        out += [f"- **{r['subject']}** ({r['role']}): back {kd.fmt(r['back'])}, so the nudge waits until {kd.fmt(r['held'])}." for r in held] + [""]
     return "\n".join(out)
 
 
 def main(argv):
+    if argv[:1] == ["agenda"]:                # 1.9.7: what's waiting on each person, as a short agenda
+        import kit_day_more
+        import kit_desk
+        return kit_desk.call("kit-awaiting", kit_day_more.cmd_agenda, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-awaiting", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sent", required=True)
     ap.add_argument("--inbox", required=True)
@@ -105,7 +147,8 @@ def main(argv):
         print(text)
         return 0
     path = kd.write(kd.BRIEFS / f"awaiting-{kd.today().isoformat()}.md", text)
-    print(f"kit-awaiting: {len(rows)} awaiting a reply (of {len(sent)} sent); wrote {path}")
+    held = sum(1 for r in rows if r.get("held"))
+    print(f"kit-awaiting: {len(rows) - held} awaiting a reply (of {len(sent)} sent)" + (f", {held} held while they're away" if held else "") + f"; wrote {path}")
     return 0
 
 

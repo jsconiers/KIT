@@ -161,10 +161,9 @@ def config_catalog(kit):
 
 
 def _unquote(v):
-    v = v.strip()
-    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-        v = v[1:-1]
-    return v
+    """What follows KEY= as its value, by Kit's one reader's rules (kit_runconfig; 1.9.7): the quotes off, and a note after it left out."""
+    import kit_runconfig
+    return kit_runconfig.value(v)
 
 
 def config_entries(kit):

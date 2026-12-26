@@ -18,6 +18,7 @@ import pathlib
 import re
 import sys
 
+import kit_args
 import kit_daily as kd
 import kit_ledger
 import kit_day
@@ -35,29 +36,14 @@ def kit():
     return pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 
 
-def opt(argv, name, default=None):
-    if name not in argv:
-        return default
-    i = argv.index(name)
-    if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
-        raise Fail(f"{name} needs a value")
-    v = argv[i + 1]
-    del argv[i:i + 2]
-    return v
+opt = kit_args.taking(Fail, dashed=False)          # the value after NAME; one that begins with -- is refused, as the value forgotten
 
 
 def many(argv, name):
-    out = []
-    while name in argv:
-        out.append(opt(argv, name))
-    return out
+    return kit_args.many(opt, argv, name)
 
 
-def flag(argv, name):
-    had = name in argv
-    while name in argv:
-        argv.remove(name)
-    return had
+taking, flag = kit_args.taking, kit_args.flag      # Kit's one opt for a command with its own kind of error, and its one flag (kit_args; 1.9.7)
 
 
 def done(argv, usage):

@@ -22,6 +22,15 @@ run without asking.
       invented records in a throwaway Kit, its keys, kinds, and exit code compared with what's written there. Exit 1
       when something a reader counts on is gone or changed kind, or when Kit's code reads a command's JSON that has no
       example. A new key is fine; --update (in a clone) writes an example's answer again. Kit's tests run it.
+  kit-commands meet [--next] [--brief] | meet --stop | meet --start
+      Commands you haven't met (1.9.7): once a week, one command you've never run that fits something on your list in the
+      last few days, with the line to try. --stop ends them until --start.
+  kit-commands firstmonth [--brief] [--json] | verdict NAME keep|change|drop ["WHY"]
+      A new command's first month (1.9.7): from the day it arrives, how often it was used, the errors it hit, and how often
+      its work was put back; when the month is up it's put to you once, and your verdict is kept. Nothing is removed here.
+  kit-commands word "THE WORD NOW" "THE WORD YOU'D PREFER" [--all]
+      Try a new word (1.9.7): every line of Kit's own help, pages, and handbook where the word appears, shown as it would
+      read with the other, and whether the new word is already used for something else. Changes nothing.
   kit-commands check [--root DIR]
       Exit 1, with each problem, when the registry has a mistake, a command in shared/bin isn't registered (or a
       registered one is missing), a generated list has drifted from the registry (the README's tables, the
@@ -487,6 +496,11 @@ def main():
         import kit_desk
         import kit_handbook
         return kit_desk.call("kit-commands", kit_handbook.cmd, sys.argv[2:])
+    more = {"meet": "cmd_meet", "firstmonth": "cmd_firstmonth", "verdict": "cmd_verdict", "word": "cmd_word"}
+    if sys.argv[1:2] and sys.argv[1] in more:                  # 1.9.7
+        import kit_desk
+        import kit_selfmore
+        return kit_desk.call("kit-commands", getattr(kit_selfmore, more[sys.argv[1]]), sys.argv[2:])
     if sys.argv[1:2] in (["examples"], ["slow"]):
         import kit_desk
         return kit_desk.call("kit-commands", cmd_examples if sys.argv[1] == "examples" else cmd_slow, sys.argv[2:])

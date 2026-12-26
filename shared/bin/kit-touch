@@ -43,6 +43,10 @@
                                      what you're saving, by person; and for each one coming up on the calendar in that
                                      time, what suits who'll be there (the names in its title, and how many are invited)
   kit-touch topic done NAME N        you've talked about it
+  kit-touch hears [NAME [scheduling|urgent|review ["HOW"]]] [--clear]
+                                     how each person likes to hear (1.9.7): scheduling, urgent news, and reviews can each go
+                                     a different way ("a text", "a call", "email, never chat"). `hears NAME urgent` is the one
+                                     line Kit reads before it drafts; tracked or not
   kit-touch brief [--weekly]         lines for the brief ("Keep in touch"); the first "Text:" line is for
                                      the short text
   kit-touch --check                  one line for kit doctor
@@ -61,6 +65,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_day  # noqa: E402
+import kit_ledger  # noqa: E402
 from kit_apps import calendar_command  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -77,22 +82,17 @@ class Fail(Exception):
     pass
 
 
-def today():
-    s = os.environ.get("KIT_TODAY")
-    return dt.date.fromisoformat(s) if s else dt.date.today()
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
 def load():
-    if not DATA.exists():
-        return {"people": [], "lead_days": 0}
-    return json.loads(DATA.read_text(encoding="utf-8-sig"))
+    """The people to keep in touch with. A file Kit can't read stops the command, with the file as it was (kit_ledger; 1.9.7)."""
+    return kit_ledger.load(DATA, {"people": [], "lead_days": 0}, desk="kit-touch", for_update=__name__ == "__main__")
 
 
 def save(d):
-    tmp = DATA.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    tmp.replace(DATA)
+    DATA.parent.mkdir(parents=True, exist_ok=True)       # a full disk used to leave half a touch.tmp behind (1.9.7)
+    kit_ledger.save(DATA, d, indent=2, desk="kit-touch")
 
 
 def norm(s):
@@ -130,22 +130,11 @@ def parse_day(s):
     return d
 
 
-def opt(argv, name, default=None):
-    if name in argv:
-        i = argv.index(name)
-        if i + 1 >= len(argv):
-            raise Fail(f"{name} needs a value")
-        v = argv[i + 1]
-        del argv[i:i + 2]
-        return v
-    return default
+import kit_args  # noqa: E402
+opt = kit_args.taking(Fail)          # Kit's one opt, with this command's own kind of error (1.9.7)
 
 
-def flag(argv, name):
-    if name in argv:
-        argv.remove(name)
-        return True
-    return False
+from kit_args import flag  # noqa: E402 - Kit's one flag (1.9.7)
 
 
 def due_info(p):
@@ -198,11 +187,11 @@ def calendar_events(start, end):
     kitcal = calendar_command(KIT)
     if not kitcal:
         raise Fail("kitcal isn't installed, so the calendar can't be read")
-    r = subprocess.run(kitcal + ["events", "--from", start.isoformat(), "--to", end.isoformat()], capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=180)
-    if r.returncode != 0:
-        raise Fail(f"the calendar couldn't be read: {(r.stderr or r.stdout).strip()[:160]}")
-    return json.loads(r.stdout or "[]")
+    import kit_call          # a calendar that fails, hangs, or answers with something else is one plain message (1.9.7, as kit_calread's)
+    try:
+        return kit_call.answer(kitcal + ["events", "--from", start.isoformat(), "--to", end.isoformat()], limit=180, what="the calendar", kind=list)
+    except kit_call.Failed as e:
+        raise Fail(str(e)) from None
 
 
 def names_in(title):
@@ -815,15 +804,22 @@ def cmd_unanswered(argv):
     return kit_desk.call("kit-touch", kit_unreplied.cmd, argv)
 
 
+def cmd_hears(argv):
+    import kit_day_more
+    import kit_desk
+    return kit_desk.call("kit-touch", lambda a: kit_day_more.cmd_hears(a, load, save, find), argv)
+
+
 def main(argv):
     if any((KIT / "briefs" / "drafts").glob("call-*.html")):      # a cue sheet whose time is up goes (1.9.6)
         import kit_cue
-        kit_cue.sweep(KIT)
+        import kit_daily
+        kit_cue.sweep(KIT, kit_daily.now())                               # by the clock the pages were written by
     cmds = {"list": cmd_list, "add": cmd_add, "set": cmd_set, "talked": cmd_talked, "spoke": cmd_talked,
             "snooze": cmd_snooze, "remove": cmd_remove, "scan": cmd_scan, "call": cmd_call,
             "calls": cmd_calls, "called": cmd_called, "topic": cmd_topic, "topics": cmd_topics,
             "intro": lambda a: more("cmd_intro", a), "thanks": lambda a: more("cmd_thanks", a),
-            "cue": cmd_cue, "unanswered": cmd_unanswered,
+            "cue": cmd_cue, "unanswered": cmd_unanswered, "hears": cmd_hears,
             "brief": cmd_brief, "--check": cmd_check}
     try:
         if not argv:

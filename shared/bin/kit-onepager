@@ -9,6 +9,9 @@
   kit-onepager DOC --docx [--force]      also render a one-page Word file, <doc>-onepager.docx,
                                          in the same place (works with or without --write)
   kit-onepager DOC --root DIR            use a library root other than the one in library.md
+  kit-onepager cfo DOC [--write]         say it to the CFO (1.9.7): the design's own sentences in a CFO's order, the money
+                                         first, then what it is and what's asked for, with the short forms never spelled out
+                                         and the sentences too long to say aloud. Nothing is reworded
   kit-onepager handout DECK.pptx [--write]
                                          a deck's points and notes on one page to leave behind (1.9.1), with
                                          nothing from hidden slides; --write saves a page beside the deck
@@ -558,6 +561,11 @@ def dest_dir(src, project, root_arg):
 
 
 def main(argv):
+    if argv[:1] == ["cfo"]:                                  # 1.9.7: the money first, and the terms that still need a sentence
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_archmore
+        import kit_desk
+        return kit_desk.call("kit-onepager", kit_archmore.cmd_cfo, argv[1:])
     if argv and argv[0] in ("handout", "lengths"):           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

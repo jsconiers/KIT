@@ -115,16 +115,8 @@ def check_settings():
 
 
 def _run_config():
-    cfg = {}
-    try:
-        text = (KIT / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return cfg
-    for line in text.splitlines():
-        m = re.match(r'^\s*([A-Z_][A-Z0-9_]*)=(.*?)\s*$', line)
-        if m and not line.lstrip().startswith("#"):
-            cfg[m.group(1)] = m.group(2).strip().strip("\"'")
-    return cfg
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return dict(kit_runconfig.read(KIT / ".install/shared/morning/config"))
 
 
 def check_policy_drift(files=None):

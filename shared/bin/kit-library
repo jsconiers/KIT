@@ -30,6 +30,10 @@
                                        --safe (text-safe mode, also KIT_LIBRARY_SAFE=1, which texting Kit
                                        sets) refuses work and confidential documents and anything in Kit's
                                        folders that are closed to texts; search takes --safe too
+  kit-library asks [--json]            does search still find it (1.9.7)? Each question you've saved, asked again, and whether its
+                                       document is among the first five; exit 1 when one isn't. Every index tries them and says so
+  kit-library asks add "QUESTION" ID   save a question with the document it should find (ID: the #number search shows);
+                                       asks remove N takes one off
   kit-library recent [--days 14] [--in NAME] [--json]
   kit-library output [KIND] [--json]   the output folder (Kit Output), or the folder for one kind
   kit-library deliver FILE... [--kind KIND] [--sub FOLDER] [--name NAME] [--replace] [--no-date]
@@ -72,11 +76,6 @@ name, folder, and date. Pictures are left out unless a collection says --images.
 """
 import functools
 import datetime as dt
-try:
-    import fcntl
-except ImportError:              # Windows: the index lock is a byte locked with msvcrt instead
-    fcntl = None
-    import msvcrt
 import fnmatch
 import html
 import json
@@ -90,11 +89,16 @@ import sys
 import tempfile
 import time
 import uuid
-import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_closed  # noqa: E402
+import kit_libsearch  # noqa: E402
+from kit_libsearch import BOOKS, CHAPTERS, find_refs, fts_query, ref_label  # noqa: E402,F401 - search and references live there (1.9.7)
+# Reading text out of files lives in kit_libtext (1.9.7): every name is still here, for the commands that load this one for them.
+from kit_libtext import (DOC_EXTS, EXTRACT_EXTS, HTML_EXTS, LEGACY_EXTS, MAX_CHARS, NAME_ONLY_EXTS, NUMBERS, ODF_EXTS, PDFTEXT, PPTX_EXTS,  # noqa: E402,F401
+                         TEXT_EXTS, TEXTUTIL_EXTS, WORD_EXTS, NeedsApp, extract, pdf_texts, read_text, redact, rtf_to_text, text_docx, text_epub,
+                         text_html, text_legacy, text_odf, text_pptx, text_scriv, text_textutil, text_xlsx, xml_strip)
 import kit_mdtable  # noqa: E402
 
 HOME = pathlib.Path.home()
@@ -109,7 +113,6 @@ DELIVERED = STATE / "delivered.log"
 LOG = KIT / ".install" / "logs" / "library.log"
 MACLIB = pathlib.Path(__file__).resolve().parent.parent.parent / "platform" / "mac" / "library"
 APP = pathlib.Path(os.environ.get("KIT_LIBRARY_APP", MACLIB / "KitLibrary.app"))
-PDFTEXT = pathlib.Path(os.environ.get("KIT_PDFTEXT", MACLIB / "kit-pdftext"))
 IN_APP = os.environ.get("KIT_LIBRARY_IN_APP") == "1"
 APP_COMMANDS = {"index", "flush", "mirror", "fetch", "--check"}
 # Work and confidential material never goes to the phone mirror: a collection marked
@@ -124,7 +127,6 @@ SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
 NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material
 SEND = OUTBOX.parent / "send"                 # copies made for "kit send" (cleared after a day)
 MAX_SEND = 30 * 1024 * 1024
-MAX_CHARS = 600_000
 TOOL_PATH = f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 DEFAULT_KINDS = {"letters": "Letters", "preaching": "Sermon Prep", "content": "Content", "receipts": "Receipts",
@@ -135,17 +137,6 @@ DEFAULT_CONFIG = {"version": 1,
                   "skip": ["~$*", ".~lock*", "*.tmp", "Thumbs.db", "desktop.ini", "*.lnk"],
                   "collections": [], "tags": {}}
 
-TEXT_EXTS = {".txt", ".text", ".md", ".markdown", ".csv", ".tsv", ".json"}
-WORD_EXTS = {".docx", ".docm", ".dotx", ".dotm"}
-PPTX_EXTS = {".pptx", ".pptm", ".ppsx", ".potx"}
-ODF_EXTS = {".odt", ".ott", ".odp", ".ods"}
-HTML_EXTS = {".html", ".htm", ".xhtml"}
-TEXTUTIL_EXTS = {".doc", ".dot", ".webarchive", ".wordml"}
-LEGACY_EXTS = {".ppt", ".pps", ".pot"}
-NAME_ONLY_EXTS = {".pages", ".key", ".numbers", ".vellum", ".xls", ".xlsb", ".mobi", ".azw3"}
-EXTRACT_EXTS = (TEXT_EXTS | WORD_EXTS | PPTX_EXTS | ODF_EXTS | HTML_EXTS | TEXTUTIL_EXTS | LEGACY_EXTS
-                | {".rtf", ".pdf", ".epub", ".xlsx", ".xlsm", ".scriv", ".rtfd"})
-DOC_EXTS = EXTRACT_EXTS | NAME_ONLY_EXTS
 MEDIA_EXTS = {".mp3", ".m4a", ".wav", ".aac", ".aif", ".aiff", ".flac", ".mp4", ".m4v", ".mov", ".wmv", ".avi",
               ".mkv", ".mpg", ".mpeg", ".3gp", ".webm"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".gif", ".tif", ".tiff", ".bmp", ".webp"}
@@ -153,9 +144,6 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".gif", ".tif", ".tiff", ".bmp",
 PACKAGES = {".scriv", ".rtfd", ".pages", ".key", ".numbers", ".vellum", ".app", ".photoslibrary", ".bundle",
             ".band", ".logicx", ".imovielibrary", ".fcpbundle", ".musiclibrary", ".lrdata", ".sparsebundle",
             ".framework", ".plugin", ".kext", ".xcodeproj", ".playground", ".dsym"}
-NUMBERS = [(re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[number]"),                    # SSN-shaped
-           (re.compile(r"\b(?:\d{4}[ -]){2,4}\d{1,7}\b"), "[number]"),           # card-shaped groups
-           (re.compile(r"\b\d{9,}\b"), "[number]")]                              # long digit runs
 
 
 # ------------------------------------------------------------------ small helpers
@@ -172,26 +160,11 @@ class Fail(Exception):
     pass
 
 
-class NeedsApp(Exception):
-    """A folder needs macOS permission this process doesn't have; KitLibrary.app has it."""
+import kit_args  # noqa: E402
+opt = kit_args.taking(Fail)          # Kit's one opt, with this command's own kind of error (1.9.7)
 
 
-def opt(argv, name, default=None):
-    if name in argv:
-        i = argv.index(name)
-        if i + 1 >= len(argv):
-            raise Fail(f"{name} needs a value")
-        val = argv[i + 1]
-        del argv[i:i + 2]
-        return val
-    return default
-
-
-def flag(argv, name):
-    if name in argv:
-        argv.remove(name)
-        return True
-    return False
+from kit_args import flag  # noqa: E402 - Kit's one flag (1.9.7)
 
 
 def expand(p):
@@ -218,12 +191,6 @@ def human_size(n):
 
 def day(ts):
     return dt.datetime.fromtimestamp(ts).strftime("%d-%b-%Y") if ts else "?"
-
-
-def redact(text):
-    for rx, rep in NUMBERS:
-        text = rx.sub(rep, text)
-    return text
 
 
 def clean_title(stem):
@@ -370,9 +337,14 @@ def work_reason(cfg, path, coll_name=None, tags=()):
 
 def text_closed():
     """TEXT_CLOSED, and the folders you've declared private or care (kit-privacy declare; 1.9.1)."""
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-    import kit_audience
-    return kit_audience.closed_to(TEXT_CLOSED, KIT)
+    return kit_closed.closed_for("text", KIT)
+
+
+def hold_for_texts():
+    """Answering a texted question (text-safe mode): from here on, any file opened under a folder closed to texts is refused where it's
+    opened, whichever line asks (1.9.7; kit_closed.hold). The catalog and this command's own files are in .install, which it may read."""
+    if "text" not in kit_closed.held():
+        kit_closed.hold("text", KIT)
 
 
 text_closed = functools.lru_cache(maxsize=None)(text_closed)     # read once a run
@@ -383,9 +355,9 @@ def text_closed_reason(cfg, path, coll_name=None, tags=()):
     why = work_reason(cfg, path, coll_name, tags)
     if why:
         return why
-    for folder in text_closed():
-        if _under(path, KIT / folder):
-            return f"Kit's {folder}/ folder is closed to texts"
+    folder = kit_closed.folder_of(path, "text", KIT)             # links followed, and capitals don't open a door (1.9.7)
+    if folder:
+        return f"Kit's {folder}/ folder is closed to texts"
     if output_kind(cfg, path) in TEXT_CLOSED_KINDS:
         return f"{output_kind(cfg, path)} are closed to texts"
     return None
@@ -414,117 +386,6 @@ def no_mirror_paths():
         return {ln.strip() for ln in NO_MIRROR.read_text(encoding="utf-8").splitlines() if ln.strip()}
     except OSError:
         return set()
-
-
-# ------------------------------------------------------------------ scripture references
-BOOKS = [("Genesis", 50, "Gen Gn"), ("Exodus", 40, "Exod Ex"), ("Leviticus", 27, "Lev Lv"),
-         ("Numbers", 36, "Num Nm"), ("Deuteronomy", 34, "Deut Dt"), ("Joshua", 24, "Josh"),
-         ("Judges", 21, "Judg Jdg"), ("Ruth", 4, ""), ("1 Samuel", 31, "Sam"), ("2 Samuel", 24, ""),
-         ("1 Kings", 22, "Kgs"), ("2 Kings", 25, ""), ("1 Chronicles", 29, "Chron Chr"), ("2 Chronicles", 36, ""),
-         ("Ezra", 10, ""), ("Nehemiah", 13, "Neh"), ("Esther", 10, "Esth"), ("Job", 42, ""),
-         ("Psalms", 150, "Psalm Ps Psa Pss"), ("Proverbs", 31, "Prov Prv"), ("Ecclesiastes", 12, "Eccl Eccles Ecc"),
-         ("Song of Solomon", 8, "Song of Songs|SOS"), ("Isaiah", 66, "Isa"), ("Jeremiah", 52, "Jer"),
-         ("Lamentations", 5, "Lam"), ("Ezekiel", 48, "Ezek Eze"), ("Daniel", 12, "Dan"), ("Hosea", 14, "Hos"),
-         ("Joel", 3, ""), ("Amos", 9, ""), ("Obadiah", 1, "Obad"), ("Jonah", 4, "Jon"), ("Micah", 7, "Mic"),
-         ("Nahum", 3, "Nah"), ("Habakkuk", 3, "Hab"), ("Zephaniah", 3, "Zeph"), ("Haggai", 2, "Hag"),
-         ("Zechariah", 14, "Zech"), ("Malachi", 4, "Mal"), ("Matthew", 28, "Matt Mt"), ("Mark", 16, "Mk Mrk"),
-         ("Luke", 24, "Lk"), ("John", 21, "Jn Jhn"), ("Acts", 28, ""), ("Romans", 16, "Rom"),
-         ("1 Corinthians", 16, "Cor"), ("2 Corinthians", 13, ""), ("Galatians", 6, "Gal"), ("Ephesians", 6, "Eph"),
-         ("Philippians", 4, "Phil Php"), ("Colossians", 4, "Col"), ("1 Thessalonians", 5, "Thess Thes"),
-         ("2 Thessalonians", 3, ""), ("1 Timothy", 6, "Tim"), ("2 Timothy", 4, ""), ("Titus", 3, ""),
-         ("Philemon", 1, "Phlm Philem"), ("Hebrews", 13, "Heb"), ("James", 5, "Jas"), ("1 Peter", 5, "Pet"),
-         ("2 Peter", 3, ""), ("1 John", 5, ""), ("2 John", 1, ""), ("3 John", 1, ""), ("Jude", 1, ""),
-         ("Revelation", 22, "Rev Revelations")]
-CHAPTERS = {b: n for b, n, _ in BOOKS}
-# Book names that are also everyday words or names: in running text they count only when capitalized.
-AMBIGUOUS = {"job", "acts", "numbers", "mark", "ruth", "judges", "kings", "james", "song", "jude", "amos", "joel",
-             "titus", "daniel", "john", "luke", "peter", "timothy", "esther", "jonah", "ezra", "hosea", "micah",
-             "nahum", "revelation", "romans", "hebrews", "lamentations", "chronicles", "samuel", "philemon"}
-
-
-def _book_words():
-    """word (lowercase) -> (base book, numbered?, is abbreviation)."""
-    words = {}
-    for name, _, abbrs in BOOKS:
-        numbered = name[0].isdigit()
-        base = name.split(" ", 1)[1] if numbered else name
-        words.setdefault(base.lower(), (base, numbered, False))
-        for a in [x for x in re.split(r"[ |]", abbrs.replace("Song of Songs", "Song_of_Songs")) if x]:
-            a = a.replace("_", " ")
-            words.setdefault(a.lower(), (base, numbered, len(a) <= 5 and a.lower() not in ("psalm", "song of songs")))
-    for w in ("john", "jn", "jhn"):
-        words[w] = ("John", True, words[w][2])        # 1 John with a number, the Gospel without one
-    return words
-
-
-BOOK_WORDS = _book_words()
-_names = sorted(BOOK_WORDS, key=len, reverse=True)
-REF_RX = re.compile(
-    r"(?<![A-Za-z0-9])(?:(?P<num>[123]|iii|ii|i|1st|2nd|3rd|first|second|third)\s*)?"
-    r"(?P<book>" + "|".join(re.escape(n).replace(r"\ ", " ").replace(" ", r"\s+") for n in _names) + r")\.?"
-    r"\s*(?P<ch>\d{1,3})(?:(?::\s*|\.)(?P<v1>\d{1,3})(?:\s*[-–—]\s*(?P<v2>\d{1,3}))?)?(?![0-9])",
-    re.I)
-ORDINAL = {"1": "1", "2": "2", "3": "3", "i": "1", "ii": "2", "iii": "3", "1st": "1", "2nd": "2", "3rd": "3",
-           "first": "1", "second": "2", "third": "3"}
-
-
-def find_refs(text, strict=True, cap=500):
-    """Scripture references in text: [(book, chapter, first verse, last verse)]. strict: everyday-word
-    book names count only capitalized, and abbreviations only with a verse (Rom 8:28, not Rom 8)."""
-    out, seen = [], set()
-    for m in REF_RX.finditer(text or ""):
-        word = re.sub(r"\s+", " ", m.group("book"))
-        base, numbered, abbr = BOOK_WORDS[word.lower()]
-        raw = m.group("num") or ""
-        num = ORDINAL.get(raw.lower())
-        if strict:
-            if not word[0].isupper() and (word.lower() in AMBIGUOUS or abbr):
-                continue
-            if abbr and not m.group("v1") and base != "Psalms":
-                continue
-            if raw.lower() in ("i", "ii", "iii") and not raw.isupper():
-                num = None                        # the word "i", not a Roman numeral
-        if numbered:
-            if num:
-                book = f"{num} {base}"
-            elif base == "John":
-                book = "John"
-            else:
-                continue                          # "Samuel 3": which one?
-        else:
-            book = base                           # a number before Genesis is just a number
-        if book not in CHAPTERS:
-            continue
-        ch = int(m.group("ch"))
-        v1 = int(m.group("v1")) if m.group("v1") else None
-        v2 = int(m.group("v2")) if m.group("v2") else v1
-        if CHAPTERS[book] == 1 and v1 is None:
-            ch, v1, v2 = 1, ch, ch                # Jude 3 is verse 3
-        if not 1 <= ch <= CHAPTERS[book] or (v1 is not None and not 1 <= v1 <= 176):
-            continue
-        if v2 is not None and v1 is not None and v2 < v1:
-            v2 = v1
-        key = (book, ch, v1, v2)
-        if key not in seen:
-            seen.add(key)
-            out.append(key)
-            if len(out) >= cap:
-                break
-    return out
-
-
-def ref_label(book, ch, v1, v2):
-    name = "Psalm" if book == "Psalms" else book
-    if v1 is None:
-        return f"{name} {ch}"
-    return f"{name} {ch}:{v1}" + (f"-{v2}" if v2 and v2 != v1 else "")
-
-
-def parse_ref(text):
-    refs = find_refs(text, strict=False, cap=1)
-    if not refs:
-        raise Fail(f"not a Bible reference: {text!r} (like John 3:16, Psalm 23, or 1 Cor 13)")
-    return refs[0]
 
 
 # ------------------------------------------------------------------ the catalog
@@ -613,284 +474,6 @@ def retag(db, cfg):
     return changed
 
 
-# ------------------------------------------------------------------ reading text out of files
-def xml_strip(x, breaks):
-    """Text from Office/ODF XML: the closing tags in `breaks` end lines; every other tag goes."""
-    for tag in breaks:
-        x = x.replace(tag, "\n")
-    x = re.sub(r"<[^>]+>", "", x)
-    return html.unescape(x)
-
-
-def text_docx(path):
-    out = []
-    with zipfile.ZipFile(path) as z:
-        names = set(z.namelist())
-        for part in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml"):
-            if part not in names:
-                continue
-            x = z.read(part).decode("utf-8", "replace")
-            x = re.sub(r"<w:(delText|instrText)\b[^>]*>.*?</w:\1>", "", x, flags=re.S)
-            x = re.sub(r"<w:tabs>.*?</w:tabs>", "", x, flags=re.S)
-            x = re.sub(r"<w:tab\b[^>]*/>", "\t", x)
-            x = re.sub(r"<w:(br|cr)\b[^>]*/>", "\n", x)
-            out.append(xml_strip(x, ("</w:p>",)))
-    return "\n".join(out)
-
-
-def text_pptx(path):
-    def num(n):
-        m = re.search(r"(\d+)\.xml$", n)
-        return int(m.group(1)) if m else 0
-    out = []
-    with zipfile.ZipFile(path) as z:
-        names = z.namelist()
-        slides = sorted((n for n in names if re.match(r"ppt/slides/slide\d+\.xml$", n)), key=num)
-        notes = sorted((n for n in names if re.match(r"ppt/notesSlides/notesSlide\d+\.xml$", n)), key=num)
-        for n in slides + notes:
-            x = re.sub(r"<a:br\b[^>]*/>", "\n", z.read(n).decode("utf-8", "replace"))
-            out.append(xml_strip(x, ("</a:p>",)))
-    return "\n".join(out)
-
-
-def text_xlsx(path):
-    with zipfile.ZipFile(path) as z:
-        if "xl/sharedStrings.xml" not in z.namelist():
-            return ""
-        x = z.read("xl/sharedStrings.xml").decode("utf-8", "replace")
-    return "\n".join(html.unescape(t) for t in re.findall(r"<t[^>]*>([^<]*)</t>", x))
-
-
-def text_odf(path):
-    with zipfile.ZipFile(path) as z:
-        x = z.read("content.xml").decode("utf-8", "replace")
-    x = re.sub(r"<text:tab\b[^>]*/>", "\t", x)
-    x = re.sub(r"<text:line-break\b[^>]*/>", "\n", x)
-    return xml_strip(x, ("</text:p>", "</text:h>"))
-
-
-def text_html(s):
-    s = re.sub(r"(?is)<(script|style|head)\b.*?</\1>", "", s)
-    s = re.sub(r"(?i)<br\s*/?>|</(p|div|h[1-6]|li|tr|blockquote)>", "\n", s)
-    return html.unescape(re.sub(r"<[^>]+>", "", s))
-
-
-def text_epub(path):
-    out = []
-    with zipfile.ZipFile(path) as z:
-        for n in sorted(z.namelist()):
-            if n.lower().endswith((".xhtml", ".html", ".htm")):
-                out.append(text_html(z.read(n).decode("utf-8", "replace")))
-    return "\n".join(out)
-
-
-RTF_SKIP = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl", "headerr",
-            "headerf", "footerl", "footerr", "footerf", "fldinst", "themedata", "colorschememapping", "latentstyles",
-            "datastore", "xmlnstbl", "listtable", "listoverridetable", "rsidtbl", "generator", "mmathPr", "filetbl",
-            "revtbl", "userprops", "expandedcolortbl", "pgdsctbl", "bkmkstart", "bkmkend", "operator", "author"}
-RTF_CHARS = {"par": "\n", "line": "\n", "sect": "\n", "page": "\n", "row": "\n", "cell": "\t", "tab": "\t",
-             "emdash": "\u2014", "endash": "\u2013", "bullet": "\u2022", "lquote": "\u2018", "rquote": "\u2019",
-             "ldblquote": "\u201c", "rdblquote": "\u201d", "emspace": " ", "enspace": " ", "qmspace": " "}
-RTF_TOKEN = re.compile(r"\\([a-zA-Z]{1,32})(-?\d{1,10})? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z])|([{}])|[\r\n]+|([^\\{}\r\n]+)")
-
-
-def rtf_to_text(s):
-    out, stack = [], []
-    skip, uc, pending = False, 1, 0
-    for m in RTF_TOKEN.finditer(s):
-        word, arg, hexc, sym, brace, run = m.groups()
-        if brace:
-            pending = 0
-            if brace == "{":
-                stack.append((skip, uc))
-            elif stack:
-                skip, uc = stack.pop()
-        elif sym:
-            pending = 0
-            if sym == "*":
-                skip = True
-            elif not skip:
-                out.append({"~": "\u00a0", "_": "-", "-": ""}.get(sym, sym if sym in "{}\\" else ""))
-        elif word:
-            pending = 0
-            if word in RTF_SKIP:
-                skip = True
-            elif skip:
-                continue
-            elif word == "uc":
-                uc = int(arg or 1)
-            elif word == "u":
-                code = int(arg or 0)
-                out.append(chr(code + 0x10000 if code < 0 else code))
-                pending = uc
-            elif word in RTF_CHARS:
-                out.append(RTF_CHARS[word])
-        elif hexc:
-            if pending:
-                pending -= 1
-            elif not skip:
-                out.append(bytes.fromhex(hexc).decode("cp1252", "replace"))
-        elif run:
-            if pending:
-                drop = min(pending, len(run))
-                run, pending = run[drop:], pending - drop
-            if not skip:
-                out.append(run)
-    return "".join(out)
-
-
-def text_scriv(path):
-    """A Scrivener project: every document in it, in folder order."""
-    parts = []
-    data = pathlib.Path(path) / "Files" / "Data"
-    files = sorted(data.glob("*/content.rtf")) if data.exists() else sorted(pathlib.Path(path).rglob("*.rtf"))
-    total = 0
-    for f in files:
-        try:
-            t = rtf_to_text(f.read_text(encoding="latin-1"))
-        except OSError:
-            continue
-        parts.append(t)
-        total += len(t)
-        if total > MAX_CHARS:
-            break
-    return "\n\n".join(parts)
-
-
-def text_legacy(path):
-    """Old binary Office files (.ppt): the runs of readable text in them, roughly."""
-    with open(path, "rb") as f:
-        data = f.read(60_000_000)
-    out = [m.group().decode("utf-16-le") for m in re.finditer(rb"(?:[\x20-\x7e\xa0-\xff]\x00){4,}", data)]
-    out += [m.group().decode("latin-1") for m in re.finditer(rb"[\x20-\x7e]{16,}", data) if m.group().count(b" ") >= 2]
-    seen, keep = set(), []
-    for line in out:
-        line = line.strip()
-        letters = sum(ch.isalpha() or ch == " " for ch in line)
-        if (line and line not in seen and re.search(r"[A-Za-z]{3}", line) and letters >= 0.8 * len(line)
-                and not re.search(r"(Times New Roman|Arial|Calibri|Helvetica|Microsoft|Office Theme|_PID_|"
-                                  r"Click to edit|Default Design)", line)):
-            seen.add(line)
-            keep.append(line)
-    return "\n".join(keep)
-
-
-def text_textutil(path):
-    r = subprocess.run(["/usr/bin/textutil", "-convert", "txt", "-stdout", str(path)], capture_output=True,
-                       timeout=90)
-    if r.returncode != 0:
-        raise RuntimeError((r.stderr or b"").decode("utf-8", "replace")[:120] or f"textutil exit {r.returncode}")
-    return r.stdout.decode("utf-8", "replace")
-
-
-def read_text(path, limit=8_000_000):
-    with open(path, "rb") as f:
-        raw = f.read(limit)
-    for enc in ("utf-8", "utf-16"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            pass
-    return raw.decode("latin-1")
-
-
-def extract(path, ext):
-    """(text, status) for anything but PDFs, which go through pdf_texts in batches."""
-    try:
-        if ext in TEXT_EXTS:
-            t = read_text(path)
-        elif ext in WORD_EXTS:
-            t = text_docx(path)
-        elif ext in PPTX_EXTS:
-            t = text_pptx(path)
-        elif ext in (".xlsx", ".xlsm"):
-            t = text_xlsx(path)
-        elif ext in ODF_EXTS:
-            t = text_odf(path)
-        elif ext in HTML_EXTS:
-            t = text_html(read_text(path))
-        elif ext == ".epub":
-            t = text_epub(path)
-        elif ext == ".rtf":
-            t = rtf_to_text(read_text(path))
-        elif ext == ".rtfd":
-            inner = pathlib.Path(path) / "TXT.rtf"
-            t = rtf_to_text(read_text(inner)) if inner.exists() else ""
-        elif ext == ".scriv":
-            t = text_scriv(path)
-        elif ext in TEXTUTIL_EXTS:
-            try:
-                t = text_textutil(path)
-            except (RuntimeError, subprocess.SubprocessError, OSError):
-                t = text_legacy(path)
-        elif ext in LEGACY_EXTS:
-            t = text_legacy(path)
-        else:
-            return "", "name-only"
-    except (zipfile.BadZipFile, KeyError) as e:
-        return "", f"error:unreadable ({type(e).__name__})"
-    except PermissionError:
-        raise NeedsApp(str(path))
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
-        return "", f"error:{type(e).__name__}"
-    t = re.sub(r"[ \t\u00a0]+\n", "\n", t)
-    t = re.sub(r"\n{3,}", "\n\n", t).strip()
-    return redact(t[:MAX_CHARS]), ("ok" if t.strip() else "no-text")
-
-
-def pdf_texts(paths, batch=10, ocr=None, deadline=None):
-    """{path: (text, status)} for PDFs, through kit-pdftext; a PDF that hangs is skipped alone. With
-    ocr={"max_pages": N}, a PDF with no text layer (a scan) is read again with the Mac's text
-    recognition, one at a time: status "ok-ocr", or "no-text-ocr" when even that finds nothing. Past the
-    deadline the scans are left as "no-text", for the next run."""
-    if not paths:
-        return {}
-    if not PDFTEXT.exists():
-        return {p: ("", "error:no-pdf-helper") for p in paths}
-    results = {}
-
-    def run(group, timeout, extra=()):
-        try:
-            r = subprocess.run([str(PDFTEXT), "--max-chars", str(MAX_CHARS), *extra], input="\n".join(group) + "\n",
-                               capture_output=True, text=True, timeout=timeout)
-            stdout = r.stdout
-        except subprocess.TimeoutExpired as e:
-            stdout = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        for line in stdout.splitlines():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            p = row.get("path")
-            if p in group:
-                if row.get("error"):
-                    results[p] = ("", f"error:{row['error']}")
-                else:
-                    t = re.sub(r"\n{3,}", "\n\n", row.get("text", "")).strip()
-                    status = "ok" if t else "no-text"
-                    if extra:
-                        status = "ok-ocr" if t else "no-text-ocr"
-                    results[p] = (redact(t[:MAX_CHARS]), status)
-
-    for i in range(0, len(paths), batch):
-        group = paths[i:i + batch]
-        run(group, 60 + 20 * len(group))
-        for p in group:
-            if p not in results:
-                run([p], 120)
-            if p not in results:
-                results[p] = ("", "error:timeout")
-    if ocr and ocr.get("pdf", True):
-        pages = int(ocr.get("max_pages", 60))
-        for p in [p for p, (_, s) in results.items() if s == "no-text"]:
-            if deadline and time.time() > deadline:
-                break
-            del results[p]
-            run([p], 90 + 5 * pages, ("--ocr", "--ocr-max-pages", str(pages)))
-            results.setdefault(p, ("", "no-text"))
-    return results
-
-
 # ------------------------------------------------------------------ walking the folders
 def kind_of(ext, coll):
     if ext in DOC_EXTS:
@@ -963,35 +546,33 @@ def walk(cfg, coll, folder, other_folders):
             yield item(full, rel, ext, st.st_size, st.st_mtime)
 
 
-class IndexLock:
-    def __enter__(self):
-        STATE.mkdir(parents=True, exist_ok=True)
-        self.f = open(LOCK, "w", encoding="utf-8")
-        try:
-            if fcntl:
-                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            else:
-                msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
-            self.f.close()
-            raise Fail("another index run is going; try again when it finishes")
-        return self
+def IndexLock():
+    """One index run at a time, by Kit's one lock (kit_lock; 1.9.7): a second one is told at once, and which program has it."""
+    import kit_lock
+    STATE.mkdir(parents=True, exist_ok=True)
+    return kit_lock.Job(LOCK, "another index run is going; try again when it finishes", Fail)
 
-    def __exit__(self, *exc):
-        if fcntl:
-            fcntl.flock(self.f, fcntl.LOCK_UN)
-        else:
-            try:
-                self.f.seek(0)
-                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
-            except OSError:
-                pass
-        self.f.close()
+
+def as_text(path):
+    """False for a name the catalog can't hold: one with bytes that aren't UTF-8, which a disk outside macOS and Windows will keep (a file
+    brought from an older system)."""
+    try:
+        str(path).encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
 
 
 def index_items(db, cfg, items, started, deadline, say):
     """Read the text of each item and store it. Returns how many were read; stops at the deadline."""
     done = 0
+    odd = [it for it in items if not as_text(it["path"])]
+    if odd:                                     # one such name used to stop the whole index with a traceback (1.9.7)
+        items = [it for it in items if as_text(it["path"])]
+        line = (f"left out: {len(odd)} file{'s' if len(odd) != 1 else ''} whose name{'s have' if len(odd) != 1 else ' has'} bytes this computer can't read as text "
+                f"(the first: {ascii(os.path.basename(odd[0]['path']))}). Renamed, {'they are' if len(odd) != 1 else 'it is'} read like any other")
+        say("  " + line)
+        log("index: " + line)
     pdfs = [it for it in items if it["ext"] == ".pdf"]
     others = [it for it in items if it["ext"] != ".pdf"]
 
@@ -1173,119 +754,93 @@ def cmd_index(argv):
     log(line)
     if not quiet or totals["read"] or totals["gone"] or totals["missing"]:
         print(line)
+    try:                                      # does search still find it? Your saved questions, after every change to the index (1.9.7)
+        saved = kit_libsearch.asks(KIT)
+        if saved and (totals["read"] or totals["gone"] or full):
+            db = connect(create=False)
+            missed = [g for g in asks_now(cfg, db) if not g["place"]]
+            db.close()
+            if missed:
+                said = f"{len(missed)} of your {len(saved)} saved question{'s' if len(saved) != 1 else ''} no longer find{'s' if len(missed) == 1 else ''} {'its' if len(missed) == 1 else 'their'} document: kit-library asks"
+                log(said)
+                print(said)
+    except (Fail, sqlite3.Error, OSError) as e:
+        log(f"index: the saved questions weren't tried ({type(e).__name__})")
     return 0
 
 
 # ------------------------------------------------------------------ search
-def fts_query(words):
-    """A safe FTS5 query from what someone typed: words are quoted (so punctuation can't break it),
-    "phrases" stay phrases, OR / AND / NOT stay operators, word* stays a prefix search."""
-    out = []
-    for tok in re.findall(r'"[^"]*"|\S+', words):
-        if tok in ("OR", "AND", "NOT"):
-            if out and out[-1] not in ("OR", "AND", "NOT"):
-                out.append(tok)
-            continue
-        star = tok.endswith("*") and not tok.startswith('"')
-        tok = tok.strip('"').rstrip("*").replace('"', "")
-        if not re.search(r"\w", tok):
-            continue
-        out.append(f'"{tok}"' + ("*" if star else ""))
-    while out and out[-1] in ("OR", "AND", "NOT"):
-        out.pop()
-    return " ".join(out)
+def parse_ref(text):
+    try:
+        return kit_libsearch.parse_ref(text)
+    except kit_libsearch.NotARef as e:
+        raise Fail(str(e))
 
 
 def search(cfg, db, words="", coll=None, tag=None, ext=None, ref=None, year=None, limit=10, offset=0, safe=False):
-    where, args, joins = [], [], ""
-    rank = "0"
-    if words:
-        q = fts_query(words)
-        if not q:
-            return [], 0
-        joins += " JOIN fts ON fts.rowid = d.id"
-        where.append("fts MATCH ?")
-        args.append(q)
-        # bm25 is negative (lower is better), so a collection's weight above 1 lifts its documents.
-        weights = " ".join(f"WHEN '{c['name']}' THEN {float(c.get('weight', 1.0)):.3f}" for c in cfg["collections"]
-                           if re.fullmatch(r"[a-z0-9:-]+", c["name"]))
-        rank = f"bm25(fts, 10.0, 3.0, 4.0, 1.0) * (CASE d.collection {weights} ELSE 1.0 END)" if weights \
-            else "bm25(fts, 10.0, 3.0, 4.0, 1.0)"
-    if ref:
-        book, ch, v1, v2 = parse_ref(ref)
-        sub = "SELECT doc FROM refs WHERE book=? AND chapter=?"
-        rargs = [book, ch]
-        if v1 is not None:
-            sub += " AND (v1 IS NULL OR (v1 <= ? AND IFNULL(v2, v1) >= ?))"
-            rargs += [v2 or v1, v1]
-        where.append(f"d.id IN ({sub})")
-        args += rargs
-    if coll:
-        where.append("d.collection = ?")
-        args.append(collection(cfg, coll)["name"])
-    if tag:
-        where.append("d.tags LIKE ?")
-        args.append(f"% {slug(tag)} %")
-    if ext:
-        e = ext.lower().lstrip(".")
-        if e in ("media", "audio", "video"):
-            where.append("d.kind = 'media'")
-        elif e in ("word", "doc"):
-            where.append("d.ext IN ('.doc', '.docx')")
-        elif e in ("powerpoint", "slides", "ppt"):
-            where.append("d.ext IN ('.ppt', '.pptx', '.key')")
+    """The search itself is kit_libsearch's (1.9.7); this says which collection and tag are meant, and who may see what."""
+    try:
+        return kit_libsearch.search(cfg, db, words, collection(cfg, coll)["name"] if coll else None, slug(tag) if tag else None, ext, ref, year, limit, offset,
+                                    closed=(lambda r: text_closed_reason(cfg, r[1], r[2], r[6] or "")) if safe else None)
+    except kit_libsearch.NotARef as e:
+        raise Fail(str(e))
+
+
+def asks_now(cfg, db, top=5):
+    """Your saved questions, asked of the catalog as it stands: kit_libsearch.try_asks, with this command's search."""
+    return kit_libsearch.try_asks(kit_libsearch.asks(KIT), lambda words, limit: search(cfg, db, words, limit=limit)[0], top,
+                                  lambda path: db.execute("SELECT 1 FROM docs WHERE path=?", (path,)).fetchone())
+
+
+def cmd_asks(argv):
+    """Does search still find it? Questions you ask often, each with the document it should find, tried after every index."""
+    argv = list(argv)
+    as_json = flag(argv, "--json")
+    rows = kit_libsearch.asks(KIT)
+    if argv[:1] == ["add"]:
+        if len(argv) != 3:
+            raise Fail('kit-library asks add "QUESTION" ID (the #number search shows)')
+        d = doc_row(connect(create=False), argv[2])
+        q = " ".join(argv[1].split())
+        if not kit_libsearch.fts_query(q):
+            raise Fail("a question needs a word in it")
+        new = {"q": q, "path": d["path"], "title": d["title"], "added": dt.date.today().isoformat()}
+        same = [i for i, a in enumerate(rows) if a["q"].lower() == q.lower()]
+        if same:                              # asked before: it keeps its place, with the document you name now
+            rows[same[0]] = new
         else:
-            where.append("d.ext = ?")
-            args.append("." + e)
-    if year:
-        where.append("strftime('%Y', d.mtime, 'unixepoch', 'localtime') = ?")
-        args.append(str(year))
-    if not words and not ref and not (coll or tag or ext or year):
-        return [], 0
-    sql_where = (" WHERE " + " AND ".join(where)) if where else ""
-    order = f"{rank}, d.mtime DESC" if words else "d.mtime DESC"
-    if ref and not words:
-        order = "(SELECT COUNT(*) FROM refs r WHERE r.doc = d.id) DESC, d.mtime DESC"
-    rows = db.execute(f"SELECT d.id, d.path, d.collection, d.title, d.ext, d.mtime, d.tags, d.area, d.rel, d.status "
-                      f"FROM docs d{joins}{sql_where} ORDER BY {order} LIMIT 400", args).fetchall()
-    if safe:
-        rows = [r for r in rows if not text_closed_reason(cfg, r[1], r[2], r[6] or "")]
-    # One result per piece of work: "Sermon.docx" and "Sermon.pdf" side by side are one hit.
-    groups, order_keys = {}, []
-    for r in rows:
-        key = (os.path.dirname(r[1]), re.sub(r"[^a-z0-9]+", "", r[3].lower()))
-        if key not in groups:
-            groups[key] = []
-            order_keys.append(key)
-        groups[key].append(r)
-    total = len(order_keys)
+            rows.append(new)
+        kit_libsearch.keep_asks(KIT, rows)
+        print(f'Saved: "{q}" should find {d["title"]}. kit-library asks tries every one; each index does too.')
+        return 0
+    if argv[:1] == ["remove"]:
+        if len(argv) != 2 or not argv[1].isdigit() or not rows:
+            raise Fail("kit-library asks remove N (the number kit-library asks shows)")
+        import kit_shown
+        gone = rows.pop(kit_shown.number("library-asks", int(argv[1]), [a["q"] for a in rows], "kit-library asks", Fail, kit=KIT))
+        kit_libsearch.keep_asks(KIT, rows)
+        print(f'Removed: "{gone["q"]}".')
+        return 0
+    if argv:
+        raise Fail('kit-library asks [--json] | asks add "QUESTION" ID | asks remove N')
+    if not rows:
+        print('No questions saved. kit-library asks add "QUESTION" ID saves one with the document it should find; every index then tries it.')
+        return 0
+    got = asks_now(load_config(), connect(create=False))
+    if as_json:
+        print(json.dumps(got, indent=1))
+        return 1 if any(not g["place"] for g in got) else 0
+    import kit_shown
+    kit_shown.show("library-asks", [a["q"] for a in rows], KIT)
     out = []
-    prefer = [".docx", ".doc", ".pages", ".rtf", ".odt", ".scriv", ".md", ".txt", ".pptx", ".key", ".pdf"]
-    for key in order_keys[offset:offset + limit]:
-        g = groups[key]
-        best = sorted(g, key=lambda r: prefer.index(r[4]) if r[4] in prefer else len(prefer))[0]
-        c = next((x for x in cfg["collections"] if x["name"] == best[2]), {"label": best[2]})
-        stem = os.path.splitext(best[1])[0] + "."
-        also = {r[0]: (r[1], r[4]) for r in g if r[0] != best[0]}
-        for i, p, e in db.execute("SELECT id, path, ext FROM docs WHERE substr(path, 1, ?) = ? AND id != ?",
-                                  (len(stem), stem, best[0])):
-            if "/" not in p[len(stem):]:
-                also[i] = (p, e)
-        hit = {"id": best[0], "title": best[3], "collection": best[2], "label": c.get("label", best[2]),
-               "path": best[1], "ext": best[4].lstrip("."), "modified": dt.date.fromtimestamp(best[5]).isoformat()
-               if best[5] else None, "tags": best[6].split(), "area": best[7],
-               "also": [{"id": i, "path": p, "ext": e.lstrip(".")} for i, (p, e) in sorted(also.items())]}
-        if words:
-            snip = db.execute("SELECT snippet(fts, 3, '[', ']', '...', 14) FROM fts WHERE fts MATCH ? AND rowid = ?",
-                              (fts_query(words), best[0])).fetchone()
-            hit["snippet"] = re.sub(r"\s+", " ", snip[0]).strip() if snip and snip[0] else ""
-        if ref:
-            book, ch, v1, v2 = parse_ref(ref)
-            cites = db.execute("SELECT book, chapter, v1, v2 FROM refs WHERE doc=? AND book=? AND chapter=?",
-                               (best[0], book, ch)).fetchall()
-            hit["cites"] = [ref_label(*x) for x in cites][:6]
-        out.append(hit)
-    return out, total
+    for n, g in enumerate(got, 1):
+        said = (f"found, {kit_libsearch.nth(g['place'])}" if g["place"] else "its document isn't in the catalog any more (moved, renamed, or left out)" if not g["there"]
+                else f"NOT in the first 5 (it's {kit_libsearch.nth(g['seen_at'])})" if g["seen_at"] else "NOT found at all")
+        out.append(f'{n}. "{g["q"]}" should find {g["title"] or tilde(g["path"])}: {said}')
+    print(outside(chr(10).join(out), "your saved library questions", "document"))
+    bad = sum(1 for g in got if not g["place"])
+    print(f"{len(got) - bad} of {len(got)} still find their document." + ("" if not bad else " Search again in your own words to see what comes first now; asks remove N drops one that's out of date."))
+    return 1 if bad else 0
 
 
 def spotlight(cfg, words, limit=10):
@@ -1323,6 +878,8 @@ def cmd_search(argv):
     limit = int(opt(argv, "--limit", "10"))
     offset = int(opt(argv, "--offset", "0"))
     safe = flag(argv, "--safe") or SAFE
+    if safe:
+        hold_for_texts()
     words = " ".join(argv).strip()
     cfg = load_config()
     db = connect(create=False)
@@ -1374,6 +931,8 @@ def cmd_show(argv):
     as_json = flag(argv, "--json")
     with_text = flag(argv, "--text")
     safe = flag(argv, "--safe") or SAFE
+    if safe:
+        hold_for_texts()
     chars = int(opt(argv, "--chars", "20000"))
     if not argv:
         raise Fail("kit-library show ID (the #number search shows)")
@@ -2328,7 +1887,7 @@ COMMANDS = {"collections": cmd_collections, "add": cmd_add, "remove": cmd_remove
             "unrule": cmd_unrule, "exclude": cmd_exclude, "include": lambda a: cmd_exclude(a, include=True),
             "define": cmd_define, "tags": cmd_tags, "index": cmd_index, "search": cmd_search, "find": cmd_search,
             "show": cmd_show, "recent": cmd_recent, "output": cmd_output, "deliver": cmd_deliver,
-            "flush": cmd_flush, "outbox": cmd_outbox, "mirror": cmd_mirror, "fetch": cmd_fetch, "status": cmd_status}
+            "flush": cmd_flush, "outbox": cmd_outbox, "mirror": cmd_mirror, "fetch": cmd_fetch, "status": cmd_status, "asks": cmd_asks}
 
 
 def main(argv):

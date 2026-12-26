@@ -1,9 +1,11 @@
 """kit_leftovers: files a stopped program left half made (1.9.5), for kit-storage leftovers.
 
-  found(kit, now)         [{"id", "path", "of", "size", "age", "whole", "newer", "says"}]: temporary files in Kit's folder that are an hour
-                          old, whose program is gone. OF is the file it was going to be; WHOLE is whether it reads to its end
+  found(kit, now)         [{"id", "path", "of", "size", "age", "whole", "newer", "says", "extra", "closed"}]: temporary files in Kit's folder
+                          that are an hour old, whose program is gone. OF is the file it was going to be; WHOLE is whether it reads to its
+                          end (None: it can't be told); EXTRA the lines it has that the real one doesn't
   keep(kit, row)          it takes the place of the file it was for, whose old copy stays beside it as NAME.before-TIME
-  clear(rows)             they're deleted. Only on your yes, and never one that changed since it was listed
+  clear(rows)             they're deleted. Only on your yes, and never one that changed since it was listed. One that's newer than its
+                          file is held back unless it's known to be half written (1.9.7: a newer note went, since a note can't say it's whole)
 
 A file is matched by the names Kit gives them: .NAME.PROGRAM.tmp and its kin. Anything else is left out. Standard library only.
 """
@@ -54,6 +56,23 @@ def whole(path, of):
     return None
 
 
+def more(path, of):
+    """The lines a file left behind has that the one it was for doesn't, for a file of text: [] when there are none or it isn't text."""
+    try:
+        new = path.read_text(encoding="utf-8").splitlines()
+        old = set(of.read_text(encoding="utf-8").splitlines()) if of.is_file() else set()
+    except (OSError, UnicodeDecodeError):
+        return []
+    return [ln.strip() for ln in new if ln.strip() and ln not in old]
+
+
+def closed(kit, p):
+    """Whether what's in it is kept off the screen: it's in one of Kit's closed folders, where a session's model would read it too."""
+    import kit_closed
+    rel = p.relative_to(kit).as_posix()
+    return any(rel == f or rel.startswith(f + "/") for f in kit_closed.FOLDERS)
+
+
 def _id(kit, p, st):
     return hashlib.sha256(f"{p.relative_to(kit)} {st.st_size} {st.st_mtime_ns}".encode()).hexdigest()[:6]
 
@@ -78,10 +97,14 @@ def found(kit, now=None):
             of = p.with_name(m.group("of") or m.group("of2"))
             ok, there = whole(p, of.name), of.is_file()
             newer = not there or st.st_mtime > of.stat().st_mtime
+            extra = more(p, of) if newer and ok is not False else []
             says = ("half written" if ok is False else "whole, and newer than the file it was for" if ok and newer and there else "whole, and the file it was for isn't there" if ok and newer
-                    else "older than the file it was for, so nothing is lost" if not newer else "can't tell whether it's whole")
-            out.append({"id": _id(kit, p, st), "path": p, "of": of, "size": st.st_size, "age": now - st.st_mtime, "whole": ok, "newer": newer, "says": says})
-    return sorted(out, key=lambda r: (not (r["whole"] and r["newer"]), -r["age"]))
+                    else "older than the file it was for, so nothing is lost" if not newer
+                    else "newer than the file it was for" + (f", with {len(extra)} line{'s' if len(extra) != 1 else ''} that one doesn't have" if extra else "") + "; it can't be told whether it's whole" if there
+                    else "the file it was for isn't there, and it can't be told whether it's whole")
+            out.append({"id": _id(kit, p, st), "path": p, "of": of, "size": st.st_size, "age": now - st.st_mtime, "whole": ok, "newer": newer, "says": says,
+                        "extra": extra, "closed": closed(kit, p)})
+    return sorted(out, key=lambda r: (not (r["whole"] is not False and r["newer"]), -r["age"]))
 
 
 def same(kit, r):
@@ -141,7 +164,7 @@ def cmd(argv):
         return 0
     if out:
         pick = pick or rows
-        good = [r for r in pick if r["whole"] and r["newer"]]
+        good = [r for r in pick if r["newer"] and r["whole"] is not False]      # newer, and not known to be half written: it may be all there is (1.9.7)
         if good and len(pick) > len(argv):
             pick = [r for r in pick if r not in good]
             print(f"{desk.plural(len(good), 'file')} may hold something the real one doesn't; name {'it' if len(good) == 1 else 'them'} to clear {'it' if len(good) == 1 else 'them'}: {', '.join(r['id'] for r in good)}")
@@ -156,7 +179,12 @@ def cmd(argv):
     print(f"{desk.plural(len(rows), 'file')} a stopped program left behind, {sum(r['size'] for r in rows) / 1e6:.1f} MB:")
     for r in rows[:40]:
         print(f"  {r['id']}  {r['path'].relative_to(kit)}, {r['size'] / 1000:.0f} KB, {r['age'] / 86400:.0f} days old: {r['says']}")
+        for ln in [] if r.get("closed") else r.get("extra", [])[:3]:
+            print(f"          + {ln[:100]}")
+        if r.get("extra") and (r.get("closed") or len(r["extra"]) > 3):
+            print("          " + ("(it's in a closed folder, so its lines aren't shown here: open it yourself)" if r["closed"] else f"and {len(r['extra']) - 3} more"))
     if len(rows) > 40:
         print(f"  and {len(rows) - 40} more")
-    print("ID --keep puts a whole one in place (the old one stays beside it); --clear --yes deletes the rest.")
+    print("ID --keep puts a whole one in place (the old one stays beside it). --clear --yes deletes the ones nothing is lost with; one that's newer "
+          "than its file and may be whole is deleted only when you name it.")
     return 0

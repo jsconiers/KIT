@@ -80,7 +80,7 @@ ALLOW += [
     "Bash(kit-threads)", "Bash(kit-threads *)",
     # kit-handoffs: Its reading commands; checkins --write saves only Kit's own drafts, never sent.
     "Bash(kit-handoffs)", "Bash(kit-handoffs list)", "Bash(kit-handoffs list *)", "Bash(kit-handoffs checkins)",
-    "Bash(kit-handoffs checkins *)", "Bash(kit-handoffs * brief)",
+    "Bash(kit-handoffs checkins *)", "Bash(kit-handoffs brief-for *)",
     # kit-heatmap: It reads the mail files you give it and Kit's own files, and writes only Kit's briefs.
     "Bash(kit-heatmap)", "Bash(kit-heatmap *)",
     # kit-commitments: sweep and chat read session journals or a pasted chat and, with --write, save only Kit's
@@ -572,8 +572,8 @@ ASK += [
 ]
 # Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
 # record shows Kit added them (an owner's own rule of the same text stays).
-RETIRED_ALLOW = ["Bash(kit-commitments mark *)", "Bash(kit-library mirror *)", "Bash(kit-library fetch *)",
-                 "Bash(kit-docsite *)"]
+RETIRED_ALLOW = ["Bash(kit-handoffs * brief)", "Bash(kit-commitments mark *)", "Bash(kit-library mirror *)",
+                 "Bash(kit-library fetch *)", "Bash(kit-docsite *)"]
 # <<< kit-commands
 
 # Claude Code hooks Kit adds to settings.json: the long-session token watchdog (kit-mcp-watch) on every MCP call's

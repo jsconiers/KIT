@@ -83,7 +83,19 @@ class Result:
         return f"<Result stop={self.stop} tools={len(self.tool_calls)} chars={len(self.text)}>"
 
 
+def _listed(url):
+    """One list of the places Kit may reach (kit_places; 1.9.7): a provider's address is on it when Kit's settings name it."""
+    try:
+        import kit_places
+        kit_places.check(url, "a model provider")
+    except ImportError:
+        pass
+    except PermissionError as e:
+        raise ProviderError(str(e)) from None
+
+
 def _post(url, headers, body, timeout, retries=None):
+    _listed(url)
     retries = int(os.environ.get("KIT_PROVIDER_RETRIES", "3")) if retries is None else retries
     data = json.dumps(body).encode("utf-8")
     delay = float(os.environ.get("KIT_PROVIDER_BACKOFF", "1.0"))
@@ -320,6 +332,7 @@ def transcribe(base_url, credential, model, audio_path, language=None, timeout=9
     if credential:
         headers["authorization"] = "Bearer " + credential.reveal()
     url = base_url.rstrip("/") + "/audio/transcriptions"
+    _listed(url)
     req = urllib.request.Request(url, data=b"".join(parts), method="POST", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

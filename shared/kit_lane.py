@@ -63,14 +63,8 @@ class Failed(Exception):
 
 
 def setting(key, default):
-    if os.environ.get(key):
-        return os.environ[key]
-    try:
-        text = CONFIG.read_text(encoding="utf-8-sig")
-    except OSError:
-        return default
-    m = re.search(rf'^{key}="?([^"\n]*)"?', text, re.M)
-    return m.group(1).strip() if m and m.group(1).strip() else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default)
 
 
 def config(kit=None):
@@ -169,8 +163,10 @@ def prompt_for(job, text, fields=None, n=5, prompt=None, source="a file"):
 
 
 def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit=None, max_output=2000,
-        client_for=None):
-    """{"text", "lane", "profile", "model", "usage", "seconds", "saved_usd"}; raises Refused or Failed."""
+        client_for=None, files=None, fit=False, kept=""):
+    """{"text", "lane", "profile", "model", "usage", "seconds", "saved_usd"}; raises Refused or Failed. FILES (their names), FIT (cut a
+    text that's too long to the limit, and say how much went, instead of refusing it), and KEPT (where the answer will be saved) are
+    kept with the job's line in the log, for `kit-lane sent` (1.9.7): names and sizes, never the text."""
     import kit_providers
     import kit_secrets
     tagged = tagged_parts(text, prompt, fields, source)
@@ -179,6 +175,9 @@ def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit
     cfg = config(kit)
     ch = choose(cfg, audience)
     limit = int(setting("LANE_MAX_CHARS", "120000") or 120000)
+    cut = 0
+    if len(text) > limit and fit:
+        cut, text = len(text) - limit, text[:limit]
     if len(text) > limit:
         raise Refused(f"the text is {len(text):,} characters, over LANE_MAX_CHARS ({limit:,})")
     system, user = prompt_for(job, text, fields, n, prompt, source)
@@ -215,6 +214,7 @@ def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit
                "compare": cname, "saved_usd": saved_usd(usage, prices) if outcome == "ok" else None}
         if why:
             rec["why"] = why
+        rec.update(files=[pathlib.Path(str(f)).name for f in (files or [])][:20], chars=len(text), cut=cut, kept=pathlib.Path(kept).name if kept and outcome == "ok" else "")
         log(rec, kit)
         try:
             import kit_usage

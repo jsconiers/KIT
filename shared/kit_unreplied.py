@@ -2,7 +2,8 @@
 how long; never a word of a message, and nothing is kept.
 
   threads(db, now, days)     [(handle, when, how many)]: one-to-one threads whose last word is theirs, asks something, and is DAYS old or
-                             more (30 at most). Groups, short codes, and one-time codes are left out
+                             more (30 at most). Groups, short codes, and one-time codes are left out. A person's threads are read
+                             as one, by their number
   names(folder)              {the last ten digits, or an address: a name}, from this Mac's contacts
 
 Messages' own file is opened to read and never copied. Without the permission macOS asks for, it says which one and stops: granting it
@@ -52,12 +53,20 @@ def threads(db, now, days=2, most=30):
     try:
         chats = con.execute("SELECT c.ROWID, (SELECT COUNT(*) FROM chat_handle_join h WHERE h.chat_id = c.ROWID), "
                             "(SELECT h.id FROM chat_handle_join j JOIN handle h ON h.ROWID = j.handle_id WHERE j.chat_id = c.ROWID LIMIT 1) FROM chat c").fetchall()
-        out = {}
+        out, one = {}, {}
         for cid, people, who in chats:
             if people != 1 or not who or re.fullmatch(r"\+?\d{3,6}", who):
                 continue
-            rows = con.execute("SELECT m.is_from_me, m.date, m.text, m.attributedBody, m.associated_message_type FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID "
-                               "WHERE j.chat_id = ? ORDER BY m.date DESC LIMIT 12", (cid,)).fetchall()
+            one.setdefault(key(who), []).append((cid, who))
+        # A person's one-to-one conversations are read together (1.9.7): someone with both an SMS and an iMessage thread was listed as
+        # waiting when your reply went in the other one.
+        for _person, theirs_chats in one.items():
+            who = theirs_chats[0][1]
+            rows = []
+            for cid, _w in theirs_chats:
+                rows += con.execute("SELECT m.is_from_me, m.date, m.text, m.attributedBody, m.associated_message_type FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID "
+                                    "WHERE j.chat_id = ? ORDER BY m.date DESC LIMIT 12", (cid,)).fetchall()
+            rows = sorted(rows, key=lambda x: x[1] or 0, reverse=True)[:12]
             theirs = []
             for mine, at, text, blob, kind in rows:
                 if mine:                              # your reply, or your tap on one of theirs, is an answer

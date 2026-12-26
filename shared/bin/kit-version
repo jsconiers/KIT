@@ -5,6 +5,9 @@
   kit-version --check    fetch GitHub first, then compare
   kit-version --history  the last installs, newest first
   kit-version --json     the same as JSON
+  kit-version python [--until DAY | --clear] [--json]
+                         a newer oldest Python (1.9.7): the day you set for Kit to stop supporting Python 3.8, how long
+                         that is, and what it would gain: the places in Kit's code written the long way for 3.8
   kit-version notes-shown [--brief FILE] [--date YYYY-MM-DD]
                          after the morning brief went (kit-briefprep delivered runs it): when the release notes
                          are waiting and the brief showed them ("What changed in Kit"), keep them as
@@ -56,6 +59,10 @@ def notes_shown(argv):
 def main(argv):
     if argv and argv[0] == "notes-shown":
         return notes_shown(argv[1:])
+    if argv and argv[0] == "python":          # 1.9.7: the day Kit stops supporting 3.8, and what it would gain
+        import kit_desk
+        import kit_selfmore
+        return kit_desk.call("kit-version", kit_selfmore.cmd_python, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-version", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="fetch GitHub before comparing")

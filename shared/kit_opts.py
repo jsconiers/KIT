@@ -6,6 +6,8 @@
                command that reads its options with argparse already does this
   known(path)  the options a command's code names, its own shared modules' too
 
+ready() also starts kit_stuck's watch (1.9.7): a command that passes its usual time has what it's waiting on saved, and says so.
+
 Exit status, everywhere: 0 done (or nothing to say), 1 it found something wrong or couldn't do it, 2 it wasn't asked right.
 Standard library only.
 """
@@ -45,6 +47,11 @@ def known(path):
 
 def ready(argv=None):
     a = sys.argv if argv is None else argv
+    try:                                      # what it was doing if it passes its usual time (kit_stuck; 1.9.7). It never stops a command
+        import kit_stuck
+        kit_stuck.watch(os.path.basename(a[0]))
+    except Exception:  # noqa: BLE001 - quiet: a command starts whether or not the watch can
+        pass
     if len(a) == 2 and a[1] == "help":
         a[1] = "--help"
         return

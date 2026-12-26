@@ -74,16 +74,8 @@ class Fail(Exception):
 
 
 def setting(key, default=""):
-    if os.environ.get(key):
-        return os.environ[key]
-    try:
-        for line in CONFIG.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = re.match(rf"^\s*{key}=(.*)$", line)
-            if m and m.group(1).strip().strip("\"'"):
-                return m.group(1).strip().strip("\"'")
-    except OSError:
-        pass
-    return default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default)
 
 
 def common_words():
@@ -91,20 +83,11 @@ def common_words():
     return COMMON | {w for w in re.split(r"[\s,]+", setting("AUTHOR_COMMON_WORDS")) if w}
 
 
-def today():
-    s = os.environ.get("KIT_TODAY")
-    return dt.date.fromisoformat(s) if s else dt.date.today()
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
-def opt(argv, name, default=None):
-    if name in argv:
-        i = argv.index(name)
-        if i + 1 >= len(argv):
-            raise Fail(f"{name} needs a value")
-        v = argv[i + 1]
-        del argv[i:i + 2]
-        return v
-    return default
+import kit_args  # noqa: E402
+opt = kit_args.taking(Fail)          # Kit's one opt, with this command's own kind of error (1.9.7)
 
 
 def many(argv, name):

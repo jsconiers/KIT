@@ -1,7 +1,7 @@
 """kit_cue: a cue sheet for one phone call (1.9.6), for kit-touch cue: the number to call, the reference, what they said last time, what you
 promised, and the exact question, on one page that clears itself.
 
-  page(kit, row, hours)     briefs/drafts/call-NAME.html, owner-only: the words are gone from the screen after HOURS, and the file at the
+  page(kit, row, hours)     briefs/drafts/call-NAME-NUMBER.html, owner-only: the words are gone from the screen after HOURS, and the file at the
                             next look (any kit-touch, and the morning brief runs one)
   sweep(kit, now)           the pages whose time is up, deleted; how many
 
@@ -21,6 +21,13 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "call"
 
 
+def file_name(name, now):
+    """call-NAME-NUMBER.html: the number comes from the whole name and the minute (1.9.7). A name with no Latin letters shortened to
+    "call", so two people's sheets were one file, and so were two calls to one person."""
+    import hashlib
+    return f"call-{slug(name)}-{hashlib.sha256(f'{name}|{now.isoformat()}'.encode('utf-8')).hexdigest()[:6]}.html"
+
+
 def page(kit, row, hours, now):
     gone = now + dt.timedelta(hours=hours)
     rows = [("Call", row["name"] + (f", {row['number']}" if row.get("number") else "")), ("Reference", row.get("ref")), ("It's about", row.get("about")),
@@ -32,7 +39,7 @@ def page(kit, row, hours, now):
     text = desk.page(f"Call {row['name']}", f'<div id="c">{body}</div>'
                      f"<script>setInterval(function(){{if(Date.now()>{int(gone.timestamp() * 1000)}){{document.getElementById('c').textContent='This page has cleared itself.'}}}},15000)</script>")
     text = text.replace("<title>", f'<meta name="kit-gone-after" content="{gone.isoformat(timespec="seconds")}"><title>', 1)
-    p = desk.write_private(pathlib.Path(kit) / "briefs" / "drafts" / f"call-{slug(row['name'])}.html", text)
+    p = desk.write_private(pathlib.Path(kit) / "briefs" / "drafts" / file_name(row["name"], now), text)
     return p, gone
 
 

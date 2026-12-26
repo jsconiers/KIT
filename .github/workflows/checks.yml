@@ -444,6 +444,29 @@ jobs:
           python tests/test_releasecheck.py
           python tests/test_sprint_195.py
           python tests/test_sprint_196.py
+      - name: 1.9.7 on Windows (the 1.9.6 review's cases, the shared parts, files that won't read, and the small additions)
+        run: |
+          python tests/test_review_196.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_sprint_197.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_modules_import.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_broken_files.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_awkward_documents.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_search_finds.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_small_ideas_197.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_small_ideas_197_arch.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_small_ideas_197_kit.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_small_ideas_197_books.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_small_ideas_197_home.py
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |

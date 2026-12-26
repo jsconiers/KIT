@@ -8,7 +8,8 @@ import pathlib
 import shutil
 
 HERE = pathlib.Path(__file__).resolve().parent.parent / "shared"
-FOUNDATION = ("kit_save.py", "kit_logs.py", "kit_day.py", "kit_mdtable.py", "kit_closed.py", "kit_calread.py")
+FOUNDATION = ("kit_save.py", "kit_logs.py", "kit_day.py", "kit_mdtable.py", "kit_closed.py", "kit_calread.py", "kit_recur.py", "kit_runconfig.py", "kit_shown.py",
+              "kit_call.py", "kit_lock.py", "kit_args.py", "kit_discreet.py", "kit_read.py", "kit_libtext.py", "kit_libsearch.py")
 
 
 def base(shared):

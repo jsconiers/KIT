@@ -41,7 +41,7 @@ bin_.mkdir(parents=True)
 lib = tmp / "library"
 lib.mkdir()
 shutil.copy(SHARED / "bin/kit-vendors", bin_ / "kit-vendors")
-for f in ("kit_compliance.py", "kit_records.py"):
+for f in ("kit_compliance.py", "kit_records.py", "kit_vendor_scoring.py"):
     shutil.copy(SHARED / f, kit / ".install/shared" / f)
 kitbase.base(kit / ".install/shared")
 LIBMD = kit / "memory/context/library.md"

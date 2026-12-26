@@ -68,11 +68,8 @@ def baseline_path(mode, kit=None):
 
 
 def load_baseline(mode, kit=None):
-    try:
-        d = json.loads(baseline_path(mode, kit).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    import kit_read                           # damaged isn't the same as none (1.9.7)
+    return kit_read.data(baseline_path(mode, kit), {}, what="so this brief's sections aren't compared with the last one's", kit=kit or kit_dir())
 
 
 def keep(mode, kit=None):

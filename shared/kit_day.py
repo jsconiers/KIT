@@ -15,6 +15,7 @@ The ways: 2027-01-14, 2027/01/14, 14-Jan-2027, 14 January 2027, Jan 14, 2027, Ja
 its year. Month names are English whatever the computer's language is. Standard library only.
 """
 import datetime as dt
+import os
 import re
 
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -28,6 +29,18 @@ WAYS = [re.compile(p) for p in (
     MON + SEP + r"(?P<d>\d{1,2})(?:st|nd|rd|th)?(?:" + SEP + r"(?P<y>\d{4}))?")]
 ISO, WRITTEN = re.compile(r"(\d{4})-(\d{2})-(\d{2})"), re.compile(r"\b(\d{1,2})-([A-Z][a-z]{2})-(\d{4})\b")
 HOW = "like 14-Jan-2027, 2027-01-14, 1/14, Friday, or tomorrow"
+
+
+def today():
+    """Today, or the day a test says it is (KIT_TODAY): the one today for every command (1.9.7; some 60 files each had this line)."""
+    s = os.environ.get("KIT_TODAY")
+    return dt.date.fromisoformat(s) if s else dt.date.today()
+
+
+def now():
+    """This minute, or the one a test says it is (KIT_NOW)."""
+    s = os.environ.get("KIT_NOW")
+    return dt.datetime.fromisoformat(s) if s else dt.datetime.now()
 
 
 def no(text):

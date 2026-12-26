@@ -552,7 +552,7 @@ finish() {
 # still going waits up to RUN_LOCK_WAIT seconds (default 1800); then it's skipped and reported, never run alongside
 # the other: the morning brief is written by kit-degraded with no model call, and any other run sends a notice and
 # leaves no done marker, so it can be run again. A lock whose run has died, or older than RUN_LOCK_STALE seconds
-# (default 10800, longer than any run, so its pid was reused), is cleared.
+# (default 10800, longer than any run, so its pid was reused), is cleared, and so is one whose pid is plainly another program's.
 # Taking the lock, clearing a stale one, and releasing one happen only under a guard: an OS lock on
 # .run.lock.guard (zsystem flock), held for the moment it takes to look at the lock and change it, and dropped by
 # the system if the process dies, so the guard can't go stale itself. Under it a run looks at the lock again before
@@ -583,7 +583,10 @@ lock_stale() {
     [ $(( now - started )) -gt 120 ]; return      # it died between taking the lock and writing its pid
   fi
   kill -0 "$pid" 2>/dev/null || return 0           # the run that held it is gone
-  [ $(( now - started )) -gt "${RUN_LOCK_STALE:-10800}" ]
+  [ $(( now - started )) -gt "${RUN_LOCK_STALE:-10800}" ] && return 0
+  # Its number is another program's now (1.9.7): one that started after the run took the lock, by kit_runs' count, which kit-tasks
+  # and the missed-run check use too. Any doubt, a slow answer, or no python, and the lock stays.
+  perl -e 'alarm shift; exec @ARGV' 20 python3 "$KIT/.install/shared/kit_runs.py" reused "$LOCKDIR" 2>/dev/null
 }
 guarded() {   # run "$@" holding the guard; status 3 if the guard couldn't be had in 30 seconds, 4 with no guard
   [ -n "$LOCK_GUARD_OK" ] || return 4               # never unguarded (1.8.6)

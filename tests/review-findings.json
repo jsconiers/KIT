@@ -102,6 +102,29 @@
    "V44": "A reading item can get stuck halfway through task creation",
    "V45": "The shared date reader can choose the second date",
    "V46": "Selecting a missing review test reports a pass"
+  },
+  "1.9.6": {
+   "W03": "A meeting on the second Tuesday is read as the same date each month",
+   "W04": "Clearing leftovers deletes a newer note without naming it",
+   "W05": "One missed run that can't be started is never tried again",
+   "W06": "A run that has ended can block recovery of a missed one",
+   "W07": "A failed rollback after a bad first run says nothing",
+   "W08": "A calendar that answers with an error page stops the command",
+   "W09": "The longer of two meetings can disappear",
+   "W10": "Two different invitations with one title count as one",
+   "W11": "A text you answered is still listed as waiting",
+   "W12": "A list about something else reads as an answer",
+   "W18": "A number in a spreadsheet file loses its thousands",
+   "W19": "The to-do list can wait forever with no message",
+   "W20": "One setting is read in several ways",
+   "W22": "A record saved during a conversion is lost",
+   "W23": "Stopping an update leaves two versions side by side",
+   "W24": "Two people's call sheets can share one file",
+   "W25": "Two notes with the same words share one number",
+   "W28": "Two small slips on the screen",
+   "W29": "A number can check off the wrong to-do",
+   "W30": "An allow rule lets through more than it says",
+   "W32": "A section can look read because of a longer word"
   }
  }
 }

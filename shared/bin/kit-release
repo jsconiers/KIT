@@ -3,6 +3,9 @@
 
   kit-release VERSION [--date YYYY-MM-DD] [--dry-run] [--out DIR] [--no-zip] [--build-docs CMD]
               [--trailer LINE ...]
+  kit-release sure [--json]           how sure is this release? (1.9.7) By what you do with Kit: the commands a test tries, the
+                                      ones tried with a stand-in for an outside program (the mail app, the calendar, Claude,
+                                      the keychain), and the ones no test names. Read from the clone; nothing is run
   kit-release check [--quick] [--only STEP] [--ref COMMIT] [--json]
                                       tries what's committed the way GitHub does, in a clean copy of its own, before
                                       anything is pushed (1.9.4): the checks, the code checker, the registry, the PPM
@@ -225,15 +228,11 @@ FALLBACK_SECRETS = [  # used only when shared/kit_records.py isn't beside this t
 
 def setting(name):
     """A publishing setting: the environment's, else Kit's config file's."""
-    if os.environ.get(name):
-        return os.environ[name].strip()
-    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
-    try:
-        text = (kit / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-    m = re.search(rf"^{name}=(?:\"([^\"]*)\"|'([^']*)'|(\S*))\s*$", text, re.M)
-    return next((g for g in m.groups() if g is not None), "").strip() if m else ""
+    shared = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))       # Kit's shared folder: this command is in its bin
+    if shared not in sys.path:
+        sys.path.insert(0, shared)
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kit_runconfig.path(), name, "")
 
 
 def secret_patterns():
@@ -910,6 +909,11 @@ def sha256(path):
 def main(argv):
     if argv and argv[0] in ("claim", "claims", "unclaim", "next"):
         return claims_main(argv)
+    if argv[:1] == ["sure"]:                  # 1.9.7: tried, only imitated, and never tried, by what you do with Kit
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_selfmore
+        return kit_desk.call("kit-release", kit_selfmore.cmd_sure, argv[1:])
     if argv[:1] == ["check"]:
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_releasecheck

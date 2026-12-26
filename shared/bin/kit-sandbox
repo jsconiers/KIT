@@ -90,14 +90,8 @@ def default_dir():
 
 
 def config_value(text, key):
-    m = re.search(rf'^\s*{key}=(.*)$', text or "", re.M)
-    if not m:
-        return None
-    raw = m.group(1).strip()
-    if raw[:1] in ("'", '"'):
-        end = raw.find(raw[0], 1)
-        return raw[1:end] if end > 0 else None
-    return re.split(r"\s#", raw, maxsplit=1)[0].strip()
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.parse(text).get(key)
 
 
 def write(path, text, mode=0o600):

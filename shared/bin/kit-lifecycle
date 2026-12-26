@@ -18,6 +18,11 @@
   kit-lifecycle used "NAME" --project P --owner ROLE [--on DATE] | unused [--cycle 6]
                                   a standard's first real use, on which project and whose (1.9.3), and the ones approved for
                                   two cycles that nobody has used
+  kit-lifecycle reports [add "NAME" [--every weekly] [--since DAY] [--readers "ROLE; ROLE"] | used "NAME" "WHAT WAS DONE BECAUSE OF IT"
+                        | retire "NAME" --with "WHAT REPLACES IT" | heard "NAME" "READER" ok|"WHAT THEY STILL NEED" | matched "NAME" | off "NAME"]
+                                  does anyone use this report? (1.9.7) What was done because of each, and the long-running ones
+                                  with nothing to show. Retiring one waits until every reader has answered and it has been
+                                  matched against what replaces it
   kit-lifecycle retire [new "SERVICE" --owner ROLE --by DATE | user | moved | data | support | signoff | seen | off]
                                   a service on its way out (1.9.2): who still uses it, the data, the support owed, the owner's
                                   sign-off, and anything that still shows activity; it can't be marked off before they're settled
@@ -372,7 +377,8 @@ def find_inventory(radar):
 
 
 def main(argv):
-    new = {"standards": "kit_archdocs.cmd_standards", "retire": "kit_archsys.cmd_retire", "used": "kit_archlists.cmd_used", "unused": "kit_archlists.cmd_unused"}
+    new = {"standards": "kit_archdocs.cmd_standards", "retire": "kit_archsys.cmd_retire", "used": "kit_archlists.cmd_used", "unused": "kit_archlists.cmd_unused",
+           "reports": "kit_archrecords.cmd_reports"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

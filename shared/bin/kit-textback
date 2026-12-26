@@ -134,15 +134,8 @@ def shell_value(raw):
 
 
 def read_config():
-    cfg = {}
-    if CONFIG.exists():
-        for line in CONFIG.read_text(errors="replace", encoding="utf-8").splitlines():
-            m = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$", line)
-            if not m:
-                continue
-            v = shell_value(m.group(2))
-            cfg[m.group(1)] = "" if v is None else v
-    return cfg
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return dict(kit_runconfig.read(CONFIG))
 
 
 def max_per_hour(cfg):
@@ -160,11 +153,21 @@ def log(msg):
         f.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
 
 
+DAMAGED = []                                  # why the state couldn't be read, when it couldn't (1.9.7)
+
+
 def load_state():
-    try:
-        return json.loads(STATE.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return {}
+    """What text-back remembers. A state file that's damaged used to read as none at all: a first run, which answers the last fifteen
+    minutes' texts over again and forgets the replies still waiting to be sent. It's now kept beside the new one, said in the log,
+    and the watch starts from this moment (1.9.7)."""
+    import kit_read
+    r = kit_read.json_file(STATE, {})
+    kit_read.note(r, KIT)
+    if r.unreadable and not DAMAGED:
+        kept = kit_read.keep(STATE, KIT)
+        DAMAGED.append(r.why)
+        log(f"the state file can't be read ({r.why}); " + (f"it's kept as {kept.name}, and " if kept else "") + "the watch starts from now: texts before this aren't answered again")
+    return r.data
 
 
 def save_state(st):
@@ -386,9 +389,11 @@ def today_lines(day, ctx):
     return lines
 
 
-def owner_items():
-    """the owner's open items as `todo` lists them: (number, text, overdue_or_today_flag)."""
-    rc, out, _ = run(tool("todo"))
+def owner_items(seen="off"):
+    """the owner's open items as `todo` lists them: (number, text, overdue_or_today_flag). SEEN "text" when the list is about to be texted:
+    the numbers of that text are then what a later "kit done 3" means, whatever the list has become, and whatever was read at the keyboard
+    meanwhile (1.9.7). Read for anything else, it leaves what you saw alone."""
+    rc, out, _ = run(tool("todo"), env=dict(os.environ, PATH=PATH, KIT_SHOWN=seen))
     items, section = [], None
     for line in out.splitlines():
         m = re.match(r"^(\S.*) \((\d+)\)$", line)
@@ -447,7 +452,7 @@ def cmd_tomorrow(args, ctx):
 
 
 def cmd_todos(args, ctx):
-    items = owner_items()
+    items = owner_items("text")
     if not items:
         return "Your list is empty."
     shown = [f"{n}. {short_item(t)}" for n, t in items[:10]]
@@ -476,10 +481,11 @@ def cmd_done(args, ctx):
     if not args or not args[0].isdigit():
         return "Which number? Text kit todos for the numbers, then: kit done 3"
     n = int(args[0])
-    items = dict(owner_items())
-    if n not in items:
+    rc, out, err = run(tool("todo") + ["done", str(n)], env=dict(os.environ, PATH=PATH, KIT_SHOWN="text"))      # by the list that was texted, not by where things stand now
+    if rc != 0 and (err or "").startswith("No item"):
         return f"There's no item {n} on your list."
-    rc, out, err = run(tool("todo") + ["done", str(n)])
+    if rc != 0 and "Nothing was changed" in (err or ""):
+        return err.split(". Nothing was changed")[0] + ". Nothing was checked off. Text kit todos for the list as it is now."
     return out or err or f"Checked off {n}."
 
 
@@ -1237,10 +1243,7 @@ def ask(question, ctx):
 
 def text_closed():
     """TEXT_CLOSED, and the folders you've declared private or care (kit-privacy declare; 1.9.1)."""
-    if str(SHARED) not in sys.path:
-        sys.path.insert(0, str(SHARED))
-    import kit_audience
-    return kit_audience.closed_to(TEXT_CLOSED, KIT)
+    return kit_closed.closed_for("text", KIT)       # the one list of who may read what (1.9.7)
 
 
 def ask_command(prompt, model):
@@ -1322,7 +1325,7 @@ def check(st, cfg, ctx, wait=50):
         if err:
             return note_error(st, cfg, err)
         st["last_rowid"] = max(0, (top or 0) - 100)
-        st["since_time"] = int(time.time()) - 900
+        st["since_time"] = int(time.time()) - (0 if DAMAGED else 900)       # after a damaged state: from now, since the last minutes may be answered already
         log(f"started at message {top}")
         return True
     top, msgs, err = fetch(st["last_rowid"], chats, wait)

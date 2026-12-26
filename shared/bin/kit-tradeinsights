@@ -27,6 +27,19 @@ Days you sat out, and your exits against your rule's (1.9.1). Reviews only: Kit 
   kit-tradeinsights exits add DAY HH:MM --rule +85 [--why TEXT] | exits import FILE.csv
         each trade's result beside the one your own rule's exit would have made, and the difference by month
 
+Three reviews of habits (1.9.7), from your journals and what you note. They review; none suggests a trade.
+
+  kit-tradeinsights passed [--month YYYY-MM | --from D --to D]
+  kit-tradeinsights passed add [DAY] HH:MM SETUP [--why TEXT] [--then +140] | passed then N +140 | passed drop N
+        the trade you didn't take: setups that met your rules and that you let go, what came of them (as you looked it
+        up), and the ones of that setup you did take beside them
+  kit-tradeinsights size [--set N] [--days 90]
+        does your size follow your rules? each trade's size (the journal table's Qty, Contracts, or Size column) after a
+        win, after a loss, and after 12:00, against the size you set
+  kit-tradeinsights near [--days 90] [--trips 9] [--stop 13:00] [--within 15] [--max-size N]
+        the rule you almost broke: days at or one short of your round trips, trades closed in the last minutes before
+        your stop, and trades at your largest size
+
 The setup library (1.8.29): each trade's setup (breakout, fade, reclaim, ...: SETUPS in Kit's config) and each
 day's conditions (short or long gamma, trend or range, the open, VIX), then results by setup, overall and in
 conditions like today's.
@@ -193,6 +206,7 @@ def parse_day(path):
             oi = next((k for k, h in enumerate(head) if re.match(r"^(open|opened)\b", h)), None)
             ki = next((k for k, h in enumerate(head) if re.search(r"contract|option|symbol", h)), None)
             si = next((k for k, h in enumerate(head) if re.match(r"^setup\b", h)), None)
+            qi = next((k for k, h in enumerate(head) if re.match(r"^(?:qty|quantity|size|lots?|contracts|(?:#|no\.?|number)(?: of)? contracts)\b", h)), None)   # 1.9.7: the size review
             if ci is not None and pi is not None and not SKIP_SECTION.search(section):
                 for r in body:
                     if len(r) <= max(ci, pi):
@@ -203,8 +217,9 @@ def parse_day(path):
                     contract = r[ki] if ki is not None and ki < len(r) else ""
                     side = "call" if re.search(r"\d\s*C\b", contract) else "put" if re.search(r"\d\s*P\b", contract) else ""
                     setup = setup_in(r[si]) or r[si].strip().lower() if si is not None and si < len(r) else ""
+                    qty = re.fullmatch(r"\s*(\d{1,4})\s*(?:x|contracts?|lots?)?\s*", r[qi], re.I) if qi is not None and qi < len(r) else None
                     day["trades"].append({"close": close, "open": minutes(r[oi]) if oi is not None and oi < len(r) else None,
-                                          "contract": contract, "side": side, "pnl": pnl,
+                                          "contract": contract, "side": side, "pnl": pnl, "qty": int(qty.group(1)) if qty else None,
                                           "setup": "" if setup in ("", "-", "—", "n/a") else setup})
             # The day's fee-inclusive net, from its numbers table.
             for r in body:
@@ -530,6 +545,10 @@ def main(argv):
         import kit_desk
         import kit_tradehours
         return kit_desk.call(PROG, lambda a: kit_tradehours.cmd(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] in ("passed", "size", "near"):     # 1.9.7: three reviews of habits
+        import kit_desk
+        import kit_tradereview
+        return kit_desk.call(PROG, lambda a: getattr(kit_tradereview, "cmd_" + argv[0])(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("satout", "exits"):           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

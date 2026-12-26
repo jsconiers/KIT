@@ -8,6 +8,9 @@
                                 DATE is MM-DD for a yearly date with no year, or YYYY-MM-DD (or
                                 DD-Mmm-YYYY) when the year is known, which adds the age or the count
   kit-dates remove NAME [--what WHAT]
+  kit-dates use NAME early|late|done|right [--what WHAT]
+                                was the reminder any use (1.9.7): too early, too late, done already, or about right. After
+                                three, two alike among the last three move that date's lead time, and it says so
   kit-dates brief [--queue]     lines for the morning brief: dates inside their reminder window, work
                                 ones tagged [work]; --queue also adds a to-do for each date with an
                                 action (send a card, call, buy a gift, write a note), once per year
@@ -60,6 +63,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_day  # noqa: E402
+import kit_ledger  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 LIST = KIT / "dates.json"
@@ -73,22 +77,17 @@ SPARE = 2            # days to spare before the date
 DECIDE = 7           # the brief shows a gift date this many days before its order-by date
 
 
-def today():
-    s = os.environ.get("KIT_TODAY")
-    return dt.date.fromisoformat(s) if s else dt.date.today()
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
 def load():
-    if not LIST.exists():
-        return {"lead_days": 7, "items": []}
-    return json.loads(LIST.read_text(encoding="utf-8-sig"))
+    """The dates. A file Kit can't read stops the command, with the file as it was (kit_ledger; 1.9.7: it used to end in a traceback)."""
+    return kit_ledger.load(LIST, {"lead_days": 7, "items": []}, desk="kit-dates", for_update=__name__ == "__main__")
 
 
 def save(cfg):
-    LIST.parent.mkdir(parents=True, exist_ok=True)
-    tmp = LIST.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(LIST)
+    LIST.parent.mkdir(parents=True, exist_ok=True)       # through a file of this save's own, with the one before kept: a full disk used to
+    kit_ledger.save(LIST, cfg, indent=2, desk="kit-dates")        # leave half a dates.tmp behind (1.9.7)
 
 
 def parse_date(text):
@@ -378,9 +377,9 @@ def cmd_gift_remove(argv):
         raise ValueError("kit-dates gift-remove NAME N (N from kit-dates gifts NAME)")
     n = int(argv.pop())
     key, p = person(cfg, " ".join(argv))
-    if not p or not 1 <= n <= len(p.get("ideas", [])):
+    if not p or not p.get("ideas"):
         raise ValueError(f"{key} has {len((p or {}).get('ideas', []))} idea(s)")
-    gone = p["ideas"].pop(n - 1)
+    gone = p["ideas"].pop(kit_shown.number(f"gift-ideas {key}", n, [i["idea"] for i in p["ideas"]], f"kit-dates gifts {key}"))   # dropping one moves the rest up (1.9.7)
     save(cfg)
     print(f"Dropped for {key}: {gone['idea']}")
     return 0
@@ -405,6 +404,7 @@ def cmd_gifts(argv):
                       + (f"bought: {b['what']}" if b else f"order by {order_by(cfg, item, when):%a %d-%b}"))
                 break
         print("Ideas:" if p["ideas"] else "Ideas: none yet")
+        kit_shown.show(f"gift-ideas {key}", [i["idea"] for i in p["ideas"]])          # `gift-remove N` goes by these numbers (1.9.7)
         for n, i in enumerate(p["ideas"], 1):
             print(f"  {n}. {i['idea']}" + (f" ({cash(i['price'])})" if i.get("price") is not None else "")
                   + (f" [{i['for']}]" if i.get("for") else "") + (f"\n     {i['link']}" if i.get("link") else ""))
@@ -543,15 +543,9 @@ def cmd_brief(argv):
     return 0
 
 
-def opt(argv, flag, default=None):
-    if flag in argv:
-        i = argv.index(flag)
-        if i + 1 >= len(argv):
-            raise ValueError(f"{flag} needs a value")
-        val = argv[i + 1]
-        del argv[i:i + 2]
-        return val
-    return default
+import kit_shown  # noqa: E402
+import kit_args  # noqa: E402
+opt = kit_args.taking(ValueError)          # Kit's one opt, with this command's own kind of error (1.9.7)
 
 
 def cmd_add(argv):
@@ -616,6 +610,24 @@ def cmd_remove(argv):
     return 0
 
 
+def cmd_use(argv):
+    """Was the reminder any use? (1.9.7)"""
+    import kit_day_more
+    argv = list(argv)
+    what = opt(argv, "--what")
+    if len(argv) < 2 or argv[-1].lower() not in kit_day_more.VERDICTS:
+        raise ValueError("kit-dates use NAME early|late|done|right [--what WHAT]")
+    name, cfg = " ".join(argv[:-1]).strip().lower(), load()
+    fits = lambda i: not what or (i.get("what") or "").lower() == what.lower()  # noqa: E731
+    hits = [i for i in cfg.get("items", []) if i["name"].lower() == name and fits(i)] or [i for i in cfg.get("items", []) if name in i["name"].lower() and fits(i)]
+    if len(hits) != 1:
+        raise LookupError(f"{len(hits)} dates match {name!r}" + (": " + "; ".join(f"{i['name']} ({i.get('what')})" for i in hits) if hits else ""))
+    said = kit_day_more.dates_use(hits[0], argv[-1].lower(), today().year, int(cfg.get("lead_days", 7)))
+    save(cfg)
+    print(said)
+    return 0
+
+
 def cmd_json(argv):
     days = int(opt(list(argv), "--days", "30"))
     cfg = load()
@@ -631,7 +643,7 @@ def cmd_json(argv):
 
 
 def main(argv):
-    cmds = {"all": cmd_all, "add": cmd_add, "remove": cmd_remove, "brief": cmd_brief, "gift": cmd_gift,
+    cmds = {"all": cmd_all, "add": cmd_add, "remove": cmd_remove, "brief": cmd_brief, "gift": cmd_gift, "use": cmd_use,
             "gifts": cmd_gifts, "budget": cmd_budget, "bought": cmd_bought, "gift-remove": cmd_gift_remove}
     if argv[:1] in (["-h"], ["--help"], ["help"]):
         print(__doc__)

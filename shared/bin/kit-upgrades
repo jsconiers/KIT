@@ -67,11 +67,8 @@ def versions():
 
 
 def state():
-    try:
-        d = json.loads(STATE.read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    import kit_read                           # damaged isn't the same as none (1.9.7)
+    return kit_read.data(STATE, {}, what="so Kit can't say what an upgrade changed", kit=KIT)
 
 
 def run_checks():
@@ -228,6 +225,8 @@ def cmd_packages(argv):
         import urllib.request
         ask = {"queries": [{"package": {"name": n, "ecosystem": "PyPI"}, "version": have or want} for n, want, have, _w in rows]}
         try:
+            import kit_places                 # one list of the places Kit may reach (1.9.7)
+            kit_places.check(os.environ.get("KIT_OSV_URL", "https://api.osv.dev/v1/querybatch"), "the list of known security problems")
             req = urllib.request.Request(os.environ.get("KIT_OSV_URL", "https://api.osv.dev/v1/querybatch"), json.dumps(ask).encode(), {"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=30) as f:  # noqa: S310 - a fixed https address
                 got = json.loads(f.read().decode("utf-8"))["results"]

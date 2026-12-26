@@ -18,7 +18,6 @@ shared/kit_sign.py for how each way works. A signature is a detached CMS (PKCS #
 import argparse
 import os
 import pathlib
-import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -28,16 +27,8 @@ PROG = "kit-sign"
 
 
 def setting(key):
-    v = os.environ.get(key)
-    if v:
-        return v
-    kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
-    try:
-        text = (kit / ".install/shared/morning/config").read_text(encoding="utf-8-sig")
-    except OSError:
-        return ""
-    m = re.search(rf'^\s*{key}="?([^"\n]*)"?', text, re.M)
-    return m.group(1).strip() if m else ""
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kit_runconfig.path(), key, "")
 
 
 def main(argv):

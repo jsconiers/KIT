@@ -2,7 +2,8 @@
 
   asks(text)            the parts of a request: its questions, and the lines of a numbered or bulleted list
   look(thread, mine)    [{"ask", "state", "said", "who", "when"}] for your last message in it that asked for something:
-      answered      a later reply takes it up by its number, quotes it and writes under it, or uses its words beside a figure, a date, a yes, or a no
+      answered      a later reply takes it up by its number in a line that's about the same thing (it shares a word with it, or gives the
+                    kind of thing asked for), quotes it and writes under it, or uses its words beside a figure, a date, a yes, or a no
       maybe         a later reply uses some of its words, with nothing that settles it
       open          nothing in a later reply touches it
 
@@ -39,6 +40,31 @@ def asks(text):
     return out
 
 
+NOT_NAMES = set("the a an i we it this that these those there here my our your his her their you he she they yes no not please sorry thanks thank ok okay "
+                "and but or so if when what which who how why as at in on for to of from with by also just still all some any each every both "
+                "monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december "
+                "mon tue tues wed thu thur thurs fri sat sun jan feb mar apr jun jul aug sep sept oct nov dec today tomorrow".split())
+
+
+def _named(line):
+    """True when a line names someone or something: a capitalized word that isn't a common one or a day, an address, or a phone number."""
+    return bool(re.search(r"\S+@\S+\.\S+|\d{3}[-.\s]\d{4}", line)) or any(w.lower() not in NOT_NAMES for w in re.findall(r"\b[A-Z][A-Za-z'&-]+\b", line))
+
+
+KINDS = (("who or which", re.compile(r"(?i)\bwho(?:m|se)?\b|\bwhich\b|\bcontact\b|\bname\b"), _named),
+         ("when", re.compile(r"(?i)\bwhen\b|\bwhat (?:time|day|date)\b|\bby when\b|\bdeadline\b|\bhow soon\b"),
+          re.compile(r"(?i)\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b\d{1,2}(?::\d{2}|\s?[ap]m)\b|\b(?:today|tomorrow|tonight|next week|this week)\b|\b\d{1,2}/\d{1,2}\b").search),
+         ("how much", re.compile(r"(?i)\bhow (?:much|many)\b|\bbudget\b|\bcost\b|\bprice\b|\bnumber of\b|\btotal\b|\bamount\b|\bestimate\b|\bquote\b"), re.compile(r"\d").search),
+         ("yes or no", re.compile(r"(?i)^(?:can|could|will|would|is|are|do|does|did|should|have|has|may)\b"),
+          re.compile(r"(?i)\b(?:yes|no|yep|nope|sure|agreed|approved|confirmed|declined|can't|cannot|won't|will do|not (?:yet|possible|needed))\b").search))
+
+
+def gives(asked, line):
+    """True when LINE holds the kind of thing ASKED is after: a name for who or which, a day for when, a figure for how much, a yes or a
+    no for a question that takes one."""
+    return any(q.search(asked) and a(line) for _kind, q, a in KINDS)
+
+
 def _sentences(text):
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
 
@@ -63,19 +89,25 @@ def _reply_to(ask, body):
                 said = " ".join(after)
                 return ("maybe" if DEFER.search(said) else "answered"), said
     own = tc.own_words(body)
+    best = ("open", "")
     if ask["n"]:
         m = re.search(rf"(?m)^\s*{re.escape(ask['n'])}[.):]\s*(\S.*)$", own)
         if m and m.group(1).strip().lower() != ask["text"].lower():
-            return ("maybe" if DEFER.search(m.group(1)) else "answered"), m.group(1).strip()
-    best = ("open", "")
+            line = m.group(1).strip()
+            # The number counts only when the line is about the same thing (1.9.7): a reply with a numbered list of its own, about
+            # something else, used to mark every request answered. Otherwise it's a maybe, and the reply's other words are still read.
+            if (tc.significant(line) & want or gives(ask["text"], line)) and not DEFER.search(line):
+                return "answered", line
+            best = ("maybe", line)
     parts = _sentences(own)
     for i, s in enumerate(parts):
         hit = tc.significant(s) & want
         if not hit or s.endswith("?"):
             continue
         near = " ".join(parts[i:i + 2]) if len(s.split()) < 4 else s
-        if len(hit) * 2 >= len(want) or len(hit) >= 2:
-            if SETTLES.search(near) and not DEFER.search(near):
+        kind = gives(ask["text"], near)                       # it shares a word and holds the kind of thing asked for: a name, a day, a figure
+        if len(hit) * 2 >= len(want) or len(hit) >= 2 or kind:
+            if (SETTLES.search(near) or kind) and not DEFER.search(near):
                 return "answered", near
             best = ("maybe", near)
         elif best[0] == "open" and len(want) <= 3:

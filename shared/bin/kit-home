@@ -32,8 +32,7 @@ KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents
 PINS = KIT / ".install/palette.json"
 
 
-def today():
-    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
 def most_used(days=30):

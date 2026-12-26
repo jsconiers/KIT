@@ -66,6 +66,8 @@ ok(r.returncode == 2 and "refused" in r.stderr, "cli: org profile allowing nothi
 # ---- through kit-cost record-usage, when kit-cost is installed ----
 (kit / ".install/shared/bin").mkdir(parents=True, exist_ok=True)
 import shutil; shutil.copy(HERE / "shared/bin/kit-cost", kit / ".install/shared/bin/kit-cost")
+for m in ("kit_costs.py", "kit_runconfig.py"):                                     # what kit-cost stands on (1.9.7)
+    shutil.copy(HERE / "shared" / m, kit / ".install/shared" / m)
 r = run(["--profile", "fast", "--quiet", "Summarize."])
 rec = json.loads(ledger.read_text().splitlines()[-1])
 ok(r.returncode == 0 and rec.get("source") == "delegate" and rec.get("provider") == "anthropic" and rec.get("model") == "haiku"

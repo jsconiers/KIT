@@ -303,6 +303,11 @@ def session_problems(where, e):
                 out.append(f"{where}: session {kind} pattern {p!r} isn't plain words separated by single spaces")
         if len(set(map(str, pats))) != len(pats):
             out.append(f"{where}: session \"{kind}\" lists a pattern twice")
+        if kind == "allow":
+            # A wildcard anywhere but the end fits more than was meant (1.9.7): "* brief" was written for `ID brief`, and also let
+            # `ID done --note brief` run without asking. Put what varies last, or leave the rule out and let it ask.
+            out += [f"{where}: allow pattern {p!r} has its wildcard before the end, so it fits commands it wasn't written for; put what varies last"
+                    for p in pats if isinstance(p, str) and "*" in p[:-1]]
     for kind in ("allow", "ask"):
         if s.get(kind) and not (isinstance(s.get(kind + "_why"), str) and s[kind + "_why"].strip()
                                 and one_line(s[kind + "_why"])):

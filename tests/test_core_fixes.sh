@@ -73,6 +73,7 @@ has "uninstall reports what it removed" "Removed 3 launchd job(s) and 1 command 
 # ---- preflight.sh: its paid check goes in the cost ledger; no call to a kit-catalog that doesn't exist ----
 P="$T/phome"; PK="$P/Claude/Agents/kit"; mkdir -p "$P/.local/bin" "$PK/.install/shared/bin" "$PK/.install/shared/morning"
 cp "$B/kit-cost" "$PK/.install/shared/bin/"
+cp "$B/../kit_costs.py" "$B/../kit_runconfig.py" "$PK/.install/shared/"       # what kit-cost stands on (1.9.7)
 cat > "$P/.local/bin/claude" <<'SH'
 #!/bin/sh
 echo '{"type":"result","result":"OK","total_cost_usd":0.0004,"usage":{"input_tokens":12,"output_tokens":2},"modelUsage":{"claude-haiku":{"costUSD":0.0004}}}'

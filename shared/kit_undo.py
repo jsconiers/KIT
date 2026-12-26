@@ -6,6 +6,7 @@
   none(why)               this run keeps no copies: for a command whose job is to forget something (an address, an old note)
   forget(*paths)          drop every copy already kept of the files under those paths too, and keep none this run; HOLDING: only the copies
                           with one of those words in them; NAMES: the files' names go from the list as well
+  forget_orphans(words)   the same for a run that was stopped before it listed its copies (1.9.7): the ones holding one of those words
   entries(kit)            [{"id", "at", "what", "scheduled", "files": [{"path", "before", "after", "copy"}]}], newest first; a command and
                           the ones it ran are one entry
   sessions(kit, runs=False)       the same, a whole conversation (or scheduled run) to an entry (1.9.3)
@@ -39,7 +40,7 @@ MAX_FILE, MAX_RUN, KEEP = 5_000_000, 60_000_000, 400
 # On Windows a folder made with 0o700 gets its own access list instead of its parent's, which is already yours alone.
 OWNER = 0o700 if os.name != "nt" else 0o777
 SKIP_TOP = {".git", "node_modules"}
-SKIP_INSTALL = {"undo", "logs", "cache", "tmp", "backups", "releases", "snapshots", "PAUSED", "library", "tests"}
+SKIP_INSTALL = {"undo", "logs", "cache", "tmp", "backups", "releases", "snapshots", "PAUSED", "library", "tests", "halfway"}
 SKIP_NAME = re.compile(r"(?:\.tmp|\.lock|\.pyc|\.db|\.db-\w+|\.sqlite\d?|\.log|\.pid|\.sock|~)$|\.tmp\.|^\.~|__pycache__")
 LOCAL_ONLY = re.compile(r"^\.install/textback/\.?sent-texts")          # kept for days only, on this computer only (1.9.3)
 SENT = re.compile(r"^\.install/state/ppmx-sent\.json")                 # what another system has already been told can't be taken back here
@@ -56,14 +57,11 @@ def folder(kit=None):
 
 
 def _setting(kit, key, default):
-    if os.environ.get(key):
-        return os.environ[key]
     try:
-        with open(os.path.join(kit, ".install/shared/morning/config"), encoding="utf-8", errors="replace") as f:
-            m = re.findall(rf'^\s*{key}="?([^"\n#]*)"?', f.read(), re.M)
-        return m[-1].strip() or default if m else default
-    except OSError:
-        return default
+        import kit_runconfig                  # Kit's one reader of its settings (1.9.7)
+    except ImportError:                       # a Kit folder with only part of the shared one: the environment, and what's built in
+        return os.environ.get(key) or default
+    return kit_runconfig.at(os.path.join(kit, ".install/shared/morning/config"), key, default)
 
 
 def _sha(path):
@@ -382,6 +380,43 @@ def forget(*prefixes, kit=None, holding=(), names=False):
     return stuck
 
 
+def _gone(pid):
+    try:
+        import kit_runs
+        return not kit_runs.alive(pid)
+    except Exception:  # noqa: BLE001 - quiet: when it can't be told, the copies are a stopped run's
+        return True
+
+
+def forget_orphans(holding, kit=None):
+    """Copies a run kept and never listed, because it was stopped before it could say what it had changed: the ones with any of those
+    words in them go (1.9.7). forget() can't see them, since nothing says which files they were. A run that's still going is left
+    alone. Returns how many couldn't be taken away."""
+    top, stuck, words = folder(kit), 0, [w.encode("utf-8") for w in holding if w and len(w) >= 4]
+    for name in os.listdir(top) if words and os.path.isdir(top) else []:
+        d = os.path.join(top, name)
+        if not os.path.isdir(d) or os.path.exists(os.path.join(d, "entry.json")) or _run is not None and d == _run.dir:
+            continue
+        pid = name.rpartition("-")[2]
+        try:
+            fresh = time.time() - os.stat(d).st_mtime < 6 * 3600
+        except OSError:
+            continue
+        if fresh and pid.isdigit() and int(pid) != os.getpid() and not _gone(pid):
+            continue
+        for f in os.listdir(d):
+            if os.path.isfile(os.path.join(d, f)) and _has(os.path.join(d, f), words):
+                try:
+                    os.remove(os.path.join(d, f))
+                except OSError:
+                    stuck += 1
+        try:
+            os.rmdir(d)                                 # nothing else was in it
+        except OSError:
+            pass
+    return stuck
+
+
 def _has(path, words):
     try:
         with open(path, "rb") as f:
@@ -510,6 +545,12 @@ def put_back(kit, entry, anyway=False):
             why = f"it couldn't be written ({e.strerror or type(e).__name__}), so " + (
                 f"the rest went back, except {', '.join(stuck)}: look at that yourself" if stuck else "nothing was put back")
             return [], left + [(shown, why)]
+    if done:                                  # which command's work was put back, by name only (kit-commands firstmonth; 1.9.7)
+        try:
+            with open(os.path.join(kit, ".install", "logs", "undone.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"at": dt.datetime.now().isoformat(timespec="seconds"), "what": str(entry.get("what") or "").split(" ")[0]}) + "\n")
+        except OSError:
+            pass                              # the files are back either way; the count is only a count
     return done, left
 
 

@@ -71,7 +71,6 @@ import pathlib
 import re
 import subprocess
 import sys
-import time
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
@@ -126,17 +125,8 @@ def addendum_path(kit, date, run):
 
 
 def read_config(kit):
-    cfg = {}
-    p = kit / ".install" / "shared" / "morning" / "config"
-    if p.exists():
-        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = re.match(r'\s*([A-Z][A-Z0-9_]*)=(.*)$', line)
-            if m:
-                v = m.group(2).strip()
-                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                    v = v[1:-1]
-                cfg[m.group(1)] = v
-    return cfg
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return dict(kit_runconfig.values(kit))
 
 
 def pid_alive(pid):
@@ -161,12 +151,8 @@ def pid_alive(pid):
 def lock_holder(kit, cfg):
     """The mode of the run a replay would wait for, or None when there's none (or only a stale lock, which the runner clears)."""
     import kit_runs
-    r = kit_runs.in_the_way(kit, "replay")
-    try:
-        stale = int(cfg.get("RUN_LOCK_STALE", "10800") or 10800)
-    except ValueError:
-        stale = 10800
-    return r.mode if r and time.time() - r.since <= stale else None
+    r = kit_runs.in_the_way(kit, "replay")              # kit_runs applies the runner's own limit, RUN_LOCK_STALE (1.9.7)
+    return r.mode if r else None
 
 
 def plan(records, only=None):

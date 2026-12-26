@@ -201,6 +201,13 @@ class HttpServer(_Base):
         local = url.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]"))
         if not (url.startswith("https://") or local):
             raise McpError(f"{name}: an HTTP server's url must be https:// (or http:// on this computer)")
+        try:                                  # one list of the places Kit may reach (1.9.7): a server named in Kit's own settings is on it
+            import kit_places
+            kit_places.check(url, f"the {name} server")
+        except ImportError:
+            pass
+        except PermissionError as e:
+            raise McpError(f"{name}: {e}") from None
         self.url = url
         self.session = None
         self.headers = {}

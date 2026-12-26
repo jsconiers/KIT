@@ -627,4 +627,5 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(main(sys.argv[1:]))
+    import kit_lock  # a to-do list that stays busy is one line, not a traceback (1.9.7)
+    sys.exit(kit_lock.run(main))

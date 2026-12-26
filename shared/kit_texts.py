@@ -41,17 +41,8 @@ def sent_log():
 
 def setting(key, default=""):
     """KEY from the environment, then Kit's config (the first non-empty value), else the default."""
-    if os.environ.get(key):
-        return os.environ[key]
-    try:
-        text = (kit_dir() / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return default
-    for line in text.splitlines():
-        m = re.match(rf"^\s*{key}=(.*)$", line)
-        if m and m.group(1).strip().strip("\"'"):
-            return m.group(1).strip().strip("\"'")
-    return default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kit_dir() / ".install/shared/morning/config", key, default)
 
 
 def keep_days():

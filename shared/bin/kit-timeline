@@ -334,8 +334,7 @@ def tables(blocks):
     out, cur = [], []
     for b in blocks:
         if b.kind == "row" and b.cells:
-            m = re.search(r"table row (\d+)$", b.where or "")
-            if cur and m and m.group(1) == "1":
+            if cur and kdt.first_row(b):      # a section's second table says so in its place (1.9.7)
                 out.append(cur)
                 cur = []
             cur.append(b)

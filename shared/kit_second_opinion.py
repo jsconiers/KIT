@@ -91,9 +91,8 @@ class Failed(Exception):
 
 # ---- settings ------------------------------------------------------------------------------------------------------
 def setting(key):
-    m = re.search(rf'^\s*{key}="?([^"\n]*)"?\s*$', kd.read(kd.CONFIG), re.M)
-    val = os.environ.get(key) or (m.group(1).strip() if m and m.group(1).strip() else "")
-    return val or DEFAULTS.get(key, "")
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kd.CONFIG, key, "") or DEFAULTS.get(key, "")
 
 
 def enabled():

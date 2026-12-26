@@ -57,6 +57,8 @@ PRODUCERS = [
     P("threads", "Requests whose answers conflict", ["kit-threads", "brief"], AM, needs="threads/threads.json"),
     P("later", "Threads you put off that are back", ["kit-triage", "later", "brief"], AM, needs="threads/later.json"),
     P("promises", "Outgoing drafts that promise different things", ["kit-cooloff", "promises", "--brief"], AM, needs="briefs/drafts"),
+    P("stand-ins", "Meetings handed to someone who hasn't said yes", ["kit-timeoff", "handed", "--brief"], AM, needs="stand-ins.json"),
+    P("said-dates", "Outgoing drafts whose weekday and date disagree", ["kit-cooloff", "dates", "--brief"], AM, needs="briefs/drafts"),
     P("kept-answers", "Kept answers due a look", ["kit-answers", "kept", "--brief"], WEEK, needs="answers.json"),
     P("assumptions", "Planning assumptions whose evidence is running out", ["kit-revisit", "assumptions", "--brief"], WEEK),
     P("retirements", "Services due to be turned off", ["kit-lifecycle", "retire", "--brief"], WEEK),
@@ -127,17 +129,13 @@ OFF = ("off", "no", "0", "false", "never")
 
 def reader(kit, over=None):
     """VALUE(key, default) for a Kit's config, with OVER's values on top."""
-    try:
-        text = (pathlib.Path(kit) / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        text = ""
-    over = over or {}
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    conf, over = kit_runconfig.values(kit), over or {}
 
     def value(key, default=""):
         if key in over:
             return over[key] or default
-        got = re.findall(rf'^\s*{key}=(?:"([^"\n]*)"|\'([^\'\n]*)\'|([^\s#]*))', text, re.M)
-        return next((x for x in got[-1] if x), "") or default if got else default
+        return conf.get(key, "") or default
     return value
 
 

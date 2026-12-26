@@ -126,8 +126,8 @@ class Config:
     def get(self, key, default=""):
         if os.environ.get(key):
             return os.environ[key]
-        m = re.search(rf'^{key}="?([^"\n#]*)"?', self.text, re.M)
-        return m.group(1).strip() if m and m.group(1).strip() else default
+        import kit_runconfig                  # Kit's one reader of its settings (1.9.7)
+        return kit_runconfig.parse(self.text).get(key, "").strip() or default
 
     def number(self, key, default):
         try:

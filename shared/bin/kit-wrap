@@ -35,7 +35,10 @@ briefs/sessions-YYYY-MM-DD.md. WRAP_SESSIONS="off" leaves it out. It never goes 
 
 Hooks: each executable in .install/wrap.d/ runs with the next working day (YYYY-MM-DD) and prints a
 section: its first line is the title, the rest goes in as written, and a line starting "Text:" goes in a
-short text instead (the work one when the line says [work], otherwise the personal one).
+short text instead (the work one when the line says [work], otherwise the personal one). A text says what
+to do: a "Text:" line that says why (a diagnosis, a treatment), where (a room, an address) or carries a
+long number is kept out of the text, and the wrap's page says so under that hook's section (1.9.7; the
+same check the elders' page and the prayer list go through, kit_discreet).
 
 The texts follow the morning brief's rules: counts and times, personal items counted and never named,
 work items only in the work text. The wrap file stays on this computer. Nothing is sent: the end-of-day
@@ -71,9 +74,8 @@ MAX_TEXT = 599
 
 
 def setting(key, default=""):
-    m = re.search(rf'^\s*{key}="?([^"\n]*)"?\s*$', kd.read(kd.CONFIG), re.M)
-    value = os.environ.get(key) or (m.group(1).strip() if m else "")
-    return value or default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kd.CONFIG, key, default)
 
 
 def meetprep():
@@ -557,7 +559,17 @@ def build(args):
     hook_texts = []
     for title, body, texts in hooks:
         md += ["", f"## {title}", ""] + [ln if ln.startswith(("-", "  ")) else f"- {ln}" for ln in body]
-        hook_texts += texts
+        for x in texts:                       # a hook's line for the short text goes through the check every page of Kit's does (1.9.7):
+            try:                              # a text says what to do, never why, where, or a long number
+                import kit_discreet
+                bad = [{"why": "says why", "where": "says where", "number": "has a long number", "last": "may have a last name"}[k]
+                       for k in kit_discreet.kinds(x, "text")]
+            except ImportError:               # no check to be had: the line stays out of the text, and the page says so
+                bad = ["couldn't be checked (kit_discreet is missing: kit doctor)"]
+            if bad:                           # what was in it isn't repeated here
+                md.append(f"- One line was kept out of the text: it {' and '.join(bad)}, and a text says only what to do.")
+            else:
+                hook_texts.append(x)
     md += ["", "_Information only; nothing was sent._", ""]
 
     # The short texts: counts and times; personal items counted, never named; work only in the work text.

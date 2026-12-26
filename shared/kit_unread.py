@@ -46,6 +46,7 @@ def signs(kit, days, today, rows, home=None):
             ran[n] = max(ran.get(n, ""), day.isoformat())
         if "kit-why" in line:
             asked.append((day.isoformat(), line.lower()))
+    named, since_log = why_log(kit, since)
     more = {}
     for r in kit_tuning.load_tally():
         if r["verb"] == "more":
@@ -60,11 +61,50 @@ def signs(kit, days, today, rows, home=None):
         if r.get("used") and r["used"] >= since.isoformat():
             last.append((r["used"], "its desk changed"))
         words = set(re.findall(r"[a-z]{4,}", (r.get("about") or "").lower()))
-        last += [(d, "you asked where a line came from") for d, ln in asked if re.sub(r"^\d+-", "", name) in ln]
+        # A question counts for the section kit-why named in its answer (1.9.7). Before it kept that, the section's name was looked for in
+        # the question, anywhere, so "three updates" was a sign for a section called dates: now a whole word, and only for days with no answer on record.
+        own = re.sub(r"^\d+-", "", name)
+        last += [(d, "you asked where a line came from") for d in named.get(name, ())]
+        last += [(d, "you asked where a line came from") for d, ln in asked if (not since_log or d < since_log) and re.search(rf"(?<![a-z0-9]){re.escape(own)}(?![a-z0-9])", ln)]
         last += [(d, "you asked for more of it") for t, d in more.items() if words & set(re.findall(r"[a-z]{4,}", t))]
         if last:
             out[name] = max(last)
     return out
+
+
+WHY_LOG = ".install/logs/why-asked.jsonl"
+
+
+def why_log(kit, since):
+    """({section: [days kit-why named it in an answer]}, the first day on record or "")."""
+    out, first = {}, ""
+    try:
+        lines = (pathlib.Path(kit) / WHY_LOG).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out, first
+    for ln in lines:
+        try:
+            r = json.loads(ln)
+            day, name = str(r["on"])[:10], str(r["section"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        first = min(first, day) if first else day
+        if name and day >= since.isoformat():
+            out.setdefault(name, []).append(day)
+    return out, first
+
+
+def asked_why(kit, section, today=None):
+    """kit-why's note of the section it named: the day and the section's own name, never the line or the words asked about."""
+    p = pathlib.Path(kit) / WHY_LOG
+    try:
+        if section and p.parent.is_dir():
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"on": (today or dt.date.today()).isoformat(), "section": str(section)}) + "\n")
+            if os.name != "nt":
+                os.chmod(p, 0o600)
+    except OSError:
+        pass
 
 
 def yours(claude, since, until):

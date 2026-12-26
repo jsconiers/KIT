@@ -18,7 +18,6 @@ The sources, each optional (a missing one leaves its counts out rather than zero
   questions   kit-questions register --json (with live=True)            questions_open, questions_oldest_days
   reviews     kit-review-loop status --json (with live=True)            reviews_ready, reviews_not_ready
 """
-import datetime as dt
 import json
 import os
 import pathlib
@@ -43,8 +42,7 @@ LABELS = {"replies_owed": "Replies you owe", "replies_owed_oldest_days": "Oldest
           "reviews_ready": "Designs ready for review", "reviews_not_ready": "Designs not ready yet"}
 
 
-def today():
-    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
 def _json(path):

@@ -63,6 +63,13 @@
           },
           "once": {
             "type": "boolean"
+          },
+          "use": {
+            "type": "array",
+            "description": "kit-dates use (1.9.7): whether each year's reminder was early, late, done, or right, with the lead time it had. The last eight are kept.",
+            "items": {
+              "type": "object"
+            }
           }
         }
       }

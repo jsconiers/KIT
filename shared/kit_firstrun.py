@@ -8,16 +8,19 @@
       unknown   the run can't be a judge: it left no record of its parts, or the limit, the network, or the sign-in stopped it
   after(kit, mode, back, losing)      the runner's call at the end of a morning or weekly run. A bad one puts the version before back
                                       (BACK is kit-update's own --files-back) and leaves a notice for you; it never does when that
-                                      would lose sight of a record (LOSING), or a file has changed since, and says so
+                                      would lose sight of a record (LOSING), or a file has changed since, and says so. Going back
+                                      is marked in the record before it starts and the notice is written first; a run that finds
+                                      the mark finishes it, once, and then says how to by hand (1.9.7)
+  waiting(kit)                        a line when going back was begun and isn't finished
 
 UPDATE_UNDO is on, ask (only say it), or off. A model run that failed is never blamed on an update: the model isn't Kit's. Only
 an update that kept its own copies (kit-update --files) can be undone this way. Standard library only.
 """
 import datetime as dt
-import json
 import pathlib
 import re
 
+import kit_read
 import kit_save
 
 STATE = ".install/state/first-run.json"
@@ -29,11 +32,15 @@ MANY = 3
 
 
 def _json(p):
-    try:
-        d = json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return kit_read.json_file(p, {}).data
+
+
+def _record(kit):
+    """(the record of an update waiting for its first run, why it can't be read): a damaged record used to read as none at all, and the
+    first run was then never looked at (1.9.7)."""
+    r = kit_read.json_file(pathlib.Path(kit) / STATE, {})
+    kit_read.note(r, kit)
+    return r.data, (r.why if r.unreadable else "")
 
 
 def parts(kit, mode, date):
@@ -120,30 +127,78 @@ def _notice(kit, text):
 def after(kit, mode, back, losing, how="on", date=None):
     """What was found, in a line for the log; "" when no update is waiting for its first run."""
     kit = pathlib.Path(kit)
-    d = _json(kit / STATE)
-    if not d or how == "off" or mode not in ("morning", "weekly"):
+    d, damaged = _record(kit)
+    if damaged and mode in ("morning", "weekly"):          # an update went in, and what it noted can't be read: say so once, and keep the file
+        kept = kit_read.keep(kit / STATE, kit)
+        _notice(kit, f"Kit was updated, and its note of what worked before ({STATE}) can't be read: {damaged}. So this first run wasn't compared with "
+                "the last one, and nothing was undone. kit-update --first-run shows what Kit knows; kit-update --help has how to go back by hand."
+                + (f" The damaged note is kept as {kept.name}." if kept else ""))
+        if kept:
+            (kit / STATE).unlink()
+        return f"first run after an update: the note of it can't be read ({damaged}); said, and nothing undone"
+    if not d or mode not in ("morning", "weekly"):
         return ""
-    r, v, was = look(kit, mode, date), d.get("version"), d.get("was")
+    v, was = d.get("version"), d.get("was")
+    by_hand = f"kit-update --files-back {d['backup']}" if d.get("backup") else "see kit-update --help"
+    if isinstance(d.get("going_back"), dict):          # a run began going back and was cut off before it could say how it ended (1.9.7)
+        return _go_back(kit, d, back, by_hand, str(d["going_back"].get("why") or "its first run was a bad one"))
+    if how == "off":
+        return ""
+    r = look(kit, mode, date)
     if r["state"] == "unknown":
         return f"first run of {v}: can't tell yet ({r['why']}); the next run is looked at"
-    (kit / STATE).unlink()
+    # What's found is written down before the record of the update goes, so a stop between the two is seen by the next run (1.9.7:
+    # the record went first, and a rollback that was cut off left neither a notice nor anything for the next run to find).
     if r["state"] == "fine":
+        (kit / STATE).unlink()
         return f"first run of {v}: every part that worked before still works"
-    by_hand = f"kit-update --files-back {d['backup']}" if d.get("backup") else "see kit-update --help"
     if r["state"] == "some" or how == "ask" or not d.get("backup"):
         _notice(kit, f"Kit {v}: since the update, {r['why']}. Everything else ran. To go back to {was}: {by_hand}")
+        (kit / STATE).unlink()
         return f"first run of {v}: {r['why']}; said, and nothing undone"
     lost = losing(was)
     if lost:
         _notice(kit, f"Kit {v} had a bad first run: {r['why']}. It wasn't undone by itself, because {was} would lose sight of {lost}. To go back anyway: {by_hand}")
+        (kit / STATE).unlink()
         return f"first run of {v}: bad, and not undone: {was} would lose sight of {lost}"
-    ok, said = back(d["backup"])
+    return _go_back(kit, d, back, by_hand, r["why"])
+
+
+def _go_back(kit, d, back, by_hand, why):
+    """Going back, with a mark that outlasts it: the mark and a notice are written first, and both stay until it's known how it ended."""
+    v, was = d.get("version"), d.get("was")
+    mark = d.get("going_back") if isinstance(d.get("going_back"), dict) else {}
+    again = int(mark.get("tries") or 0)
+    d["going_back"] = {"at": mark.get("at") or dt.datetime.now().isoformat(timespec="seconds"), "why": why, "tries": again + 1}
+    kit_save.as_json(kit / STATE, d, 0o600)
+    _notice(kit, f"Kit {v} had a bad first run: {why}. Kit began going back to {was}" + (", a second time, since the first was cut off" if again else "")
+            + f". If nothing follows this, it was cut off again: the next run finishes it, or by hand: {by_hand}")
+    try:
+        ok, said = back(d["backup"])
+    except Exception as e:                     # noqa: BLE001 - whatever cut it off, the mark stays and the next run looks
+        if again:                              # twice is enough: say how, and stop trying
+            _notice(kit, f"Kit {v} had a bad first run: {why}. Going back to {was} was cut off twice ({type(e).__name__}: {e}). Kit {v} may be half in place. By hand: {by_hand}")
+            (kit / STATE).unlink()
+            return f"first run of {v}: bad, and going back was cut off twice ({type(e).__name__}); said, with how to do it by hand"
+        return f"first run of {v}: bad, and going back was cut off ({type(e).__name__}: {e}); the next run finishes it"
     if not ok:
-        _notice(kit, f"Kit {v} had a bad first run: {r['why']}. Going back to {was} didn't work ({said}). By hand: {by_hand}")
+        _notice(kit, f"Kit {v} had a bad first run: {why}. Going back to {was} didn't work ({said}). By hand: {by_hand}")
+        (kit / STATE).unlink()
         return f"first run of {v}: bad, and going back failed: {said}"
-    kit_save.as_json(kit / UNDONE, {"version": v, "was": was, "at": dt.datetime.now().isoformat(timespec="seconds"), "why": r["why"]}, 0o600)
-    _notice(kit, f"Kit went back to {was}. The first run of {v} was a bad one: {r['why']}. Your records are as they were. {v} stays out until you ask for it.")
-    return f"first run of {v}: bad ({r['why']}); {was} is back"
+    kit_save.as_json(kit / UNDONE, {"version": v, "was": was, "at": dt.datetime.now().isoformat(timespec="seconds"), "why": why}, 0o600)
+    _notice(kit, f"Kit went back to {was}. The first run of {v} was a bad one: {why}. Your records are as they were. {v} stays out until you ask for it.")
+    (kit / STATE).unlink()
+    return f"first run of {v}: bad ({why}); {was} is back" + (", at the second try" if again else "")
+
+
+def waiting(kit):
+    """A line when going back was begun and hasn't been finished, for a command that's asked what's waiting; else ""."""
+    d = _json(pathlib.Path(kit) / STATE)
+    m = d.get("going_back") if isinstance(d.get("going_back"), dict) else None
+    if not m:
+        return ""
+    return (f"Kit {d.get('version')} had a bad first run, and going back to {d.get('was')} was begun at {str(m.get('at'))[:16].replace('T', ' ')} and not finished. "
+            f"The next morning or weekly run finishes it, or by hand: kit-update --files-back {d.get('backup')}")
 
 
 def undone(kit, version):

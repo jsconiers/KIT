@@ -8,6 +8,10 @@
   kit-decisions ... --json           the same as JSON, for scripts
   kit-decisions ... --write          save the drafts, add them to INDEX.md as proposed, log them
   kit-decisions ... --root DIR       use a library root other than the one in library.md
+  kit-decisions unclear MINUTES... [--json]
+                                     decision or suggestion? (1.9.7) Lines under Decisions that hedge ("should probably",
+                                     "in principle", "for now"), and lines elsewhere that say "agreed" or "decided", for the
+                                     chair to settle before one becomes a commitment
 
 It reads the Decisions section of each minutes file (a table, or one bullet per decision), sorts
 each decision into architectural or not with simple keyword rules (it prints the rule that fired),
@@ -398,6 +402,10 @@ def update_index(ddir, rows, nxt):
 
 
 def main(argv):
+    if argv[:1] == ["unclear"]:               # 1.9.7: decision or suggestion?
+        import kit_archmore
+        import kit_desk
+        return kit_desk.call("kit-decisions", kit_archmore.cmd_unclear, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-decisions", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="*")

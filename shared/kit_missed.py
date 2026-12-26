@@ -4,7 +4,8 @@
                             skip, no done mark, none going. The Mac was off, or nobody was signed in. launchd itself starts one the Mac
                             only slept through
   come_back(kit, now)       the to-do sync's call, every 15 minutes: one that was missing ten minutes ago too, and is still of use, is
-                            started, once a day. RUN_MISSED="off" stops this
+                            started, once a day. A start that fails is tried again, three times in all and ten minutes apart, while
+                            the run is still of use (1.9.7). RUN_MISSED="off" stops this
   life(kit, mode, day)      {"due", "started", "waited", "steps", "ended", "sent", "said"}: when each thing happened, so a slow run
                             isn't taken for one that never ran
 
@@ -18,6 +19,7 @@ import pathlib
 import re
 import subprocess
 
+import kit_runconfig
 import kit_runs
 import kit_save
 import kit_schedule
@@ -27,12 +29,7 @@ STATE = ".install/state/missed-runs.json"
 STAMP = re.compile(r"^== \w{3} (\w{3}) +(\d+) (\d\d:\d\d:\d\d) \S+ (\d{4}) (.*)$")
 
 
-def setting(kit, key, default=""):
-    try:
-        m = re.search(rf'(?m)^\s*{key}="?([^"\n]*)"?', (pathlib.Path(kit) / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace"))
-    except OSError:
-        m = None
-    return os.environ.get(key) or (m.group(1).strip() if m else "") or default
+setting = kit_runconfig.of                 # (kit, key, default): Kit's one reader of its settings (1.9.7)
 
 
 def until(kit):
@@ -83,7 +80,9 @@ def missed(kit, now, jobs=None):
         return []
     skip, stop, out = setting(kit, "SKIP_DAYS").split(), until(kit), []
     said = [w for _t, w in log_lines(kit, now.date())]
-    going = {r.mode for r in kit_runs.going(kit)}
+    locks = kit_runs.going(kit)
+    going = {r.mode for r in locks if r.state == "going"}
+    unsure = {r.mode: r.why for r in locks if r.state != "going"}        # a lock that may be an old one: the run is said, with what's in its way (1.9.7)
     for mode, j in runs(kit, jobs):
         if mode != "weekly" and str(now.isoweekday()) in skip or mode == "eod" and setting(kit, "EOD", "on") == "off":
             continue
@@ -99,7 +98,7 @@ def missed(kit, now, jobs=None):
         except OSError:
             continue
         end = _at(now.date(), stop.get(mode, "21:00"))
-        out.append({"mode": mode, "id": j["id"], "due": max(due), "until": end, "late": now > end})
+        out.append({"mode": mode, "id": j["id"], "due": max(due), "until": end, "late": now > end, "held": unsure.get(mode, "")})
     return sorted(out, key=lambda x: x["due"])
 
 
@@ -115,14 +114,60 @@ def start(run):
         return False, type(e).__name__
 
 
-def claim(kit, mode, day):
-    """Once a day for each run: False when it was started this way today."""
-    p = pathlib.Path(kit) / ".install/logs" / f"{day.isoformat()}.{mode}.catchup"
+TRIES, WAIT = 3, 600                 # a start that fails is tried again, this many times in all, this long apart (1.9.7)
+
+
+def tries(kit, mode, day):
+    """[{"n", "at", "ok", "why"}] of today's starts of a missed run. OK is None for one that was cut off before it could say."""
+    logs, out = pathlib.Path(kit) / ".install/logs", []
+    old = logs / f"{day.isoformat()}.{mode}.catchup"
+    if old.exists():                                       # 1.9.5 and 1.9.6 left an empty mark, once a day
+        out.append({"n": 0, "at": dt.datetime.fromtimestamp(old.stat().st_mtime), "ok": True, "why": ""})
+    for n in range(1, TRIES + 1):
+        p = logs / f"{day.isoformat()}.{mode}.catchup.{n}"
+        try:
+            text, when = p.read_text(encoding="utf-8"), dt.datetime.fromtimestamp(p.stat().st_mtime)
+        except OSError:
+            continue
+        try:
+            row = json.loads(text)
+            out.append({"n": n, "at": dt.datetime.fromisoformat(row["at"]), "ok": row.get("ok") is True, "why": str(row.get("why", ""))[:120]})
+        except (ValueError, KeyError, TypeError):
+            out.append({"n": n, "at": when, "ok": None, "why": "it was cut off"})
+    return out
+
+
+def may_try(kit, mode, day, now):
+    """(the number of the next try or 0, why not)."""
+    rows = tries(kit, mode, day)
+    if any(r["ok"] for r in rows):
+        return 0, f"the {mode} run was started this way once today already"
+    if len(rows) >= TRIES:
+        return 0, f"the {mode} run was tried {len(rows)} times today and couldn't be started ({rows[-1]['why'] or 'no reason was given'})"
+    if rows and (now - rows[-1]["at"]).total_seconds() < WAIT:
+        return 0, f"the {mode} run was tried at {rows[-1]['at']:%H:%M} and couldn't be started; the next try is after {rows[-1]['at'] + dt.timedelta(seconds=WAIT):%H:%M}"
+    return len(rows) + 1, ""
+
+
+def claim(kit, mode, day, now=None):
+    """The number of this try, taken so that no other program makes the same one, or 0 when there's none to make: a run is started this
+    way once a day, and a start that fails is tried again TRIES times in all, WAIT apart. Kit used to mark the day as used before it
+    started the run, so one failed start was the only one."""
+    n, _why = may_try(kit, mode, day, now or dt.datetime.now())
+    if not n:
+        return 0
+    p = pathlib.Path(kit) / ".install/logs" / f"{day.isoformat()}.{mode}.catchup.{n}"
     try:
         os.close(os.open(str(p), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-        return True
+        return n
     except OSError:
-        return False
+        return 0
+
+
+def tried(kit, mode, day, n, now, ok, why):
+    """What came of try N, kept beside the runs' logs."""
+    p = pathlib.Path(kit) / ".install/logs" / f"{day.isoformat()}.{mode}.catchup.{n}"
+    kit_save.text(p, json.dumps({"at": now.isoformat(timespec="seconds"), "ok": bool(ok), "why": (why or "")[:120]}) + "\n", 0o600)
 
 
 def come_back(kit, now=None, jobs=None):
@@ -148,10 +193,14 @@ def come_back(kit, now=None, jobs=None):
             ready = r
     if fresh != seen:
         kit_save.as_json(p, fresh, 0o600)
-    if not ready or kit_runs.in_the_way(kit, ready["mode"]) or not claim(kit, ready["mode"], now.date()):
+    if not ready or kit_runs.in_the_way(kit, ready["mode"]):
+        return ""
+    n = claim(kit, ready["mode"], now.date(), now)
+    if not n:
         return ""
     ok, why = start(ready)
-    line = f"{ready['mode']} run: due at {ready['due']:%H:%M} and never began; " + ("started now" if ok else f"it couldn't be started ({why})")
+    tried(kit, ready["mode"], now.date(), n, now, ok, why)
+    line = f"{ready['mode']} run: due at {ready['due']:%H:%M} and never began; " + ("started now" if ok else f"it couldn't be started ({why})") + (f", try {n} of {TRIES}" if n > 1 or not ok else "")
     with open(kit / ".install/logs/catchup.log", "a", encoding="utf-8") as f:
         f.write(f"{now:%Y-%m-%d %H:%M} {line}\n")
     return line

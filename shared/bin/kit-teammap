@@ -84,9 +84,8 @@ def die(msg):
 
 
 def setting(key, default=""):
-    m = re.search(rf'^\s*(?:export\s+)?{key}="?([^"\n]*)"?\s*$', kc.read(CONFIG), re.M)
-    value = (os.environ.get(key) or "").strip() or (m.group(1).strip() if m else "")
-    return value or default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default)
 
 
 def number(key, default):

@@ -4,6 +4,8 @@
   kit-backup [--dir DIR] [--encrypt | --no-encrypt] [--allow-plain]
                                      make a backup now, check it, and keep the newest BACKUP_KEEP
   kit-backup list                    the backups in the backup folder, newest first
+  kit-backup behind [--json]         what the backup hasn't got yet (1.9.7): the records added or changed since the last
+                                     backup that checked out, by desk, the oldest first. Names and counts, never contents
   kit-backup verify [ARCHIVE]        check an archive (default: the newest): every file's checksum,
                                      and that Kit's history restores
   kit-backup restore ARCHIVE [--to DIR]
@@ -226,13 +228,8 @@ def opened(archive, tmp):
 
 
 def setting(key, default):
-    if os.environ.get(key):
-        return os.environ[key]
-    if CONFIG.exists():
-        m = re.search(rf'^{key}="([^"]*)"', CONFIG.read_text(errors="ignore", encoding="utf-8"), re.M)
-        if m and m.group(1).strip():
-            return m.group(1).strip()
-    return default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default)
 
 
 DIR_OVERRIDE = None
@@ -1232,6 +1229,11 @@ def main(argv):
         for p in found:
             print(f"{p.name}  {p.stat().st_size / 1e6:.1f} MB")
         return 0
+    if cmd == "behind":                          # 1.9.7: what the backup hasn't got yet
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_selfmore
+        return kit_desk.call("kit-backup", lambda a: kit_selfmore.cmd_behind(sys.modules[__name__], a), rest)
     if cmd == "card":                            # 1.9.1: if this computer is lost
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

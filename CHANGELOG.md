@@ -5,6 +5,111 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+The 1.9.6 review's findings that are in the public Kit. Each has a case in `tests/test_review_196.py`, and each case is also tried in the
+neighboring commands that do the same job (`tests/review-beside.json`): the review found eleven fixes that had skipped a neighbor.
+- **A number means the list you saw.** `todo done 3`, a texted "done 3", and every other numbered choice go by the list that was last
+  shown, and are refused when it has changed since. A sprint item keeps its roadmap beside its title.
+- **A meeting on the second Tuesday** was read as the same date each month from a calendar file. Calendar files and Outlook share one set
+  of rules for repeating meetings, and a rule Kit doesn't know is named, not guessed.
+- Two meetings are the same only by the calendar's own number, or by title, start, end, and organizer, so the longer of two no longer
+  disappears. Invitations with one title from different organizers are counted apart, and a row says how many dates it stands for.
+- A calendar that answers with an error page, or not at all, gives the same plain message as a command that failed.
+- Clearing leftovers held nothing back: a file newer than the one it was left for is now kept and named, with the lines only it has.
+- A missed run that couldn't be started is tried again (three times, ten minutes apart) while it's still of use, and a run that has ended
+  no longer blocks one. One function says whether a run is going, ended, or can't be told, and every caller asks it.
+- Updates: a going-back that fails is said, and finished by the next run. A record saved while formats were being converted was lost; each
+  file is looked at again just before it's written. Stopping an update undoes it, and a power loss leaves a mark the next command finds.
+- The to-do list could wait forever with no message. Its lock has a limit, and says what it's waiting for after two seconds.
+- **One setting, read one way.** 96 readers of Kit's settings in 90 files went by slightly different rules for quotes, notes, and a line
+  given twice. They go through one reader now, on the Mac and on Windows, and Kit's checks refuse a new one.
+- Texts: a person's SMS and iMessage conversations are put together before Kit looks for your reply, so one you answered isn't listed as
+  waiting; a matching number counts as an answer only when the line is about your question.
+- A quoted `1,200` in a CSV file stays whole. Two people's call sheets can't share a file. Two notes with the same words get their own
+  numbers. A section's name has to match as a whole word to count as read. A time is rounded before it's split into hours and minutes.
+- **An allow rule let through more than it said.** `kit-handoffs ID brief` put the ID first, so its rule matched any handoff command
+  ending in "brief". The page is also `kit-handoffs brief-for ID`, the old rule is taken out at install, and a release refuses any rule
+  with a wildcard before its end.
+- `kit-commands handbook` no longer offers a move that would save nothing, and a stale line in the handbook's index is said and rewritten.
+- `kit-library index` stopped with a traceback at one file whose name had bytes that aren't text (a file from an older system, on a disk
+  that keeps such names). That file is left out and named, and the rest are read.
+
+### Changed
+Parts that many commands had each written for themselves are now written once.
+- One set of command-line helpers and one "today" (60 copies of today, 44 of reading an option, and 14 of reading a flag are gone). A
+  flag given twice is taken once.
+- One lock, with a limit and a message, for the to-do list, the records, the library's index, and the cost ledger.
+- One check before anything private is printed or texted. A hook's `Text:` line in the evening wrap that says why (a diagnosis) or where
+  (a room, an address), or carries a long number, is kept out of the text and named on the wrap's page.
+- **Closed folders are held shut in code.** One function answers whether a folder is closed to texts, chats, or other models, and the
+  readers ask it. A link into a closed folder is closed where it leads, and other capitals in a folder's name don't open it.
+- Reading a file says what happened: missing, empty, damaged, or not yours to read, each in plain words, with the file left as it was.
+  `kit-dates`, `kit-expiry`, and `kit-touch` keep their records the way the other desks do, readable only by you. A file saved on
+  Windows with a mark at its start reads the same as one without.
+- `kit-library` comes apart: reading text out of files and searching are modules other commands can call, as `kit-cost`'s sums now
+  are. `kit-author` and `kit-vendors` each lose a part to a module of its own, and how a line is said aloud is one module.
+- **Layers that point one way.** Kit's shared modules load only what's below them, and Kit's checks fail on a loop, on a bottom-layer
+  module that reaches up, or on a module that loads a command as if it were one.
+- A document with the same heading twice says which one ("Applicant (2nd)"), and a section's second table says so.
+
+### Added
+- **Named places on the internet.** `kit-privacy places` is every address Kit's own code may reach, on one list: the few public
+  services it names, your own network, the addresses in your settings, and the ones you allow. A request to any other stops and gives the
+  line that would allow it.
+- **What it was doing when it stopped answering.** A command that passes its usual time saves what it was waiting on in
+  `.install/logs/stuck/`, and says so in a session. It never stops the command.
+- **Finish what was stopped.** `kit-tasks stopped` is every job of Kit's that ended halfway, in any desk: what it had done, what's left,
+  and the command that finishes it or puts it back.
+- `kit-settings changed`: each setting that isn't as Kit ships it, since when, and why (`kit-settings why KEY "REASON"`), and the settings
+  nothing reads any more. `kit-library asks`: questions you save with the document each should find, tried at every index.
+- **Your day.** `todo --for WORDS` (the open items that name the file in front of you), `todo same A B` (one chore, two reminders),
+  `todo plan N` (a short plan and a long one, and where to stop), and `todo anywhere` (what's safe on a borrowed computer).
+  `kit-meetload back` (the two meetings that would give a full day the most time back), `evening` (an evening you've set aside),
+  `routine` (try a change to a recurring day), and `waitlist` (who'd take an earlier slot). `kit-meetprep where` (a room or a link that
+  changed), `aim` (the one thing you need from a meeting), and `twice` (someone you'll see twice in a week). `kit-errands carry` is
+  what to carry tomorrow, gathered the evening before.
+- **People and messages.** `kit-awaiting agenda` (what's waiting on each person); a nudge is held while their automatic reply says
+  they're away. `kit-touch hears` (how each person likes to hear scheduling, urgent news, and reviews). `kit-threads no` (what you said
+  no to, shown when it comes back in new words). `kit-timeoff handed` (a stand-in who hasn't said yes). `kit-dates use` (was the reminder
+  any use; two alike move its lead time). `kit-cooloff dates` finds "Tuesday the 14th" when the 14th is a Monday, and a date a draft looks
+  ahead to that has passed; the draft check says the same before a reply opens.
+- **Architecture.** `kit-holes quiet` (what the old system did that the requirements never mention), `kit-diaglint env` (a test label on
+  a production drawing), `kit-vendors rests` (two options, one supplier), `kit-facts rests` (the number everything rests on),
+  `kit-recovery card` (the first hour of an outage, on a page), `kit-trace --untested` (requirements nobody tested), `kit-exceptions
+  normal` (the exception that became normal), `kit-depradar --decade` (a design in ten years), `kit-onepager cfo` (say it to the CFO),
+  `kit-rehearse practice` (a practice round for a new architect), and `kit-decisions unclear` (a decision, or a suggestion?).
+- **Projects.** `kit-answers faq` (before they ask twice), `kit-lifecycle reports` (does anyone use this report?), `kit-handoffs ID
+  reopened` and `missed` (what the handoff left out), `kit-project alias` and `slipped` (one project's many names; what always slips to
+  the next phase), `kit-quality ask` (one question for feedback, by kind of deliverable), `kit-decision-journal closed` (what a
+  decision closed off, and what going back would cost), and `kit-meetprep unreviewed` (a milestone with no design review booked).
+- **Kit itself.** `kit-commands meet` (one command a week you haven't met), `firstmonth` and `verdict` (a new command's first month, then
+  your verdict), and `word` (try a new word across Kit's help). `kit-release sure` (how sure is this release, by what you do with Kit),
+  `kit-backup behind` (what the backup hasn't got yet), `kit-selftest moved` (what still points at the old place after a move),
+  `kit-version python` (a day to stop supporting Python 3.8, and what it would gain), `kit-lane sent` (what went to the home model:
+  names and sizes), and `kit-approvals told` (one decision as a text, as JSON, on the page, and out loud, from the same words).
+- **Books and reading.** `kit-author sample` (does an excerpt stand alone), `corrections` (which edition has each correction, and an
+  errata slip), `places` (copies at home, on consignment, and at events, against the ledger), `front` (the title page, spine, edition
+  line, and catalog sheet against each other), `waste` (what printing wasted), `rows` ("the third row" of a table that has changed),
+  `openings` (every chapter's first sentence, side by side), `mentions` (what saved reviews praise and miss), `posts` (six posts from a
+  chapter, drafted, never posted), `concerns TITLE rank` (where readers' comments pile up), and `leans` (the stretches of a draft that
+  rest on one source). `kit-readtime pace` is your real reading pace, from readings you timed.
+- **Money.** `kit-tradeinsights passed` (the trade you didn't take), `size` (does your size follow your rules), and `near` (the rule you
+  almost broke): reviews of what you did, none of which suggests a trade. `kit-expiry lumps` (a year of income that comes in lumps,
+  over the year's dated bills) and `benefits` (what runs out this year unused), both kept in `money/`, which is closed to texts and
+  chats. `kit-lent owed` (the refund that never came).
+- **The house.** `kit-household repair` (ready for a repair visit), `finish` (which paint was it), `room` (a furnished room, handed
+  over), `ready` (when can we use the room), `storm` (before a storm, from what you own), `seller` (what the last owner knew), `manual`
+  (manuals and warranties, and a missing serial number), `leaving` (the order of things around a flight), `turn` (whose turn is it;
+  only the last time is kept), and `album` (where a scanned photo came from). `kit-lent returns by` (returns by carrier, with the
+  labels to print) and `terms` (what went with a loan, looked at again when it's back). `kit-errands around` (errands around a
+  delivery window). `kit-meals guests` (dinner for who's coming, in the sizes the store sells). `kit-expiry trip` (papers still good
+  on the day you return). `kit-pdfdiff form` (this form and last year's). `kit-homelab draw` (power, heat, and noise against the room's
+  circuit) and `trial` (a model for the job, by your own trials).
+- Tests that break things on purpose: every desk's records damaged, emptied, and saved to a full disk (`tests/brokenfiles.py`); awkward
+  documents; questions the library's search has to keep answering; and every shared module loaded with nothing else around it.
+
 ## [1.9.6] - 2026-12-25
 
 ### Added

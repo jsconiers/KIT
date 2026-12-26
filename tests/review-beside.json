@@ -1,0 +1,63 @@
+{
+ "about": "The case beside the fix (1.9.7). For each finding, the other commands and modules that do the same job: the finding's case has to try its example in each one, by name. \"none: \" and why, where there's no neighbour. tests/review_cases.py says which are missing. It starts with the 1.9.6 review, which found eleven faults an earlier fix had left standing next door.",
+ "reviews": {
+  "1.9.6": {
+   "W03": [
+    "kitmail_outlook",
+    "kit_calread"
+   ],
+   "W04": "none: kit-storage leftovers is the only command that clears what a stopped program left behind",
+   "W05": [
+    "kit-tasks",
+    "come_back"
+   ],
+   "W06": [
+    "kit-tasks",
+    "kit_missed",
+    "reused"
+   ],
+   "W07": "none: the first run after an update is the only thing that goes back by itself; a stop while an update's files are written is W23",
+   "W08": [
+    "kit_calread",
+    "kit-touch",
+    "kit-meetprep",
+    "kit-timeoff",
+    "kit_call"
+   ],
+   "W09": "none: every command that asks whether two meetings are one goes through kit_calread.normalize",
+   "W10": "none: kit-meetprep purpose is the only list of invitations kept one to a title",
+   "W11": "none: Messages' conversations are read in one place, kit_unreplied",
+   "W12": "none: kit-threads unanswered is the only reader of a numbered reply",
+   "W18": "none: no other reader takes a CSV file apart by hand; the rest go through the csv module",
+   "W19": [
+    "todo",
+    "kit-queue"
+   ],
+   "W20": [
+    "kit_runconfig",
+    "reminders_sync"
+   ],
+   "W22": "none: the installer's own files were V09, whose case is with the 1.9.3 review; the conversion is the only other step that reads all and then writes each",
+   "W23": [
+    "kit-update",
+    "kit_halfway"
+   ],
+   "W24": "none: the call sheet is the only draft named by a person's name alone",
+   "W25": "none: kit-facts mine is the only list numbered from a line's own words",
+   "W28": "none: the check in its case reads every message's file names, in every command",
+   "W29": [
+    "todo",
+    "kit-textback",
+    "sprint"
+   ],
+   "W30": [
+    "kit-handoffs",
+    "session_problems"
+   ],
+   "W32": [
+    "kit-why",
+    "kit_unread"
+   ]
+  }
+ }
+}

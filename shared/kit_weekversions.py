@@ -164,7 +164,7 @@ def cmd_versions(ml, argv):
     print(f"\nOpen time: {ml.hm(total(a, 'open'))}, then {ml.hm(total(b, 'open'))}. Focus blocks: {total(a, 'focus')}, then {total(b, 'focus')}.")
     if a["office_days"] or b["office_days"]:
         said = lambda w: "not known" if w["drive"] is None else ml.hm(w["drive"])  # noqa: E731
-        print(f"Commuting: {said(a)}, then {said(b)}." + (" Add \"- Home to Office: MINUTES\" under Drives in ml.places.md."
+        print(f"Commuting: {said(a)}, then {said(b)}." + (" Add \"- Home to Office: MINUTES\" under Drives in memory/context/places.md."
                                                           if None in (a["drive"], b["drive"]) else ""))
     for t in worse:
         print(f"- No longer fits before it's due {t['due']:%a %d-%b}: {t['title']} ({ml.hm(t['minutes'])}).")

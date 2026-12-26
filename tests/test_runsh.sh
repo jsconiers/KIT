@@ -16,10 +16,10 @@ KIT="$S/home/Claude/Agents/kit"
 M="$KIT/.install/shared/morning"
 mkdir -p "$M" "$KIT/.install/logs" "$KIT/briefs" "$S/home/.local/bin"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$M/"
-cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
+cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
 mkdir -p "$KIT/.install/shared/bin"   # the table of sections both platforms run from (1.9.0)
 cp "$HERE/shared/bin/kit-briefprep" "$KIT/.install/shared/bin/"
-cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
+cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 run() { HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" "$1" >/dev/null 2>&1; }
 fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/briefs/"*-text*.txt; }
@@ -158,6 +158,22 @@ fresh; start=$(date +%s); run worklist; took=$(( $(date +%s) - start ))
 [ "$took" -lt 10 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
   && ok "lock: one older than RUN_LOCK_STALE is cleared at once, even with a live pid (reused)" || bad "stale by age ($took s)"
 kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""
+# A lock whose number is plainly another program's now (1.9.7): it started after the run took the lock. kit_runs says so, the same
+# answer kit-tasks and the missed-run check get; one that could still be the run holds.
+cp "$HERE"/shared/kit_{runs,runconfig}.py "$KIT/.install/shared/"
+printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="1"\n' > "$M/config"
+mkdir -p "$KIT/.install/logs/.run.lock"; sleep 200 & HOLDER=$!; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"; echo weekly > "$KIT/.install/logs/.run.lock/mode"
+date +%s | awk '{print $1 - 900}' > "$KIT/.install/logs/.run.lock/started"
+fresh; start=$(date +%s); run worklist; took=$(( $(date +%s) - start ))
+[ "$took" -lt 10 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
+  && ok "lock: one whose number is another program's now (it started after the lock was taken) is cleared at once" || bad "reused number ($took s)"
+mkdir -p "$KIT/.install/logs/.run.lock"; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"; echo weekly > "$KIT/.install/logs/.run.lock/mode"
+date +%s > "$KIT/.install/logs/.run.lock/started"
+fresh; run worklist
+grep -q "worklist run skipped: another run (weekly)" "$LOG" && [ ! -f "$ARGS" ] && [ -d "$KIT/.install/logs/.run.lock" ] \
+  && ok "lock: one whose program could be the run still holds" || bad "a lock that could be live was cleared"
+kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""; rm -rf "$KIT/.install/logs/.run.lock"
+printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 # stale lock (dead pid) is cleared
 mkdir -p "$KIT/.install/logs/.run.lock"; echo 999999 > "$KIT/.install/logs/.run.lock/pid"
 fresh; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
@@ -264,7 +280,7 @@ rm -f "$KIT/.install/brief.d/40-marker" "$S/hook-ran"
 # ---- degraded mode ---------------------------------------------------------------------------
 rm -rf "$KIT/.install/logs/.run.lock"
 mkdir -p "$KIT/.install/shared/bin"
-cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed}.py "$HERE/shared/kit_calcache.py" "$KIT/.install/shared/"
+cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_calcache.py" "$KIT/.install/shared/"
 BRIEF="$KIT/briefs/$(date +%Y-%m-%d).md"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; FAKE_FAIL=1 run morning

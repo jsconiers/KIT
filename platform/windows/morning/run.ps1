@@ -101,13 +101,16 @@ function Read-Config([string]$path) {
         if ($t -eq "" -or $t.StartsWith("#")) { continue }
         $eq = $t.IndexOf("=")
         if ($eq -lt 1) { continue }
-        $key = $t.Substring(0, $eq).Trim()
+        $key = ($t.Substring(0, $eq).Trim() -replace '^export\s+', '')
         $val = $t.Substring($eq + 1).Trim()
-        # Strip a single pair of surrounding quotes (double or single).
-        if ($val.Length -ge 2 -and
-            (($val.StartsWith('"') -and $val.EndsWith('"')) -or
-             ($val.StartsWith("'") -and $val.EndsWith("'")))) {
-            $val = $val.Substring(1, $val.Length - 2)
+        # The rules every reader of this file follows (shared/kit_runconfig.py; 1.9.7): a quoted value is what's between
+        # the quotes, and anything after the closing quote is a note; a value with no quotes ends at a note (a # with a
+        # space before it). A note after a quoted value used to leave the quotes, and the note, in the value.
+        if ($val.Length -ge 1 -and ($val[0] -eq '"' -or $val[0] -eq "'")) {
+            $end = $val.IndexOf($val[0], 1)
+            $val = if ($end -gt 0) { $val.Substring(1, $end - 1) } else { $val.Substring(1) }
+        } else {
+            $val = ($val -split '\s+#', 2)[0].Trim()
         }
         $cfg[$key] = $val
     }
@@ -845,7 +848,15 @@ function Test-LockStale {
     $hp = 0
     if (-not [int]::TryParse($holder, [ref]$hp)) { return $true }
     if (-not (Get-Process -Id $hp -ErrorAction SilentlyContinue)) { return $true }   # the run that held it is gone
-    return (($now - $started) -gt $LockStale)
+    if (($now - $started) -gt $LockStale) { return $true }
+    # Its number is another program's now (1.9.7): one that started after the run took the lock, by kit_runs' count, which
+    # kit-tasks and the missed-run check use too. Any doubt, or no python, and the lock stays.
+    $runsPy = Join-Path $KitHome ".install\shared\kit_runs.py"
+    $rpy = Resolve-Python
+    if ($null -ne $rpy -and (Test-Path -LiteralPath $runsPy)) {
+        try { & $rpy.Exe @($rpy.Args + @($runsPy, "reused", $LockDir)) 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { return $true } } catch { }
+    }
+    return $false
 }
 function Invoke-LockGuarded([scriptblock]$Body) {
     # 0 when $Body returns true, 1 when it returns false, 3 when the guard couldn't be had in 30 seconds.

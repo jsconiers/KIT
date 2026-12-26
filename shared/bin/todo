@@ -17,6 +17,16 @@
   todo due 3 wed                give your item 3 a new due date (today, tomorrow, a weekday, 23-Dec, or a full
                                 date; stamps "updated"): what `kit-meetload fit` proposes when a day is overfull
   todo dupes                    list open items that look like duplicates of each other (changes nothing)
+  todo --for WORDS              work for the file that's open (1.9.7): only the open items, yours, Kit's and the ones waiting,
+                                that name that document or project
+  todo same 3 7                 one chore, two reminders (1.9.7): your items 3 and 7 are the same thing, so finishing either
+                                finishes both
+  todo plan 3 [--short "A; B"] [--long "A; B; C"] [--switch "WHEN"] [--stop "WHERE"] [--last "WHAT"]
+                                for something that may run over (1.9.7): a short plan and a long one, and what tells you to
+                                switch; for a long task, a useful place to stop and the last thing to do before you leave
+                                it. `todo plan 3` alone shows them
+  todo anywhere 3               mark your item 3 as safe to do on a borrowed computer (again takes the mark off);
+  todo --anywhere               only those (1.9.7), by their titles: no notes, no links, no file names
 
 Duplicates: an item that matches an open one in the same section (same words once case, punctuation,
 dates, weekdays, the [work] tag, and filler words are set aside) isn't added. `todo` says which item it
@@ -45,6 +55,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_queue as kq  # noqa: E402  (shared/kit_queue.py)
+import kit_shown  # noqa: E402
 
 KIT = kq.KIT
 QUEUE = kq.QUEUE
@@ -126,10 +137,26 @@ def refresh_dashboard():
             subprocess.run([sys.executable, str(script)], capture_output=True)
 
 
+SEEN = os.environ.get("KIT_SHOWN", "screen")       # the showing a number goes by: "screen", "text" (a list texted to you), or "off" (a
+                                                   # program that reads the list and shows it to no one, so what you saw stays what you saw)
+
+
+def seen_as(section):
+    return f"todo {SEEN} {section}"
+
+
+def same_item(a, b):
+    """Two lines of one item, whatever its dates and tags say now."""
+    t = lambda x: (re.match(r"- \[.\] \*\*(.+?)\*\*", x) or [None, x])[1].strip().lower()  # noqa: E731
+    return t(a) == t(b)
+
+
 def show():
     lines = kq.load(QUEUE)
     for name, label in ((owner(), owner()), ("Kit", "Kit"), ("Waiting on others", "Waiting on others")):
         found = items(lines, name)
+        if SEEN != "off":                             # the numbers below are the ones a later `done 3` means, whatever has moved by then (1.9.7)
+            kit_shown.show(seen_as(name), [lines[i] for i, _j in found])
         print(f"\n{label} ({len(found)})")
         for n, (i, _) in enumerate(found, 1):
             text = lines[i][6:]
@@ -192,11 +219,7 @@ def add(section, words, tag="", force=False, merge=False):
 
 
 def done(section, number, took=None):
-    lines = kq.load(QUEUE)
-    found = items(lines, section)
-    if not 1 <= number <= len(found):
-        sys.exit(f"No item {number}. Run `todo` to see the numbers.")
-    i, j = found[number - 1]
+    lines, (i, j) = pick(section, number)
     block = lines[i:j]
     m = re.match(r"- \[ \] \*\*(.+?)\*\*(.*)", block[0])
     title, rest = (m.group(1), m.group(2)) if m else (block[0][6:], "")
@@ -211,8 +234,18 @@ def done(section, number, took=None):
         h = heads(lines)
     at = h["Done"] + 1
     lines[at:at] = [first] + block[1:]
+    also = []                                 # one chore, two reminders (1.9.7): what you said was the same thing is finished with it
+    for other in [m.group(1) for ln in block[1:] for m in [SAME.match(ln)] if m]:
+        for a, b in items(lines, section):
+            if kq.split_item(lines[a])[0].strip().lower() == other.strip().lower():
+                twin = lines[a:b]
+                del lines[a:b]
+                at = heads(lines)["Done"] + 1
+                lines[at:at] = [f"- [x] **{kq.split_item(twin[0])[0]}**{' [work]' if '[work]' in twin[0] else ''}: {section}, done {fmt(TODAY)} (with: {title})"] + twin[1:]
+                also.append(kq.split_item(twin[0])[0])
+                break
     save(lines)
-    print(f"Done: {title}")
+    print(f"Done: {title}" + "".join(f"\nDone with it: {x}" for x in also))
     if took:
         import kit_times
         m = EST.search(rest) or EST.search(title)
@@ -221,6 +254,81 @@ def done(section, number, took=None):
         said = usual(EST.sub("", title))
         if said:
             print(said)
+
+
+SAME = re.compile(r"\s+- Same as: (.+?)\s*$")
+PLAN = (("--short", "Short plan"), ("--long", "Long plan"), ("--switch", "Switch when"), ("--stop", "A place to stop"), ("--last", "Before leaving it"))
+
+
+def same(section, a, b):
+    """Two of your items are one chore: each says so under it, and `done` on either finishes both."""
+    if a == b:
+        sys.exit("Usage: todo same <number> <another number>")
+    lines, (i, _j) = pick(section, a)
+    _lines, (k, _l) = pick(section, b)
+    ta, tb = kq.split_item(lines[i])[0], kq.split_item(lines[k])[0]
+    for at, other in sorted(((i, tb), (k, ta)), reverse=True):      # the lower one first, so the upper one's place doesn't move
+        if not any(SAME.match(ln) and SAME.match(ln).group(1).lower() == other.lower() for ln in lines[at + 1:at + 12] if ln.startswith("  ")):
+            lines.insert(at + 1, f"  - Same as: {other}")
+    save(lines)
+    print(f"The same thing: {ta}; {tb}. Finishing either finishes both.")
+
+
+def plan(section, number, argv):
+    """A short plan and a long one with what tells you to switch, a place to stop and the last thing to do: kept under the item."""
+    said = {}
+    while argv:
+        if argv[0] not in dict(PLAN) or len(argv) < 2:
+            sys.exit('Usage: todo plan <number> [--short "A; B"] [--long "A; B; C"] [--switch "WHEN"] [--stop "WHERE"] [--last "WHAT"]')
+        said[dict(PLAN)[argv[0]]] = " ".join(argv[1].split())[:300]
+        argv = argv[2:]
+    lines, (i, j) = pick(section, number)
+    if not said:
+        got = [ln.strip()[2:] for ln in lines[i + 1:j] if any(ln.strip().startswith(f"- {label}: ") for _o, label in PLAN)]
+        print(kq.split_item(lines[i])[0])
+        print("\n".join("  " + g for g in got) if got else "  No plan yet: todo plan N --short \"...\" --long \"...\" --switch \"...\"")
+        return
+    keep = [ln for ln in lines[i + 1:j] if not any(ln.strip().startswith(f"- {label}: ") for label in said)]
+    lines[i + 1:j] = [f"  - {label}: {said[label]}" for _o, label in PLAN if label in said] + keep
+    lines[i] = kq.stamp(lines[i], TODAY)
+    save(lines)
+    keep_number(section, number, lines[i])
+    print(f"Planned: {kq.split_item(lines[i])[0]} ({', '.join(x.lower() for x in said)})")
+
+
+def anywhere(section, number):
+    lines, (i, _j) = pick(section, number)
+    on = "[anywhere]" not in lines[i]
+    lines[i] = re.sub(r"(\*\*.+?\*\*)", r"\1 [anywhere]", lines[i], count=1) if on else lines[i].replace(" [anywhere]", "", 1)
+    save(lines)
+    keep_number(section, number, lines[i])
+    print(("Safe on a borrowed computer: " if on else "Not marked for a borrowed computer any more: ") + kq.split_item(lines[i])[0])
+
+
+def show_anywhere():
+    """Only the tasks you marked safe on a computer that isn't yours: their titles, with nothing that names a file, a link or an account."""
+    lines = kq.load(QUEUE)
+    rows = [kq.split_item(lines[i])[0] for i, _j in items(lines, owner()) if "[anywhere]" in lines[i]]
+    rows = [re.sub(r"https?://\S+|~?/[\w./-]+|\b[\w.-]+@[\w.-]+\b", "", r).strip() for r in rows]
+    print("\n".join(f"  {n}. {r}" for n, r in enumerate(rows, 1)) if rows else "Nothing is marked for a borrowed computer: todo anywhere N marks one.")
+
+
+def show_for(words):
+    """Work for the file that's open: only the open items that name it."""
+    want = [w.lower() for w in " ".join(words).split() if w.strip()]
+    if not want:
+        sys.exit("Usage: todo --for WORDS (a document's or a project's name)")
+    lines, said = kq.load(QUEUE), 0
+    for name in (owner(), "Kit", "Waiting on others"):
+        hits = [(i, j) for i, j in items(lines, name) if all(w in " ".join(lines[i:j]).lower() for w in want)]
+        if hits:
+            print(f"{name} ({len(hits)})")
+            for i, j in hits:
+                print("  " + lines[i][6:].replace("**", ""))
+                for ln in lines[i + 1:j]:
+                    print("  " + ln.rstrip())
+            said += len(hits)
+    print(f"{said} open item{'s' if said != 1 else ''} for {' '.join(words)}." if said else f"Nothing open names {' '.join(words)}.")
 
 
 EST = re.compile(r"(?i)(?:~\s*|\(\s*(?:est\.?\s*)?)(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)\b\)?")  # kit-meetload's
@@ -253,21 +361,40 @@ def stopped(section, number, where):
     lines[i] = kq.stamp(lines[i], TODAY)
     lines.insert(i + 1, f"  - Stopped {fmt(TODAY)}: {' '.join(where.split())[:300]}")
     save(lines)
+    keep_number(section, number, lines[i])
     print(f"Noted: {kq.split_item(lines[i])[0]}")
 
 
 def pick(section, number):
+    """The item that was NUMBER when the list was last shown, wherever it stands now (1.9.7). A number used to mean a place in the list at
+    that moment: finish one and the rest moved up, so `done 1` and then `done 3` finished the wrong one, and a text of "kit done 3"
+    sent hours after the list was read did too."""
     lines = kq.load(QUEUE)
     found = items(lines, section)
-    if not 1 <= number <= len(found):
-        sys.exit(f"No item {number}. Run `todo` to see the numbers.")
-    return lines, found[number - 1]
+    if SEEN == "off":
+        if not 1 <= number <= len(found):
+            sys.exit(f"No item {number}. Run `todo` to see the numbers.")
+        return lines, found[number - 1]
+    try:
+        at = kit_shown.pick(seen_as(section), number, [lines[i] for i, _j in found], alike=same_item)
+    except kit_shown.Gone as e:
+        if not e.row:
+            sys.exit(f"No item {number}. Run `todo` to see the numbers.")
+        sys.exit(f"{e.why[0].upper()}{e.why[1:]}. Nothing was changed: `todo` shows the list as it is now, with its numbers.")
+    return lines, found[at]
+
+
+def keep_number(section, number, line):
+    """An item that was reworded or dated keeps the number it was shown under."""
+    if SEEN != "off":
+        kit_shown.reword(seen_as(section), number, line)
 
 
 def touch(section, number):
     lines, (i, _) = pick(section, number)
     lines[i] = kq.stamp(lines[i], TODAY)
     save(lines)
+    keep_number(section, number, lines[i])
     print(f"Touched: {kq.split_item(lines[i])[0]}")
 
 
@@ -284,6 +411,7 @@ def due(section, number, when):
         lines[i] = (m.group(1) + f": due {fmt(d)}" + m.group(2)) if m else lines[i].rstrip() + f": due {fmt(d)}"
     lines[i] = kq.stamp(lines[i], TODAY)
     save(lines)
+    keep_number(section, number, lines[i])
     print(f"Due {fmt(d)}: {kq.split_item(lines[i])[0]}")
 
 
@@ -299,6 +427,7 @@ def edit(section, number, words):
         lines[i] = f"- [ ] **{text}**"
     lines[i] = kq.stamp(lines[i], TODAY)
     save(lines)
+    keep_number(section, number, lines[i])
     print(f"Edited: {text}")
 
 
@@ -338,7 +467,7 @@ def sprint_cmd(argv):
             n = int(what)
             if not 1 <= n <= len(road):
                 sys.exit(f"No roadmap item {n} (the roadmap has {len(road)} open items).")
-            what, tail = road[n - 1]["title"], " (roadmap)"
+            what, tail = road[n - 1]["title"], f" (roadmap: {kq.plain_group(road[n - 1]['parent'])})"      # which roadmap, since two can hold one title (1.9.7)
         last = max([i["line"] for i in sp["items"]] or [next(i for i in range(sp["range"][0], sp["range"][1])
                                                               if lines[i].startswith("Sprint "))])
         lines.insert(last + 1, kq.sprint_line(what, size, "open", tail=tail))
@@ -360,15 +489,19 @@ def sprint_cmd(argv):
             return print(f"Sprint item {n}: {status}")
         lines[it["line"]] = kq.sprint_line(it["title"], it["size"], f"done {fmt(TODAY)}", True, it["tail"])
         closed = ""
-        if "(roadmap)" in it["tail"]:
-            for road in kq.roadmap_subitems(lines):
-                if road["title"] == it["title"]:
-                    p = kq.parent_line(lines, road)
-                    del lines[road["line"]]
-                    lines[p] = kq.stamp(lines[p], TODAY)
-                    kq.to_done(lines, it["title"], f"Kit, done {fmt(TODAY)} (sprint {sp['name']})")
-                    closed = "; closed it on the roadmap"
-                    break
+        came = re.search(r"\(roadmap(?:: ([^)]*))?\)", it["tail"])
+        if came:
+            mine = [road for road in kq.roadmap_subitems(lines) if road["title"] == it["title"] and (came.group(1) is None or kq.plain_group(road["parent"]) == came.group(1))]
+            if len(mine) == 1:
+                road = mine[0]
+                p = kq.parent_line(lines, road)
+                del lines[road["line"]]
+                lines[p] = kq.stamp(lines[p], TODAY)
+                kq.to_done(lines, it["title"], f"Kit, done {fmt(TODAY)} (sprint {sp['name']})")
+                closed = "; closed it on the roadmap"
+            elif mine:                                # a sprint item from before 1.9.7 doesn't say which roadmap it came from, and more than one has it
+                closed = ("; " + desk_plural(len(mine)) + " roadmaps have an item with this title (" + ", ".join(m["parent"] for m in mine)
+                          + "), so none was closed: finish it there yourself")
         save(lines)
         return print(f"Done: {it['title']}{closed}")
     if cmd == "close":
@@ -397,6 +530,10 @@ def sprint_cmd(argv):
     sys.exit("Usage: todo sprint [start|add|mark|done|close] ... (see todo --help)")
 
 
+def desk_plural(n):
+    return {2: "two", 3: "three"}.get(n, str(n))
+
+
 def sprint_show(sp):
     if not sp or not sp["name"]:
         print(kq.EMPTY_SPRINT)
@@ -417,6 +554,10 @@ def main(argv):
         return print(__doc__)                     # help needs no QUEUE.md
     if not QUEUE.exists():
         sys.exit(f"Can't find {QUEUE}")
+    if argv[:1] == ["--for"]:                     # 1.9.7: a look, not a change
+        return show_for(argv[1:])
+    if argv == ["--anywhere"]:
+        return show_anywhere()
     force = merge = False
     while argv and argv[0] in ("--force", "--merge"):
         force |= argv[0] == "--force"
@@ -437,8 +578,11 @@ def main(argv):
         return times(argv[1] if len(argv) == 2 else "")
     if argv[0].lower() == "dupes" and len(argv) == 1:
         return dupes()
-    with kq.locked(QUEUE):   # from the read to the save: a second writer waits rather than losing this edit
-        return change(section, argv, tag, force, merge)
+    try:
+        with kq.locked(QUEUE):   # from the read to the save: a second writer waits rather than losing this edit
+            return change(section, argv, tag, force, merge)
+    except kq.Busy as e:
+        sys.exit(f"todo: {e}.")
 
 
 def change(section, argv, tag, force, merge):
@@ -462,6 +606,12 @@ def change(section, argv, tag, force, merge):
         return done(section, int(argv[1]), took)
     if argv[0].lower() == "stopped" and len(argv) > 2 and argv[1].isdigit():
         return stopped(section, int(argv[1]), " ".join(argv[2:]))
+    if argv[0].lower() == "same" and len(argv) == 3 and argv[1].isdigit() and argv[2].isdigit():          # 1.9.7
+        return same(section, int(argv[1]), int(argv[2]))
+    if argv[0].lower() == "plan" and len(argv) >= 2 and argv[1].isdigit() and (len(argv) == 2 or argv[2].startswith("--")):
+        return plan(section, int(argv[1]), argv[2:])
+    if argv[0].lower() == "anywhere" and len(argv) == 2 and argv[1].isdigit():
+        return anywhere(section, int(argv[1]))
     return add(section, argv, tag, force=force, merge=merge)
 
 

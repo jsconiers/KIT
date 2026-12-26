@@ -69,6 +69,11 @@ def main(argv):
             print(f"  {n}. {text[:110]}  ({sec})")
         return 1
     got = kw.why(KIT, d, run, hit[0])
+    try:                                        # which section it named, for kit-sections unread: the section, never the line (1.9.7)
+        import kit_unread
+        kit_unread.asked_why(KIT, got.get("producer") or "", kd.today())
+    except Exception:  # noqa: BLE001 - quiet: a note that can't be kept never stops an answer
+        pass
     print(kw.dump(got) if as_json else hit[0][2] + "\n\n" + "\n".join(got["say"]))
     return 0
 

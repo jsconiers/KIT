@@ -28,6 +28,10 @@ install still checks out (1.8.33). The selftest job runs it overnight.
   kit-selftest canaries --model [NAME] --yes
                          the same samples to a real model with every tool denied, to see whether it does what one says
                          (7 short questions; without --yes it only says so)
+  kit-selftest moved [--from THE-OLD-FOLDER]
+                         after an install has moved (1.9.7): the scheduled jobs, hooks, settings, and links that still
+                         point at the old place (or at a Kit folder that isn't there), each with the file it's in. It
+                         changes nothing: the installer is what moves them
 
 The tests build their own throwaway Kits (their own HOME or KIT_DIR), so a run never touches the live one. A test
 that needs something this computer lacks says so and passes. KIT_SELFTEST_DIR names another folder of tests (for
@@ -39,7 +43,6 @@ import datetime as dt
 import json
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import time
@@ -65,14 +68,8 @@ TAIL = 40
 
 
 def setting(key, default):
-    if os.environ.get(key):
-        return os.environ[key]
-    try:
-        text = CONFIG.read_text(encoding="utf-8-sig")
-    except OSError:
-        return default
-    m = re.search(rf'^{key}="?([^"\n]*)"?', text, re.M)
-    return m.group(1).strip() if m and m.group(1).strip() else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default)
 
 
 def now():
@@ -302,6 +299,10 @@ def cmd_canaries(a):
 
 
 def main(argv):
+    if argv[:1] == ["moved"]:                 # 1.9.7: after an install has moved, what still points at the old place
+        import kit_desk
+        import kit_selfmore
+        return kit_desk.call("kit-selftest", kit_selfmore.cmd_moved, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-selftest", description="Kit runs its own tests (1.8.33).")
     sub = ap.add_subparsers(dest="cmd")
     r = sub.add_parser("run")

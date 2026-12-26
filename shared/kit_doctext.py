@@ -3,6 +3,7 @@ library only (pdftotext is used for a PDF when it's installed).
 
 Shared by kit-diagtext, kit-dedupe, and kit-facts.
 
+  table_row(block), first_row(block)   which table of its section and which row a block is; whether it's a table's first row
   blocks(path)      -> [Block]   .docx (paragraphs, table cells, captions), .md / .txt, .pdf (needs pdftotext),
                                  .pptx / .potx (each slide a section, "Slide 3: Its title"; text boxes, tables)
   sentences(text)   -> [str]
@@ -17,7 +18,9 @@ Shared by kit-diagtext, kit-dedupe, and kit-facts.
 
 A Block has .text, .kind ("heading", "para", "cell", "caption", "row"), .section (the nearest heading, with its
 number when it has one, for example "3.2 Network design"), .where (section plus paragraph or table position, for
-reports), and .cells for a table row.
+reports), and .cells for a table row. Since 1.9.7 .where tells apart what used to read the same: a heading used more
+than once says which it is ("Applicant (2nd), paragraph 1"), and a section's second table says so ("table 2, row 1").
+A file that isn't what its name says (a .docx that breaks off) raises Unreadable, a ValueError with .why.
 """
 import datetime as dt
 import os
@@ -98,7 +101,7 @@ def _docx(path):
     z = zipfile.ZipFile(path)
     styles = _styles(z)
     body = ET.fromstring(z.read("word/document.xml")).find(W + "body")
-    out, sec, n = [], "", 0
+    out, sec, n, tb = [], "", 0, 0
     for el in list(body) if body is not None else []:
         if el.tag == W + "p":
             text = _ptext(el)
@@ -110,17 +113,24 @@ def _docx(path):
             if lvl is not None:
                 sec = text
                 out.append(Block(text, "heading", sec, sec, level=lvl))
-                n = 0
+                n = tb = 0
             elif "caption" in style.lower() or re.match(r"(Figure|Fig\.|Table)\s+\d+", text):
                 out.append(Block(text, "caption", sec, f"{sec or 'start'}, caption"))
             else:
                 out.append(Block(text, "para", sec, f"{sec or 'start'}, paragraph {n}"))
         elif el.tag == W + "tbl":
+            tb += 1
             for r, tr in enumerate(el.iter(W + "tr"), 1):
                 cells = [" ".join(_ptext(p) for p in tc.iter(W + "p")).strip() for tc in tr.findall(W + "tc")]
                 if any(cells):
-                    out.append(Block(" | ".join(cells), "row", sec, f"{sec or 'start'}, table row {r}", cells))
+                    out.append(Block(" | ".join(cells), "row", sec, f"{sec or 'start'}, {_table(tb)} row {r}", cells))
     return out
+
+
+def _table(n):
+    """How a section's tables are told apart: the first is "table", as it always was; the second "table 2,", so its row 1 isn't the
+    first table's row 1 (1.9.7)."""
+    return "table" if n < 2 else f"table {n},"
 
 
 MD_HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -137,13 +147,13 @@ def _text(text):
             kind = "caption" if re.match(r"\*{0,2}(Figure|Fig\.|Table)\s+\d+", t) else "para"
             out.append(Block(t, kind, sec, f"{sec or 'start'}, {'caption' if kind == 'caption' else f'paragraph {n}'}"))
             para.clear()
-    row = 0
+    row = tb = 0
     for line in text.splitlines():
         s = line.strip()
         m = MD_HEAD.match(s)
         if m:
             flush()
-            sec, n, row = m.group(2).strip(), 0, 0
+            sec, n, row, tb = m.group(2).strip(), 0, 0, 0
             out.append(Block(sec, "heading", sec, sec, level=len(m.group(1))))
         elif s.startswith("|") and s.endswith("|"):
             flush()
@@ -151,7 +161,8 @@ def _text(text):
             if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
                 continue
             row += 1
-            out.append(Block(" | ".join(cells), "row", sec, f"{sec or 'start'}, table row {row}", cells))
+            tb += row == 1
+            out.append(Block(" | ".join(cells), "row", sec, f"{sec or 'start'}, {_table(tb)} row {row}", cells))
         elif not s:
             flush()
             row = 0
@@ -254,26 +265,78 @@ def _pptx(path):
             out.append(Block(sec, "heading", sec, sec, level=1))
             for i, t in enumerate(texts, 1):
                 out.append(Block(t, "para", sec, f"{sec}, text {i}"))
-            for tbl in root.iter(DML + "tbl"):
+            for tb, tbl in enumerate(root.iter(DML + "tbl"), 1):
                 for r, tr in enumerate(tbl.iter(DML + "tr"), 1):
                     cells = [" ".join(_apara(p) for p in tc.iter(DML + "p")).strip() for tc in tr.findall(DML + "tc")]
                     if any(cells):
-                        out.append(Block(" | ".join(cells), "row", sec, f"{sec}, table row {r}", cells))
+                        out.append(Block(" | ".join(cells), "row", sec, f"{sec}, {_table(tb)} row {r}", cells))
+    return out
+
+
+TABLE_ROW = re.compile(r"table(?: (\d+),)? row (\d+)$")
+
+
+def table_row(block):
+    """(which table of its section, which row) for a table row's block, else None: what .where says, for the commands that used to
+    read "table row 1" out of it themselves."""
+    m = TABLE_ROW.search(getattr(block, "where", "") or "")
+    return (int(m.group(1) or 1), int(m.group(2))) if m else None
+
+
+def first_row(block):
+    """Whether a block is the first row of its table: usually its headings."""
+    at = table_row(block)
+    return bool(at) and at[1] == 1
+
+
+class Unreadable(ValueError):
+    """A document that isn't what its name says: a Word file that breaks off, a deck with a part missing. .path, .why."""
+
+    def __init__(self, path, why):
+        ValueError.__init__(self, f"{pathlib.Path(path).name} can't be read: {why}")
+        self.path, self.why = str(path), why
+
+
+def _nth(n):
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _repeats(out):
+    """A heading used more than once (a form's "Applicant", three times) says which one it is in every place it's named: "Applicant
+    (2nd), paragraph 1" isn't the first Applicant's paragraph 1 (1.9.7). The section's own name is left as it is, for the commands
+    that match one version's sections with another's."""
+    times = {}
+    for b in out:
+        if b.kind == "heading":
+            times[b.section] = times.get(b.section, 0) + 1
+    seen, at = {}, 0
+    for b in out:
+        if b.kind == "heading":
+            seen[b.section] = at = seen.get(b.section, 0) + 1
+        if b.section and times.get(b.section, 0) > 1 and at and b.where.startswith(b.section):
+            b.where = f"{b.section} ({_nth(at)})" + b.where[len(b.section):]
     return out
 
 
 def blocks(path):
     p = pathlib.Path(path)
     suf = p.suffix.lower()
-    if suf == ".docx":
-        out = _docx(p)
-    elif suf in DECK_SUFFIXES:
-        out = _pptx(p)
-    elif suf == ".pdf":
-        out = _pdf(p)
-    else:
-        out = _text(p.read_text(encoding="utf-8", errors="replace"))
-    for i, b in enumerate(out):
+    try:
+        if suf == ".docx":
+            out = _docx(p)
+        elif suf in DECK_SUFFIXES:
+            out = _pptx(p)
+        elif suf == ".pdf":
+            out = _pdf(p)
+        else:
+            out = _text(p.read_text(encoding="utf-8", errors="replace"))
+    except zipfile.BadZipFile:                               # not an OSError or a ValueError: it used to pass every caller's handler (1.9.7)
+        raise Unreadable(p, "it isn't a whole file of its kind (it breaks off, or was saved as something else)") from None
+    except KeyError as e:
+        raise Unreadable(p, f"a part every file of its kind has is missing ({e.args[0] if e.args else 'a part'})") from None
+    except ET.ParseError:
+        raise Unreadable(p, "a part of it is damaged") from None
+    for i, b in enumerate(_repeats(out)):
         b.index = i
     return out
 

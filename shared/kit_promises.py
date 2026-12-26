@@ -171,6 +171,36 @@ def cmd_promises(argv):
     return 1 if hits else 0
 
 
+def cmd_dates(argv):
+    """kit-cooloff dates [FILE ...] [--brief]: a weekday that doesn't fit its date, and a date that has passed, in the outgoing drafts (1.9.7)."""
+    import kit_saiddates
+    files, brief = [a for a in argv if not a.startswith("--")], desk.flag(argv, "--brief")
+    desk.done([a for a in argv if a.startswith("--")], "kit-cooloff dates [FILE FILE ...] [--brief]")
+    if files:
+        docs = []
+        for f in files:
+            p = pathlib.Path(f).expanduser()
+            if not p.is_file():
+                raise desk.Fail(f"no file {f}")
+            docs.append((p.name, p, p.read_text(encoding="utf-8", errors="replace")))
+    else:
+        docs = outgoing()
+    hits = [(name, r) for name, _p, text in docs for r in kit_saiddates.found(text, kd.today())]
+    if brief:
+        if hits:
+            n = len({name for name, _r in hits})
+            print(f"Dates to check before a draft goes\n- {desk.plural(n, 'outgoing draft')} "
+                  f"{'names' if n == 1 else 'name'} a weekday and a date that disagree, or a date that has passed: kit-cooloff dates")
+        return 0
+    if not docs:
+        print("No outgoing drafts to read.")
+        return 0
+    for name, r in hits:
+        print(f"{name}: {r['note']}")
+    print(f"{desk.plural(len(docs), 'draft')} read; " + (f"{desk.plural(len(hits), 'date')} to check before it goes." if hits else "every weekday fits its date, and none has passed."))
+    return 1 if hits else 0
+
+
 # ------------------------------------------------------------------ answers worth keeping (10)
 KEEP = "answers.json"
 

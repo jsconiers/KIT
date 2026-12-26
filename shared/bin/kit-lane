@@ -4,12 +4,16 @@ go to the model on your own hardware by default, work jobs to your organization'
 use they saved is counted.
 
   kit-lane run JOB (--input FILE | --text TEXT | -) [--audience personal|work] [--fields a,b,c] [--n 5]
-               [--prompt TEXT] [--json] [--out FILE]
+               [--prompt TEXT] [--json] [--out FILE] [--fit]
         JOB: summarize, outline, clean (a transcript), extract (--fields: a JSON object back), or ask (--prompt).
         The audience is personal unless you say work (or the text is tagged [work]). Exit 2 refused (nothing left
         this computer), 3 the model failed
   kit-lane transcribe AUDIO [--audience personal|work] [--language en] [--out FILE]
         an audio file's words through the transcribe lane (a Whisper server's /audio/transcriptions)
+  kit-lane sent [--days 7] [--all] [--json]
+        what went to the home model (1.9.7): for each job on your own server (the personal lane; --all for every lane), the
+        files that were in it, how many characters went, how much was cut to fit (run --fit cuts a text that's too long to
+        LANE_MAX_CHARS instead of refusing it), and whether the answer was kept (--out). Names and sizes, never the text
   kit-lane status [--json]   where each lane goes, whether its provider may take it, and whether it answers now
   kit-lane report [--month YYYY-MM] [--json]
         the month's jobs by lane, what failed, the tokens, and what the same tokens would have cost on the compare
@@ -43,10 +47,15 @@ def read_input(a):
     why = ka.file_decision(path, kl.KIT)     # Kit's confidential folders never go to a model (1.8.41)
     if why:
         raise kl.Refused(why)
+    import kit_closed
+    try:                                      # what was checked is what's read: the file where the path really leads (1.9.7)
+        real = pathlib.Path(kit_closed.check(path, "model", kl.KIT))
+    except kit_closed.Closed as e:
+        raise kl.Refused(str(e))
     if path.suffix.lower() in (".docx", ".pdf", ".pptx"):
         import kit_doctext
-        return "\n\n".join(getattr(b, "text", "") or "" for b in kit_doctext.blocks(path)), path.name
-    return path.read_text(encoding="utf-8", errors="replace"), path.name
+        return "\n\n".join(getattr(b, "text", "") or "" for b in kit_doctext.blocks(real)), path.name
+    return real.read_text(encoding="utf-8", errors="replace"), path.name
 
 
 def emit(text, out):
@@ -80,7 +89,8 @@ def cmd_run(a):
         print(f"{PROG}: refused: {e}", file=sys.stderr)
         return 2
     try:
-        r = kl.run(a.job, text, audience, fields, a.n, a.prompt, source)
+        named = [a.input] if a.input not in (None, "-") else []
+        r = kl.run(a.job, text, audience, fields, a.n, a.prompt, source, files=named, fit=a.fit, kept=a.out or "")
     except kl.Refused as e:
         print(f"{PROG}: refused: {e}", file=sys.stderr)
         return 2
@@ -119,6 +129,8 @@ def answers(provider):
     if not base:
         return "no base_url"
     try:
+        import kit_places                     # one list of the places Kit may reach (1.9.7)
+        kit_places.check(base, "a model provider")
         with urllib.request.urlopen(urllib.request.Request(base + "/models", method="GET"), timeout=2) as r:
             return "answers" if r.status < 400 else f"HTTP {r.status}"
     except Exception as e:  # noqa: BLE001 - only a status line
@@ -210,6 +222,7 @@ def main(argv):
     r.add_argument("--prompt")
     r.add_argument("--json", action="store_true")
     r.add_argument("--out")
+    r.add_argument("--fit", action="store_true")
     t = sub.add_parser("transcribe")
     t.add_argument("audio")
     t.add_argument("--audience", choices=kl.AUDIENCES)
@@ -222,6 +235,10 @@ def main(argv):
     rp.add_argument("--json", action="store_true")
     b = sub.add_parser("brief")
     b.add_argument("--force", action="store_true")
+    if argv[:1] == ["sent"]:                  # 1.9.7: what went to the home model
+        import kit_desk
+        import kit_selfmore
+        return kit_desk.call(PROG, lambda x: kit_selfmore.cmd_sent(kl, x), argv[1:])
     a = ap.parse_args(argv)
     fn = {"run": cmd_run, "transcribe": cmd_transcribe, "status": cmd_status, "report": cmd_report,
           "brief": cmd_brief}.get(a.cmd)

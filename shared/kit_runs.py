@@ -1,9 +1,16 @@
 """kit_runs: the scheduled runs going now, from the locks they hold (1.9.3).
 
-  going(kit)      [Run] whose program is alive, the one that started first first: .mode, .pid, .since (seconds), .shares, .folder
+  state(run, limit)   ("going" | "ended" | "can't tell", why): the one answer to whether a run is going (1.9.7). It ended when its
+                  program is gone, when its lock is older than the runner's own limit (RUN_LOCK_STALE), or when the program with its
+                  number started after the run did. Each caller used to look at the number alone, so an old lock whose number had
+                  been given out again counted as a run going, and a missed run waited on nothing. The runners ask the same
+                  question (`kit_runs.py reused LOCK`), so what's called ended here is cleared by the next run
+  going(kit)      [Run] going, or that can't be told, the one that started first first: .mode, .pid, .since (seconds), .shares,
+                  .folder, .state, .why
   whose(run)      "" when the program with the run's number is the run (or something it's known to be), else why not: a number is given
                   out again once its program has ended, so an old lock can name a program that has nothing to do with Kit
-  left(kit)       the locks of runs whose program is gone, which the next run clears
+  left(kit)       the locks of runs that ended, which a later run clears: .why says how it's known
+  limit(kit)      the runner's own age limit for a lock, in seconds
   shares(kit, mode)   what a kind of run writes, by .install/run-shares and shared/morning/run-shares: {"all"} when neither says
   in_the_way(kit, mode)   the run going that one of MODE would wait for, or None
 
@@ -69,6 +76,7 @@ def _program(pid):
 
 
 SLACK = 90                       # a lock says when it was taken to the second, and ps how long ago a program started
+STALE = 10800                    # the runner's own limit: a lock older than this is cleared whatever its number says
 
 
 def whose(run):
@@ -87,16 +95,63 @@ def _locks(kit):
     return sorted((Run(p) for p in logs.glob(".run.lock*") if p.is_dir()), key=lambda r: r.since)
 
 
-def _on(r):
-    return alive(r.pid) if r.pid else time.time() - r.since <= 120         # one that hasn't written its number yet
+def limit(kit=None):
+    try:
+        import kit_runconfig
+        return kit_runconfig.number("RUN_LOCK_STALE", STALE, kit, low=1, whole=True)
+    except ImportError:
+        return STALE
+
+
+def span(seconds):
+    """A length of time in words: 3 hours, 1.5 hours, 10 minutes."""
+    if seconds >= 3600:
+        return f"{seconds / 3600:.1f}".rstrip("0").rstrip(".") + (" hour" if seconds == 3600 else " hours")
+    return f"{max(1, round(seconds / 60))} minutes" if seconds >= 90 else f"{int(seconds)} seconds"
+
+
+def state(run, limit=STALE):
+    age = time.time() - run.since
+    if not run.pid:
+        return ("going", "it hasn't written its number yet") if age <= 120 else ("ended", "it never wrote its number")
+    if not alive(run.pid):
+        return "ended", "its program is gone"
+    if age > limit:
+        return "ended", f"its lock is older than the runner's limit of {span(limit)}, so its number is another program's now"
+    when, what = _program(run.pid)
+    if when is None:
+        return "can't tell", "the computer won't say what the program with its number is"
+    if when > run.since + SLACK:
+        return "ended", "the program with its number started after the run did, so it's another program"
+    if not re.search(r"\brun\.(?:sh|ps1)\b", what):          # the runner keeps such a lock until it's old, so it's said and nothing starts on top of it
+        return "can't tell", "the program with its number doesn't look like one of Kit's runs"
+    return "going", ""
+
+
+def _told(kit):
+    most, out = limit(kit), []
+    for r in _locks(kit):
+        r.state, r.why = state(r, most)
+        out.append(r)
+    return out
 
 
 def going(kit):
-    return [r for r in _locks(kit) if _on(r)]
+    return [r for r in _told(kit) if r.state != "ended"]             # one that can't be told is taken to be going: nothing starts on top of it
 
 
 def left(kit):
-    return [r for r in _locks(kit) if not _on(r)]
+    return [r for r in _told(kit) if r.state == "ended"]
+
+
+def reused(folder):
+    """True when the program with a lock's number plainly started after the run that took the lock: the runner's question, and it asks
+    nothing else of it, so a lock it can't be sure of stays."""
+    run = Run(pathlib.Path(folder))
+    if not run.pid or not alive(run.pid):
+        return False
+    when, _what = _program(run.pid)
+    return when is not None and when > run.since + SLACK
 
 
 def shares(kit, mode):
@@ -115,3 +170,8 @@ def shares(kit, mode):
 def in_the_way(kit, mode):
     mine = shares(kit, mode)
     return next((r for r in going(kit) if r.mode == mode or "all" in mine | r.shares or mine & r.shares), None)
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(0 if sys.argv[1:2] == ["reused"] and len(sys.argv) == 3 and reused(sys.argv[2]) else 1)

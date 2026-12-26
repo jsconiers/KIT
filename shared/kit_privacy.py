@@ -78,15 +78,8 @@ OPEN_TO_ALL = stat.S_IRGRP | stat.S_IROTH
 
 
 def _config(kit):
-    out = {}
-    try:
-        for line in (kit / kit_permissions.CONFIG_REL).read_text(encoding="utf-8-sig").splitlines():
-            m = kit_permissions.CONFIG_LINE.match(line)
-            if m:
-                out[m.group(1)] = m.group(2).split(" #")[0].strip().strip("\"'")
-    except OSError:
-        pass
-    return out
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return dict(kit_runconfig.read(kit / kit_permissions.CONFIG_REL))
 
 
 def declared_list(path, name):

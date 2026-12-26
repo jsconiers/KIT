@@ -8,6 +8,13 @@
                                        a closed project in one zip that reads without Kit (1.9.2): a plain guide, a
                                        page that searches every document, a file list with checksums, and the files
 
+  kit-project alias PROJECT "ANOTHER NAME" [--remove] | aliases [PROJECT]
+                                       one project, many names (1.9.7): a name tied to one project only, with a look at
+                                       what a search for it would then join from other projects' documents
+  kit-project slipped PROJECT "MILESTONE" "WHAT CROSSED IT UNFINISHED" [--kind KIND] | slipped [PROJECT]
+                                       what always slips to the next phase (1.9.7): what crossed each milestone
+                                       unfinished, and the kinds (tests, documentation, training, ...) that do every time
+
 Types: delivery, poc, lab, training, research (see memory/context/project-types.md). The project
 goes in <library root>/artifacts/<slug>/, with the library root from memory/context/library.md
 (or --root). It refuses to touch a project folder that already exists, and writes a README.md
@@ -47,7 +54,7 @@ def library_root():
 
 
 def main(argv):
-    new = {"pack": "kit_kitself.cmd_pack"}
+    new = {"pack": "kit_kitself.cmd_pack", "alias": "kit_archrecords.cmd_alias", "aliases": "kit_archrecords.cmd_aliases", "slipped": "kit_archrecords.cmd_slipped"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

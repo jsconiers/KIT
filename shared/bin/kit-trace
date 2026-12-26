@@ -12,6 +12,10 @@
                                          GDS sections, then the test cases and change steps, a row per
                                          requirement with gaps shaded, empty Reviewer status and Reviewer notes
                                          columns, and sheets for the gaps, orphan test cases, and a summary
+  kit-trace PROJECT --untested [--results FILE] [--json]
+                                         requirements nobody tested (1.9.7): the ones a test case names whose recorded
+                                         result (pass or fail, in the test plan's own row or in FILE) is missing, or older
+                                         than the design's last change (its version history, else its file's date)
   kit-trace PROJECT --prefix SEC         also treat SEC-1, SEC-2, ... as requirement IDs (repeatable)
   kit-trace PROJECT --root DIR           use a library root other than the one in library.md
 
@@ -730,6 +734,8 @@ def main(argv):
     ap.add_argument("--xlsx", nargs="?", const="", default=None, metavar="FILE")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--root")
+    ap.add_argument("--untested", action="store_true")
+    ap.add_argument("--results", metavar="FILE")
     a = ap.parse_args(argv)
     if not a.project and not a.ia:
         ap.error("give a project folder or --ia")
@@ -737,6 +743,10 @@ def main(argv):
         ap.error("--write needs a project folder to save into")
     root = ka.expand(a.root) if a.root else ka.library_root()
     res = build(a, root)
+    if a.untested:                            # 1.9.7: a test case names it, but its result is missing or older than the design
+        import kit_archmore
+        import kit_desk
+        return kit_desk.call("kit-trace", lambda _x: kit_archmore.untested(sys.modules[__name__], res, a), [])
     if a.json:
         print(json.dumps(as_json(res), indent=2))
         return 0

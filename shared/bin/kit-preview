@@ -41,8 +41,7 @@ NOTES = KIT / ".install/state/trials"
 NOT_HERE = re.compile(r"^(DELIVERY|PUBLISH|ONEDRIVE|TEXT|ALLOW|BLOCK|UNATTENDED|BACKUP|RELEASE|COST|MODEL|TOKEN)|_(CMD|DIR|FILE|KEYCHAIN)$")
 
 
-def today():
-    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
 def owner_only(path, text):

@@ -16,6 +16,10 @@
                                                    approver (the exception, each condition and its evidence,
                                                    and the decision to record); --write saves it
   ... --register FILE                              use this register, not the one compliance.md names
+  kit-exceptions normal [--register FILE] [--json]
+                                                   the exception that became normal (1.9.7): one renewed more than once,
+                                                   or the same exception granted to three designs for one reason, each
+                                                   put as a question for the owner of the standard itself
   kit-exceptions forecast DOCUMENT|--library [--rules FILE] [--json]
                                                    the exceptions a design will likely need, before review (1.9.2): where its
                                                    words go against a policy, and whether one is filed. Your own patterns go in
@@ -362,7 +366,7 @@ def cmd_add(args):
 
 
 def main(argv):
-    new = {"forecast": "kit_archdocs.cmd_waivers"}
+    new = {"forecast": "kit_archdocs.cmd_waivers", "normal": "kit_archmore.cmd_normal"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

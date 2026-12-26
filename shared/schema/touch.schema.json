@@ -10,6 +10,13 @@
       "minimum": 0,
       "maximum": 365
     },
+    "hears": {
+      "type": "object",
+      "description": "kit-touch hears (1.9.7): how each person likes to hear scheduling, urgent news, and reviews, by name. Kit reads it before it drafts to them.",
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
     "people": {
       "type": "array",
       "items": {

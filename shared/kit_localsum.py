@@ -50,8 +50,8 @@ TAG = re.compile(r"<[^>]{0,200}>")
 
 
 def setting(config_text, name, default):
-    m = re.search(rf'^{name}="([^"]*)"', config_text or "", re.M)
-    return m.group(1).strip() if m and m.group(1).strip() else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.parse(config_text).get(name, "").strip() or default
 
 
 def settings(config_text):

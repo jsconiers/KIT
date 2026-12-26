@@ -452,10 +452,15 @@ def cmd_prune(a):
             want = {int(x) for x in (a.remove or "").split(",") if x.strip()}
         except ValueError:
             want = {0}
-        if want - {r["n"] for r in rows}:
-            print("kit-permissions: --remove takes the numbers prune lists, like 3,5", file=sys.stderr)
+        import kit_shown
+        named = set()                         # each number is the rule that had it when the list was last shown: the list is worked out again
+        try:                                  # each time, so a rule used since, or one added, moves every number after it (1.9.7)
+            for n in sorted(want):
+                named.add(rows[kit_shown.number("permissions-prune", n, [r["rule"] for r in rows], "kit-permissions prune", kit=kp.KIT)]["rule"])
+        except ValueError as e:
+            print(f"kit-permissions: {e}", file=sys.stderr)
             return 2
-        pick = [r["rule"] for r in rows if r["n"] in want or a.remove_unused and r["kind"] == "unused"]
+        pick = [r["rule"] for r in rows if r["rule"] in named or a.remove_unused and r["kind"] == "unused"]
         if not pick:
             print("Nothing to take out.")
             return 0
@@ -475,6 +480,8 @@ def cmd_prune(a):
         print(f"Took out {len(gone)}. The file as it was: {copy}")
         return 0
     cant = sum(rec["last"].get(r) is None for r in rules)
+    import kit_shown
+    kit_shown.show("permissions-prune", [r["rule"] for r in rows], kp.KIT)
     if a.json:
         print(json.dumps({"rules": len(rules), "days": a.days, "record_from": rec["from"], "days_seen": have, "cant_judge": cant, "proposals": rows}, indent=1))
         return 0

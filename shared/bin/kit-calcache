@@ -22,9 +22,7 @@ leave it.
 import argparse
 import datetime as dt
 import json
-import os
 import pathlib
-import re
 import subprocess
 import sys
 
@@ -35,10 +33,9 @@ import kit_daily as kd  # noqa: E402
 
 
 def setting(name, default=""):
-    if os.environ.get(name) is not None:
-        return os.environ[name]
-    m = re.search(rf'^{name}="([^"]*)"', kd.read(kd.CONFIG), re.M)
-    return m.group(1) if m else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    raw = kit_runconfig.raw_at(kd.CONFIG, name)
+    return default if raw is None else raw
 
 
 def number(raw, default):

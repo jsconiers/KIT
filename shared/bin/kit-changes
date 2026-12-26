@@ -40,16 +40,15 @@ def state_path():
 
 
 def load_state():
-    try:
-        d = json.loads(state_path().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    import kit_read                           # damaged isn't the same as none (1.9.7)
+    return kit_read.data(state_path(), {}, what="so the brief can't say what changed since the last one", kit=kd.KIT)
 
 
 def save_state(d):
     p = state_path()
     p.parent.mkdir(parents=True, exist_ok=True)
+    import kit_read
+    kit_read.keep(p, kd.KIT)
     kit_save.as_json(p, d, 0o600)
 
 

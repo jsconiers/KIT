@@ -220,10 +220,16 @@ def apply(rows, kit, now=None):
             put(root / entry["copy"], old, mode=0o600)
         kept.append((entry, r, to, sha(old)))
     put(root / "files.json", json.dumps({"made": stamp, "files": [e for e, _r, _t, _h in kept]}, indent=1).encode())
+    # A stop of any kind puts everything back, not only a disk error (1.9.7): Control-C, or the system ending the program, used to leave
+    # some files new and the rest old with nothing said. And a note is kept while the files are written (kit_halfway), so a stop nothing
+    # can catch, a power cut, is found by the next kit-update, which says what to do.
+    mark(kit, root.name, len(kept))
+    old_signals = _stops()
     try:
         for entry, r, to, had in kept:
             if sha(read(to)) != had:             # looked at again now: someone saved it while the ones before it were written (1.9.3)
                 put_back(kit, root.name)
+                unmark(kit)
                 raise Stop(f"{to.name} was changed while this was being installed. That change is kept, and everything else is back as it was; try again")
             if r["what"] == "remove":
                 to.unlink()
@@ -231,8 +237,82 @@ def apply(rows, kit, now=None):
                 put(to, r["new"], r["exec"])
     except OSError as e:
         put_back(kit, root.name)
+        unmark(kit)
         raise Stop(f"couldn't write {to} ({e.strerror}); everything is back as it was") from None
+    except (KeyboardInterrupt, SystemExit):
+        put_back(kit, root.name)
+        unmark(kit)
+        raise Stop("it was stopped while the files were being written, so everything is back as it was; run it again when you're ready") from None
+    finally:
+        _stops(old_signals)
+    unmark(kit)
     return {"backup": root.name, "done": len(kept)}
+
+
+JOB = "kit-update files"
+
+
+def _stops(old=None):
+    """Being told to end (not only Control-C) raises, so the files can be put back first. With OLD, what was there before goes back."""
+    import signal
+    names = [n for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    if old is not None:
+        for n, h in old.items():
+            try:
+                signal.signal(getattr(signal, n), h)
+            except (ValueError, OSError):
+                pass
+        return None
+
+    def end(num, _frame):
+        raise SystemExit(128 + num)
+    was = {}
+    for n in names:
+        try:
+            was[n] = signal.signal(getattr(signal, n), end)
+        except (ValueError, OSError):            # not the main thread, or not a signal this system lets a program catch
+            pass
+    return was
+
+
+def mark(kit, name, count):
+    try:
+        import kit_halfway
+        kit_halfway.begin(JOB, ["its files"], f"{count} files of an update were being written", back=[f"kit-update --files-back {name}"], kit=kit)
+    except (ImportError, OSError):               # an older Kit's shared folder, mid-update: the update itself still goes on
+        pass
+
+
+def unmark(kit):
+    try:
+        import kit_halfway
+        kit_halfway.end(JOB, kit)
+    except (ImportError, OSError):
+        pass
+
+
+def cut_off(kit):
+    """The update whose files were being written when everything stopped: (its name, how many it had put in place, how many it hadn't), or
+    None. Nothing is changed."""
+    try:
+        import kit_halfway
+        note = kit_halfway.get(JOB, kit)
+    except ImportError:
+        return None
+    if not note or note.get("pid") == os.getpid():
+        return None
+    try:
+        import kit_runs
+        if kit_runs.alive(note.get("pid")) and not kit_halfway._old(note.get("at"), hours=1):
+            return None                          # an update is going right now
+    except ImportError:
+        pass
+    name = next((b.split()[-1] for b in note.get("back", []) if "--files-back" in b), "")
+    try:
+        _root, record, todo, left = look_back(kit, name)
+    except Stop:
+        return name, None, None
+    return name, len(todo), len(record["files"]) - len(todo) - len(left)
 
 
 def look_back(kit, name=None):

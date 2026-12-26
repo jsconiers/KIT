@@ -55,6 +55,7 @@ SHARED = TMP / "shared"
 (SHARED / "bin").mkdir(parents=True)
 shutil.copy(TOOL, SHARED / "bin/kit-audio-brief")
 shutil.copy(REPO / "shared/kit_daily.py", SHARED / "kit_daily.py")
+shutil.copy(REPO / "shared/kit_spoken.py", SHARED / "kit_spoken.py")     # how a line is said aloud (1.9.7: its own module)
 kitbase.base(SHARED)
 (SHARED / "bin/kit-dates").write_text(
     "import sys\nprint('TOMORROW Fri 11-Dec: Sam\\'s birthday (son). Action: card. Draft needed: briefs/cards/x.md')\n"

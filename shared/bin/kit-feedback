@@ -57,6 +57,7 @@ import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_day  # noqa: E402
+import kit_shown  # noqa: E402
 from kit_apps import calendar_command  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -76,9 +77,7 @@ class Fail(Exception):
     pass
 
 
-def today():
-    s = os.environ.get("KIT_TODAY")
-    return dt.date.fromisoformat(s) if s else dt.date.today()
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
 def private(path):
@@ -153,11 +152,9 @@ def save_thanks(rows):
 
 
 def setting_days(key, default):
-    try:
-        m = re.search(rf'^{key}="?(\d+)"?', CONFIG.read_text(encoding="utf-8", errors="replace"), re.M)
-    except OSError:
-        m = None
-    return int(m.group(1)) if m and 0 < int(m.group(1)) <= 365 else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    v = kit_runconfig.at(CONFIG, key, "", env=False)
+    return int(v) if v.isdigit() and 0 < int(v) <= 365 else default
 
 
 def norm(s):
@@ -189,22 +186,11 @@ def parse_day(s):
     return d
 
 
-def opt(argv, name, default=None):
-    if name in argv:
-        i = argv.index(name)
-        if i + 1 >= len(argv):
-            raise Fail(f"{name} needs a value")
-        v = argv[i + 1]
-        del argv[i:i + 2]
-        return v
-    return default
+import kit_args  # noqa: E402
+opt = kit_args.taking(Fail)          # Kit's one opt, with this command's own kind of error (1.9.7)
 
 
-def flag(argv, name):
-    if name in argv:
-        argv.remove(name)
-        return True
-    return False
+from kit_args import flag  # noqa: E402 - Kit's one flag (1.9.7)
 
 
 def fmt(d):
@@ -312,6 +298,7 @@ def cmd_show(argv):
         print("Open goals:")
         for i, g in enumerate(open_goals, 1):
             print(f"  {i}. {g['text']}" + (f" (by {fmt(g['by'])})" if g.get("by") else ""))
+    kit_shown.show(f"feedback-goals {p['name']}", [g["id"] for g in open_goals])      # `done N` goes by these numbers (1.9.7)
     show_rows(rows)
     return 0
 
@@ -324,14 +311,16 @@ def cmd_done(argv):
     d, rows = load_people(), notes()
     p = find(d, " ".join(argv))
     open_goals = goals(rows, p)
-    if not 1 <= n <= len(open_goals):
+    if not open_goals:
         raise Fail(f"{p['name']} has {len(open_goals)} open goal(s)")
-    target = open_goals[n - 1]["id"]
-    for r in rows:
-        if r.get("id") == target:
+    words = {r.get("id"): r.get("text", "") for r in rows}
+    goal = open_goals[kit_shown.number(f"feedback-goals {p['name']}", n, [g["id"] for g in open_goals], f"kit-feedback show {p['name']}", Fail,
+                                       says=lambda i: words.get(i) or "a goal no longer on file")]
+    for r in rows:                            # the goal that was N when the goals were last shown: finishing one moves the rest up (1.9.7)
+        if r.get("id") == goal["id"]:
             r["done"] = today().isoformat()
     save_notes(rows)
-    print(f"Done: {open_goals[n - 1]['text'][:80]}")
+    print(f"Done: {goal['text'][:80]}")
     return 0
 
 

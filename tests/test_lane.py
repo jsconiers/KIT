@@ -234,6 +234,19 @@ code, out, err = lane("status")
 ok("personal" in out and "qwen-local" in out and "may take confidential personal content" in out
    and "Savings priced at: standard" in out, "status", out)
 
+# What went to the home model (1.9.7): the files, the size, what was cut, and whether the answer was kept.
+code, out, err = lane("sent")
+ok(code == 0 and "summarize to qwen-local (personal lane): journal.txt;" in out and "characters sent, nothing cut; answered, answer shown and not kept" in out and "Prayed" not in out,
+   "each job on your own server: its file by name, its size, and that the answer wasn't kept; never the text", out + err)
+ok("gateway-model" not in out and "gateway-model" in lane("sent", "--all")[1], "the work lane's jobs only with --all", out)
+big = TMP / "big.txt"
+big.write_text("word " * 400)
+code, out, err = lane("run", "summarize", "--input", big, "--out", TMP / "answer.md", "--fit", LANE_MAX_CHARS="500")
+code2, out2, err2 = lane("sent")
+ok(code == 0 and "big.txt; 500 characters sent, 1,500 cut to fit; answered, answer kept as answer.md" in out2, "a text cut to fit says how much went, and where the answer was kept", (code, out, err, out2))
+code, out, err = lane("run", "summarize", "--input", big, LANE_MAX_CHARS="500")
+ok(code == 2 and "over LANE_MAX_CHARS" in err, "without --fit a text that's too long is still refused", (code, out, err))
+
 # The month's line goes in the first weekly review of the next month.
 last = (dt.date.today().replace(day=1) - dt.timedelta(days=1))
 (KIT / ".install/logs" / f"lane-{last:%Y-%m}.jsonl").write_text(

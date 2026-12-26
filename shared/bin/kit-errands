@@ -17,6 +17,13 @@ the place closes, with a warning when one will have to wait for the next opening
   kit-errands bring add "THING; THING" --for "WORDS IN THE TITLE" [--on DATE] [--home]
                                       each time an appointment's title has those words, or only on that day; --home for
                                       a thing that comes back with you. bring remove ID | bring all
+  kit-errands carry [--date DATE] [--json FILE | --no-calendar] [--brief]
+                                      what to carry tomorrow (1.9.7), gathered the evening before: the bring list for that
+                                      day, what's on loan that's due back (or whose owner you're seeing), a store return on its
+                                      last days (kit-lent), and what an appointment's own notes ask for ("Bring: ...")
+  kit-errands around --window 12:00-16:00 [--date DATE] [--from 08:00] [--to 20:00] [--came HH:MM]
+                                      around a delivery (1.9.7): a window when someone has to be home, and the errands
+                                      that fit before it opens, after it closes, and once it has come
   kit-errands plan [--date DATE] [--from HH:MM] [--to HH:MM]
                                       one trip: the errands that can be done in that time, area by area and earliest
                                       closing first, with the time each place closes; then the ones that can't, with
@@ -57,15 +64,8 @@ class Fail(Exception):
     pass
 
 
-def opt(argv, name, default=None):
-    if name in argv:
-        i = argv.index(name)
-        if i + 1 >= len(argv):
-            raise Fail(f"{name} needs a value")
-        v = argv[i + 1]
-        del argv[i:i + 2]
-        return v
-    return default
+import kit_args  # noqa: E402
+opt = kit_args.taking(Fail)          # Kit's one opt, with this command's own kind of error (1.9.7)
 
 
 def load(write=False):
@@ -512,7 +512,14 @@ def cmd_brief(_argv):
 
 
 def main(argv):
-    cmds = {"place": cmd_place, "places": cmd_places, "add": cmd_add, "plan": cmd_plan, "brief": cmd_brief,
+    def carry(a):                             # 1.9.7
+        import kit_day_more
+        return kit_day_more.cmd_carry(sys.modules[__name__], list(a))
+    def around(a):                            # 1.9.7
+        import kit_desk
+        import kit_homemore
+        return kit_desk.call(PROG, lambda b: kit_homemore.cmd_around(sys.modules[__name__], b), a)
+    cmds = {"place": cmd_place, "places": cmd_places, "add": cmd_add, "plan": cmd_plan, "brief": cmd_brief, "carry": carry, "around": around,
             "bring": cmd_bring, "list": cmd_list, "done": lambda a: cmd_end(a, "Done"), "drop": lambda a: cmd_end(a, "Dropped")}
     try:
         if not argv:

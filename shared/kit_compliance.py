@@ -26,8 +26,7 @@ def kit_dir(kit=None):
     return pathlib.Path(os.path.expanduser(kit or os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 
 
-def today():
-    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+from kit_day import today  # noqa: E402,F401 - Kit's one today (1.9.7); kit-techdebt asks this module for it
 
 
 def fmt(d):

@@ -72,14 +72,17 @@ CONFIG = KIT / ".install/shared/morning/config"
 LEDGER = KIT / ".install/logs/cost.jsonl"
 
 
+_SHARED = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))          # Kit's shared folder: this command is in its bin
+if _SHARED not in sys.path:
+    sys.path.insert(0, _SHARED)
+import kit_costs  # noqa: E402
+# The spend, the budget and the limits are worked out in kit_costs (1.9.7): every name is still here, for the commands that load this one.
+from kit_costs import by_model, cost, limit_brief, model_spend, models_from, money, month_of, num, primary_model  # noqa: E402,F401
+
+
 def setting(key, default):
-    if os.environ.get(key):
-        return os.environ[key]
-    if CONFIG.exists():
-        m = re.search(rf'^{key}="([^"]*)"', CONFIG.read_text(errors="ignore", encoding="utf-8"), re.M)
-        if m and m.group(1).strip():
-            return m.group(1).strip()
-    return default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default)
 
 
 def number(key, default):
@@ -97,113 +100,12 @@ def today():
 
 
 def entries():
-    if not LEDGER.exists():
-        return []
-    out = []
-    for line in LEDGER.read_text(errors="ignore", encoding="utf-8").splitlines():
-        try:
-            rec = json.loads(line)
-            if isinstance(rec, dict) and rec.get("date"):
-                out.append(rec)
-        except ValueError:
-            continue
-    return out
-
-
-def month_of(rec):
-    return str(rec.get("date", ""))[:7]
-
-
-def cost(rec):
-    try:
-        return float(rec.get("cost_usd") or 0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def num(x):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
-        return None
-
-
-def models_from(data):
-    """Per-model cost and tokens from Claude Code's JSON result (modelUsage, keyed by model id).
-    Returns {} when the field is missing or not in the expected shape."""
-    mu = data.get("modelUsage")
-    if not isinstance(mu, dict):
-        return {}
-    out = {}
-    for name, u in mu.items():
-        if not isinstance(u, dict):
-            continue
-        out[str(name)] = {"cost_usd": num(u.get("costUSD")),
-                          "input_tokens": u.get("inputTokens"), "output_tokens": u.get("outputTokens"),
-                          "cache_read_tokens": u.get("cacheReadInputTokens"),
-                          "cache_write_tokens": u.get("cacheCreationInputTokens")}
-    return out
-
-
-def primary_model(models):
-    """The model that cost the most (or, when none is priced, wrote the most output)."""
-    if not models:
-        return "unknown"
-    return max(models, key=lambda m: ((models[m].get("cost_usd") or 0), (models[m].get("output_tokens") or 0)))
-
-
-def model_spend(rec):
-    """[(model, cost or None)] for one ledger line. Old lines without models count as "unknown"."""
-    ms = rec.get("models")
-    if isinstance(ms, dict) and ms:
-        return [(m, num(v.get("cost_usd")) if isinstance(v, dict) else None) for m, v in ms.items()]
-    return [(rec.get("model") or "unknown", num(rec.get("cost_usd")))]
-
-
-def by_model(recs):
-    """{model: {"runs": n, "spend_usd": x, "unpriced": n}} across ledger lines."""
-    out = {}
-    for r in recs:
-        for m, c in model_spend(r):
-            row = out.setdefault(m, {"runs": 0, "spend_usd": 0.0, "unpriced": 0})
-            row["runs"] += 1
-            if c is None:
-                row["unpriced"] += 1
-            else:
-                row["spend_usd"] += c
-    return {m: {**v, "spend_usd": round(v["spend_usd"], 4)}
-            for m, v in sorted(out.items(), key=lambda kv: -kv[1]["spend_usd"])}
+    return kit_costs.entries(KIT)
 
 
 def status(month=None):
-    """Spend, budget, and levels for a month (this month by default)."""
-    day = today()
-    month = month or day.strftime("%Y-%m")
-    recs = [r for r in entries() if month_of(r) == month]
-    spend = sum(cost(r) for r in recs)
-    year, mon = (int(x) for x in month.split("-"))
-    days = calendar.monthrange(year, mon)[1]
-    elapsed = day.day if month == day.strftime("%Y-%m") else days
-    projection = spend / elapsed * days if elapsed else spend
-    budget = number("COST_BUDGET_MONTHLY", 0.0)
-    warn, stop = number("COST_WARN_PCT", 80.0), number("COST_STOP_PCT", 95.0)
-    pct = round(spend / budget * 100, 1) if budget > 0 else None
-    level = "ok"
-    if pct is not None:
-        level = "stop" if pct >= stop else "warn" if pct >= warn else "ok"
-    limit = number("USAGE_LIMIT_MONTHLY_USD", 0.0)
-    lim_pct = round(spend / limit * 100, 1) if limit > 0 else None
-    lim_proj_pct = round(projection / limit * 100, 1) if limit > 0 else None
-    return {"month": month, "runs": len(recs), "spend_usd": round(spend, 4),
-            "usage_limit_usd": limit or None, "usage_limit_pct": lim_pct,
-            "usage_limit_projected_pct": lim_proj_pct,
-            "projection_usd": round(projection, 2), "budget_usd": budget or None,
-            "pct_used": pct, "warn_pct": warn, "stop_pct": stop, "level": level,
-            "essential": setting("COST_ESSENTIAL_MODES", "morning").split(), "records": recs}
-
-
-def money(x):
-    return f"${x:,.2f}"
+    """Spend, budget, and levels for a month (this month by default): kit_costs has the working (1.9.7)."""
+    return kit_costs.status(month, KIT)
 
 
 def cmd_summary(_args):
@@ -280,9 +182,7 @@ def cmd_report(args):
 def cmd_check(args):
     st = status()
     code = {"ok": 0, "warn": 1, "stop": 2}[st["level"]]
-    allowed = True
-    if args.mode and st["level"] == "stop" and args.mode not in st["essential"]:
-        allowed = False
+    allowed = kit_costs.allowed(args.mode, st)[0]
     if args.json:
         out = {k: v for k, v in st.items() if k != "records"}
         out.update({"mode": args.mode, "allowed": allowed})
@@ -295,46 +195,11 @@ def cmd_check(args):
 
 
 def _limits():
-    """shared/kit_limits.py, next to this tool's bin/ folder (installed or in the repo)."""
-    here = pathlib.Path(__file__).resolve().parent.parent
-    for d in (here, KIT / ".install/shared"):
-        if (d / "kit_limits.py").exists():
-            sys.path.insert(0, str(d))
-            try:
-                import kit_limits
-                return kit_limits
-            except ImportError:
-                return None
-    return None
+    return kit_costs._limits()
 
 
 def limit_status():
-    st = status()
-    lm = _limits()
-    rec = lm.active(KIT) if lm else None
-    out = {k: st[k] for k in ("month", "spend_usd", "projection_usd", "usage_limit_usd", "usage_limit_pct",
-                              "usage_limit_projected_pct", "warn_pct")}
-    out.update({"active": bool(rec), "recorded": rec, "returns": lm.when_text(rec) if (lm and rec) else None})
-    return out
-
-
-def limit_brief(ls):
-    if ls["active"]:
-        return (f"Claude usage limit reached; access returns {ls['returns']}. "
-                "Scheduled runs stand down until then (kit-cost limit).")
-    if not ls["usage_limit_usd"]:
-        return ""
-    warn = ls["warn_pct"]
-    if ls["usage_limit_pct"] >= warn:
-        return (f"Usage limit: {money(ls['spend_usd'])} of the {money(ls['usage_limit_usd'])} monthly API limit used "
-                f"({ls['usage_limit_pct']:g}%); runs stop when it's reached.")
-    if ls["usage_limit_projected_pct"] >= 100:
-        return (f"Usage limit: projected {money(ls['projection_usd'])} this month against the "
-                f"{money(ls['usage_limit_usd'])} API limit; at this pace runs stop before the month ends.")
-    if ls["usage_limit_projected_pct"] >= warn:
-        return (f"Usage limit: projected {money(ls['projection_usd'])} this month, "
-                f"{ls['usage_limit_projected_pct']:g}% of the {money(ls['usage_limit_usd'])} API limit.")
-    return ""
+    return kit_costs.limit_status(KIT)
 
 
 def cmd_limit(args):
@@ -446,36 +311,29 @@ class _one_at_a_time:
         self.f = None
         if os.name != "nt":
             return self
-        import errno
-        import msvcrt
-        import time
+        shared = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        if shared not in sys.path:
+            sys.path.insert(0, shared)
+        import kit_lock                         # Kit's one lock (1.9.7)
         lock = str(LEDGER) + ".lock"
         try:
             open(lock, "a", encoding="utf-8").close()
             self.f = open(lock, "r+", encoding="utf-8")
         except OSError:
             return self
-        for _ in range(200):
-            try:
-                self.f.seek(0)
-                msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+        try:
+            if kit_lock.take(self.f, 10, "the cost ledger"):
                 return self
-            except OSError as e:
-                if e.errno not in (errno.EACCES, errno.EDEADLK):   # not "another job has it": don't wait on it
-                    break
-                time.sleep(0.05)
+        except OSError:                         # not "another job has it": don't wait on it
+            pass
         self.f.close()
         self.f = None
         return self
 
     def __exit__(self, *exc):
         if self.f is not None:
-            import msvcrt
-            try:
-                self.f.seek(0)
-                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
-            except OSError:
-                pass
+            import kit_lock
+            kit_lock.let_go(self.f)
             self.f.close()
         return False
 

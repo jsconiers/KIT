@@ -16,6 +16,9 @@
   kit-meals opened ["THING"[, "THING"] [--on DAY] [--keeps 5]] | finished "THING"
                                           a package you've opened, and how many days it keeps (1.9.3): the plan puts the meals
                                           that use it first, before anything is bought for another
+  kit-meals guests ["MEAL" --serves 4 [--on DAY] | yes|no|maybe NAME [N] | size "THING" "16 oz" | clear]
+                                          dinner for who's coming (1.9.7): a meal you make scaled to who has said yes (and you),
+                                          the list moving as people answer, rounded up to the sizes the store sells
   kit-meals list [--write]                one grocery list, by aisle, with amounts of the same thing added up; --write saves a
                                           page to print or take with you
 
@@ -335,5 +338,8 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"add": cmd_add, "remove": cmd_remove, "known": cmd_known, "plan": cmd_plan, "set": cmd_set, "have": cmd_have,
+    def guests(argv):                         # 1.9.7
+        import kit_homemore
+        return kit_homemore.cmd_guests(sys.modules[__name__], argv)
+    sys.exit(desk.run(PROG, __doc__, {"add": cmd_add, "remove": cmd_remove, "known": cmd_known, "plan": cmd_plan, "set": cmd_set, "have": cmd_have, "guests": guests,
                                       "list": cmd_list, "show": cmd_show, "opened": cmd_opened, "finished": cmd_finished}, cmd_show, sys.argv[1:]))

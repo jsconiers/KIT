@@ -61,14 +61,8 @@ REPLY_CHAIN = re.compile(r"\b(?:re|fw|fwd)\s*:", re.I)
 
 
 def setting(key, default):
-    if os.environ.get(key):
-        return os.environ[key]
-    try:
-        text = CONFIG.read_text(encoding="utf-8-sig")
-    except OSError:
-        return default
-    m = re.search(rf'^{key}="?([^"\n]*)"?', text, re.M)
-    return m.group(1).strip() if m and m.group(1).strip() else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(CONFIG, key, default)
 
 
 def number(key, default):

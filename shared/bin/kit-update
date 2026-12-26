@@ -583,15 +583,11 @@ def clone_note(done=True):
 
 
 def setting(key):
-    v = os.environ.get(key)
-    if v:
-        return v.strip()
-    try:
-        text = (INSTALL / "shared/morning/config").read_text(encoding="utf-8-sig")
-    except OSError:
-        return ""
-    m = re.search(rf'^\s*{key}="?([^"\n]*)"?', text, re.M)
-    return m.group(1).strip() if m else ""
+    shared = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))       # Kit's shared folder: this command is in its bin
+    if shared not in sys.path:
+        sys.path.insert(0, shared)
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(INSTALL / "shared/morning/config", key, "")
 
 
 def check_signature(zpath, sig_arg):
@@ -844,11 +840,33 @@ def shapes(do):
     return 0
 
 
+def cut_off():
+    """A line about an update whose files were being written when everything stopped (a power cut: any other stop puts them back
+    itself, 1.9.7), or ""."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    try:
+        import kit_targeted as kt
+        got = kt.cut_off(KIT)
+    except Exception:           # noqa: BLE001 - quiet: a question asked on the way to something else never stops it
+        return ""
+    if not got:
+        return ""
+    name, new, old = got
+    if new is None:
+        return f"An update was stopped while its files were being written, and its own list ({name}) can't be read. Run the update again: kit-update --files --apply"
+    if not new:
+        return "An update was stopped as it began writing its files; none of them is in place, and Kit is whole. Run it again when you're ready: kit-update --files --apply"
+    return (f"An update was stopped while its files were being written: {new} {'is' if new == 1 else 'are'} the new version's and {old} {'is' if old == 1 else 'are'} still the "
+            f"old one's, so Kit is two versions side by side. To put {'it' if new == 1 else 'them'} back: kit-update --files-back {name}. To finish it instead: kit-update --files --apply")
+
+
 def targeted(args):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_targeted as kt
     import kit_runs
     busy = kit_runs.going(INSTALL.parent)
+    if cut_off() and args.files_back is None:
+        print("kit-update: " + cut_off() + "\n")
     settings, manifest = HOME / ".claude/settings.json", INSTALL / "manifest.json"
 
     def say_rules(shared):
@@ -885,6 +903,7 @@ def targeted(args):
             except (OSError, ValueError, kit_formats.Fail) as e2:
                 print(f"kit-update: and the records are still in the older shape ({e2}): kit-formats up --yes")
             return 1
+        kt.unmark(KIT)                          # an update that was cut off is whole again, the old way round
         print(f"kit-update: {name}'s files are back as they were." + (f" Left alone, since they changed after it: {', '.join(left)}" if left else ""))
         print("The version record went back with them." if not left else "")
         return 0
@@ -1001,9 +1020,16 @@ def first_run(mode):
     import kit_firstrun as fr
     import kit_goback
     if not mode:
-        d, u = fr._json(KIT / fr.STATE), fr._json(KIT / fr.UNDONE)
+        (d, damaged), u = fr._record(KIT), fr._json(KIT / fr.UNDONE)
+        if damaged:                           # a note of an update that can't be read isn't "no update" (1.9.7)
+            print(f"An update is waiting for its first run, and Kit's note of it ({fr.STATE}) can't be read: {damaged}. The next morning or weekly run says so and "
+                  "undoes nothing by itself. To go back by hand: kit-update --help.")
         print(f"Kit {d['version']} is waiting for its first run. If three parts that worked under {d.get('was')} fail in it, {d.get('was')} is put back "
-              f"(UPDATE_UNDO is {setting('UPDATE_UNDO') or 'on'})." if d else "No update is waiting for its first run.")
+              f"(UPDATE_UNDO is {setting('UPDATE_UNDO') or 'on'})." if d else "" if damaged else "No update is waiting for its first run.", end="" if damaged and not d else "\n")
+        if fr.waiting(KIT):
+            print(fr.waiting(KIT))
+        if cut_off():
+            print(cut_off())
         if u:
             print(f"Undone by itself on {str(u.get('at'))[:10]}: {u.get('version')}, since {u.get('why')}.")
         return 0

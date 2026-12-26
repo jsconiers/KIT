@@ -21,9 +21,8 @@ BUYS = "purchases.json"
 
 
 def setting(key, default):
-    import os
-    m = re.search(rf'(?m)^\s*(?:export\s+)?{key}="?([^"\n#]*)"?', kd.read(kd.CONFIG))
-    return os.environ.get(key) or (m.group(1).strip() if m else "") or default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kd.CONFIG, key, default)
 
 
 def usd(n):

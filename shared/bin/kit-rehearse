@@ -10,6 +10,10 @@
         Reports > Rehearsals. Today's rehearsal of the same file is kept unless --force
   kit-rehearse --dry-run FILE    the text Kit would send, and its size, with no Claude run
   kit-rehearse --list            the rehearsals of the last 30 days
+  kit-rehearse practice DESIGN [--write] [--key] | practice DESIGN --mine YOUR-ANSWERS
+        a practice round for a new architect (1.9.7): an old design with each decision it states taken out and numbered;
+        --write saves it and its key as drafts. Write yours as "3: what I'd do, and why", and --mine sets yours beside the
+        design's. No Claude run: it goes by the words ("we chose", "the preferred option", "will be hosted on")
 
 The other side of kit-preread: a pre-read attacks someone else's design before you review it; a rehearsal
 gets you ready to defend your own. The run is closed the same way: the document's text, the team's
@@ -165,6 +169,10 @@ def list_recent():
 
 
 def main(argv):
+    if argv[:1] == ["practice"]:              # 1.9.7: an old design with its decisions taken out; no model call
+        import kit_archmore
+        import kit_desk
+        return kit_desk.call("kit-rehearse", kit_archmore.cmd_practice, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-rehearse", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file", nargs="?")

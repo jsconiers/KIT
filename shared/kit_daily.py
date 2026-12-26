@@ -29,7 +29,7 @@ our your you we i me my this that will can not meeting call sync update weekly r
 
 
 def today():
-    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    return kit_day.today()                    # Kit's one today (1.9.7)
 
 
 def now():

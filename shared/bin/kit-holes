@@ -3,6 +3,9 @@
 
   kit-holes DOC [DOC ...] [--json] [--write]
   kit-holes PROJECT [--json] [--write]          the newest version of each document in PROJECT/drafts/
+  kit-holes quiet OLD-SYSTEM-DOC REQUIREMENTS-DOC [--json]
+                                                for a replacement (1.9.7): the jobs, feeds, reports, and housekeeping the old
+                                                system's own document describes that the requirements never mention
 
 What it finds:
   tbd           a TBD with no question: "TBD", "TBC", "to be confirmed", "??", "XXX", an [insert ...] prompt, where
@@ -72,7 +75,7 @@ def tables(blocks):
     for b in blocks:
         if b.kind != "row":
             continue
-        if b.where.endswith("table row 1") or not out:
+        if dtx.first_row(b) or not out:
             out.append((b.cells, []))
         else:
             out[-1][1].append(b)
@@ -150,7 +153,7 @@ def scan(path):
         if risk_table:
             if not owner_cols:
                 if rows:
-                    found.append({"kind": "risk", "where": rows[0].where.rsplit(",", 1)[0] + ", risk table",
+                    found.append({"kind": "risk", "where": dtx.TABLE_ROW.sub("", rows[0].where).rstrip(", ") + ", risk table",
                                   "text": " | ".join(head), "detail": f"a risk table with no owner column "
                                                                       f"({len(rows)} risk{'s' if len(rows) != 1 else ''})"})
                 continue
@@ -238,6 +241,10 @@ def report(results):
 
 
 def main(argv):
+    if argv[:1] == ["quiet"]:                 # 1.9.7: what the old system does that no requirement mentions
+        import kit_archmore
+        import kit_desk
+        return kit_desk.call(PROG, kit_archmore.cmd_quiet, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("docs", nargs="+", metavar="DOC|PROJECT")
     ap.add_argument("--json", action="store_true")

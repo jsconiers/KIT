@@ -21,6 +21,10 @@
         pack (briefs/timeoff-START.md), else from your calendar. --write saves briefs/back-END.md; --brief is the
         morning brief's section, on your first two working days back only
 
+  kit-timeoff handed "MEETING" "WHO" --on DAY | handed N yes|no|drop | handed [--brief]
+        a stand-in who hasn't said yes (1.9.7): each meeting you handed to someone, and whether they've confirmed. The list is
+        the ones still ahead with no yes, the soonest first; --brief is the morning brief's line, a count and the first day
+
 The pack lists what will slip: queue items (QUEUE.md) due while you're away or within the grace days after you're
 back, and items already overdue; PPM Express key dates in the same window, from the latest saved pulse snapshot
 (briefs/ppmx/, kept by kit-ppmx pulse --save; none means none listed); and the meetings on your calendar while
@@ -691,6 +695,10 @@ def back_main(argv):
 
 
 def main(argv):
+    if argv and argv[0] == "handed":          # 1.9.7: a meeting handed to a stand-in who hasn't said yes
+        import kit_day_more
+        import kit_desk
+        return kit_desk.call("kit-timeoff", kit_day_more.cmd_handed, argv[1:])
     if argv and argv[0] == "auto":
         return auto_main(argv[1:])
     if argv and argv[0] == "back":

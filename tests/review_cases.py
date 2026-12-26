@@ -2,7 +2,7 @@
 
 A test file writes `@case("T14", "Undo numbers can move between preview and approval")` over a function that gives (ok, what happened),
 and ends with `run_all()`. tests/review-findings.json lists the findings each review left to fix; `python3 tests/review_cases.py` says
-which of them have no case that can be run again."""
+which of them have no case that can be run again, and which fix wasn't tried in the commands that do the same job (review-beside.json)."""
 import json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -104,9 +104,51 @@ def missing():
     return [(rev, i, t) for rev, rows in known.items() for i, t in rows.items() if i not in have.get(rev, set())]
 
 
+def beside(review=None, folder=None, findings="review-findings.json", listed="review-beside.json"):
+    """The case beside the fix (1.9.7): [(review, id, what's missing)]. A fix isn't released until its example has been tried in the
+    neighbouring commands that do the same job: the 1.9.6 review found eleven faults that an earlier fix had left standing next door.
+    tests/review-beside.json names, for each finding since the review it starts from, the commands and modules that do that job, and
+    the finding's case has to try each one by name; or it says "none: " and why there's no neighbour. A finding with neither is a gap."""
+    here = pathlib.Path(folder or pathlib.Path(__file__).resolve().parent)
+    try:
+        said = json.loads((here / listed).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [("", "", f"{listed} can't be read")]
+    known = json.loads((here / findings).read_text(encoding="utf-8"))
+    known, said = known.get("reviews", known), said.get("reviews", said)                 # the desks' own lists are keyed by the review alone
+    cases = {}
+    for p in sorted(here.glob("test_review_*.py")):
+        text = p.read_text(encoding="utf-8")
+        of = re.search(r'(?m)^REVIEW = "([^"]+)"', text)
+        import ast
+        lines, last = text.splitlines(), 0             # what's written between two cases (a stand-in's text, a table, a helper) is the next one's
+        for node in ast.parse(text).body:
+            marks = [d for d in getattr(node, "decorator_list", []) if isinstance(d, ast.Call) and getattr(d.func, "id", "") == "case" and d.args]
+            if isinstance(node, ast.FunctionDef) and marks:
+                cases[(of.group(1) if of else "", marks[0].args[0].value)] = "\n".join(lines[last:node.end_lineno])
+                last = node.end_lineno
+    out = []
+    for rev, rows in said.items():
+        if not isinstance(rows, dict) or review and rev != review:
+            continue
+        for ident in known.get(rev, {}):
+            row = rows.get(ident)
+            if row is None:
+                out.append((rev, ident, "doesn't say which other commands do the same job, or that none does"))
+            elif isinstance(row, str):
+                if not (row.lower().startswith("none:") and len(row) > 20):
+                    out.append((rev, ident, 'says neither which commands do the same job nor "none: " and why'))
+            else:
+                text = cases.get((rev, ident), "")
+                out += [(rev, ident, f"its case never tries {name}") for name in row if str(name) not in text]
+    return out
+
+
 if __name__ == "__main__":
-    gone = missing()
+    gone, apart = missing(), beside()
     for rev, i, t in gone:
         print(f"{rev} {i}: {t}: no case that can be run again")
-    print("Every finding listed has a case." if not gone else f"{len(gone)} without one.")
-    sys.exit(1 if gone else 0)
+    for rev, i, t in apart:
+        print(f"{rev} {i}: {t}")
+    print("Every finding listed has a case, and each fix was tried in the commands beside it." if not gone and not apart else f"{len(gone)} without a case, {len(apart)} not tried next door.")
+    sys.exit(1 if gone or apart else 0)

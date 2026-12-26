@@ -14,8 +14,8 @@ import pathlib
 import re
 import stat
 import tempfile
-import time
 import kit_day
+import kit_lock
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 QUEUE = KIT / "QUEUE.md"
@@ -175,7 +175,7 @@ def load(path=None):
 # hold it while it waits on another program that writes the queue (connector_health runs `todo` between locks).
 _held = {}      # lock key -> depth, in this process
 _after = []     # things to do once no lock is held (todo's dashboard refresh)
-LOCK_WAIT = 60  # seconds a Windows writer waits for another before giving up
+LOCK_WAIT = 60  # seconds a writer waits for another before giving up (KIT_LOCK_WAIT sets another)
 
 
 def _lock_key(path):
@@ -197,21 +197,16 @@ def _lock_file(key):
         return None  # no lock folder (a read-only Kit folder): the write still goes through its own temp file
 
 
+Busy = kit_lock.Busy          # the to-do list stayed in another program's hands past the limit
+
+
 def _acquire(f):
-    if os.name == "nt":
-        import msvcrt
-        deadline = time.monotonic() + LOCK_WAIT
-        while True:
-            try:
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                return
-            except OSError:
-                if time.monotonic() > deadline:
-                    raise OSError(f"QUEUE.md has been locked by another Kit program for {LOCK_WAIT}s")
-                time.sleep(0.1)
-    import fcntl
-    fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+    """The same on a Mac as on Windows since 1.9.7: a limit, and a line on the screen after two seconds saying what's being waited for.
+    On a Mac it used to wait as long as it took, with nothing said."""
+    wait = kit_lock.limit(LOCK_WAIT)
+    if not kit_lock.take(f, wait, "the to-do list (QUEUE.md)"):
+        raise Busy(f"QUEUE.md has been locked by {kit_lock.who(f) or 'another Kit program'} for {wait:g} seconds, so nothing was changed. Try again in a moment")
+    kit_lock.note(f)
 
 
 def holding(path=None):
@@ -750,6 +745,11 @@ def ensure_sprint_section(lines):
     at = min(h.values()) if h else len(lines)
     lines[at:at] = ["## Sprint", "", EMPTY_SPRINT, ""]
     return lines
+
+
+def plain_group(title):
+    """A roadmap's title as it's kept beside a sprint item: without the brackets that would end the note it's in."""
+    return re.sub(r"[()\[\]]", "", str(title or "")).strip()
 
 
 def roadmap_subitems(lines):

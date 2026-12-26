@@ -53,8 +53,8 @@ LATEST = kd.BRIEFS / "heatmap-latest.json"
 
 
 def setting(name, default):
-    m = re.search(rf'^{name}="([^"]*)"', kd.read(kd.CONFIG), re.M)
-    return m.group(1).strip() if m and m.group(1).strip() else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kd.CONFIG, name, default, env=False)
 
 
 def asks(body):

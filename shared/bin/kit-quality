@@ -8,6 +8,10 @@
   kit-quality --days N               the window it must recur in (default 90)
   kit-quality --root DIR             a library root other than the one in library.md
   kit-quality --today YYYY-MM-DD     pretend it's another day (for checks and tests)
+  kit-quality ask KIND [--set "YOUR OWN QUESTION"] | heard KIND "WHAT THEY SAID" [--about DOCUMENT] | asks
+                                     one question for feedback (1.9.7): a different short question for each kind of
+                                     deliverable (ia, gds, deck, memo, diagram, roadmap, status, estimate, minutes, review),
+                                     the answers you were given, and what keeps coming up in them
 
 Input: the reviewer's review notes in the library, artifacts/<project>/reviews/*.md. Each note has
 a "Findings" table, the format reviewer.md sets out (the red team's, threat modeler's, and standards
@@ -221,6 +225,10 @@ def append(path, header, blocks):
 
 
 def main(argv):
+    if argv[:1] and argv[0] in ("ask", "heard", "asks"):      # 1.9.7: one question for feedback
+        import kit_archrecords
+        import kit_desk
+        return kit_desk.call("kit-quality", kit_archrecords.cmd_ask, list(argv))
     ap = argparse.ArgumentParser(prog="kit-quality", description=__doc__.split("\n")[0])
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-write", action="store_true")

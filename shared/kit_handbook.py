@@ -7,7 +7,8 @@ an index: each page, what's on it, and the commands it covers.
   split(text, had={})     (the shorter KIT.md, {page: text}, [(title, page)] that moved). HAD is the pages there already: a part moved
                           again takes the place of the one with its title, and one that's new to a page goes at its end
   parts(text)             [(title or "", block)] of the "What you keep" section
-  problems(text, pages)   an index and its pages that don't agree: a page that's missing, or a part in both
+  problems(text, pages)   an index and its pages that don't agree: a page that's missing, a part in both, or a line of the index that
+                          doesn't say what's on its page now
 
 Nothing is reworded and nothing is dropped: `split` checks that itself. Standard library only.
 """
@@ -33,6 +34,7 @@ PAGES = [
     ("architecture", "Architecture work", r"vendor|cost-of-delay|digest|radar|technical debt|stakeholders|cmdb|recovery|fitness|principles|revisit|rehears|ppm express"),
     ("kit", "Kit itself", r"sandbox|health, reviews|readiness, agents|brief's own sections|second opinion|model lane|self-test|new connector tools"),
 ]
+LEAST = 400            # characters a move has to save to be worth offering: about a hundred tokens
 HEAD = ("# {about}\n\nPart of Kit's handbook, kept apart from KIT.md so it's read only when it's needed. Everything in KIT.md holds here too.\n\n")
 
 
@@ -138,6 +140,9 @@ def problems(text, pages):
         return out + ['KIT.md has no "What you keep" section']
     for n, body in sorted(pages.items()):
         out += [f"{t!r} is in KIT.md and in desks/{n}.md" for t, _b in read_page(body) if t in here]
+    line = lambda t: {m.group(1): ln for ln in t.splitlines() for m in [re.match(r"- \*\*`desks/([a-z-]+)\.md`\*\*", ln)] if m}  # noqa: E731
+    now, want = line(text), line(index({n: b for n, b in pages.items() if n in {x for x, _a, _r in PAGES}}, "x"))
+    out += [f"KIT.md's line for desks/{n}.md doesn't say what's on that page now" for n in sorted(now) if n in want and now[n] != want[n]]    # 1.9.7
     return out
 
 
@@ -168,7 +173,24 @@ def cmd(argv):
     by = {}
     for t, p in moved:
         by.setdefault(p, []).append(t)
-    print(f"KIT.md: {len(text) / 1000:.0f} KB now, {len(short) / 1000:.0f} KB after, about {(len(text) - len(short)) / 4000:.0f},000 tokens less in every session.")
+    saved = len(text) - len(short)
+    if saved < LEAST:
+        # A move that saves nothing isn't offered (1.9.7): a part as short as the line the index gains for it, or only the index written
+        # again. It was offered all the same, as "about 0,000 tokens less in every session".
+        if moved:
+            print(f"KIT.md is {len(text) / 1000:.0f} KB. {desk.plural(len(moved), 'part')} could go to a desk's page ({'; '.join(re.sub(r' *[(].*', '', t) for t, _p in moved[:6])}), "
+                  f"but KIT.md would be {'no shorter' if saved <= 0 else f'only {saved} characters shorter'} for it, so nothing is moved.")
+            return 0
+        bad = problems(text, had)
+        if not bad:
+            print(f"KIT.md is {len(text) / 1000:.0f} KB, and nothing in it belongs on a desk's page.")
+            return 0
+        print("Nothing in KIT.md belongs on a desk's page, but its list of the pages is behind them:\n  " + "\n  ".join(bad))
+        if not yes:
+            print("Nothing was changed. --yes writes the list again; nothing moves.")
+            return 1
+    else:
+        print(f"KIT.md: {len(text) / 1000:.0f} KB now, {len(short) / 1000:.0f} KB after, about {saved / 4:,.0f} tokens less in every session.")
     for p, ts in by.items():
         print(f"  desks/{p}.md: " + "; ".join(re.sub(r"\s*\(.*", "", t) for t in ts))
     if not yes:

@@ -33,6 +33,18 @@
                                    The time is needed when a day has two of them, and the delegate's name when only
                                    some have authority (1.8.47).
 
+  kit-meetprep where [--within MINUTES] [--brief] [--json FILE | --ics FILE]
+                                   where the meeting really is (1.9.7): a room, link, or dial-in that changed since Kit first
+                                   saw the meeting, with the old one struck out. --within 60 is the hour before
+  kit-meetprep aim "MEETING" "ANSWER" [--on DAY] | aim got "MEETING" yes|no | aim
+                                   the one thing you need from a meeting (1.9.7): written before it, asked about after it,
+                                   and the meetings that keep ending without one
+  kit-meetprep twice [--days 7]    someone you'll see twice in a week (1.9.7): both meetings and the topics on your list that
+                                   name them, so one can shrink or go
+  kit-meetprep unreviewed [--days 60] [--brief] [--snapshot FILE] [--json FILE | --ics FILE]
+                                   a milestone with no review booked (1.9.7): go-lives, cutovers, and releases among the
+                                   key dates in the saved PPM Express snapshot with no design review on your calendar before
+                                   them. It only reads what's saved: nothing is asked of PPM Express
   kit-meetprep purpose [--days 7] [--write]
                                    invitations that don't say why (1.9.6): no reason, no decision, or no time to prepare.
                                    --write drafts a short note to each organizer; nothing is sent. It reads your calendar
@@ -290,7 +302,8 @@ BOARD_DATES = kd.CONTEXT / "board-dates.md"
 
 
 def number(key, default):
-    raw = os.environ.get(key) or (re.search(rf'^\s*{key}="?(\d+)"?', kd.read(kd.CONFIG), re.M) or [None, ""])[1]
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    raw = kit_runconfig.at(kd.CONFIG, key, "")
     return int(raw) if str(raw).isdigit() else default
 
 
@@ -874,6 +887,14 @@ def cmd_lengths(args):
 
 
 def main(argv):
+    if argv[:1] == ["unreviewed"]:                         # 1.9.7: a milestone with no review booked
+        import kit_archrecords
+        import kit_desk
+        return kit_desk.call("kit-meetprep", kit_archrecords.cmd_unreviewed, argv[1:])
+    if argv and argv[0] in ("where", "aim", "twice"):      # 1.9.7
+        import kit_day_more
+        import kit_desk
+        return kit_desk.call("kit-meetprep", getattr(kit_day_more, "cmd_" + argv[0]), argv[1:])
     if argv and argv[0] == "purpose":                     # 1.9.6
         import kit_desk
         import kit_purpose

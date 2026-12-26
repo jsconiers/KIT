@@ -175,7 +175,11 @@ try:
         for f, v in (("mode", mode), ("shares", shares), ("pid", str(pid)), ("started", str(int(time.time()) - 60))):
             (d / f).write_text(v + "\n")
         return d
-    lock_for(".run.lock", "morning", "brief calendar", os.getpid())
+    (tmp / "standin").mkdir(exist_ok=True)
+    (tmp / "standin/run.sh").write_text("import time\ntime.sleep(120)\n")          # a run is known by its program since 1.9.7, so one stands in
+    standin = subprocess.Popen([sys.executable, str(tmp / "standin/run.sh")])
+    time.sleep(.3)
+    lock_for(".run.lock", "morning", "brief calendar", standin.pid)
     check(kit_runs.in_the_way(kit, "mine") is None and kit_runs.in_the_way(kit, "journal") is None and kit_runs.in_the_way(kit, "open").mode == "morning"
           and kit_runs.in_the_way(kit, "morning") is not None and kit_runs.in_the_way(kit, "unlisted") is not None, "a run waits only for one it shares something with")
     lock_for(".run.lock.gone", "gone", "x", 999999)
@@ -183,6 +187,8 @@ try:
     check("Going: the morning run" in o and "gone run's lock was left behind" in o, "kit-tasks shows each run going", o)
     for d in (".run.lock", ".run.lock.gone"):
         shutil.rmtree(logs / d)
+    standin.kill()
+    standin.wait()
     # ---- follow and stop
     if not WIN:
         child = tmp / "child.txt"

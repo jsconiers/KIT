@@ -52,7 +52,6 @@ import atexit
 import contextlib
 import copy
 import datetime as dt
-import errno
 import hashlib
 import json
 import os
@@ -123,49 +122,37 @@ def previous(path):
     return path.with_name(path.name + ".prev")
 
 
+# The list of files Kit couldn't read is kept by kit_read (1.9.7), which reads files for the commands that aren't desks: this module
+# asks it, and nothing below a ledger has to load one.
+def _noted():
+    import kit_read
+    return kit_read
+
+
 def _problems_file(kit=None):
-    return pathlib.Path(kit or kit_dir()) / PROBLEMS
+    return _noted().noted_file(kit or kit_dir())
 
 
 def _read_problems(kit=None):
-    try:
-        got = json.loads(_problems_file(kit).read_text(encoding="utf-8"))
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return _noted().noted(kit or kit_dir())
 
 
 def _write_problems(data, kit=None):
-    f = _problems_file(kit)
-    try:
-        if not data:
-            if f.exists():
-                f.unlink()
-            return
-        f.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".ledger-problems.", suffix=".tmp", dir=str(f.parent))
-        with os.fdopen(fd, "w", encoding="utf-8") as out:
-            json.dump(data, out, indent=1)
-        os.replace(tmp, f)
-    except OSError:
-        pass  # the note is a convenience for doctor.py; the error itself already stopped the command
+    _noted().keep_noted(data, kit or kit_dir())
 
 
 def note(path, why, desk, kit=None):
     """Note a ledger Kit couldn't read, for doctor.py (its path, why, and since when; never its contents)."""
-    data = _read_problems(kit)
-    key = _rel(path, kit)
-    old = data.get(key) or {}
-    data[key] = {"why": why, "desk": desk, "since": old.get("since") or dt.datetime.now().strftime("%Y-%m-%d %H:%M")}
-    _write_problems(data, kit)
+    _noted().note_path(path, why, desk, kit or kit_dir())
 
 
 def _clear(path):
-    if not _problems_file().exists():
-        return
-    data = _read_problems()
-    if data.pop(_rel(path), None) is not None:
-        _write_problems(data)
+    _noted().forget_path(path, kit_dir())
+
+
+def forget(path, kit=None):
+    """A file that reads again comes off the list."""
+    _noted().forget_path(path, kit or kit_dir())
 
 
 def _fail(path, why, desk):
@@ -194,7 +181,7 @@ def check(path, expect=dict):
     if not raw.strip():
         return False, "is empty"
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = json.loads(raw.decode("utf-8-sig"))      # a file saved by a Windows editor may start with its mark (1.9.7)
     except UnicodeDecodeError:
         return False, "isn't UTF-8 text"
     except ValueError as e:
@@ -221,7 +208,7 @@ def load(path, default, expect=dict, desk="", for_update=False, wait=None):
     if not raw.strip():
         _fail(path, "is empty", desk)
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = json.loads(raw.decode("utf-8-sig"))
     except UnicodeDecodeError:
         _fail(path, "isn't UTF-8 text", desk)
     except ValueError as e:
@@ -276,35 +263,11 @@ def _gate_file(desk, kit=None):
     return _locks(kit) / ("desk-" + hashlib.sha1(desk.encode("utf-8")).hexdigest()[:16] + ".lock")
 
 
-_BUSY = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, getattr(errno, "EDEADLK", 35), getattr(errno, "EDEADLOCK", 36))
-
-
-def _take(f, wait):
+def _take(f, wait, what=""):
     """Lock the open file f: True once it's ours, False when `wait` seconds run out (None: wait as long as it
     takes). Another holder is waited out; any other failure is raised."""
-    if wait is None and os.name != "nt":
-        import fcntl
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-        return True
-    deadline = None if wait is None else time.monotonic() + wait
-    pause = 0.02
-    while True:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return True
-        except OSError as e:
-            if e.errno not in _BUSY:
-                raise
-            if deadline is not None and time.monotonic() >= deadline:
-                return False
-            time.sleep(pause)
-            pause = min(pause * 2, 0.25)
+    import kit_lock          # Kit's one lock (1.9.7): the same limit on both systems, and a word on the screen after two seconds of waiting
+    return kit_lock.take(f, wait, what or "a record another Kit command is saving")
 
 
 def _open_lock(lock):
@@ -358,7 +321,7 @@ def _lock(path, wait=None, kit=None, desk=""):
         return
     asked = got = time.monotonic()
     try:
-        ok = _take(f, wait)
+        ok = _take(f, wait, f"{_rel(path)}, which another Kit command is saving")
         got = time.monotonic()
         if not ok:
             raise _busy(path, desk, wait)

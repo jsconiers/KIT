@@ -46,6 +46,7 @@ def sh(*a, cwd=R):
 for d in ("kit/agents", "shared/bin", "platform/mac", "platform/windows", "docs"):
     (R / d).mkdir(parents=True)
 shutil.copy2(REPO / "shared/bin/kit-release", R / "shared/bin/kit-release")
+shutil.copy2(REPO / "shared/kit_runconfig.py", R / "shared/kit_runconfig.py")          # Kit's one reader of its settings (1.9.7)
 (R / "VERSION").write_text("1.6.3\n")
 (R / "kit/KIT.md").write_text("# Kit\n")
 (R / "platform/mac/install.sh").write_text("#!/bin/bash\n")

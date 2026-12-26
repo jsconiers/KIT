@@ -8,7 +8,6 @@ is kept, never its words. Standard library only.
 """
 import datetime as dt
 import hashlib
-import json
 import pathlib
 
 ORDER = ["Ledgers Kit can't read", "Texts held or not sent", "Changes waiting for a text-back code", "Meeting actions", "Commitments to confirm", "Held times to settle",
@@ -45,11 +44,8 @@ def pick(groups, state, day, n=3):
 
 
 def load(kit):
-    try:
-        d = json.loads((pathlib.Path(kit) / STATE).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    import kit_read                           # damaged isn't the same as none (1.9.7)
+    return kit_read.data(pathlib.Path(kit) / STATE, {}, what="so today's questions are chosen afresh", kit=kit)
 
 
 def today_s(kit, groups, day, n=3, keep=True):

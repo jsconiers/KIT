@@ -27,7 +27,6 @@ Read-only on FILE: only the copies in the sandbox folder (removed after) and the
 Nothing is sent. Exit 0 when every file rendered, 1 when one didn't, 2 a usage problem.
 """
 import argparse
-import datetime as dt
 import html
 import json
 import os
@@ -97,8 +96,10 @@ class RenderError(Exception):
     pass
 
 
-def today():
-    return dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+_SHARED = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))         # Kit's shared folder, for the helpers every command shares (1.9.7)
+if _SHARED not in sys.path:
+    sys.path.insert(0, _SHARED)
+from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
 def soffice():

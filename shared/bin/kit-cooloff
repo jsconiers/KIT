@@ -20,6 +20,10 @@ with a prompt to reread them before Kit offers them as final; releasing one open
                               outgoing drafts that promise the same thing with different dates, amounts, or counts
                               (1.9.2): the drafts in briefs/drafts and the held ones, or the files you name, side by
                               side before either goes; exit 1 when some disagree
+  kit-cooloff dates [FILE FILE ...]
+                              a weekday and a date that disagree ("Tuesday the 14th" when the 14th is a Monday), and a
+                              date the draft looks ahead to that has passed (1.9.7), in the outgoing drafts or the files
+                              you name; exit 1 when there are some. kitmail says the same before a draft opens
   kit-cooloff drop ID         let it go without opening it
   kit-cooloff buy "THING" --cost N --why "WHY YOU WANT IT" [--also "90 shipping; 40 a year insurance for 3 years"]
                   [--choices "A; B; do nothing"] [--days N]
@@ -214,7 +218,7 @@ def cmd_brief(a):
 
 
 def main(argv):
-    new = {"promises": "kit_promises.cmd_promises"}
+    new = {"promises": "kit_promises.cmd_promises", "dates": "kit_promises.cmd_dates"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

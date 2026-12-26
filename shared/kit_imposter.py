@@ -35,8 +35,8 @@ STRONG = {"gift cards", "the codes off a card", "money sent", "a payroll or bank
 
 
 def _value(text, key):
-    m = re.search(rf'^\s*{key}="?([^"\n]*)"?', text or "", re.M)
-    return m.group(1).strip() if m else ""
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.parse(text).get(key, "").strip()
 
 
 def words(name):

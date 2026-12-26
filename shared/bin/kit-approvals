@@ -4,6 +4,8 @@
 held or not sent, changes text-back proposed that wait for a code, lessons to approve, and brief tuning.
 
   kit-approvals [--json]             the page (also written to briefs/decisions-waiting.md, owner-only)
+  kit-approvals told                 one decision, every way it's told (1.9.7): each waiting item as a text, as JSON, on the
+                                     page, and out loud, from the same words; exit 1 when a telling drops or changes them
   kit-approvals brief                one line for the brief with the count, when anything is waiting
   kit-approvals three                the three most useful of them today (1.9.6): the same three all day, and one you've passed
                                      over three days running lets the next one in. The morning brief asks these instead of
@@ -230,6 +232,10 @@ def main(argv):
     if argv and argv[0] in ("-h", "--help", "help"):
         print(__doc__)
         return 0
+    if argv[:1] == ["told"]:                  # 1.9.7: one decision, every way it's told
+        import kit_desk
+        import kit_selfmore
+        return kit_desk.call("kit-approvals", lambda a: kit_selfmore.cmd_told(sys.modules[__name__], a), argv[1:])
     if argv[:1] == ["short"]:
         text = short("--personal" in argv)
         if "--write" in argv:

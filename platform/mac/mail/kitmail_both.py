@@ -47,6 +47,11 @@ import time
 HOME = pathlib.Path.home()
 INSTALL = HOME / "Claude/Agents/kit/.install"
 RUN_CONFIG = INSTALL / "shared/morning/config"
+for _top in (pathlib.Path(__file__).resolve().parents[3], INSTALL):      # Kit's shared modules (its one reader of its settings; 1.9.7): beside this
+    if (_top / "shared" / "kit_runconfig.py").is_file():                 # file's own platform folder, or in the install
+        if str(_top / "shared") not in sys.path:
+            sys.path.insert(0, str(_top / "shared"))
+        break
 LAST = INSTALL / "cache/kitmail-last-both.json"
 APPS = ("mail", "outlook")
 NAMES = {"mail": "Apple Mail", "outlook": "Outlook"}
@@ -68,21 +73,8 @@ class Fail(Exception):
 def setting(key, default=""):
     """A setting from the environment, else from Kit's config (the last KEY="value" line there wins, as when the shell
     reads it)."""
-    v = os.environ.get(key, "")
-    if v.strip():
-        return v.strip()
-    try:
-        text = RUN_CONFIG.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return default
-    found = None
-    for m in re.finditer(r"^\s*(?:export\s+)?" + re.escape(key) + r"=(.*)$", text, re.M):
-        found = m.group(1).strip()
-    if found is None:
-        return default
-    m = re.match(r"""^"([^"]*)"|^'([^']*)'""", found)
-    found = (m.group(1) if m.group(1) is not None else m.group(2)) if m else re.split(r"\s+#", found)[0]
-    return found.strip() or default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(RUN_CONFIG, key, default)
 
 
 def opt(args, name, default=None):

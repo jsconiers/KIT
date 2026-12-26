@@ -65,15 +65,8 @@ def _git(repo, *args, env=None, check=True, timeout=120, stdin=None):
 
 
 def setting(name, kit=None):
-    if os.environ.get(name):
-        return os.environ[name].strip()
-    kit = pathlib.Path(kit or os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
-    try:
-        text = (kit / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-    m = re.search(rf"^{name}=(?:\"([^\"]*)\"|'([^']*)'|(\S*))\s*$", text, re.M)
-    return next((g for g in m.groups() if g is not None), "").strip() if m else ""
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kit_runconfig.path(kit), name, "")
 
 
 def kit_id(kit=None):

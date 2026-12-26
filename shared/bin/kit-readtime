@@ -16,6 +16,10 @@ summary that runs past a page, or a section far denser than the rest, flagged. W
         a whole board pack (1.9.1): the reading time of each document and of all of them, a section that's in more than
         one counted once, and which to send early (over --early minutes) and by when
 
+  kit-readtime pace [add KIND WORDS|FILE MINUTES [--what ".."] | load FILE... [--kind KIND] [--a-day MINUTES] | drop N]
+        your real reading pace (1.9.7): a few readings you timed, by kind (a case, a textbook chapter, a paper), and a
+        pile of reading at the pace you actually keep: the quickest, the usual, and the slowest, not one hopeful number
+
 Settings (shared/morning/config): READTIME_WPM, words a minute (default 230), and READTIME_PAGE_WORDS, the words
 on a page (default 500). The level is worked out from sentence length and syllables a word, like Word's own
 readability statistics; tables count toward the reading time and are left out of the level, since their cells
@@ -47,10 +51,8 @@ class Fail(Exception):
 
 
 def setting(key, default):
-    if os.environ.get(key):
-        return os.environ[key]
-    m = re.search(rf'^{key}="?([^"\n]*)"?', kd.read(kd.CONFIG), re.M)
-    return m.group(1).strip() if m and m.group(1).strip() else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kd.CONFIG, key, default)
 
 
 def syllables(word):
@@ -190,6 +192,11 @@ def main(argv):
         import kit_desk
         import kit_archextras
         return kit_desk.call(PROG, lambda a: kit_archextras.cmd_agenda(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] == "pace":             # 1.9.7: your own pace, from readings you timed
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_readpace
+        return kit_desk.call(PROG, kit_readpace.cmd, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description="Reading time and level, by section.")
     ap.add_argument("files", nargs="*")
     ap.add_argument("--wpm", type=int)

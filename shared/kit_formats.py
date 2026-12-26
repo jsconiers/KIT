@@ -11,7 +11,9 @@ in reverse, so an older Kit finds its records the way it knows them. Which steps
   status(kit)           [(step, done)]
   before(kit, version)  the last step a Kit of VERSION knows: where to stand before going back to it
   move(kit, to, yes)    run what's needed to stand at step TO (None: all of them; 0: none). A step is all or nothing: every file is
-                        changed in memory and read back first, and a copy of each is kept in .install/backups/formats/. What it's
+                        changed in memory and read back first, and a copy of each is kept in .install/backups/formats/. Each is
+                        looked at again just before it's written: one that was saved meanwhile stops the step, with that change
+                        kept and the rest put back (1.9.7). What it's
                         about to do is written down before it starts, so one that was cut off is put back before anything else
                         is done, and never done twice. Returns
                         [(step, "up" or "down", files, [what couldn't be carried back])]
@@ -143,13 +145,28 @@ def _one(kit, step, way, record):
     names = [p.relative_to(kit).as_posix() for p, _o, _n in plan]
     kit_save.as_json(kit / DOING, {"step": step.number, "way": way, "keep": keep.relative_to(kit).as_posix(),
                                    "files": [{"path": n, "before": _sha(o), "after": _sha(w)} for n, (_p, o, w) in zip(names, plan)]}, 0o600)
+    wrote, moved = [], None
     try:
-        for p, _old, new in plan:
+        for p, old, new in plan:
+            if p.read_text(encoding="utf-8") != old:            # looked at again just before it's written (1.9.7): they were all read first, and
+                moved = p                                       # what was saved to a later one while the earlier ones were written was written over
+                break
             kit_save.text(p, new)
-        record(len(plan))
+            wrote.append((p, old, new))
+        if moved is None:
+            record(len(plan))
     except BaseException:
         recover(kit)
         raise
+    if moved is not None:                                       # its change is kept; the ones already written go back, unless they've changed too
+        kept = [p for p, _old, new in wrote if p.read_text(encoding="utf-8") != new]
+        for p, old, new in wrote:
+            if p not in kept:
+                kit_save.text(p, old)
+        (kit / DOING).unlink()
+        raise Fail(f"{moved.relative_to(kit).as_posix()} was changed while step {step.number} was converting Kit's records. That change is kept, and the others are as they were"
+                   + (f" (but {', '.join(p.name for p in kept)} changed too, and stayed as written; the copies from before are in {keep.relative_to(kit).as_posix()})" if kept else "")
+                   + "; run it again")
     (kit / DOING).unlink()
     return names
 

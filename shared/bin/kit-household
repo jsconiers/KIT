@@ -24,6 +24,37 @@ takes, and what you own, for the insurance.
   kit-household inventory [ROOM] [--print | --csv]
                                            what you own, by room, with the total and what's missing a photo or a receipt
 
+Small additions (1.9.7):
+  kit-household repair "WHAT'S BEING FIXED" --on DAY [--time "8-12"] [--who W] [--where W] [--clear "A; B"]... [--tell "..."]...
+  kit-household repair [N] [--print] | repair done N
+                                           ready for a repair visit: what to clear and by when, the shutoff that goes with it,
+                                           and a short page for the visitor
+  kit-household finish "ROOM" "WHAT" "WHICH" [--code "SW 7008"] [--on WHEN] [--from STORE] | finishes [ROOM]
+                                           which paint was it: the color, finish, or fixture in each room, and when it went in
+  kit-household room "NAME" [--to WHO] [--from DAY] [--until DAY] | room "NAME" has "THING" [--shape "..."] [--photo FILE]
+  kit-household room "NAME" back [N same|"WHAT CHANGED"] | room "NAME" --print
+                                           a furnished room, handed over: what's in it, its shape at the start, and the list for
+                                           giving it back
+  kit-household ready "ROOM" --done 14:30 [--on DAY] --step "dry 4h" --step "air 24h" ...
+                                           when can we use the room: each step counted in, from the times you give
+  kit-household storm [add charge|fill|bring|photograph|check|other "WHAT" | remove N] [--print]
+                                           before a storm: a list for this house, in order, from what you own and what you add
+  kit-household seller [ask "QUESTION" | answer N "WHAT THEY SAID" [--shutoff water|gas|power] | drop N] [--print]
+                                           what the last owner knew: questions to ask before closing; an answer can go straight
+                                           to the shutoff guide
+  kit-household manual N|"THING" [--file F | --where "the kitchen drawer" | --link URL] [--warranty-until DAY] [--warranty "..."]
+  kit-household manuals [ROOM]             one drawer of manuals: each thing's manual and warranty, and a missing serial number
+  kit-household leaving add out|back "WHAT" --before 2d | --after 1h [--me] | leaving remove N
+  kit-household leaving [--flight "DAY HH:MM"] [--back "DAY HH:MM"] [--airport-minutes 120] [--print]
+                                           leaving the house for a week: the order of things on the way out and back, each timed
+                                           from the flight, with what only you can do
+  kit-household turn "JOB" --between "A, B" | turn did "JOB" WHO [--on DAY] | turn remove "JOB" | turns
+                                           whose turn is it: shared jobs by who did each last; only the last time is kept
+  kit-household album add SCAN --album "NAME" [--page N] [--caption "..."] [--face "left: May or Fay"]...
+  kit-household album who N "left" "May" [--says WHO] | album [unsettled]
+                                           where the photo came from: a scan with its album, page, and caption, and two names
+                                           for one face until someone settles it
+
 Photos and receipts are copied into household/ in Kit's folder. No codes or passwords: a door code or an alarm code is refused
 (tell the sitter yourself). Everything here is private: readable only by you, never in Kit's history, a brief, a text, or a chat.
 Keep a printed copy, or one off this computer: an inventory that burns with the house is no use (kit-backup offsite).
@@ -359,5 +390,11 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"sitter": cmd_sitter, "shutoff": cmd_shutoff, "shutoffs": cmd_shutoffs, "part": cmd_part, "parts": cmd_parts,
-                                      "own": cmd_own, "inventory": cmd_inventory}, cmd_top, sys.argv[1:]))
+    def more(name):                           # 1.9.7: small additions, in a part of their own
+        def go(argv):
+            import kit_housemore
+            return getattr(kit_housemore, "cmd_" + name)(sys.modules[__name__], argv)
+        return go
+    cmds = {"sitter": cmd_sitter, "shutoff": cmd_shutoff, "shutoffs": cmd_shutoffs, "part": cmd_part, "parts": cmd_parts, "own": cmd_own, "inventory": cmd_inventory}
+    cmds.update({n: more(n) for n in ("repair", "finish", "finishes", "room", "ready", "storm", "seller", "manual", "manuals", "leaving", "turn", "turns", "album")})
+    sys.exit(desk.run(PROG, __doc__, cmds, cmd_top, sys.argv[1:]))

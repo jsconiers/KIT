@@ -120,8 +120,8 @@ class Stop(Exception):
 
 # ---- settings, places --------------------------------------------------------------------------------------
 def setting(key, default=""):
-    m = re.search(rf"^\s*{key}=\"?([^\"\n]*)\"?\s*$", kd.read(kd.CONFIG), re.M)
-    return os.environ.get(key) or (m.group(1).strip() if m and m.group(1).strip() else default)
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kd.CONFIG, key, default)
 
 
 def timeout():

@@ -28,6 +28,13 @@
   kit-settings profile on NAME [--until DATE] | profile off | profile remove NAME
                                             switched on together, with the day it switches back by itself (the next
                                             brief after it); off puts each back, but one you've changed since stays
+  kit-settings changed [--json]             what you've changed from the defaults (1.9.7): each setting that isn't as Kit ships it,
+                                            what the default is, since when (the day the page or a profile changed it, else the day
+                                            Kit first saw the value), and why (what you said with `why`, a profile that's on, or the
+                                            note after it on its line); then the settings that no longer do anything: on a line
+                                            of the config, and read by nothing of Kit's
+  kit-settings why KEY ["REASON"]           say why a setting is what it is; with no reason, forget the one you gave. Kept beside
+                                            the settings, never in the config
   kit-settings look KEY=VALUE...            what a change would do, before you make it (1.8.49): what each place would get of the
                                             last brief, now and with the change, and the sections it turns on or off
   kit-settings desks [--all] [--json]       everything that puts a section in the brief (1.8.49), yours and Kit's: on or off
@@ -74,16 +81,11 @@ PLACEHOLDERS = {"you@example.com", "+15555550123", ""}
 # --- config file ------------------------------------------------------------------------------
 
 def read():
-    cfg = {}
-    if CONFIG.exists():
-        for line in CONFIG.read_text(encoding="utf-8").splitlines():
-            m = re.match(r'\s*([A-Z_][A-Z0-9_]*)=(.*)$', line)
-            if m:
-                v = m.group(2).strip()
-                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                    v = v[1:-1]
-                cfg[m.group(1)] = v
-    return cfg
+    shared = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))       # Kit's shared folder: this command is in its bin
+    if shared not in sys.path:
+        sys.path.insert(0, shared)
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return dict(kit_runconfig.read(CONFIG))
 
 
 def ensure_config():
@@ -547,6 +549,53 @@ def cmd_desks(args):
     return 0
 
 
+def cmd_changed(args):
+    """What you've changed from the defaults, since when and why; and the settings that no longer do anything (kit_settings_changed)."""
+    import datetime as dt
+    import json
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    import kit_settings_changed as kc
+    as_json = "--json" in args
+    if [a for a in args if a != "--json"]:
+        sys.exit("kit-settings changed [--json]")
+    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    rows, dead = kc.rows(KIT, today), kc.dead(KIT)
+    if as_json:
+        print(json.dumps({"changed": rows, "no_longer": dead}, indent=1))
+        return 0
+
+    def day(iso):
+        return dt.date.fromisoformat(iso).strftime("%d-%b-%Y") if iso else ""
+    if not rows:
+        print("Every run setting is as Kit ships it.")
+    else:
+        print(f"{len(rows)} setting{'s' if len(rows) != 1 else ''} changed from the default, the newest first:")
+    for r in rows:
+        when = f"since {day(r['since'])}" + (f" ({r['how']})" if r["how"] else "") if r["since"] else r["how"]
+        print(f"  {r['name']} = {r['value'] or '(nothing)'}" + (f"   (default: {r['default'] or 'nothing'})" if r["default"] is not None else ""))
+        print(f"      {when}" + (f"; why: {r['why']}" if r["why"] else "; no reason given (kit-settings why " + r["name"] + ' "...")'))
+    if dead:
+        print(f"\n{len(dead)} setting{'s' if len(dead) != 1 else ''} in the config that no longer do{'es' if len(dead) == 1 else ''} anything:")
+        for d in dead:
+            print(f"  {d['name']} (line {d['line']}): {d['why']}")
+        print("Nothing was changed. A line can come out of the config by hand; kit-undo keeps what the file was.")
+    return 0
+
+
+def cmd_why(args):
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    import kit_settings as ks
+    import kit_settings_changed as kc
+    if not args:
+        sys.exit('kit-settings why KEY "REASON" (no reason: forget the one you gave)')
+    key = args[0].upper()
+    if key not in {s["name"] for s in ks.config_settings(KIT)}:
+        sys.exit(f"kit-settings: no run setting {key} (kit-settings show --all)")
+    said = kc.why(KIT, key, " ".join(args[1:]))
+    print(f"{key}: {said}" if said else f"{key}: no reason kept.")
+    return 0
+
+
 def main(argv):
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
@@ -574,6 +623,10 @@ def main(argv):
         return cmd_ui(rest)
     if cmd == "profile":
         return cmd_profile(rest)
+    if cmd == "changed":
+        return cmd_changed(rest)
+    if cmd == "why":
+        return cmd_why(rest)
     if cmd == "look":
         return cmd_look(rest)
     if cmd == "desks":

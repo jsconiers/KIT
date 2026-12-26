@@ -16,6 +16,12 @@ and what each serves at which address, with driver updates flagged and Kit's loc
   kit-homelab unserve NAME SERVICE
   kit-homelab speed NAME MODEL TOKENS_A_SECOND [--job chat|code|batch|summarize|embed|vision] [--on DATE]
   kit-homelab best [MODEL|JOB] [--json]  which machine runs a model or a job best, from the speeds you've measured (1.9.1)
+  kit-homelab draw [NAME --watts N [--idle N] [--db N]] [--circuit 15] [--volts 120] [--cooling BTU]
+                                         what will it draw (1.9.7): the machines' power, heat, and noise against the room's
+                                         circuit (80% of the breaker for a load that runs for hours), and its cooling
+  kit-homelab trial MODEL JOB good|ok|poor [--note TEXT] [--on DATE] | trials [JOB]
+                                         a model for the job (1.9.7): which of your models did best at each kind of work,
+                                         by your own trials
   kit-homelab check [NAME] [--timeout 5] ask each service what it serves now (GET /v1/models, or Ollama's /api/tags):
                                          up or down, and its models, kept with the time of the check
   kit-homelab drivers [latest NAME VERSION [--source URL] | refresh]
@@ -68,10 +74,8 @@ class Fail(Exception):
 
 
 def setting(key, default=""):
-    if os.environ.get(key):
-        return os.environ[key]
-    m = re.search(rf'^{key}="?([^"\n]*)"?', kd.read(kd.CONFIG), re.M)
-    return m.group(1).strip() if m and m.group(1).strip() else default
+    import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
+    return kit_runconfig.at(kd.CONFIG, key, default)
 
 
 def prepare():
@@ -174,6 +178,11 @@ def apply_fields(m, a, adding=False):
 
 def fetch_json(url, timeout, direct=False):
     """GET url as JSON. direct: straight to the address, never through a proxy (the lab's own services)."""
+    try:                                      # one list of the places Kit may reach (1.9.7); the lab's own addresses are your network
+        import kit_places
+        kit_places.check(url, "the lab")
+    except ImportError:
+        pass
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "kit-homelab"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if direct else urllib.request.build_opener()
     with opener.open(req, timeout=timeout) as r:
@@ -558,6 +567,11 @@ def cmd_brief(a):
 
 
 def main(argv):
+    if argv and argv[0] in ("draw", "trial", "trials"):  # 1.9.7
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_labmore
+        return kit_desk.call(PROG, lambda a: getattr(kit_labmore, "cmd_" + argv[0])(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("speed", "best"):           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

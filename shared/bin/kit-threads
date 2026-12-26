@@ -12,10 +12,13 @@ the answers side by side, says where they conflict and who decides, and keeps th
   kit-threads tell N                        a draft for each conversation that heard something else. Never sent
   kit-threads unanswered FILE|-             a request of yours with several parts, and which are still open after the replies (1.9.5). FILE is
                                             the thread as kitmail prints it; it goes by words, and nothing is kept
+  kit-threads no "THE REQUEST" --why "THE REASON YOU GAVE" [--to WHO] [--on DAY] | no | no like "IT, IN NEW WORDS" | no N drop
+                                            what you said no to (1.9.7), with the reason you gave. When it comes back in new words
+                                            (no like, and every `new`), you see what you told them last time
   kit-threads brief                         the brief's lines: counts only
   kit-threads drop N
 
-Kept in threads/threads.json in Kit's folder, for you alone. Kit doesn't read your mail for this: you link what you've seen.
+Kept in threads/threads.json (and what you declined in threads/declined.json) in Kit's folder, for you alone. Kit doesn't read your mail for this: you link what you've seen.
 """
 import pathlib
 import sys
@@ -66,6 +69,9 @@ def cmd_new(argv):
     desk.save(DATA, d, PROG)
     n = d["requests"][-1]["id"]
     print(f"{n}. {what} ({who} decides). Link each conversation: {PROG} link {n} \"SUBJECT\" --with WHO --said \"...\"")
+    import kit_day_more
+    for line in kit_day_more.said_no_before(what):          # it's come back in new words (1.9.7)
+        print(line)
     return 0
 
 
@@ -182,6 +188,11 @@ def cmd_unanswered(argv):
     return kit_unanswered.cmd(argv)
 
 
+def cmd_no(argv):
+    import kit_day_more
+    return kit_day_more.cmd_no(argv)
+
+
 def cmd_list(argv):
     desk.done(argv, PROG)
     rows = [r for r in load()["requests"] if not r["closed"]]
@@ -206,4 +217,4 @@ if __name__ == "__main__":
     if args and args[0].isdigit():
         args = ["show"] + args
     sys.exit(desk.run(PROG, __doc__, {"new": cmd_new, "link": cmd_link, "show": cmd_show, "settle": cmd_settle, "recorded": cmd_recorded, "tell": cmd_tell,
-                                      "brief": cmd_brief, "drop": cmd_drop, "unanswered": cmd_unanswered}, cmd_list, args))
+                                      "brief": cmd_brief, "drop": cmd_drop, "unanswered": cmd_unanswered, "no": cmd_no}, cmd_list, args))

@@ -11,6 +11,10 @@
                                                   each arrow's data class, encryption, and control, and the ones with
                                                   none (1.9.2)
 
+  kit-diaglint env DIAGRAM... [--is production] | env clear "A SHARED SERVICE" | env cleared
+                                                  a test label on a production drawing (1.9.7): boxes that name another
+                                                  environment than the drawing's, or a drawing that names none; a shared
+                                                  service you've cleared may sit on any
   kit-diaglint arrows DIAGRAM...                  arrows with no purpose, no direction, or no interface named, with the
                                                   box at each end (1.9.3)
 
@@ -710,7 +714,7 @@ def render(result):
 
 
 def main(argv):
-    new = {"single": "kit_archsys.cmd_single", "flows": "kit_archsys.cmd_flows", "arrows": "kit_archlists.cmd_arrows"}
+    new = {"single": "kit_archsys.cmd_single", "flows": "kit_archsys.cmd_flows", "arrows": "kit_archlists.cmd_arrows", "env": "kit_archmore.cmd_env"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

@@ -5,6 +5,9 @@
         an answer you've reviewed to a question you keep getting (1.9.2), with when to check it again
   kit-answers kept [TOPIC|N] [--drop N] [--brief]
         the kept answers by topic, the most asked first; the ones past their check date are marked
+  kit-answers faq [--min 3] [--topic T] [--write]
+        before they ask twice (1.9.7): the kept answers asked for three times or more, as one page to send; --write drafts it.
+        One past its check date is marked, and the exit is 1
   kit-answers match "WHAT THEY ASKED" [--draft]
         the kept answer that fits, or that none does and how often it has come up. --draft writes it as a draft
   kit-answers propose (--text FILE | --mail FILE.eml | --image FILE | --stdin) [--project P] [--source "WHERE"]
@@ -493,7 +496,7 @@ def cmd_drop(a):
 
 
 def main(argv):
-    new = {"keep": "kit_promises.cmd_keep", "kept": "kit_promises.cmd_kept", "match": "kit_promises.cmd_match"}
+    new = {"keep": "kit_promises.cmd_keep", "kept": "kit_promises.cmd_kept", "match": "kit_promises.cmd_match", "faq": "kit_archmore.cmd_faq"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk
