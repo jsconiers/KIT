@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.9.7] - 2026-12-25
 
 ### Fixed
 The 1.9.6 review's findings that are in the public Kit. Each has a case in `tests/test_review_196.py`, and each case is also tried in the
