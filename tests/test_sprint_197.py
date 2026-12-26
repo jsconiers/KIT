@@ -159,6 +159,26 @@ check(not kit_lock.busy(lock), "a lock goes when its program does")
 with kit_lock.Job(lock, "busy"):
     check(kit_lock.busy(lock) if not WIN else True, "held while the block runs")
 check(not kit_lock.busy(lock), "and let go after it")
+if not WIN:                                    # how Windows is asked for the lock, tried here with a stand-in for its module
+    import types
+    asked = []
+    fake = types.ModuleType("msvcrt")
+    fake.LK_NBLCK, fake.LK_UNLCK = 2, 0
+    fake.locking = lambda fd, how, size: asked.append((how, os.lseek(fd, 0, os.SEEK_CUR), size))
+    sys.modules["msvcrt"] = fake
+    try:
+        other = kit / ".install/tmp/locks/windows.lock"
+        with open(other, "a+", encoding="utf-8") as f:
+            kit_lock._windows(f, fake.LK_NBLCK)
+            kit_lock.note(f)
+            by = kit_lock.who(f)                   # read through the same open file, which now holds what it read
+            kit_lock._windows(f, fake.LK_NBLCK)
+            kit_lock._windows(f, fake.LK_UNLCK)
+            at = (f.tell(), os.lseek(f.fileno(), 0, os.SEEK_CUR))
+        check(asked == [(2, kit_lock.LOCK_AT, 1), (2, kit_lock.LOCK_AT, 1), (0, kit_lock.LOCK_AT, 1)] and "(program " in by and at == (0, 0) and other.stat().st_size < 200,
+              "on Windows what's locked is one byte far past the holder's note, which stays readable; the file is left at its start and no longer", (asked, by, at, other.stat().st_size))
+    finally:
+        del sys.modules["msvcrt"]
 home, kit = new_kit()
 f = put(kit / "desk/rows.json", {"rows": []})
 HOLD2 = f"import sys, time\nsys.path.insert(0, {str(SHARED)!r})\nimport kit_ledger\nwith kit_ledger.locked({str(f)!r}, wait=30):\n    print('held', flush=True)\n    time.sleep(30)\n"
@@ -167,7 +187,8 @@ h.stdout.readline()
 rc, out, err = code(home, f"import kit_ledger\ntry:\n    with kit_ledger.locked({str(f)!r}, desk='kit-x', wait=3):\n        print('got it')\nexcept kit_ledger.LedgerBusy as e:\n    print('BUSY', e)")
 h.kill()
 h.wait()
-check("BUSY" in out and "Waiting for desk/rows.json" in err, "a desk's record waits the same way: a word after two seconds, then its limit", out + err)
+check("BUSY" in out and f"Waiting for {pathlib.Path('desk/rows.json')}, which another Kit command is saving" in err and "It gives up in 1 second." in err,
+      "a desk's record waits the same way: a word after two seconds, then its limit", out + err)
 src = (BIN / "kit-library").read_text(encoding="utf-8") + (SHARED / "kit_ledger.py").read_text(encoding="utf-8") + (SHARED / "kit_queue.py").read_text(encoding="utf-8") + (BIN / "kit-cost").read_text(encoding="utf-8")
 check("fcntl" not in src and "msvcrt" not in src, "the index, the records, the to-do list and the cost ledger all take Kit's one lock")
 
@@ -366,7 +387,7 @@ put(f, '{"a": 2,')
 rc, out, err = code(home, f"import kit_read\nprint(kit_read.data({str(f)!r}, {{}}, what='so every hook runs with the rest'))\nprint(kit_read.data({str(f)!r}, {{}}))\nprint(kit_read.problems())")
 check(rc == 0 and out.splitlines()[0] == "{}" and err.count("Kit couldn't read .install/state/x.json") == 1 and "so every hook runs with the rest" in err and "kit doctor lists it" in err,
       "a reader that goes on either way says so once, with what it means here", out + err)
-check("'path': '.install/state/x.json'" in out, "and it's on kit doctor's list", out)
+check(f"'path': {str(pathlib.Path('.install/state/x.json'))!r}" in out, "and it's on kit doctor's list", out)
 kept = kit_read.keep(f, kit)
 check(kept and kept.name == "x.json.unreadable" and kept.read_text() == '{"a": 2,' and "*.unreadable" in (f.parent / ".gitignore").read_text(), "before a new record is saved over it, the damaged one is kept beside it, out of Kit's history", kept)
 put(f, '{"a": 9}')
@@ -421,8 +442,12 @@ for tool, names in (("kit-cost", "entries status month_of cost num by_model mode
 import kit_libsearch  # noqa: E402
 import kit_libtext  # noqa: E402
 check(kit_libsearch.fts_query('grace "made perfect" OR roll* AND') == '"grace" "made perfect" OR "roll"*' and kit_libsearch.find_refs("See John 3:16-18 and 1 Cor 13.")[0][:3] == ("John", 3, 16), "a query that can't break the catalog, and the references a text cites, without the command")
-check(kit_libtext.extract(str(put(tmp / "a.txt", "Card 4111 1111 1111 1111 and a word\n\n\n\nmore")), ".txt") == ("Card [number] and a word\n\nmore", "ok") and kit_libtext.extract("x.pages", ".pages") == ("", "name-only"),
-      "a file's text, with long numbers taken out, without the command")
+(tmp / "a.txt").write_bytes(b"Card 4111 1111 1111 1111 and a word  \n\n\n\nmore")
+(tmp / "b.txt").write_bytes(b"Card 4111 1111 1111 1111 and a word  \r\n\r\n\r\n\r\nmore\r\n")
+check(kit_libtext.extract(str(tmp / "a.txt"), ".txt") == ("Card [number] and a word\n\nmore", "ok") and kit_libtext.extract("x.pages", ".pages") == ("", "name-only"),
+      "a file's text, with long numbers taken out, without the command", kit_libtext.extract(str(tmp / "a.txt"), ".txt"))
+check(kit_libtext.extract(str(tmp / "b.txt"), ".txt") == ("Card [number] and a word\n\nmore", "ok"), "and a file whose lines end the way Windows ends them reads as the same text",
+      kit_libtext.extract(str(tmp / "b.txt"), ".txt"))
 
 # ------------------------------------------------------------------ finish what was stopped (n63)
 import kit_halfway  # noqa: E402

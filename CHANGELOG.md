@@ -35,6 +35,17 @@ neighboring commands that do the same job (`tests/review-beside.json`): the revi
 - `kit-commands handbook` no longer offers a move that would save nothing, and a stale line in the handbook's index is said and rewritten.
 - `kit-library index` stopped with a traceback at one file whose name had bytes that aren't text (a file from an older system, on a disk
   that keeps such names). That file is left out and named, and the rest are read.
+- On Windows a lock never said which program had it. Windows lets nobody else read the part of a file that's locked, and the holder's
+  name was in that part; what's locked there is now one byte far past the name. A wait with a second left says "1 second".
+- `kit-library` read a text file saved on Windows, whose lines end differently, with its runs of blank lines left in. It reads as the same
+  text on every system.
+- `kit-selftest moved`, new in this release, showed only the end of an old path that had a space in it, could take this Kit's own folder
+  for an old one, and with `--from` missed a settings line when the old folder's name had an accented letter. A path is read whole;
+  the settings file and scheduled jobs are read the way they spell their own text; Windows paths are read; a link on the web isn't a folder.
+- GitHub's Windows job counted only the last test file of one of its steps (the step has been that way since 1.9.3), so four cases
+  from the earlier reviews fail on Windows and nobody saw: `S05`, `T37`, `V10`, and `V20`. Every file of that step counts now. The
+  four aren't fixed yet: `tests/review_cases.py` names them, they still run there and show as open, and anything else that fails
+  there fails the job. This release's own step stopped at its first failing file; it runs all eleven and names each that failed.
 
 ### Changed
 Parts that many commands had each written for themselves are now written once.

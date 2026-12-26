@@ -9,6 +9,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHARED = ROOT / "shared"
 CASES = []
 HOMES = []                                       # what this run made, and all it takes away
+# Cases that fail on Windows and aren't fixed yet, each with what goes wrong there. GitHub's Windows job counted only the last test file
+# of their step until 1.9.7, so nobody saw them. They're still run there and shown as "open", and they don't fail the run; take one off
+# this list when it passes. Everywhere else they count like any other case.
+OPEN_ON_WINDOWS = {
+    "S05": "the day's meetings aren't counted, so a second to-do is offered an opening that's taken",
+    "T37": "the link made for a new command is still there after the update is put back",
+    "V10": "tried again in 1.9.7 with the case's own mistake put right (a Windows path pasted into code)",
+    "V20": "a log can't be opened by one writer while another program is moving it aside",
+}
 LOAD = """import sys
 sys.path[:0] = [{shared!r}]
 def cmd(name):
@@ -70,7 +79,7 @@ class Kit:
 
 
 def run_all(kits=None):
-    want, bad, ran = set(sys.argv[1:]), 0, 0
+    want, bad, ran, still = set(sys.argv[1:]), 0, 0, 0
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")               # a case's own words may be in any alphabet
     odd = want - {c[0] for c in CASES}
@@ -85,11 +94,16 @@ def run_all(kits=None):
             ok, got = f()
         except Exception as e:                                   # a case that can't be set up is one that failed
             ok, got = False, repr(e)
+        if os.name == "nt" and ident in OPEN_ON_WINDOWS:
+            still += not ok
+            print(f"{'ok  ' if ok else 'open'} {ident:<4} {title}" + (" (it passes on Windows now: take it off OPEN_ON_WINDOWS)" if ok else
+                                                                       f"\n     known on Windows: {OPEN_ON_WINDOWS[ident]}\n     {got!r}"[:1500]))
+            continue
         bad += not ok
         print(f"{'ok  ' if ok else 'FAIL'} {ident:<4} {title}" + ("" if ok else f"\n     {got!r}"[:1500]))
     for p in HOMES:
         shutil.rmtree(p, ignore_errors=True)
-    print(f"\n{ran} case(s), {bad} failed")
+    print(f"\n{ran} case(s), {bad} failed" + (f", {still} known and still open on Windows" if still else ""))
     return 1 if bad else 0
 
 

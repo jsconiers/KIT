@@ -366,8 +366,8 @@ def cut(p, *a, **kw):
 sys.stdout.flush()
 if '--cut' in sys.argv or True:
     import subprocess
-    subprocess.run([sys.executable, '-c', "import sys, os; sys.path.insert(0, {str(SHARED)!r}); import kit_formats as f, kit_save; r = kit_save.as_json\\n"
-                    "kit_save.as_json = lambda p, *a, **k: os._exit(0) if str(p).endswith('formats.json') else r(p, *a, **k)\\nf.move({str(k.kit)!r}, None, True)"])
+    subprocess.run([sys.executable, '-c', "import sys, os; sys.path.insert(0, {SHARED.as_posix()!r}); import kit_formats as f, kit_save; r = kit_save.as_json\\n"
+                    "kit_save.as_json = lambda p, *a, **k: os._exit(0) if str(p).endswith('formats.json') else r(p, *a, **k)\\nf.move({k.kit.as_posix()!r}, None, True)"])
 print('cut off', n())
 kit_save.as_json = real
 f.move(K, None, True)

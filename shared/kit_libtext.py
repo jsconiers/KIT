@@ -274,6 +274,7 @@ def extract(path, ext):
         raise NeedsApp(str(path))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         return "", f"error:{type(e).__name__}"
+    t = t.replace("\r\n", "\n").replace("\r", "\n")       # a file written on Windows ends its lines \r\n: read as the same lines everywhere
     t = re.sub(r"[ \t\u00a0]+\n", "\n", t)
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
     return redact(t[:MAX_CHARS]), ("ok" if t.strip() else "no-text")

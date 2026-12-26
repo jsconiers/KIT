@@ -436,37 +436,31 @@ jobs:
         run: python tests/test_sprint_192.py
       - name: 1.9.3 tests on Windows (one way to read a date, save a file, take an option, and undo a session)
         run: python tests/test_sprint_193.py
+      # In the next two steps every file runs, and the step fails when any of them did: PowerShell alone fails a step only on its last
+      # command's exit code. Until 1.9.7 the first of them had no such check, and four of the reviews' cases failed on Windows unseen;
+      # tests/review_cases.py names them (OPEN_ON_WINDOWS) until they're fixed.
       - name: the 1.9.2 review's findings, and the small additions, on Windows
         run: |
-          python tests/test_review_192.py
-          python tests/test_review_193.py
-          python tests/test_small_ideas_193.py
-          python tests/test_releasecheck.py
-          python tests/test_sprint_195.py
-          python tests/test_sprint_196.py
+          $failed = @()
+          $files = @('tests/test_review_192.py', 'tests/test_review_193.py', 'tests/test_small_ideas_193.py', 'tests/test_releasecheck.py',
+                     'tests/test_sprint_195.py', 'tests/test_sprint_196.py')
+          foreach ($file in $files) {
+            python $file
+            if ($LASTEXITCODE) { $failed += $file }
+          }
+          if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
       - name: 1.9.7 on Windows (the 1.9.6 review's cases, the shared parts, files that won't read, and the small additions)
         run: |
-          python tests/test_review_196.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_sprint_197.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_modules_import.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_broken_files.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_awkward_documents.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_search_finds.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_small_ideas_197.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_small_ideas_197_arch.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_small_ideas_197_kit.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_small_ideas_197_books.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/test_small_ideas_197_home.py
+          $failed = @()
+          $files = @('tests/test_review_196.py', 'tests/test_sprint_197.py', 'tests/test_modules_import.py', 'tests/test_broken_files.py',
+                     'tests/test_awkward_documents.py', 'tests/test_search_finds.py', 'tests/test_small_ideas_197.py',
+                     'tests/test_small_ideas_197_arch.py', 'tests/test_small_ideas_197_kit.py', 'tests/test_small_ideas_197_books.py',
+                     'tests/test_small_ideas_197_home.py')
+          foreach ($file in $files) {
+            python $file
+            if ($LASTEXITCODE) { $failed += $file }
+          }
+          if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |

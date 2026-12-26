@@ -265,6 +265,40 @@ def cmd_python(argv):
 
 
 # ------------------------------------------------------------------ a folder with a strange name, moved once (o120)
+KIT_AT = re.compile(r"[/\\]Claude[/\\]Agents[/\\]kit(?![A-Za-z0-9_.-])")
+# Where a path may begin: a drive, or a ~ or a / that follows nothing, a space, a quote, or a mark a path is set off by (never the // of a link).
+PATH_FROM = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[/\\]|(?<![^\s\"'`=:;,(\[<>|])(?:~|/(?!/))")
+PATH_REST = re.compile(r"[^\s\"'`;,)(\]<>|]*")
+
+
+def _strings(f, raw):
+    """What a file says, a string at a time: a JSON file's own strings, and a scheduled job's (a plist's), read the way the file spells
+    them, so a path written with \\u00fc or &amp; in it is the path itself. Any other file, or one that can't be read that way: its lines."""
+    out = []
+
+    def walk(v):
+        if isinstance(v, str):
+            out.append(v)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                walk(k)
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+    try:
+        if f.suffix == ".json":
+            walk(json.loads(raw.decode("utf-8-sig")))
+            return out
+        if f.suffix == ".plist":
+            import plistlib
+            walk(plistlib.loads(raw))
+            return out
+    except Exception:                         # quiet: whatever is wrong with the file, it's still read, as plain lines
+        pass
+    return raw.decode("utf-8", "replace").splitlines()
+
+
 def cmd_moved(argv):
     old = desk.opt(argv, "--from")
     desk.done(argv, "kit-selftest moved [--from THE-OLD-FOLDER]")
@@ -272,39 +306,58 @@ def cmd_moved(argv):
     olds = [str(pathlib.Path(old).expanduser())] if old else []
     out = []
 
-    def stale(text):
-        """The paths in TEXT that point at a Kit folder that isn't this one, or isn't there."""
+    def same(p):
+        try:
+            return p.resolve() == kit or os.path.normcase(os.path.abspath(str(p))) == os.path.normcase(str(kit))
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+    def there(p):
+        try:
+            return p.exists()
+        except (OSError, ValueError):
+            return False
+
+    def under(p):
+        return any(os.path.normcase(str(p)).startswith(os.path.normcase(o)) for o in olds)
+
+    def stale(s):
+        """The paths in S that point at a Kit folder that isn't this one and isn't there (with --from: at the folder named). A path may
+        have spaces in it, so every place it could begin is tried: when one of them is this Kit, or is there, nothing is said of it."""
         got = []
-        for m in re.finditer(r"(?:~|/)[^\s\"'`;:,)(\]]*?/Claude/Agents/kit(?:[^\s\"'`;,)(\]]*)?|[A-Za-z]:\\[^\s\"'`;,)(\]]*", text):
-            p = m.group(0)
-            real = pathlib.Path(os.path.expanduser(p))
-            base = str(real).split("/Claude/Agents/kit")[0] + "/Claude/Agents/kit" if "/Claude/Agents/kit" in str(real) else str(real)
-            if any(str(real).startswith(o) for o in olds) or (not olds and "/Claude/Agents/kit" in p and pathlib.Path(base).resolve() != kit and not pathlib.Path(base).exists()):
-                got.append(p)
-        got += [o for o in olds if o in text and o not in got]
-        return got
+        for m in KIT_AT.finditer(s):
+            head = s[:m.end()]
+            begins = [head[x.start():] for x in PATH_FROM.finditer(head)]
+            paths = [pathlib.Path(os.path.expanduser(b)) for b in begins]
+            rest = PATH_REST.match(s, m.end()).group(0)
+            if olds:
+                got += [b + rest for b, p in zip(begins, paths) if under(p)][:1]
+            elif begins and not any(same(p) or there(p) for p in paths):
+                got.append(begins[-1] + rest)
+        return got + [o for o in olds if o in s and not any(o in g for g in got)]
+
+    def shown(f):
+        try:
+            return "~/" + f.relative_to(home).as_posix()
+        except ValueError:
+            return str(f)
     bindir = home / ".local/bin"
     for p in sorted(bindir.iterdir()) if bindir.is_dir() else []:
         if p.is_symlink() and (p.name.startswith("kit") or p.name in ("todo", "connector-guard", "vsdx-finish")):
             target = os.readlink(p)
-            if not p.exists() or any(target.startswith(o) for o in olds):
+            target = target[4:] if target.startswith("\\\\?\\") else target       # Windows hands a link's target back with this in front
+            if not p.exists() or under(target):
                 out.append((f"~/.local/bin/{p.name}", "a command's link", target))
-    for label, f in (("Claude Code's settings", home / ".claude/settings.json"), ("Kit's config", kit / ".install/shared/morning/config"), ("your shell's start-up file", home / ".zshrc"),
-                     ("your shell's start-up file", home / ".bash_profile"), ("your shell's start-up file", home / ".bashrc")):
-        try:
-            text = f.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        for p in sorted(set(stale(text))):
-            out.append((str(f).replace(str(home), "~"), label, p))
     agents = home / "Library/LaunchAgents"
-    for f in sorted(agents.glob("*.plist")) if agents.is_dir() else []:
+    for label, f in [("Claude Code's settings", home / ".claude/settings.json"), ("Kit's config", kit / ".install/shared/morning/config"), ("your shell's start-up file", home / ".zshrc"),
+                     ("your shell's start-up file", home / ".bash_profile"), ("your shell's start-up file", home / ".bashrc")] \
+            + [("a scheduled job", f) for f in (sorted(agents.glob("*.plist")) if agents.is_dir() else [])]:
         try:
-            text = f.read_text(encoding="utf-8", errors="replace")
+            raw = f.read_bytes()
         except OSError:
             continue
-        for p in sorted(set(stale(text))):
-            out.append((f"~/Library/LaunchAgents/{f.name}", "a scheduled job", p))
+        for p in sorted({x for s in _strings(f, raw) for x in stale(s)}):
+            out.append((shown(f), label, p))
     odd = [c for c in str(kit) if ord(c) > 127 or c in " '\"()&"]
     print(f"Kit is at {kit}" + (" (a name with spaces or letters outside plain ASCII: every one of Kit's own commands is tested under one like it)" if odd else "") + ".")
     for where, what, points in out:

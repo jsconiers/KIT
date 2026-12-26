@@ -87,7 +87,13 @@ check(rc == 0 and (okit / "errands.json").exists(), "and a desk's own file kept 
 nhome = tmp / "new home"
 shutil.move(str(ohome), str(nhome))
 nkit = nhome / "Claude/Agents/kit"
-put(nhome / ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": f"{okit}/.install/shared/bin/kit-hook"}]}]}, "permissions": {"allow": ["Bash(todo *)"]}}))
+HOOK = f"{okit}/.install/shared/bin/kit-hook"
+put(nhome / ".claude/settings.json", json.dumps({
+    "hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": HOOK}]}]},
+    # and three that aren't an old place: this Kit by its own path (with the space in it), a line that runs a program from it, and a link on the web
+    "env": {"KIT_HERE": str(nkit), "KIT_GUIDE": "https://example.com/Claude/Agents/kit/guide"},
+    "statusLine": {"type": "command", "command": f"python3 {nkit}/.install/shared/bin/kit-status --short"},
+    "permissions": {"allow": ["Bash(todo *)"]}}))
 (nhome / ".local/bin").mkdir(parents=True)
 try:
     os.symlink(str(okit / ".install/shared/bin/todo"), str(nhome / ".local/bin/todo"))
@@ -95,13 +101,34 @@ try:
     linked = True
 except (OSError, NotImplementedError):        # a Windows account that may not make links: the settings line is still found
     linked = False
+
+
+def places(out):
+    return [x for x in out.splitlines() if x.startswith("  ")]
+
+
 rc, out, err = run(nhome, "kit-selftest", "moved")
-check(rc == 1 and (not linked or "~/.local/bin/todo (a command's link) still points at" in out) and "~/.claude/settings.json (Claude Code's settings) still points at" in out and "kit-fine" not in out
-      and ("2 places still point at an old place" if linked else "1 place still points at an old place") in out, "after a move: the link and the settings line that still point at the old place", out + err)
+check(rc == 1 and f"  ~/.claude/settings.json (Claude Code's settings) still points at {HOOK}" in places(out), "after a move: the settings line that points at the old place, with the whole of its path, spaces and all", out + err)
+check((not linked or any(x.startswith("  ~/.local/bin/todo (a command's link) still points at ") and x.endswith("todo") for x in places(out))) and len(places(out)) == (2 if linked else 1)
+      and ("2 places still point at an old place" if linked else "1 place still points at an old place") in out and "kit-fine" not in out and "example.com" not in out and "kit-status" not in out,
+      "the link that points there too, and nothing else: not this Kit under its own name, not a link on the web", out + err)
 rc, out, err = run(nhome, "kit-selftest", "moved", "--from", okit)
-check(rc == 1 and out.count("still points at") == (2 if linked else 1), "the same when you name the old folder", out + err)
+check(rc == 1 and len(places(out)) == (2 if linked else 1) and f"  ~/.claude/settings.json (Claude Code's settings) still points at {HOOK}" in places(out), "the same when you name the old folder", out + err)
+rc, out, err = run(nhome, "kit-selftest", "moved", "--from", odd)
+check(rc == 1 and len(places(out)) == (2 if linked else 1), "or the folder it was in", out + err)
+rc, out, err = run(nhome, "kit-selftest", "moved", "--from", tmp / "never there")
+check(rc == (1 if linked else 0) and len(places(out)) == (1 if linked else 0) and "settings.json" not in out, "a folder nothing points at: only the link that leads nowhere is said", out + err)
+put(nkit / ".install/shared/morning/config", f"LIBRARY_ROOT={okit}/library\nOUTPUT={nkit}/out\n")
+put(nhome / ".zshrc", f'export PATH="$HOME/.local/bin:{okit}/.install/shared/bin:$PATH"\nalias k="cd ~/Claude/Agents/kit"\n')
+rc, out, err = run(nhome, "kit-selftest", "moved")
+check(f"  ~/Claude/Agents/kit/.install/shared/morning/config (Kit's config) still points at {okit}/library" in places(out), "Kit's own config is read too", out + err)
+check(f"  ~/.zshrc (your shell's start-up file) still points at {okit}/.install/shared/bin:$PATH" in places(out) and len(places(out)) == (4 if linked else 3),
+      "and the shell's start-up file: the old place in a list of folders, and not the line that names this Kit by ~", out + err)
+put(nkit / ".install/shared/morning/config", "")
+os.remove(nhome / ".zshrc")
 check("Water the plants" in run(nhome, "todo")[1] and "Post office" in run(nhome, "kit-errands", "places")[1], "and what it kept reads from the new place")
-os.remove(nhome / ".local/bin/todo")
+if linked:
+    os.remove(nhome / ".local/bin/todo")
 (nhome / ".claude/settings.json").write_text("{}")
 rc, out, err = run(nhome, "kit-selftest", "moved")
 check(rc == 0 and "Nothing Kit can see points at an old place" in out, "once they're put right, nothing points back", out + err)
@@ -196,9 +223,11 @@ check(r.returncode == 0 and r.stdout.strip() == "finished" and "kit-demo has run
       "a command past its usual time says so, saves what it was waiting on, and still finishes", r.stdout + r.stderr)
 text = notes[0].read_text() if notes else ""
 check("Waiting on: its own pause" in text and "slow.py:4 <module>" in text and "a private word" not in text and "secret" not in text and "sleep" not in text, "the note holds places in the code, never a value or a line of it", text)
-asks = put(tmp / "asks.py", "import kit_stuck\nkit_stuck.watch('kit-asks')\nx = input()\n")
-r = subprocess.run([sys.executable, str(asks)], capture_output=True, text=True, env=e, timeout=30, stdin=subprocess.PIPE)
-check(len(list((kit / ".install/logs/stuck").glob("kit-asks-*"))) == 0, "one that's waiting for you to type isn't stuck", r.stderr)
+asks = put(tmp / "asks.py", "import kit_stuck\nkit_stuck.watch('kit-asks')\nx = input()\nprint('got ' + x)\n")
+p = subprocess.Popen([sys.executable, str(asks)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=e)
+time.sleep(1.2)                               # three times its usual time, with nothing typed yet
+said, errs = p.communicate("yes\n", timeout=30)
+check(p.returncode == 0 and said.strip() == "got yes" and errs == "" and len(list((kit / ".install/logs/stuck").glob("kit-asks-*"))) == 0, "one that's waiting for you to type isn't stuck", said + errs)
 chat = put(tmp / "chat.py", "import kit_stuck, time\nkit_stuck.watch('kit-chat')\ntime.sleep(0.8)\n")
 r = subprocess.run([sys.executable, str(chat)], capture_output=True, text=True, env=dict(e, KIT_STUCK_AFTER=""), timeout=30)
 check(r.stderr == "" and len(list((kit / ".install/logs/stuck").glob("kit-chat-*"))) == 0, "a command that waits by design isn't watched", r.stderr)

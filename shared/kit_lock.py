@@ -16,8 +16,9 @@ screen; on Windows the same function gave up after a minute and said why. This i
   run(main)                               a command's last line: its exit status, with a lock that stayed busy said in one line
   who(f)                                  what a lock's holder wrote there, or ""
 
-The same on macOS and Windows: a whole-file lock the system drops when its program ends, so one can't be left behind. A lock held
-longer than a moment is worth a line from its holder (note). Standard library only.
+The same on macOS and Windows: a lock the system drops when its program ends, so one can't be left behind. A lock held longer than
+a moment is worth a line from its holder (note). On Windows a locked part of a file can't be read by anyone else, so what's locked
+there is one byte a long way past the note (LOCK_AT): the note stays readable while the lock is held. Standard library only.
 """
 import contextlib
 import errno
@@ -27,6 +28,7 @@ import time
 
 BUSY = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, getattr(errno, "EDEADLK", 35), getattr(errno, "EDEADLOCK", 36))
 WAIT = 60.0
+LOCK_AT = 1 << 30        # Windows: the one byte that's locked. Past any note, and a lock may lie past the end of its file
 
 
 class Busy(OSError):
@@ -41,11 +43,26 @@ def limit(default=WAIT):
         return default
 
 
+def _to(f, at):
+    """Move F to AT, and the system's own place in the file with it: Windows locks from there, and a file object that has read some
+    of its file may move within what it read without telling the system."""
+    f.seek(at)
+    os.lseek(f.fileno(), at, os.SEEK_SET)
+
+
+def _windows(f, how):
+    import msvcrt
+    try:
+        _to(f, LOCK_AT)
+        msvcrt.locking(f.fileno(), how, 1)
+    finally:
+        _to(f, 0)                              # never left out there: a write from that far would make a file that long
+
+
 def _try(f):
     if os.name == "nt":
         import msvcrt
-        f.seek(0)
-        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        _windows(f, msvcrt.LK_NBLCK)
     else:
         import fcntl
         fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -87,8 +104,9 @@ def take(f, wait=WAIT, what="", say=2.0):
             return False
         if not said and say is not None and waited >= say:
             said, by = True, who(f)
+            left = 0 if wait is None else max(1, round(wait - waited))
             print(f"Waiting for {what or 'another Kit program'}" + (f": {by} has it" if by else ": another Kit program has it")
-                  + ("" if wait is None else f". It gives up in {max(1, round(wait - waited))} seconds") + ".", file=sys.stderr, flush=True)
+                  + ("" if wait is None else f". It gives up in {left} second{'' if left == 1 else 's'}") + ".", file=sys.stderr, flush=True)
         time.sleep(pause)
         pause = min(pause * 2, 0.25)
 
@@ -97,8 +115,7 @@ def let_go(f):
     try:
         if os.name == "nt":
             import msvcrt
-            f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            _windows(f, msvcrt.LK_UNLCK)
         else:
             import fcntl
             fcntl.flock(f.fileno(), fcntl.LOCK_UN)
