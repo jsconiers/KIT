@@ -76,7 +76,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
 
 def _run(stopper, home, tool, args, at, count, today, mid=False):
-    e = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE", "HALFWAY_"))}
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE", "HALFWAY_", "XPC_", "TERM_SESSION"))}
     if mid:
         e["HALFWAY_MID"] = "1"
     e.update(HOME=str(home), USERPROFILE=str(home), KIT_DIR=str(pathlib.Path(home) / "Claude/Agents/kit"), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", KIT_TODAY=today,

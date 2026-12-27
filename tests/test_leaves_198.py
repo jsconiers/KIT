@@ -87,7 +87,7 @@ got = rt.how(steps)
 check(got == {"replaced": ["/k/a.json", "/k/d.json.prev"], "inplace": ["/k/b.md"], "appended": ["/k/log.txt"], "removed": ["/k/d.json", "/k/old.txt"], "left": ["/k/.c.json.3.4.tmp"]},
       "replaced in one step, written in place, appended, removed, and a temporary file left; a file made and removed in the run is none of them", got)
 home, kit = new_kit()
-env = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE"))}
+env = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE", "XPC_", "TERM_SESSION"))}
 env.update(HOME=str(home), KIT_DIR=str(kit), PYTHONUTF8="1", KIT_TODAY="2026-12-01")
 subprocess.run([sys.executable, str(SHARED / "kit_readtrace.py"), str(tmp / "t.json"), str(BIN / "kit-lent"), "out", "Ladder", "--to", "Sam"], env=env, capture_output=True, timeout=120)
 t = json.loads((tmp / "t.json").read_text(encoding="utf-8"))

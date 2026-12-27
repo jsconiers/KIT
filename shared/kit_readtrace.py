@@ -91,6 +91,10 @@ def how(steps):
     return {k: sorted(x for x in v if not _mine(x)) for k, v in out.items()}
 
 
+def _name(x):
+    return os.fsdecode(x) if isinstance(x, (bytes, os.PathLike)) else str(x)
+
+
 def _hook(event, args):
     if not _on[0]:
         return
@@ -127,7 +131,9 @@ def _hook(event, args):
             cmd = args[1] if len(args) > 1 and args[1] else [args[0]]
             _seen["ran"].append(" ".join(str(x) for x in (cmd if isinstance(cmd, (list, tuple)) else [cmd]))[:300])
         elif event in ("os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile"):
-            _seen["ran"].append(str(args[0])[:300])
+            by = sys._getframe(1).f_code                  # who called it: subprocess's own posix_spawn is the start it has just named
+            if not (event == "os.posix_spawn" and by.co_name == "_posix_spawn" and os.path.basename(by.co_filename) == "subprocess.py"):
+                _seen["ran"].append(_name(args[0])[:300])
         elif event in ("socket.connect", "socket.getaddrinfo", "socket.gethostbyname", "urllib.Request", "http.client.connect"):
             who = args[1] if event in ("socket.connect", "http.client.connect") and len(args) > 1 else args[0]
             _seen["net"].append(str(who)[:120])

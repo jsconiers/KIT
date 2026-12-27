@@ -4,6 +4,9 @@
 
 Files are the ones the code names under Kit's folder; a name made up as it runs shows as "...". It follows the shared modules
 a command loads and the settings they read. It can miss what's put together at run time, so it's a list to start from.
+
+Each file is read once for each version of it (1.9.8): a shared module that sixty commands load used to be read sixty times, which
+made the settings page take nine seconds to open on an older Python. A command's answer is kept while none of its files has changed.
 """
 import ast
 import pathlib
@@ -14,11 +17,37 @@ SHELL = {"python3", "python", "sh", "bash", "zsh", "cmd", "nice", "perl", "env"}
 WHOLE = ("KIT", "kd.KIT", "q.KIT", "kq.KIT")
 
 
+_LOADS = {}            # a shared module's file -> (its stamp, the modules it loads, the programs it can do without)
+_ANSWERS = {}          # (the shared folder, a command) -> (the stamp of each file and folder it was read from, the answer)
+
+
 def _tree(path):
     try:
         return ast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, SyntaxError, ValueError):
         return None
+
+
+def _stamp(path):
+    """What says a file is the one read before: when it was last written, and its size. None when it isn't there."""
+    try:
+        st = pathlib.Path(path).stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _loads(path):
+    """(the modules a shared module loads, the programs it can do without), or (None, None) when it can't be read."""
+    stamp, had = _stamp(path), _LOADS.get(str(path))
+    if had is None or had[0] != stamp:
+        t = _tree(path)
+        x = None
+        if t is not None:
+            x = Reader()
+            x.visit(t)
+        had = _LOADS[str(path)] = (stamp, None if x is None else frozenset(x.mods), None if x is None else frozenset(x.optional))
+    return had[1], had[2]
 
 
 def _name(n):
@@ -104,6 +133,17 @@ class Reader(ast.NodeVisitor):
 
 def needs(name, shared):
     shared = pathlib.Path(shared)
+    had = _ANSWERS.get((str(shared), name))
+    if had is not None and all(_stamp(p) == stamp for p, stamp in had[0]):
+        return None if had[1] is None else {k: list(v) if isinstance(v, list) else v for k, v in had[1].items()}
+    read = [(shared, _stamp(shared)), (shared / "bin", _stamp(shared / "bin")), (shared / "bin" / name, _stamp(shared / "bin" / name))]
+    got = _needs(name, shared, read)
+    _ANSWERS[(str(shared), name)] = (read, got)
+    return None if got is None else {k: list(v) if isinstance(v, list) else v for k, v in got.items()}
+
+
+def _needs(name, shared, read):
+    """The answer, worked out; READ gets each file it came from, with its stamp."""
     tree = _tree(shared / "bin" / name)
     if tree is None:
         return None
@@ -122,14 +162,13 @@ def needs(name, shared):
         if m in seen or not (shared / f"{m}.py").is_file():
             continue
         seen.add(m)
-        t = _tree(shared / f"{m}.py")
-        if t is None:
+        read.append((shared / f"{m}.py", _stamp(shared / f"{m}.py")))
+        mods, optional = _loads(shared / f"{m}.py")
+        if mods is None:
             continue
-        x = Reader()
-        x.visit(t)
-        todo += list(x.mods)
-        out["modules"] |= x.mods
-        out["optional"] |= x.optional
+        todo += sorted(mods)
+        out["modules"] |= mods
+        out["optional"] |= optional
     reads = sorted(p for p, how in out["uses"].items() if "w" not in how)
     writes = sorted(p for p, how in out["uses"].items() if "w" in how)
     keep = lambda ps: [p for p in ps if p.strip(".") and not any(q != p and q.startswith(p + "/") for q in ps)]  # noqa: E731

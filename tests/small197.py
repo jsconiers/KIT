@@ -45,7 +45,7 @@ def new_kit(queue="# Queue\n\n## Pat\n\n## Kit\n\n## Waiting on others\n\n", lib
 
 
 def run(home, tool, *args, inp=None, today="2026-12-01", **env):
-    e = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE"))}
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE", "XPC_", "TERM_SESSION"))}          # XPC_: the macOS job runs the tests as a scheduled run would be, and a command asked here is asked by you
     e.update(HOME=str(home), USERPROFILE=str(home), KIT_DIR=str(home / "Claude/Agents/kit"), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", KIT_TODAY=today, **env)
     path = next((b / tool for b in BINS if (b / tool).exists()), BIN / tool)
     said = [str(a) if os.name == "nt" else str(a).encode("utf-8", "surrogateescape") for a in args]          # the command runs with UTF-8, so it's asked in UTF-8 (Windows hands arguments over in Unicode)

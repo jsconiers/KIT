@@ -38,7 +38,7 @@ probe = put(tmp / "probe" / "kitprobe-arg", "A made-up page.\n\nNothing in it.\n
 def traced(name, args, cwd):
     out = tmp / "trace.json"
     out.unlink() if out.exists() else None
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE", "XPC_", "TERM_SESSION"))}
     env.update(HOME=str(home), USERPROFILE=str(home), KIT_DIR=str(kit), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", KIT_TODAY="2026-12-01", KIT_OSV_URL="http://127.0.0.1:9")
     r = subprocess.run([sys.executable, str(SHARED / "kit_readtrace.py"), str(out), str(BIN / name), *args], capture_output=True, encoding="utf-8", errors="replace", env=env, cwd=str(cwd),
                        stdin=subprocess.DEVNULL, timeout=180)
@@ -163,7 +163,7 @@ put(home4 / ".claude" / "settings.json", {"permissions": {"allow": ["Bash(kit-le
 before4 = (home4 / ".claude" / "settings.json").read_text(encoding="utf-8")
 code = ("import sys; sys.path.insert(0, sys.argv[1]); import kit_setup; "
         "kit_setup.report_permission_changes({'added': [], 'retired': [], 'kept': 1, 'left_out': []})")
-env = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE"))}
+env = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", "CLAUDE", "XPC_", "TERM_SESSION"))}
 env.update(HOME=str(home4), USERPROFILE=str(home4), KIT_DIR=str(kit4), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
 r = subprocess.run([sys.executable, "-c", code, str(SHARED)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=120)
 m = re.search(r"(\d+) forms of Kit's commands that only read would still ask first in a session\. `kit-permissions reading` lists them and adds the ones you choose\.", r.stdout)

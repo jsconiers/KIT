@@ -96,6 +96,8 @@ script = put(spot / "tool.py", "import os, pathlib, subprocess, sys\n"
              "print((here / 'missing.txt').exists(), os.path.isfile(str(here / 'other.txt')), sorted(os.listdir(here / 'folder')))\n"
              "(here / 'out.txt').write_text('made\\n')\n"
              "if 'run' in sys.argv: subprocess.run([sys.executable, '-c', 'pass'])\n"
+             "if 'spawn' in sys.argv: subprocess.run([sys.executable, '-c', 'pass'], close_fds=False)\n"
+             "if 'direct' in sys.argv: os.waitpid(os.posix_spawn(sys.executable, [sys.executable, '-c', 'pass'], dict(os.environ)), 0)\n"
              "if 'stop' in sys.argv: sys.exit('stopped on purpose')\n"
              "sys.exit(3 if 'three' in sys.argv else 0)\n")
 
@@ -115,7 +117,13 @@ check(t and str(spot / "in.txt") in t["read"] and str(script) in t["read"] and s
 check(not any(p.endswith(".pyc") or "__pycache__" in p or p.startswith(sys.prefix) for k in ("read", "asked", "listed", "wrote") for p in t[k]) and str(spot / "in.txt") not in t["asked"],
       "Python's own files are left out, and a file it opened isn't listed again as looked for", [p for p in t["asked"]][:8])
 r, t = traced("run")
-check(r.returncode == 0 and len(t["ran"]) == 1 and t["ran"][0].endswith("-c pass"), "a program it started is named", t["ran"])
+check(r.returncode == 0 and len(t["ran"]) == 1 and t["ran"][0].endswith("-c pass"), "a program it started is named", t["ran"] or "none")
+r, t = traced("spawn")
+check(r.returncode == 0 and len(t["ran"]) == 1 and t["ran"][0].endswith("-c pass"),
+      "and named once when Python starts it the newer way, which says so twice (GitHub's Python 3.15 does by itself, and 1.9.8's first cut counted two)", t["ran"] or "none")
+if hasattr(os, "posix_spawn"):
+    r, t = traced("direct", "run")
+    check(r.returncode == 0 and len(t["ran"]) == 2 and t["ran"][0].endswith("-c pass") and t["ran"][1] == sys.executable, "a program started without subprocess is still named, beside one that was", (t["ran"] or "none", r.stderr[-200:]))
 r, t = traced("stop")
 check(r.returncode == 1 and r.stderr.strip().endswith("stopped on purpose") and t["code"] == 1, "a command that stops with a reason still says it and ends with 1", (r.returncode, r.stderr))
 st = rt.state(t, skip=[str(spot / "folder")])
@@ -241,11 +249,21 @@ home, kit = new_kit()
 os.environ.update(HOME=str(home), KIT_DIR=str(kit), KIT_TODAY="2026-12-04")
 fakes = tmp / "fakes"
 # One stand-in for both tools: it answers from a file beside it, and can be told to fail, hang, or answer with something else.
-tool = put(fakes / "tool.py", "import json, pathlib, sys, time\n"
+tool = put(fakes / "tool.py", "import json, os, pathlib, sys, time\n"
            "here = pathlib.Path(__file__).resolve().parent\n"
            "name = sys.argv[1]\n"
            "how = json.loads((here / 'how.json').read_text())\n"
+           "for _ in range(500):\n"                       # two of these run at once, and on Windows two appends at once can lose a line
+           "    try:\n"
+           "        os.close(os.open(str(here / 'asked.lock'), os.O_CREAT | os.O_EXCL | os.O_WRONLY))\n"
+           "        break\n"
+           "    except OSError:\n"
+           "        time.sleep(0.01)\n"
            "with open(here / 'asked.txt', 'a') as f: f.write(name + ' ' + ' '.join(sys.argv[2:]) + '\\n')\n"
+           "try:\n"
+           "    os.remove(str(here / 'asked.lock'))\n"
+           "except OSError:\n"
+           "    pass\n"
            "time.sleep(how.get('sleep', {}).get(name, 0))\n"
            "if name in how.get('fail', []): sys.exit('the app is not answering')\n"
            "if sys.argv[2] == 'free': print('09:00-10:30 open\\n13:00-14:00 open'); sys.exit(0)\n"
@@ -258,6 +276,8 @@ MAIL = [{"id": "m1", "from": "Pat Example <pat@example.com>", "subject": "Budget
 def how(**kw):
     put(fakes / "how.json", dict({"calendar": EVENTS, "mail": MAIL}, **kw))
     (fakes / "asked.txt").write_text("")
+    if (fakes / "asked.lock").exists():                   # left by a stand-in that was stopped for taking too long
+        (fakes / "asked.lock").unlink()
 
 
 kit_ahead.calendar_command = lambda k: [sys.executable, str(tool), "calendar"]

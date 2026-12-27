@@ -283,6 +283,36 @@ ok("errands.json" in n["writes"] and not n["programs"] and "kit_slots" in n["mod
 missing = [x.name for x in sorted((REPO / "shared/bin").iterdir()) if x.is_file() and x.read_bytes()[:40].startswith(b"#!/usr/bin/env python3")
            and kit_needs.needs(x.name, REPO / "shared") is None]
 ok(not missing, "every Python command can be read", missing)
+# each file is read once for each version of it (1.9.8): the settings page asked for sixty commands, and read the modules they share sixty times
+tiny = TMP / "tiny" / "shared"
+(tiny / "bin").mkdir(parents=True)
+(tiny / "bin" / "kit-one").write_text("#!/usr/bin/env python3\nimport kit_a\nBACKUPS = KIT / 'one.json'\nBACKUPS.write_text('{}')\n", encoding="utf-8")
+(tiny / "bin" / "kit-two").write_text("#!/usr/bin/env python3\nimport kit_a\n", encoding="utf-8")
+(tiny / "bin" / "notes.txt").write_bytes(b"\xff\xfe not a program (")
+(tiny / "kit_a.py").write_text("import kit_b\n", encoding="utf-8")
+(tiny / "kit_b.py").write_text("X = 1\n", encoding="utf-8")
+read, real = [], kit_needs._tree
+kit_needs._tree = lambda path: read.append(path.name) or real(path)
+try:
+    first = kit_needs.needs("kit-one", tiny)
+    ok(first["modules"] == ["kit_a", "kit_b"] and first["writes"] == ["one.json"] and sorted(read) == ["kit-one", "kit_a.py", "kit_b.py"], "a command's needs, with each of its files read once", (first, read))
+    del read[:]
+    two = kit_needs.needs("kit-two", tiny)
+    ok(two["modules"] == ["kit_a", "kit_b"] and read == ["kit-two"], "the next command reads only its own file: the modules they share were read already", read)
+    del read[:]
+    again = kit_needs.needs("kit-one", tiny)
+    again["modules"].append("spoiled")
+    ok(again["writes"] == first["writes"] and read == [] and kit_needs.needs("kit-one", tiny)["modules"] == ["kit_a", "kit_b"], "asked again, nothing is read, and what a caller does to its answer doesn't reach the next one", (again, read))
+    (tiny / "kit_b.py").write_text("import kit_c\nY = 22\n", encoding="utf-8")
+    (tiny / "kit_c.py").write_text("Z = 3\n", encoding="utf-8")
+    del read[:]
+    changed = kit_needs.needs("kit-one", tiny)
+    ok(changed["modules"] == ["kit_a", "kit_b", "kit_c"] and "kit_b.py" in read and "kit_c.py" in read and "kit_a.py" not in read, "a module that changed is read again, and only it and what's new", (changed["modules"], read))
+    ok(kit_needs.needs("notes.txt", tiny) is None and kit_needs.needs("notes.txt", tiny) is None and kit_needs.needs("kit-none", tiny) is None, "a file that isn't a program, and one that isn't there, have no answer either time")
+    (tiny / "bin" / "kit-none").write_text("#!/usr/bin/env python3\nimport kit_b\n", encoding="utf-8")
+    ok((kit_needs.needs("kit-none", tiny) or {}).get("modules") == ["kit_b", "kit_c"], "a command that arrives later is read then", kit_needs.needs("kit-none", tiny))
+finally:
+    kit_needs._tree = real
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nsales, schedule, and page tests: {P} passed, {F} failed")

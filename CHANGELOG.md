@@ -72,6 +72,10 @@ versions follow [semantic versioning](https://semver.org).
   checks that every record is the old one or the new one.
 - **A reader that leaves early.** Every command ended with a traceback when what it was piped into stopped reading
   (`kit-commands list | head -1`). A command whose reader has gone now ends quietly, with nothing on the screen.
+- **The settings page opens sooner.** To show what each brief section keeps, it read every shared module once for each command that
+  loads it. Each file is read once for each version of it, and a command's answer is kept while none of its files has changed: on
+  Python 3.8 the page took nine seconds to open and takes under four, and under half a second each time after. `kit-commands needs`
+  and `kit-commands cost` are quicker the same way.
 - `kit-iadrift`, `kit-refarch conform`, and `kit-recovery` skipped a target in a short table row ("RTO | 8 hours"), and took a value
   the sentence rejects ("rather than an RPO of 1 hour") or gives as the past ("the RTO was 4 hours in the first draft") for the
   design's own.
