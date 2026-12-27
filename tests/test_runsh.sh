@@ -53,9 +53,13 @@ printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 fresh; run morning
 grep -qx -- "--model" "$S/claude-args.txt" && bad "no models.env: no --model flag" || ok "no models.env: no --model flag"
 printf 'MODEL_MORNING=sonnet\nMODEL_WEEKLY=opus\n' > "$M/models.env"
-fresh; run morning
+# How long a run takes here with nothing in its way: EASY_M a morning run, EASY_W a worklist one. The limits below that say "at once"
+# are counted from these, so a slow computer, or one where every call is being listened to, doesn't read as a run that waited
+# (1.9.9: in GitHub's run with the network taken away a run of the Windows runner took 12 to 18 s, and three of its
+# test's limits, written for a quick one, failed there; these are the same limits).
+fresh; start=$(date +%s); run morning; EASY_M=$(( $(date +%s) - start ))
 grep -A1 -x -- "--model" "$S/claude-args.txt" | grep -qx sonnet && ok "models.env: morning run gets --model sonnet" || bad "models.env morning"
-fresh; run worklist
+fresh; start=$(date +%s); run worklist; EASY_W=$(( $(date +%s) - start ))
 grep -qx -- "--model" "$S/claude-args.txt" && bad "models.env: worklist without a line gets no --model" \
   || ok "models.env: a run with no line gets no --model"
 rm -f "$M/models.env"
@@ -149,7 +153,7 @@ echo "brief calendar" > "$KIT/.install/logs/.run.lock/shares"
 printf 'A run of my own. Write NO TEXT to briefs/mine-text.txt.\n' > "$KIT/.install/prompts/prompt-mine.md"
 printf 'mine: essays\nworklist: brief\n' > "$KIT/.install/run-shares"
 fresh; start=$(date +%s); run mine; took=$(( $(date +%s) - start ))
-[ "$took" -lt 12 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" && [ "$(cat "$KIT/.install/logs/.run.lock/pid")" = "$HOLDER" ] \
+[ "$took" -lt $((EASY_W + 10)) ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" && [ "$(cat "$KIT/.install/logs/.run.lock/pid")" = "$HOLDER" ] \
   && [ ! -e "$KIT/.install/logs/.run.lock.mine" ] && ok "lock: a run that shares nothing with the one going runs beside it, and each lets go of its own" || bad "side by side ($took s)"
 fresh; run worklist
 grep -q "worklist run skipped: another run (weekly)" "$LOG" && [ ! -f "$ARGS" ] && ok "lock: one that shares the brief still waits" || bad "sharing run went alongside"
@@ -159,8 +163,8 @@ printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 rm -f "$KIT/.install/prompts/prompt-mine.md" "$KIT/.install/run-shares" "$KIT/.install/logs/.run.lock/shares"
 date +%s | awk '{print $1 - 20000}' > "$KIT/.install/logs/.run.lock/started"
 fresh; start=$(date +%s); run worklist; took=$(( $(date +%s) - start ))
-[ "$took" -lt 10 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
-  && ok "lock: one older than RUN_LOCK_STALE is cleared at once, even with a live pid (reused)" || bad "stale by age ($took s)"
+[ "$took" -lt $((EASY_W + 10)) ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
+  && ok "lock: one older than RUN_LOCK_STALE is cleared at once, even with a live pid (reused)" || bad "stale by age ($took s, where a run with nothing in its way took $EASY_W)"
 kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""
 # A lock whose number is plainly another program's now (1.9.7): it started after the run took the lock. kit_runs says so, the same
 # answer kit-tasks and the missed-run check get; one that could still be the run holds.
@@ -169,8 +173,8 @@ printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="1"\n' > "$M/config"
 mkdir -p "$KIT/.install/logs/.run.lock"; sleep 200 & HOLDER=$!; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"; echo weekly > "$KIT/.install/logs/.run.lock/mode"
 date +%s | awk '{print $1 - 900}' > "$KIT/.install/logs/.run.lock/started"
 fresh; start=$(date +%s); run worklist; took=$(( $(date +%s) - start ))
-[ "$took" -lt 10 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
-  && ok "lock: one whose number is another program's now (it started after the lock was taken) is cleared at once" || bad "reused number ($took s)"
+[ "$took" -lt $((EASY_W + 10)) ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
+  && ok "lock: one whose number is another program's now (it started after the lock was taken) is cleared at once" || bad "reused number ($took s, where a run with nothing in its way took $EASY_W)"
 mkdir -p "$KIT/.install/logs/.run.lock"; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"; echo weekly > "$KIT/.install/logs/.run.lock/mode"
 date +%s > "$KIT/.install/logs/.run.lock/started"
 fresh; run worklist
@@ -181,7 +185,7 @@ printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="15"\n' > "$M/config"
 # stale lock (dead pid) is cleared
 mkdir -p "$KIT/.install/logs/.run.lock"; echo 999999 > "$KIT/.install/logs/.run.lock/pid"
 fresh; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
-[ "$took" -lt 10 ] && ! grep -q "waiting for another run" "$LOG" && ok "lock: a dead run's lock is cleared at once" || bad "stale lock ($took s)"
+[ "$took" -lt $((EASY_M + 10)) ] && ! grep -q "waiting for another run" "$LOG" && ok "lock: a dead run's lock is cleared at once" || bad "stale lock ($took s, where a run with nothing in its way took $EASY_M)"
 [ ! -d "$KIT/.install/logs/.run.lock" ] && ok "lock: released when the run ends" || bad "lock not released"
 grep -q "start morning" "$LOG" && [ -f "$S/hook-ran" ] && ok "lock: run proceeds after clearing, pre-steps and all" || bad "run after stale lock"
 fresh; (FAKE_SLEEP=4 HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" worklist >/dev/null 2>&1 &); sleep 2
@@ -269,7 +273,7 @@ fresh; start=$(date +%s); KIT_TEST_NO_ZSYSTEM=1 run worklist; took=$(( $(date +%
   && grep -q "doesn't run without its lock guard" "$KIT/.install/logs/skipped-worklist.txt" 2>/dev/null \
   && grep -q "sent skip notice" "$LOG" && [ ! -f "$KIT/.install/logs/$(date +%Y-%m-%d).worklist.done" ] \
   && ok "no lock guard: the run doesn't start; it's logged and noticed, with no done marker" || bad "unguarded run"
-[ ! -d "$L" ] && [ "$took" -lt 10 ] && ! grep -q "waiting" "$LOG" \
+[ ! -d "$L" ] && [ "$took" -lt $((EASY_W + 10)) ] && ! grep -q "waiting" "$LOG" \
   && ok "no lock guard: the lock isn't taken or waited on ($took s)" || bad "no-guard lock ($took s)"
 mkdir -p "$L"; echo 999999 > "$L/pid"; echo dead > "$L/token"; echo weekly > "$L/mode"
 fresh; KIT_TEST_NO_ZSYSTEM=1 run worklist
@@ -383,7 +387,7 @@ print(json.dumps({"read": False, "servers": [
 sys.exit(1)
 KC
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
-fresh; run morning
+fresh; start=$(date +%s); run morning; EASY_C=$(( $(date +%s) - start ))      # with the connectors asked, and answering at once
 grep -qF "Connectors: tracker PASS; wiki FAIL (health: Failed to connect)." "$S/claude-args.txt" \
   && ok "connectors: one PASS/FAIL line per server reaches the morning prompt" || bad "connector line"
 grep -qF "Connectors: tracker PASS" "$LOG" && grep -q "end morning rc=0" "$LOG" && ok "connectors: line logged, run goes on" || bad "connector log"
@@ -391,8 +395,8 @@ fresh; run worklist
 ! grep -q "Connector check" "$S/claude-args.txt" && ok "connectors: not checked on other runs" || bad "connector line on worklist"
 printf 'OUTLOOK_CHECK="off"\nCONNECTOR_CHECK_TIMEOUT="2"\n' > "$M/config"
 fresh; start=$(date +%s); FAKE_KC_SLEEP=20 run morning; took=$(( $(date +%s) - start ))
-grep -qF "Connectors: not checked (kit-connect didn't finish in 2 s)." "$S/claude-args.txt" && [ "$took" -lt 15 ] \
-  && grep -q "end morning rc=0" "$LOG" && ok "connectors: a hung kit-connect is stopped at the limit ($took s) and the run goes on" || bad "connector timeout ($took s)"
+grep -qF "Connectors: not checked (kit-connect didn't finish in 2 s)." "$S/claude-args.txt" && [ "$took" -lt $((EASY_C + 13)) ] \
+  && grep -q "end morning rc=0" "$LOG" && ok "connectors: a hung kit-connect is stopped at the limit ($took s) and the run goes on" || bad "connector timeout ($took s, where a run whose connectors answered took $EASY_C)"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 fresh; FAKE_KC_BROKEN=1 run morning
 grep -qF "Connectors: not checked (Traceback: something broke)." "$S/claude-args.txt" && grep -q "end morning rc=0" "$LOG" \

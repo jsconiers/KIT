@@ -42,7 +42,7 @@ try:
     put(".github/scripts/checks.py", "print('all checks passed')\n")
     put(".github/scripts/run_tests.py", "import os, sys\nopen(os.path.join(os.path.dirname(sys.argv[0]), 'x'), 'w').close()\n"
         "print('ok   test_a.py'); print('args', sys.argv[1:], sys.version_info[:2], os.environ.get('LC_ALL'), 'KIT_DIR' in os.environ)\nsys.exit(os.path.exists('fail'))\n")
-    put(".github/workflows/checks.yml", "jobs:\n  mac:\n    steps:\n      - run: python tests/test_m.py\n  windows-install:\n    steps:\n      - run: |\n          python tests/test_w1.py\n          python tests/test_w2.py\n  ppmx:\n    steps:\n      - run: python tests/test_p.py\n")
+    put(".github/workflows/checks.yml", "jobs:\n  mac:\n    steps:\n      - run: python tests/test_m.py\n  windows-install:\n    steps:\n      # tests/test_w3.py runs on the Mac and on Linux until its helper has been tried here\n      - run: |\n          python tests/test_w1.py\n          python tests/test_w2.py\n  ppmx:\n    steps:\n      - run: python tests/test_p.py\n")
     put("shared/bin/kit-commands", "print('fine')\n")
     put("shared/ppmx/__init__.py", "")
     put("shared/ppmx/a.py", "import json\n")
@@ -51,7 +51,7 @@ try:
     git("add", "-A")
     git("commit", "-q", "-m", "first")
     os.environ["KIT_DIR"] = "/somewhere/live"
-    check(rc.windows_files(repo) == ["test_w1.py", "test_w2.py"], "the Windows job's files, and no other job's", rc.windows_files(repo))
+    check(rc.windows_files(repo) == ["test_w1.py", "test_w2.py"], "the Windows job's files, and no other job's, nor one a note there only names", rc.windows_files(repo))
     got, s = states(only=("files", "checks", "registry", "standalone", "tests"))
     check(got["ok"] and not got["whole"] and set(s.values()) == {"ok"}, "a sound commit passes, and part of it isn't all of it", got)
 

@@ -64,10 +64,12 @@ def western():
 
 
 def windows_files(repo):
-    """The test files of the Windows job, from the workflow itself."""
+    """The test files of the Windows job, from the workflow itself: the ones its steps run, not one a note there only names (1.9.9:
+    three that the job leaves to the Mac and Linux were counted as its own)."""
     text = (pathlib.Path(repo) / ".github/workflows/checks.yml").read_text(encoding="utf-8")
     m = re.search(r"(?ms)^  windows-install:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", text)
-    return sorted(set(re.findall(r"tests/(test_\w+\.py)", m.group(1)))) if m else []
+    run = "\n".join(ln for ln in m.group(1).splitlines() if not ln.lstrip().startswith("#")) if m else ""
+    return sorted(set(re.findall(r"tests/(test_\w+\.py)", run)))
 
 
 def clean_env(home, **more):

@@ -106,10 +106,17 @@ versions follow [semantic versioning](https://semver.org).
   it couldn't tell which pipe had closed. It asks the pipe itself now and ends without a word, as on the Mac.
 - **Three review cases on Windows.** S05, T37 and V20 from the earlier reviews still failed there, each for a reason of its own: meetings
   with nobody in them read as time set aside, a link's target that Windows hands back with a prefix, and a log counted in bytes where
-  Windows ends a line with two. Each is fixed, and stays named in the tests until GitHub's Windows job shows it passing.
+  Windows ends a line with two. Each is fixed: both of GitHub's Windows jobs show all three passing, and the list of cases known to
+  fail there is empty.
 - **Tests that reached for the network.** Six tests ran the scheduled runner without turning off its connection check, which asks the
-  API's address whether there's a connection before every model run. Each turns it off now, or stands a `curl` of its own in front, and
-  the whole suite passes with the network taken away (`run_tests.py --no-network`, which GitHub runs on every push).
+  API's address whether there's a connection before every model run. Each turns it off now, or stands a `curl` of its own in front. A
+  seventh let the weekly brief ask whether Kit's packages have known problems; GitHub's run heard it, where a proxy setting at this
+  computer's own address had hidden the question, so `--no-network` takes proxy settings away as well. The whole suite passes with
+  the network taken away (`run_tests.py --no-network`, which GitHub runs on every push).
+- **A listener that slowed what it listened to.** With the network taken away each test is listened to, and every call a test made
+  stopped for the listener. On GitHub the Windows runner's test ran five times slower that way, and three of its time limits failed.
+  The listener stops a test only at its connections now, where the computer's `strace` can, and says which it's doing. The limits in
+  both runners' tests that say "at once" are counted from how long a run takes on the computer with nothing in its way.
 - **Two tests that left a server running.** The model lane's test and one of the second opinion's started their stand-in model server
   again partway through and stopped only the first, so every run left a small program behind, and a run that waits for everything a
   test started (the one with the network taken away) never ended. Each stops what it starts.

@@ -83,12 +83,16 @@ grep -qx -- "--model" "$S/claude-args.txt" && bad "no models.env: no --model" ||
 [ -f "$LEDGER" ] && grep -q '"model": "claude-sonnet-5-5"' "$LEDGER" && ok "cost reaches the ledger, with the model" || bad "ledger"
 grep -q "^done$" "$LOG" && grep -q "a warning on stderr" "$LOG" && ok "result text and stderr both reach the log" || bad "log text"
 printf 'MODEL_MORNING=sonnet\n' > "$M/models.env"
-fresh; run morning
+# How long a run takes here with nothing in its way: EASY_M a morning run, EASY_W a worklist one. The limits below that say "at once"
+# are counted from these, so a slow computer, or one where every call is being listened to, doesn't read as a run that waited
+# (1.9.9: in GitHub's run with the network taken away a run of run.ps1 took 12 to 18 s, and three limits written for a quick one
+# failed there).
+fresh; start=$(date +%s); run morning; EASY_M=$(( $(date +%s) - start ))
 grep -A1 -x -- "--model" "$S/claude-args.txt" | grep -qx sonnet && ok "models.env: morning gets --model sonnet" || bad "models.env"
 rm -f "$M/models.env"
 
 # ---- worklist mode -----------------------------------------------------------------------------
-fresh; run worklist
+fresh; start=$(date +%s); run worklist; EASY_W=$(( $(date +%s) - start ))
 grep -q "start worklist" "$LOG" && ok "worklist mode runs" || bad "worklist mode"
 
 # ---- time limit ----------------------------------------------------------------------------------
@@ -164,12 +168,12 @@ fresh; run mine
 rm -rf "$KIT/.install/prompts" "$KIT/.install/run-shares" "$KIT/.install/logs/.run.lock/shares"
 date +%s | awk '{print $1 - 20000}' > "$KIT/.install/logs/.run.lock/started"
 fresh; start=$(date +%s); run worklist; took=$(( $(date +%s) - start ))
-[ "$took" -lt 12 ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
-  && ok "lock: one older than RUN_LOCK_STALE is cleared at once, even with a live process id" || bad "stale by age ($took s)"
+[ "$took" -lt $((EASY_W + 10)) ] && [ -f "$ARGS" ] && ! grep -q "waiting for another run" "$LOG" \
+  && ok "lock: one older than RUN_LOCK_STALE is cleared at once, even with a live process id" || bad "stale by age ($took s, where a run with nothing in its way took $EASY_W)"
 kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; HOLDER=""
 mkdir -p "$KIT/.install/logs/.run.lock"; echo 999999 > "$KIT/.install/logs/.run.lock/pid"
 fresh; start=$(date +%s); run morning; took=$(( $(date +%s) - start ))
-[ "$took" -lt 12 ] && ! grep -q "waiting for another run" "$LOG" && ok "lock: a dead run's lock is cleared at once" || bad "stale lock ($took s)"
+[ "$took" -lt $((EASY_M + 10)) ] && ! grep -q "waiting for another run" "$LOG" && ok "lock: a dead run's lock is cleared at once" || bad "stale lock ($took s, where a run with nothing in its way took $EASY_M)"
 [ ! -d "$KIT/.install/logs/.run.lock" ] && ok "lock: released when the run ends" || bad "lock not released"
 
 # A second morning run started while the first is going (1.8.26): it clears no texts before it has the lock, and once
@@ -299,13 +303,13 @@ print(json.dumps({"read": False, "servers": [
     {"server": "wiki", "pass": False, "checks": [{"check": "health", "pass": False, "detail": "Failed to connect"}]}]}))
 KC
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
-fresh; run morning
+fresh; start=$(date +%s); run morning; EASY_C=$(( $(date +%s) - start ))      # with the connectors asked, and answering at once
 grep -qF "Connectors: tracker PASS; wiki FAIL (health: Failed to connect)." "$S/claude-args.txt" \
   && ok "connectors: one PASS/FAIL line per server reaches the morning prompt" || bad "connector line"
 printf 'OUTLOOK_CHECK="off"\nCONNECTOR_CHECK_TIMEOUT="2"\n' > "$M/config"
 fresh; start=$(date +%s); FAKE_KC_SLEEP=20 run morning; took=$(( $(date +%s) - start ))
-grep -qF "didn't finish in 2 s" "$S/claude-args.txt" && [ "$took" -lt 15 ] && grep -q "start morning" "$LOG" \
-  && ok "connectors: a hung kit-connect is stopped at the limit ($took s) and the run goes on" || bad "connector timeout ($took s)"
+grep -qF "didn't finish in 2 s" "$S/claude-args.txt" && [ "$took" -lt $((EASY_C + 13)) ] && grep -q "start morning" "$LOG" \
+  && ok "connectors: a hung kit-connect is stopped at the limit ($took s) and the run goes on" || bad "connector timeout ($took s, where a run whose connectors answered took $EASY_C)"
 printf 'OUTLOOK_CHECK="off"\nCONNECTOR_CHECK="off"\n' > "$M/config"
 fresh; run morning
 ! grep -q "Connector check" "$S/claude-args.txt" && ok "connectors: CONNECTOR_CHECK=off skips it" || bad "connector off"

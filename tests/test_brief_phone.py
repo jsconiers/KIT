@@ -45,7 +45,9 @@ def fresh():
 
 
 def env(kit, **extra):
-    e = dict(os.environ, KIT_DIR=str(kit), HOME=str(kit.parent.parent.parent), PYTHONUTF8="1")
+    # KIT_OSV_URL: the weekly brief asks whether Kit's packages have known problems, and here nothing is looked up (1.9.9: GitHub's
+    # run with the network taken away heard this test ask for the service's name)
+    e = dict(os.environ, KIT_DIR=str(kit), HOME=str(kit.parent.parent.parent), PYTHONUTF8="1", KIT_OSV_URL="http://127.0.0.1:9")
     for k in ("HELD_PAGES", "WORK_TERMS", "SENT_TEXTS_DAYS", "TUNING_MIN", "CHANGES", "KIT_TODAY", "KIT_NOW"):
         e.pop(k, None)
     e.update(extra)

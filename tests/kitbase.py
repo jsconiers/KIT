@@ -145,7 +145,7 @@ if __name__ == "__main__":
         command(sys.argv[2], *sys.argv[3:])
     elif len(sys.argv) == 3 and sys.argv[1] == "needs":
         root = HERE.parent.resolve()
-        print("\n".join(str(f.relative_to(root)) if root in f.parents else str(f) for f in needs(_where(sys.argv[2]))))
+        print("\n".join(f.relative_to(root).as_posix() if root in f.parents else str(f) for f in needs(_where(sys.argv[2]))))      # with /, on Windows too: a shell reads it
     else:
         sys.exit("usage: kitbase.py copy INSTALL NAME... | kitbase.py needs NAME")
 

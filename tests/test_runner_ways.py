@@ -48,9 +48,9 @@ def tree(name, files):
     return root
 
 
-def runner(root, *args, script="run_tests.py"):
-    r = subprocess.run([sys.executable, str(root / ".github/scripts" / script), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(root), env=ENV,
-                       timeout=600)
+def runner(root, *args, script="run_tests.py", env=None):
+    r = subprocess.run([sys.executable, str(root / ".github/scripts" / script), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(root),
+                       env=env or ENV, timeout=600)
     return r.returncode, r.stdout + r.stderr
 
 
@@ -133,7 +133,7 @@ if shutil.which("git"):
         shutil.copytree(RUNNER.with_name("winlike"), root / ".github/scripts/winlike")
         (root / ".github/workflows").mkdir(parents=True)
         (root / ".github/workflows/checks.yml").write_bytes(
-            b"jobs:\n  checks:\n    steps:\n      - run: python tests/test_gamma.py\n  windows-install:\n    steps:\n      - run: |\n"
+            b"jobs:\n  checks:\n    steps:\n      - run: python tests/test_gamma.py\n  windows-install:\n    steps:\n      # tests/test_gamma.py is left to Linux\n      - run: |\n"
             b"          $files = @('tests/test_alpha.py', 'tests/test_new.py')\n          python tests/test_beta.py\n  macos:\n    steps:\n      - run: bash tests/test_delta.sh\n")
         rc, out = runner(root, "--all", "--only", "windows-text", script="ways.py")
         ok(rc == 0 and "windows-text" in out and "3 passed, 0 failed" in out, "the stand-in for Windows' line ends runs the three tests the Windows job names, and not the two it doesn't", out[-600:])
@@ -151,6 +151,21 @@ if shutil.which("git"):
 else:
     print("skip  only what a build changed: git isn't here")
 
+# ---- a computer that won't let a program make a network of its own
+if sys.platform.startswith("linux") and shutil.which("strace") and shutil.which("sh"):
+    refuses = TMP / "refuses"
+    refuses.mkdir()
+    (refuses / "unshare").write_bytes(b"#!/bin/sh\necho 'unshare: write failed /proc/self/uid_map: Operation not permitted' >&2\nexit 1\n")
+    (refuses / "unshare").chmod(0o755)
+    root = tree("refused", {"tests/test_fine.py": "print('1 passed, 0 failed')\n"})
+    r = subprocess.run([sys.executable, str(root / ".github/scripts/run_tests.py"), "--no-network"], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(root),
+                       env=dict(ENV, PATH=str(refuses) + os.pathsep + ENV.get("PATH", "")), timeout=600)
+    out = r.stdout + r.stderr
+    ok(r.returncode == 2 and "couldn't make a network of its own here (unshare: write failed" in out and "passed" not in out and "FAIL" not in out,
+       "where a program may not make a network of its own, that is what's said, and nothing is counted as passed or failed (GitHub's newest Linux refused, and its refusal read as tests that failed)", out[-600:])
+else:
+    print("skip  a computer that won't allow a network of its own: needs Linux with strace")
+
 # ---- with the network taken away
 if os.environ.get("KIT_TESTS_NO_NETWORK") == "1":
     print("skip  with the network taken away: this run is itself being listened to, and a program has one listener at a time")
@@ -163,22 +178,40 @@ elif sys.platform.startswith("linux") and shutil.which("unshare") and shutil.whi
         "tests/test_child.py": ("import subprocess, sys\nsubprocess.run([sys.executable, '-c', \"import socket\\ns = socket.socket()\\ns.settimeout(1)\\ntry:\\n    s.connect(('198.51.100.7', 443))\\n"
                                 "except OSError:\\n    pass\"])\nprint('1 passed, 0 failed')\n"),
         "tests/test_lookup.py": "import os\nprint('asked', os.environ.get('KIT_OSV_URL', 'nothing'))\nprint('1 passed, 0 failed')\n",
+        "tests/test_viaproxy.py": ("import urllib.request\ntry:\n    urllib.request.urlopen('https://kit.example.invalid/', timeout=3)\nexcept Exception:\n    pass\n"
+                                   "print('1 passed, 0 failed')\n"),
         "tests/test_sign.py": ("import os\nn = int(os.environ.get('GIT_CONFIG_COUNT') or 0)\nsaid = {os.environ.get('GIT_CONFIG_KEY_%d' % i): os.environ.get('GIT_CONFIG_VALUE_%d' % i) for i in range(n)}\n"
                                "print('signing', said.get('commit.gpgsign'), said.get('tag.gpgsign'), '1 passed, 0 failed')\n")})
-    rc, out = runner(root, "--no-network", "--jobs", "1")
+    # a proxy at this computer's own address, as some computers set for every program: left in, the request of test_viaproxy.py would
+    # go to it and not be heard as one that left the computer
+    proxied = dict(ENV, HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9", ALL_PROXY="http://127.0.0.1:9", NO_PROXY="localhost", no_proxy="localhost")
+    rc, out = runner(root, "--no-network", "--jobs", "1", env=proxied)
     if "couldn't make a network of its own" in out:
         print("skip  with the network taken away: this computer doesn't let a program make a network of its own")
     else:
-        ok(rc == 1 and "3 passed, 3 failed" in out, "three of the six reach outside, and the run fails", out[-900:])
+        ok(rc == 1 and "3 passed, 4 failed" in out, "four of the seven reach outside, and the run fails", out[-900:])
+        ok("With the network taken away, and proxy settings with it." in out, "the run says which way it is, and how closely it listens", out[:600])
         ok("signing false false" in out, "git is told not to sign the tests' own commits there: a signer that asks a service couldn't answer, and every test that commits would fail", out[-900:])
         ok("FAIL test_out.py" in out and "reached for 192.0.2.1 port 80" in out, "one that reaches for an address outside is named with what it asked for", out[-900:])
         ok("FAIL test_name.py" in out and "looked a name up" in out, "one that looks a name up, too")
         ok("FAIL test_child.py" in out and "198.51.100.7 port 443" in out, "and one whose command does the reaching, not the test itself")
+        ok("FAIL test_viaproxy.py" in out, "and one whose request a proxy setting would have sent to this computer's own address: the settings are taken out, so it's heard "
+           "(1.9.9: one hid a test's question here until GitHub's run, which has no proxy, heard it)", out[-900:])
         ok("ok   test_own.py" in out and "ok   test_lookup.py" in out, "a test that talks to a server it started itself is fine", out[-900:])
         rc, out = runner(root, "--jobs", "1", "--only", "test_lookup.py")
         rc2, out2 = runner(root, "--no-network", "--jobs", "1", "--only", "test_lookup.py")
         shown = [ln for ln in (out + out2).splitlines() if "asked" in ln]
         ok(rc == 0 and rc2 == 0, "the dead address the other runs hand to the one command that looks things up is left out here, so a test that leans on it shows itself", (out[-300:], out2[-300:]))
+        # an strace from before it could stop at connections only: every call is listened to, and what's heard is the same
+        older = TMP / "older"
+        older.mkdir()
+        (older / "strace").write_bytes(("#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = \"--seccomp-bpf\" ] && { echo \"strace: unrecognized option '--seccomp-bpf'\" >&2; exit 1; }; done\n"
+                                        f"exec {shutil.which('strace')} \"$@\"\n").encode("utf-8"))
+        (older / "strace").chmod(0o755)
+        rc, out = runner(root, "--no-network", "--jobs", "1", "--only", "test_out.py", "--only", "test_own.py", "--only", "test_child.py",
+                         env=dict(ENV, PATH=str(older) + os.pathsep + ENV.get("PATH", "")))
+        ok(rc == 1 and "at every call it makes" in out and "FAIL test_out.py" in out and "FAIL test_child.py" in out and "ok   test_own.py" in out,
+           "with an strace that can't stop at connections only, the run says it listens to every call, and hears the same", out[-900:])
 else:
     print("skip  with the network taken away: needs Linux with unshare and strace")
 

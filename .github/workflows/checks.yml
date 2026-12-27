@@ -440,8 +440,8 @@ jobs:
       - name: 1.9.3 tests on Windows (one way to read a date, save a file, take an option, and undo a session)
         run: python tests/test_sprint_193.py
       # In the next two steps every file runs, and the step fails when any of them did: PowerShell alone fails a step only on its last
-      # command's exit code. Until 1.9.7 the first of them had no such check, and four of the reviews' cases failed on Windows unseen;
-      # tests/review_cases.py names them (OPEN_ON_WINDOWS) until they're fixed.
+      # command's exit code. Until 1.9.7 the first of them had no such check, and four of the reviews' cases failed on Windows unseen.
+      # All four are fixed and pass here since 1.9.9; tests/review_cases.py would name one that didn't (OPEN_ON_WINDOWS, empty now).
       - name: the 1.9.2 review's findings, and the small additions, on Windows
         run: |
           $failed = @()

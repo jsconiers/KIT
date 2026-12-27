@@ -70,14 +70,18 @@ def cp1252_locale():
 
 
 def windows_tests(root=None):
-    """The tests GitHub's Windows job runs, by name: every tests/test_*.py its steps name in checks.yml. None when that can't be told
-    (no workflow here, or no job by that name), and then the stand-in runs whatever was asked for."""
+    """The tests GitHub's Windows job runs, by name: every tests/test_*.py its steps name in checks.yml, and not one that a note there
+    only mentions. None when that can't be told (no workflow here, or no job by that name), and then the stand-in runs whatever
+    was asked for."""
     try:
         text = ((root or HERE.parent.parent) / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
     except OSError:
         return None
     m = re.search(r"(?ms)^  windows-install:\n(.*?)(?=^  [a-z][a-z0-9_-]*:\n|\Z)", text)
-    return sorted(set(re.findall(r"tests/(test_[a-z0-9_]+\.py)", m.group(1)))) if m else None
+    if not m:
+        return None
+    run = "\n".join(ln for ln in m.group(1).splitlines() if not ln.lstrip().startswith("#"))
+    return sorted(set(re.findall(r"tests/(test_[a-z0-9_]+\.py)", run)))
 
 
 def changed_tests(what):

@@ -23,7 +23,11 @@ A test that needs the repository says so and passes.
 --no-network (1.9.9; Linux, with unshare and strace) takes the network away before the tests start and listens to each one: a test
 that reaches for an outside address, or looks a name up, fails with what it asked for. The dead address the other runs hand to the
 one command that looks things up is left out here, so a test that leans on it shows itself. Git is told not to sign the commits the
-tests make in their own throwaway repositories, since a signer that asks a service can't answer there.
+tests make in their own throwaway repositories, since a signer that asks a service can't answer there. Proxy settings are taken out
+of the tests' surroundings as well: a request handed to a proxy at this computer's own address isn't heard as one that left it, and
+that hid a test's question on one computer until GitHub's, which has no proxy, heard it. Where strace can stop a test at its
+connections only (--seccomp-bpf, strace 5.3 and later), it does: listening to every call made a test that starts PowerShell run
+five times slower on GitHub, and three of its time limits failed there.
 
 --changed [REF] (1.9.9) runs only what a build changed since REF (the newest tag when none is given): the tests that changed, and
 the tests that name a command or module that did. .github/scripts/ways.py runs those each way a release is run.
@@ -134,6 +138,32 @@ def reached(log):
     return out
 
 
+PROXIES = ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy")       # in either case; curl, Python, git and PowerShell read them
+LISTEN = ["strace", "-f", "-qq", "-e", "trace=connect"]
+
+
+def listener():
+    """(strace's command for hearing a test's connections, whether it's the light one). With --seccomp-bpf the kernel stops a test
+    only at the calls being listened for. Without it every call of every program the test starts stops for strace, and on GitHub
+    one run of run.ps1 took 12 to 18 s that way, where a few seconds is usual. It's used only where a trial shows that this strace
+    takes it and still hears a connection, a program's own and one made by a program it started."""
+    light = LISTEN[:2] + ["--seccomp-bpf"] + LISTEN[2:]
+    heard = os.path.join(PRIVATE_TMP or tempfile.gettempdir(), f"heard-trial-{os.getpid()}.txt")
+    knock = "import socket\ns = socket.socket()\ns.settimeout(1)\ns.connect_ex(('127.0.0.1', %d))\ns.close()\n"
+    trial = knock % 9 + f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {knock % 10!r}])\n"
+    try:
+        r = subprocess.run(light + ["-o", heard, sys.executable, "-c", trial], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+        text = pathlib.Path(heard).read_text(encoding="utf-8", errors="replace")
+        works = r.returncode == 0 and "htons(9)" in text and "htons(10)" in text
+    except (OSError, subprocess.TimeoutExpired):
+        works = False
+    try:
+        os.unlink(heard)
+    except OSError:
+        pass
+    return (light, True) if works else (LISTEN, False)
+
+
 def unsigned(env):
     """With the network away, a commit can't be signed by anything that asks a service for the signature (a signing server, a key kept
     on another machine): git stops at the first commit, and every test that makes a commit in a throwaway repository fails for a reason
@@ -155,6 +185,16 @@ def no_network(argv):
         print("--no-network needs Linux with unshare and strace: it takes the network away, and listens to what each test asks of it.")
         return 2
     cmd = ["unshare", "-n"] if os.geteuid() == 0 else ["unshare", "-r", "-n"]
+    # Asked first, with nothing to run (1.9.9: on GitHub's newest Linux an ordinary user may not make a network of its own unless the
+    # job allows it. unshare then ends with 1, the same as a run with a failed test, and one job read its refusal as tests that failed).
+    try:
+        can = subprocess.run(cmd + ["true"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        why = "" if can.returncode == 0 else (can.stderr.strip().splitlines() or [f"exit {can.returncode}"])[-1]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        why = type(e).__name__
+    if why:
+        print(f"--no-network: unshare couldn't make a network of its own here ({why}); nothing was shown either way.")
+        return 2
     r = subprocess.run(cmd + [sys.executable, os.path.abspath(__file__)] + argv, env=dict(os.environ, KIT_TESTS_NO_NETWORK="1"))
     if r.returncode not in (0, 1):
         print(f"--no-network: unshare couldn't make a network of its own here (exit {r.returncode}); nothing was shown either way.")
@@ -169,9 +209,11 @@ def run_one(path, timeout):
     env.setdefault("POWERSHELL_TELEMETRY_OPTOUT", "1")          # a test that starts PowerShell shouldn't have it report home (1.9.9: no test asks the network for anything)
     if NO_NETWORK:
         env.pop("KIT_OSV_URL", None)
+        for k in [k for k in env if k.lower() in PROXIES]:        # a request sent to a proxy on this computer wouldn't be heard as one that left it
+            del env[k]
         env.update(unsigned(env))
         heard = os.path.join(PRIVATE_TMP or tempfile.gettempdir(), f"heard-{path.name}-{os.getpid()}.txt")
-        cmd = ["strace", "-f", "-qq", "-e", "trace=connect", "-o", heard] + cmd
+        cmd = LISTEN + ["-o", heard] + cmd
     else:
         env["KIT_OSV_URL"] = "http://127.0.0.1:9"                # no test looks anything up
     if PRIVATE_TMP:
@@ -247,12 +289,14 @@ def main(argv):
     ap.add_argument("--no-network", action="store_true")
     ap.add_argument("--changed", nargs="?", const="", default=None, metavar="REF")
     a = ap.parse_args(argv)
-    global SCHEDULED, NO_NETWORK
+    global SCHEDULED, NO_NETWORK, LISTEN
     if a.no_network and os.environ.get("KIT_TESTS_NO_NETWORK") != "1":
         return no_network(argv)
+    light = False
     if a.no_network:
         _loopback_up()
         NO_NETWORK = True
+        LISTEN, light = listener()
     SCHEDULED = a.as_scheduled and os.name != "nt"
     want = {x for x in a.only}
     if a.changed is not None:
@@ -288,6 +332,10 @@ def main(argv):
         return 1
     print(f"Running {len(tests)} test{'' if len(tests) == 1 else 's'} ({a.jobs} at a time; the timed ones alone, after), {a.timeout} s limit each, "
           f"with {sys.executable} ({sys.version.split()[0]})")
+    if NO_NETWORK:
+        print("With the network taken away, and proxy settings with it. Each test is listened to, and stops only when it makes a connection." if light else
+              "With the network taken away, and proxy settings with it. Each test is listened to at every call it makes (this strace can't stop "
+              "at connections only), so they run several times slower.")
     started = time.time()
     results = []
     par = [p for p in tests if p.name not in SERIAL]

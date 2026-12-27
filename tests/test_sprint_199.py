@@ -70,8 +70,8 @@ check("shared/bin/kit-cost" in have and "shared/kit_costs.py" in have and "share
 r = subprocess.run([py, str(inst / "shared/bin/kit-cost"), "--help"], capture_output=True, text=True, env=env_of(tmp / "copied-home"))
 check(r.returncode == 0 and "kit-cost" in r.stdout and "Traceback" not in r.stderr, "and the copy runs there, with nothing else beside it", r.stderr[-400:])
 r = subprocess.run([py, str(REPO / "tests/kitbase.py"), "needs", "kit-cost"], capture_output=True, text=True)
-check(r.returncode == 0 and r.stdout.splitlines()[:1] == ["shared/bin/kit-cost"] and "shared/kit_costs.py" in r.stdout.replace("\\", "/").split(),
-      "a shell test asks the same thing: kitbase.py needs NAME", r.stdout[:300] + r.stderr[-300:])
+check(r.returncode == 0 and r.stdout.splitlines()[:1] == ["shared/bin/kit-cost"] and "shared/kit_costs.py" in r.stdout.split(),
+      "a shell test asks the same thing: kitbase.py needs NAME, and is told with / on every system (GitHub's Windows job got \\ in the first line)", r.stdout[:300] + r.stderr[-300:])
 
 # ---------------------------------------------------------------- 7. the last sameness rule
 print("two titles read as one")
