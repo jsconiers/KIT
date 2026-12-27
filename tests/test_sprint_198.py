@@ -251,20 +251,23 @@ fakes = tmp / "fakes"
 # One stand-in for both tools: it answers from a file beside it, and can be told to fail, hang, or answer with something else.
 tool = put(fakes / "tool.py", "import json, os, pathlib, sys, time\n"
            "here = pathlib.Path(__file__).resolve().parent\n"
-           "name = sys.argv[1]\n"
+           "name, began = sys.argv[1], time.time()\n"
            "how = json.loads((here / 'how.json').read_text())\n"
-           "for _ in range(500):\n"                       # two of these run at once, and on Windows two appends at once can lose a line
+           "def note(file, text):\n"                     # one writer at a time: two of these run at once, and on Windows two appends at once can lose a line
+           "    for _ in range(500):\n"
+           "        try:\n"
+           "            os.close(os.open(str(here / 'asked.lock'), os.O_CREAT | os.O_EXCL | os.O_WRONLY))\n"
+           "            break\n"
+           "        except OSError:\n"
+           "            time.sleep(0.01)\n"
+           "    with open(here / file, 'a') as f: f.write(text + '\\n')\n"
            "    try:\n"
-           "        os.close(os.open(str(here / 'asked.lock'), os.O_CREAT | os.O_EXCL | os.O_WRONLY))\n"
-           "        break\n"
+           "        os.remove(str(here / 'asked.lock'))\n"
            "    except OSError:\n"
-           "        time.sleep(0.01)\n"
-           "with open(here / 'asked.txt', 'a') as f: f.write(name + ' ' + ' '.join(sys.argv[2:]) + '\\n')\n"
-           "try:\n"
-           "    os.remove(str(here / 'asked.lock'))\n"
-           "except OSError:\n"
-           "    pass\n"
+           "        pass\n"
+           "note('asked.txt', name + ' ' + ' '.join(sys.argv[2:]))\n"
            "time.sleep(how.get('sleep', {}).get(name, 0))\n"
+           "note('spans.txt', '%s %s %.3f %.3f' % (name, sys.argv[2], began, time.time()))\n"
            "if name in how.get('fail', []): sys.exit('the app is not answering')\n"
            "if sys.argv[2] == 'free': print('09:00-10:30 open\\n13:00-14:00 open'); sys.exit(0)\n"
            "print(how.get('raw', {}).get(name) or json.dumps(how[name]))\n")
@@ -276,6 +279,7 @@ MAIL = [{"id": "m1", "from": "Pat Example <pat@example.com>", "subject": "Budget
 def how(**kw):
     put(fakes / "how.json", dict({"calendar": EVENTS, "mail": MAIL}, **kw))
     (fakes / "asked.txt").write_text("")
+    (fakes / "spans.txt").write_text("")
     if (fakes / "asked.lock").exists():                   # left by a stand-in that was stopped for taking too long
         (fakes / "asked.lock").unlink()
 
@@ -296,7 +300,10 @@ took = time.monotonic() - began
 cal, mail = (kit / "briefs/ahead/calendar.txt").read_text(encoding="utf-8"), (kit / "briefs/ahead/mail.txt").read_text(encoding="utf-8")
 asked = sorted((fakes / "asked.txt").read_text().splitlines())
 check(asked == ["calendar events --from 2026-12-04 --to 2026-12-05", "calendar free --date 2026-12-04", "mail inbox --hours 24"], "the calendar for today and tomorrow, today's open time, and a day of the inbox", asked)
-check(took < 1.9 and [r["status"] for r in rows] == ["read", "read"] and all(r["took"] >= 0.7 for r in rows), "both are asked at once, and each is timed", (took, rows))
+spans = {(ln.split()[0], ln.split()[1]): (float(ln.split()[2]), float(ln.split()[3])) for ln in (fakes / "spans.txt").read_text().splitlines()}
+ce, ml = spans.get(("calendar", "events"), (0, 0)), spans.get(("mail", "inbox"), (0, 0))
+check(ml[0] < ce[1] and ce[0] < ml[1] and [r["status"] for r in rows] == ["read", "read"] and all(r["took"] >= 0.7 for r in rows),
+      "both are asked at once (each stand-in was still answering when the other began), and each is timed", (took, spans, rows))
 first = cal.splitlines()[0]
 check(first.startswith("Calendar for today and tomorrow, read at ") and " on " in first and first.endswith(" by Kit before this run: 2 events. Use this for the Calendar section instead of running the calendar command.")
       and '"title": "Design review"' in cal and cal.rstrip().endswith("Open time today, from the calendar:\n09:00-10:30 open\n13:00-14:00 open"), "the calendar's page: what it is and when it was read, the events, the open time", cal[:400])
