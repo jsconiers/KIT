@@ -461,6 +461,17 @@ jobs:
             if ($LASTEXITCODE) { $failed += $file }
           }
           if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
+      # tests/test_leaves_198.py stops a command dead at each of its writes. Its helper hasn't been tried on Windows yet, so it runs on
+      # the Mac and on Linux only until it has (the one-step save it checks has its own Windows tests, from 1.9.0).
+      - name: 1.9.8 on Windows (the quicker morning, the reading forms, the new subcommands, and the mistakes the tests now notice)
+        run: |
+          $failed = @()
+          $files = @('tests/test_sprint_198.py', 'tests/test_ideas_198.py', 'tests/test_reads_198.py', 'tests/test_notice_198.py')
+          foreach ($file in $files) {
+            python $file
+            if ($LASTEXITCODE) { $failed += $file }
+          }
+          if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |

@@ -1,0 +1,7953 @@
+{
+ "about": "What each command changed in real runs of the tests, and how (.github/scripts/leaves.py). replaced: put in place in one step. in place: written over at its own name, so a stop mid-write leaves half of it. fails: also changed in a run that ended with an error. Paths are from Kit's folder; ~ is the home folder; DATE, N and * stand for the tests' own made-up names.",
+ "made": "2026-12-26",
+ "runs": 7761,
+ "commands": {
+  "connector-guard": {
+   "runs": 152,
+   "stopped": 0,
+   "files": []
+  },
+  "connector_health.py": {
+   "runs": 28,
+   "stopped": 1,
+   "files": [
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/connectors-alerts.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/connectors-history.jsonl",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/connectors.txt",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "dashboard.py": {
+   "runs": 41,
+   "stopped": 0,
+   "files": [
+    [
+     "dashboard.html",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/kit/.install/logs/health-history.jsonl",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/Claude/Agents/kit/dashboard.html",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "deliver.py": {
+   "runs": 74,
+   "stopped": 44,
+   "files": [
+    [
+     ".install/state/published.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/unsent-eod.job.json",
+     [
+      "removed",
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/unsent-eod@*.job.json",
+     [
+      "removed",
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/unsent-morning.job.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/unsent-weekly.job.json",
+     [
+      "removed",
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/unsent-worklist.job.json",
+     [
+      "removed",
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/worklist-DATE.md",
+     [
+      "appended"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "demand_refresh.py": {
+   "runs": 10,
+   "stopped": 0,
+   "files": []
+  },
+  "doctor.py": {
+   "runs": 17,
+   "stopped": 10,
+   "files": []
+  },
+  "kit": {
+   "runs": 9,
+   "stopped": 2,
+   "files": []
+  },
+  "kit-360": {
+   "runs": 5,
+   "stopped": 1,
+   "files": [
+    [
+     "feedback/N-sam-rivera-DATE.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-acronyms": {
+   "runs": 21,
+   "stopped": 9,
+   "files": []
+  },
+  "kit-actions": {
+   "runs": 26,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/actions/log.jsonl",
+     [
+      "appended"
+     ]
+    ],
+    [
+     ".install/actions/pending.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/pending-actions.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-airegister": {
+   "runs": 19,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-alerts": {
+   "runs": 12,
+   "stopped": 1,
+   "files": [
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/alerts.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-answers": {
+   "runs": 54,
+   "stopped": 8,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/answers/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/answers/pending.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "answers-asked.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "answers.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-approvals": {
+   "runs": 20,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/state/asked-today.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "N",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/decisions-waiting.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-archradar": {
+   "runs": 9,
+   "stopped": 0,
+   "files": [
+    [
+     "briefs/archradar-DATE.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/archradar-DATE.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-audience": {
+   "runs": 89,
+   "stopped": 0,
+   "files": [
+    [
+     "briefs/audience-morning.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/audience-weekly.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/preview-morning.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-audio-brief": {
+   "runs": 22,
+   "stopped": 5,
+   "files": [
+    [
+     "briefs/audio/*.aiff",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/audio/*.mNa",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/audio/*.wav",
+     [
+      "removed"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/audio/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/screen/*.html",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/screen/.gitignore",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-audit": {
+   "runs": 33,
+   "stopped": 1,
+   "files": []
+  },
+  "kit-audit-export": {
+   "runs": 15,
+   "stopped": 7,
+   "files": [
+    [
+     "~/Claude/Agents/*/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/*.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/approvals/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/approvals/*.jsonl",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/audit/connector-calls.jsonl",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/config/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/controls/*/EVIDENCE.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/controls/*/agents.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/controls/*/approvals/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/controls/*/approvals/*.jsonl",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/*/controls/*/config/*.json",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-author": {
+   "runs": 283,
+   "stopped": 71,
+   "files": [
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/audio/*.md",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "author/audio/.gitignore",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "author/audio/pace.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/bible/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/bible/lamp/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/blurbs/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "author/blurbs/blurbs.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/blurbs/drafts/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/books.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/declined.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/editions/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/editions/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "author/freeze/*/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/freeze/*/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/freeze/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "author/guides/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/listings.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "author/more/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "author/more/.gitignore",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "author/names.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/pace.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/press.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "author/press/the-bell.html",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "author/print/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/promises.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/proofs/*.md",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "author/proofs/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "author/proofs/the-vow.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "author/readers/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/readers/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "author/readers/requests/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/rights/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/royalties/*.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/royalties/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "author/royalties/ledger.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/sales/*.html",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "author/sales/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "author/sales/sales.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/signing/*.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/signing/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "author/signing/signing.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/stories.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "author/style/valley.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-awaiting": {
+   "runs": 13,
+   "stopped": 3,
+   "files": [
+    [
+     "briefs/awaiting-DATE.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-backup": {
+   "runs": 100,
+   "stopped": 47,
+   "files": [
+    [
+     "briefs/if-this-computer-is-lost.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/Library/CloudStorage/OneDrive-Example/Kit/*.enc",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/backups/kit-backup-STAMP.tar.gz",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "~/bk/kit-backup-STAMP.tar.gz",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "~/bk/kit-backup-STAMP.tar.gz.enc",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/bk/kit-backup-STAMP.tar.gz.enc.part",
+     [
+      "removed"
+     ],
+     "fails"
+    ],
+    [
+     "~/bkN/kit-backup-STAMP.tar.gz",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/restored/QUEUE.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/restored/briefs/outlook.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/restored/memory/people/a.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-brieflint": {
+   "runs": 29,
+   "stopped": 4,
+   "files": []
+  },
+  "kit-briefprep": {
+   "runs": 195,
+   "stopped": 35,
+   "files": [
+    [
+     ".install/state/reuse/weekly.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/ahead/*.txt",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/ahead/read.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/extra-approvals.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-arch-digest.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-archradar.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-author.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-back.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-canaries.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-cmdb.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-cooloff.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-dayfit.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-errands.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-feedback.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-fitness.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-handoffs-church.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-handoffs-personal.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-handoffs-work.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-homelab.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-hook-times.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-imposter.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-lane.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-logs.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-memos.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-model-changes.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-outbox.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-packages.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-power.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-ppmx-pulse.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-principles.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-privacy.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-queue-auto.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-quorum.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-rehearsal.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-retire.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-review-readiness.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-revisit.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-selftest.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-storage.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-sync-doctor.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-text-audit.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-timemap.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-travel.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-trials.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-tuning.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-unsent.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-upgrades.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-vendor-claims.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-vendor-exits.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-wsjf.txt",
+     [
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-bundle": {
+   "runs": 8,
+   "stopped": 5,
+   "files": []
+  },
+  "kit-calcache": {
+   "runs": 15,
+   "stopped": 3,
+   "files": []
+  },
+  "kit-changes": {
+   "runs": 45,
+   "stopped": 0,
+   "files": [
+    [
+     ".install/state/brief-changes.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "N",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-changes.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-chat": {
+   "runs": 24,
+   "stopped": 15,
+   "files": []
+  },
+  "kit-closure": {
+   "runs": 13,
+   "stopped": 1,
+   "files": [
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/closure-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/closure-latest.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-cmdb": {
+   "runs": 63,
+   "stopped": 20,
+   "files": [
+    [
+     "~/lib/operations/domains.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-commands": {
+   "runs": 104,
+   "stopped": 44,
+   "files": [
+    [
+     ".install/state/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     ".install/state/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "KIT.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/architecture.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/author.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/documents.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/home.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/kit.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/money.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/people.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/time.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-comments": {
+   "runs": 19,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-commitments": {
+   "runs": 30,
+   "stopped": 5,
+   "files": [
+    [
+     ".install/commitments/log.jsonl",
+     [
+      "appended"
+     ]
+    ],
+    [
+     "briefs/pending-commitments.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-config": {
+   "runs": 13,
+   "stopped": 3,
+   "files": [
+    [
+     ".install/shared/morning/config",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/snapshots/*/files/.install/setup-wizard.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/snapshots/*/files/.install/shared/morning/config",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/snapshots/*/files/memory/context/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/snapshots/*/files/memory/context/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/snapshots/*/files/models.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/snapshots/*/manifest.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/context/sharing-db.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/.claude/settings.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-connect": {
+   "runs": 34,
+   "stopped": 24,
+   "files": []
+  },
+  "kit-controls": {
+   "runs": 32,
+   "stopped": 12,
+   "files": []
+  },
+  "kit-cooloff": {
+   "runs": 26,
+   "stopped": 6,
+   "files": [
+    [
+     ".install/state/cooloff/CN.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "purchases.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-cost": {
+   "runs": 266,
+   "stopped": 20,
+   "files": []
+  },
+  "kit-cover": {
+   "runs": 29,
+   "stopped": 11,
+   "files": []
+  },
+  "kit-coverage": {
+   "runs": 15,
+   "stopped": 2,
+   "files": [
+    [
+     "briefs/coverage-history.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/coverage.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/coverage.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/coverage.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-csf": {
+   "runs": 16,
+   "stopped": 10,
+   "files": []
+  },
+  "kit-dates": {
+   "runs": 74,
+   "stopped": 12,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/shown/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/shown/.gitignore",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "dates.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-decision-journal": {
+   "runs": 37,
+   "stopped": 7,
+   "files": [
+    [
+     "decision-journal/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "decision-journal/closed-off.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "decision-journal/journal.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-decisions": {
+   "runs": 15,
+   "stopped": 1,
+   "files": []
+  },
+  "kit-dedupe": {
+   "runs": 22,
+   "stopped": 9,
+   "files": []
+  },
+  "kit-degraded": {
+   "runs": 29,
+   "stopped": 0,
+   "files": [
+    [
+     "briefs/DATE.md",
+     [
+      "in place",
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/degraded-latest.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/latest-text-personal.txt",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/latest-text-work.txt",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/latest-text.txt",
+     [
+      "in place",
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-delegate": {
+   "runs": 9,
+   "stopped": 2,
+   "files": []
+  },
+  "kit-depradar": {
+   "runs": 10,
+   "stopped": 3,
+   "files": []
+  },
+  "kit-derive": {
+   "runs": 23,
+   "stopped": 17,
+   "files": []
+  },
+  "kit-diaglint": {
+   "runs": 28,
+   "stopped": 21,
+   "files": [
+    [
+     "~/library/operations/shared-services.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-diagram-diff": {
+   "runs": 7,
+   "stopped": 2,
+   "files": []
+  },
+  "kit-diagtext": {
+   "runs": 10,
+   "stopped": 9,
+   "files": []
+  },
+  "kit-digest": {
+   "runs": 30,
+   "stopped": 2,
+   "files": [
+    [
+     "briefs/digest-N-N-as-of-DATE-N.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/digest-N-N-as-of-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/digest-N-N.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-docs": {
+   "runs": 18,
+   "stopped": 8,
+   "files": []
+  },
+  "kit-docs-archive": {
+   "runs": 7,
+   "stopped": 1,
+   "files": []
+  },
+  "kit-docsite": {
+   "runs": 28,
+   "stopped": 15,
+   "files": []
+  },
+  "kit-drawio": {
+   "runs": 17,
+   "stopped": 0,
+   "files": []
+  },
+  "kit-drift": {
+   "runs": 10,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-edits": {
+   "runs": 21,
+   "stopped": 4,
+   "files": [
+    [
+     ".install/state/drafts/*/*.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/drafts/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/pending-style-lessons.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/mail-style.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-errands": {
+   "runs": 94,
+   "stopped": 25,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "errands.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "times.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-evals": {
+   "runs": 32,
+   "stopped": 15,
+   "files": [
+    [
+     ".install/state/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/eval-models.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-exceptions": {
+   "runs": 78,
+   "stopped": 15,
+   "files": []
+  },
+  "kit-expiry": {
+   "runs": 67,
+   "stopped": 15,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/amounts-moved.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "expiry.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "money/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "money/amounts.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "money/benefits.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "money/income-lumps.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-facts": {
+   "runs": 57,
+   "stopped": 26,
+   "files": [
+    [
+     "memory/people.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/people/casey.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-feedback": {
+   "runs": 37,
+   "stopped": 3,
+   "files": [
+    [
+     ".install/state/shown/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "feedback/notes.jsonl",
+     [
+      "appended",
+      "replaced"
+     ]
+    ],
+    [
+     "feedback/people.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "feedback/recognition.jsonl",
+     [
+      "appended"
+     ]
+    ]
+   ]
+  },
+  "kit-fitness": {
+   "runs": 45,
+   "stopped": 6,
+   "files": [
+    [
+     "fitness/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "fitness/register.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-formats": {
+   "runs": 11,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/backups/formats/*/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/*.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "desk.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "things.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-glossary": {
+   "runs": 33,
+   "stopped": 11,
+   "files": [
+    [
+     "memory/context/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "memory/context/retired-names.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/artifacts/Atlas/brief-glossary.html",
+     [
+      "removed",
+      "replaced"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-golive": {
+   "runs": 25,
+   "stopped": 8,
+   "files": [
+    [
+     "~/lib/operations/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "~/lib/operations/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/lib/operations/tabletop/*.html",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-grammar": {
+   "runs": 10,
+   "stopped": 0,
+   "files": []
+  },
+  "kit-handoffs": {
+   "runs": 72,
+   "stopped": 16,
+   "files": [
+    [
+     "handoffs/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "handoffs/church.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "handoffs/drafts/*.md",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "handoffs/personal.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "handoffs/work.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-heatmap": {
+   "runs": 8,
+   "stopped": 0,
+   "files": [
+    [
+     "briefs/heatmap-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/heatmap-latest.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-holds": {
+   "runs": 11,
+   "stopped": 2,
+   "files": [
+    [
+     "briefs/holds/*/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/holds/*/*.ics",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/holds/*/README.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/holds/pairs.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-holes": {
+   "runs": 19,
+   "stopped": 9,
+   "files": []
+  },
+  "kit-home": {
+   "runs": 15,
+   "stopped": 1,
+   "files": [
+    [
+     ".install/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/palette.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "N",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/home.html",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-homelab": {
+   "runs": 70,
+   "stopped": 22,
+   "files": [
+    [
+     ".install/backups/*.STAMP",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "homelab/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "homelab/drivers.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "homelab/lab.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "models.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-hooks": {
+   "runs": 40,
+   "stopped": 1,
+   "files": [
+    [
+     ".install/state/hooks.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/extra-N-broken.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-N-child.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-N-empty.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-N-good.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-N-h.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/extra-N-plants.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-N-said.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-N-slow.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ],
+    [
+     "briefs/extra-broken.py.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/sections-morning.tsv",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-household": {
+   "runs": 71,
+   "stopped": 13,
+   "files": [
+    [
+     "household/.gitignore",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "household/files/*.jpg",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "household/files/*.md",
+     [
+      "in place",
+      "removed"
+     ]
+    ],
+    [
+     "household/files/manual-refrigerator.pdf",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "household/house.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "household/inventory.csv",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "household/repair-N.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "household/room-garage-apartment.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "household/sitter.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "household/storm.html",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-iadrift": {
+   "runs": 29,
+   "stopped": 16,
+   "files": []
+  },
+  "kit-imposter": {
+   "runs": 10,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/state/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-incidents": {
+   "runs": 7,
+   "stopped": 1,
+   "files": [
+    [
+     "~/lib/operations/incidents/*.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/operations/incidents/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/lib/operations/incidents/LN-proposal.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/operations/incidents/incidents.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-inplace": {
+   "runs": 87,
+   "stopped": 29,
+   "files": [
+    [
+     "briefs/inplace/*.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-interface": {
+   "runs": 5,
+   "stopped": 2,
+   "files": [
+    [
+     "~/lib/operations/consumers.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-labcheck": {
+   "runs": 18,
+   "stopped": 5,
+   "files": []
+  },
+  "kit-lane": {
+   "runs": 33,
+   "stopped": 16,
+   "files": []
+  },
+  "kit-legibility": {
+   "runs": 9,
+   "stopped": 7,
+   "files": []
+  },
+  "kit-lent": {
+   "runs": 60,
+   "stopped": 11,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/*.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "lent.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "money/.gitignore",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "money/amounts.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-letter": {
+   "runs": 6,
+   "stopped": 3,
+   "files": []
+  },
+  "kit-library": {
+   "runs": 117,
+   "stopped": 20,
+   "files": [
+    [
+     ".install/library/*/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/library/*/*.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/library/*/*/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     ".install/library/*/*/*.docx",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/library/*/*/*.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/library/*/*/manifest.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/library/delivered.log",
+     [
+      "appended"
+     ]
+    ],
+    [
+     ".install/library/index.db",
+     [
+      "database"
+     ],
+     "fails"
+    ],
+    [
+     ".install/library/index.lock",
+     [
+      "appended"
+     ]
+    ],
+    [
+     ".install/library/no-mirror.txt",
+     [
+      "appended"
+     ]
+    ],
+    [
+     ".install/state/shown/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     ".install/state/shown/.gitignore",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "library/asks.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "library/collections.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/Kit Output/Reports/status.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Kit Output/Research/*.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/library-args.txt",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-life": {
+   "runs": 2,
+   "stopped": 0,
+   "files": [
+    [
+     "life.html",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-lifecycle": {
+   "runs": 93,
+   "stopped": 20,
+   "files": [
+    [
+     "~/lib/operations/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/operations/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/library/operations/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/library/operations/reports.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-links": {
+   "runs": 23,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-logs": {
+   "runs": 7,
+   "stopped": 1,
+   "files": [
+    [
+     ".install/state/log-sizes.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-mcp-env": {
+   "runs": 4,
+   "stopped": 4,
+   "files": []
+  },
+  "kit-mcp-watch": {
+   "runs": 33,
+   "stopped": 0,
+   "files": []
+  },
+  "kit-meals": {
+   "runs": 24,
+   "stopped": 1,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/groceries.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "meals.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-meetload": {
+   "runs": 137,
+   "stopped": 25,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/focus-plan-DATE.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/timemap-DATE.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/timemap-DATE.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "evenings.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "meeting-worth.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "waitlist.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-meetprep": {
+   "runs": 70,
+   "stopped": 31,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/meetprep/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "meeting-aims.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-memo": {
+   "runs": 17,
+   "stopped": 2,
+   "files": [
+    [
+     "memos/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "memos/memos.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "memos/notes-sermon.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memos/said/*.txt",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-metrics": {
+   "runs": 3,
+   "stopped": 0,
+   "files": [
+    [
+     "metrics.html",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-models": {
+   "runs": 12,
+   "stopped": 4,
+   "files": [
+    [
+     ".install/backups/*/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/morning/models.env",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/gateway.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/meeting-scribe.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/no-model.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/reviewer.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-notecoach": {
+   "runs": 9,
+   "stopped": 8,
+   "files": []
+  },
+  "kit-offline": {
+   "runs": 9,
+   "stopped": 0,
+   "files": [
+    [
+     "offline/*/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "offline/*/*.html",
+     [
+      "in place",
+      "replaced"
+     ]
+    ],
+    [
+     "offline/*/.kit-made.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "offline/*/files/notes.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "offline/*/memo.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "offline/.gitignore",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "offline/.old-DATE",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "offline/DATE",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-oncall": {
+   "runs": 13,
+   "stopped": 5,
+   "files": [
+    [
+     "oncall.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-oneonone": {
+   "runs": 8,
+   "stopped": 0,
+   "files": [
+    [
+     "briefs/manager-status-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/oneonone-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/context/oneonone.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-onepager": {
+   "runs": 19,
+   "stopped": 6,
+   "files": [
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "~/deck-handout.html",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-outlook": {
+   "runs": 18,
+   "stopped": 10,
+   "files": [
+    [
+     "briefs/outlook.txt",
+     [
+      "in place"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-pages": {
+   "runs": 9,
+   "stopped": 5,
+   "files": []
+  },
+  "kit-patterns": {
+   "runs": 15,
+   "stopped": 8,
+   "files": []
+  },
+  "kit-pause": {
+   "runs": 28,
+   "stopped": 13,
+   "files": [
+    [
+     ".install/PAUSED",
+     [
+      "removed",
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-pbc": {
+   "runs": 26,
+   "stopped": 7,
+   "files": []
+  },
+  "kit-pdfdiff": {
+   "runs": 23,
+   "stopped": 18,
+   "files": []
+  },
+  "kit-peer-lessons": {
+   "runs": 13,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/state/peer-lessons.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "lessons/INDEX.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "lessons/date-check.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "lessons/peer-kit-alpha-helpful-tip.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-peers": {
+   "runs": 3,
+   "stopped": 0,
+   "files": [
+    [
+     "peers.html",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-permissions": {
+   "runs": 62,
+   "stopped": 11,
+   "files": [
+    [
+     ".install/backups/*/settings.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/manifest.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/rule-use.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     ".install/state/shown/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/shown/.gitignore",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/policy-drift.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "~/.claude/settings.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-plugin": {
+   "runs": 22,
+   "stopped": 11,
+   "files": []
+  },
+  "kit-power": {
+   "runs": 11,
+   "stopped": 0,
+   "files": [
+    [
+     ".install/state/power.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-ppmx": {
+   "runs": 87,
+   "stopped": 28,
+   "files": [
+    [
+     ".install/backups/*/claude_desktop_config.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/ppmx-sent.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "audit/ppmx-N-N.jsonl",
+     [
+      "appended"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/ppmx/*.json",
+     [
+      "removed",
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/ppmx/actions-current",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/ppmx/actions-shown",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/context/ppmx-projects.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-precedent": {
+   "runs": 50,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-precheck": {
+   "runs": 7,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-preread": {
+   "runs": 11,
+   "stopped": 3,
+   "files": [
+    [
+     "briefs/preread/*.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-preview": {
+   "runs": 12,
+   "stopped": 3,
+   "files": [
+    [
+     ".install/state/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/trials.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/trials/VN/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     ".install/state/trials/VN/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/preview-prompt.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/preview-week.html",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-principles": {
+   "runs": 11,
+   "stopped": 1,
+   "files": [
+    [
+     "library/decisions/principles-NQN.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "library/decisions/principles-ledger.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/library/decisions/principles-ledger.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-printpatch": {
+   "runs": 14,
+   "stopped": 8,
+   "files": []
+  },
+  "kit-privacy": {
+   "runs": 26,
+   "stopped": 4,
+   "files": [
+    [
+     ".install/privacy.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/places.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/privacy-map.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-project": {
+   "runs": 36,
+   "stopped": 12,
+   "files": [
+    [
+     "~/lib/archive/*.zip",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/library/operations/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-publish": {
+   "runs": 45,
+   "stopped": 23,
+   "files": [
+    [
+     "~/outbox/kit-mine/pulse/kit.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-quality": {
+   "runs": 17,
+   "stopped": 2,
+   "files": [
+    [
+     "briefs/pending-lessons.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/pending-template-changes.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/quality.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/library/operations/feedback-asks.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-quarter": {
+   "runs": 10,
+   "stopped": 1,
+   "files": [
+    [
+     "quarter/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "quarter/NQN.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "quarter/quarters.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-questions": {
+   "runs": 70,
+   "stopped": 16,
+   "files": [
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/contact-map.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/questions-chase-DATE-N.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/questions-chase-DATE.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/questions-register.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "library/artifacts/ledger-hub/questions.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-queue": {
+   "runs": 90,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/backups/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/hygiene.json",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-quietday": {
+   "runs": 43,
+   "stopped": 0,
+   "files": [
+    [
+     ".install/state/quiet-day.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/quiet-day.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/quiet-day.txt",
+     [
+      "in place",
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-readtime": {
+   "runs": 30,
+   "stopped": 9,
+   "files": [
+    [
+     "briefs/readtime/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "reading/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "reading/pace.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-recovery": {
+   "runs": 37,
+   "stopped": 25,
+   "files": [
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-refarch": {
+   "runs": 15,
+   "stopped": 7,
+   "files": [
+    [
+     "briefs/conformance/*.md",
+     [
+      "in place"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-rehearse": {
+   "runs": 53,
+   "stopped": 13,
+   "files": [
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/rehearse/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/library/operations/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/library/operations/board-questions.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-release": {
+   "runs": 109,
+   "stopped": 54,
+   "files": [
+    [
+     "~/KIT/CHANGELOG.md",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "~/KIT/KIT-N.N.N-NbffNd.zip",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/KIT/KIT-N.N.N-NbffNd.zip.shaN",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/KIT/KIT-N.N.N-aeNdcN.zip",
+     [
+      "removed"
+     ],
+     "fails"
+    ],
+    [
+     "~/KIT/KIT-N.N.N-aeNdcN.zip.shaN",
+     [
+      "removed"
+     ],
+     "fails"
+    ],
+    [
+     "~/KIT/KIT-N.N.N-bbNcN.zip",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/KIT/KIT-N.N.N-bbNcN.zip.shaN",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/KIT/KIT-N.N.N-dNfNb.zip",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/KIT/KIT-N.N.N-dNfNb.zip.shaN",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/KIT/VERSION",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "~/KIT/dist/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "~/KIT/dist/*.md",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "~/KIT/dist/*.shaN",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "~/KIT/dist/*.sig",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/KIT/docs/GUIDE.md",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     "~/KIT/notes-N.N.N.md",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/KIT/release-N.N.N.json",
+     [
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-reliability": {
+   "runs": 2,
+   "stopped": 0,
+   "files": [
+    [
+     "briefs/reliability.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-render": {
+   "runs": 15,
+   "stopped": 5,
+   "files": [
+    [
+     "ExtensionInfo.pack",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "ModuleN.pack",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "ModuleN.xba",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "OVERVIEW.pdf",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "Standard/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "autocorr/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "autotbl.fmt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "autotbl.pack",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "autotext/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "backenddb.xml",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "basic/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "biblio.dbf",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "biblio.dbt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "biblio.odb",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "biblio.pack",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "biblio/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/render/*/*.pdf",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/render/*/contact.html",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "buildid",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "bundled/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "cache/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "com.sun.star.comp.deployment.bundle.PackageRegistryBackend/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "com.sun.star.comp.deployment.component.PackageRegistryBackend/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "com.sun.star.comp.deployment.configuration.PackageRegistryBackend/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "com.sun.star.comp.deployment.executable.PackageRegistryBackend/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "com.sun.star.comp.deployment.help.PackageRegistryBackend/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "com.sun.star.comp.deployment.script.PackageRegistryBackend/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "com.sun.star.comp.deployment.sfwk.PackageRegistryBackend/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "config/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "database/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "dialog.pack",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "dialog.xlb",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "dialog.xlc",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "extensions/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "gallery/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "lastsynchronized",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "menubar/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "modules/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "mytexts.bau",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "mytexts.pack",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "pack/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "popupmenu/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "profile/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "psprint/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "registry/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "registrymodifications.pack",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "registrymodifications.xcu",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "script.pack",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "script.xlb",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "script.xlc",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "sgN.sdv",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "sgN.thm",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "shared/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "soffice.cfg/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "statusbar/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "swriter/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "tmp/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "toolbar/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "uno_packages/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "user/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/Library/Containers/*/Data/kit-render/*.pdf",
+     [
+      "removed"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-replay": {
+   "runs": 35,
+   "stopped": 19,
+   "files": [
+    [
+     "briefs/DATE.md",
+     [
+      "appended"
+     ],
+     "fails"
+    ],
+    [
+     "briefs/weekly-DATE.md",
+     [
+      "appended"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-reportcard": {
+   "runs": 9,
+   "stopped": 0,
+   "files": []
+  },
+  "kit-restday": {
+   "runs": 85,
+   "stopped": 5,
+   "files": [
+    [
+     ".install/state/restday-held.jsonl",
+     [
+      "appended"
+     ]
+    ]
+   ]
+  },
+  "kit-retention": {
+   "runs": 28,
+   "stopped": 9,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/archive/desks/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/retention-holding/*/kit/artifacts/other/old.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/retention-holding/*/kit/briefs/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/retention-holding/LOG.md",
+     [
+      "appended"
+     ]
+    ],
+    [
+     ".install/retention-report.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     ".install/retention-sweep.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "decisions/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "decisions/waiting.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "lent.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/context/legal-holds.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-review-loop": {
+   "runs": 98,
+   "stopped": 13,
+   "files": [
+    [
+     "audit/models-N-N.jsonl",
+     [
+      "appended"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-revisit": {
+   "runs": 44,
+   "stopped": 10,
+   "files": [
+    [
+     "~/lib/decisions/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/lib/decisions/revisit-ledger.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/operations/assumptions.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-roadmap": {
+   "runs": 17,
+   "stopped": 3,
+   "files": [
+    [
+     "~/lib/operations/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/lib/operations/estimates.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-run": {
+   "runs": 29,
+   "stopped": 3,
+   "files": [
+    [
+     ".install/backups/kit-run/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/out.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-sandbox": {
+   "runs": 29,
+   "stopped": 19,
+   "files": [
+    [
+     "support/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "support/kit-errands-DATE-N.zip",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-schema": {
+   "runs": 13,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-second-opinion": {
+   "runs": 37,
+   "stopped": 21,
+   "files": [
+    [
+     ".install/backups/settings/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "audit/models-N-N.jsonl",
+     [
+      "appended"
+     ],
+     "fails"
+    ],
+    [
+     "letters/*/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "models.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/Documents/Food pantry grant.second-opinion-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/Documents/Food pantry grant.second-opinion-prompt-DATE.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/Documents/Food pantry grant.second-opinion-prompt-DATE.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-sections": {
+   "runs": 11,
+   "stopped": 0,
+   "files": [
+    [
+     ".install/state/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/DATE.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-selfeval": {
+   "runs": 7,
+   "stopped": 1,
+   "files": [
+    [
+     "briefs/reviews/*.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-selftest": {
+   "runs": 34,
+   "stopped": 9,
+   "files": [
+    [
+     ".install/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "cache/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "kit/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "mcp-watch-state.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "tickets-snapshot.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "tickets-today.json",
+     [
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-sessions": {
+   "runs": 6,
+   "stopped": 1,
+   "files": [
+    [
+     "briefs/sessions-DATE.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-settings": {
+   "runs": 33,
+   "stopped": 9,
+   "files": [
+    [
+     ".install/backups/settings/*.install__shared__morning__config",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/backups/settings/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/setup-wizard.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/shared/morning/config",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/context/costs.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-shortcuts": {
+   "runs": 4,
+   "stopped": 0,
+   "files": []
+  },
+  "kit-sign": {
+   "runs": 21,
+   "stopped": 7,
+   "files": []
+  },
+  "kit-signoff": {
+   "runs": 116,
+   "stopped": 27,
+   "files": [
+    [
+     "library/artifacts/ledger-hub/signoffs.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/artifacts/Atlas/signoffs.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/library/artifacts/*/signoff-parts.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-sizing": {
+   "runs": 25,
+   "stopped": 3,
+   "files": []
+  },
+  "kit-spcheck": {
+   "runs": 11,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-stakeholders": {
+   "runs": 28,
+   "stopped": 2,
+   "files": [
+    [
+     "briefs/stakeholder-prep/*.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-storage": {
+   "runs": 19,
+   "stopped": 1,
+   "files": [
+    [
+     ".dates.json.N.N.tmp",
+     [
+      "removed"
+     ]
+    ],
+    [
+     ".half.json.N.tmp",
+     [
+      "removed"
+     ]
+    ],
+    [
+     ".install/state/storage.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".lent.json.N.tmp",
+     [
+      "removed"
+     ]
+    ],
+    [
+     ".stale.md.N.tmp",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "dates.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "dates.json.before-STAMP",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "notes/.plan.md.N.tmp",
+     [
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-sync-doctor": {
+   "runs": 13,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/state/shown/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     ".install/state/shown/.gitignore",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     ".install/state/sync-history.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-sysprofile": {
+   "runs": 11,
+   "stopped": 1,
+   "files": []
+  },
+  "kit-tables": {
+   "runs": 3,
+   "stopped": 2,
+   "files": []
+  },
+  "kit-tasks": {
+   "runs": 42,
+   "stopped": 15,
+   "files": [
+    [
+     ".install/halfway/*.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     ".install/state/shown/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     ".install/state/shown/.gitignore",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/.x.md.N.N.tmp",
+     [
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-team": {
+   "runs": 53,
+   "stopped": 10,
+   "files": [
+    [
+     "outbox/drafts/*.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "outbox/drafts/sent/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "team.db",
+     [
+      "database"
+     ]
+    ]
+   ]
+  },
+  "kit-teammap": {
+   "runs": 49,
+   "stopped": 7,
+   "files": [
+    [
+     "audit/ppmx-N-N.jsonl",
+     [
+      "appended"
+     ]
+    ],
+    [
+     "briefs/team/coverage.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/teammap-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "feedback/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "feedback/skills.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/operations/duties.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-techdebt": {
+   "runs": 79,
+   "stopped": 11,
+   "files": [
+    [
+     "library/radar/*.jsonl",
+     [
+      "appended"
+     ]
+    ],
+    [
+     "library/radar/tech-debt.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/operations/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/lib/operations/debt-interest.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/lib/radar/*.jsonl",
+     [
+      "appended"
+     ]
+    ],
+    [
+     "~/lib/radar/tech-debt.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-templatecheck": {
+   "runs": 41,
+   "stopped": 27,
+   "files": []
+  },
+  "kit-textaudit": {
+   "runs": 4,
+   "stopped": 0,
+   "files": []
+  },
+  "kit-textback": {
+   "runs": 7,
+   "stopped": 0,
+   "files": []
+  },
+  "kit-threads": {
+   "runs": 21,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "threads/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "threads/declined.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "threads/threads.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-tickets": {
+   "runs": 100,
+   "stopped": 2,
+   "files": []
+  },
+  "kit-timeline": {
+   "runs": 9,
+   "stopped": 6,
+   "files": [
+    [
+     "briefs/timeline-latest.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit-timeoff": {
+   "runs": 41,
+   "stopped": 8,
+   "files": [
+    [
+     "briefs/back-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/timeoff-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "stand-ins.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-toolwatch": {
+   "runs": 37,
+   "stopped": 5,
+   "files": [
+    [
+     ".install/state/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/.gitignore",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-touch": {
+   "runs": 68,
+   "stopped": 8,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/drafts-written.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/drafts/*.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/drafts/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "touch.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-trace": {
+   "runs": 18,
+   "stopped": 6,
+   "files": []
+  },
+  "kit-tradeinsights": {
+   "runs": 54,
+   "stopped": 18,
+   "files": [
+    [
+     "journal/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "journal/insights-N-N.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "journal/reviews.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "journal/setups.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-triage": {
+   "runs": 26,
+   "stopped": 2,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     ".install/state/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/inbox-zero.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/triage-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "inbox-reading.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ],
+    [
+     "threads/later.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-tuning": {
+   "runs": 10,
+   "stopped": 0,
+   "files": [
+    [
+     ".install/state/brief-tuning.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "N",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/brief-tuning.txt",
+     [
+      "removed",
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-undo": {
+   "runs": 44,
+   "stopped": 10,
+   "files": [
+    [
+     ".gitignore",
+     [
+      "removed"
+     ]
+    ],
+    [
+     ".install/state/.gitignore",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "KIT.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/ppmx/actions-alpha.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "dates.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "desks/architecture.md",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "lent.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "n.md",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "n.md.N",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "old.txt",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "touch.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "w.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-unsent": {
+   "runs": 25,
+   "stopped": 6,
+   "files": [
+    [
+     ".install/textback/sent-texts.jsonl",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/unsent-eod-personal.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod-work.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod.job.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod.receipt.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod@*-personal.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod@*-work.txt",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod@*.job.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod@*.receipt.json",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "briefs/unsent-eod@*.txt",
+     [
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-update": {
+   "runs": 85,
+   "stopped": 32,
+   "files": [
+    [
+     ".install/CHANGELOG.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/VERSION",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/VERSION.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/a",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/b",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/backups/*/*.json",
+     [
+      "in place",
+      "replaced"
+     ]
+    ],
+    [
+     ".install/backups/*/N",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/halfway/*.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     ".install/halfway/.gitignore",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/kit/KIT.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/kit/agents/scout.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/manifest.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/releases/*.N-NaccNdN",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/releases/*.N-NcfN",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/releases/*.N-NeNadN",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/releases/*.N-NeNbe",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/releases/*.N-eN",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/releases/*.N-zipNbNdNef",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/releases/*/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     ".install/releases/*/release/.kit-release.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*.py",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     ".install/shared/beta.py.new",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     ".install/shared/bin/kit-fresh",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "KIT.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/scout.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/kit-release-notes.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/.claude/agents/scout.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/.claude/settings.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/.local/bin/kit-fresh",
+     [
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit-upgrades": {
+   "runs": 16,
+   "stopped": 1,
+   "files": [
+    [
+     ".install/python/pythonN",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/upgrades.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-upkeep": {
+   "runs": 17,
+   "stopped": 3,
+   "files": [
+    [
+     "upkeep.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-vendors": {
+   "runs": 165,
+   "stopped": 35,
+   "files": []
+  },
+  "kit-version": {
+   "runs": 17,
+   "stopped": 0,
+   "files": [
+    [
+     ".install/state/python-floor.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/kit-release-notes-DATE-N.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/kit-release-notes-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/kit-release-notes.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-viewpoints": {
+   "runs": 20,
+   "stopped": 4,
+   "files": []
+  },
+  "kit-whatsnew": {
+   "runs": 8,
+   "stopped": 1,
+   "files": [
+    [
+     "briefs/whatsnew-N-N.md",
+     [
+      "in place"
+     ]
+    ]
+   ]
+  },
+  "kit-why": {
+   "runs": 5,
+   "stopped": 1,
+   "files": []
+  },
+  "kit-wins": {
+   "runs": 25,
+   "stopped": 3,
+   "files": [
+    [
+     "briefs/kit-month-N-N.html",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/kit-month-N-N.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "career/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "career/goals.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/.accomplishments-seen.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/accomplishments.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/reuse.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-wrap": {
+   "runs": 43,
+   "stopped": 3,
+   "files": [
+    [
+     ".install/state/first-ten.json",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/eod-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/eod-text-personal.txt",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/eod-text-work.txt",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/eod-text.txt",
+     [
+      "in place",
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/sessions-DATE.md",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit-wsjf": {
+   "runs": 12,
+   "stopped": 1,
+   "files": [
+    [
+     "briefs/wsjf-DATE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "decisions/.gitignore",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "decisions/waiting.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit_cooloff.py": {
+   "runs": 7,
+   "stopped": 2,
+   "files": [
+    [
+     ".install/state/cooloff/.gitignore",
+     [
+      "in place"
+     ],
+     "fails"
+    ],
+    [
+     ".install/state/cooloff/CN.json",
+     [
+      "replaced"
+     ],
+     "fails"
+    ]
+   ]
+  },
+  "kit_ledger.py": {
+   "runs": 3,
+   "stopped": 2,
+   "files": []
+  },
+  "kit_limits.py": {
+   "runs": 23,
+   "stopped": 5,
+   "files": []
+  },
+  "kit_permissions.py": {
+   "runs": 157,
+   "stopped": 4,
+   "files": []
+  },
+  "kit_runs.py": {
+   "runs": 12,
+   "stopped": 10,
+   "files": []
+  },
+  "kit_schema.py": {
+   "runs": 31,
+   "stopped": 14,
+   "files": []
+  },
+  "kit_setup.py": {
+   "runs": 39,
+   "stopped": 1,
+   "files": [
+    [
+     ".install/CHANGELOG.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/DESIGN.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/GOVERNANCE.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/INSTALL.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/ONBOARDING.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/README.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/VERSION",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/VERSION.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/agents-installed.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/backups/*/CLAUDE.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/backups/*/settings.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*/context/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*/context/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*/exec-summary/SKILL.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*/personal/INDEX.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/kit/*/requirements-extraction/SKILL.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/manifest.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/manifest.removed-STAMP.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/platform/*/*.psN",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/*.sh",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/PORTING.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/calendar/README.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/calendar/build.sh",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/calendar/kitcal",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/calendar/kitcal.py",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/calendar/kitcal.swift",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/library/*.swift",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/library/build.sh",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/mail/*.py",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/mail/README.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/mail/build.sh",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/mail/kitmail",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/mail/kitmail.swift",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/morning/*.psN",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/morning/*.sh",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/morning/*.template",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/morning/README.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/reminders/*.py",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/reminders/README.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/research/kit-research",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/textback/*.sh",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/platform/*/textback/KitMessages.swift",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*.py",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/*.html",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/*.py",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/*.sql",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/Containerfile",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/config.example",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/connector-guard",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-N",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-aNy",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-acronyms",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-actions",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-airegister",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-alerts",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-answers",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-approvals",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-archradar",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-audience",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-audio-brief",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-audit",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-audit-export",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-author",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-awaiting",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-backup",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-brieflint",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-briefprep",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-bundle",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-calcache",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-changes",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-chat",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-closure",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-cmdb",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-commands",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-comments",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-commitments",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-config",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-connect",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-controls",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-cooloff",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-cost",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-cover",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-coverage",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-csf",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-dates",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-decision-journal",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-decisions",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-dedupe",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-degraded",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-delegate",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-depradar",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-derive",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-diaglint",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-diagram-diff",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-diagtext",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-digest",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-docs",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-docs-archive",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-docsite",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-drawio",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-drift",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-edits",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-errands",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-evals",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-exceptions",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-expiry",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-facts",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-feedback",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-fitness",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-formats",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-glossary",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-golive",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-grammar",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-handoffs",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-heatmap",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-holds",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-holes",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-home",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-homelab",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-hook",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-hooks",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-household",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-iadrift",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-imposter",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-incidents",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-inplace",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-interface",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-labcheck",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-lane",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-legibility",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-lent",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-letter",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-library",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-life",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-lifecycle",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-links",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-logs",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-mcp-env",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-mcp-watch",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-meals",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-meetload",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-meetprep",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-memo",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-metrics",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-models",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-notecoach",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-offline",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-oncall",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-oneonone",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-onepager",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-outlook",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-pages",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-patterns",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-pause",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-pbc",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-pdfdiff",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-peer-lessons",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-peers",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-permissions",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-plugin",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-power",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-ppmx",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-precedent",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-precheck",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-preread",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-preview",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-principles",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-printpatch",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-privacy",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-project",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-publish",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-quality",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-quarter",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-questions",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-queue",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-quietday",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-readtime",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-recovery",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-refarch",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-rehearse",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-release",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-reliability",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-render",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-replay",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-reportcard",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-restday",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-retention",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-review-loop",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-revisit",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-roadmap",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-run",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-sandbox",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-schema",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-second-opinion",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-sections",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-selfeval",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-selftest",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-sessions",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-settings",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-shortcuts",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-sign",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-signoff",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-sizing",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-spcheck",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-stakeholders",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-storage",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-sync-doctor",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-sysprofile",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-tables",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-tasks",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-team",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-teammap",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-techdebt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-templatecheck",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-textaudit",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-textback",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-threads",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-tickets",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-timeline",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-timeoff",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-toolwatch",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-touch",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-trace",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-tradeinsights",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-triage",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-tuning",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-undo",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-unsent",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-update",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-upgrades",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-upkeep",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-vendors",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-version",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-viewpoints",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-whatsnew",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-why",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-wins",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-wrap",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-wsjf",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/kit-zztest",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/openshift/*.yaml",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/openshift/INSTALL.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/requirements.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/run-shares",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/schema/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/template/README.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/template/docs/*.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/template/docs/_templates/how-to.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/template/docs/assets/javascripts/*.js",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/template/docs/assets/javascripts/*.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/template/docs/how-to/index.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/template/docs/reference/tags.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/template/mkdocs.yml",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/todo",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/*/vsdx-finish",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/KIT-RUN.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/shared/packages.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     ".install/state/permission-changes.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/tests/evals/*.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "KIT.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "STATUS.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/auditor.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/change-board-prep.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/cost-estimator.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/curator.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/decision-recorder.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/deck-builder.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/demand-tracker.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/dependency-mapper.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/diagrammer.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/future-tech-planner.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/gateway.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/gds-writer.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/handoff.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/ia-writer.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/implementation-planner.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/intake-triager.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/lab-planner.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/letters-desk.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/librarian.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/meeting-scribe.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/onboarding-guide.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/pmo-estimator.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/poc-lead.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/precedent-finder.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/red-team.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/researcher.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/reviewer.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/risk-compliance-mapper.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/scheduler.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/standards-checker.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/status-reporter.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/threat-modeler.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/training-lead.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "agents/zz-test-agent.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/kit-release-notes.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "desks/architecture.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/author.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/documents.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/home.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/kit.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/money.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/people.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "desks/time.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "lessons/INDEX.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "letters/log.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/INDEX.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/context/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/context/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/glossary.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "memory/personal/INDEX.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "models.example-routing.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "models.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "models/README.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "preferences/INDEX.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "preferences/brief-answers.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "preferences/push-back-when-wrong.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "skills/exec-summary/SKILL.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "skills/requirements-extraction/SKILL.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/README.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/adr-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/ai-system-register-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/build-buy-partner-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/control-map.example.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/csf-mapping-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/diagram-lint-rules.example.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/docs-build.example.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/exception-register-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/executive-onepager-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/innovation-intake-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/lab-request-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/lab-runbook-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/learning-path-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/learning-plan-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/pbc-tracker-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/poc-charter-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/poc-findings-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/poc-scorecard-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/poc-test-plan-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/question-tracker-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/radar-ballot-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/radar-view-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/red-team-review-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/regulatory-watch-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/research-brief-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/sizing-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/skills-matrix-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/stakeholder-map-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/strategy-brief-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/system-profile-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/tech-debt-register-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/tech-lifecycle-review-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/tech-roadmap-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/threat-model-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/ticket-routing.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/togaf-architecture-definition-document-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/togaf-architecture-requirements-specification-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/togaf-architecture-vision-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/togaf-implementation-migration-plan-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/togaf-statement-of-architecture-work-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/togaf-transition-architecture-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/traceability-matrix-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/training-kit-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/vendor-landscape-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/vendor-meeting-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/viewpoints-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "templates/zero-trust-rating-template.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/.claude/CLAUDE.md",
+     [
+      "removed",
+      "replaced"
+     ]
+    ],
+    [
+     "~/.claude/agents/*.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/.claude/settings.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/.claude/skills/*/",
+     [
+      "removed"
+     ]
+    ],
+    [
+     "~/.claude/skills/*/.kit-installed.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/.claude/skills/*/SKILL.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/kit/.install/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "~/Claude/Agents/kit/.install/*/*/CLAUDE.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/kit/.install/*/*/settings.json",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "~/Claude/Agents/kit/.install/*/permission-changes.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "kit_steps.py": {
+   "runs": 38,
+   "stopped": 0,
+   "files": [
+    [
+     "briefs/steps-DATE-weekly.txt",
+     [
+      "removed"
+     ]
+    ]
+   ]
+  },
+  "kit_untrusted.py": {
+   "runs": 1,
+   "stopped": 0,
+   "files": []
+  },
+  "kitcal": {
+   "runs": 5,
+   "stopped": 0,
+   "files": []
+  },
+  "kitmail": {
+   "runs": 1,
+   "stopped": 0,
+   "files": []
+  },
+  "kitmail_both.py": {
+   "runs": 51,
+   "stopped": 19,
+   "files": []
+  },
+  "kitmail_fast.py": {
+   "runs": 2,
+   "stopped": 1,
+   "files": []
+  },
+  "kitmail_outlook.py": {
+   "runs": 63,
+   "stopped": 9,
+   "files": []
+  },
+  "monitor_exceptions.py": {
+   "runs": 2,
+   "stopped": 0,
+   "files": []
+  },
+  "monitor_guard.py": {
+   "runs": 1,
+   "stopped": 0,
+   "files": []
+  },
+  "reg_watch.py": {
+   "runs": 20,
+   "stopped": 0,
+   "files": []
+  },
+  "run_alerts.py": {
+   "runs": 109,
+   "stopped": 0,
+   "files": [
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/alerts.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/alerts.txt",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "briefs/followups/*.md",
+     [
+      "removed",
+      "replaced"
+     ]
+    ]
+   ]
+  },
+  "team_dashboard.py": {
+   "runs": 7,
+   "stopped": 0,
+   "files": []
+  },
+  "ticket_watch.py": {
+   "runs": 9,
+   "stopped": 0,
+   "files": []
+  },
+  "todo": {
+   "runs": 171,
+   "stopped": 14,
+   "files": [
+    [
+     ".install/state/shown/*.json",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     ".install/state/shown/.gitignore",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "QUEUE.md",
+     [
+      "replaced"
+     ]
+    ],
+    [
+     "briefs/sprint-sN.md",
+     [
+      "in place"
+     ]
+    ],
+    [
+     "times.json",
+     [
+      "replaced"
+     ]
+    ]
+   ]
+  }
+ }
+}

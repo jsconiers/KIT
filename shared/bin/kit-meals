@@ -170,11 +170,7 @@ def cmd_known(argv):
 
 def evenings(first, days, js, ics, home):
     """{date: (start of the first evening thing, its title)} and why the calendar couldn't be read, or ""."""
-    import importlib.machinery
-    import importlib.util
-    ld = importlib.machinery.SourceFileLoader("kit_meetload_cmd", str(pathlib.Path(__file__).resolve().parent / "kit-meetload"))
-    ml = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
-    ld.exec_module(ml)
+    import kit_meettravel as ml               # kit-meetload's rules for the events you have to be somewhere for, from their own module (1.9.8)
     a, b = dt.datetime.combine(first, dt.time()), dt.datetime.combine(first + dt.timedelta(days=days), dt.time())
     try:
         raw = kit_calread.read(first, first + dt.timedelta(days=days), js, ics)

@@ -148,15 +148,11 @@ def health():
 
 def reliability():
     """Run reliability over 30 days, with alerts, from kit-reliability (read-only)."""
-    import importlib.machinery, importlib.util
     for path in (HERE / "kit-reliability", KIT / ".install/shared/bin/kit-reliability"):
         if path.exists():
             try:
-                loader = importlib.machinery.SourceFileLoader("kit_reliability", str(path))
-                spec = importlib.util.spec_from_loader("kit_reliability", loader)
-                mod = importlib.util.module_from_spec(spec)
-                loader.exec_module(mod)
-                rep = mod.analyse()
+                import kit_reliability            # the command's working parts, from their own module (1.9.8)
+                rep = kit_reliability.analyse()
                 return {"by_mode": rep["windows"]["30"], "alerts": rep["alerts"]}
             except Exception:  # noqa: BLE001
                 kit_logs.note()

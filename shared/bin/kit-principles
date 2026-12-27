@@ -31,6 +31,7 @@ import sys
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_daily as kd  # noqa: E402
+import kit_save  # noqa: E402  (a whole file in one step: a stop halfway leaves the old one; 1.9.8)
 
 PROG = "kit-principles"
 ADR_NAME = re.compile(r"^ADR-(\d{3,5})", re.I)
@@ -194,7 +195,7 @@ def cmd_tag(ddir, a):
     known = {p for p, _ in principles()}
     unknown = [p for p in rec.get("applies", []) + rec.get("waives", []) if known and p not in known]
     rec["tagged"] = dt.date.today().isoformat()
-    ledger_path(ddir).write_text(json.dumps(led, indent=1) + "\n", encoding="utf-8")
+    kit_save.text(ledger_path(ddir), json.dumps(led, indent=1) + "\n")
     print(f"{aid}: applies {', '.join(rec.get('applies', [])) or 'none'}; waives {', '.join(rec.get('waives', [])) or 'none'}"
           + (f" ({rec['why']})" if rec.get("why") else "") + ".")
     if unknown:
@@ -264,7 +265,7 @@ def main(argv):
             text = render(v)
             if a.write:
                 out = ddir / f"principles-{q}.md"
-                out.write_text(text, encoding="utf-8")
+                kit_save.text(out, text)
                 print(f"Wrote {out}")
                 return 0
             print(text, end="")

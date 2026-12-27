@@ -34,6 +34,16 @@ the approved version?" has one answer.
                                                  objection, open review findings, or an exception on the register.
                                                  --write saves <library root>/consent-agenda-YYYY-MM-DD.md
 
+  kit-signoff part PROJECT [FILE] [--by ROLE] [--approve "SECTION"]... [--return "SECTION"]... [--approve-rest | --return-rest]
+                   [--why TEXT] [--carry] [--write] [--json]
+                                                 accept part of it (1.9.8): approve some sections of a document and return
+                                                 others (--why says what a returned one needs), each noted with the SHA-256
+                                                 of its own words in PROJECT/signoff-parts.md. Given the next version with
+                                                 no ruling, it shows what still stands word for word, which returned
+                                                 sections changed (to look at now) and which didn't, and which approved
+                                                 ones changed; --carry records the approvals that still stand, so nobody
+                                                 reviews those twice. With no FILE: every document ruled on by section
+
 PROJECT is a folder under <library root>/artifacts/ (the library root in memory/context/library.md), or a path to
 one. FILE is a file in the project (its drafts/ folder is looked in too), or a path. ADR is its ID (ADR-0007, or 7) in
 the decisions folder (memory/context/decisions.md's Folder, else decisions/ in the library root) or the project's
@@ -675,6 +685,10 @@ def cmd_require(a):
 
 
 def main(argv):
+    if argv[:1] == ["part"]:                  # 1.9.8: approve some sections, return others, and keep what was approved
+        import kit_desk
+        import kit_partsign
+        return kit_desk.call(PROG, lambda a: kit_partsign.cmd(sys.modules[__name__], a), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)

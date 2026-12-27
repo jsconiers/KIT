@@ -501,17 +501,11 @@ def burndown_svg(sp, total, hist):
 
 def reliability_panel():
     """Run reliability for the last 7 days, from kit-reliability (read-only)."""
-    import importlib.machinery, importlib.util
-    path = KIT / ".install/shared/bin/kit-reliability"
-    if not path.exists():
-        path = pathlib.Path(__file__).resolve().parent / "bin/kit-reliability"
-    if not path.exists():
+    try:
+        import kit_reliability as kr_mod          # kit-reliability's working parts, from their own module (1.9.8)
+    except ImportError:
         return '<p class="empty">kit-reliability isn\'t installed.</p>'
     try:
-        loader = importlib.machinery.SourceFileLoader("kit_reliability", str(path))
-        spec = importlib.util.spec_from_loader("kit_reliability", loader)
-        kr_mod = importlib.util.module_from_spec(spec)
-        loader.exec_module(kr_mod)
         rep = kr_mod.analyse()
     except Exception as ex:  # noqa: BLE001
         return f'<p class="empty">Reliability couldn\'t be read: {e(str(ex)[:120])}</p>'

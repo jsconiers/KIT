@@ -51,6 +51,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_radar as kr  # noqa: E402
+import kit_save  # noqa: E402  (a whole file in one step: a stop halfway leaves the old one; 1.9.8)
 
 CATEGORIES = ("template", "style", "source", "risk", "precedent", "grammar", "accuracy", "other")
 SEVERITIES = ("critical", "major", "minor")
@@ -221,7 +222,7 @@ def trend(findings):
 def append(path, header, blocks):
     path.parent.mkdir(parents=True, exist_ok=True)
     text = path.read_text(encoding="utf-8") if path.exists() else header
-    path.write_text(text.rstrip("\n") + "\n\n" + "\n".join(blocks), encoding="utf-8")
+    kit_save.text(path, text.rstrip("\n") + "\n\n" + "\n".join(blocks))
 
 
 def main(argv):
@@ -283,7 +284,7 @@ def main(argv):
                "# Proposed template changes\n\nFrom recurring review findings (kit-quality). The template's "
                "owner approves, changes, or rejects each.\n",
                [template_text(p, today) for p in new])
-    (BRIEFS / "quality.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    kit_save.text(BRIEFS / "quality.json", json.dumps(summary, indent=2) + "\n")
     print("kit-quality: wrote briefs/quality.json" + (", pending-lessons.md, pending-template-changes.md" if new else ""))
     return 0
 

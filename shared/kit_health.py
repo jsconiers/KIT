@@ -96,14 +96,13 @@ def connectors(kit, today):
 
 
 def _reliability(kit):
+    """kit-reliability's working parts (shared/kit_reliability.py; 1.9.8), when the command is in this Kit or beside this file. Read
+    again each time, as the command file was: where Kit is can change between two calls in one program."""
     for path in (kit / ".install/shared/bin/kit-reliability",
                  pathlib.Path(__file__).resolve().parent / "bin/kit-reliability"):
         if path.exists():
-            loader = importlib.machinery.SourceFileLoader("kit_reliability_health", str(path))
-            spec = importlib.util.spec_from_loader("kit_reliability_health", loader)
-            mod = importlib.util.module_from_spec(spec)
-            loader.exec_module(mod)
-            return mod
+            import kit_reliability
+            return importlib.reload(kit_reliability)
     return None
 
 

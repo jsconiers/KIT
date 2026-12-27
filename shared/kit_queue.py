@@ -533,7 +533,7 @@ def changelog_releases(text):
 def entry_lead(text):
     """What a changelog entry is about: up to its first colon, or its first sentence (200 characters at most)."""
     m = re.search(r":\s", text)
-    lead = text[:m.start()] if m and m.start() <= 160 else re.split(r"(?<=[.;])\s", text, 1)[0]
+    lead = text[:m.start()] if m and m.start() <= 160 else re.split(r"(?<=[.;])\s", text, maxsplit=1)[0]
     return lead[:200]
 
 

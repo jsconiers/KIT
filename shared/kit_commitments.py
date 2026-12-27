@@ -125,7 +125,7 @@ def split_messages(raw):
         m = re.search(r"(?m)^-{20,}\s*$", c)
         if m:
             for line in c[:m.start()].splitlines():
-                hm = re.match(r"^(From|Date|Subject|To|Role):\s*(.*)$", line.strip())
+                hm = re.match(r"^(From|Date|Subject|To|Cc|Role):\s*(.*)$", line.strip())
                 if hm:
                     head[hm.group(1).lower()] = hm.group(2).strip()
             body = c[m.end():]
@@ -536,3 +536,125 @@ def chat_commitments(messages, me, roles=None, default_role="chat participant", 
         t["action"] = re.sub(r"^(\[work\] )?", lambda x: (x.group(1) or "") + f"Waiting on {t['role']}: ", t["action"],
                              count=1)
     return mine, theirs
+
+
+# ---------- a promise you made for someone else (1.9.8) ----------
+# "Sam will send it Friday", written by you to a third person: Sam now owes something Sam may never have heard of. For each such
+# line in your own sent mail: was the person on the message (To or Cc), and if not, have you written to them since? Kit reads the
+# words; it can't know what you said in the hallway. Names are shown on the screen and nowhere else: a proposal keeps the role.
+_CAP = r"[A-Z][a-z\u00C0-\u024F'’-]{1,20}"
+_DOING = (r"(?:send|call|share|get|have|bring|follow up|reach out|prepare|draft|review|email|reply|confirm|set up|schedule|update|provide|"
+          r"look into|take care of|handle|finish|deliver|write|post|fix|check|book|arrange|forward|circulate|present|meet|join|sign|"
+          r"approve|pay|order|ship|drop off|pick up|cover|lead|host|run|make|give|submit|file|upload|test|deploy|build|publish|"
+          r"print|collect|return|contact|let you know|be in touch|walk you through|take you through)")
+FOR_OTHER = [
+    re.compile(rf"(?<![\w-])(?P<name>{_CAP})(?: (?P<last>{_CAP}))?(?:,? (?:our|my|the) [a-z -]{{2,30}},)? (?:will|is going to|'ll|’ll|has agreed to|agreed to|is happy to) "
+               rf"(?P<act>{_DOING}\b.*)"),
+    re.compile(rf"\bI(?:'ll|’ll| will| can|'m going to| am going to) (?:have|ask|get) (?P<name>{_CAP})(?: (?P<last>{_CAP}))? (?:to )?(?P<act>{_DOING}\b.*)"),
+]
+NOT_A_PERSON = set("""it this that these those there he she we they you everyone everybody someone somebody anyone anybody nobody who what which the our my
+your their his her if when then please thanks thank hopefully otherwise each all both monday tuesday wednesday thursday friday saturday sunday january february
+march april may june july august september october november december today tomorrow tonight legal finance support sales marketing procurement security
+engineering operations hr it kit one two no nothing something everything next this's that's here also and but or so now later soon still maybe perhaps team
+management leadership payroll accounting facilities reception dispatch admin corporate""".split())
+
+
+def recipients(head):
+    """The people a message went to: [(display name, address)] from its To and Cc lines."""
+    out = []
+    for key in ("to", "cc"):
+        for part in re.split(r"[;,](?![^<]*>)", head.get(key, "")):
+            part = part.strip()
+            if not part:
+                continue
+            m = re.match(r"^(.*?)<([^>]*)>\s*$", part)
+            name, addr = (m.group(1).strip(" \"'"), m.group(2).strip()) if m else ("", part) if "@" in part else (part.strip(" \"'"), "")
+            out.append((name, addr))
+    return out
+
+
+def _on_message(first, last, people):
+    f, la = first.lower(), (last or "").lower()
+    for name, addr in people:
+        words = re.findall(r"[a-z\u00C0-\u024F'’-]+", name.lower())
+        local = addr.split("@")[0].lower()
+        if f in words and (not la or la in words or len(words) == 1):
+            return True
+        if not name and (re.split(r"[._-]", local)[0] == f or local == f + la or (la and local in (f[0] + la, f + "." + la, f + "_" + la))):
+            return True
+    return False
+
+
+def for_others(messages, me=(), today=None, days=14):
+    """MESSAGES: [(head, body)] of your own sent mail, as split_messages() gives them (now with To and Cc). Returns
+    [{"who", "last", "action", "due", "said", "source", "copied", "since", "sentence"}]: each thing you said someone else will do,
+    whether they were on that message, and (when they weren't) the first message you sent them afterwards, within DAYS."""
+    today = today or dt.date.today()
+    dated = [(h, b, _msg_date(h)) for h, b in messages]
+    mine = {w for x in me for w in [x.strip().lower().split(" ")[0], x.strip().lower().split(",")[-1].strip().split(" ")[0]] if w}
+    rows, seen = [], set()
+    for head, body, when in dated:
+        people = recipients(head)
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", own_text(body)):
+            for rx in FOR_OTHER:
+                m = rx.search(sentence)
+                if not m:
+                    continue
+                first, last = m.group("name"), m.groupdict().get("last") or ""
+                if first.lower() in NOT_A_PERSON or first.lower() in mine:
+                    continue                              # a weekday, a team, or you, speaking of yourself by name
+                if last.lower() in NOT_A_PERSON or last.lower() in ("will", "is", "has", "agreed"):
+                    last = ""
+                action = re.split(r"(?<=[.!?])\s", m.group("act"), maxsplit=1)[0]
+                action = EMAIL.sub("[address]", action).strip(" .;,!?")[:160]
+                if len(action.split()) < 2:
+                    continue
+                key = (first.lower(), _fmt(when) if when else "", " ".join(sorted(_norm(action))))
+                if key in seen:
+                    continue
+                seen.add(key)
+                due = parse_due(sentence, when or today)
+                copied = _on_message(first, last, people)
+                since = None
+                if not copied:
+                    later = [(w, h) for h, _b, w in dated if h is not head and _on_message(first, last, recipients(h))
+                             and (when is None or w is None or when <= w <= when + dt.timedelta(days=days))]
+                    later.sort(key=lambda x: x[0] or dt.date.max)
+                    if later:
+                        w, h = later[0]
+                        since = {"on": _fmt(w) if w else "", "subject": EMAIL.sub("[address]", h.get("subject", ""))[:60]}
+                rows.append({"who": first, "last": last, "action": action, "due": _fmt(due) if due else "no date", "said": _fmt(when) if when else "",
+                             "source": source_label("sent mail", head), "copied": copied, "since": since,
+                             "sentence": EMAIL.sub("[address]", " ".join(sentence.split()))[:200]})
+                break
+    return rows
+
+
+def others_line(r):
+    who = r["who"]
+    if r["copied"]:
+        state = f"{who} was on the message"
+    elif r["since"]:
+        state = (f"{who} wasn't on it; you wrote to {who} " + (f"on {r['since']['on']}" if r["since"]["on"] else "afterwards")
+                 + (f' ("{r["since"]["subject"]}")' if r["since"]["subject"] else "") + ": check that it said so")
+    else:
+        state = f"{who} wasn't on it, and nothing you sent since went to {who}"
+    return f'{who}: "{r["sentence"]}"' + (f" (said {r['said']}" + (f", due {r['due']}" if r["due"] != "no date" else "") + ")" if r["said"] else "") + f"\n      {state}."
+
+
+def others_proposals(rows, roles=None, work=None):
+    """The ones nobody has told: a to-do each, the person kept by role."""
+    out = []
+    roles = roles or {}
+    for r in rows:
+        if r["copied"] or r["since"]:
+            continue
+        full = f"{r['who']} {r['last']}".strip()
+        named = next((v for k, v in roles.items() if _is_me(full, [k]) or k.lower() == r["who"].lower()), "")
+        role = named or "the person you promised for"
+        # Few words of Kit's own around the promise: two different promises must not read as one (new_proposals goes by shared words).
+        action = f"Tell {named or 'them'}: {_unname(r['action'], [full], lambda _n: (named or 'them').replace('the ', '', 1))}"
+        is_work = work if work is not None else is_work_text(r["sentence"])
+        out.append({"action": ("[work] " if is_work else "") + action[:180], "due": r["due"], "role": role, "source": r["source"], "found": r["said"] or _fmt(dt.date.today())})
+    return out
+

@@ -15,6 +15,14 @@
         --write saves it and its key as drafts. Write yours as "3: what I'd do, and why", and --mine sets yours beside the
         design's. No Claude run: it goes by the words ("we chose", "the preferred option", "will be hosted on")
 
+  kit-rehearse asked [--board "NAME"] [--like FILE] [--top 12] [--json]
+  kit-rehearse asked add "QUESTION"... [--board "NAME"] [--of DESIGN-FILE] [--date D] | asked import NOTES [--board "NAME"]
+               [--of DESIGN-FILE] [--write] | asked drop N
+        what the review board will ask (1.9.8): the questions your board has really asked, kept in its own words with the
+        design each was asked of (that design's name and commonest words, never its text). A rehearsal of a design like one
+        of them is given the closest twelve as a source, and says how many it used; --like shows which, and why. Kept in the
+        library's operations/board-questions.json: work content, never in Kit's folder
+
 The other side of kit-preread: a pre-read attacks someone else's design before you review it; a rehearsal
 gets you ready to defend your own. The run is closed the same way: the document's text, the team's
 standards (memory/context/standards.md), and the red team's playbook go in the prompt, with no shell, no
@@ -51,7 +59,7 @@ doesn't show, cost, risk, security, resilience and recovery, operability, depend
 considered, and whether the decision it asks for is clear. Nobody is watching, so don't ask questions; don't
 read any other files.
 {rule}
-{playbook}{standards}
+{playbook}{standards}{asked}
 {document}
 
 Answer in this form, in markdown, with nothing before or after it:
@@ -94,7 +102,16 @@ def extract(pr, path):
         raise SystemExit(str(e).replace("kit-preread:", "kit-rehearse:")) from None
 
 
-def prompt_for(pr, name, text, board, date, pdf=None):
+def past_questions(text, board):
+    """(the block for the prompt, how many): what this board has asked of designs like this one (1.9.8), or ("", 0)."""
+    try:
+        import kit_boardasks
+        return kit_boardasks.for_prompt(text or "", board)
+    except Exception:                                     # noqa: BLE001 - quiet: a rehearsal goes on without the board's past questions
+        return "", 0
+
+
+def prompt_for(pr, name, text, board, date, pdf=None, asked=""):
     if pdf:
         document = (f"The document is the PDF \"{pdf.name}\" in your working folder: read it with the Read tool "
                     "(the only file you can read), and look at the diagram pages as images.")
@@ -108,7 +125,7 @@ def prompt_for(pr, name, text, board, date, pdf=None):
                 "=====\n" + playbook[:12000] + "\n=====\n") if playbook else ""
     who = (board or "the review board") + (f" on {date}" if date else "")
     return BRIEF.format(owner=kd.owner(), name=name, board=who, playbook=playbook, standards=pr.standards(),
-                        document=document, rule=kit_untrusted.RULE)
+                        document=document, rule=kit_untrusted.RULE, asked=asked)
 
 
 def rehearse(pr, prompt, pdf=None):
@@ -169,6 +186,10 @@ def list_recent():
 
 
 def main(argv):
+    if argv[:1] == ["asked"]:                 # 1.9.8: the questions your board has really asked, kept as a source for the ten
+        import kit_boardasks
+        import kit_desk
+        return kit_desk.call("kit-rehearse", kit_boardasks.cmd, argv[1:])
     if argv[:1] == ["practice"]:              # 1.9.7: an old design with its decisions taken out; no model call
         import kit_archmore
         import kit_desk
@@ -194,10 +215,11 @@ def main(argv):
     board, date = kd.clip(args.board, 120), kd.clip(args.date, 40)
     text, note = extract(pr, src)
     pdf = src if not text else None
-    prompt = prompt_for(pr, src.name, text, board, date, pdf)
+    asked, asked_n = past_questions(text, board)
+    prompt = prompt_for(pr, src.name, text, board, date, pdf, asked)
     if args.dry_run:
         print(f"kit-rehearse: {src.name}: {note}; a prompt of {len(prompt):,} characters (the board's brief"
-              f"{', the standards' if pr.standards() else ''}, and the document)")
+              f"{', the standards' if pr.standards() else ''}{f', {asked_n} of the questions a board asked before' if asked_n else ''}, and the document)")
         print(text[:800] if text else "(the PDF goes to Claude as a file)")
         return 0
     path = OUT / f"{kd.today().isoformat()}-{kd.slug(src.stem)}.md"
@@ -211,7 +233,7 @@ def main(argv):
     if rc != 0 or not answer.strip():
         print(f"kit-rehearse: the run didn't finish (exit {rc}{', time limit' if rc == 142 else ''})", file=sys.stderr)
         return 1
-    found = write_rehearsal(path, src.name, board, date, note, answer)
+    found = write_rehearsal(path, src.name, board, date, note + (f"; {asked_n} of the questions a board asked before were given as a source" if asked_n else ""), answer)
     print(f"kit-rehearse: wrote {path} ({found} question{'s' if found != 1 else ''})")
     if args.deliver:
         got, why = deliver(path)

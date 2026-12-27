@@ -15,6 +15,12 @@
                                        what always slips to the next phase (1.9.7): what crossed each milestone
                                        unfinished, and the kinds (tests, documentation, training, ...) that do every time
 
+  kit-project quiet "THE PROJECT, OR WORDS FROM THE MESSAGE" [--json]
+                                       the project that went quiet (1.9.8): when a message brings back something from
+                                       months ago, where it stood (the stage its documents reached, the last one written,
+                                       the newest status note), what was waiting (open to-dos, handoffs, and promises that
+                                       name it), and the last decision, with how long since any of it moved. Read only
+
 Types: delivery, poc, lab, training, research (see memory/context/project-types.md). The project
 goes in <library root>/artifacts/<slug>/, with the library root from memory/context/library.md
 (or --root). It refuses to touch a project folder that already exists, and writes a README.md
@@ -54,7 +60,8 @@ def library_root():
 
 
 def main(argv):
-    new = {"pack": "kit_kitself.cmd_pack", "alias": "kit_archrecords.cmd_alias", "aliases": "kit_archrecords.cmd_aliases", "slipped": "kit_archrecords.cmd_slipped"}
+    new = {"pack": "kit_kitself.cmd_pack", "alias": "kit_archrecords.cmd_alias", "aliases": "kit_archrecords.cmd_aliases", "slipped": "kit_archrecords.cmd_slipped",
+           "quiet": "kit_projectback.cmd"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

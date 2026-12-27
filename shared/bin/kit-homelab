@@ -150,12 +150,28 @@ def local_host(host):
     return bool(addrs) and all(not ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
 
 
+def no_key(text):
+    """A machine's own note refuses what's shaped like a key or a password (1.9.8), as a model trial's note has since 1.9.7: the lab's
+    page is read by Kit's local model, and a note is where a login gets jotted down."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    import kit_compliance
+    import kit_desk
+    try:
+        kit_desk.no_secret(text)
+        hit = kit_compliance.cred_hits(text)
+    except kit_desk.Fail:
+        hit = True
+    if hit:
+        raise Fail("that looks like a key or a password. Kit doesn't keep those here: note what the machine is for, or where its login is kept, not the login itself")
+
+
 def apply_fields(m, a, adding=False):
     if a.host is not None:
         m["host"] = a.host.strip()
     for key in ("role", "cpu", "os", "note"):
         v = getattr(a, key)
         if v is not None:
+            no_key(v)
             m[key] = v.strip()[:200]
     if a.status is not None:
         if a.status not in STATUSES:

@@ -33,6 +33,16 @@
                                     ones get [work]. Dates are read relative to --date (default today), or the chat's own
                                     day stamps where it has them
 
+  kit-commitments others [--file FILE] [--me NAME ...] [--roles "NAME=ROLE; NAME=ROLE"] [--days 14]
+                         [--work|--personal] [--write] [--json]
+                                    a promise you made for someone else (1.9.8): lines in your own sent mail such as
+                                    "Sam will send it Friday" or "I'll have Dana call you", from FILE or stdin (kitmail
+                                    `read` output, with its To and Cc lines), each with whether that person was on the
+                                    message, and, when they weren't, the first thing you sent them in the --days after.
+                                    Shown first, by first name, on the screen only; --write proposes a to-do for each
+                                    one nobody has told, the person kept by role (--roles, else "the person you promised
+                                    for"). It reads the words: a team's name or a place can look like a person
+
 Proposals live in ~/Claude/Agents/kit/briefs/pending-commitments.md. Nothing is ever added to the
 queue by this command: you confirm each one with Kit in a session. Counterparts are recorded by
 role, never by name, and addresses are masked. Messages are read only from what you pass in;
@@ -47,6 +57,56 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_commitments as kc  # noqa: E402
+
+
+def roles_of(text):
+    roles = {}
+    for part in text.replace("\n", ";").split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            if k.strip() and v.strip():
+                roles[k.strip()] = v.strip()
+    return roles
+
+
+def others(a):
+    """A promise you made for someone else (1.9.8)."""
+    if not 1 <= a.days <= 120:
+        print("kit-commitments: --days is 1 to 120", file=sys.stderr)
+        return 2
+    try:
+        raw = pathlib.Path(a.file).read_text(encoding="utf-8", errors="replace") if a.file else sys.stdin.read()
+    except OSError as e:
+        print(f"kit-commitments: {a.file} can't be read ({e.strerror or type(e).__name__})", file=sys.stderr)
+        return 1
+    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    me = [x.strip() for x in a.me if x.strip()] or [x.strip() for x in kc._setting("CHAT_NAMES").split(",") if x.strip()]
+    owner = kc._setting("OWNER_NAME")
+    me += [owner] if owner and owner not in me else []
+    msgs = kc.split_messages(raw)
+    rows = kc.for_others(msgs, me, today, a.days)
+    untold = [r for r in rows if not r["copied"] and not r["since"]]
+    found = kc.others_proposals(rows, roles_of(a.roles), True if a.work else (False if a.personal else None))
+    pend, new, skipped = kc.new_proposals(found)
+    if a.write and new:
+        kc.write_pending(pend)
+    if a.json:
+        print(json.dumps({"messages": len(msgs), "promises": rows, "untold": len(untold), "new": new, "skipped": skipped, "written": bool(a.write and new)}, indent=2))
+        return 0
+    if not rows:
+        print(f"kit-commitments: no promise made for someone else in {len(msgs)} message{'s' if len(msgs) != 1 else ''}.")
+        return 0
+    print(f"Promises you made for someone else: {len(rows)}, in {len(msgs)} message{'s' if len(msgs) != 1 else ''} of yours. {len(untold)} went to nobody who has to keep "
+          f"{'it' if len(untold) == 1 else 'them'}." if untold else f"Promises you made for someone else: {len(rows)}, in {len(msgs)} message{'s' if len(msgs) != 1 else ''} of yours. Each person was on the message, or heard from you after.")
+    for r in sorted(rows, key=lambda r: (r["copied"], bool(r["since"]))):
+        print("  " + kc.others_line(r))
+    if new and not a.write:
+        print(f"Nothing written: --write proposes {len(new)} to-do{'s' if len(new) != 1 else ''} (tell each one), the person kept by role.")
+    elif new:
+        print(f"Proposed {len(new)}: confirm or drop each with `kit-commitments mark C# confirmed|dropped` in a session.")
+    if skipped:
+        print(f"  {skipped} already on your list or proposed")
+    return 0
 
 
 def main(argv):
@@ -73,6 +133,16 @@ def main(argv):
     side.add_argument("--personal", action="store_true")
     c.add_argument("--write", action="store_true")
     c.add_argument("--json", action="store_true")
+    o = sub.add_parser("others")
+    o.add_argument("--file")
+    o.add_argument("--me", action="append", default=[])
+    o.add_argument("--roles", default="")
+    o.add_argument("--days", type=int, default=14)
+    oside = o.add_mutually_exclusive_group()
+    oside.add_argument("--work", action="store_true")
+    oside.add_argument("--personal", action="store_true")
+    o.add_argument("--write", action="store_true")
+    o.add_argument("--json", action="store_true")
     w = sub.add_parser("sweep")
     w.add_argument("--days", type=int, default=7)
     w.add_argument("--write", action="store_true")
@@ -104,6 +174,8 @@ def main(argv):
               "the list or proposed" + ("" if a.write or not new else "; --write proposes them"))
         return 0
 
+    if a.cmd == "others":
+        return others(a)
     if a.cmd == "chat":
         raw = pathlib.Path(a.file).read_text(encoding="utf-8", errors="replace") if a.file else sys.stdin.read()
         try:

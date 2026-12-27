@@ -19,6 +19,12 @@ projects), and create or update them, each change approved by you.
                               slipped, are overdue, or come due in 14 days, and what else changed since last
                               week's snapshot (--save keeps this week's in briefs/ppmx/). Read only. On
                               Mondays the morning brief has it when PPMX_PULSE="on"
+  kit-ppmx still [--weeks 3] [--brief] [--json]
+                              reported fine, and nothing moved (1.9.8): open projects that were never at risk in
+                              the last weeks' snapshots while their status, progress, finish date and every key
+                              date read the same in each, and nothing moved here either: no document in the
+                              library folder tied to it, no to-do or ticket that names it. From what Kit saved;
+                              PPM Express isn't asked. Read only
   kit-ppmx actions [FILE] [--project ID|NAME]
                               meeting actions into PPM Express: from minutes (or briefs/pending-actions.md),
                               propose a task to create or update for each action, and save the proposals.
@@ -870,6 +876,10 @@ def main(argv):
         return cmd_pulse(kit_env(), argv[1:])
     if argv[:1] == ["actions"]:
         return cmd_actions(kit_env(), argv[1:])
+    if argv[:1] == ["still"]:                             # 1.9.8: from the saved snapshots alone
+        import kit_desk
+        import kit_still
+        return kit_desk.call("kit-ppmx", lambda a: kit_still.cmd(a, WORK_DIR, project_map()), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-ppmx", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["serve", "check", "tools", "call", "desktop", "setup", "pulse", "actions"])

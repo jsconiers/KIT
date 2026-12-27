@@ -22,7 +22,6 @@ import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -114,13 +113,14 @@ def kitmail(*args):
     cmd = mail_command(KIT)
     if not cmd:
         raise Fail("kitmail isn't installed, so the mail can't be read")
-    try:
-        r = subprocess.run(cmd + list(args), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
-    except (OSError, subprocess.SubprocessError) as e:
-        raise Fail(f"the mail couldn't be read ({type(e).__name__})")
-    if r.returncode:
-        raise Fail(f"the mail couldn't be read ({(r.stderr or r.stdout).strip().splitlines()[-1][:120] if (r.stderr or r.stdout).strip() else r.returncode})")
-    return r.stdout
+    import kit_call
+    try:                                                 # the one caller (1.9.8): its limit, and one plain reason
+        r = kit_call.ran(cmd + list(args), 240, "the mail")
+    except kit_call.Failed as e:
+        raise Fail(f"the mail couldn't be read ({e})")
+    if r.code:
+        raise Fail(f"the mail couldn't be read ({(r.err or r.out).strip().splitlines()[-1][:120] if (r.err or r.out).strip() else r.code})")
+    return r.out
 
 
 def scan(hours):

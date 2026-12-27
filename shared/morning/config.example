@@ -402,6 +402,16 @@ PARALLEL="auto"
 # Seconds for all of the brief's own sections together (220 in the morning and 900 for the weekly review when it's empty).
 # A section there's no time for is left out and named in the log.
 BRIEF_PREP_LIMIT=""
+# Only what changed (1.9.8). A section that goes by the date and its own files (kit-briefprep reuse lists them) keeps its answer for
+# the day while nothing it read has changed, and isn't run again; the log says which. "off" runs every section every time.
+BRIEF_REUSE="on"
+# The brief starts sooner (1.9.8). Before the model starts, Kit asks the calendar (today and tomorrow) and the inbox (24 hours) itself,
+# both at once and each for at most AHEAD_SECONDS (40 when empty), with the commands your notes name (kitcal events, kitmail inbox),
+# and the model reads the answers in briefs/ahead/ instead of asking and waiting. The 02:30 job asks once overnight too, so a morning
+# when one doesn't answer shows last night's copy and says so. kit-briefprep reads says when each was read. "off" leaves the asking
+# to the model, as before.
+BRIEF_AHEAD="on"
+AHEAD_SECONDS=""
 
 # End-of-day wrap (run.sh eod, Monday to Thursday 17:30 and Friday 15:30 when its launchd job is
 # installed; on Windows run.ps1 eod, the "Kit End of Day" task): "on" or "off". kit-wrap writes it from Kit's files with no model call: what got done today,
@@ -454,6 +464,9 @@ BOARD_PAPERS_DAYS="5"
 BOARD_SIGNOFF_DAYS="3"
 # The wrap's one thing to start on next, with its document and where you stopped (todo stopped N WHERE; 1.8.47).
 WRAP_START="on"
+# What to carry tomorrow, in the wrap (1.9.8): kit-errands carry's lines for the next day (what its events ask you to bring, what's
+# due back, what's packed to go), on the evenings tomorrow has something to take. The short text carries only the count.
+WRAP_CARRY="on"
 
 # PPM Express pulse (kit-ppmx pulse): "on" adds what changed in PPM Express since last week to the morning
 # brief on PPMX_PULSE_DAY (1 = Monday): projects turned At Risk or Critical, key dates slipped, overdue, or

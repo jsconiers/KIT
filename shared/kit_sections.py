@@ -20,6 +20,8 @@ import os
 import pathlib
 import re
 
+import kit_save
+
 WHY = {"empty": "nothing to report today", "failed": "its hook failed", "timeout": "its hook ran out of time",
        "off": "turned off (its hook isn't executable)", "gone": "its hook is gone from .install/brief.d",
        "isolated": "its hook runs on its own while it's slow, with no recent result (kit-hooks)"}   # 1.8.42
@@ -81,7 +83,7 @@ def keep(mode, kit=None):
     hooks = {n: (r["title"] or n) for n, r in run.items() if r["status"] == "ok"}
     p = baseline_path(mode, kit)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"date": dt.date.today().isoformat(), "hooks": hooks}, indent=1) + "\n", encoding="utf-8")
+    kit_save.text(p, json.dumps({"date": dt.date.today().isoformat(), "hooks": hooks}, indent=1) + "\n")      # in one step (1.9.8)
     return len(hooks)
 
 
@@ -139,5 +141,5 @@ def append(mode, brief_path, date=None, kit=None):
     body = p.read_text(encoding="utf-8", errors="replace")
     if "\n## Not in this brief\n" in "\n" + body:
         return 0
-    p.write_text(body.rstrip("\n") + "\n\n" + text, encoding="utf-8")
+    kit_save.text(p, body.rstrip("\n") + "\n\n" + text, kit_save.mode_of(p))      # the whole brief again, in one step, readable by whoever could read it (1.9.8): a stop mid-write left half a brief
     return text.count("\n- ")

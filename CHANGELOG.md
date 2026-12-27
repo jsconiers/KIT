@@ -5,6 +5,91 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **The new reading commands, without asking, on your yes.** The registry now says which forms of a command only read (`reads`), and a
+  test runs each one and fails if it writes anything of yours. `kit-permissions reading` lists the ones your allow list doesn't cover
+  yet, and `reading --add 1,4 --yes` (or `--add-all --yes`) adds the ones you choose, after a copy of `settings.json` is kept. An install
+  adds none: it says how many would still ask, and where the list is. A scheduled run can't add one.
+- **A quicker morning.** A section of the brief that read nothing that has changed since its last run keeps its answer for the day
+  (`BRIEF_REUSE`; `kit-briefprep reuse` shows which, and why one was read again). The calendar and the inbox are read by the runner before
+  the model starts, both at once, with a copy from the night's run to fall back on, and the brief says when each part was read
+  (`BRIEF_AHEAD`, `AHEAD_SECONDS`; `kit-briefprep reads`). A calendar that answers this morning wins over the night's copy.
+- **A promise you made for someone else.** `kit-commitments others` finds lines in your sent mail such as "Sam will send it Friday",
+  says whether Sam was on the message or copied, and proposes telling them, by role and never by name.
+- **The project that went quiet.** `kit-project quiet "WORDS"`: where it stood, its last document and status note, what was still
+  waiting (to-dos, handoffs, promises), and its last decision, when a message brings back something from months ago.
+- **Reported fine, and nothing moved.** `kit-ppmx still`: projects whose status, progress, and dates haven't changed for weeks, set
+  beside your own folder, to-dos, and tickets for the same weeks. From the saved pulse snapshots; it reads PPM Express no more than
+  the pulse already did.
+- **Hours by role.** `kit-meetload roles` counts the calendar's hours by the roles you name in `memory/context/roles.md`, each against
+  its own target, with the one thing that could move from the role furthest over.
+- **Does the runbook start anywhere?** `kit-recovery order RUNBOOK` reads each step for what it brings up and what it only uses: a step
+  that needs something a later step brings up, a system nothing brings up, a system nobody named, and the first step that could really
+  be first. `kit-recovery outage "SERVICE"` takes a service away for a week and lists the go-lives, rehearsals, demos, to-dos, and
+  dated lines in your projects' documents that counted on it, or on something that needs it.
+- **Two documents that disagree.** `kit-iadrift two FIRST SECOND` sets any two documents side by side: the recovery targets, support
+  hours, regions, retention, and backups both state, each with its passage, and which they state differently. `kit-precedent answers`
+  does the same across the library: the questions two of your documents answer differently, each answer with the documents that give
+  it. Ninety days and three months are one answer; a value the sentence rejects, or gives as how it used to be, isn't counted.
+- **What you've already written about it.** `kit-library covered "SUBJECT" --for assignment|chapter|sermon`: the library's search,
+  sorted into yours to reuse, to cite (in print, handed in once, or someone else's), and written for work, by where each piece is kept.
+  `memory/context/reuse.md` takes your own words for each kind.
+- **What the rule would have done.** `kit-tradeinsights rule "no trades after 12:30"` (or a rule by its number in `journal/rules.md`) runs
+  one of your own rules over past journal days: the trades it would have left alone, the ones it would have stopped and what they made
+  or lost, and the ones it can't judge because the journal has no open time, size, setup, or price for them. It reviews what happened
+  and suggests nothing.
+- **Accept part of it.** `kit-signoff part PROJECT FILE --by ROLE --approve "SECTION" --return "SECTION" --why "..."` rules on a document
+  by section, each noted with the SHA-256 of its own words. Given the next version, it shows what still stands word for word, which
+  returned sections changed and which didn't, and which approved ones changed; `--carry` records the approvals that hold.
+- **What the review board will ask.** `kit-rehearse asked` keeps the questions your board has really asked, each with the name and
+  commonest words of the design it was asked of. A rehearsal of a design like one of them is given the closest twelve as a source,
+  and says how many it used. Kept in the library, never in Kit's folder.
+- `kit-commands leaves [NAME]`: what each command leaves behind if it's stopped part-way, from a run of the whole test suite with
+  every program of Kit's listened to.
+- What to carry tomorrow is in the evening wrap on the days there's something to take (`WRAP_CARRY`).
+
+### Changed
+- **Prices behind the closed folder.** What you paid for a renewal, and what a store owes you back, were kept beside the lists, where a
+  chat can read them. They're in `money/amounts.json` now, which texts and chats can't read; the lists keep everything else. The first
+  run of `kit-expiry` or `kit-lent` moves them and says so once.
+- A machine's note in `kit-homelab` refuses anything shaped like a key, a token, or a password, as a model trial's note already did.
+- **One answer to "are these the same thing?"** Texts, vehicle notes, bookings, and invitations are told apart by one module, first by a
+  thing's own number, then by time, people, and place, and the screens that join two things now say why.
+- **One way to call another program**, with one time limit and one idea of a bad answer, for the morning's reads, the calendar cache,
+  the evening wrap, leave, and the night's checks. An install counts the reading forms by asking `kit-permissions` as a command.
+- Parts that were inside large command files are modules of their own: `kit-vendors`, `kit-meetload`, the Outlook reader, and
+  `kit-reliability`. Five long functions were taken apart, each proved against the old one on thousands of invented inputs: the print
+  check, the credit report reader, `kit-team`, and the update from a zip among them. No shared module loads `kit-meetload` or
+  `kit-timeoff` as if it were a module any more.
+
+### Fixed
+- **Records written in place.** A run of every test with each of Kit's programs listened to found records that were written over
+  themselves, so a stop in the middle left half a file: the principles ledger and its page, the quality lessons, a peer lesson and its
+  index, the ledger of texts sent, the pause marker, the retention report, and the brief's record of what each section said last.
+  Each is now written beside itself and swapped in one step. `tests/halfway.py` stops a command dead before each of its writes and
+  checks that every record is the old one or the new one.
+- **A reader that leaves early.** Every command ended with a traceback when what it was piped into stopped reading
+  (`kit-commands list | head -1`). A command whose reader has gone now ends quietly, with nothing on the screen.
+- `kit-iadrift`, `kit-refarch conform`, and `kit-recovery` skipped a target in a short table row ("RTO | 8 hours"), and took a value
+  the sentence rejects ("rather than an RPO of 1 hour") or gives as the past ("the RTO was 4 hours in the first draft") for the
+  design's own.
+- The print check stopped with a traceback for a hardcover at a size KDP doesn't know when the page count was out of range.
+- `kit-publish` and six other places passed a count to `re.split` by position, which newer Pythons warn about on every run. Kit's
+  checks refuse a new one.
+- A test of 1.9.6's (a missed run started by hand) set a file's date from the real clock against a made-up day, and has failed since
+  the morning of 26-Dec-2026. It uses a fixed date.
+
+### Tests
+- **Do the tests notice?** `.github/scripts/mutate.py` puts one small mistake at a time into a copy of Kit (an `==` for `!=`, an `or`
+  for `and`, a 2 for 3) and lists the ones no test fails on. `tests/test_notice_198.py` holds the checks written for the ones that
+  mattered, and `tests/MUTATIONS.md` keeps the runs and the ones left as harmless.
+- **When something optional is missing.** `.github/scripts/without.py` takes each optional program off the PATH in turn (pdftotext,
+  git, zip, sqlite3, and the rest), runs the tests that name it, and reports any program of Kit's that ended in a traceback.
+- **What a failure may leave.** `.github/scripts/leaves.py` listens to every program of Kit's through a run of the tests and writes
+  the table `kit-commands leaves` reads.
+
 ## [1.9.7] - 2026-12-25
 
 ### Fixed

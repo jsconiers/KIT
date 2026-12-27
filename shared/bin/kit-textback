@@ -58,6 +58,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_closed  # noqa: E402
 import kit_logs  # noqa: E402
+import kit_save  # noqa: E402  (a whole file in one step; 1.9.8)
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 INSTALL = KIT / ".install"
@@ -261,7 +262,7 @@ def sent_hashes(days=3):
             keep.append(line)
             hashes.add(row.get("h"))
     if len(keep) < 2000:
-        LEDGER.write_text("\n".join(keep) + ("\n" if keep else ""), encoding="utf-8")
+        kit_save.text(LEDGER, "\n".join(keep) + ("\n" if keep else ""))     # in one step (1.9.8): a stop halfway used to leave half the list of texts already answered
     return hashes
 
 
@@ -833,8 +834,7 @@ def pending_load():
 
 def pending_save(p):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    PENDING.write_text(json.dumps(p, indent=1), encoding="utf-8")
-    os.chmod(PENDING, 0o600)
+    kit_save.text(PENDING, json.dumps(p, indent=1), 0o600)    # in one step, and yours alone from the first byte (1.9.8)
 
 
 def propose(kind, args, summary):

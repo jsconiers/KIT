@@ -180,14 +180,14 @@ def cmd_owed(lent, argv):
             raise desk.Fail("that looks like an account number. Name the statement by its last four digits, or by the month")
         rows.append({"id": desk.new_id(d, "owed"), "what": " ".join(argv[1].split())[:120], "from": " ".join(who.split())[:80], "kind": kind, "promised": desk.day_of(promised).isoformat(),
                      "amount": _amount(amount, "--amount") if amount else None, "statement": " ".join(statement.split())[:120], "on": kd.today().isoformat(), "came": "", "got": None})
-        desk.save(lent.DATA, d, lent.PROG)
+        lent.save(d)
     elif argv[:1] in (["came"], ["drop"]) and len(argv) == 2:
         r = desk.find([r for r in rows if not r["came"]], argv[1], "amount you're waiting on", "what")
         if argv[0] == "drop":
             desk.drop(d, r, "owed")
         else:
             r["came"], r["got"] = kd.today().isoformat(), (_amount(got, "--got") if got else r["amount"])
-        desk.save(lent.DATA, d, lent.PROG)
+        lent.save(d)
         if argv[0] == "came":
             short = r["amount"] is not None and r["got"] is not None and r["got"] < r["amount"]
             print(f"{r['id']}. {r['what']}: it came" + (f", {_usd(r['got'])}" if r["got"] is not None else "") + (f": ${r['amount'] - r['got']:.2f} less than they said" if short else ""))

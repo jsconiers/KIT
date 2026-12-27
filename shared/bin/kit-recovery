@@ -9,6 +9,18 @@
                                      what users would see, what to look at first, and whom to call, by role. What the design
                                      doesn't say is left blank and marked (exit 1); a name, an address, or a number is left out
 
+  kit-recovery order RUNBOOK [--json]
+                                     does the runbook start anywhere? (1.9.8) Each step read for what it brings up and
+                                     what it only uses: a step that uses something a later step brings up, something no
+                                     step brings up and the page never says is there, or "the system" with no name; and
+                                     the first step that could really be first (exit 1 with any finding)
+  kit-recovery outage "SERVICE" [--from DAY] [--days 7] [--doc RUNBOOK]... [--json FILE | --ics FILE] [--as-json]
+                                     one outage across every plan (1.9.8): take a service away for a week (from next
+                                     Monday unless --from), and what counted on it: go-lives, rehearsals and demos on the
+                                     calendar, to-dos due, and dated lines in your projects' documents that name it or
+                                     something that needs it (--doc reads a runbook for that; memory/context/depends.md
+                                     takes "- A needs B, C" lines). Read only
+
 It reads the stated targets (RTO, RPO, availability) and the design meant to meet them, then tests one against the
 other:
   the design   the recovery pattern (active-active, active-passive or hot standby, warm standby, pilot light, backup
@@ -377,6 +389,10 @@ def render(res):
 
 
 def main(argv):
+    if argv[:1] in (["order"], ["outage"]):   # 1.9.8: what needs what, read from a runbook's own steps
+        import kit_depends
+        import kit_desk
+        return kit_desk.call(PROG, kit_depends.cmd_order if argv[0] == "order" else kit_depends.cmd_outage, argv[1:])
     if argv[:1] == ["card"]:                  # 1.9.7: the first hour of an outage, from the design's own text
         import kit_archmore
         import kit_desk

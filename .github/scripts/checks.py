@@ -199,6 +199,17 @@ for f, tree in TREES.items():
             if not said and (n.func.attr == "read_text" and not n.args or n.func.attr == "write_text" and len(n.args) < 2):
                 fails.append(f'{f}:{n.lineno}: {n.func.attr} without encoding="utf-8"')
 
+# 5g. re.split, re.sub and re.subn given maxsplit, count or flags by position (1.9.8): deprecated since Python 3.13, and a command that does
+# it prints a DeprecationWarning to whoever runs it (kit-publish did, on every run, for a year of Pythons).
+BY_POSITION = {"split": 2, "sub": 3, "subn": 3}
+for f, tree in TREES.items():
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == "re" \
+                and len(n.args) > BY_POSITION.get(n.func.attr, 99) and not any(isinstance(a, ast.Starred) for a in n.args):
+            fails.append(f"{f}:{n.lineno}: re.{n.func.attr} is given {'maxsplit' if n.func.attr == 'split' else 'count'} by position: say it by name "
+                         f"({'maxsplit' if n.func.attr == 'split' else 'count'}=...), or Python 3.13 and later warn whoever runs it")
+counts["files looked at for re.split and re.sub arguments by position"] = len(TREES)
+
 # 5e. One reader of Kit's settings (1.9.7): shared/kit_runconfig.py. About 85 files each read the config their own way, and disagreed about a
 # note after a value, a line written twice and an indented one, so a setting could have two values in two commands. A function that takes
 # the config's lines apart itself fails here. OWN_READERS are the ones that must: they edit the file, check it line by line, or keep a
@@ -229,7 +240,7 @@ counts["files looked at for their own settings reader"] = len([p for p in py if 
 #     working parts of a command belong in a module with its own name (kit_costs, kit_libtext, kit_libsearch were the first out).
 BOTTOM = {"kit_save", "kit_day", "kit_args", "kit_runconfig", "kit_lock", "kit_call", "kit_closed", "kit_logs", "kit_mdtable", "kit_recur", "kit_read", "kit_shown",
           "kit_discreet", "kit_libtext", "kit_opts", "kit_untrusted", "kit_sharing", "kit_records", "kit_steps", "kit_holds", "kit_stuck", "kit_spoken"}
-RECORDS = {"kit_ledger", "kit_runs", "kit_undo", "kit_halfway", "kit_queue", "kit_daily", "kit_formats", "kit_drafts", "kit_libsearch", "kit_costs", "kit_limits"}
+RECORDS = {"kit_ledger", "kit_runs", "kit_undo", "kit_halfway", "kit_queue", "kit_daily", "kit_formats", "kit_drafts", "kit_libsearch", "kit_costs", "kit_limits", "kit_amounts"}
 LOADS_A_COMMAND = {"kit_canary": "it runs each command it watches", "kit_contracts": "it tries a command's output against its contract", "kit_sync_core": "the to-do list's own rules",
                    "doctor": "it asks two commands for their checks", "kit_archdocs": "kit-arch's parts were commands first", "kit_home": "the home page shows three commands' answers",
                    "reminders_sync": "the to-do list's own rules", "kit_archsys": "kit-arch's parts were commands first", "kit_settings_ui": "one page of the settings is a command's"}

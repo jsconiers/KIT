@@ -23,12 +23,12 @@ import argparse
 import datetime as dt
 import json
 import pathlib
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit_apps import command_words  # noqa: E402
 import kit_calcache as kc  # noqa: E402
+import kit_call  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 
@@ -50,16 +50,15 @@ def cmd_save(args):
         if not cmd:
             print("kit-calcache: no calendar command set (CALENDAR_CACHE_CMD or CALENDAR_JSON_CMD); nothing saved")
             return 1
-        try:
-            r = subprocess.run(command_words(cmd), capture_output=True, text=True,
-                               timeout=number(setting("CALENDAR_CACHE_TIMEOUT"), 90))
-        except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-            print(f"kit-calcache: the calendar command didn't answer ({type(e).__name__}); nothing saved")
+        try:                                             # the one caller (1.9.8): its limit, and one plain reason
+            r = kit_call.ran(command_words(cmd), number(setting("CALENDAR_CACHE_TIMEOUT"), 90), "the calendar command")
+        except (kit_call.Failed, ValueError) as e:
+            print(f"kit-calcache: the calendar command didn't answer ({e if isinstance(e, kit_call.Failed) else type(e).__name__}); nothing saved")
             return 1
-        if r.returncode != 0:
-            print(f"kit-calcache: the calendar command failed (exit {r.returncode}); nothing saved")
+        if r.code != 0:
+            print(f"kit-calcache: the calendar command failed (exit {r.code}); nothing saved")
             return 1
-        raw = r.stdout
+        raw = r.out
     try:
         events = json.loads(raw or "")
         days = args.days if args.days is not None else number(setting("CALENDAR_CACHE_DAYS"), 1)

@@ -39,7 +39,7 @@ def cmd_returns_more(lent, argv):
         d = lent.load(True)
         x = desk.find([r for r in d["returns"] if not r["refunded"]], argv[1], "return", "thing")
         x["carrier"], x["label"], x["drop"] = " ".join(argv[2].split())[:40], label or x.get("label", ""), " ".join(drop.split())[:80] or x.get("drop", "")
-        desk.save(lent.DATA, d, lent.PROG)
+        lent.save(d)
         print(f"{x['id']}. {x['thing']}: by {x['carrier']}" + (f", {LABELS[x['label']]}" if x["label"] else "") + (f", at {x['drop']}" if x["drop"] else ""))
         return 0
     desk.done(argv[1:], "kit-lent returns by")
@@ -94,7 +94,7 @@ def cmd_terms(lent, argv):
             x["shape"] = " ".join(shape.split())[:200]
     else:
         raise desk.Fail(usage)
-    desk.save(lent.DATA, d, lent.PROG)
+    lent.save(d)
     print(f"{x['id']}. {x['thing']}: " + (f"went with {', '.join(x['with'])}; " if x.get("with") else "") + (f"shape: {x['shape']}" if x.get("shape") else "shape not noted")
           + (f"; back: {x['looked']}" if x.get("looked") else ""))
     return 1 if x.get("looked") and x["looked"] != "the same as it went" else 0

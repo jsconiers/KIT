@@ -52,6 +52,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_holds  # noqa: E402
 import kit_ledger  # noqa: E402
+import kit_save  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 RULES = KIT / "memory/context/retention.json"
@@ -155,7 +156,7 @@ def cmd_report():
         print(f"held      {item['rel']}  (legal hold: {item['hold']})")
     print(f"kit-retention: {len(eligible)} eligible, {len(held)} kept by legal holds. Nothing was moved.")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(json.dumps({"made": now().isoformat(timespec="seconds"), "eligible": eligible}, indent=1), encoding="utf-8")
+    kit_save.text(REPORT, json.dumps({"made": now().isoformat(timespec="seconds"), "eligible": eligible}, indent=1))      # in one step (1.9.8)
     if eligible:
         print("To move them to the holding folder: kit-retention dispose --yes")
     return 0

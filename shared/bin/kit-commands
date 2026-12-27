@@ -31,6 +31,10 @@ run without asking.
   kit-commands word "THE WORD NOW" "THE WORD YOU'D PREFER" [--all]
       Try a new word (1.9.7): every line of Kit's own help, pages, and handbook where the word appears, shown as it would
       read with the other, and whether the new word is already used for something else. Changes nothing.
+  kit-commands leaves [NAME] [--json]
+      What a command may leave behind (1.9.8): the files NAME changed in real runs of Kit's tests, and how each was written:
+      put in place in one step, written over at its own name, added to, or removed. A stop halfway can only leave half a file
+      where it was written in place; with no NAME, the commands that could. Read only.
   kit-commands check [--root DIR]
       Exit 1, with each problem, when the registry has a mistake, a command in shared/bin isn't registered (or a
       registered one is missing), a generated list has drifted from the registry (the README's tables, the
@@ -501,6 +505,10 @@ def main():
         import kit_desk
         import kit_selfmore
         return kit_desk.call("kit-commands", getattr(kit_selfmore, more[sys.argv[1]]), sys.argv[2:])
+    if sys.argv[1:2] == ["leaves"]:                            # 1.9.8
+        import kit_desk
+        import kit_leftbehind
+        return kit_desk.call("kit-commands", kit_leftbehind.cmd, sys.argv[2:])
     if sys.argv[1:2] in (["examples"], ["slow"]):
         import kit_desk
         return kit_desk.call("kit-commands", cmd_examples if sys.argv[1] == "examples" else cmd_slow, sys.argv[2:])

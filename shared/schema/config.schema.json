@@ -699,6 +699,18 @@
         "edit": true
       }
     },
+    "WRAP_CARRY": {
+      "type": "string",
+      "description": "The end-of-day wrap's list of what to carry tomorrow: what the next day's events ask you to bring, what's due back, and what's packed to go (kit-errands carry). The short text carries only the count.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "What to carry tomorrow, in the end-of-day wrap",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
     "WRAP_UNFINISHED": {
       "type": "string",
       "description": "The end-of-day wrap's five-minute walk-through: follow-ups not yet filed, promises not settled, and drafts waiting on a decision.",
@@ -2554,6 +2566,45 @@
           "kind": "int",
           "min": 30,
           "max": 7200,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
+    "BRIEF_REUSE": {
+      "type": "string",
+      "description": "A brief section that goes by the date and its own files keeps its answer for the day while nothing it read has changed, and isn't run again (kit-briefprep reuse lists them). Off runs every section every time.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Brief sections: keep an answer while nothing changed",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "BRIEF_AHEAD": {
+      "type": "string",
+      "description": "Before the model starts, Kit asks the calendar (today and tomorrow) and the inbox (24 hours) itself, both at once with a limit each, and the model reads the answers instead of asking and waiting. The 02:30 job asks once overnight too, for a morning when one doesn't answer. Off leaves the asking to the model.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Read the calendar and inbox before the model starts",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "AHEAD_SECONDS": {
+      "type": "string",
+      "description": "Seconds the calendar and the inbox may each take when Kit asks them before the model starts: empty is 40 in the morning and 120 overnight.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Reading ahead: time limit for each (s)",
+        "value": {
+          "kind": "int",
+          "min": 5,
+          "max": 600,
           "empty": true
         },
         "edit": true

@@ -69,7 +69,7 @@ INST = HOME / "Claude/Agents/kit/.install"
 (INST / "platform/mac/mail").mkdir(parents=True)
 shutil.copy2(REPO / "shared/kit_cooloff.py", INST / "shared/kit_cooloff.py")
 kitbase.base(INST / "shared")
-shutil.copy2(REPO / "platform/mac/mail/kitmail_outlook.py", INST / "platform/mac/mail/kitmail_outlook.py")
+kitbase.outlook(INST / "platform/mac/mail")
 (INST / "shared/morning/config").write_text('KITMAIL_APP="outlook"\nKITMAIL_RECORD="off"\n')
 LOG = T / "osa.log"
 fake = T / "osa.py"

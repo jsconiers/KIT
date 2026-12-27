@@ -20,6 +20,10 @@ The registry has one entry per command in shared/bin, and a few help rows about 
               wrapped and the allow rule can't let it through (kit-permissions drift; since 1.8.10).
               "retired_allow": allow rules earlier versions added that the installer takes out again (only
               where its install record shows it added them)
+              "reads" (1.9.8): the forms of the command that only read: they change nothing but Kit's own logs, caches
+              and the note of what a screen last showed. The installer adds no rule for them; `kit-permissions reading`
+              shows the ones your allow list doesn't cover and adds the ones you say yes to. A test runs each one for
+              real and fails when it writes anything else
   changes     what it changes, when Kit's unattended runs must never run it: a string for the whole command,
               or {"subcommand": "what"} for some of its subcommands. Each becomes a deny rule in every
               unattended run ("Bash(<command> *)"), whatever the owner's own allow rules say
@@ -56,7 +60,7 @@ PLATFORMS = ("mac", "windows")
 PLATFORM_NAMES = {"mac": "macOS", "windows": "Windows"}
 INTERNAL = "internal"
 ENTRY_KEYS = ("name", "row", "of", "usage", "area", "platforms", "path", "help", "session", "changes")
-SESSION_KEYS = ("allow", "allow_why", "ask", "ask_why", "retired_allow")
+SESSION_KEYS = ("allow", "allow_why", "ask", "ask_why", "retired_allow", "reads")
 NAME = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 WORD = r"[A-Za-z0-9*._=-]+"
 PATTERN = re.compile(rf"^(?:{WORD}(?: {WORD})*)?$")
@@ -291,7 +295,7 @@ def session_problems(where, e):
     for k in s:
         if k not in SESSION_KEYS:
             out.append(f"{where}: unknown session key \"{k}\"")
-    for kind in ("allow", "ask", "retired_allow"):
+    for kind in ("allow", "ask", "retired_allow", "reads"):
         pats = s.get(kind)
         if pats is None:
             continue
@@ -303,11 +307,25 @@ def session_problems(where, e):
                 out.append(f"{where}: session {kind} pattern {p!r} isn't plain words separated by single spaces")
         if len(set(map(str, pats))) != len(pats):
             out.append(f"{where}: session \"{kind}\" lists a pattern twice")
-        if kind == "allow":
+        if kind in ("allow", "reads"):
             # A wildcard anywhere but the end fits more than was meant (1.9.7): "* brief" was written for `ID brief`, and also let
             # `ID done --note brief` run without asking. Put what varies last, or leave the rule out and let it ask.
-            out += [f"{where}: allow pattern {p!r} has its wildcard before the end, so it fits commands it wasn't written for; put what varies last"
+            out += [f"{where}: {kind} pattern {p!r} has its wildcard before the end, so it fits commands it wasn't written for; put what varies last"
                     for p in pats if isinstance(p, str) and "*" in p[:-1]]
+        if kind == "reads":
+            # A form that only reads can't be one the command's own rules ask about, or one its unattended runs are denied for changing
+            # something (1.9.8): the two would say opposite things about the same words.
+            asks = [a for a in s.get("ask") or [] if isinstance(a, str)] if isinstance(s.get("ask"), list) else []
+            changed = e.get("changes")
+            for p in [p for p in pats if isinstance(p, str)]:
+                probe = base_command(rule(e.get("name") or "x", p)[len("Bash("):-1])
+                hit = [a for a in asks if matches(rule(e.get("name") or "x", a)[len("Bash("):-1], probe)]
+                if hit:
+                    out.append(f"{where}: reads pattern {p!r} is a form the command's own ask rule {hit[0]!r} catches: a form that asks isn't one that only reads")
+                if p in ("", "*") and isinstance(changed, str) and p == "*":
+                    out.append(f"{where}: reads pattern '*' says every form only reads, and \"changes\" says the command changes {changed}")
+                if isinstance(changed, dict) and p.split(" ")[0] in changed:
+                    out.append(f"{where}: reads pattern {p!r} names {p.split(' ')[0]!r}, which \"changes\" says changes {changed[p.split(' ')[0]]}")
     for kind in ("allow", "ask"):
         if s.get(kind) and not (isinstance(s.get(kind + "_why"), str) and s[kind + "_why"].strip()
                                 and one_line(s[kind + "_why"])):
@@ -321,7 +339,7 @@ def session_problems(where, e):
     for p in s.get("retired_allow") or [] if isinstance(s.get("retired_allow"), list) else []:
         if p in allow:
             out.append(f"{where}: {p!r} is retired but still allowed (the installer would take it out and add it back)")
-    if not (s.get("allow") or s.get("ask") or s.get("retired_allow")):
+    if not (s.get("allow") or s.get("ask") or s.get("retired_allow") or s.get("reads")):
         out.append(f"{where}: \"session\" has no rules")
     return out
 

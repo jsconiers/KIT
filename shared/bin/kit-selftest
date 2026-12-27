@@ -8,7 +8,8 @@ install still checks out (1.8.33). The selftest job runs it overnight.
                          the ones that time a wait run alone, after the rest. The result goes in
                          .install/logs/selftest.json, a line in selftest.log, and each failure's last lines in
                          .install/logs/selftest-failures/. Exit 1 when any failed. --scheduled: the job's call
-                         (skipped while Kit is paused, kit-pause)
+                         (skipped while Kit is paused, kit-pause). The job then asks the calendar and the inbox
+                         once for the morning (1.9.8; kit-briefprep ahead morning --night; BRIEF_AHEAD)
   kit-selftest status [--json]   the last full run: when, how many passed and failed, which failed, how long
                                  (a run with --only is kept apart, in selftest-partial.json)
   kit-selftest show [NAME] [--partial]
@@ -124,6 +125,29 @@ def cmd_run(a):
     if a.scheduled and PAUSED.exists():
         print("kit-selftest: Kit is paused (kit-pause); no run")
         return 0
+    rc = run_tests(a)
+    if a.scheduled:
+        night_reads()
+    return rc
+
+
+def night_reads():
+    """The night job's second errand (1.9.8): the calendar and the inbox list are asked for once overnight (kit-briefprep ahead
+    morning --night), so a morning when one of them doesn't answer still has a copy to show, marked as last night's. It never
+    changes how the self-test ended, and BRIEF_AHEAD="off" turns it off."""
+    tool = pathlib.Path(__file__).resolve().parent / "kit-briefprep"
+    if not tool.is_file():
+        return
+    try:
+        import kit_call
+        r = kit_call.ran([sys.executable, str(tool), "ahead", "morning", "--night"], 420, "the night's reading")
+        for ln in (r.out + r.err).splitlines():
+            print(ln)
+    except Exception as e:                                # noqa: BLE001 - a help for the morning, never the self-test's failure
+        print(f"kit-selftest: the night's reading didn't run ({e})")
+
+
+def run_tests(a):
     if a.scheduled and setting("SELFTEST", "on").lower() == "off":
         print("kit-selftest: SELFTEST is off; no run")
         return 0

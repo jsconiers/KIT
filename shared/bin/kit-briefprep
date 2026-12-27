@@ -63,6 +63,16 @@ taking turns, and what's printed keeps its order.
       briefs/audience-RUN.json   once they're all written, who each section is for and what each place gets of it
                                  (kit-audience record; publishing and the audience preview read it; 1.8.41)
       (a test run keeps no state and marks nothing as shown)
+  kit-briefprep ahead RUN [--night]          the calendar (today, tomorrow, today's open time) and the inbox list (24 hours), asked for by
+                                             Kit with a limit each (AHEAD_SECONDS, 40), so the model reads briefs/ahead/calendar.txt and
+                                             mail.txt instead of asking and waiting (1.9.8; kit_ahead). before RUN does this for the
+                                             morning; --night is the 02:30 job's call, whose copy stands in on a morning when one of
+                                             them doesn't answer, and the brief says so. BRIEF_AHEAD="off" leaves it to the model
+  kit-briefprep reads [RUN]                  when each part of the last brief was read: the calendar, the inbox, and the sections kept
+                                             from an earlier read
+  kit-briefprep reuse [RUN]                  which sections' answers are kept from an earlier read today, and whether each still holds
+                                             (1.9.8: a section that goes by the date and its files isn't run again while nothing it
+                                             read has changed; BRIEF_REUSE="off" reads every one every time). reuse forget [RUN] drops them
   kit-briefprep after-model RUN BRIEF        after the model wrote the brief, before delivery: "Not in this brief"
                                              at its end (kit-sections) and the audience preview
                                              (briefs/preview-RUN.md; kit-audience)
@@ -75,7 +85,6 @@ taking turns, and what's printed keeps its order.
 import datetime as dt
 import os
 import pathlib
-import subprocess
 import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
@@ -97,9 +106,28 @@ def setting(key, default=""):
 from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
 
 
-def do(args, out=None, timeout=60, keep=False, env=None, left=None):
+KEPT = {}        # section: when the answer it's showing was read, for the ones kept from an earlier read (1.9.8)
+
+
+def _section(out, words):
+    """Write a section's page, or take it away when there's nothing to say."""
+    p = kit() / "briefs" / out
+    if words:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(words if words.endswith("\n") else words + "\n", encoding="utf-8")
+    else:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def do(args, out=None, timeout=60, keep=False, env=None, left=None, reuse=None):
     """Run one of Kit's commands: (exit code, lines to print, lines for the log). Its output goes to OUT (removed when
-    empty, or when the command fails unless KEEP)."""
+    empty, or when the command fails unless KEEP). REUSE is (run, section) for a section that goes by the date and its files
+    (1.9.8, kit_reuse): when nothing it read last time has changed today, its answer from then is kept and the command isn't
+    run; otherwise it runs with what it reads noted, for next time."""
+    import kit_call
     tool = BIN / args[0] if args[0] != "doctor.py" else BIN.parent / args[0]
     cmd = [sys.executable, str(tool)] + list(args[1:])
     if not tool.is_file():
@@ -107,27 +135,45 @@ def do(args, out=None, timeout=60, keep=False, env=None, left=None):
     said, log = [], []
     if left is not None:
         timeout = max(1, min(timeout, left))
+    key = note_at = None
+    if reuse and out is not None:
+        import kit_reuse
+        key = kit_reuse.key(reuse[0], reuse[1], args, env, today(), kit())
+        rec, _why = kit_reuse.kept(kit(), reuse[0], reuse[1], key)
+        if rec:
+            _section(out, rec["text"])
+            KEPT[reuse[1]] = rec["at"]
+            said.append(f"kit-briefprep: {reuse[1]}: nothing it reads has changed since {rec['at'][11:16]}, so its answer from then is kept")
+            return rec.get("code", 0), said, log
+        note_at = kit() / ".install" / "tmp" / f"reads-{reuse[0]}-{reuse[1]}-{os.getpid()}.json"
+        try:
+            note_at.parent.mkdir(parents=True, exist_ok=True)
+            cmd = [sys.executable, str(BIN.parent / "kit_readtrace.py"), str(note_at), str(tool)] + list(args[1:])
+        except OSError:
+            key = note_at = None
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                           env=dict(os.environ, PYTHONIOENCODING="utf-8", **(env or {})))
-    except (OSError, subprocess.SubprocessError) as e:
-        log.append(f"kit-briefprep: {args[0]} didn't run ({type(e).__name__})")
+        r = kit_call.ran(cmd, timeout, args[0], dict(os.environ, PYTHONIOENCODING="utf-8", **(env or {})))      # the one caller (1.9.8): its limit, and one plain reason
+    except kit_call.Failed as e:
+        log.append(f"kit-briefprep: {args[0]} didn't run ({e})")
         r = None
+    words = r.out if r is not None and (r.code == 0 or keep) and r.out.strip() else None
     if out is not None:
-        p = kit() / "briefs" / out
-        if r is not None and (r.returncode == 0 or keep) and r.stdout.strip():
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(r.stdout if r.stdout.endswith("\n") else r.stdout + "\n", encoding="utf-8")
-        else:
-            try:
-                p.unlink()
-            except OSError:
-                pass
-    if r is not None and r.returncode != 0 and not keep:
-        log.append(f"kit-briefprep: {args[0]} exited {r.returncode}: {r.stderr.strip()[:200]}")
-    elif r is not None and out is None and r.stdout.strip():
-        said.append(r.stdout.strip())
-    return (r.returncode if r is not None else 1), said, log
+        _section(out, words)
+    if r is not None and r.code != 0 and not keep:
+        log.append(f"kit-briefprep: {args[0]} exited {r.code}: {r.err.strip()[:200]}")
+    elif r is not None and out is None and r.out.strip():
+        said.append(r.out.strip())
+    if note_at is not None:
+        import kit_readtrace
+        import kit_reuse
+        trace = kit_readtrace.load(note_at)
+        try:
+            note_at.unlink()
+        except OSError:
+            pass
+        if r is not None and (r.code == 0 or keep):
+            kit_reuse.keep(kit(), reuse[0], reuse[1], key, trace, (words if words.endswith("\n") else words + "\n") if words else None, r.code, r.took)
+    return (r.code if r is not None else 1), said, log
 
 
 def tell(said, log):
@@ -137,8 +183,8 @@ def tell(said, log):
         print(x, file=sys.stderr)
 
 
-def run(args, out=None, timeout=60, keep=False, env=None):
-    rc, said, log = do(args, out, timeout, keep, env)
+def run(args, out=None, timeout=60, keep=False, env=None, reuse=None):
+    rc, said, log = do(args, out, timeout, keep, env, reuse=reuse)
     tell(said, log)
     return rc
 
@@ -185,8 +231,73 @@ def together(steps, limit=None):
         out[d.name], said, log = d.value
         tell(said, log)
         if kw.get("out"):
-            note(kw["out"][6:-4], "ok" if (kit() / "briefs" / kw["out"]).exists() else "failed" if log else "empty", d.took)
+            name = kw["out"][6:-4]
+            note(name, "kept" if name in KEPT else "ok" if (kit() / "briefs" / kw["out"]).exists() else "failed" if log else "empty", d.took)
     return out
+
+
+def reusing(p, mode, test, value):
+    """(run, section) when P's answer may be kept from an earlier read today (kit_reuse): it's marked steady in the table, BRIEF_REUSE
+    isn't off, and this isn't a test run (which keeps no state)."""
+    if test or not getattr(p, "steady", False) or value("BRIEF_REUSE", "on").strip().lower() in ("off", "no", "0", "false"):
+        return None
+    return (mode, p.name)
+
+
+def reuse(args):
+    """kit-briefprep reuse [RUN] | reuse forget [RUN]: which sections' answers are kept from an earlier read, and whether each still
+    holds. Read only, but for forget."""
+    import kit_producers as kp
+    import kit_reuse
+    if args[:1] == ["forget"]:
+        mode = args[1] if len(args) > 1 else None
+        n = kit_reuse.forget(kit(), mode)
+        print(f"kit-briefprep: forgot {n} kept answer{'s' if n != 1 else ''}" + (f" of the {mode} run" if mode else "") + ". Every section is read again next time.")
+        return 0
+    mode = args[0] if args else "morning"
+    steady = [p.name for p in kp.PRODUCERS if getattr(p, "steady", False) and mode in p.modes]
+    rows = kit_reuse.table(kit(), mode)
+    off = setting("BRIEF_REUSE", "on") in ("off", "no", "0", "false")
+    print(f"Sections of the {mode} run whose answer can be kept for the day ({len(steady)} of {sum(1 for p in kp.PRODUCERS if mode in p.modes)}): "
+          + (", ".join(steady) or "none") + ".")
+    print("They go by the date and the files they read, not by the time of day. Each is read again when a file it read, looked for or listed "
+          "has changed, and whenever it wrote something, started a program, or reached for the network." + (" BRIEF_REUSE is off: every section is read every time." if off else ""))
+    if not rows:
+        print("Nothing is kept yet.")
+        return 0
+    for r in rows:
+        print(f"  {r['name']}: read {r['at'][:16].replace('T', ' ')}, from {r['files']} file{'s' if r['files'] != 1 else ''} and {r['folders']} folder{'s' if r['folders'] != 1 else ''}"
+              + ("" if r["words"] else ", nothing to say") + f": {r['status']}" + (f" ({r['why']})" if r["why"] else ""))
+    return 0
+
+
+def ahead(args):
+    """kit-briefprep ahead RUN [--night]: the calendar and the inbox list, asked for by Kit before the model starts (kit_ahead)."""
+    import kit_ahead
+    night = "--night" in args
+    if not kit_ahead.is_on(kit()):
+        kit_ahead.clear(kit())
+        print("kit-briefprep: BRIEF_AHEAD is off: the model asks the calendar and the inbox itself")
+        return 0
+    for row in kit_ahead.read(kit(), night=night):
+        print("kit-briefprep: " + ("overnight, " if night else "") + kit_ahead.said(row)[0].lower() + kit_ahead.said(row)[1:])
+    return 0
+
+
+def reads(args):
+    """kit-briefprep reads [RUN]: when each part of the last brief was read. Read only."""
+    import kit_ahead
+    import kit_reuse
+    mode = args[0] if args else "morning"
+    for ln in kit_ahead.lines(kit()) if mode == "morning" else []:
+        print(ln)
+    day = today().isoformat()
+    kept = [r for r in kit_reuse.table(kit(), mode) if r["at"][:10] == day]
+    if kept:
+        print(f"Sections of the {mode} run read earlier today and kept while nothing they read changes: "
+              + ", ".join(f"{r['name']} ({r['at'][11:16]}" + ("" if r["status"] == "holds" else ", to be read again") + ")" for r in kept) + ".")
+    print(f"Every other section of the {mode} run is read when the run starts.")
+    return 0
 
 
 def sections(mode, test):
@@ -201,7 +312,8 @@ def sections(mode, test):
         if kp.due(p, mode, day, value, kit()):
             env = {k: value(k) for k in ("LOOSE_ENDS_WORK_WORDS", "LOOSE_ENDS_SKIP")} if name == "loose-ends" else \
                 {"HEATMAP_HOT_DAYS": value("HEATMAP_HOT_DAYS", "7")} if name == "replies-owed" else None
-            steps.append((kp.command(p, mode, test, value), {"out": f"extra-{name}.txt", "timeout": kp.seconds(p, value), "keep": p.keep, "env": env}))
+            steps.append((kp.command(p, mode, test, value), {"out": f"extra-{name}.txt", "timeout": kp.seconds(p, value), "keep": p.keep, "env": env,
+                                                             "reuse": reusing(p, mode, test, value)}))
     got = together(steps)
     if got.get("kit-toolwatch scan --quiet"):
         print("kit-briefprep: kit-toolwatch scan failed", file=sys.stderr)
@@ -238,7 +350,7 @@ def before(mode, test):
                 except OSError:
                     pass
             continue
-        args, kw = kp.command(p, mode, test, value) + quiet.get(p.name, []), {"timeout": kp.seconds(p, value), "keep": p.keep}
+        args, kw = kp.command(p, mode, test, value) + quiet.get(p.name, []), {"timeout": kp.seconds(p, value), "keep": p.keep, "reuse": reusing(p, mode, test, value)}
         if p.name in ("changes", "tuning", "queue-auto"):
             run(args, out=out, **kw)
         elif p.name == "approvals":
@@ -247,6 +359,10 @@ def before(mode, test):
             steps.append((args, dict(kw, out=out)))
     if mode == "weekly" and not test:
         steps.append((["kit-permissions", "prune", "--note"], {"timeout": 600}))  # 1.8.49: which rules were used
+    if mode == "morning" and not test:
+        # 1.9.8: the calendar and the inbox list are asked for here, while the sections are written, each with a limit, so the model
+        # reads two files instead of waiting on two answers (kit_ahead; BRIEF_AHEAD). It takes its turn with the other steps.
+        steps.append((["kit-briefprep", "ahead", mode], {"timeout": 200}))
     together(steps, max(5.0, limit - 20 - (time.monotonic() - began)))
     for args, kw in last:
         run(args, **kw)
@@ -295,6 +411,12 @@ def main(argv):
         return after_model(args[1], args[2])
     if args[0] == "delivered" and len(args) == 2:
         return delivered(args[1], test)
+    if args[0] == "reuse" and len(args) <= 3:
+        return reuse(args[1:])
+    if args[0] == "ahead" and 2 <= len(args) <= 3:
+        return ahead(args[1:])
+    if args[0] == "reads" and len(args) <= 2:
+        return reads(args[1:])
     print(__doc__.split("\n\n")[1])
     return 2
 

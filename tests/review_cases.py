@@ -15,7 +15,6 @@ HOMES = []                                       # what this run made, and all i
 OPEN_ON_WINDOWS = {
     "S05": "the day's meetings aren't counted, so a second to-do is offered an opening that's taken",
     "T37": "the link made for a new command is still there after the update is put back",
-    "V10": "tried again in 1.9.7 with the case's own mistake put right (a Windows path pasted into code)",
     "V20": "a log can't be opened by one writer while another program is moving it aside",
 }
 LOAD = """import sys

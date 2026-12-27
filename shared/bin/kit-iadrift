@@ -5,6 +5,11 @@
   kit-iadrift --ia FILE --gds FILE    these two files (Word, Markdown, text, or PDF)
   kit-iadrift ... --json              the result as JSON
   kit-iadrift ... --all               also list what agrees
+  kit-iadrift two FIRST SECOND [--all] [--json]
+                                      two documents that disagree (1.9.8): any two documents, and the hours, regions,
+                                      recovery targets, retention, backups and the like that both state, side by side,
+                                      each with its passage. Exit 1 when they state one differently. (A project folder
+                                      named "two" is given as ./two.)
 
 The IA is what was approved; the design should say the same, or better. Compared:
   targets      availability, RTO, RPO, TLS version, AES key length, and retention (the numbers kit-refarch conform
@@ -299,6 +304,10 @@ def render(res, show_all=False):
 
 
 def main(argv):
+    if argv[:1] == ["two"]:                   # 1.9.8: any two documents, and what both state differently
+        import kit_desk
+        import kit_disagree
+        return kit_desk.call(PROG, kit_disagree.cmd_two, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project", nargs="?")
     ap.add_argument("--ia")

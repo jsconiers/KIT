@@ -40,6 +40,17 @@ Three reviews of habits (1.9.7), from your journals and what you note. They revi
         the rule you almost broke: days at or one short of your round trips, trades closed in the last minutes before
         your stop, and trades at your largest size
 
+What a rule of your own would have done (1.9.8). It reviews the trades you made; it never suggests one.
+
+  kit-tradeinsights rule                      the rules in journal/rules.md (one to a line), numbered, each as Kit reads it
+  kit-tradeinsights rule N | "RULE" [--days 90 | --month YYYY-MM | --from D --to D] [--by-close] [--json]
+        that rule over each past journal day: the trades it would have left alone, the ones it would have stopped and what they
+        made or lost, and the ones it can't judge because the journal lacks what it needs (an open time, a size, a setup, the
+        day's conditions, a price at the moment it would have closed a trade); by month, and the days it changes most.
+        Rules it can run: no new trade after a time, flat by a time, none before a time, at most N round trips, stop after N
+        losses (in a row) or wins, stop at a day's target or loss, wait N minutes after a loss, at most N contracts, calls or
+        puts only, only or never a setup, not on a weekday, only or never on days whose conditions have a word
+
 The setup library (1.8.29): each trade's setup (breakout, fade, reclaim, ...: SETUPS in Kit's config) and each
 day's conditions (short or long gamma, trend or range, the open, VIX), then results by setup, overall and in
 conditions like today's.
@@ -545,6 +556,10 @@ def main(argv):
         import kit_desk
         import kit_tradehours
         return kit_desk.call(PROG, lambda a: kit_tradehours.cmd(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] == "rule":                        # 1.9.8: one of your own rules, run over the days you've already traded
+        import kit_desk
+        import kit_traderule
+        return kit_desk.call(PROG, lambda a: kit_traderule.cmd(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("passed", "size", "near"):     # 1.9.7: three reviews of habits
         import kit_desk
         import kit_tradereview

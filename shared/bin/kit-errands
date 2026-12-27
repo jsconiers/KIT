@@ -280,29 +280,14 @@ def cmd_end(argv, word):
     return 0
 
 
-def meetload():
-    """kit-meetload as a module: its calendar reading and its rules for which events count."""
-    import importlib.machinery
-    import importlib.util
-    path = str(pathlib.Path(__file__).resolve().parent / "kit-meetload")
-    loader = importlib.machinery.SourceFileLoader("kit_meetload", path)
-    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("kit_meetload", loader))
-    old, sys.dont_write_bytecode = sys.dont_write_bytecode, True
-    try:
-        loader.exec_module(mod)
-    finally:
-        sys.dont_write_bytecode = old
-    return mod
-
-
 def appointments(day, file=None):
-    ml = meetload()
+    import kit_meettravel                     # the events you have to be somewhere for: kit-meetload's rules, from their own module (1.9.8)
     s, e = dt.datetime.combine(day, dt.time()), dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
     try:
         raw = kit_calread.read(day, day + dt.timedelta(days=1), file)
     except (kit_calread.Fail, OSError, ValueError, subprocess.SubprocessError) as x:
         raise Fail(str(x)[:200])
-    return ml.travel_events(raw, s, e)
+    return kit_meettravel.travel_events(raw, s, e)
 
 
 def bring_for(d, day, events):

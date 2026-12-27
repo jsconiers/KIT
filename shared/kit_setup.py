@@ -362,7 +362,7 @@ ALLOW += [
     "Bash(kit-reportcard --json)", "Bash(kit-reportcard --json *)", "Bash(kit-reportcard calibrate)",
     "Bash(kit-reportcard calibrate *)",
     # kit-permissions: It reads the config, Kit's folder, and these settings; taking rules out with prune
-    # --remove asks.
+    # --remove, and adding them with reading --add, asks.
     "Bash(kit-permissions)", "Bash(kit-permissions *)",
     # kit-ppmx: The connection check, the tool list, and the setup steps change nothing; the portfolio pulse and
     # the proposals for meeting actions only read PPM Express.
@@ -537,8 +537,8 @@ ASK += [
     "Bash(kit-lane run *)", "Bash(kit-lane transcribe *)",
     # kit-chat: A chat job runs Claude (a paid run), so it asks first.
     "Bash(kit-chat *)",
-    # kit-permissions: It takes allow rules out of Claude Code's settings.
-    "Bash(*kit-permissions prune*--remove*)",
+    # kit-permissions: It takes allow rules out of Claude Code's settings, or adds them.
+    "Bash(*kit-permissions prune*--remove*)", "Bash(*kit-permissions reading*--add*)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
@@ -1116,6 +1116,16 @@ def report_permission_changes(changes):
     if held:
         print(f"The new-tool alarm still holds {len(held)} tool{'s' if len(held) != 1 else ''} from unattended runs: "
               + ", ".join(held[:8]) + (", ..." if len(held) > 8 else "") + " (kit-toolwatch approve SERVER TOOL --yes)")
+    try:                                                  # 1.9.8: reading forms that would still ask first; none is added here
+        import kit_call                                   # asked as a command: the registry's own module sits above this one
+        tools = Path(__file__).resolve().parent / "bin"
+        got = kit_call.answer([sys.executable, str(tools / "kit-permissions"), "reading", "--json"], limit=30, what="the list of reading forms", kind=dict)
+        asks = got.get("ask") or []
+        if asks:
+            print(f"{len(asks)} form{'s' if len(asks) != 1 else ''} of Kit's commands that only read would still ask first in a session. "
+                  "`kit-permissions reading` lists them and adds the ones you choose.")
+    except Exception:                                     # noqa: BLE001 - quiet: a line of advice, never what stops an install
+        pass
 
 
 def _version():

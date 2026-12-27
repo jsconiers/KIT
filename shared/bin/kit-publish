@@ -175,7 +175,7 @@ def setting_lines(path):
     for m in re.finditer(r"^- \*\*([^*]+?):\*\*\s*(.*)$", read(path), re.M):
         v = m.group(2).strip()
         b = re.match(r"`([^`]+)`", v)
-        v = b.group(1) if b else re.split(r"\.(?:\s|$)", v, 1)[0].strip()
+        v = b.group(1) if b else re.split(r"\.(?:\s|$)", v, maxsplit=1)[0].strip()
         out[m.group(1).strip().lower()] = v
     return out
 
@@ -405,7 +405,7 @@ def from_lessons(kit):
             continue                                   # untagged lessons stay private
         head, parts = labeled(text)
         rule = " ".join(ln for ln in head.splitlines() if ln.strip() and not ln.startswith("#"))
-        title = heading(text) or re.split(r"(?<=[.!?])\s", clean(rule, 600), 1)[0]
+        title = heading(text) or re.split(r"(?<=[.!?])\s", clean(rule, 600), maxsplit=1)[0]
         body = {"title": clean(title, 160), "rule": clean(rule, 600), "why": clean(parts.get("why", ""), 600),
                 "how_to_apply": clean(parts.get("how to apply", ""), 800)}
         yield "lesson", slug(f.stem, 96), tags.get("project"), f"kit:lessons/{f.name}", body, tags

@@ -42,14 +42,14 @@ def why(ev, now=None):
 
 
 def series_of(ev):
-    """What makes two invitations one thing to ask about: the series they belong to, by the calendar's own word, else the title and who
-    sent it (1.9.7). The title alone was used, so a second person's "Quick call" was never listed, and never got a question."""
-    series = str(ev.get("series") or (str(ev.get("id")).split("|")[0] if ev.get("recurring") and ev.get("id") else "")).strip()
-    title = str(ev.get("title") or ev.get("subject") or "").strip().lower()
-    return ("series", series, title) if series else ("title", title, str(ev.get("organizer") or "").split("<")[0].strip().lower())
+    """What makes two invitations one thing to ask about (kit_same.series: the calendar's own word for the series, else the title and
+    who sent it)."""
+    import kit_same
+    return kit_same.series(ev)[0]
 
 
 def rows_of(events, now):
+    import kit_same
     out, seen = [], {}
     for ev in sorted(events, key=lambda e: str(e.get("start"))):
         if ev.get("all_day") or people(ev) < 2 or ev.get("i_organize") or str(ev.get("my_response") or "").lower() in ("organizer", "declined", "decline"):
@@ -58,12 +58,13 @@ def rows_of(events, now):
         lack = why(ev, now)
         if not lack:
             continue
-        key, start = series_of(ev), str(ev["start"])[:16].replace("T", " ")
+        (key, same), start = kit_same.series(ev), str(ev["start"])[:16].replace("T", " ")
         if key in seen:                                         # one row for a series, which says how many dates it stands for
             if start not in seen[key]["dates"]:
                 seen[key]["dates"].append(start)
+                seen[key]["joined"] = same                      # and why they're one (1.9.8), for the screen
             continue
-        seen[key] = {"title": title or "(no title)", "start": start, "lacks": lack, "organizer": str(ev.get("organizer") or "").split("<")[0].strip(), "dates": [start]}
+        seen[key] = {"title": title or "(no title)", "start": start, "lacks": lack, "organizer": str(ev.get("organizer") or "").split("<")[0].strip(), "dates": [start], "joined": ""}
         out.append(seen[key])
     return out
 
@@ -100,6 +101,8 @@ def cmd(argv):
     for r in rows:
         print(f"  {r['start']}  {r['title']}" + (f", from {r['organizer']}" if r["organizer"] and sum(1 for x in rows if x["title"].lower() == r["title"].lower()) > 1 else "") + more(r)
               + f": doesn't say {' or '.join(x if x != 'time to prepare' else 'how you would prepare' for x in r['lacks'])}")
+        if r.get("joined"):                                     # why several dates are one row (1.9.8)
+            print(f"      One row for {len(r['dates'])} dates: {r['joined']}.")
     if write:
         p = desk.draft(f"invitations-{t.isoformat()}", "# Notes to organizers\n\nDrafts. Send the ones you want, yourself.\n\n" + "\n\n".join(ask(r) for r in rows) + "\n")
         print(f"A note to each organizer is drafted in {p}. Nothing was sent.")

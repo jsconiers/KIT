@@ -619,30 +619,31 @@ def check_signature(zpath, sig_arg):
     return None
 
 
-def zip_update(args):
-    zpath = pathlib.Path(args.zip).expanduser()
+def _vouched(zpath, args):
+    """The zip's SHA-256 when it may be opened (it reads, it matches the published value when one is given, its signature
+    holds when one is asked for), else None with why already said."""
     try:
         digest = sha256_of(zpath)
     except OSError as e:
         print(f"kit-update: can't read {zpath}: {e}")
-        return 1
+        return None
     print(f"kit-update: {zpath.name}")
     print(f"  SHA-256: {digest}")
     if args.sha256:
         want = args.sha256.strip().lower()
         if want != digest:
             print(f"kit-update: refused: the SHA-256 doesn't match the published value {want}. Nothing changed.")
-            return 1
+            return None
         print("  SHA-256 matches the published value.")
     why = check_signature(zpath, args.sig)
     if why:
         print(f"kit-update: refused: {why}. Nothing changed.")
-        return 1
-    try:
-        info = inspect_zip(zpath)
-    except (Refused, zipfile.BadZipFile, OSError) as e:
-        print(f"kit-update: refused: {e}. Nothing changed.")
-        return 1
+        return None
+    return digest
+
+
+def _said_zip(info):
+    """What the zip says it is: the version, the folder, the size, and the commit it was cut from."""
     commit = info["commit"]
     print(f"  Kit {info['version']}, folder {info['top']}/, {info['files']} files, "
           f"{info['total'] / (1024 * 1024):.1f} MB uncompressed")
@@ -653,6 +654,10 @@ def zip_update(args):
     else:
         print("  Commit: unknown (the zip has no comment; git archive writes the commit there)")
 
+
+def _against_install(info):
+    """(the version record or {}, the installed version, its commit, "newer" / "older" / "same"): the zip beside what's installed."""
+    commit = info["commit"]
     v = installed_version()
     have_v, have_c = v.get("version") or "unknown", (v.get("commit") or "unknown")
     if v:
@@ -671,6 +676,150 @@ def zip_update(args):
         print(f"The zip is the same version, from a different commit ({commit[:7]}, installed {have_c[:7]}).")
     print({"newer": "The zip is newer.", "older": "The zip is OLDER than the install.",
            "same": "The zip is the same version as the install."}[state])
+    return v, have_v, have_c, state
+
+
+def _said_changes(root, zpath, info, state, v, have_v):
+    """What installing it would change: the CHANGELOG between the two versions, the files against the installed copy, and your own
+    commands and hooks against the release's shared code."""
+    if state == "newer":
+        notes = changelog(read_text(root / "CHANGELOG.md"), have_v if v else "0", info["version"])
+        print(f"\nCHANGELOG from {have_v} to {info['version']}:")
+    elif state == "older":
+        notes = changelog(read_text(INSTALL / "CHANGELOG.md"), info["version"], have_v)
+        print(f"\nCHANGELOG entries a downgrade to {info['version']} would undo:")
+    else:
+        notes = None
+    if notes is not None:
+        print("\n".join("  " + ln for ln in notes[:60]) if notes else "  (no entries for these versions)")
+        if len(notes) > 60:
+            print(f"  ... {len(notes) - 60} more lines in CHANGELOG.md")
+    added, changed, only = compare(root)
+    print(f"\nFiles against the installed copy: {len(added)} added, {len(changed)} changed, "
+          f"{len(only)} only in the install (the installer leaves those in place)")
+    main_files = (changed + added)[:12]
+    for n in main_files:
+        print(f"  {'+' if n in added else '~'} {n}")
+    if len(changed) + len(added) > len(main_files):
+        print(f"  ... and {len(changed) + len(added) - len(main_files)} more")
+
+    # Your own commands and hooks against the release's shared code (1.8.46): said, never a stop.
+    try:
+        sys.path.insert(0, str(INSTALL / "shared"))
+        import kit_extensions
+        own = kit_extensions.lines(kit_extensions.check(INSTALL.parent, root))
+        if any(ln.startswith("  ") for ln in own):
+            print("\nYour own commands and hooks against this release: " + "\n".join(own))
+            print("  Fix these first, or they stop working once it's installed (kit-schema extensions --against "
+                  + str(zpath) + ").")
+    except Exception as e:  # noqa: BLE001 - the check is a help, never what stops an update
+        print(f"\n(Your own commands and hooks weren't checked against it: {type(e).__name__}.)")
+
+
+def _stops_here(args, zpath, info, state):
+    """None when the install goes ahead; else the exit code, with why said: an older zip without --allow-downgrade, the same
+    version without --reinstall, a look without --apply, or no yes at the keyboard."""
+    if state == "older" and not args.allow_downgrade:
+        print("\nkit-update: refused: the zip is older than the install. Nothing changed. "
+              "To go back anyway: --allow-downgrade.")
+        return 1
+    if state == "same" and not args.reinstall:
+        print("\nkit-update: nothing to do; the install is already this version "
+              "(--reinstall installs it again).")
+        return 0
+    if not args.apply:
+        print("\nNothing changed. To install it: kit-update --zip " + str(zpath) + " --apply"
+              + (" --allow-downgrade" if state == "older" else "")
+              + (" --reinstall" if state == "same" else ""))
+        note = clone_note(done=False)
+        if note:
+            print("\n" + note)
+        return 0
+    if not args.yes:
+        answer = ask(f"Install Kit {info['version']} from {zpath.name}?")
+        if answer is None:
+            print("kit-update: no one at the keyboard to confirm; use --apply --yes")
+            return 1
+        if not answer:
+            print("Nothing changed.")
+            return 0
+    return None
+
+
+def _kept_release(root, zpath, digest, info):
+    """The folder the release is kept in for a rollback (one Kit owns), or None when something there is in the way."""
+    commit = info["commit"]
+    RELEASES.mkdir(parents=True, exist_ok=True)
+    if not IS_WIN:
+        os.chmod(RELEASES, 0o700)
+    name = f"{info['version']}-{commit[:7] if commit else 'zip' + digest[:7]}"
+    final = RELEASES / name
+    incoming = pathlib.Path(tempfile.mkdtemp(prefix=".incoming-", dir=RELEASES))
+    try:
+        shutil.move(str(root), str(incoming / "release"))
+        (incoming / "release" / MARKER).write_text(json.dumps({
+            "version": info["version"], "commit": commit, "file": zpath.name, "sha256": digest,
+            "kept": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")}, indent=2) + "\n",
+            encoding="utf-8")
+        if final.exists() and not remove_release(final):
+            print(f"kit-update: refused: {final} is in the way and isn't one Kit can remove. Nothing installed.")
+            return None
+        os.replace(incoming / "release", final)
+    finally:
+        shutil.rmtree(incoming, ignore_errors=True)
+    return final
+
+
+def _installed(final, zpath, digest, info, have_v):
+    """Run the kept release's installer, record what was installed, and say how to go back. The installer's exit code."""
+    commit = info["commit"]
+    info["release"] = str(final)
+    print(f"\nkit-update: release kept in {final}")
+    print("kit-update: running its installer\n")
+    env = owner_env()
+    if commit:
+        env["KIT_PACKAGE_COMMIT"] = commit
+    rc = subprocess.run(release_cmd(final, info["installer"]), stdin=subprocess.DEVNULL, env=env,
+                        cwd=str(final)).returncode
+    if rc != 0:
+        print(f"\nkit-update: the installer failed (exit {rc}). The release stays in {final}; fix the "
+              "problem it names, then run kit-update --zip again.")
+        return rc
+    record_zip(zpath, digest, info)
+    show_kit_md()
+    removed = prune(final)
+    if removed:
+        print(f"\nkit-update: kept the last {KEEP_RELEASES} releases; removed {', '.join(removed)}")
+    print(f"\nkit-update: Kit {have_v} -> {info['version']} ({(commit or 'unknown')[:7]}), from {zpath.name}. "
+          "The next morning brief lists what changed (briefs/kit-release-notes.md).")
+    earlier = [d for d, _ in kept_releases() if d.resolve() != final.resolve()]
+    if earlier:
+        print("To roll back: rerun the previous release's installer:\n  "
+              + " ".join(f'"{x}"' if " " in x else x for x in release_cmd(earlier[0], info["installer"])))
+    else:
+        print("To roll back: no earlier release is kept in " + str(RELEASES)
+              + "; reinstall the earlier version from its zip (kit-update --zip FILE --apply --allow-downgrade).")
+    note = clone_note()
+    if note:
+        print("\n" + note)
+    return 0
+
+
+def zip_update(args):
+    """kit-update --zip FILE: check it, say what it is and what it would change, and with --apply install it. In steps since
+    1.9.8: may it be opened (_vouched), what it is (_said_zip), how it compares (_against_install), what would change
+    (_said_changes), whether to go on (_stops_here), keep it for a rollback (_kept_release), install it (_installed)."""
+    zpath = pathlib.Path(args.zip).expanduser()
+    digest = _vouched(zpath, args)
+    if digest is None:
+        return 1
+    try:
+        info = inspect_zip(zpath)
+    except (Refused, zipfile.BadZipFile, OSError) as e:
+        print(f"kit-update: refused: {e}. Nothing changed.")
+        return 1
+    _said_zip(info)
+    v, have_v, _have_c, state = _against_install(info)
 
     base = pathlib.Path(tempfile.mkdtemp(prefix="kit-update-zip-"))
     try:
@@ -679,114 +828,16 @@ def zip_update(args):
         except Refused as e:
             print(f"kit-update: refused: {e}. Nothing changed.")
             return 1
-        if state == "newer":
-            notes = changelog(read_text(root / "CHANGELOG.md"), have_v if v else "0", info["version"])
-            print(f"\nCHANGELOG from {have_v} to {info['version']}:")
-        elif state == "older":
-            notes = changelog(read_text(INSTALL / "CHANGELOG.md"), info["version"], have_v)
-            print(f"\nCHANGELOG entries a downgrade to {info['version']} would undo:")
-        else:
-            notes = None
-        if notes is not None:
-            print("\n".join("  " + ln for ln in notes[:60]) if notes else "  (no entries for these versions)")
-            if len(notes) > 60:
-                print(f"  ... {len(notes) - 60} more lines in CHANGELOG.md")
-        added, changed, only = compare(root)
-        print(f"\nFiles against the installed copy: {len(added)} added, {len(changed)} changed, "
-              f"{len(only)} only in the install (the installer leaves those in place)")
-        main_files = (changed + added)[:12]
-        for n in main_files:
-            print(f"  {'+' if n in added else '~'} {n}")
-        if len(changed) + len(added) > len(main_files):
-            print(f"  ... and {len(changed) + len(added) - len(main_files)} more")
-
-        # Your own commands and hooks against the release's shared code (1.8.46): said, never a stop.
-        try:
-            sys.path.insert(0, str(INSTALL / "shared"))
-            import kit_extensions
-            own = kit_extensions.lines(kit_extensions.check(INSTALL.parent, root))
-            if any(ln.startswith("  ") for ln in own):
-                print("\nYour own commands and hooks against this release: " + "\n".join(own))
-                print("  Fix these first, or they stop working once it's installed (kit-schema extensions --against "
-                      + str(zpath) + ").")
-        except Exception as e:  # noqa: BLE001 - the check is a help, never what stops an update
-            print(f"\n(Your own commands and hooks weren't checked against it: {type(e).__name__}.)")
-
-        if state == "older" and not args.allow_downgrade:
-            print("\nkit-update: refused: the zip is older than the install. Nothing changed. "
-                  "To go back anyway: --allow-downgrade.")
-            return 1
-        if state == "same" and not args.reinstall:
-            print("\nkit-update: nothing to do; the install is already this version "
-                  "(--reinstall installs it again).")
-            return 0
-        if not args.apply:
-            print("\nNothing changed. To install it: kit-update --zip " + str(zpath) + " --apply"
-                  + (" --allow-downgrade" if state == "older" else "")
-                  + (" --reinstall" if state == "same" else ""))
-            note = clone_note(done=False)
-            if note:
-                print("\n" + note)
-            return 0
-        if not args.yes:
-            answer = ask(f"Install Kit {info['version']} from {zpath.name}?")
-            if answer is None:
-                print("kit-update: no one at the keyboard to confirm; use --apply --yes")
-                return 1
-            if not answer:
-                print("Nothing changed.")
-                return 0
-
+        _said_changes(root, zpath, info, state, v, have_v)
+        stop = _stops_here(args, zpath, info, state)
+        if stop is not None:
+            return stop
         pre_snapshot()
         # Keep the release for rollback, in a folder Kit owns, then run its installer.
-        RELEASES.mkdir(parents=True, exist_ok=True)
-        if not IS_WIN:
-            os.chmod(RELEASES, 0o700)
-        name = f"{info['version']}-{commit[:7] if commit else 'zip' + digest[:7]}"
-        final = RELEASES / name
-        incoming = pathlib.Path(tempfile.mkdtemp(prefix=".incoming-", dir=RELEASES))
-        try:
-            shutil.move(str(root), str(incoming / "release"))
-            (incoming / "release" / MARKER).write_text(json.dumps({
-                "version": info["version"], "commit": commit, "file": zpath.name, "sha256": digest,
-                "kept": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")}, indent=2) + "\n",
-                encoding="utf-8")
-            if final.exists() and not remove_release(final):
-                print(f"kit-update: refused: {final} is in the way and isn't one Kit can remove. Nothing installed.")
-                return 1
-            os.replace(incoming / "release", final)
-        finally:
-            shutil.rmtree(incoming, ignore_errors=True)
-        info["release"] = str(final)
-        print(f"\nkit-update: release kept in {final}")
-        print("kit-update: running its installer\n")
-        env = owner_env()
-        if commit:
-            env["KIT_PACKAGE_COMMIT"] = commit
-        rc = subprocess.run(release_cmd(final, info["installer"]), stdin=subprocess.DEVNULL, env=env,
-                            cwd=str(final)).returncode
-        if rc != 0:
-            print(f"\nkit-update: the installer failed (exit {rc}). The release stays in {final}; fix the "
-                  "problem it names, then run kit-update --zip again.")
-            return rc
-        record_zip(zpath, digest, info)
-        show_kit_md()
-        removed = prune(final)
-        if removed:
-            print(f"\nkit-update: kept the last {KEEP_RELEASES} releases; removed {', '.join(removed)}")
-        print(f"\nkit-update: Kit {have_v} -> {info['version']} ({(commit or 'unknown')[:7]}), from {zpath.name}. "
-              "The next morning brief lists what changed (briefs/kit-release-notes.md).")
-        earlier = [d for d, _ in kept_releases() if d.resolve() != final.resolve()]
-        if earlier:
-            print("To roll back: rerun the previous release's installer:\n  "
-                  + " ".join(f'"{x}"' if " " in x else x for x in release_cmd(earlier[0], info["installer"])))
-        else:
-            print("To roll back: no earlier release is kept in " + str(RELEASES)
-                  + "; reinstall the earlier version from its zip (kit-update --zip FILE --apply --allow-downgrade).")
-        note = clone_note()
-        if note:
-            print("\n" + note)
-        return 0
+        final = _kept_release(root, zpath, digest, info)
+        if final is None:
+            return 1
+        return _installed(final, zpath, digest, info, have_v)
     finally:
         shutil.rmtree(base, ignore_errors=True)
 

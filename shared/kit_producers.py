@@ -9,6 +9,9 @@ run, and your own hooks. kit-settings desks and the settings page's Desks panel 
       when      "", "first-week" (days 1 to 7), or "KEY:default" (a weekday number, Monday 1)
       timeout   seconds, or (KEY, default)
       keep      True when its section stays even if the command says it found something (exit 1)
+      steady    True when its answer goes by the date and the files it reads, never by the time of day (1.9.8): kit-briefprep
+                keeps such an answer for the day while nothing it read has changed (kit_reuse). A test holds every steady
+                command to it: none may ask the time
   due(p, mode, day, value, kit)   whether it's its turn in this run
   command(p, mode, test, value)   the command with what this run adds to it
   is_on(p, value)         whether it's on, VALUE(key, default) giving a setting
@@ -29,23 +32,23 @@ BOTH, AM, WEEK = ("morning", "weekly"), ("morning",), ("weekly",)
 
 
 class P:
-    def __init__(self, name, about, run, modes=BOTH, switch=None, needs="", when="", timeout=60, keep=False):
+    def __init__(self, name, about, run, modes=BOTH, switch=None, needs="", when="", timeout=60, keep=False, steady=False):
         self.name, self.about, self.run, self.modes = name, about, run, modes
-        self.switch, self.needs, self.when, self.timeout, self.keep = switch, needs, when, timeout, keep
+        self.switch, self.needs, self.when, self.timeout, self.keep, self.steady = switch, needs, when, timeout, keep, steady
 
 
 PRODUCERS = [
     P("first", "What you left yourself to start with", ["kit-wrap", "first", "--brief"], AM, needs=".install/state/first-ten.json"),
     P("mcp-watch", "Connectors whose sign-in lapsed", ["kit-mcp-watch", "brief"], switch=("MCP_WATCH", "on")),
     P("docsite", "Your how-to site, when its build finds something", ["kit-docsite", "build", "--brief"], AM, ("DOCSITE_REFRESH", "off"), timeout=300, keep=True),
-    P("upkeep", "Home upkeep that's due", ["kit-upkeep", "due", "--brief"], AM, ("UPKEEP", "off"), keep=True),
+    P("upkeep", "Home upkeep that's due", ["kit-upkeep", "due", "--brief"], AM, ("UPKEEP", "off"), keep=True, steady=True),
     P("ppmx-pulse", "What changed in PPM Express", ["kit-ppmx", "pulse", "--brief", "--save"], AM, ("PPMX_PULSE", "off"), when="PPMX_PULSE_DAY:1",
       timeout=("PPMX_PULSE_TIMEOUT", 300)),
     P("arch-digest", "The monthly architecture digest", ["kit-digest", "--write", "--month", "last", "--brief"], WEEK, ("ARCH_DIGEST", "off"),
       when="first-week", timeout=("ARCH_DIGEST_TIMEOUT", 300)),
     P("techdebt", "Technical debt past its date", ["kit-techdebt", "brief", "weekly"], WEEK, ("TECH_DEBT_BRIEF", "on"), timeout=120),
     P("templates", "Drafts on an old template", ["kit-templatecheck", "scan", "--brief"], WEEK, ("TEMPLATE_CHECK_BRIEF", "on"),
-      timeout=("TEMPLATE_CHECK_TIMEOUT", 300)),
+      timeout=("TEMPLATE_CHECK_TIMEOUT", 300), steady=True),
     P("feedback", "The team feedback log", ["kit-feedback", "brief", "{mode}"], needs="feedback/people.json"),
     P("author", "The author's desk", ["kit-author", "brief", "{mode}"], needs="author/books.json"),
     P("timeoff", "Leave and travel coming", ["kit-timeoff", "auto", "--write", "--brief"], AM, ("TIMEOFF_AUTO", "on"), timeout=180),
@@ -59,9 +62,9 @@ PRODUCERS = [
     P("promises", "Outgoing drafts that promise different things", ["kit-cooloff", "promises", "--brief"], AM, needs="briefs/drafts"),
     P("stand-ins", "Meetings handed to someone who hasn't said yes", ["kit-timeoff", "handed", "--brief"], AM, needs="stand-ins.json"),
     P("said-dates", "Outgoing drafts whose weekday and date disagree", ["kit-cooloff", "dates", "--brief"], AM, needs="briefs/drafts"),
-    P("kept-answers", "Kept answers due a look", ["kit-answers", "kept", "--brief"], WEEK, needs="answers.json"),
-    P("assumptions", "Planning assumptions whose evidence is running out", ["kit-revisit", "assumptions", "--brief"], WEEK),
-    P("retirements", "Services due to be turned off", ["kit-lifecycle", "retire", "--brief"], WEEK),
+    P("kept-answers", "Kept answers due a look", ["kit-answers", "kept", "--brief"], WEEK, needs="answers.json", steady=True),
+    P("assumptions", "Planning assumptions whose evidence is running out", ["kit-revisit", "assumptions", "--brief"], WEEK, steady=True),
+    P("retirements", "Services due to be turned off", ["kit-lifecycle", "retire", "--brief"], WEEK, steady=True),
     P("sweep", "Desk records past their keep period", ["kit-retention", "sweep", "--brief"], WEEK, ("DESK_SWEEP_BRIEF", "on"), when="first-week"),
     P("decisions-work", "Work decisions due a look back", ["kit-decision-journal", "due", "--brief", "work"], WEEK, ("DECISION_JOURNAL_BRIEF", "on"),
       "decision-journal/journal.md"),
@@ -101,24 +104,24 @@ PRODUCERS = [
     P("handoffs-church", "Church work you've handed off", ["kit-handoffs", "brief", "{mode}", "--church"]),
     P("handoffs-personal", "Personal things you've handed off", ["kit-handoffs", "brief", "{mode}", "--personal"]),
     P("text-audit", "The sent-text audit", ["kit-textaudit", "brief"], WEEK),
-    P("principles", "Principles waived most", ["kit-principles", "brief"], WEEK),
-    P("revisit", "Decisions to revisit", ["kit-revisit", "brief"], WEEK),
+    P("principles", "Principles waived most", ["kit-principles", "brief"], WEEK, steady=True),
+    P("revisit", "Decisions to revisit", ["kit-revisit", "brief"], WEEK, steady=True),
     P("homelab", "The home lab", ["kit-homelab", "brief", "weekly"], WEEK),
     P("timemap", "Last week's hours by project", ["kit-meetload", "timemap", "brief", "--auto"], WEEK, ("TIMEMAP_BRIEF", "off"), timeout=300),
     P("archradar", "The architecture radar", ["kit-archradar", "--brief"], WEEK, ("ARCH_RADAR", "on"), timeout=300),
-    P("wsjf", "Demands by cost of delay", ["kit-wsjf", "brief"], WEEK, ("WSJF_BRIEF", "on")),
+    P("wsjf", "Demands by cost of delay", ["kit-wsjf", "brief"], WEEK, ("WSJF_BRIEF", "on"), steady=True),
     P("vendor-claims", "Vendors' claims to raise", ["kit-vendors", "claims", "brief"], WEEK),
     P("vendor-exits", "Exit plans to review", ["kit-vendors", "exits", "brief"], WEEK),
-    P("cmdb", "Documents' counts that drifted", ["kit-cmdb", "brief"], WEEK, timeout=600),
+    P("cmdb", "Documents' counts that drifted", ["kit-cmdb", "brief"], WEEK, timeout=600, steady=True),
     P("lane", "Last month's model lane", ["kit-lane", "brief"], WEEK, ("LANE_BRIEF", "on")),
     P("sync-doctor", "To-do sync failures", ["kit-sync-doctor", "brief"], WEEK),
     P("rehearsal", "The restore rehearsal", ["kit-backup", "rehearse", "--brief"], WEEK, timeout=120),
     P("hook-times", "Slow brief hooks", ["kit-hooks", "brief"], WEEK),
     P("canaries", "Planted orders that got past Kit's label", ["kit-selftest", "canaries", "--brief"], WEEK, ("CANARIES", "on"), timeout=180),
-    P("privacy", "Places Kit keeps things that need a look", ["kit-privacy", "brief"], WEEK, ("PRIVACY_BRIEF", "on")),
+    P("privacy", "Places Kit keeps things that need a look", ["kit-privacy", "brief"], WEEK, ("PRIVACY_BRIEF", "on"), steady=True),
     P("retire", "Commands and hooks nobody uses", ["kit-commands", "retire", "--brief"], WEEK, ("RETIRE_BRIEF", "on"), when="first-week", timeout=120),
     P("model-changes", "A model Kit uses that got a new version", ["kit-evals", "changed", "brief"], WEEK, ("MODEL_CHANGE_BRIEF", "on")),
-    P("fitness", "Fitness functions due", ["kit-fitness", "brief"], WEEK),
+    P("fitness", "Fitness functions due", ["kit-fitness", "brief"], WEEK, steady=True),
 ]
 BY_NAME = {p.name: p for p in PRODUCERS}
 # The ones the runner starts right after your hooks (kit-briefprep sections; run.sh and run.ps1 each had their own copy of

@@ -219,17 +219,7 @@ def who_runs(ev):
     return re.sub(r"\s*<[^>]*>", "", o).strip().lower()
 
 
-def one_event(a, b):
-    """Why two events with one title and one start are taken as one, or "" when they're two (1.9.7). The calendar's own number first;
-    without one, the end and the organizer. Only the title and the start were looked at, so the shorter of two meetings could hide
-    the longer, and which one depended on their order."""
-    if a.get("id") and a.get("id") == b.get("id"):
-        return "the calendar gives them one number"
-    if a["organizer"] and b["organizer"] and a["organizer"] != b["organizer"]:
-        return ""
-    if a["e"] == b["e"]:
-        return "one title, start and end" + ("" if a.get("calendar") == b.get("calendar") else ", on two calendars")
-    return f"one title and start; one ends at {min(a['e'], b['e']):%H:%M} and the other at {max(a['e'], b['e']):%H:%M}, and the longer is kept"
+from kit_same import events as one_event  # noqa: E402 - why two rows are one meeting (1.9.7's rule; with the other kinds since 1.9.8)
 
 
 def normalize(raw, start, end, profile):

@@ -230,7 +230,8 @@ def margins(pages_words, bleed, boxes):
     return out
 
 
-def check(path, trim=None, paper="white", target="both", hardcover=False, cover=None):
+def _asked(path, trim, paper, target):
+    """(the file, the trim asked for or None), or Fail with what's wrong in the asking or missing on this computer."""
     path = pathlib.Path(path)
     if not path.is_file():
         raise Fail(f"no such file: {path}")
@@ -244,26 +245,29 @@ def check(path, trim=None, paper="white", target="both", hardcover=False, cover=
     if not have("pdfinfo"):
         raise Fail("the check needs Poppler (pdfinfo, pdffonts, pdfimages, pdftotext): brew install poppler on a Mac, "
                    "choco install poppler or scoop install poppler on Windows")
-    kdp, ing = target in ("kdp", "both"), target in ("ingramspark", "both")
-    found, skipped = [], []
+    return path, want
 
+
+def _adder(found):
+    """add(level, check, text, platform="both", pages=None): one finding onto FOUND."""
     def add(level, check_, text, platform="both", pages=None):
         found.append({"level": level, "check": check_, "platform": platform, "text": text, "pages": pages or []})
+    return add
 
-    d = info(path)
-    n = d["pages"]
-    if not n:
-        raise Fail("the PDF has no pages")
-    if d["encrypted"]:
-        add("FAIL", "locked", "The PDF is locked (encrypted): KDP and IngramSpark need it without a password or "
-                              "restrictions. Save it again without security.")
+
+def _page_size(d, add):
+    """Page 1's (width, height) in inches; a FAIL when the pages aren't all that size."""
     sizes = d["sizes"]
     w0, h0 = sizes.get(1, (0, 0))
     odd = sorted(p for p, s in sizes.items() if abs(s[0] - w0) > 1 or abs(s[1] - h0) > 1)
     if odd:
         add("FAIL", "page size", f"The pages aren't all one size: page 1 is {w0 / PT:.3f} x {h0 / PT:.3f} in, but "
                                  f"pages {_pages_list(odd)} differ. Every page must be the same size.", pages=odd)
-    w_in, h_in = w0 / PT, h0 / PT
+    return w0 / PT, h0 / PT
+
+
+def _trim(w_in, h_in, want, hardcover, kdp, ing, add):
+    """(the trim size, whether the page has bleed): by the trim asked for, else by KDP's sizes; and what each platform says of it."""
     t, bleed = find_trim(w_in, h_in, hardcover)
     if want:
         if _close(w_in, want[0]) and _close(h_in, want[1]):
@@ -292,115 +296,132 @@ def check(path, trim=None, paper="white", target="both", hardcover=False, cover=
     if t and ing:
         add("NOTE", "trim", "IngramSpark offers more trim sizes than KDP: check its trim size matrix for this one and "
                             "the paper.", "ingramspark")
+    return t, bleed
 
-    # The page count.
-    if kdp:
-        if hardcover:
-            lo, hi = HARDCOVER_PAGES
-            rng = (lo, hi)
-        else:
-            rng = TRIMS.get(t, {}).get(paper, "?") if t in TRIMS else "?"
-        if rng is None:
-            add("FAIL", "pages", f"KDP doesn't print {paper.replace('-', ' ')} at {trim_name(t)}.", "kdp")
-        elif rng == "?":
-            lo = 72 if paper == "standard-color" else 75 if hardcover else 24
-            if n < lo:
-                add("FAIL", "pages", f"{n} pages is under KDP's minimum of {lo}.", "kdp")
-            elif paper == "groundwood":
-                add("NOTE", "pages", f"{n} pages: check KDP's groundwood maximum for this trim size.", "kdp")
-        elif not rng[0] <= n <= rng[1]:
-            add("FAIL", "pages", f"{n} pages is outside KDP's {rng[0]} to {rng[1]} for {trim_name(t)} on "
-                                 f"{paper.replace('-', ' ')} paper{' (hardcover)' if hardcover else ''}.", "kdp")
-        else:
-            add("OK", "pages", f"{n} pages is within KDP's {rng[0]} to {rng[1]} for this trim and paper.", "kdp")
 
-    # Fonts.
-    if have("pdffonts"):
-        fs = fonts(path)
-        bad = sorted({f["name"] or "(unnamed)" for f in fs if not f["emb"]})
-        if bad:
-            add("FAIL", "fonts", f"{len(bad)} font{'s' if len(bad) != 1 else ''} not embedded: {', '.join(bad[:8])}"
-                                 f"{', ...' if len(bad) > 8 else ''}. Both need every font embedded: export the PDF "
-                                 "with fonts embedded (PDF/X-1a does it).")
-        elif fs:
-            add("OK", "fonts", "The one font is embedded." if len(fs) == 1 else f"All {len(fs)} fonts are embedded.")
-        else:
-            add("NOTE", "fonts", "The PDF has no fonts: every page is a picture, so the text can't be checked.")
+def _page_count(n, t, paper, hardcover, add):
+    """Whether KDP prints this many pages at this trim on this paper."""
+    if hardcover:
+        lo, hi = HARDCOVER_PAGES
+        rng = (lo, hi)
     else:
+        rng = TRIMS.get(t, {}).get(paper, "?") if t in TRIMS else "?"
+    if rng is None:
+        add("FAIL", "pages", f"KDP doesn't print {paper.replace('-', ' ')} at {trim_name(t)}.", "kdp")
+    elif rng == "?":
+        lo = 72 if paper == "standard-color" else 75 if hardcover else 24
+        if n < lo:
+            add("FAIL", "pages", f"{n} pages is under KDP's minimum of {lo}.", "kdp")
+        elif paper == "groundwood":
+            add("NOTE", "pages", f"{n} pages: check KDP's groundwood maximum for this trim size.", "kdp")
+    elif not rng[0] <= n <= rng[1]:
+        # A hardcover's page isn't always a size KDP knows (t is None): until 1.9.8 this line then stopped with a traceback.
+        add("FAIL", "pages", f"{n} pages is outside KDP's {rng[0]} to {rng[1]}{' for ' + trim_name(t) if t else ''} on "
+                             f"{paper.replace('-', ' ')} paper{' (hardcover)' if hardcover else ''}.", "kdp")
+    else:
+        add("OK", "pages", f"{n} pages is within KDP's {rng[0]} to {rng[1]} for this trim and paper.", "kdp")
+
+
+def _fonts(path, add, skipped):
+    """Every font embedded, as both platforms need."""
+    if not have("pdffonts"):
         skipped.append("pdffonts isn't installed: the fonts weren't checked")
-
-    # Images.
-    pics = []
-    if have("pdfimages"):
-        pics = [p for p in images(path) if p["type"] == "image" and p["ppi"] > 0]
-        low = [p for p in pics if p["ppi"] < 300 - 0.5]
-        if low:
-            shown = _pages_list(low, fmt=lambda p: "%d (%.0f ppi)" % (p["page"], p["ppi"]))
-            add("WARN", "images", f"{len(low)} image{'s' if len(low) != 1 else ''} under 300 ppi, which can print "
-                                  f"soft: page {shown}.", pages=sorted({p["page"] for p in low}))
-        art = [p for p in pics if p["bpc"] == 1 and 300 <= p["ppi"] < 600 - 0.5]
-        if art and ing:
-            add("WARN", "images", f"{len(art)} line-art image{'s' if len(art) != 1 else ''} (one bit) under the 600 "
-                                  f"ppi IngramSpark asks for: page {_pages_list(art, fmt=lambda p: str(p['page']))}.",
-                "ingramspark", sorted({p["page"] for p in art}))
-        color = [p for p in pics if p["comp"] >= 3]
-        if color and paper in BW_PAPERS:
-            one = len(color) == 1
-            add("WARN", "images", f"{len(color)} color image{'' if one else 's'} in a black-and-white interior: "
-                                  f"{'it' if one else 'they'}'ll print in gray (IngramSpark asks for grayscale images "
-                                  f"there; convert {'it' if one else 'them'} to see how {'it' if one else 'they'}'ll "
-                                  "look). Page "
-                                  f"{_pages_list(sorted({p['page'] for p in color}))}.",
-                pages=sorted({p["page"] for p in color}))
-        if pics and not low and not (art and ing):
-            add("OK", "images", "The one image is at least 300 ppi." if len(pics) == 1 else
-                f"All {len(pics)} images are at least 300 ppi.")
+        return
+    fs = fonts(path)
+    bad = sorted({f["name"] or "(unnamed)" for f in fs if not f["emb"]})
+    if bad:
+        add("FAIL", "fonts", f"{len(bad)} font{'s' if len(bad) != 1 else ''} not embedded: {', '.join(bad[:8])}"
+                             f"{', ...' if len(bad) > 8 else ''}. Both need every font embedded: export the PDF "
+                             "with fonts embedded (PDF/X-1a does it).")
+    elif fs:
+        add("OK", "fonts", "The one font is embedded." if len(fs) == 1 else f"All {len(fs)} fonts are embedded.")
     else:
+        add("NOTE", "fonts", "The PDF has no fonts: every page is a picture, so the text can't be checked.")
+
+
+def _images(path, paper, ing, add, skipped):
+    """The pictures in the file (returned, for the margins' blank pages): their resolution, and color in a black-and-white interior."""
+    if not have("pdfimages"):
         skipped.append("pdfimages isn't installed: the images weren't checked")
+        return []
+    pics = [p for p in images(path) if p["type"] == "image" and p["ppi"] > 0]
+    low = [p for p in pics if p["ppi"] < 300 - 0.5]
+    if low:
+        shown = _pages_list(low, fmt=lambda p: "%d (%.0f ppi)" % (p["page"], p["ppi"]))
+        add("WARN", "images", f"{len(low)} image{'s' if len(low) != 1 else ''} under 300 ppi, which can print "
+                              f"soft: page {shown}.", pages=sorted({p["page"] for p in low}))
+    art = [p for p in pics if p["bpc"] == 1 and 300 <= p["ppi"] < 600 - 0.5]
+    if art and ing:
+        add("WARN", "images", f"{len(art)} line-art image{'s' if len(art) != 1 else ''} (one bit) under the 600 "
+                              f"ppi IngramSpark asks for: page {_pages_list(art, fmt=lambda p: str(p['page']))}.",
+            "ingramspark", sorted({p["page"] for p in art}))
+    color = [p for p in pics if p["comp"] >= 3]
+    if color and paper in BW_PAPERS:
+        one = len(color) == 1
+        add("WARN", "images", f"{len(color)} color image{'' if one else 's'} in a black-and-white interior: "
+                              f"{'it' if one else 'they'}'ll print in gray (IngramSpark asks for grayscale images "
+                              f"there; convert {'it' if one else 'them'} to see how {'it' if one else 'they'}'ll "
+                              "look). Page "
+                              f"{_pages_list(sorted({p['page'] for p in color}))}.",
+            pages=sorted({p["page"] for p in color}))
+    if pics and not low and not (art and ing):
+        add("OK", "images", "The one image is at least 300 ppi." if len(pics) == 1 else
+            f"All {len(pics)} images are at least 300 ppi.")
+    return pics
 
-    # Margins, from the text on each page.
-    blank, last_has_text = [], None
-    if have("pdftotext"):
-        pw = words(path)
-        with_pics = {p["page"] for p in pics}
-        blank = [p for p in range(1, n + 1) if not pw.get(p, (0, 0, []))[2] and p not in with_pics]
-        last_has_text = bool(pw.get(n, (0, 0, []))[2]) or n in with_pics
-        m = margins(pw, bool(bleed), d["boxes"])
-        past = sorted(p for p, v in m.items() if min(v.values()) < -TOL)
-        if past:
-            add("FAIL", "margins", f"Text runs past the trim, where it's cut off, on page {_pages_list(past)}.",
-                pages=past)
-        if kdp:
-            inside = kdp_inside(n)
-            edge = 0.375 if bleed else 0.25
-            rules = (("inside", inside, f"the inside margin is under {inside} in (what KDP asks for {n} pages)"),
-                     ("outside", edge, f"the outside margin is under {edge} in"),
-                     ("top", edge, f"the top margin is under {edge} in"),
-                     ("bottom", edge, f"the bottom margin is under {edge} in"))
-            short = False
-            for side, need, words_ in rules:
-                pages_ = sorted(p for p, v in m.items() if -TOL <= v[side] < need - TOL)
-                if pages_:
-                    short = True
-                    add("FAIL", "margins", f"KDP: {words_} on {len(pages_)} page{'s' if len(pages_) != 1 else ''}: "
-                                           f"{_pages_list(pages_, fmt=lambda p: f'{p} ({m[p][side]:.3f} in)')}.",
-                        "kdp", pages_)
-            if m and not short and not past:
-                add("OK", "margins", f"KDP's margins hold on every page with text (inside {inside} in for {n} pages, "
-                                     f"the others {edge} in{' with bleed' if bleed else ''}).", "kdp")
-        if ing:
-            pages_ = sorted(p for p, v in m.items() if -TOL <= min(v.values()) < 0.5 - TOL)
-            if pages_:
-                add("WARN", "margins", f"IngramSpark asks for 0.5 in from the trim on every side (page numbers too); "
-                                       f"{len(pages_)} page{'s come' if len(pages_) != 1 else ' comes'} closer: "
-                                       f"{_pages_list(pages_, fmt=lambda p: f'{p} ({min(m[p].values()):.3f} in)')}.",
-                    "ingramspark", pages_)
-            elif m and not past:
-                add("OK", "margins", "IngramSpark's 0.5 in margins hold on every page with text.", "ingramspark")
-    else:
+
+def _kdp_margins(m, n, bleed, past, add):
+    """KDP's margins, measured page by page: the inside one by the page count, the others by whether there's bleed."""
+    inside = kdp_inside(n)
+    edge = 0.375 if bleed else 0.25
+    rules = (("inside", inside, f"the inside margin is under {inside} in (what KDP asks for {n} pages)"),
+             ("outside", edge, f"the outside margin is under {edge} in"),
+             ("top", edge, f"the top margin is under {edge} in"),
+             ("bottom", edge, f"the bottom margin is under {edge} in"))
+    short = False
+    for side, need, words_ in rules:
+        pages_ = sorted(p for p, v in m.items() if -TOL <= v[side] < need - TOL)
+        if pages_:
+            short = True
+            add("FAIL", "margins", f"KDP: {words_} on {len(pages_)} page{'s' if len(pages_) != 1 else ''}: "
+                                   f"{_pages_list(pages_, fmt=lambda p: f'{p} ({m[p][side]:.3f} in)')}.",
+                "kdp", pages_)
+    if m and not short and not past:
+        add("OK", "margins", f"KDP's margins hold on every page with text (inside {inside} in for {n} pages, "
+                             f"the others {edge} in{' with bleed' if bleed else ''}).", "kdp")
+
+
+def _margins(path, n, pics, bleed, boxes, kdp, ing, add, skipped):
+    """(the blank pages, whether the last page has anything on it or None when it couldn't be read): the margins, from the
+    text on each page."""
+    if not have("pdftotext"):
         skipped.append("pdftotext isn't installed: the margins weren't measured")
+        return [], None
+    pw = words(path)
+    with_pics = {p["page"] for p in pics}
+    blank = [p for p in range(1, n + 1) if not pw.get(p, (0, 0, []))[2] and p not in with_pics]
+    last_has_text = bool(pw.get(n, (0, 0, []))[2]) or n in with_pics
+    m = margins(pw, bool(bleed), boxes)
+    past = sorted(p for p, v in m.items() if min(v.values()) < -TOL)
+    if past:
+        add("FAIL", "margins", f"Text runs past the trim, where it's cut off, on page {_pages_list(past)}.",
+            pages=past)
+    if kdp:
+        _kdp_margins(m, n, bleed, past, add)
+    if ing:
+        pages_ = sorted(p for p, v in m.items() if -TOL <= min(v.values()) < 0.5 - TOL)
+        if pages_:
+            add("WARN", "margins", f"IngramSpark asks for 0.5 in from the trim on every side (page numbers too); "
+                                   f"{len(pages_)} page{'s come' if len(pages_) != 1 else ' comes'} closer: "
+                                   f"{_pages_list(pages_, fmt=lambda p: f'{p} ({min(m[p].values()):.3f} in)')}.",
+                "ingramspark", pages_)
+        elif m and not past:
+            add("OK", "margins", "IngramSpark's 0.5 in margins hold on every page with text.", "ingramspark")
+    return blank, last_has_text
 
-    # IngramSpark's barcode page.
+
+def _last_page_and_standard(n, last_has_text, subtype, ing, add):
+    """IngramSpark's barcode page, and whether the file says it is PDF/X."""
     if ing:
         if n % 2:
             add("NOTE", "pages", f"{n} pages is odd: IngramSpark adds a page for its barcode, making {n + 1}; size "
@@ -409,11 +430,35 @@ def check(path, trim=None, paper="white", target="both", hardcover=False, cover=
             add("NOTE", "pages", f"The last page (page {n}) isn't blank: IngramSpark prints its barcode on a blank "
                                  f"last page, so it adds two, making {n + 2}; size IngramSpark's cover for that count.",
                 "ingramspark")
-    if not d["subtype"].upper().startswith("PDF/X"):
+    if not subtype.upper().startswith("PDF/X"):
         add("NOTE", "pdf/x", "The file isn't marked PDF/X-1a, which both prefer (it flattens transparency and embeds "
                              "the fonts); a standard PDF is accepted when the rest holds.")
     else:
-        add("OK", "pdf/x", f"The file is {d['subtype']}.")
+        add("OK", "pdf/x", f"The file is {subtype}.")
+
+
+def check(path, trim=None, paper="white", target="both", hardcover=False, cover=None):
+    """The report on a print PDF. One step for each thing looked at since 1.9.8 (the trim, the page count, the fonts, the
+    images, the margins, the last page), in the order the report prints them."""
+    path, want = _asked(path, trim, paper, target)
+    kdp, ing = target in ("kdp", "both"), target in ("ingramspark", "both")
+    found, skipped = [], []
+    add = _adder(found)
+    d = info(path)
+    n = d["pages"]
+    if not n:
+        raise Fail("the PDF has no pages")
+    if d["encrypted"]:
+        add("FAIL", "locked", "The PDF is locked (encrypted): KDP and IngramSpark need it without a password or "
+                              "restrictions. Save it again without security.")
+    w_in, h_in = _page_size(d, add)
+    t, bleed = _trim(w_in, h_in, want, hardcover, kdp, ing, add)
+    if kdp:
+        _page_count(n, t, paper, hardcover, add)
+    _fonts(path, add, skipped)
+    pics = _images(path, paper, ing, add, skipped)
+    blank, last_has_text = _margins(path, n, pics, bleed, d["boxes"], kdp, ing, add, skipped)
+    _last_page_and_standard(n, last_has_text, d["subtype"], ing, add)
 
     rep = {"file": path.name, "pages": n, "page_size": [round(w_in, 4), round(h_in, 4)],
            "trim": trim_name(t) if t else None, "bleed": bool(bleed), "paper": paper, "for": target,

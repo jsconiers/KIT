@@ -34,6 +34,10 @@
                                        document is among the first five; exit 1 when one isn't. Every index tries them and says so
   kit-library asks add "QUESTION" ID   save a question with the document it should find (ID: the #number search shows);
                                        asks remove N takes one off
+  kit-library covered "SUBJECT" [--for assignment|chapter|sermon] [--ref "John 3:16"] [--limit 12] [--json]
+                                       what you've already written about it (1.9.8): the search, sorted by what you may do with
+                                       each piece for what you're starting: yours to reuse; to cite (in print, handed in once,
+                                       or someone else's); written for work. Told from where each is kept; reuse.md adds words
   kit-library recent [--days 14] [--in NAME] [--json]
   kit-library output [KIND] [--json]   the output folder (Kit Output), or the folder for one kind
   kit-library deliver FILE... [--kind KIND] [--sub FOLDER] [--name NAME] [--replace] [--no-date]
@@ -1887,7 +1891,8 @@ COMMANDS = {"collections": cmd_collections, "add": cmd_add, "remove": cmd_remove
             "unrule": cmd_unrule, "exclude": cmd_exclude, "include": lambda a: cmd_exclude(a, include=True),
             "define": cmd_define, "tags": cmd_tags, "index": cmd_index, "search": cmd_search, "find": cmd_search,
             "show": cmd_show, "recent": cmd_recent, "output": cmd_output, "deliver": cmd_deliver,
-            "flush": cmd_flush, "outbox": cmd_outbox, "mirror": cmd_mirror, "fetch": cmd_fetch, "status": cmd_status, "asks": cmd_asks}
+            "flush": cmd_flush, "outbox": cmd_outbox, "mirror": cmd_mirror, "fetch": cmd_fetch, "status": cmd_status, "asks": cmd_asks,
+            "covered": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_covered").cmd(sys.modules[__name__], b), a)}      # 1.9.8
 
 
 def main(argv):

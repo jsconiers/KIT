@@ -33,6 +33,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_amounts  # noqa: E402  (what a store owes you, kept in money/; 1.9.8)
 import kit_daily as kd  # noqa: E402
 import kit_desk as desk  # noqa: E402
 
@@ -42,7 +43,26 @@ LONG, AGAIN = 60, 14
 
 
 def load(write=False):
-    return desk.load(DATA, PROG, {"things": [], "returns": []}, write)
+    """The list. What a store owes you, and what came, is kept in money/amounts.json, behind the closed folder, and put back into
+    its row here (kit_amounts; 1.9.8)."""
+    return kit_amounts.join(desk.kit(), "lent.json", desk.load(DATA, PROG, {"things": [], "returns": []}, write))
+
+
+def save(d):
+    desk.save(DATA, kit_amounts.part(desk.kit(), "lent.json", d), PROG)
+
+
+def amounts_moved(brief=False):
+    """A list from before 1.9.8 still has its refunds beside its returns, where a chat can read them: they're moved, and you're told
+    once: here, when you ran the command yourself; in the brief, when a scheduled run did."""
+    try:
+        kit_amounts.settle(desk.kit(), "lent.json", DATA, lambda: save(load(True)))
+    except desk.kit_ledger.LedgerError:
+        return
+    if not brief and not kit_amounts.unattended():
+        line = kit_amounts.tell(desk.kit())
+        if line:
+            print(f"{PROG}: " + line, file=sys.stderr)
 
 
 def day(s):
@@ -91,7 +111,7 @@ def record(way, argv):
     x = {"id": max([y["id"] for y in d["things"]] or [0]) + 1, "way": way, "thing": thing[:160], "who": " ".join(who.split())[:80],
          "on": since.isoformat(), "back": due.isoformat() if due else "", "note": note[:200], "done": "", "asked": ""}
     d["things"].append(x)
-    desk.save(DATA, d, PROG)
+    save(d)
     print(("Lent: " if way == "out" else "Borrowed: ") + line(x, kd.today()) + ".")
     return 0
 
@@ -114,7 +134,7 @@ def cmd_back(argv):
     d = load(True)
     x = pick(d, argv[0])
     x["done"] = (desk.day_of(on, past=True) if on else kd.today()).isoformat()
-    desk.save(DATA, d, PROG)
+    save(d)
     print(f"{x['thing']}: " + ("back with you." if x["way"] == "out" else f"back with {x['who']}."))
     if x.get("with") or x.get("shape"):         # 1.9.7: it went out with terms, so it's looked at again
         import kit_homemore
@@ -141,7 +161,7 @@ def cmd_remind(argv):
         f = desk.draft(f"lent-{x['id']}-{kd.slug(x['who'])}", f"# About {x['thing']}, to {x['who']}\n\n{text}\n_Kit never sends this. Send it yourself, or not._\n")
         x["asked"] = t.isoformat()
         print(f"Drafted: {f}")
-    desk.save(DATA, d, PROG)
+    save(d)
     return 0
 
 
@@ -170,7 +190,7 @@ def cmd_returns(argv):
         x = desk.find([r for r in d["returns"] if not r["refunded"]], argv[0], "return", "thing")
         if what == "drop":
             d["returns"].remove(x)
-            desk.save(DATA, d, PROG)
+            save(d)
             print(f"Taken off: {x['thing']}.")
             return 0
         x[what] = kd.today().isoformat()
@@ -180,7 +200,7 @@ def cmd_returns(argv):
             x["got"] = round(desk.number(got, "--got", 0, 1_000_000), 2) if got else x["refund"]
     else:
         raise desk.Fail(usage)
-    desk.save(DATA, d, PROG)
+    save(d)
     print(return_line(x))
     if what == "refunded" and x["refund"] and x["got"] is not None and x["got"] < x["refund"]:
         print(f"  ${x['refund'] - x['got']:.2f} less than you expected.")
@@ -230,6 +250,9 @@ def cmd_brief(argv):
                                                                           else f"was due back {kd.fmt(day(x['back']))}"))
         elif x["way"] == "out" and left <= -7:
             out.append(f"- {x['thing']}, lent to {x['who']}, was due back {kd.fmt(day(x['back']))}: kit-lent remind {x['id']} drafts the note")
+    line = kit_amounts.tell(desk.kit())                   # 1.9.8: amounts a scheduled run moved behind the closed folder, said once
+    if line:
+        out.append("- " + line)
     if out:
         print("Lent and borrowed (personal)\n" + "\n".join(out))
     return 0
@@ -243,5 +266,11 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
+    if sys.argv[1:2] not in (["--help"], ["-h"], ["help"]):
+        try:
+            amounts_moved(brief=sys.argv[1:2] == ["brief"])   # 1.9.8: refunds kept beside the returns move behind the closed folder, said once
+        except Exception as e:                            # noqa: BLE001 - the command's own read says what's wrong with the list
+            if type(e).__name__ != "Fail":
+                raise
     sys.exit(desk.run(PROG, __doc__, {"out": lambda a: record("out", a), "in": lambda a: record("in", a), "back": cmd_back, "remind": cmd_remind,
                                       "brief": cmd_brief, "list": cmd_list, "returns": cmd_returns, "owed": cmd_owed, "terms": cmd_terms}, cmd_list, sys.argv[1:]))

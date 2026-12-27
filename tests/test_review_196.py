@@ -96,7 +96,8 @@ def _():
         jobs.mkdir()
         with open(jobs / "com.x.kit.morning.plist", "wb") as f:
             plistlib.dump({"Label": "com.x.kit.morning", "StartCalendarInterval": {"Hour": 6, "Minute": 0}}, f)
-        os.utime(str(jobs / "com.x.kit.morning.plist"), (time.time() - 5 * 86400,) * 2)
+        on_schedule_since = dt.datetime(2026, 12, 1, 12, 0).timestamp()       # a fixed day before the made-up one: five days before the real today stopped being earlier than it on 26-Dec-2026
+        os.utime(str(jobs / "com.x.kit.morning.plist"), (on_schedule_since,) * 2)
         tally = k.home / "starts.txt"
         ctl = k.put("ctl", f'#!/bin/sh\necho x >> "{tally}"\n[ "$(wc -l < "{tally}")" -gt 1 ]\n')        # the first start fails, the rest work
         os.chmod(str(ctl), 0o755)

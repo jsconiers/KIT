@@ -18,8 +18,6 @@
 Titles never leave the calendar: only the hours are kept, in quarter/quarters.json, private and out of Kit's history.
 """
 import datetime as dt
-import importlib.machinery
-import importlib.util
 import pathlib
 import re
 import sys
@@ -122,14 +120,6 @@ def cmd_stands(argv):
     return 0
 
 
-def meetload():
-    p = str(pathlib.Path(__file__).resolve().parent / "kit-meetload")
-    spec = importlib.util.spec_from_loader("kit_meetload", importlib.machinery.SourceFileLoader("kit_meetload", p))
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m
-
-
 def cmd_hours(argv):
     import kit_calread
     js, ics = desk.opt(argv, "--json"), desk.opt(argv, "--ics")
@@ -137,14 +127,13 @@ def cmd_hours(argv):
     d = load(True)
     if not d["parts"]:
         raise desk.Fail(f'no parts yet: {PROG} part "Work" --words "standup; review"')
-    ml = meetload()
     raw = kit_calread.read(first, first + 7 * DAY, js, ics)
     got, none = {}, 0.0
     lo, hi = dt.datetime.combine(first, dt.time()), dt.datetime.combine(first + 7 * DAY, dt.time())
     for ev in raw if isinstance(raw, list) else raw.get("events", []):
         if ev.get("all_day"):
             continue
-        a, z = ml.parse_when(str(ev.get("start", ""))), ml.parse_when(str(ev.get("end", "")))
+        a, z = kit_calread.parse_when(str(ev.get("start", ""))), kit_calread.parse_when(str(ev.get("end", "")))
         if not a or not z or z <= lo or a >= hi or z <= a:
             continue
         n = (min(z, hi) - max(a, lo)).total_seconds() / 3600

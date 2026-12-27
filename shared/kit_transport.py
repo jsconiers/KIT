@@ -567,7 +567,7 @@ def _setting_lines(path):
     for m in re.finditer(r"^- \*\*([^*]+?):\*\*\s*(.*)$", text, re.M):
         v = m.group(2).strip()
         b = re.match(r"`([^`]+)`", v)
-        v = b.group(1) if b else re.split(r"\.(?:\s|$)", v, 1)[0].strip()
+        v = b.group(1) if b else re.split(r"\.(?:\s|$)", v, maxsplit=1)[0].strip()
         out[m.group(1).strip().lower()] = v
     return out
 

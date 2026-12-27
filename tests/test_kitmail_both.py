@@ -349,8 +349,8 @@ try:
         I2 = H2 / "Claude/Agents/kit/.install"
         plat = I2 / "platform/mac/mail"
         plat.mkdir(parents=True)
-        for f in ("kitmail_both.py", "kitmail_outlook.py"):
-            shutil.copy2(REPO / "platform/mac/mail" / f, plat / f)
+        shutil.copy2(REPO / "platform/mac/mail/kitmail_both.py", plat / "kitmail_both.py")
+        kitbase.outlook(plat)
         (I2 / "shared/morning").mkdir(parents=True)
         shutil.copy2(REPO / "shared/kit_schema.py", I2 / "shared/kit_schema.py")
         kitbase.base(I2 / "shared")

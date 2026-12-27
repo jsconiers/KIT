@@ -20,6 +20,13 @@
                                                  has them, and the tools the new-tool alarm still holds from
                                                  unattended runs (.install/state/permission-changes.json)
 
+  kit-permissions reading [--all] [--json]       the reading commands that still ask first (1.9.8): the forms of Kit's
+                                                 commands that only read (a list, a report, a check), set against your allow
+                                                 list, with the rule for each one it doesn't cover, numbered
+  kit-permissions reading --add N[,N...] | --add-all [--yes]
+                                                 adds those rules to ~/.claude/settings.json, after a copy of it in
+                                                 .install/backups/. Without --yes it only shows them. Never in a scheduled run.
+                                                 A form one of your own ask or deny rules catches is left alone
   kit-permissions tidy [--all] [--json]          your allow list read over (1.9.5): rules another one already covers, rules
                                                  for a command that's gone, and many that one could stand for, with what
                                                  that one would let through besides. Suggestions: it can't change a rule
@@ -44,7 +51,8 @@ lists come from the run config (ALLOW_TOOLS, ALLOW_TOOLS_<JOB> or ALLOW_TOOLS_WE
 and Kit's folder, built the way the runner builds them; the rules an option adds at run time (the demand refresh, the
 ticket watcher, the regulatory watch) are named, not listed. Whether two rules meet is judged from their literal
 parts (the path, or the command's words before the first *); Claude Code's own matching has the last word. Read
-only: nothing here changes a setting or a rule. See shared/kit_permissions.py for the policy itself.
+only, but for prune --remove and reading --add, which change your allow list and only with --yes. See
+shared/kit_permissions.py for the policy itself.
 """
 import argparse
 import json
@@ -511,6 +519,10 @@ def main(argv):
         import kit_desk
         import kit_permtidy
         return kit_desk.call("kit-permissions", kit_permtidy.cmd, argv[1:])
+    if argv[:1] == ["reading"]:                                # 1.9.8
+        import kit_desk
+        import kit_permreading
+        return kit_desk.call("kit-permissions", kit_permreading.cmd, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-permissions", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")

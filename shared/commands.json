@@ -33,7 +33,10 @@
     {
       "name": "kit-meetprep",
       "area": "day",
-      "help": "A prep pack per upcoming meeting: roles, related items, documents, what to decide, who's waiting on whom (the replies you owe the people invited, counted, never named; actions, commitments, and handoffs by owner; sent mail still waiting), and a design review's pre-read; `--reviews` checks each design or architecture review in the next two weeks for readiness (the draft's score, its sign-offs, its cover), and the morning brief names the ones that aren't ready (REVIEW_READINESS_BRIEF); `--quorum` (1.8.46) checks each decision meeting named in memory/context/quorum.md for the roles it needs against who has accepted, by role, never by name, and the morning brief says which can't decide as they stand; `--lengths FILE` (1.8.48) fits one agenda into 15 and 30 minutes: what's done, who's needed, and what moves to later; `--board` (1.8.49) lists the review board's dates with the drafts that can make each, and what's blocking the ones that can't; `purpose` lists the invitations that don't say why and drafts a note to each organizer (1.9.6); `where` shows a room, link, or dial-in that changed since Kit first saw the meeting; `aim` keeps the one thing you need from a meeting and whether you got it; `twice` finds someone you'll see twice in a week; `unreviewed` finds a milestone in the saved PPM Express snapshot with no design review booked before it (1.9.7)"
+      "help": "A prep pack per upcoming meeting: roles, related items, documents, what to decide, who's waiting on whom (the replies you owe the people invited, counted, never named; actions, commitments, and handoffs by owner; sent mail still waiting), and a design review's pre-read; `--reviews` checks each design or architecture review in the next two weeks for readiness (the draft's score, its sign-offs, its cover), and the morning brief names the ones that aren't ready (REVIEW_READINESS_BRIEF); `--quorum` (1.8.46) checks each decision meeting named in memory/context/quorum.md for the roles it needs against who has accepted, by role, never by name, and the morning brief says which can't decide as they stand; `--lengths FILE` (1.8.48) fits one agenda into 15 and 30 minutes: what's done, who's needed, and what moves to later; `--board` (1.8.49) lists the review board's dates with the drafts that can make each, and what's blocking the ones that can't; `purpose` lists the invitations that don't say why and drafts a note to each organizer (1.9.6); `where` shows a room, link, or dial-in that changed since Kit first saw the meeting; `aim` keeps the one thing you need from a meeting and whether you got it; `twice` finds someone you'll see twice in a week; `unreviewed` finds a milestone in the saved PPM Express snapshot with no design review booked before it (1.9.7)",
+      "session": {
+        "reads": ["aim", "twice *", "unreviewed *", "where *"]
+      }
     },
     {
       "name": "kit-triage",
@@ -52,7 +55,10 @@
     {
       "name": "kit-awaiting",
       "area": "day",
-      "help": "Sent mail that asked for something and got no reply after N days, with draft nudges (needs a mail tool with sent-items commands); `agenda [NAME]` is what's waiting on each person, the longest wait first; an automatic reply that says when they're back holds that nudge until the day after (1.9.7)"
+      "help": "Sent mail that asked for something and got no reply after N days, with draft nudges (needs a mail tool with sent-items commands); `agenda [NAME]` is what's waiting on each person, the longest wait first; an automatic reply that says when they're back holds that nudge until the day after (1.9.7)",
+      "session": {
+        "reads": ["agenda *"]
+      }
     },
     {
       "name": "kit-threads",
@@ -61,7 +67,8 @@
       "changes": "the list of linked requests",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "Kit's own list, in Kit's folder; nothing is looked up, bought, or sent."
+        "allow_why": "Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.",
+        "reads": ["no", "no like *"]
       }
     },
     {
@@ -72,7 +79,8 @@
       "session": {
         "allow": ["", "list", "list *", "checkins", "checkins *", "brief-for *"],
         "allow_why": "Its reading commands; checkins --write saves only Kit's own drafts, never sent.",
-        "retired_allow": ["* brief"]
+        "retired_allow": ["* brief"],
+        "reads": ["brief-for *", "missed *"]
       }
     },
     {
@@ -87,7 +95,7 @@
     {
       "name": "kit-commitments",
       "area": "day",
-      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions, and (`chat`) from a pasted chat (WhatsApp, Teams, Slack, or Name: lines): what you promised, and what others promised you as waiting-on rows; you confirm with `mark` (it asks, and each verdict is logged with who gave it)",
+      "help": "Proposes to-dos from promises in your sent mail or minutes, and (`sweep`, weekly) from what you said you'd do in your own Claude Code sessions, and (`chat`) from a pasted chat (WhatsApp, Teams, Slack, or Name: lines): what you promised, and what others promised you as waiting-on rows; you confirm with `mark` (it asks, and each verdict is logged with who gave it); `others` finds a promise you made for someone else (\"Pat will send the figures by Friday\", in a message Pat is on or copied on) and proposes telling them, by role and never by name (1.9.8)",
       "changes": {
         "mark": "your verdicts on proposed commitments"
       },
@@ -168,7 +176,8 @@
       "changes": "the private decision journal",
       "session": {
         "allow": ["list", "list *", "show *", "due", "due *", "stats"],
-        "allow_why": "Its reading commands; add and review change the journal only with --write, so Claude Code asks."
+        "allow_why": "Its reading commands; add and review change the journal only with --write, so Claude Code asks.",
+        "reads": ["closed", "closed --due", "closed --brief"]
       }
     },
     {
@@ -197,25 +206,28 @@
         ],
         "allow_why": "It reads the held drafts and scores a draft you give it, or compares one with its thread, and keeps your own list of purchases to think over; Kit buys nothing.",
         "ask": ["release *", "drop *"],
-        "ask_why": "release opens a held draft in your mail app, and drop deletes one, so each asks."
+        "ask_why": "release opens a held draft in your mail app, and drop deletes one, so each asks.",
+        "reads": ["dates *"]
       }
     },
     {
       "name": "kit-meetload",
       "area": "day",
-      "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; `focus` turns the week's three priorities into focus blocks around your meetings, the hours in FOCUS_AVOID (trading hours, say), and the rest day, drafted as holds; `declutter` finds a recurring meeting you declined, skipped, or sat through without a part three times running and drafts a note to step out or take it by mail; `timemap` is the week's meeting hours by project, matched to the demand register (rules in memory/context/timemap.md; `--write`, `--json`, `--ics`), and the weekly review shows last week's with TIMEMAP_BRIEF=\"on\"; `travel` (1.8.41) flags back-to-back appointments in different places where the gap is shorter than the drive (places and drives in memory/context/places.md), with a remote option or a later start proposed before anything changes (`--draft` writes a note for you to send), and the morning brief lists today's and tomorrow's, times and places only; reads the calendar, a JSON file, or an .ics export; `fit` is a day that fits (1.8.42): the to-dos due (and overdue) against the day's open time, and when the day is overfull, a shortlist of what to move (the lowest first, never an overdue or (firm) one, each to the next day with room) with the `todo due` command for each; the morning brief shows it only when the day is overfull; a to-do marked `[unbroken 90m]` (1.8.46) is checked against the day's longest free stretch, with the meeting that splits it or the next day that has one; `start` (1.8.47) works back from a deadline through your steps and your open time to the latest day the first one can safely start; `gap` (1.8.49) says what's ready to do in the time that just opened up, and `versions` compares one week with a change (office days, hours, a meeting moved); `lighter` is a day with the must-do appointments kept and the simple work grouped, when you ask for one, and `worth` is your one-word answer after a recurring meeting, and each quarter the ones that aren't earning their hour (1.9.1); `gap --with` offers only what the tools at hand can do, and `projects` shows a day of three projects at most, and what that puts off (1.9.3); `back` finds the two meetings that would give a full day the most time back, with what to say to move each; `evening` guards an evening you've set aside; `routine` tries a change to a recurring day; `waitlist` keeps who'd take an earlier slot (1.9.7)",
+      "help": "Meeting load audit: hours and share of working hours, recurring meetings' weekly cost, back-to-back runs, focus time left, after-hours meetings, double bookings, suggestions; `--holds` drafts focus time; `focus` turns the week's three priorities into focus blocks around your meetings, the hours in FOCUS_AVOID (trading hours, say), and the rest day, drafted as holds; `declutter` finds a recurring meeting you declined, skipped, or sat through without a part three times running and drafts a note to step out or take it by mail; `timemap` is the week's meeting hours by project, matched to the demand register (rules in memory/context/timemap.md; `--write`, `--json`, `--ics`), and the weekly review shows last week's with TIMEMAP_BRIEF=\"on\"; `travel` (1.8.41) flags back-to-back appointments in different places where the gap is shorter than the drive (places and drives in memory/context/places.md), with a remote option or a later start proposed before anything changes (`--draft` writes a note for you to send), and the morning brief lists today's and tomorrow's, times and places only; reads the calendar, a JSON file, or an .ics export; `fit` is a day that fits (1.8.42): the to-dos due (and overdue) against the day's open time, and when the day is overfull, a shortlist of what to move (the lowest first, never an overdue or (firm) one, each to the next day with room) with the `todo due` command for each; the morning brief shows it only when the day is overfull; a to-do marked `[unbroken 90m]` (1.8.46) is checked against the day's longest free stretch, with the meeting that splits it or the next day that has one; `start` (1.8.47) works back from a deadline through your steps and your open time to the latest day the first one can safely start; `gap` (1.8.49) says what's ready to do in the time that just opened up, and `versions` compares one week with a change (office days, hours, a meeting moved); `lighter` is a day with the must-do appointments kept and the simple work grouped, when you ask for one, and `worth` is your one-word answer after a recurring meeting, and each quarter the ones that aren't earning their hour (1.9.1); `gap --with` offers only what the tools at hand can do, and `projects` shows a day of three projects at most, and what that puts off (1.9.3); `back` finds the two meetings that would give a full day the most time back, with what to say to move each; `evening` guards an evening you've set aside; `routine` tries a change to a recurring day; `waitlist` keeps who'd take an earlier slot (1.9.7); `roles` (1.9.8) counts the calendar's hours by the roles you name in memory/context/roles.md (a target for each, the words or the calendar that mark its meetings), with the one thing that could move from the role furthest over",
       "session": {
         "allow": ["*"],
-        "allow_why": "It reads the calendar and the minutes; it writes only Kit's own files: the report with --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes with --draft. Nothing reaches the calendar or anyone's mail."
+        "allow_why": "It reads the calendar and the minutes; it writes only Kit's own files: the report with --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes with --draft. Nothing reaches the calendar or anyone's mail.",
+        "reads": ["back", "evening", "routine *", "waitlist", "waitlist free *", "roles", "roles *"]
       }
     },
     {
       "name": "kit-tradeinsights",
       "area": "day",
-      "help": "Patterns in your 0DTE trading from the daily journals: by time of day, weekday, calls and puts, and hold time; after a loss against after a win; rules kept and broken and what breaking the 13:00 stop cost; the biggest leaks; the setup library: `setups` (results by setup, and with --like in conditions like today's), `tag` and `conditions` when a journal doesn't say; personal, never tagged work; `satout` is the sessions you sat out and whether that paid, and `exits` sets each exit beside your own rule's (1.9.1; a review only); `hours` is your trades by half hour and weekday, with the stretch that costs you the most (1.9.6); three more reviews of habits, none of which suggests a trade (1.9.7): `passed` (setups that met your rules and that you let go, and what came of them), `size` (each trade's size after a win, after a loss, and late in the day, against the size you set), and `near` (days and trades within a step of your own limits)",
+      "help": "Patterns in your 0DTE trading from the daily journals: by time of day, weekday, calls and puts, and hold time; after a loss against after a win; rules kept and broken and what breaking the 13:00 stop cost; the biggest leaks; the setup library: `setups` (results by setup, and with --like in conditions like today's), `tag` and `conditions` when a journal doesn't say; personal, never tagged work; `satout` is the sessions you sat out and whether that paid, and `exits` sets each exit beside your own rule's (1.9.1; a review only); `hours` is your trades by half hour and weekday, with the stretch that costs you the most (1.9.6); three more reviews of habits, none of which suggests a trade (1.9.7): `passed` (setups that met your rules and that you let go, and what came of them), `size` (each trade's size after a win, after a loss, and late in the day, against the size you set), and `near` (days and trades within a step of your own limits); `rule` runs one of your own written rules over past journal days: the trades it would have left alone, the ones it would have stopped and what they made or lost, and the ones it can't judge for lack of an open time, a size, a setup, or a price (1.9.8; a review only)",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "It reads the journals and writes into journal/ only with --write, tag, and conditions."
+        "allow_why": "It reads the journals and writes into journal/ only with --write, tag, and conditions.",
+        "reads": ["near *", "passed", "size", "rule", "rule *"]
       },
       "changes": {
         "tag": "the setup ledger (journal/setups.json)",
@@ -232,7 +244,8 @@
         "allow": ["", "*"],
         "allow_why": "Books, launch checklists, series bibles, and royalty totals, all in Kit's own author/ folder (and Kit Output with --deliver); nothing at KDP or IngramSpark changes.",
         "ask": ["readers remove *", "blurbs remove *"],
-        "ask_why": "Taking a reader off the team, or an endorsement off a book's list, deletes the record, so it asks."
+        "ask_why": "Taking a reader off the team, or an endorsement off a book's list, deletes the record, so it asks.",
+        "reads": ["leans *", "mentions *", "openings *", "rows *", "sample *", "waste"]
       },
       "changes": "the author's records"
     },
@@ -252,7 +265,8 @@
       "help": "Keep in touch: who you haven't talked to in a while, by your own rhythm for each; calls and meals on the calendar count; `call`, `calls`, and `called` (1.8.46) are the call sheet: who to call now, with the purpose, what you promised, and their good hours in your time; `topic` (1.8.48) saves something for the next time you talk with someone, and it comes up when a meeting with them is set, unless it doesn't suit who else is there; `intro` asks both sides before an introduction, and `thanks` is who to thank this week, from the notes, all drafts (1.9.1); `cue` is a page for one phone call, with the exact question on it, that clears itself, and `unanswered` names who is waiting for an answer to a text, never the words (1.9.6); `hears NAME` keeps how each person likes to hear scheduling, urgent news, and reviews, read before Kit drafts to them (1.9.7)",
       "session": {
         "allow": ["*"],
-        "allow_why": "Kit's own keep-in-touch list."
+        "allow_why": "Kit's own keep-in-touch list.",
+        "reads": ["hears"]
       },
       "changes": "the keep-in-touch list"
     },
@@ -284,7 +298,8 @@
       "help": "Errands by opening hours (1.8.46): what you need to do out of the house, by place, with the hours you gave each; `plan` makes one trip in the time you have, area by area and earliest closing first, and says which ones will have to wait for the next opening, and whether that's too late; the morning brief gives the ones needed by today or tomorrow. `bring` is what to take to the day's appointments and errands, and what comes home; `done ID --waited 10m` learns a place's usual line (1.8.47). Your own small list: Kit looks nothing up and books nothing; `carry` gathers what to carry tomorrow (the bring list, loans due back, returns on their last days, an appointment's own \"Bring:\" line); `around --window 12:00-16:00` fits the errands around a delivery: before the window, after it, and once it has come (1.9.7)",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "Kit's own errand list, in Kit's folder; nothing is looked up, booked, or sent."
+        "allow_why": "Kit's own errand list, in Kit's folder; nothing is looked up, booked, or sent.",
+        "reads": ["around *", "carry *"]
       },
       "changes": "the errand list"
     },
@@ -311,11 +326,12 @@
     {
       "name": "kit-lent",
       "area": "day",
-      "help": "Lent and borrowed (1.9.1): what's out with friends and what's theirs with you, and since when, with a friendly reminder drafted (never sent); the brief says when something you borrowed is due back; `returns` follows a purchase going back, from the last day to the refund (1.9.3); `owed` follows money you're waiting on (a canceled service, a claim) with the date promised and the statement to look in; `returns by` groups returns by carrier with the labels to print; `terms` keeps what went with a loan and its shape, looked at again when it's back (1.9.7)",
+      "help": "Lent and borrowed (1.9.1): what's out with friends and what's theirs with you, and since when, with a friendly reminder drafted (never sent); the brief says when something you borrowed is due back; `returns` follows a purchase going back, from the last day to the refund (1.9.3); `owed` follows money you're waiting on (a canceled service, a claim) with the date promised and the statement to look in; `returns by` groups returns by carrier with the labels to print; `terms` keeps what went with a loan and its shape, looked at again when it's back (1.9.7); what a store owes you back, and what's owed, is kept in money/amounts.json, which texts and chats can't read, not in the list (1.9.8)",
       "changes": "the list of things lent and borrowed",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "Kit's own list, in Kit's folder; nothing is looked up, bought, or sent."
+        "allow_why": "Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.",
+        "reads": ["owed", "terms"]
       }
     },
     {
@@ -325,7 +341,8 @@
       "changes": "the meal plan",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "Kit's own list, in Kit's folder; nothing is looked up, bought, or sent."
+        "allow_why": "Kit's own list, in Kit's folder; nothing is looked up, bought, or sent.",
+        "reads": ["guests"]
       }
     },
     {
@@ -335,13 +352,17 @@
       "changes": "the household's records",
       "session": {
         "allow": ["", "shutoffs", "parts", "parts *", "inventory", "inventory *"],
-        "allow_why": "Its reading commands; the pages and lists it writes stay in Kit's own folder."
+        "allow_why": "Its reading commands; the pages and lists it writes stay in Kit's own folder.",
+        "reads": [
+          "album", "album unsettled", "finishes *", "leaving", "manuals *", "ready *", "repair", "seller", "storm",
+          "turns"
+        ]
       }
     },
     {
       "name": "kit-library",
       "area": "day",
-      "help": "Catalogs folders you choose (collections): tags, full-text and scripture search, scanned PDFs read on the Mac; delivers finished work to an output folder, mirrored to a synced folder if you like (Claude Code asks before mirror and fetch; work and confidential material is never mirrored); `outbox` is what's finished and hasn't arrived, and why (1.9.3); `asks` saves questions with the document each should find, and says when search stops finding one among the first five (1.9.7)",
+      "help": "Catalogs folders you choose (collections): tags, full-text and scripture search, scanned PDFs read on the Mac; delivers finished work to an output folder, mirrored to a synced folder if you like (Claude Code asks before mirror and fetch; work and confidential material is never mirrored); `outbox` is what's finished and hasn't arrived, and why (1.9.3); `asks` saves questions with the document each should find, and says when search stops finding one among the first five (1.9.7); `covered \"SUBJECT\"` is what you've already written about it, before an assignment, a chapter, or a sermon: the search, sorted into yours to reuse, to cite (in print, handed in once, or someone else's), and written for work (1.9.8)",
       "session": {
         "allow": [
           "search *", "find *", "show *", "recent *", "collections *", "tags *", "rules *", "output *", "status *",
@@ -354,7 +375,8 @@
           "define *", "mirror", "mirror *", "fetch *"
         ],
         "ask_why": "Changing what the library catalogs (collections, tags, rules, exclusions) asks first; copying to the phone mirror (iCloud) and staging a file to text both send files off the Mac, so they ask too.",
-        "retired_allow": ["mirror *", "fetch *"]
+        "retired_allow": ["mirror *", "fetch *"],
+        "reads": ["covered *"]
       },
       "changes": {
         "deliver": "the library's output folder",
@@ -394,7 +416,8 @@
         "allow": ["questions", "questions *", "look *", "desks", "desks *"],
         "allow_why": "The setup questions, look, and desks only read; answering or changing one asks.",
         "ask": ["ui", "ui *"],
-        "ask_why": "The settings page opens a local server that can change the run config and the setup files, so it asks first."
+        "ask_why": "The settings page opens a local server that can change the run config and the setup files, so it asks first.",
+        "reads": ["changed *"]
       },
       "changes": "Kit's settings"
     },
@@ -436,7 +459,8 @@
         "allow": ["list", "list *", "propose *", "harvest *", "drop *", "keep *", "kept", "kept *", "match *"],
         "allow_why": "Proposing, harvesting, listing, and dropping change only Kit's own proposals.",
         "ask": ["apply *"],
-        "ask_why": "Applying writes answers into a project's question tracker, so it asks every time."
+        "ask_why": "Applying writes answers into a project's question tracker, so it asks every time.",
+        "reads": ["faq"]
       }
     },
     {
@@ -454,10 +478,11 @@
       "name": "kit-recovery",
       "usage": "kit-recovery PROJECT",
       "area": "arch",
-      "help": "Recovery feasibility: the RTO, RPO, and availability a design states (or its IA does) tested against the design meant to meet them: the recovery pattern (active-active to a cold redeploy, or a single site), automatic or manual failover, replication and its lag, backups, stated restore and redeploy times, and the standby's size; each finding FAIL, RISK, or OK with the arithmetic. Exit 1 on a FAIL (`--strict`: a RISK too). Read-only; `card DESIGN` is a one-page card for the first hour of an outage, from the design's own sentences, with what it doesn't say left blank and marked (1.9.7)",
+      "help": "Recovery feasibility: the RTO, RPO, and availability a design states (or its IA does) tested against the design meant to meet them: the recovery pattern (active-active to a cold redeploy, or a single site), automatic or manual failover, replication and its lag, backups, stated restore and redeploy times, and the standby's size; each finding FAIL, RISK, or OK with the arithmetic. Exit 1 on a FAIL (`--strict`: a RISK too). Read-only; `card DESIGN` is a one-page card for the first hour of an outage, from the design's own sentences, with what it doesn't say left blank and marked (1.9.7); `order RUNBOOK` asks whether a runbook starts anywhere: a step that needs something a later step brings up, a system nothing brings up, a system nobody named, and the first step that could really be first; `outage \"SERVICE\"` takes a service away for a week and lists the go-lives, rehearsals, demos, to-dos, and dated lines in your projects that counted on it or on something that needs it (1.9.8)",
       "session": {
         "allow": ["*"],
-        "allow_why": "It only reads the GDS and the IA."
+        "allow_why": "It only reads the GDS and the IA.",
+        "reads": ["order *", "outage *"]
       }
     },
     {
@@ -488,10 +513,11 @@
     {
       "name": "kit-precedent",
       "area": "arch",
-      "help": "Ranked search of the library's indexes and registers for precedent; `--closest N` gives the N past IAs and GDSs closest to a demand or request (text, or `--from` a Markdown or Word file), each with path, date, matched words, and superseded or old, and `--brief` prints a \"Closest precedents\" block. The IA and GDS writers run it before every new draft; `assume \"RTO of 24 hours\"` lists the documents that say so, and those that say otherwise (1.9.2)",
+      "help": "Ranked search of the library's indexes and registers for precedent; `--closest N` gives the N past IAs and GDSs closest to a demand or request (text, or `--from` a Markdown or Word file), each with path, date, matched words, and superseded or old, and `--brief` prints a \"Closest precedents\" block. The IA and GDS writers run it before every new draft; `assume \"RTO of 24 hours\"` lists the documents that say so, and those that say otherwise (1.9.2); `answers [\"SUBJECT\"]` is the same answer to every team: across the newest version of each document, the questions two of them answer differently (RTO, RPO, availability, support hours, regions, retention, backups), each answer with the documents that give it (1.9.8)",
       "session": {
         "allow": ["assume *"],
-        "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed."
+        "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed.",
+        "reads": ["answers", "answers *"]
       }
     },
     {
@@ -502,7 +528,7 @@
     {
       "name": "kit-signoff",
       "area": "arch",
-      "help": "Sign-off ledger: who approved which version of each IA or GDS (by role), when, and how, with each approved file's SHA-256; `status` per document (approved, still needed, edited since approval) and `check FILE` (is this exactly the approved copy?); `packet PROJECT ADR` (1.8.40): the decision evidence packet, one export per architecture decision with the ADR, the source versions it cites and their SHA-256 now, the reviewers' verdicts, the sign-offs and their hashes, and the gaps, sealed with its own SHA-256; `consent` (1.8.46): a review board's consent agenda, the documents with only the board's own approval left, and the ones to discuss, each with its reason",
+      "help": "Sign-off ledger: who approved which version of each IA or GDS (by role), when, and how, with each approved file's SHA-256; `status` per document (approved, still needed, edited since approval) and `check FILE` (is this exactly the approved copy?); `packet PROJECT ADR` (1.8.40): the decision evidence packet, one export per architecture decision with the ADR, the source versions it cites and their SHA-256 now, the reviewers' verdicts, the sign-offs and their hashes, and the gaps, sealed with its own SHA-256; `consent` (1.8.46): a review board's consent agenda, the documents with only the board's own approval left, and the ones to discuss, each with its reason; `part` accepts part of a document (1.9.8): approve some sections and return others, each noted with the SHA-256 of its own words, and when the next version arrives it shows what still stands word for word, which returned sections changed, and carries the approvals that hold",
       "session": {
         "allow": ["list *", "status *", "check *"],
         "allow_why": "The ledger's reading commands; add, require, and consent can write (with --write), so they ask."
@@ -546,7 +572,8 @@
       "help": "What changed between two versions of a document, section by section, in any mix of Word, PDF, PowerPoint, and Markdown: sections changed, renamed, added, and removed, and the changed sentences word by word, with a PDF's running headers, footers, page numbers, and hyphenation taken out first. `--html OUT` a side-by-side page, `--deck OUT.pptx` a short deck of the changes (on your writing.md deck template, or `--plain`), `--write` saves the comparison in the project's reviews/. Exit 1 when they differ; `form LAST-YEAR THIS-YEAR` gives the fields added or gone, the instructions that changed, and what the form asks you to attach, before last year's answers are used again (1.9.7)",
       "session": {
         "allow": ["*"],
-        "allow_why": "It reads two documents and writes only its own report, page, or deck."
+        "allow_why": "It reads two documents and writes only its own report, page, or deck.",
+        "reads": ["form *"]
       }
     },
     {
@@ -681,7 +708,8 @@
           "show *", "check *", "check-all *", "library show", "library show *", "library due", "library due *",
           "mine", "mine --all", "mine --write", "mine --personal", "source *"
         ],
-        "allow_why": "The fact sheet's reading commands; set and remove change it, so Claude Code asks."
+        "allow_why": "The fact sheet's reading commands; set and remove change it, so Claude Code asks.",
+        "reads": ["rests *"]
       },
       "changes": {
         "mine": "Kit's notes about you"
@@ -736,7 +764,10 @@
       "name": "kit-timeoff",
       "usage": "kit-timeoff START END",
       "area": "arch",
-      "help": "Time-off pack: what will slip (queue items due while away or just after, PPM Express key dates from the last pulse snapshot, meetings to decline or forward), internal and external out-of-office drafts, delegate notes per [work] item, and the handoff agent's brief (`--brief`, or `--handoff` to run it). `--write` saves briefs/timeoff-START.md. `auto` finds leave and travel on your calendar in the next three weeks and makes each one's pack once (the morning run does this; TIMEOFF_AUTO). Nothing is set or sent; `back` is back from leave (1.8.42): what happened while you were away (decisions in the minutes, handoffs closed, what's still yours: to-dos slipped or due, commitments and meeting actions to confirm, handoffs to check in on), with what was settled left out; the morning brief has it on your first two working days back (TIMEOFF_BACK); `handed` keeps each meeting you handed to a stand-in and whether they've said yes; the brief counts the ones still ahead with no yes (1.9.7)"
+      "help": "Time-off pack: what will slip (queue items due while away or just after, PPM Express key dates from the last pulse snapshot, meetings to decline or forward), internal and external out-of-office drafts, delegate notes per [work] item, and the handoff agent's brief (`--brief`, or `--handoff` to run it). `--write` saves briefs/timeoff-START.md. `auto` finds leave and travel on your calendar in the next three weeks and makes each one's pack once (the morning run does this; TIMEOFF_AUTO). Nothing is set or sent; `back` is back from leave (1.8.42): what happened while you were away (decisions in the minutes, handoffs closed, what's still yours: to-dos slipped or due, commitments and meeting actions to confirm, handoffs to check in on), with what was settled left out; the morning brief has it on your first two working days back (TIMEOFF_BACK); `handed` keeps each meeting you handed to a stand-in and whether they've said yes; the brief counts the ones still ahead with no yes (1.9.7)",
+      "session": {
+        "reads": ["handed", "handed --brief"]
+      }
     },
     {
       "name": "kit-trace",
@@ -747,10 +778,11 @@
       "name": "kit-iadrift",
       "usage": "kit-iadrift PROJECT",
       "area": "arch",
-      "help": "IA-to-GDS drift: where the design contradicts its impact assessment (resilience such as active-active, MFA, single sign-on, encryption at rest and in transit, the regions named) or sets a weaker target (availability, RTO, RPO, TLS, key length, retention), or doesn't say something the IA commits to; for each, the IA update or the deviation entry (a kit-exceptions command) to choose between. Exit 1 when something has drifted. Read-only",
+      "help": "IA-to-GDS drift: where the design contradicts its impact assessment (resilience such as active-active, MFA, single sign-on, encryption at rest and in transit, the regions named) or sets a weaker target (availability, RTO, RPO, TLS, key length, retention), or doesn't say something the IA commits to; for each, the IA update or the deviation entry (a kit-exceptions command) to choose between. Exit 1 when something has drifted. Read-only; `two FIRST SECOND` sets any two documents side by side: the hours, regions, recovery targets, retention, and backups both state, with each passage, and which they state differently (1.9.8)",
       "session": {
         "allow": ["*"],
-        "allow_why": "It only reads the IA and the GDS."
+        "allow_why": "It only reads the IA and the GDS.",
+        "reads": ["two *"]
       }
     },
     {
@@ -774,7 +806,8 @@
       "help": "Checks draw.io and Visio diagrams against your team's diagramming standard (a JSON rules file): palette, fonts, title block, legend, line types, connectors, shapes, view labels; `single` finds the boxes and links whose loss stops the service, and `flows` each arrow's data class, encryption, and control (1.9.2); `arrows` lists the ones with no purpose, direction, or interface named (1.9.3); `env` finds a box that names another environment than its drawing's, or a drawing that names none; a shared service you've cleared may sit on any (1.9.7)",
       "session": {
         "allow": ["single *", "flows *", "arrows *"],
-        "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed."
+        "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed.",
+        "reads": ["env cleared"]
       }
     },
     {
@@ -788,7 +821,8 @@
       "help": "Reading time and level for a document, section by section (words, minutes, grade level, reading ease), with an executive summary past a page, or a section far denser than the rest, flagged; Word, PowerPoint, PDF, Markdown, or text; `--json`, and `--write` saves the report in Kit's briefs; `agenda` is a whole board pack's reading time, shared pages counted once, and what to send early (1.9.1); `pace` keeps a few readings you timed, by kind, and sets a pile of reading against the pace you actually keep: the quickest, the usual, and the slowest (1.9.7)",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "It reads the files you give it and writes only Kit's briefs."
+        "allow_why": "It reads the files you give it and writes only Kit's briefs.",
+        "reads": ["pace", "pace load *"]
       }
     },
     {
@@ -835,7 +869,7 @@
     {
       "name": "kit-rehearse",
       "area": "arch",
-      "help": "Before your own design goes to a review board: the ten hardest questions the board will ask, where the document answers each (or that it doesn't) with the points of a strong answer, a two-minute talk track, and the gaps to close; a closed run like kit-preread; Claude Code asks before it runs; never texted; `practice DESIGN` is a practice round for a new architect: an old design with each decision taken out and numbered, and `--mine` sets your answers beside the design's (1.9.7)",
+      "help": "Before your own design goes to a review board: the ten hardest questions the board will ask, where the document answers each (or that it doesn't) with the points of a strong answer, a two-minute talk track, and the gaps to close; a closed run like kit-preread; Claude Code asks before it runs; never texted; `practice DESIGN` is a practice round for a new architect: an old design with each decision taken out and numbered, and `--mine` sets your answers beside the design's (1.9.7); `asked` keeps the questions your board has really asked, with the design each was asked of, and a rehearsal of a design like one of them is given the closest as a source (1.9.8)",
       "session": {
         "ask": ["*"],
         "ask_why": "A rehearsal runs Claude on a document (a paid run), so it asks first."
@@ -854,7 +888,10 @@
     {
       "name": "kit-decisions",
       "area": "arch",
-      "help": "Drafts proposed ADRs from architectural decisions in meeting minutes, with the classifying rule shown; never accepts anything; `unclear MINUTES` lists lines under Decisions that hedge, and lines elsewhere that say agreed or decided, for the chair to settle (1.9.7)"
+      "help": "Drafts proposed ADRs from architectural decisions in meeting minutes, with the classifying rule shown; never accepts anything; `unclear MINUTES` lists lines under Decisions that hedge, and lines elsewhere that say agreed or decided, for the chair to settle (1.9.7)",
+      "session": {
+        "reads": ["unclear *"]
+      }
     },
     {
       "name": "kit-principles",
@@ -918,7 +955,8 @@
       "help": "Policy exception register: list, add, and what's expired, expiring, or overdue for review (with a morning alert); `exit` (1.8.40) keeps measurable conditions for retiring an exception, each met only with its evidence, and `propose-close` drafts the closure proposal for the approver when they all are (the register's status stays the approver's to change); `forecast` names the exceptions a design will likely need before it reaches review (1.9.2); `normal` finds the exception that became normal: renewed more than once, or granted to three designs for one reason, each put as a question for the standard's owner (1.9.7)",
       "session": {
         "allow": ["forecast *"],
-        "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed."
+        "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed.",
+        "reads": ["normal *"]
       }
     },
     {
@@ -936,7 +974,8 @@
           "claims due", "claims due *", "claims brief", "claims brief *", "sensitivity *", "exits", "exits list",
           "exits list *", "exits due", "exits due *", "exits brief"
         ],
-        "allow_why": "The vendor evaluation desk's reading commands, and the claims log's and the exit-plan register's list, due, and brief; the rest change an evaluation, the claims log, or the register in the library, or write a file you name, so Claude Code asks."
+        "allow_why": "The vendor evaluation desk's reading commands, and the claims log's and the exit-plan register's list, due, and brief; the rest change an evaluation, the claims log, or the register in the library, or write a file you name, so Claude Code asks.",
+        "reads": ["rests *"]
       }
     },
     {
@@ -1029,7 +1068,10 @@
       "area": "arch",
       "help": "Open-question tracker per project: extract questions from drafts and notes, draft messages by owner (never sent), record answers (`--by ROLE` for who actually answered), show where each answer goes. `map` is the contact map by role (who answers what, how fast, and the questions that went to the wrong team first); `route TEXT` says which role to ask; `register` lists every open question across the projects with its owner, wait, and what it holds up, and `--chase` drafts one message per owner role (never sent); `sync` checks the tracker, the drafts' open-questions section, and the open-questions document agree (exit 1 when they don't, so a build can stop on it); `sections` shows which parts of a design can't be finished yet, whose answer each waits for, and since when (1.9.6)",
       "session": {
-        "allow": ["list *", "due *", "apply *", "map", "map *", "route *", "sync *", "register", "register *", "sections", "sections *"],
+        "allow": [
+          "list *", "due *", "apply *", "map", "map *", "route *", "sync *", "register", "register *", "sections",
+          "sections *"
+        ],
         "allow_why": "Its reading commands (map --write saves only Kit's own contact map; sync only reads; register --write and --chase save only Kit's own briefs, drafts never sent); extract, ask, answer, and status change the tracker only with --write, so Claude Code asks."
       }
     },
@@ -1048,7 +1090,8 @@
       "help": "Holes across a project's documents: TBDs, owners given as a person's name or address instead of a role, risks with no owner, and which of them another document already settles (a TBD answered elsewhere, a risk's owner in another draft). Reads the newest version of each draft in the project, or the files you name; `--write` saves the report in the project's reviews/ (`--json`). Exit 1 when it finds any; `quiet OLD-SYSTEM-DOC REQUIREMENTS-DOC` lists the jobs, feeds, reports, and housekeeping the old system's document describes that the requirements never mention (1.9.7)",
       "session": {
         "allow": ["*"],
-        "allow_why": "It reads the project's drafts and writes only its own report in the project's reviews/."
+        "allow_why": "It reads the project's drafts and writes only its own report in the project's reviews/.",
+        "reads": ["quiet *"]
       }
     },
     {
@@ -1087,7 +1130,8 @@
       "help": "End-of-support early warning from an inventory and sourced dates: past, extended (inside paid extended support), urgent, warning; a data-quality section; `--import` turns a CMDB export into the inventory; `standards` finds what cites a standard's old version, and `retire` follows a service until nothing uses it (1.9.2); `used` keeps a standard's first real use, and `unused` the ones nobody has used in two cycles (1.9.3); `reports` asks whether anyone uses a report: what was done because of each, and the long-running ones with nothing to show; retiring one waits for every reader (1.9.7)",
       "session": {
         "allow": ["standards", "standards *", "retire", "retire *", "used *", "unused"],
-        "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed."
+        "allow_why": "They read, or keep Kit's own records; nothing is sent, and no document is changed.",
+        "reads": ["reports"]
       },
       "changes": {
         "standards": "the standards kept",
@@ -1143,15 +1187,21 @@
     {
       "name": "kit-project",
       "area": "arch",
-      "help": "Creates a project's folder skeleton by type (dry run unless `--yes`); `pack` puts a closed project in one zip that reads without Kit (1.9.2); `alias` ties another name to one project only; `slipped` keeps what crossed each milestone unfinished, and the kinds that do every time (1.9.7)",
+      "help": "Creates a project's folder skeleton by type (dry run unless `--yes`); `pack` puts a closed project in one zip that reads without Kit (1.9.2); `alias` ties another name to one project only; `slipped` keeps what crossed each milestone unfinished, and the kinds that do every time (1.9.7); `quiet \"WORDS\"` is the way back into a project that went quiet: where it stopped, its last document and status note, what's still waiting on it, and its last decision (1.9.8)",
       "changes": {
         "pack": "a zip in the library's archive"
+      },
+      "session": {
+        "reads": ["aliases *", "slipped", "quiet *"]
       }
     },
     {
       "name": "kit-quality",
       "area": "arch",
-      "help": "Recurring review findings become proposed lessons and template changes; `ask KIND` gives one short question for feedback on each kind of deliverable, `heard` keeps the answers, and `asks` shows what keeps coming up (1.9.7)"
+      "help": "Recurring review findings become proposed lessons and template changes; `ask KIND` gives one short question for feedback on each kind of deliverable, `heard` keeps the answers, and `asks` shows what keeps coming up (1.9.7)",
+      "session": {
+        "reads": ["asks"]
+      }
     },
     {
       "name": "kit-team",
@@ -1209,7 +1259,7 @@
     {
       "name": "kit-homelab",
       "area": "models",
-      "help": "The home lab desk: each machine's GPUs, drivers, the models installed, and what it serves at which address; `check` asks each service what it serves (your own addresses only), `drivers` flags a driver behind the newest known (`drivers refresh` looks up ROCm's), and `kit-model` checks Kit's local model address in models.json against the lab, with `--apply` to change it (backed up first); the weekly review lists services down, driver updates, and an address out of date. Personal; kept out of git, never texted; `speed` keeps what you've measured, and `best` says which machine suits which model or job (1.9.1); `draw` sets the machines' power, heat, and noise against the room's circuit and cooling; `trial MODEL JOB good, ok, or poor` and `trials` say which model did best at each kind of work, by your own trials (1.9.7)",
+      "help": "The home lab desk: each machine's GPUs, drivers, the models installed, and what it serves at which address; `check` asks each service what it serves (your own addresses only), `drivers` flags a driver behind the newest known (`drivers refresh` looks up ROCm's), and `kit-model` checks Kit's local model address in models.json against the lab, with `--apply` to change it (backed up first); the weekly review lists services down, driver updates, and an address out of date. Personal; kept out of git, never texted; `speed` keeps what you've measured, and `best` says which machine suits which model or job (1.9.1); `draw` sets the machines' power, heat, and noise against the room's circuit and cooling; `trial MODEL JOB good, ok, or poor` and `trials` say which model did best at each kind of work, by your own trials (1.9.7); a machine's note can't hold a key, a token, or a password: it's refused, with where a secret belongs (1.9.8)",
       "changes": {
         "add": "the lab list",
         "set": "the lab list",
@@ -1226,7 +1276,8 @@
         "allow": ["", "list", "list *", "check", "check *", "drivers", "kit-model", "best", "best *"],
         "allow_why": "It reads the lab list and asks your own services what they serve; check keeps their answers.",
         "ask": ["kit-model --apply", "kit-model --apply *"],
-        "ask_why": "kit-model --apply changes models.json, so it asks."
+        "ask_why": "kit-model --apply changes models.json, so it asks.",
+        "reads": ["draw", "trials *"]
       }
     },
     {
@@ -1241,7 +1292,8 @@
         "allow": ["status", "status *", "report", "report *", "brief", "brief *"],
         "allow_why": "status asks each lane's address what it serves; report and brief read the month's ledger.",
         "ask": ["run *", "transcribe *"],
-        "ask_why": "run and transcribe send text or audio to a model outside Claude, so each asks."
+        "ask_why": "run and transcribe send text or audio to a model outside Claude, so each asks.",
+        "reads": ["sent *"]
       }
     },
     {
@@ -1300,15 +1352,16 @@
     {
       "name": "kit-permissions",
       "area": "ops",
-      "help": "What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it; `drift` checks that every ask rule still fires when its command is chained or wrapped and that no allow rule lets one through (a model of Claude Code's matching; the installers run it last); `changes` lists the Claude Code rules the last install added, retired, or kept, and the tools the new-tool alarm holds. Read only; `prune` (1.8.49) lists the allow rules nothing has used in 90 days and the ones broader than what was ever run, and takes out the ones you say; `tidy` (1.9.5) reads your allow list over for rules another one covers, and can't change one",
+      "help": "What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it; `drift` checks that every ask rule still fires when its command is chained or wrapped and that no allow rule lets one through (a model of Claude Code's matching; the installers run it last); `changes` lists the Claude Code rules the last install added, retired, or kept, and the tools the new-tool alarm holds. Read only; `prune` (1.8.49) lists the allow rules nothing has used in 90 days and the ones broader than what was ever run, and takes out the ones you say; `tidy` (1.9.5) reads your allow list over for rules another one covers, and can't change one; `reading` lists the forms of Kit's commands that only read and would still ask first, with the rule for each, and `reading --add N --yes` adds the ones you choose after a copy of settings.json (1.9.8)",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "It reads the config, Kit's folder, and these settings; taking rules out with prune --remove asks.",
-        "ask": ["prune *--remove*"],
-        "ask_why": "It takes allow rules out of Claude Code's settings."
+        "allow_why": "It reads the config, Kit's folder, and these settings; taking rules out with prune --remove, and adding them with reading --add, asks.",
+        "ask": ["prune *--remove*", "reading *--add*"],
+        "ask_why": "It takes allow rules out of Claude Code's settings, or adds them."
       },
       "changes": {
-        "prune": "Claude Code's allow rules"
+        "prune": "Claude Code's allow rules",
+        "reading": "Claude Code's allow rules"
       }
     },
     {
@@ -1324,18 +1377,22 @@
     {
       "name": "kit-ppmx",
       "area": "ops",
-      "help": "PPM Express from Claude Code or Claude Desktop, on macOS or Windows: reads portfolios, projects, tasks, key dates, deliverables, ideas, and resources (with \"me\" in person filters, and `list_my_work` for your own tasks and deliverables across projects), and creates or updates them, asking you before each change (confirmed against the live API on 02-Nov-2026). `serve` (the MCP server), `check`, `tools`, `call`, `desktop` (adds it to Claude Desktop), and `setup` (the steps, changing nothing). `pulse`: the portfolio pulse (projects turned At Risk or Critical, key dates slipped or coming due, what changed since last week), in Monday's brief with `PPMX_PULSE=\"on\"`. `actions`: meeting actions from the scribe's minutes as proposed tasks to create or update, each made only on your yes, one at a time (`actions apply N`). The same package runs as a team service on OpenShift: `shared/ppmx/openshift/INSTALL.md`",
+      "help": "PPM Express from Claude Code or Claude Desktop, on macOS or Windows: reads portfolios, projects, tasks, key dates, deliverables, ideas, and resources (with \"me\" in person filters, and `list_my_work` for your own tasks and deliverables across projects), and creates or updates them, asking you before each change (confirmed against the live API on 02-Nov-2026). `serve` (the MCP server), `check`, `tools`, `call`, `desktop` (adds it to Claude Desktop), and `setup` (the steps, changing nothing). `pulse`: the portfolio pulse (projects turned At Risk or Critical, key dates slipped or coming due, what changed since last week), in Monday's brief with `PPMX_PULSE=\"on\"`. `actions`: meeting actions from the scribe's minutes as proposed tasks to create or update, each made only on your yes, one at a time (`actions apply N`). The same package runs as a team service on OpenShift: `shared/ppmx/openshift/INSTALL.md`. `still` (1.9.8): projects reported fine for weeks whose status, progress, and dates haven't moved, set beside your own folder, to-dos, and tickets for the same weeks, from the saved pulse snapshots",
       "session": {
         "allow": ["check", "check *", "tools", "tools *", "setup", "setup *", "pulse", "pulse *", "actions", "actions *"],
         "allow_why": "The connection check, the tool list, and the setup steps change nothing; the portfolio pulse and the proposals for meeting actions only read PPM Express.",
         "ask": ["call *", "desktop", "desktop *", "actions apply *"],
-        "ask_why": "A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's proposal changes PPM Express, so it asks every time, one proposal at a time."
+        "ask_why": "A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's proposal changes PPM Express, so it asks every time, one proposal at a time.",
+        "reads": ["still *"]
       }
     },
     {
       "name": "kit-backup",
       "area": "ops",
-      "help": "Checked archive of Kit's folder and history to a folder you choose (local or shared), encrypted on request; `verify`, `restore`; `offsite` copies the newest checked backup to a folder off this computer and re-checks the copies there (BACKUP_OFFSITE); `rehearse` (1.8.42) restores the newest backup into a throwaway folder, checks what came back against your Kit (files, to-do list, ledgers, history: counts only), and deletes the folder; the backup job does it every BACKUP_REHEARSE_DAYS (30) and the weekly review says how it went; `card` is one printed page for the day this computer is lost: where the backups are, the steps to a working Kit, and what to sign in to again, with no passwords (1.9.1); `behind` is what the backup hasn't got yet: the records added or changed since the last backup that checked out, by desk; names and counts, never contents (1.9.7)"
+      "help": "Checked archive of Kit's folder and history to a folder you choose (local or shared), encrypted on request; `verify`, `restore`; `offsite` copies the newest checked backup to a folder off this computer and re-checks the copies there (BACKUP_OFFSITE); `rehearse` (1.8.42) restores the newest backup into a throwaway folder, checks what came back against your Kit (files, to-do list, ledgers, history: counts only), and deletes the folder; the backup job does it every BACKUP_REHEARSE_DAYS (30) and the weekly review says how it went; `card` is one printed page for the day this computer is lost: where the backups are, the steps to a working Kit, and what to sign in to again, with no passwords (1.9.1); `behind` is what the backup hasn't got yet: the records added or changed since the last backup that checked out, by desk; names and counts, never contents (1.9.7)",
+      "session": {
+        "reads": ["behind *"]
+      }
     },
     {
       "name": "kit-selftest",
@@ -1490,7 +1547,8 @@
           "", "waits", "waits *", "wasted", "wasted *", "run *", "follow", "follow *", "stop", "stop morning", "life",
           "life *", "missed"
         ],
-        "allow_why": "It reads Kit's logs; `run` refuses any command Claude Code would ask about first, by your own settings, and anything that isn't one of Kit's."
+        "allow_why": "It reads Kit's logs; `run` refuses any command Claude Code would ask about first, by your own settings, and anything that isn't one of Kit's.",
+        "reads": ["stopped", "stopped --json"]
       }
     },
     {
@@ -1551,7 +1609,8 @@
       "help": "Decisions waiting, one page: commitments to confirm, meeting actions, tools the new-tool alarm holds, ledgers Kit can't read, texts held or not sent, text-back changes waiting for a code, lessons, and brief tuning, each with the command that settles it (briefs/decisions-waiting.md); nothing is settled here; `short` (1.8.48) is the decisions-only brief: just what needs a yes, a no, or a date from you, a line each; `three` is the three most useful of them today, which the morning brief asks instead of a count (1.9.6); `told` shows each waiting decision as a text, as JSON, on the page, and out loud, from the same words, and exits 1 when a telling drops or changes them (1.9.7)",
       "session": {
         "allow": ["", "*"],
-        "allow_why": "It reads the desks and writes only its own page in briefs/."
+        "allow_why": "It reads the desks and writes only its own page in briefs/.",
+        "reads": ["told"]
       }
     },
     {
@@ -1643,7 +1702,7 @@
     {
       "name": "kit-wrap",
       "area": "ops",
-      "help": "The end-of-day wrap from Kit's files with no model call: what got done, what moves to the next working day, and that day's first meeting and what it needs (related to-dos, pending actions, a pre-read, where it is), and the session journal (kit-sessions; WRAP_SESSIONS); the one thing to start on next, with its document and where you stopped (1.8.47; WRAP_START); a five-minute walk-through before you close (1.8.40; WRAP_UNFINISHED): follow-ups not yet filed, promises not settled, and drafts waiting on a decision; hooks in `.install/wrap.d/` add your own sections; `first` leaves the one thing you'll need first tomorrow, on top of the brief (1.9.6); a hook's \"Text:\" line that says why or where, or carries a long number, is kept out of the text and named on the wrap's page (1.9.7)",
+      "help": "The end-of-day wrap from Kit's files with no model call: what got done, what moves to the next working day, and that day's first meeting and what it needs (related to-dos, pending actions, a pre-read, where it is), and the session journal (kit-sessions; WRAP_SESSIONS); the one thing to start on next, with its document and where you stopped (1.8.47; WRAP_START); a five-minute walk-through before you close (1.8.40; WRAP_UNFINISHED): follow-ups not yet filed, promises not settled, and drafts waiting on a decision; hooks in `.install/wrap.d/` add your own sections; `first` leaves the one thing you'll need first tomorrow, on top of the brief (1.9.6); a hook's \"Text:\" line that says why or where, or carries a long number, is kept out of the text and named on the wrap's page (1.9.7); the evening wrap ends with what to carry tomorrow (WRAP_CARRY; 1.9.8)",
       "session": {
         "allow": ["", "*"],
         "allow_why": "The end-of-day wrap reads Kit's files and writes only its own wrap file."
@@ -1732,7 +1791,8 @@
       },
       "session": {
         "allow": ["", "show *", "page", "brief"],
-        "allow_why": "It reads names, counts, dates, and settings, never what's in a file."
+        "allow_why": "It reads names, counts, dates, and settings, never what's in a file.",
+        "reads": ["places", "places check *"]
       }
     },
     {
@@ -1747,10 +1807,11 @@
     {
       "name": "kit-expiry",
       "area": "ops",
-      "help": "Everything that expires (tokens, logins, domains, certificates), soonest first, from `expiry.json`; the health check warns before each is due. Connector tokens' dates come from their Keychain entries' metadata, by name only (`tokens --add` tracks every credential the connectors name), and the brief warns before Jira, Confluence, or PPM Express tokens lapse; `year` puts a year of money dates on one page, the heavy months marked, and `cost` says what each one costs (1.9.1); `lumps` lays income that comes in lumps over the year's dated bills, with the thin months; `benefits` is what runs out this year unused, with the last day and the form each needs; `trip --back DATE` checks that licenses, passports, and cards are still good on the day you return (1.9.7)",
+      "help": "Everything that expires (tokens, logins, domains, certificates), soonest first, from `expiry.json`; the health check warns before each is due. Connector tokens' dates come from their Keychain entries' metadata, by name only (`tokens --add` tracks every credential the connectors name), and the brief warns before Jira, Confluence, or PPM Express tokens lapse; `year` puts a year of money dates on one page, the heavy months marked, and `cost` says what each one costs (1.9.1); `lumps` lays income that comes in lumps over the year's dated bills, with the thin months; `benefits` is what runs out this year unused, with the last day and the form each needs; `trip --back DATE` checks that licenses, passports, and cards are still good on the day you return (1.9.7); what you paid is kept in money/amounts.json, which texts and chats can't read, not in the renewals list (1.9.8)",
       "session": {
         "allow": ["*"],
-        "allow_why": "Kit's own renewals list: Kit keeps its own notes without prompting."
+        "allow_why": "Kit's own renewals list: Kit keeps its own notes without prompting.",
+        "reads": ["benefits", "lumps", "trip *"]
       },
       "changes": "the renewals list"
     },
@@ -1828,7 +1889,10 @@
     {
       "name": "kit-version",
       "area": "ops",
-      "help": "Installed version and commit, and whether GitHub is ahead; `python` keeps the day you set for Kit to stop supporting Python 3.8, and what it would gain (1.9.7)"
+      "help": "Installed version and commit, and whether GitHub is ahead; `python` keeps the day you set for Kit to stop supporting Python 3.8, and what it would gain (1.9.7)",
+      "session": {
+        "reads": ["python", "python --json"]
+      }
     },
     {
       "name": "kit-schema",
@@ -1842,13 +1906,14 @@
     {
       "name": "kit-commands",
       "area": "ops",
-      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge; `needs NAME` (1.8.48) lists what one command needs, read from its code: files, settings, programs, and the ones it can do without; `contracts` (1.8.49) runs an example of every JSON answer another command reads, and says when one stops keeping its promise; `retire` (1.9.0) reports what could go: commands that read as if they do the same job, ones nobody and nothing has called lately, and hooks that never have anything to say, with an alias and a grace period proposed for each; `desk` makes a new private desk: its command, folder, brief line, test, and place on the privacy map (1.9.2); `cost` counts what a command takes to keep (1.9.3); `examples` holds the manuals against the commands, `slow` times them, and `handbook` moves a desk's part of KIT.md to its own page (1.9.5); `meet` offers one command a week you've never run that fits your list; `firstmonth` follows a new command's first month (use, errors, work put back) and `verdict NAME keep, change, or drop` keeps yours; `word OLD NEW` shows every line of Kit's help with another word tried in it, changing nothing (1.9.7)",
+      "help": "Kit's command registry (`shared/commands.json`): `list` prints these tables, `show NAME` one command's platforms, PATH, and permission rules with why; `check` (GitHub's checks run it) fails when the registry, `shared/bin`, and the lists written from it disagree; in a clone, `sync` writes the README's tables, the installers' command lists, and the permission rules from it; `usage` counts which Kit commands you ran in a month (from Claude Code's sessions and your timed terminal history) and lists the ones you haven't used, by area, as candidates to retire or merge; `needs NAME` (1.8.48) lists what one command needs, read from its code: files, settings, programs, and the ones it can do without; `contracts` (1.8.49) runs an example of every JSON answer another command reads, and says when one stops keeping its promise; `retire` (1.9.0) reports what could go: commands that read as if they do the same job, ones nobody and nothing has called lately, and hooks that never have anything to say, with an alias and a grace period proposed for each; `desk` makes a new private desk: its command, folder, brief line, test, and place on the privacy map (1.9.2); `cost` counts what a command takes to keep (1.9.3); `examples` holds the manuals against the commands, `slow` times them, and `handbook` moves a desk's part of KIT.md to its own page (1.9.5); `meet` offers one command a week you've never run that fits your list; `firstmonth` follows a new command's first month (use, errors, work put back) and `verdict NAME keep, change, or drop` keeps yours; `word OLD NEW` shows every line of Kit's help with another word tried in it, changing nothing (1.9.7); `leaves [NAME]` says what each command leaves behind if it's stopped part-way: the records it replaces in one step, and any it writes in place (1.9.8)",
       "session": {
         "allow": [
           "", "list", "list *", "show *", "check", "check *", "usage", "usage *", "cost *", "contracts", "retire",
           "retire *", "examples", "slow", "slow *", "handbook"
         ],
-        "allow_why": "Listing, showing, checking, and the usage report only read the registry, the files written from it, and your session and shell history; sync writes a clone's files, so Claude Code asks."
+        "allow_why": "Listing, showing, checking, and the usage report only read the registry, the files written from it, and your session and shell history; sync writes a clone's files, so Claude Code asks.",
+        "reads": ["firstmonth *", "meet", "meet --next", "meet --brief", "word *", "leaves", "leaves *"]
       },
       "changes": {
         "desk": "a new desk's files",
@@ -1859,7 +1924,10 @@
       "name": "kit-release",
       "area": "ops",
       "path": false,
-      "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; `--publish` then scans the outgoing commits for secrets (your own scan with RELEASE_SCAN_CMD, or the built-in patterns and RELEASE_SCAN_PATTERNS), pushes the branch (RELEASE_PUSH_CMD, or git push), waits for GitHub's checks on it when RELEASE_CHECKS is wait (1.8.47), and only then the tag, and makes the GitHub release with the zip and its notes (gh); `--publish-only` publishes a release already cut, and run again after a step failed it picks up where it stopped: it checks the remote and does only the missing steps, with the branch, the tag, and the release in the same repository (1.8.41). Without them it never pushes. `check` tries what's committed the way GitHub does, in a clean copy, before anything is pushed (the checks, the PPM Express server by itself, and the tests here, on 3.8, and as Windows reads text), and `VERSION --check --publish` cuts nothing when it doesn't pass (1.9.4); `--sign` (RELEASE_SIGN) or `--sign-with HOW` signs the zip with any certificate you have (kit-sign), and the release carries the signature. Version claims between Kits (1.8.33): `claim [VERSION]` claims the next version (or one you name) on the shared remote before you build it, without force, so two Kits can't both cut it; `claims` lists them, `next` gives the next free one, `unclaim VERSION --yes` gives one back; a cut or a publish stops on another Kit's claim (RELEASE_CLAIMS); `sure` says how sure a release is by what you do with Kit: the commands a test tries, the ones tried with a stand-in for an outside program, and the ones no test names (1.9.7)"
+      "help": "For maintainers, from a clone: bumps VERSION, dates the CHANGELOG heading and the docs' version rows, commits, tags, builds the release zip, and prints its SHA-256 in one step; `--publish` then scans the outgoing commits for secrets (your own scan with RELEASE_SCAN_CMD, or the built-in patterns and RELEASE_SCAN_PATTERNS), pushes the branch (RELEASE_PUSH_CMD, or git push), waits for GitHub's checks on it when RELEASE_CHECKS is wait (1.8.47), and only then the tag, and makes the GitHub release with the zip and its notes (gh); `--publish-only` publishes a release already cut, and run again after a step failed it picks up where it stopped: it checks the remote and does only the missing steps, with the branch, the tag, and the release in the same repository (1.8.41). Without them it never pushes. `check` tries what's committed the way GitHub does, in a clean copy, before anything is pushed (the checks, the PPM Express server by itself, and the tests here, on 3.8, and as Windows reads text), and `VERSION --check --publish` cuts nothing when it doesn't pass (1.9.4); `--sign` (RELEASE_SIGN) or `--sign-with HOW` signs the zip with any certificate you have (kit-sign), and the release carries the signature. Version claims between Kits (1.8.33): `claim [VERSION]` claims the next version (or one you name) on the shared remote before you build it, without force, so two Kits can't both cut it; `claims` lists them, `next` gives the next free one, `unclaim VERSION --yes` gives one back; a cut or a publish stops on another Kit's claim (RELEASE_CLAIMS); `sure` says how sure a release is by what you do with Kit: the commands a test tries, the ones tried with a stand-in for an outside program, and the ones no test names (1.9.7)",
+      "session": {
+        "reads": ["sure *"]
+      }
     },
     {
       "name": "kit-sign",
@@ -1920,7 +1988,7 @@
       "name": "kit-briefprep",
       "area": "internal",
       "path": false,
-      "help": "The runner's three calls for Kit's own parts of the brief: `before` (what changed, texts that didn't go, decisions waiting, brief tuning, the sent-text audit, the principles waived most, settled queue items dropped, and in the weekly review the time map, the architecture radar, vendor exit plans, and the CMDB counts that drifted), `after-model` (\"Not in this brief\" and the audience preview), and `delivered` (the state the next brief compares with)",
+      "help": "The runner's three calls for Kit's own parts of the brief: `before` (what changed, texts that didn't go, decisions waiting, brief tuning, the sent-text audit, the principles waived most, settled queue items dropped, and in the weekly review the time map, the architecture radar, vendor exit plans, and the CMDB counts that drifted), `after-model` (\"Not in this brief\" and the audience preview), and `delivered` (the state the next brief compares with); `reuse` keeps a section that hasn't changed since yesterday instead of making it again, `ahead` reads the calendar and the inbox before the model starts, and `reads` says when each part was read (1.9.8)",
       "changes": "the brief's extra sections, Kit's brief state, and (with QUEUE_AUTO on) settled queue items"
     }
   ]

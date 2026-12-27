@@ -148,6 +148,13 @@
    "files": {"cal.json": "[]", "QUEUE.md": "# Queue\n\n## Sam\n\n- [ ] **Send the cutover plan** ~20h [work]: due 12-Jan-2027\n- [ ] **Write it up** ~2h [unbroken]: due 12-Jan-2027\n\n## Done\n"},
    "exits": [0],
    "shape": {"after": "number", "day": "text", "free": "number", "load": "number", "moves": [{"minutes": "number", "n": "number", "title": "text", "to": "text"}], "over": "number", "overdue": "number", "unbroken": [{"at": "nothing", "longest_open": "nothing", "minutes": "number", "n": "number", "next": "nothing", "title": "text"}], "usable": "number"}
+  },
+  {
+   "name": "the reading forms that would still ask, for an install's report",
+   "run": ["kit-permissions", "reading", "--json"],
+   "files": {"../home/.claude/settings.json": "{\"permissions\": {\"allow\": [\"Bash(kit-lent *)\"], \"ask\": [], \"deny\": []}}\n"},
+   "exits": [0],
+   "shape": {"ask": [{"n": "number", "rule": "text"}], "covered": "number", "declined": [], "forms": "number", "unreadable": [], "yours": []}
   }
  ]
 }

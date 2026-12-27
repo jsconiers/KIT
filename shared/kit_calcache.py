@@ -18,7 +18,6 @@ import datetime as dt
 import json
 import os
 import pathlib
-import subprocess
 import kit_save
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
@@ -33,13 +32,14 @@ def run_calendar(cmd, timeout=120):
     """One run of the calendar command: ("events", [events]), ("empty", []), or ("failed", why). A command that
     exits non-zero, prints nothing, or prints something other than a JSON list has failed: it's never read as a
     day with no meetings (1.8.27). The dashboard and kit-degraded both go by it."""
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except (OSError, ValueError, subprocess.SubprocessError) as ex:
-        return "failed", f"the calendar command didn't answer ({type(ex).__name__})"
-    if r.returncode != 0:
-        return "failed", f"the calendar command failed (exit {r.returncode})"
-    out = (r.stdout or "").strip()
+    import kit_call
+    try:                                                 # the one caller (1.9.8)
+        r = kit_call.ran(cmd, timeout, "the calendar command")
+    except (kit_call.Failed, ValueError, TypeError) as ex:
+        return "failed", f"the calendar command didn't answer ({ex if isinstance(ex, kit_call.Failed) else type(ex).__name__})"
+    if r.code != 0:
+        return "failed", f"the calendar command failed (exit {r.code})"
+    out = (r.out or "").strip()
     if not out:
         return "failed", "the calendar command printed nothing"
     try:

@@ -16,6 +16,8 @@ import re
 import sqlite3
 
 import kit_desk as desk
+import kit_same
+from kit_same import person as key  # a number or an address as the one person it reaches (kit_same since 1.9.8)
 
 APPLE = dt.datetime(2001, 1, 1)
 ASKS = re.compile(r"(?i)\?|\b(?:let me know|call me|text me|when you (?:can|get)|can you|could you|are you|do you|did you|will you|what time|please)\b")
@@ -81,14 +83,16 @@ def threads(db, now, days=2, most=30):
             age = (now - first).total_seconds() / 86400
             if days <= age <= most and (who not in out or first < out[who][0]):
                 out[who] = (first, len(theirs))
+                handles = sorted({w for _c, w in theirs_chats})
+                JOINED[who] = (len(theirs_chats), kit_same.people(handles[0], handles[-1]) if len(theirs_chats) > 1 else "")
     finally:
         con.close()
     return sorted(((w, t, n) for w, (t, n) in out.items()), key=lambda r: r[1])
 
 
-def key(handle):
-    d = re.sub(r"\D", "", handle)
-    return handle.lower() if "@" in handle else d[-10:]
+JOINED = {}        # handle: (how many conversations were read as one, why), from the last threads() (1.9.8: the screen says why)
+
+
 
 
 def names(folder):
@@ -131,6 +135,7 @@ def cmd(argv):
     print(f"Waiting for an answer from you ({len(rows)}):")
     for h, t, _n in rows:
         name = who.get(key(h)) or ("a number ending " + key(h)[-4:] if "@" not in h else "an address that isn't in your contacts")
-        print(f"  {name}: {desk.plural(max(1, int((now - t).total_seconds() // 86400)), 'day')}")
+        n, same = JOINED.get(h, (1, ""))
+        print(f"  {name}: {desk.plural(max(1, int((now - t).total_seconds() // 86400)), 'day')}" + (f" ({n} conversations read as one: {same})" if n > 1 and same else ""))
     print("Names only. What they asked stays in Messages.")
     return 0

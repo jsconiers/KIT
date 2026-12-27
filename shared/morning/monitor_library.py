@@ -89,7 +89,7 @@ def setup(kit):
         label, rest = bm.group(1).strip().rstrip(":"), bm.group(2)
         idx = re.search(r"index\s+`([^`]+)`", rest)
         folders = [p for p in paths_in(rest) if not (idx and p == idx.group(1))]
-        short = re.split(r"[\s(]", label, 1)[0]
+        short = re.split(r"[\s(]", label, maxsplit=1)[0]
         index = idx.group(1) if idx else ({"gds": "published/gds-index.md", "ia": "published/ia-index.md"}
                                           .get(short.lower()))
         if not index:

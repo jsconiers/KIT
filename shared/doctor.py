@@ -815,14 +815,10 @@ def check_phone():
 
 def check_reliability():
     """Scheduled-run reliability (kit-reliability): warn on any alert."""
-    import importlib.machinery, importlib.util
     path = KIT / ".install/shared/bin/kit-reliability"
     if not path.exists():
         return
-    loader = importlib.machinery.SourceFileLoader("kit_reliability", str(path))
-    spec = importlib.util.spec_from_loader("kit_reliability", loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
+    import kit_reliability as mod                 # the command's working parts, from their own module (1.9.8)
     rep = mod.analyse()
     alerts = rep["alerts"]
     w = rep["windows"]["7"]

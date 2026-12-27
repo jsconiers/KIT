@@ -187,12 +187,12 @@ def cmd_accept(a, state):
         print(f"and add @{path.name} to lessons/INDEX.md. Nothing changed; add --yes to accept it.")
         return 0
     LESSONS.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    kit_save.text(path, text)                             # one step each: a stop halfway leaves the old index (1.9.8)
     index = LESSONS / "INDEX.md"
     lines = index.read_text(encoding="utf-8").splitlines() if index.exists() else ["# Lessons", ""]
     if f"@{path.name}" not in (ln.strip() for ln in lines):
         lines.append(f"@{path.name}")
-        index.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+        kit_save.text(index, "\n".join(lines).rstrip("\n") + "\n")
     state["decisions"][x["rec"]["id"]] = {"decision": "accepted", "when": today().isoformat(),
                                           "digest": digest(x["rec"]), "file": f"lessons/{path.name}",
                                           "kit_id": x["rec"]["kit_id"],

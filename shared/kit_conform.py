@@ -88,19 +88,21 @@ def sentences(blocks):
         parts = [b.text] if b.kind == "row" else (dtx.sentences(b.text) or [b.text])
         for s in parts:
             s = " ".join(s.replace("|", " ").split())
-            if len(s) >= 12:
+            if len(s) >= 12 or b.kind == "row" and len(s) >= 5:      # a table row is as short as "RTO | 8 hours", and it's where the target is (1.9.8)
                 out.append((s, b.section or "the start"))
     return out
 
 
 def metric_values(sents):
-    """{metric: [(value, shown, section)]}."""
+    """{metric: [(value, shown, section)]}. A value the sentence rejects ("rather than an RPO of 1 hour") or gives as how it was
+    ("the RTO was 4 hours in the first draft") isn't one the document commits to (1.9.8; kit_disagree's rule)."""
+    import kit_disagree
     out = {}
     for name, rx, kind, _ in METRICS:
         for s, sec in sents:
             for m in rx.finditer(s):
                 g = [x for x in m.groups() if x]
-                if not g:
+                if not g or not kit_disagree.asserted(s, m.start()) or kit_disagree.PAST.search(m.group(0)):
                     continue
                 if kind == "time":
                     v = _minutes(g[0], g[1] if len(g) > 1 else "minute")

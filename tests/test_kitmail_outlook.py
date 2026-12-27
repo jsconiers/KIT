@@ -740,8 +740,7 @@ try:
     zsh = shutil.which("zsh")
     if zsh:
         plat = INST / "platform/mac/mail"
-        plat.mkdir(parents=True)
-        shutil.copy2(TOOL, plat / "kitmail_outlook.py")
+        kitbase.outlook(plat)
         (INST / "shared/morning").mkdir(parents=True)
         shutil.copy2(REPO / "shared/kit_schema.py", INST / "shared/kit_schema.py")
         kitbase.base(INST / "shared")

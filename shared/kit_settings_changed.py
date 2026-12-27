@@ -61,7 +61,7 @@ def _notes(kit):
             end = raw.find(raw[0], 1)
             rest = raw[end + 1:] if end > 0 else ""
         else:
-            rest = raw[len(re.split(r"\s+#", raw, 1)[0]):] if not raw.startswith("#") else raw
+            rest = raw[len(re.split(r"\s+#", raw, maxsplit=1)[0]):] if not raw.startswith("#") else raw
         note = rest.strip().lstrip("#").strip()
         out[m.group(1)] = note[:200]
     return out

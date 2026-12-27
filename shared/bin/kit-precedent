@@ -20,6 +20,10 @@
   kit-precedent assume "RTO of 24 hours" | assume "RTO" ["24 hours"] [--project P] [--json]
         which documents assume this (1.9.2): the newest version of each in the library, the ones that say it, the ones that say
         another value, by section
+  kit-precedent answers ["SUBJECT"] [--project P] [--all] [--json]
+        the same answer to every team (1.9.8): across the newest version of each document, the questions two of them answer
+        differently (RTO, RPO, availability, support hours, regions, resilience, retention, backups, TLS, AES): each answer and
+        the documents that give it, with the passage. Two systems can rightly differ: it shows where, and you say which matter
 
 It reads the sources listed in memory/context/precedent.md (files, and the markdown and text files
 directly inside listed folders), under the library root that memory/context/library.md names. It
@@ -416,7 +420,7 @@ def closest(a, root, srcs):
 
 
 def main(argv):
-    new = {"assume": "kit_archdocs.cmd_assume"}
+    new = {"assume": "kit_archdocs.cmd_assume", "answers": "kit_disagree.cmd_answers"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

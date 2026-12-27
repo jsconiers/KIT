@@ -81,9 +81,11 @@ def pause(reason, hard, yes):
     body = [reason, f"since {now}"]
     if hard and yes:
         body.append("hard: launchd jobs unloaded")
-    MARKER.write_text("\n".join(body) + "\n", encoding="utf-8")
+    beside = MARKER.with_name(f".{MARKER.name}.{os.getpid()}.tmp")      # written beside it and put in place in one step (1.9.8): a stop mid-write
+    beside.write_text("\n".join(body) + "\n", encoding="utf-8")        # left an empty mark, which reads as a pause with no reason
     if os.name != "nt":
-        os.chmod(MARKER, 0o600)
+        os.chmod(beside, 0o600)
+    os.replace(str(beside), str(MARKER))
     print(f"kit-pause: Kit is paused ({reason}). Scheduled runs and connector calls stop until "
           "kit-pause resume.")
     if hard:

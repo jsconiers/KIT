@@ -41,7 +41,7 @@ def value(raw):
     if raw[:1] in ("\"", "'"):
         end = raw.find(raw[0], 1)
         return raw[1:end] if end > 0 else raw[1:]
-    return re.split(r"\s+#", raw, 1)[0].strip() if not raw.startswith("#") else ""
+    return re.split(r"\s+#", raw, maxsplit=1)[0].strip() if not raw.startswith("#") else ""
 
 
 def parse(text):

@@ -9,7 +9,8 @@
                                    ones tagged [work]; --queue also adds a to-do for each, once per date
   kit-expiry missing               renewals that still need a date
   kit-expiry add NAME [--date YYYY-MM-DD] [--every 1y] [--warn DAYS] [--work] [--kind KIND] [--how TEXT]
-  kit-expiry cost NAME AMOUNT      what it costs each time it comes round (also add ... --cost N) (1.9.1)
+  kit-expiry cost NAME AMOUNT      what it costs each time it comes round (also add ... --cost N) (1.9.1). The amounts are
+                                   kept in money/amounts.json, a folder texted questions and chats can't read (1.9.8)
   kit-expiry year [--from 2027-01] [--write] [--json]
                                    a year of money dates (1.9.1): twelve months of insurance, registrations, taxes, tuition,
                                    and yearly bills, with each month's total and the heavy months marked; and what your own
@@ -89,6 +90,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_amounts  # noqa: E402  (what a renewal costs, kept in money/; 1.9.8)
 import kit_day  # noqa: E402
 import kit_ledger  # noqa: E402
 import kit_secrets  # noqa: E402  (shared/kit_secrets.py: Keychain metadata by name)
@@ -175,13 +177,28 @@ def add_period(d, spec):
 
 
 def load():
-    """What runs out, and when. A file Kit can't read stops the command, with the file as it was (kit_ledger; 1.9.7)."""
-    return kit_ledger.load(LIST, {"warn_days": 30, "items": []}, desk="kit-expiry", for_update=__name__ == "__main__")
+    """What runs out, and when. A file Kit can't read stops the command, with the file as it was (kit_ledger; 1.9.7). What each
+    costs is kept in money/amounts.json, behind the closed folder, and put back into its row here (kit_amounts; 1.9.8)."""
+    cfg = kit_ledger.load(LIST, {"warn_days": 30, "items": []}, desk="kit-expiry", for_update=__name__ == "__main__")
+    return kit_amounts.join(KIT, "expiry.json", cfg)
 
 
 def save(cfg):
     LIST.parent.mkdir(parents=True, exist_ok=True)       # a full disk used to leave half an expiry.tmp behind (1.9.7)
-    kit_ledger.save(LIST, cfg, indent=2, ensure_ascii=True, desk="kit-expiry")
+    kit_ledger.save(LIST, kit_amounts.part(KIT, "expiry.json", cfg), indent=2, ensure_ascii=True, desk="kit-expiry")
+
+
+def amounts_moved(brief=False):
+    """A list from before 1.9.8 still has its costs beside its dates, where a chat can read them: they're moved, and you're told once:
+    here, when you ran the command yourself; in the brief's renewals, when a scheduled run did."""
+    try:
+        kit_amounts.settle(KIT, "expiry.json", LIST, lambda: save(load()))
+    except kit_ledger.LedgerError:
+        return
+    if not brief and not kit_amounts.unattended():
+        line = kit_amounts.tell(KIT)
+        if line:
+            print("kit-expiry: " + line, file=sys.stderr)
 
 
 def find(cfg, name):
@@ -345,6 +362,9 @@ def cmd_brief(argv):
             changed |= queue_todo(item, d, left)
     if changed:
         save(cfg)
+    line = kit_amounts.tell(KIT)                          # 1.9.8: amounts a scheduled run moved behind the closed folder, said once
+    if line:
+        print(line)
     return 0
 
 
@@ -537,6 +557,8 @@ def cmd_tokens(argv):
 
 
 def main(argv):
+    if not (argv and argv[0] in ("--help", "-h", "help")):
+        amounts_moved(brief=argv[:1] == ["brief"])
     if argv and argv[0] == "year":           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk
