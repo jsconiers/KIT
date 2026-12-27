@@ -645,7 +645,8 @@ for f in sorted(list(SHARED.rglob("*.py")) + [x for x in BIN.iterdir() if x.is_f
             if len(node.args) > {"split": 2, "sub": 3, "subn": 3}.get(node.func.attr, 99):
                 bad.append(f"{f.relative_to(REPO)}:{node.lineno}")
 check(not bad, "no call gives maxsplit or count by position (Python 3.13 warns; a later one will refuse)", bad)
-check("5g" in (REPO / ".github/scripts/checks.py").read_text(encoding="utf-8"), "and the checks hold new code to it")
+if (REPO / ".github/scripts/checks.py").exists():                    # the repository's own checks aren't part of an install, where the self-test runs this file too
+    check("5g" in (REPO / ".github/scripts/checks.py").read_text(encoding="utf-8"), "and the checks hold new code to it")
 home, kit = new_kit()
 rc, out, err = run(home, "kit-publish", "--help", PYTHONWARNINGS="error::DeprecationWarning")
 check(rc == 0 and "DeprecationWarning" not in err, "kit-publish starts clean with deprecations made errors", err[-300:])

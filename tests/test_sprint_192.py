@@ -232,20 +232,34 @@ check(rc == 0 and "files/drafts/GDS v1.0.md" in z.namelist() and "quorum" in pag
 t0 = time.monotonic()
 d = kit_pool.run([kit_pool.Task(str(i), lambda left, i=i: (time.sleep(.2), i)[1], "g" if i < 2 else "") for i in range(4)], 4)
 took = time.monotonic() - t0
-check([x.value for x in d] == [0, 1, 2, 3] and .38 < took < .75 and d[1].start >= d[0].took - .02, "four at once, two of them taking turns, the answers in order", took)
+# At once is shown by the tasks' own times, not by how long it all took: a slow machine is late, and still right.
+both = [(a, b) for a, b in ((0, 2), (0, 3), (2, 3)) if d[a].start < d[b].start + d[b].took and d[b].start < d[a].start + d[a].took]
+check([x.value for x in d] == [0, 1, 2, 3] and took > .38 and both and d[1].start >= d[0].start + d[0].took - .001, "four at once, two of them taking turns, the answers in order", (took, [(round(x.start, 3), round(x.took, 3)) for x in d]))
 d = kit_pool.run([kit_pool.Task("a", lambda left: time.sleep(.3)), kit_pool.Task("b", lambda left: 1), kit_pool.Task("c", lambda left: 1 / 0)], 1, .2)
 check(d[1].skipped and d[2].skipped, "one there's no time for is named as skipped")
 check(isinstance(kit_pool.run([kit_pool.Task("c", lambda left: 1 / 0)], 2)[0].error, ZeroDivisionError), "one that fails stops nothing")
 check(kit_pool.jobs(kit, lambda k, d: "off") == 1 and kit_pool.jobs(kit, lambda k, d: "6") == 6, "PARALLEL is a number, or off")
 if os.name != "nt":
+    # Together is shown by the hooks themselves, not by a stopwatch (a slow machine once took 1.71 seconds against a limit of 1.7).
+    # Each notes when it begins and when it ends. One of the first five that finds another still going says so, and the one that asked
+    # to run alone counts who is still going as it begins and as it ends.
+    marks = tmp / "together"
+    marks.mkdir()
+    going = f"$(( $(ls '{marks}' | grep -c '^in-[0-4]$') - $(ls '{marks}' | grep -c '^out-[0-4]$') ))"
     for i in range(6):
-        h = put(f".install/brief.d/1{i}-h", f"#!/bin/sh\n{'# kit-alone' if i == 5 else ''}\nsleep 0.3\necho hook {i} $1\n")
+        if i == 5:
+            body = f"# kit-alone\n: > '{marks}'/alone-began-with-{going}\nsleep 0.3\n: > '{marks}'/alone-ended-with-{going}\n"
+        else:
+            body = (f": > '{marks}'/in-{i}\nn=0\nwhile [ $n -lt 400 ]; do\n  ls '{marks}' | grep -q '^with-' && break\n  for j in 0 1 2 3 4; do\n"
+                    f"    [ $j != {i} ] && [ -e '{marks}'/in-$j ] && [ ! -e '{marks}'/out-$j ] && {{ : > '{marks}'/with-{i}; break 2; }}\n  done\n"
+                    f"  sleep 0.05; n=$((n+1))\ndone\nsleep 0.3\n: > '{marks}'/out-{i}\n")
+        h = put(f".install/brief.d/1{i}-h", f"#!/bin/sh\n{body}echo hook {i} $1\n")
         h.chmod(0o755)
-    t0 = time.monotonic()
     rc, o = run("kit-hooks", "run", "morning", PARALLEL="4")
-    took = time.monotonic() - t0
     tsv = (kit / "briefs/sections-morning.tsv").read_text().splitlines()
-    check(took < 1.7 and [x.split("\t")[0] for x in tsv][:6] == [f"1{i}-h" for i in range(6)] and (kit / "briefs/extra-13-h.txt").read_text() == "hook 3 morning\n", "hooks run together, their record in order", (took, tsv, o))
+    seen = sorted(x.name for x in marks.iterdir())
+    check(any(x.startswith("with-") for x in seen) and {"alone-began-with-0", "alone-ended-with-0"} <= set(seen) and [x.split("\t")[0] for x in tsv][:6] == [f"1{i}-h" for i in range(6)]
+          and (kit / "briefs/extra-13-h.txt").read_text() == "hook 3 morning\n", "hooks run together, their record in order", (seen, tsv, o))
     # the run lock is let go while a text waits for quiet hours to end
     lock = kit / ".install/logs/.run.lock"
     for token, gone in (("mine", True), ("another's", False)):

@@ -5,6 +5,16 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- **A 1.9.8 test that failed where Kit is installed.** `tests/test_sprint_198.py` read one of the repository's own check scripts, which an
+  install doesn't have, so the nightly self-test of an installed Kit called that file failed. It leaves the one check out there, as
+  the 1.9.3 test of the same script does. Nothing Kit does was affected.
+- **A stopwatch in an old test.** A 1.9.2 test showed that the brief's hooks run together by timing the run, and a slow machine once took
+  1.71 seconds against its limit of 1.7. The hooks show it themselves now: one that finds another still going says so, and the one
+  that asked to run alone counts who else is. The test of the lanes beneath them goes by each task's own times in the same way.
+
 ## [1.9.8] - 2026-12-26
 
 ### Added
