@@ -20,7 +20,6 @@ backup is encrypted, how long it's kept, and whether texted questions, chats, an
 come from the code and settings that do the closing, so the map can't drift from them. It reads names, counts, and dates,
 never what's in a file. Your own folders are declared in .install/privacy.json. KIT_DIR sets Kit's folder.
 """
-import datetime as dt
 import json
 import os
 import pathlib
@@ -30,12 +29,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_audience  # noqa: E402
 import kit_ledger  # noqa: E402
 import kit_privacy  # noqa: E402
+import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 
 
 def today():
-    return os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+    return kit_day.today().isoformat()
 
 
 def owner_only(path, text):

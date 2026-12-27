@@ -24,6 +24,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_save  # noqa: E402
+import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 DATA = KIT / ".install/state/storage.json"
@@ -40,7 +41,7 @@ def setting(key, default):
 
 
 def today():
-    return os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+    return kit_day.today().isoformat()
 
 
 def size(p):

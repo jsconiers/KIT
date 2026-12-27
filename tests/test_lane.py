@@ -139,6 +139,7 @@ server.wait()
 PORTFILE.unlink()
 server = subprocess.Popen([sys.executable, str(REPO / "tests/fake_llm_server.py"), str(SCRIPT), str(PORTFILE),
                            str(LOG)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+atexit.register(server.terminate)       # the second server too (1.9.9): the first one's stop was the only one asked for, and this one outlived every run of the test
 for _ in range(100):
     if PORTFILE.exists() and PORTFILE.read_text().strip():
         break

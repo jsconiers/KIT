@@ -9,7 +9,6 @@
 
 Two things are alike when they share most of the words that say what they are (kit_queue's rule for duplicates, looser).
 """
-import datetime as dt
 import json
 import os
 import pathlib
@@ -18,6 +17,7 @@ import statistics
 
 import kit_queue as kq
 import kit_save
+import kit_day
 
 NEED, NEED_WAITS, KEEP, ALIKE = 5, 3, 1000, 0.5
 
@@ -46,7 +46,7 @@ def record(what, took, est=None, waited=None, place=""):
     p = path()
     if p.exists() and not load() and p.stat().st_size > 5:
         raise OSError(f"{p} can't be read, so nothing is added to it")
-    row = {"what": " ".join(what.split())[:160], "took": int(took), "day": (os.environ.get("KIT_TODAY") or dt.date.today().isoformat())}
+    row = {"what": " ".join(what.split())[:160], "took": int(took), "day": (kit_day.today().isoformat())}
     row.update({k: v for k, v in (("est", est), ("waited", waited), ("place", place)) if v})
     rows = (load() + [row])[-KEEP:]
     p.parent.mkdir(parents=True, exist_ok=True)

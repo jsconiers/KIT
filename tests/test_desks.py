@@ -168,7 +168,7 @@ r = run(REPO / "shared/dashboard.py")
 html = (KIT / "dashboard.html").read_text()
 ok('id="recovery"' in html and "none noted yet" in html and "no copies set up" in html,
    "Recovery points: nothing noted yet, and no copies off the computer, both marked", html[-300:])
-_now = _dt.datetime.now().replace(microsecond=0)
+_now = _dt.datetime.now().replace(microsecond=0)   # real clock: a backup's age is counted from the clock's own hour, whatever day the pages are told
 made = _now - _dt.timedelta(hours=3)
 name = f"kit-backup-{made:%Y%m%d-%H%M%S}.tar.gz.enc"
 (logs / "backup-status.json").write_text(json.dumps({"newest": name, "made": made.isoformat(),

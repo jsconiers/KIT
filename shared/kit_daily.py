@@ -33,9 +33,7 @@ def today():
 
 
 def now():
-    if os.environ.get("KIT_NOW"):
-        return dt.datetime.fromisoformat(os.environ["KIT_NOW"])
-    return dt.datetime.now()
+    return kit_day.now()                      # and its one now (1.9.9)
 
 
 def fmt(d):

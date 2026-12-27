@@ -5,6 +5,9 @@
 # Fake Kit and fake claude in a throwaway folder; no web, connector, or model call.
 #   bash tests/test_reg_watch.sh
 set -u
+# run.sh asks the API's address whether there's a connection before every model run (CONNECTION_CHECK). No test may ask a real
+# address (1.9.9: the suite runs with the network taken away), so it's off for every run here.
+export CONNECTION_CHECK=off
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 S="$(mktemp -d)"; trap 'rm -rf "$S"' EXIT
 pass=0; fail=0
@@ -132,10 +135,11 @@ grep -q '"REG_WATCH" "off"' "$P1" && grep -q 'reg_watch.py' "$P1" && ok "run.ps1
 if command -v pwsh >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
   mkdir -p "$S/bin"; cp "$H/.local/bin/claude" "$S/bin/claude"
   runps() { rm -f "$KIT/.install/logs/"*.done "$ARGS"; USERPROFILE="$H" KIT_DIR="$KIT" PATH="$S/bin:$PATH" pwsh -NoProfile -File "$P1" weekly >/dev/null 2>&1; }
-  printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
+  # run.ps1 takes CONNECTION_CHECK from the config alone, so it's turned off there: no test asks a real address (1.9.9).
+  printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\n' > "$M/config"
   runps
   [ -s "$ARGS" ] && ! grep -q "regulatory watch" "$ARGS" && ! grep -qx "WebSearch" "$ARGS" && ok "run.ps1: off by default" || bad "run.ps1 default"
-  printf 'OUTLOOK_CHECK="off"\nREG_WATCH="on"\nREG_WATCH_WHEN="every-run"\n' > "$M/config"
+  printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\nREG_WATCH="on"\nREG_WATCH_WHEN="every-run"\n' > "$M/config"
   runps
   grep -q "Monthly regulatory watch (REG_WATCH is on" "$ARGS" && grep -qx "WebSearch" "$ARGS" && grep -qx "WebFetch" "$ARGS" && grep -qx "Agent" "$ARGS" \
     && ok "run.ps1: on, the brief and the web tools are added" || bad "run.ps1 on"

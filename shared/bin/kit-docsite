@@ -48,6 +48,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-docsite"
 HERE = pathlib.Path(__file__).resolve().parent
@@ -99,8 +101,7 @@ def setting(key, default=""):
 
 
 def today():
-    t = os.environ.get("KIT_TODAY")
-    return dt.date.fromisoformat(t) if t else dt.date.today()
+    return kit_day.today()
 
 
 def fmt(d):
@@ -215,20 +216,20 @@ def refresh_generated(d):
         text = (src_root / s).read_text(encoding="utf-8", errors="replace")
         for rx, rep in rules:
             text = rx.sub(rep, text)
-        (kit_dir / p).write_text(banner(src_root / s, f"Kit {t}") + text, encoding="utf-8")
+        kit_save.text(kit_dir / p, banner(src_root / s, f"Kit {t}") + text)
     lines = [f"---\ntitle: Kit\ntags: [kit, generated]\nowner: Kit\nreviewed: {fmt(today())}\n---\n", "# Kit", "",
              f"Kit's own documentation, copied from `{src_root}` on every build.", ""]
     lines += [f"- [{t}]({p})" for _, p, t in present] or ["No Kit docs were found at that path (DOCSITE_KIT_SRC)."]
-    (kit_dir / "index.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    kit_save.text(kit_dir / "index.md", "\n".join(lines) + "\n")
     gl = KIT / "memory/glossary.md"
     ref = d / "docs/reference"
     ref.mkdir(parents=True, exist_ok=True)
     if gl.is_file():
         body = shared_glossary(gl.read_text(encoding="utf-8", errors="replace"))
         body = re.sub(r"\A# .*\n", "", body)
-        (ref / "glossary.md").write_text(banner(gl, "Glossary") + "# Glossary\n" + body, encoding="utf-8")
+        kit_save.text(ref / "glossary.md", banner(gl, "Glossary") + "# Glossary\n" + body)
     elif not (ref / "glossary.md").exists():
-        (ref / "glossary.md").write_text(banner(gl, "Glossary") + "# Glossary\n\nNo glossary yet.\n", encoding="utf-8")
+        kit_save.text(ref / "glossary.md", banner(gl, "Glossary") + "# Glossary\n\nNo glossary yet.\n")
     return len(present)
 
 
@@ -347,7 +348,7 @@ def cmd_init(a):
                 t = re.sub(r"^owner: OWNER$", lambda m: f"owner: {yaml_scalar(owner)}", t, flags=re.M)
                 t = t.replace("SITE_TITLE", a.title)
             t = t.replace("OWNER", owner).replace("TODAY", fmt(today()))
-            f.write_text(t, encoding="utf-8")
+            kit_save.text(f, t)
     say(f"Started a site in {d}. Next: kit-docsite build --dir {d}")
     say("Set DOCSITE_DIR to this folder (kit-settings) so the other commands find it without --dir.")
     return 0
@@ -368,7 +369,7 @@ def cmd_new(a):
                   count=1, flags=re.M)
     text = re.sub(r"^# How to \.\.\.$", lambda m: f"# {a.title}", text, count=1, flags=re.M)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+    kit_save.text(target, text)
     say(f"Made {target}")
     say("Add it to nav in mkdocs.yml, under its section:\n"
         f"      - {yaml_scalar(a.title)}: {yaml_scalar(a.section + '/' + slug + '.md')}")

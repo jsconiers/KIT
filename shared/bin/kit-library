@@ -38,6 +38,15 @@
                                        what you've already written about it (1.9.8): the search, sorted by what you may do with
                                        each piece for what you're starting: yours to reuse; to cite (in print, handed in once,
                                        or someone else's); written for work. Told from where each is kept; reuse.md adds words
+  kit-library covered "SUBJECT" ... [--no-record]
+                                       from the record (1.9.9): the book ledger (kit-author) says what's in print, and your own
+                                       desks (.install/covered.d/NAME.py, a course desk say) what was really handed in; each line
+                                       says which decided it, and what the record holds that the library doesn't is listed too.
+                                       --no-record goes by where a piece is kept alone
+  kit-library covered "SUBJECT" ... --cite [--style apa|mla|chicago|harvard] [--course CODE]
+                                       cited the way the course asks (1.9.9): for each piece to cite, the citation in the style
+                                       the syllabus names (asked of the course's desk; or --style; or "- style: APA 7" in
+                                       reuse.md), filled from Kit's records, with what they don't hold left blank and marked
   kit-library recent [--days 14] [--in NAME] [--json]
   kit-library output [KIND] [--json]   the output folder (Kit Output), or the folder for one kind
   kit-library deliver FILE... [--kind KIND] [--sub FOLDER] [--name NAME] [--replace] [--no-date]
@@ -104,6 +113,8 @@ from kit_libtext import (DOC_EXTS, EXTRACT_EXTS, HTML_EXTS, LEGACY_EXTS, MAX_CHA
                          TEXT_EXTS, TEXTUTIL_EXTS, WORD_EXTS, NeedsApp, extract, pdf_texts, read_text, redact, rtf_to_text, text_docx, text_epub,
                          text_html, text_legacy, text_odf, text_pptx, text_scriv, text_textutil, text_xlsx, xml_strip)
 import kit_mdtable  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -808,7 +819,7 @@ def cmd_asks(argv):
         q = " ".join(argv[1].split())
         if not kit_libsearch.fts_query(q):
             raise Fail("a question needs a word in it")
-        new = {"q": q, "path": d["path"], "title": d["title"], "added": dt.date.today().isoformat()}
+        new = {"q": q, "path": d["path"], "title": d["title"], "added": kit_day.today().isoformat()}
         same = [i for i, a in enumerate(rows) if a["q"].lower() == q.lower()]
         if same:                              # asked before: it keeps its place, with the document you name now
             rows[same[0]] = new
@@ -1755,7 +1766,7 @@ def cmd_deliver(argv):
         or str((cfg["output"].get("classification") or {}).get(kind, "")).lower() in WORK_CLASSES
     job = OUTBOX / f"{dt.datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     job.mkdir(parents=True)
-    entries, today = [], dt.date.today().isoformat()
+    entries, today = [], kit_day.today().isoformat()
     try:
         for f in argv:
             src = expand(f)
@@ -1780,9 +1791,9 @@ def cmd_deliver(argv):
             else:
                 shutil.copyfile(src, job / f"{stem}{ext}")
                 entries.append({"file": f"{stem}{ext}", "as": f"{stem}{ext}"})
-        (job / "manifest.json").write_text(json.dumps({"kind": kind, "dir": "/".join(parts), "replace": replace,
+        kit_save.text(job / "manifest.json", json.dumps({"kind": kind, "dir": "/".join(parts), "replace": replace,
                                                        "files": entries, "created": time.time(),
-                                                       "no_mirror": no_mirror}, indent=2), encoding="utf-8")
+                                                       "no_mirror": no_mirror}, indent=2))
     except BaseException:
         shutil.rmtree(job, ignore_errors=True)
         raise

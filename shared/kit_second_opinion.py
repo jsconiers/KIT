@@ -68,6 +68,7 @@ import kit_models  # noqa: E402
 import kit_untrusted  # noqa: E402
 import kit_save
 import kit_mdtable
+import kit_day  # noqa: E402
 
 DEFAULTS = {"SECOND_OPINION": "off", "SECOND_OPINION_PROFILE": "second-opinion",
             "SECOND_OPINION_DATA_CLASS": "confidential", "SECOND_OPINION_MAX_CHARS": "200000",
@@ -545,7 +546,7 @@ def audit(entry, kit=None):
     try:
         folder = audit_folder(kit)
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path = folder / f"models-{dt.date.today():%Y-%m}.jsonl"
+        path = folder / f"models-{kit_day.today():%Y-%m}.jsonl"
         new = not path.exists()
         line = {"ts": dt.datetime.now().astimezone().isoformat(timespec="seconds"), **entry}
         with open(path, "a", encoding="utf-8") as f:

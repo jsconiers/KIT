@@ -440,15 +440,13 @@ CALL = re.compile(r"(?i)\b(?:on-?call|escalat\w+|support (?:team|group|desk)|ser
 PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|\+?\d[\d ().-]{7,}\d")
 
 
-def cmd_card(argv):
-    write = desk.flag(argv, "--write")
-    if len(argv) != 1:
-        raise desk.Fail("kit-recovery card DESIGN [--write]")
-    units = list(_units(_blocks(argv[0])))
+def card_text(design):
+    """(the card as Markdown, the parts the design doesn't say) for a design's first hour. The tabletop packet carries it too (1.9.9)."""
+    units = list(_units(_blocks(design)))
     got = {"What users would see": [(w, s) for w, s in units if SEES.search(s)][:5],
            "What to look at first": [(w, s) for w, s in units if LOOK.search(s)][:5],
            "Whom to call, by role": [(w, PERSONAL.sub("[left out]", s)) for w, s in units if CALL.search(s)][:5]}
-    name = pathlib.Path(argv[0]).stem
+    name = pathlib.Path(design).stem
     out, gaps = [f"# The first hour of an outage: {name}", "", f"From the design's own words, {kd.fmt(kd.today())}. A blank is a gap in the design, not in this card.", ""], []
     for head, rows in got.items():
         out += [f"## {head}", ""]
@@ -459,7 +457,15 @@ def cmd_card(argv):
             out += ["- ______________________________ (NOT IN THE DESIGN: fill this in before go-live)"]
         out.append("")
     out += ["Roles only: a name, an address or a number in the design is left out here, and belongs in the on-call list.", ""]
-    text = "\n".join(out)
+    return "\n".join(out), gaps
+
+
+def cmd_card(argv):
+    write = desk.flag(argv, "--write")
+    if len(argv) != 1:
+        raise desk.Fail("kit-recovery card DESIGN [--write]")
+    text, gaps = card_text(argv[0])
+    name = pathlib.Path(argv[0]).stem
     if write:
         print(f"Drafted: {desk.draft('outage-card-' + _slug(name), text)}" + (f". Gaps: {', '.join(gaps)}." if gaps else "."))
     else:

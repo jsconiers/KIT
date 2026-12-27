@@ -4,7 +4,7 @@ zsh), each in its own process with a time limit, several at once. One line per t
 end, and a summary. Exits 1 if any test failed or ran out of time.
 
   python3 .github/scripts/run_tests.py [--jobs N] [--timeout SECONDS] [--only NAME]... [--skip NAME]... [--list]
-                                       [--as-scheduled]
+                                       [--as-scheduled] [--as-installed] [--no-network] [--changed [REF]]
 
 NAME is a test's file name (test_wrap.py) or its stem (test_wrap). The macOS job in .github/workflows/checks.yml runs
 all of them, the way the Mac runs Kit; a test that needs something the machine lacks (pwsh, a 'python' command,
@@ -15,12 +15,25 @@ Mac; Windows keeps its own. Standard library only.
 --as-scheduled (1.9.3) gives each test the surroundings of a job the Mac starts by itself, not a Terminal's: a short PATH, no
 language or terminal settings, no editor or shell of yours, the name launchd gives a job, and the root folder to start in. One
 test failed only there, every night, and passed whenever anyone looked.
+
+--as-installed (1.9.9) runs them the way a Kit that keeps its tests runs them each night: from a copy with no .git, .github, docs
+or dist, and none of the files only the repository has. A test of 1.9.8 read one of those and failed there, after the release.
+A test that needs the repository says so and passes.
+
+--no-network (1.9.9; Linux, with unshare and strace) takes the network away before the tests start and listens to each one: a test
+that reaches for an outside address, or looks a name up, fails with what it asked for. The dead address the other runs hand to the
+one command that looks things up is left out here, so a test that leans on it shows itself. Git is told not to sign the commits the
+tests make in their own throwaway repositories, since a signer that asks a service can't answer there.
+
+--changed [REF] (1.9.9) runs only what a build changed since REF (the newest tag when none is given): the tests that changed, and
+the tests that name a command or module that did. .github/scripts/ways.py runs those each way a release is run.
 """
 import argparse
 import atexit
 import concurrent.futures as cf
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -61,23 +74,160 @@ def scheduled_env():
 
 
 SCHEDULED = False
+NO_NETWORK = False
+# What an install doesn't carry (the same rule a release is installed by): the repository's own folders, and its own top files.
+NOT_INSTALLED = (".git/", ".github/", "docs/", "dist/")
+REPO_ONLY = {"install.sh", "install.ps1", "LICENSE", ".gitignore", ".gitattributes"}
+
+
+def as_installed():
+    """A copy of this tree as an install has it, in a folder of its own; ROOT and TESTS then name the copy."""
+    global ROOT, TESTS
+    dest = pathlib.Path(tempfile.mkdtemp(prefix="kit-installed-"))
+    atexit.register(shutil.rmtree, str(dest), ignore_errors=True)
+    r = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True)
+    names = r.stdout.splitlines() if r.returncode == 0 and r.stdout.strip() else \
+        [p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    n = 0
+    for name in names:
+        if name.startswith(NOT_INSTALLED) or name in REPO_ONLY or not (ROOT / name).is_file():
+            continue
+        (dest / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(ROOT / name), str(dest / name))
+        n += 1
+    ROOT, TESTS = dest, dest / "tests"
+    return n
+
+
+def _loopback_up():
+    """Inside a network of its own, the computer's own address has to be switched on: tests talk to servers they start themselves."""
+    import fcntl
+    import socket
+    import struct
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        req = struct.pack("16sH14s", b"lo", 0, b"")
+        flags = struct.unpack("16sH14s", fcntl.ioctl(s.fileno(), 0x8913, req))[1]              # SIOCGIFFLAGS
+        fcntl.ioctl(s.fileno(), 0x8914, struct.pack("16sH14s", b"lo", flags | 1, b""))         # SIOCSIFFLAGS, IFF_UP
+
+
+OUTSIDE = re.compile(r"connect\(\d+, \{sa_family=AF_INET6?, sin6?_port=htons\((\d+)\),.*?(?:inet_addr\(\"([^\"]+)\"\)|inet_pton\(AF_INET6, \"([^\"]+)\")")
+
+
+def reached(log):
+    """What a test asked of the network, from strace's list of its connections: an address that isn't this computer's own, or a name."""
+    out = []
+    try:
+        text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return out
+    for port, v4, v6 in OUTSIDE.findall(text):
+        addr = v4 or v6
+        own = addr.startswith("127.") or addr in ("::1", "0.0.0.0", "::", "::ffff:127.0.0.1")
+        if port == "53":
+            what = f"looked a name up (asked {addr})"
+        elif not own:
+            what = f"reached for {addr} port {port}"
+        else:
+            continue
+        if what not in out:
+            out.append(what)
+    return out
+
+
+def unsigned(env):
+    """With the network away, a commit can't be signed by anything that asks a service for the signature (a signing server, a key kept
+    on another machine): git stops at the first commit, and every test that makes a commit in a throwaway repository fails for a reason
+    that has nothing to do with it. In this way of running them git is told not to sign: two settings added after whatever the
+    environment already hands git (GIT_CONFIG_COUNT). Nothing outside the tests' own repositories is committed here."""
+    try:
+        n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        n = 0
+    out = {"GIT_CONFIG_COUNT": str(n + 2)}
+    for i, key in enumerate(("commit.gpgsign", "tag.gpgsign")):
+        out[f"GIT_CONFIG_KEY_{n + i}"], out[f"GIT_CONFIG_VALUE_{n + i}"] = key, "false"
+    return out
+
+
+def no_network(argv):
+    """Start again inside a network with nothing in it but this computer's own address, or say why that can't be done here."""
+    if not sys.platform.startswith("linux") or not shutil.which("unshare") or not shutil.which("strace"):
+        print("--no-network needs Linux with unshare and strace: it takes the network away, and listens to what each test asks of it.")
+        return 2
+    cmd = ["unshare", "-n"] if os.geteuid() == 0 else ["unshare", "-r", "-n"]
+    r = subprocess.run(cmd + [sys.executable, os.path.abspath(__file__)] + argv, env=dict(os.environ, KIT_TESTS_NO_NETWORK="1"))
+    if r.returncode not in (0, 1):
+        print(f"--no-network: unshare couldn't make a network of its own here (exit {r.returncode}); nothing was shown either way.")
+        return 2
+    return r.returncode
 
 
 def run_one(path, timeout):
     started = time.time()
-    env = dict(scheduled_env() if SCHEDULED else os.environ, PYTHONUTF8="0" if os.environ.get("KIT_TEST_LOCALE") else "1", PYTHONDONTWRITEBYTECODE="1",
-               KIT_OSV_URL="http://127.0.0.1:9")                 # no test looks anything up
+    env = dict(scheduled_env() if SCHEDULED else os.environ, PYTHONUTF8="0" if os.environ.get("KIT_TEST_LOCALE") else "1", PYTHONDONTWRITEBYTECODE="1")
+    cmd, heard = command(path), None
+    env.setdefault("POWERSHELL_TELEMETRY_OPTOUT", "1")          # a test that starts PowerShell shouldn't have it report home (1.9.9: no test asks the network for anything)
+    if NO_NETWORK:
+        env.pop("KIT_OSV_URL", None)
+        env.update(unsigned(env))
+        heard = os.path.join(PRIVATE_TMP or tempfile.gettempdir(), f"heard-{path.name}-{os.getpid()}.txt")
+        cmd = ["strace", "-f", "-qq", "-e", "trace=connect", "-o", heard] + cmd
+    else:
+        env["KIT_OSV_URL"] = "http://127.0.0.1:9"                # no test looks anything up
     if PRIVATE_TMP:
         env["TMPDIR"] = PRIVATE_TMP
     try:
-        r = subprocess.run(command(path), cwd="/" if SCHEDULED else str(ROOT), capture_output=True, text=True, encoding="utf-8",
+        r = subprocess.run(cmd, cwd="/" if SCHEDULED else str(ROOT), capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL)
         rc, out = r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired as e:
         rc = 124
         out = ((e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")) \
             + f"\n(stopped after {timeout} s)"
+    if heard:
+        asked = reached(heard)
+        try:
+            os.unlink(heard)
+        except OSError:
+            pass
+        if asked:
+            rc = rc or 1
+            out += "\nFAIL it asked the network for something: " + "; ".join(asked[:8]) + "\n" + (f"asked the network: {asked[0]}" if rc else "")
     return path.name, rc, out, time.time() - started
+
+
+def changed_since(ref):
+    """(the tests a build changed since REF, why each): the test files that differ, and the ones that name a command or module that
+    does. REF None is the newest tag."""
+    def git(*a):
+        r = subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
+        return r.stdout if r.returncode == 0 else ""
+    ref = ref or git("describe", "--tags", "--abbrev=0").strip()
+    if not ref:
+        return None, {}
+    files = set((git("diff", "--name-only", ref) + git("ls-files", "--others", "--exclude-standard")).split())
+    why = {}
+    for f in sorted(files):
+        name = os.path.basename(f)
+        if f.startswith("tests/") and name.startswith("test_") and (ROOT / f).is_file():
+            why[name] = "it changed"
+    words = {}
+    for f in files:
+        stem = os.path.basename(f)
+        stem = stem[:-3] if stem.endswith(".py") else stem
+        if f.startswith(("shared/", "platform/", "kit/")) and re.fullmatch(r"(?:kit[_-][\w-]+|todo|_[a-z]\w+|[a-z]\w+_[a-z]\w+)", stem):
+            words[stem] = f
+        elif f.startswith("tests/") and f.endswith(".py") and not os.path.basename(f).startswith("test_"):
+            words[stem] = f                                       # a part the tests share
+    if words:
+        rx = re.compile(r"(?<![\w-])(" + "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True)) + r")(?![\w-])")
+        for p in sorted(TESTS.glob("test_*")):
+            if p.name in why or p.suffix not in (".py", ".sh"):
+                continue
+            m = rx.search(p.read_text(encoding="utf-8", errors="replace"))
+            if m:
+                why[p.name] = f"it names {m.group(1)}"
+    return ref, why
 
 
 def last_line(out):
@@ -93,10 +243,33 @@ def main(argv):
     ap.add_argument("--skip", action="append", default=[])
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--as-scheduled", action="store_true")
+    ap.add_argument("--as-installed", action="store_true")
+    ap.add_argument("--no-network", action="store_true")
+    ap.add_argument("--changed", nargs="?", const="", default=None, metavar="REF")
     a = ap.parse_args(argv)
-    global SCHEDULED
+    global SCHEDULED, NO_NETWORK
+    if a.no_network and os.environ.get("KIT_TESTS_NO_NETWORK") != "1":
+        return no_network(argv)
+    if a.no_network:
+        _loopback_up()
+        NO_NETWORK = True
     SCHEDULED = a.as_scheduled and os.name != "nt"
     want = {x for x in a.only}
+    if a.changed is not None:
+        ref, why = changed_since(a.changed or None)
+        if ref is None:
+            print("--changed: there's no tag to compare with, and no REF was given.")
+            return 2
+        want |= set(why)
+        print(f"Changed since {ref}: {len(why)} test{'' if len(why) == 1 else 's'}" + (":" if why and not a.list else "."))
+        if not a.list:
+            for name in sorted(why):
+                print(f"  {name}: {why[name]}")
+        if not why:
+            return 0
+    if a.as_installed:
+        n = as_installed()
+        print(f"As an install has them: {n} files, with no .git, .github, docs or dist, in {ROOT}")
     skip = {x for x in a.skip}
     tests = []
     for p in sorted(TESTS.glob("test_*")):

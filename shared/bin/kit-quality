@@ -52,6 +52,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_radar as kr  # noqa: E402
 import kit_save  # noqa: E402  (a whole file in one step: a stop halfway leaves the old one; 1.9.8)
+import kit_day  # noqa: E402
 
 CATEGORIES = ("template", "style", "source", "risk", "precedent", "grammar", "accuracy", "other")
 SEVERITIES = ("critical", "major", "minor")
@@ -241,7 +242,7 @@ def main(argv):
     cfg = settings()
     minimum = a.min or cfg.get("min", 3)
     days = a.days or cfg.get("days", 90)
-    today = kr.parse_date(a.today) if a.today else dt.date.today()
+    today = kr.parse_date(a.today) if a.today else kit_day.today()
     root = kr.expand(a.root) if a.root else kr.library_root()
     if not root or not root.exists():
         print("kit-quality: no library root (set it in memory/context/library.md, or use --root)", file=sys.stderr)

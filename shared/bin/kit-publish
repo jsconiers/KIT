@@ -37,6 +37,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_records as kr  # noqa: E402
 import kit_transport as kt  # noqa: E402
+import kit_day  # noqa: E402
 
 VERSION = "1.0"
 CLOSED = {"closed", "resolved", "cancelled", "canceled", "done", "complete", "completed",
@@ -492,7 +493,7 @@ def from_expertise(kit, cfg):
         ev = [clean(x, 200) for x in re.split(r"[;,]\s*", col(row, "evidence")) if x.strip()][:10]
         topics.append({"topic": topic, "level": level, **({"evidence": ev} if ev else {})})
     if topics:
-        body = {"as_of": dt.date.today().isoformat(), "topics": topics[:30]}
+        body = {"as_of": kit_day.today().isoformat(), "topics": topics[:30]}
         yield "expertise", "profile", cfg["default_project"], "kit:memory/context/expertise.md", body, {}
 
 

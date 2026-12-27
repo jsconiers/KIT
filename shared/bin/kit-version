@@ -22,6 +22,8 @@ import os
 import pathlib
 import subprocess
 import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
+import kit_day  # noqa: E402
 
 HOME = pathlib.Path.home()
 KIT = HOME / "Claude/Agents/kit"
@@ -42,14 +44,13 @@ def short(c):
 
 
 def notes_shown(argv):
-    import datetime as dt
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_version
     kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or str(KIT)))
     day = None
     if "--date" in argv:
         day = argv[argv.index("--date") + 1]
-    day = day or os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+    day = day or kit_day.today().isoformat()
     brief = argv[argv.index("--brief") + 1] if "--brief" in argv else str(kit / "briefs" / f"{day}.md")
     what, copy = kit_version.notes_shown(kit, brief, day)
     print(f"kit-version: release notes: {what}" + (f" (kept as {pathlib.Path(copy).name})" if copy else ""))

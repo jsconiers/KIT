@@ -43,6 +43,7 @@ OK_SUFFIXES = dtx.READABLE
 
 
 from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
+import kit_save  # noqa: E402
 
 
 def load_pair(a, b, strict):
@@ -113,12 +114,12 @@ def main(argv=None):
     if a.write:
         dest = report_path(fa, fb)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(f"# {lb} against {la}\n\n" + text.split("\n", 1)[1], encoding="utf-8")
+        kit_save.text(dest, f"# {lb} against {la}\n\n" + text.split("\n", 1)[1])
         written.append(dest)
     if a.html:
         out = pathlib.Path(os.path.expanduser(a.html))
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(dd.html_report(result, f"{lb} against {la}", la, lb), encoding="utf-8")
+        kit_save.text(out, dd.html_report(result, f"{lb} against {la}", la, lb))
         written.append(out)
     if a.deck:
         tpl = None if a.plain else (pathlib.Path(os.path.expanduser(a.template)) if a.template else dd.deck_template())

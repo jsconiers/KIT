@@ -9,13 +9,14 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHARED = ROOT / "shared"
 CASES = []
 HOMES = []                                       # what this run made, and all it takes away
-# Cases that fail on Windows and aren't fixed yet, each with what goes wrong there. GitHub's Windows job counted only the last test file
-# of their step until 1.9.7, so nobody saw them. They're still run there and shown as "open", and they don't fail the run; take one off
-# this list when it passes. Everywhere else they count like any other case.
+# Cases that failed on Windows, each with what went wrong there. GitHub's Windows job counted only the last test file of their step
+# until 1.9.7, so nobody saw them. 1.9.9 fixed the cause of each, read from what that job printed; nothing but Windows can show that it
+# worked, so they stay named here until its job says "it passes on Windows now", and are taken off then. Until then one that still
+# fails there is shown as "open" and doesn't fail the run. Everywhere else they count like any other case.
 OPEN_ON_WINDOWS = {
-    "S05": "the day's meetings aren't counted, so a second to-do is offered an opening that's taken",
-    "T37": "the link made for a new command is still there after the update is put back",
-    "V20": "a log can't be opened by one writer while another program is moving it aside",
+    "S05": "fixed in 1.9.9, still to be seen here: the case's meetings had nobody in them, which the work profile (the one Windows starts in) reads as time you set aside, so the day looked open",
+    "T37": "fixed in 1.9.9, still to be seen here: Windows gives a link's target back with \\\\?\\ in front, so the link didn't look like the update's own and was left",
+    "V20": "fixed in 1.9.9, still to be seen here: the case counted the log's bytes, and Windows ends a line with two; its writer also stopped the first time the log was being moved",
 }
 LOAD = """import sys
 sys.path[:0] = [{shared!r}]

@@ -33,6 +33,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_audience as ka  # noqa: E402
 import kit_texts  # noqa: E402
+import kit_day  # noqa: E402
 
 BRIEFS = KIT / "briefs"
 TEXTS = {"morning": "latest-text.txt", "weekly": "weekly-text.txt", "eod": "eod-text.txt",
@@ -252,7 +253,7 @@ def main(argv):
         return 0
     if argv[0] == "record":
         run = argv[argv.index("--run") + 1] if "--run" in argv and argv.index("--run") + 1 < len(argv) else "morning"
-        day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+        day = kit_day.today()
         rec = ka.write_record(KIT, run, day)
         conflicts = sorted({pc["title"] for pc in rec["pieces"] if pc["decided"] == "conflict"})
         print(f"kit-audience: recorded {len(rec['pieces'])} section(s) for the {run} run in briefs/audience-{run}.json"
@@ -265,7 +266,7 @@ def main(argv):
     if "--run" in argv:
         i = argv.index("--run")
         run = argv[i + 1] if i + 1 < len(argv) else run
-    day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    day = kit_day.today()
     text, flags = preview(run, day)
     if "--write" in argv:
         p = BRIEFS / f"preview-{run}.md"

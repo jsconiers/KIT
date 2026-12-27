@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""kit-boardasks: the questions your review board has really asked, read without a rehearsal's question first (1.9.9). Work content.
+
+  kit-boardasks [--board "NAME"] [--like FILE] [--top 12] [--json]
+        the questions kept, newest first; with --like, the ones asked of designs most like FILE, closest first
+  kit-boardasks most [--board "NAME"] [--top 10] [--json]
+        what the board asks most: the kept questions by theme (cost, recovery, security, running it, delivery; your own in
+        memory/context/board-themes.md) with the share each takes, the words its questions keep coming back to, and the
+        questions asked of more than one design
+  kit-boardasks close REHEARSAL|DESIGN [--board "NAME"] [--json]
+        how close a rehearsal was: the questions the board really asked of that design, each beside the nearest of the ten the
+        rehearsal wrote (had, nearly had, missed), and the rehearsed ones nobody asked. No model is asked
+  kit-boardasks add "QUESTION"... [--board "NAME"] [--of DESIGN-FILE] [--date D]
+  kit-boardasks import NOTES [--board "NAME"] [--of DESIGN-FILE] [--date D] [--write]
+  kit-boardasks drop N
+        keep one or more in the board's own words, keep the ones in your notes (shown; --write keeps them), take one out
+
+This is `kit-rehearse asked` under a name of its own, and the two keep one list (the library's operations/board-questions.json,
+never Kit's folder, never a text). kit-rehearse runs Claude on a document, a paid run, so Claude Code asks before every form of it,
+and the list couldn't be read without that question. Under this name reading it doesn't ask, once you add the rule
+(`kit-permissions reading`), and it still asks when it would write: add, drop, and import --write.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import kit_boardasks  # noqa: E402
+import kit_desk  # noqa: E402
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    return kit_desk.call("kit-boardasks", lambda a: kit_boardasks.cmd(a, said="kit-boardasks"), argv)
+
+
+if __name__ == "__main__":
+    try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        kit_opts.ready()
+        import kit_undo  # what this run changes can be put back (kit-undo; 1.9.0)
+        kit_undo.watch()
+    except ImportError:
+        pass
+    sys.exit(main(sys.argv[1:]))

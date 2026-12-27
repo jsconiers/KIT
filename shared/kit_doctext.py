@@ -35,6 +35,7 @@ import zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kit_daily as kd  # noqa: E402
 import kit_mdtable
+import kit_save  # noqa: E402
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 PML = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -543,5 +544,5 @@ def save_report(project, stem, kind, text):
     rev.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-") or "document"
     out = rev / f"{safe}-{kind}-{kd.today().isoformat()}.md"
-    out.write_text(text, encoding="utf-8")
+    kit_save.text(out, text)
     return out

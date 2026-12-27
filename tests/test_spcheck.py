@@ -59,7 +59,7 @@ print("            versionIdentifier = {length = 36, bytes = 0x0a043231 32331215
 print("        }\\n    );\\n}")
 ''')
 SYNC = f"{sys.executable} {FAKE} {IDS}"
-ENV = dict(os.environ, KIT_DIR=str(T / "kit"), KIT_INPLACE_STATE=str(T / "inplace"), KIT_SPCHECK_STATE=str(T / "sp"),
+ENV = dict(os.environ, KIT_DIR=str(T / "kit"), KIT_INPLACE_STATE=str(T / "inplace"),
            KIT_SPID_SYNC_CMD=SYNC)
 
 

@@ -28,6 +28,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
+import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 HERE = pathlib.Path(__file__).resolve().parent
@@ -40,7 +41,7 @@ try:
 except ImportError:  # the page still renders without the queue section
     kit_queue = None
 
-TODAY = dt.date.today()
+TODAY = kit_day.today()
 
 
 def read_json_lines(path):

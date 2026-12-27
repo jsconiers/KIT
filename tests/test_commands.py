@@ -264,8 +264,8 @@ def main():
             snap = {rel: read(root / rel) for rel, _, _ in kc.TARGETS}
             r1, r2 = run("check", root=root), run("sync", root=root)
             check(f"the check reports {what}", r1.returncode == 1 and msg in r1.stderr, r1.stderr)
-            check(f"sync writes nothing with {what}",
-                  r2.returncode == 1 and all(read(root / rel) == snap[rel] for rel in snap), r2.stderr)
+            check(f"sync writes nothing with {what}, and says what the check says",
+                  r2.returncode == 1 and all(read(root / rel) == snap[rel] for rel in snap) and msg in r2.stderr and "Traceback" not in r2.stderr, r2.stderr)
         d = json.loads(clean)
         d["commands"].append(dict(d["commands"][0]))
         write(regp, json.dumps(d))

@@ -563,10 +563,10 @@ def cmd_rebuild(a):
         parse_t = parse(pathlib.Path(a.transcript).read_text(encoding="utf-8", errors="replace"))
         body = [restore(parse_t["rows"][n]["text"], parse_t["rows"][n]["notes"]) if n in parse_t["rows"] else
                 f"### kit-printpatch: line {n} is missing" for n in range(1, total + 1)]
-        out.write_bytes(("\n".join(body) + "\n").encode("utf-8"))
+        out.write_bytes(("\n".join(body) + "\n").encode("utf-8"))      # in place: the patch file you named, typed back in from paper; asking again makes it again
         print(f"{PROG}: wrote {out} UNVERIFIED (--force): it won't apply as it is")
         return 1
-    out.write_bytes(res["patch"])
+    out.write_bytes(res["patch"])                 # in place: the patch file you named; asking again makes it again
     print(f"{PROG}: wrote {out}" + ("" if good else " UNVERIFIED (--force)"))
     if a.repo:
         r = subprocess.run(["git", "-C", a.repo, "apply", "--check", str(out.resolve())], capture_output=True,

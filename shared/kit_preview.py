@@ -25,6 +25,7 @@ import sys
 
 import kit_audience
 import kit_producers
+import kit_save
 
 SHARED = pathlib.Path(__file__).resolve().parent
 CONFIG = ".install/shared/morning/config"
@@ -170,7 +171,7 @@ def mirror(kit, to, changes=None):
     cfg = to / CONFIG
     cfg.parent.mkdir(parents=True, exist_ok=True)
     text = (kit / CONFIG).read_text(encoding="utf-8") if (kit / CONFIG).exists() else ""
-    cfg.write_text(set_config(text, changes or {}), encoding="utf-8")
+    kit_save.text(cfg, set_config(text, changes or {}))
     return to
 
 

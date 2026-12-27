@@ -61,6 +61,7 @@ sys.path.insert(0, str(BIN.parent))
 import kit_logs  # noqa: E402
 import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
+import kit_save  # noqa: E402
 
 MARK = "<!-- kit-stakeholders -->"
 
@@ -989,7 +990,7 @@ def main(argv):
         if args.write:
             out = kd.BRIEFS / "stakeholder-prep" / f"{kd.slug(r['role'])}-{kd.today().isoformat()}.md"
             out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(text, encoding="utf-8")
+            kit_save.text(out, text)
             print(f"Saved: {out}")
         return 0
     arts = root / "artifacts"

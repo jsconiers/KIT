@@ -38,7 +38,9 @@ def ok(cond, name, detail=""):
 T = pathlib.Path(tempfile.mkdtemp(prefix="kit-derive-"))
 LIB = T / "Team Library"
 LIB.mkdir()
-ENV = dict(os.environ, KIT_DIR=str(T / "kit"), KIT_INPLACE_STATE=str(T / "inplace"), KIT_DERIVE_STATE=str(T / "derive"),
+# The pushes' own record is kept where Kit keeps it by default, in this test's own Kit (1.9.9), so the listener sees it written there.
+DSTATE = T / "kit" / ".install" / "state" / "derive"
+ENV = dict(os.environ, KIT_DIR=str(T / "kit"), KIT_INPLACE_STATE=str(T / "inplace"),
            KIT_SPID_SYNC_CMD="off")
 W = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
      'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
@@ -351,7 +353,7 @@ try:
     # N27 (1.8.45): a readable history without a baseline
     import json
     (LIB / "Payments GDS (master).derive.json").write_text(good_manifest)
-    hist = next((T / "derive").glob("*.json"))
+    hist = next(DSTATE.glob("*.json"))
     kept_hist, kept_copy = hist.read_text(), exec_copy.read_bytes()
     with zipfile.ZipFile(exec_copy) as z:
         cparts = {i.filename: z.read(i.filename) for i in z.infolist()}
@@ -387,9 +389,9 @@ try:
        and kd.broken_refs({k: v for k, v in pic.items() if "_rels" not in k}),
        "R18: a picture or a relationship that's gone is caught")
     # N27: a damaged history stops plan and push; save keeps the last good one
-    stfiles = [f for f in (T / "derive").glob("*.json")]
+    stfiles = [f for f in DSTATE.glob("*.json")]
     ok(stfiles and all(f.with_name(f.name + ".prev").exists() for f in stfiles),
-       "each save keeps the last good history beside it (.prev)", [f.name for f in (T / "derive").iterdir()])
+       "each save keeps the last good history beside it (.prev)", [f.name for f in DSTATE.iterdir()])
     (LIB / "Payments GDS (master).derive.json").write_text(good_manifest)
     for f in stfiles:
         f.write_text('{"copies": ')

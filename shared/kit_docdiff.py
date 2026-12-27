@@ -26,6 +26,7 @@ import unicodedata
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kit_doctext as dtx  # noqa: E402
+import kit_day  # noqa: E402
 
 FRONT = "(before the first heading)"
 LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "­": ""}
@@ -432,9 +433,8 @@ def build_deck(result, doc_title, label_a, label_b, out, template=None, extra=No
                report=None):
     """A short PowerPoint deck of what changed: a title slide, a summary, a slide per changed section (up to
     MAX_SLIDES), the removed sections, and a closing slide. EXTRA: more summary bullets (version, history row)."""
-    import datetime as dt
     import kit_pptx
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     day = f"{today.day:02d}-{today.strftime('%b')}-{today.year}"
     deck = kit_pptx.Deck(template=template, title=f"What changed: {doc_title}")
     deck.title(f"What changed: {clip(doc_title, 80)}", f"{clip(label_a, 50)} → {clip(label_b, 50)} · {day}")

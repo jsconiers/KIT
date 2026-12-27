@@ -845,7 +845,7 @@ def main(argv):
             if out.resolve() in {s["path"] for s in copies.values()} | {master}:
                 raise Stop("--out must be a new file, not the master or a copy (push writes the copies)")
             data, kept, dropped = build(master, copies[a.name]["path"], copies[a.name])
-            out.write_bytes(data)
+            out.write_bytes(data)             # in place: --out is a new file you named; the master and the copies are refused just above
             print(f"{PROG}: built {a.name} into {out} ({len(kept)} sections" + (f"; left out {', '.join(dropped)}"
                                                                                  if dropped else "") + ")")
             return 0

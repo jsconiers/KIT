@@ -35,12 +35,13 @@ import kit_template  # noqa: E402
 import kit_transport as kt  # noqa: E402
 import kit_teamviews as tv  # noqa: E402
 import kit_logs
+import kit_day  # noqa: E402
 
 HOME = pathlib.Path.home()
 KIT = kt.KIT
 OUT = KIT / "team-dashboard.html"
 NOW = dt.datetime.now(dt.timezone.utc)
-TODAY = dt.date.today()
+TODAY = kit_day.today()
 MAX_BYTES = 256 * 1024
 e = html.escape
 

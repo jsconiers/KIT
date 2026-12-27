@@ -6,14 +6,23 @@
         they made or lost), and the ones it can't judge because the journal doesn't have what it needs (an open time, a size, a
         setup, the day's conditions, or a price at the moment the rule would have closed a trade). Then the days it changes most.
 
+  kit-tradeinsights rule N + M | "RULE" + "RULE" [the same options]
+        two rules at once (1.9.9): each alone, the two together, and what each adds to the other. Together, a trade is taken
+        only when both would have let it be, given the trades taken before it: a trade one rule stops can't be the loss that
+        sets the other one off.
+  ... --stopped
+        what the rule would have taken from you (1.9.9): every trade it would have stopped, the winners beside the losers. The
+        totals and the biggest of each are in the answer without it.
+
   parse(text, setups=())    a rule Kit can run, {"kind", ..., "says"}, or CantRead with the kinds it knows
   judge(rule, day, by_close=False)   [{"close", "open", "contract", "pnl", "verdict": kept | stopped | smaller | unknown, "under", "why"}]
-  run(rule, days, by_close=False)    the totals, by month, the days it changes most, and why each unknown is unknown
+  together(rules, day, by_close=False)   the same for several rules at once, each row with "by": the rules that stopped or cut it
+  run(rule, days, by_close=False)    the totals, by month, the days it changes most, and why each unknown is unknown; RULE may be a list
 
 The rules it can read: no new trade after a time; flat by a time; none before a time (or in the first N minutes); at most N round
 trips a day; stop after N losses (or N in a row), or N wins; stop at a day's target, or at a day's loss; wait N minutes after a loss;
 at most N contracts; calls only or puts only; only, or never, one of your setups; not on a weekday; only, or never, on days whose
-conditions have a word. One rule at a time. It reviews what happened; it never suggests a trade, and it places none.
+conditions have a word. It reviews what happened; it never suggests a trade, and it places none.
 """
 import datetime as dt
 import json
@@ -213,16 +222,50 @@ def judge(rule, day, by_close=False):
     return out
 
 
+def together(rules, day, by_close=False):
+    """One day under several rules at once (1.9.9). A trade is taken only when every rule would have let it be, given the trades
+    taken before it: so the day is gone through again each time a trade is stopped or cut, without it or with it smaller. Each row
+    has "by": which of RULES (0, 1, ...) stopped or cut it."""
+    trades = [dict(t, _n=n) for n, t in enumerate(sorted(day["trades"], key=lambda t: (t["close"], t.get("open") or 0)))]
+    was = {t["_n"]: t["pnl"] for t in trades}
+    out, by = {}, {t["_n"]: [] for t in trades}
+    for _turn in range(4 * len(trades) + 1):
+        live = [t for t in trades if t["_n"] not in out]
+        verdicts = [judge(r, dict(day, trades=live), by_close) for r in rules]
+        hit = next((k for k in range(len(live)) if any(v[k]["verdict"] in ("stopped", "smaller") for v in verdicts)), None)
+        if hit is None:
+            for k, t in enumerate(live):
+                why = next((v[k]["why"] for v in verdicts if v[k]["verdict"] == "unknown"), "")
+                cut = was[t["_n"]] != t["pnl"]
+                out[t["_n"]] = dict(_row(dict(t, pnl=was[t["_n"]]), "smaller" if cut else "unknown" if why else "kept", t["pnl"], why), by=by[t["_n"]])
+            break
+        t = live[hit]
+        stops = [i for i, v in enumerate(verdicts) if v[hit]["verdict"] == "stopped"]
+        if stops:
+            out[t["_n"]] = dict(_row(dict(t, pnl=was[t["_n"]]), "stopped", 0.0), by=by[t["_n"]] + [i for i in stops if i not in by[t["_n"]]])
+            continue
+        i, row = next((i, v[hit]) for i, v in enumerate(verdicts) if v[hit]["verdict"] == "smaller")
+        by[t["_n"]].append(i)
+        t["pnl"], t["qty"] = row["under"], rules[i].get("n", t.get("qty"))
+    return [out[n] for n in sorted(out)]
+
+
 def run(rule, days, by_close=False):
-    rep = {"rule": rule["says"], "days": 0, "trades": 0, "actual": 0.0, "under": 0.0, "kept": [0, 0.0], "stopped": [0, 0.0], "smaller": [0, 0.0, 0.0], "unknown": [0, 0.0], "why": {}, "months": {}, "by_day": [], "cant": [], "unreadable": 0}
+    many = isinstance(rule, (list, tuple))
+    rep = {"rule": " and ".join(r["says"] for r in rule) if many else rule["says"], "days": 0, "trades": 0, "actual": 0.0, "under": 0.0, "kept": [0, 0.0], "stopped": [0, 0.0], "smaller": [0, 0.0, 0.0],
+           "unknown": [0, 0.0], "why": {}, "months": {}, "by_day": [], "cant": [], "unreadable": 0, "took": [], "keys": []}
     for d in days:
         if not d["trades"]:
             rep["unreadable"] += 0 if d.get("readable", True) else 1
             continue
-        rows = judge(rule, d, by_close)
+        rows = together(rule, d, by_close) if many else judge(rule, d, by_close)
         rep["days"] += 1
         diff = 0.0
         for r in rows:
+            if r["verdict"] in ("stopped", "smaller"):   # 1.9.9: what the rule would have taken, and what it would have saved, trade by trade
+                gone = round(r["pnl"] - r["under"], 2)
+                rep["took"].append({"date": d["date"].isoformat(), "close": _clock(r["close"]), "contract": r["contract"], "pnl": r["pnl"], "gone": gone, "cut": r["verdict"] == "smaller"})
+                rep["keys"].append((d["date"].isoformat(), r["close"], r.get("open"), r["contract"], r["pnl"]))
             rep["trades"] += 1
             rep["actual"] += r["pnl"]
             rep["under"] += r["under"]
@@ -247,7 +290,93 @@ def run(rule, days, by_close=False):
         rep[k] = round(rep[k], 2)
     rep["difference"] = round(rep["under"] - rep["actual"], 2)
     rep["by_day"].sort(key=lambda x: (-abs(x["difference"]), x["date"]))
+    wins, losses = [x for x in rep["took"] if x["gone"] > 0], [x for x in rep["took"] if x["gone"] < 0]
+    rep["winners"] = {"n": len(wins), "total": round(sum(x["gone"] for x in wins), 2), "rows": sorted(wins, key=lambda x: (-x["gone"], x["date"], x["close"]))}
+    rep["losers"] = {"n": len(losses), "total": round(sum(x["gone"] for x in losses), 2), "rows": sorted(losses, key=lambda x: (x["gone"], x["date"], x["close"]))}
+    del rep["took"]
     return rep
+
+
+def both_sides(rep, every=False, kd=None):
+    """The winning trades a rule would have stopped, set beside the losing ones (1.9.9): lines."""
+    w, lo = rep["winners"], rep["losers"]
+    if not w["n"] and not lo["n"]:
+        return []
+
+    def one(x):
+        d = dt.date.fromisoformat(x["date"])
+        return f"{d:%a} {kd.fmt(d) if kd else x['date']} {x['close']} {x['contract'] or 'a trade'} {_usd(x['pnl'])}" + (f" (cut by {_usd(-x['gone'])[1:]})" if x["cut"] else "")
+    out = ["Both sides of what it would have stopped:"]
+    for name, side in (("Winners", w), ("Losers ", lo)):
+        if not side["n"]:
+            out.append(f"  {name}   0")
+            continue
+        out.append(f"  {name}  {side['n']:>3}  {_usd(side['total'])}" + ("" if every else "   the biggest: " + "; ".join(one(x) for x in side["rows"][:3])))
+        if every:
+            out += ["      " + one(x) for x in side["rows"]]
+    out.append(f"  So it would have kept you out of {_usd(-lo['total'])[1:]} of losses, and out of {_usd(w['total'])[1:]} of gains." if w["n"] and lo["n"]
+               else f"  Every trade it would have stopped was a {'winner' if w['n'] else 'loser'}.")
+    if not every and (w["n"] > 3 or lo["n"] > 3):
+        out.append("  --stopped lists every one.")
+    return out
+
+
+def pick(ti, words, mine, desk):
+    """A rule from its number in journal/rules.md, or from its words: (the words, the rule)."""
+    words = words.strip()
+    if words.isdigit():
+        if not mine:
+            raise desk.Fail("no journal/rules.md to take rule " + words + ' from: give the rule in words, like "no new trade after 12:30"')
+        if not 1 <= int(words) <= len(mine):
+            raise desk.Fail(f"journal/rules.md has {desk.plural(len(mine), 'rule')}, so there's no number {words}")
+        words, rule, why = mine[int(words) - 1]
+        if rule is None:
+            raise desk.Fail(f"{words!r} is {why}. The kinds it can: " + "; ".join(KINDS))
+        return words, rule
+    try:
+        return words, parse(words, ti.setup_names())
+    except CantRead as e:
+        raise desk.Fail(str(e))
+
+
+def two(ti, pair, a, b, by_close, as_json, every):
+    """kit-tradeinsights rule A + B: each alone, the two together, and what each adds to the other."""
+    import kit_daily as kd
+    import kit_desk as desk
+    (wa, ra), (wb, rb) = pair
+    days = ti.read_days(a, b)
+    one, other, both = run(ra, days, by_close), run(rb, days, by_close), run([ra, rb], days, by_close)
+    shared = len(set(one["keys"]) & set(other["keys"]))
+    n = lambda r: r["stopped"][0] + r["smaller"][0]  # noqa: E731
+    adds = {"first": round(both["difference"] - other["difference"], 2), "second": round(both["difference"] - one["difference"], 2), "first_trades": n(both) - n(other), "second_trades": n(both) - n(one)}
+    if as_json:
+        for r in (one, other, both):
+            del r["keys"]
+        print(json.dumps({"from": a.isoformat(), "to": b.isoformat(), "by_close": by_close, "first": dict(one, words=wa), "second": dict(other, words=wb), "together": both, "adds": adds, "both_alone": shared}, indent=1))
+        return 0
+    print(f"Two rules at once:\n  1. {ra['says']}\n  2. {rb['says']}")
+    if not both["trades"]:
+        print(f"No trades in the journals from {kd.fmt(a)} to {kd.fmt(b)}.")
+        return 0
+    print(f"{kd.fmt(a)} to {kd.fmt(b)}: {desk.plural(both['days'], 'day')} traded, {desk.plural(both['trades'], 'trade')}, {_usd(both['actual'])} as you traded them.")
+    print(f"  {'':<18}{'stopped or cut':>15}{'under it':>12}{'difference':>12}{'can' + chr(39) + 't judge':>13}")
+    for name, r in (("The first alone", one), ("The second alone", other), ("Both together", both)):
+        print(f"  {name:<18}{n(r):>15}{_usd(r['under']):>12}{_usd(r['difference']):>12}{r['unknown'][0]:>13}")
+    more = lambda k: f"{_usd(adds[k])} ({adds[k + '_trades']} more trade{'s' if adds[k + '_trades'] != 1 else ''} stopped or cut)" if adds[k + "_trades"] or abs(adds[k]) > 0.005 else "nothing"  # noqa: E731
+    print(f"What each adds to the other: with the second already kept, the first adds {more('first')}; with the first already kept, the second adds {more('second')}.")
+    print(f"{desk.plural(shared, 'trade')} each would have stopped by itself." if shared else "No trade is one both would have stopped by themselves.")
+    print("\n".join(both_sides(both, every, kd)))
+    if both["by_day"]:
+        print("The days the two change most:")
+        for x in both["by_day"][:5]:
+            d = dt.date.fromisoformat(x["date"])
+            print(f"  {d:%a} {kd.fmt(d)}  {x['stopped']} of {x['trades']} stopped or cut  {_usd(x['actual'])} as traded, {_usd(x['actual'] + x['difference'])} under both ({_usd(x['difference'])})")
+    if both["unknown"][0]:
+        print(f"{both['unknown'][0]} they can't judge, counted as they happened: " + "; ".join(f"{why} ({k})" for why, k in sorted(both["why"].items(), key=lambda kv: -kv[1])) + ".")
+    if by_close:
+        print("With --by-close: a trade with no open time was taken as opened when it closed.")
+    print("Together, a trade is taken only when both rules would have let it be, given the trades taken before it. What your own rules would have done with the trades you made: never advice, and Kit places no orders.")
+    return 0
 
 
 def listed(ti):
@@ -276,9 +405,9 @@ def cmd(ti, argv):
     import kit_undo
     kit_undo.none("it only reads")
     argv = list(argv)
-    as_json, by_close = desk.flag(argv, "--json"), desk.flag(argv, "--by-close")
+    as_json, by_close, every = desk.flag(argv, "--json"), desk.flag(argv, "--by-close"), desk.flag(argv, "--stopped")
     a, b = tr._span(argv)
-    usage = 'kit-tradeinsights rule [N | "RULE"] [--days 90 | --month YYYY-MM | --from D --to D] [--by-close] [--json]'
+    usage = 'kit-tradeinsights rule [N | "RULE" [+ N | "RULE"]] [--days 90 | --month YYYY-MM | --from D --to D] [--by-close] [--stopped] [--json]'
     days_opt = desk.opt(argv, "--days")
     if days_opt:
         a = b - dt.timedelta(days=int(desk.number(days_opt, "--days", 5, 730, True)))
@@ -298,24 +427,18 @@ def cmd(ti, argv):
             print(f"  {i}. {w}\n       " + (f"read as: {r['says']}" if r else f"{why}"))
         print("`kit-tradeinsights rule N` runs one over your journals. The kinds Kit can run: " + "; ".join(KINDS) + ".")
         return 0
-    words = " ".join(argv).strip()
-    if words.isdigit():
-        if not mine:
-            raise desk.Fail("no journal/rules.md to take rule " + words + ' from: give the rule in words, like "no new trade after 12:30"')
-        if not 1 <= int(words) <= len(mine):
-            raise desk.Fail(f"journal/rules.md has {desk.plural(len(mine), 'rule')}, so there's no number {words}")
-        words, rule, why = mine[int(words) - 1]
-        if rule is None:
-            raise desk.Fail(f"{words!r} is {why}. The kinds it can: " + "; ".join(KINDS))
-    else:
-        try:
-            rule = parse(words, ti.setup_names())
-        except CantRead as e:
-            raise desk.Fail(str(e))
     if not ti.JOURNAL.is_dir():
         raise desk.Fail(f"no journal folder at {ti.JOURNAL} (the trade journal run writes it)")
+    if "+" in argv:                                       # 1.9.9: two rules at once
+        at = argv.index("+")
+        left, right = " ".join(argv[:at]), " ".join(argv[at + 1:])
+        if not left.strip() or not right.strip() or "+" in argv[at + 1:]:
+            raise desk.Fail('two rules, with a + between them: kit-tradeinsights rule 1 + 3, or rule "no new trade after 12:30" + "stop after 2 losses in a row"')
+        return two(ti, (pick(ti, left, mine, desk), pick(ti, right, mine, desk)), a, b, by_close, as_json, every)
+    words, rule = pick(ti, " ".join(argv), mine, desk)
     rep = run(rule, ti.read_days(a, b), by_close)
     rep.update({"words": words, "from": a.isoformat(), "to": b.isoformat(), "by_close": by_close})
+    del rep["keys"]
     if as_json:
         print(json.dumps(rep, indent=1))
         return 0
@@ -331,6 +454,8 @@ def cmd(ti, argv):
         print(f"  It would have made smaller {rep['smaller'][0]:>{max(w - 1, 1)}}  {_usd(rep['smaller'][1])} as traded, {_usd(rep['smaller'][2])} at the rule's size")
     print(f"  It can't judge            {rep['unknown'][0]:>{w}}  {_usd(rep['unknown'][1])}" + ("  " + "; ".join(f"{why} ({n})" for why, n in sorted(rep["why"].items(), key=lambda kv: -kv[1])) if rep["unknown"][0] else ""))
     print(f"Under the rule: {_usd(rep['under'])}, a difference of {_usd(rep['difference'])}" + (f", counting the {rep['unknown'][0]} it can't judge as they happened." if rep["unknown"][0] else "."))
+    for ln in both_sides(rep, every, kd):                 # 1.9.9: the winners it would have stopped, beside the losers
+        print(ln)
     if len(rep["months"]) > 1:
         print("By month:")
         for mo, v in sorted(rep["months"].items()):

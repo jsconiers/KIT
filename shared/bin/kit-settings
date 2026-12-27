@@ -57,6 +57,9 @@ import pathlib
 import re
 import shutil
 import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or str(HOME / "Claude/Agents/kit")))
@@ -97,7 +100,7 @@ def ensure_config():
             shutil.copy2(str(ex), str(CONFIG))
             break
     else:
-        CONFIG.write_text("# Kit's run settings.\n", encoding="utf-8")
+        kit_save.text(CONFIG, "# Kit's run settings.\n")
     if not IS_WIN:
         os.chmod(CONFIG, 0o600)
     print(f"Created {CONFIG}")
@@ -123,7 +126,7 @@ def write(changes):
     new = [k for k, v in changes.items() if v is not None and k not in done]
     if new:
         out += [f'{k}="{changes[k]}"' for k in new]
-    CONFIG.write_text("\n".join(out) + "\n", encoding="utf-8")
+    kit_save.text(CONFIG, "\n".join(out) + "\n")
 
 
 # --- effective choices ------------------------------------------------------------------------
@@ -424,7 +427,7 @@ def cmd_profile(args):
     import kit_profiles as kp
     import kit_settings as ks
     args = list(args)
-    today = os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+    today = kit_day.today().isoformat()
     until = ""
     if "--until" in args:
         i = args.index("--until")
@@ -558,7 +561,7 @@ def cmd_changed(args):
     as_json = "--json" in args
     if [a for a in args if a != "--json"]:
         sys.exit("kit-settings changed [--json]")
-    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    today = kit_day.today()
     rows, dead = kc.rows(KIT, today), kc.dead(KIT)
     if as_json:
         print(json.dumps({"changed": rows, "no_longer": dead}, indent=1))

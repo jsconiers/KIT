@@ -5,11 +5,16 @@
   kit-iadrift --ia FILE --gds FILE    these two files (Word, Markdown, text, or PDF)
   kit-iadrift ... --json              the result as JSON
   kit-iadrift ... --all               also list what agrees
-  kit-iadrift two FIRST SECOND [--all] [--json]
+  kit-iadrift two FIRST SECOND [--subject "NAME: words: unit"]... [--all] [--json]
                                       two documents that disagree (1.9.8): any two documents, and the hours, regions,
                                       recovery targets, retention, backups and the like that both state, side by side,
                                       each with its passage. Exit 1 when they state one differently. (A project folder
-                                      named "two" is given as ./two.)
+                                      named "two" is given as ./two.) It reads your own questions too (1.9.9): each a
+                                      line of memory/context/subjects.md, or one given here, such as
+                                      "patch window: patch window, maintenance window: clock" or
+                                      "password length: password, passphrase: characters". What marks the answer is a
+                                      unit of time, %, a unit of your own, number, clock (a time of day or a window),
+                                      place, or the choices with | between them (kit-precedent answers --subjects)
 
 The IA is what was approved; the design should say the same, or better. Compared:
   targets      availability, RTO, RPO, TLS version, AES key length, and retention (the numbers kit-refarch conform

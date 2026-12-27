@@ -505,9 +505,7 @@ def cmd_newdesk(argv):
         return 0
     for p, text, mode, _w in files:
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700 if p.parent == kit / name else 0o777)
-        p.write_text(text, encoding="utf-8", newline="\n") if sys.version_info >= (3, 10) else p.write_bytes(text.encode("utf-8"))
-        if os.name != "nt":
-            os.chmod(p, mode)
+        kit_save.text(p, text, mode)                  # one step, with who may read it; line ends as written on every system (1.9.9)
     pf = kit / ".install" / "privacy.json"
     d = kit_ledger.load(pf, {}, desk="kit-commands", for_update=True)
     d.setdefault("folders", {})[name] = {"audience": "private", "what": fill["@ABOUT@"][:80]}

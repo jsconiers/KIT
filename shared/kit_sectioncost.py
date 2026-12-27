@@ -10,13 +10,13 @@ A run's cost is one number, so this divides it: what the model wrote is about a 
 the sections by the words each got; the part for what it read goes by the words each was handed; and the rest is the whole
 brief's. An estimate, good for comparing sections with each other, not for a bill. Standard library only.
 """
-import datetime as dt
 import json
 import os
 import pathlib
 import re
 
 import kit_save
+import kit_day
 
 LOG = ".install/logs/section-cost.jsonl"
 HEAD = re.compile(r"^#{2,3}\s+(.+?)\s*#*$")
@@ -140,4 +140,4 @@ def sum_out(run):
 
 
 def month(day=None):
-    return (day or dt.date.today()).isoformat()[:7]
+    return (day or kit_day.today()).isoformat()[:7]

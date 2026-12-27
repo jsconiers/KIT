@@ -463,6 +463,7 @@ def cmd_flows(argv):
     bad = [r for r in rows if r[7]]
     if as_csv:
         safe = lambda v: "'" + v if v[:1] in "=+-@" else v  # noqa: E731
+        # in place: the list you named with --csv, made again by asking
         with open(pathlib.Path(as_csv).expanduser(), "w", encoding="utf-8-sig", newline="") as f:
             w = csv.writer(f)
             w.writerow(["page", "from", "to", "label", "data class", "encryption", "control", "to settle"])

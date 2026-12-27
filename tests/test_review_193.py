@@ -521,10 +521,12 @@ except m.Fail as e: print('stopped', e)""")
 def _():
     k = Kit()
     k.put("QUEUE.md", "# Queue\n\n## Pat\n\n- [ ] **Later** [unbroken 3 h] (firm) due 22-Dec-2026\n- [ ] **Now** [unbroken 2 h] due 21-Dec-2026\n")
+    # Meetings with people in them, asked of each profile (1.9.9): see the same case in test_review_192.py.
     full = [{"title": "F", "start": "2026-12-21T07:00", "end": "2026-12-21T19:00"}, {"title": "F", "start": "2026-12-22T06:00", "end": "2026-12-22T14:00"}, {"title": "F", "start": "2026-12-22T16:00", "end": "2026-12-22T21:30"}]
     full += [{"title": "F", "start": f"2026-12-{d}T06:00", "end": f"2026-12-{d}T21:30"} for d in range(23, 30)]
-    r = k.run("kit-meetload", "fit", "--json", k.put("c.json", full), "--as-json")
-    return "2026-12-22T14" not in r[1] and '"to": "2026-12-22"' not in r[1] and r[1].strip().startswith("{"), r
+    f = k.put("c.json", [dict(e, attendees=3) for e in full])
+    got = [k.run("kit-meetload", "fit", "--json", f, "--as-json", "--profile", who) for who in ("personal", "work")]
+    return all("2026-12-22T14" not in r[1] and '"to": "2026-12-22"' not in r[1] and r[1].strip().startswith("{") for r in got), got
 
 
 @case("S07", "One attendance confirmation covering two meetings")
@@ -732,7 +734,10 @@ for how in (False,):
             line = f'{{n[0]:08d}} ' + 'z' * 90 + '\\n'
             if f: f.write(line); f.flush()
             else:
-                with open(p, 'a') as g: g.write(line)
+                try:
+                    with open(p, 'a') as g: g.write(line)
+                except PermissionError:               # Windows, for the moment the log is being moved: the writer tries the line again,
+                    time.sleep(.001); continue        # where until 1.9.9 it stopped at the first, and the rest of the case tried nothing
             n[0] += 1
     kit_logs.held = lambda q, how=how: how
     t = threading.Thread(target=write); t.start()
@@ -754,7 +759,7 @@ def look(fd):                                       # a line comes in just as th
 kit_logs.os.fstat = look
 kit_logs.trim(logs, 100_000)
 os.fstat = real
-print(p.read_text().split(), p.stat().st_size)""")
+print(p.read_text().split(), len(p.read_text()))""")       # its letters, not its bytes: Windows ends each of the three lines with two (1.9.9)
     return r[1].startswith("False True []") and s[1].strip() == "['late', '1', 'late', '2', 'late', '3'] 21", (r, s)
 
 

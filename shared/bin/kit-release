@@ -10,10 +10,21 @@
                                       tries what's committed the way GitHub does, in a clean copy of its own, before
                                       anything is pushed (1.9.4): the checks, the code checker, the registry, the PPM
                                       Express server by itself, and every test on this Python, on Python 3.8, and as
-                                      Windows reads text. What can't be tried here is said, never counted as passed
+                                      Windows reads text. Then what changed since the release before, each other way a
+                                      release is run (1.9.9): as an install has the tests, with the network taken away,
+                                      with Windows' line ends, and on the newest Python here. What can't be tried here
+                                      is said, never counted as passed
   kit-release VERSION --check --publish
                                       the whole release in one command: tried like that first, and only when it passes
                                       is it cut and published
+  kit-release mistakes [--minutes 20] [--since TAG] [--write]
+                                      mistakes on purpose (1.9.9): small ones, one at a time, put into the lines this
+                                      release added or changed since the last tag, and the tests that name each file
+                                      run against it, for the minutes you give. The ones no test noticed are shown as a
+                                      part for the release's notes; --write puts that part under "## [Unreleased]" in
+                                      CHANGELOG.md (in place of an earlier one), for you to commit with the rest, so
+                                      the release's own scan reads it like every other line. A release cut without the
+                                      part says so. Nothing in the clone's code is changed: the mistakes go into a copy
 
 In one go, from the clone this tool sits in (or --repo DIR):
   1. checks: a git clone on a branch, nothing uncommitted, VERSION newer than the current one (semantic versioning),
@@ -150,16 +161,77 @@ def unreleased(text):
     nxt = re.search(r"^## \[", text[m.end():], re.M)
     end = m.end() + nxt.start() if nxt else len(text)
     body = text[m.end():end]
-    bullets = [ln[2:].strip() for ln in body.splitlines() if ln.startswith("- ")]
+    bullets = [ln[2:].strip() for ln in without_mistakes(body).splitlines() if ln.startswith("- ")]
     if not bullets:
         raise Stop("nothing under ## [Unreleased] in CHANGELOG.md: add what changed first")
     return m, body, bullets
 
 
+MISTAKES = "### Mistakes on purpose"
+
+
+def without_mistakes(body):
+    """BODY without its part on mistakes on purpose: those lines are what no test noticed, not what changed."""
+    m = re.search(rf"^{re.escape(MISTAKES)}[ \t]*\n", body, re.M)
+    if not m:
+        return body
+    nxt = re.search(r"^##+ ", body[m.end():], re.M)
+    return body[:m.start()] + (body[m.end() + nxt.start():] if nxt else "")
+
+
+def cmd_mistakes(argv):
+    ap = argparse.ArgumentParser(prog="kit-release mistakes", description="Small mistakes put into what this release changed, and which of them no test noticed.")
+    ap.add_argument("--minutes", type=float, default=20)
+    ap.add_argument("--since", help="the tag to count changes from (default: the newest)")
+    ap.add_argument("--write", action="store_true", help="put the part under ## [Unreleased] in CHANGELOG.md")
+    ap.add_argument("--repo")
+    a = ap.parse_args(argv)
+    try:
+        repo = pathlib.Path(a.repo).expanduser().resolve() if a.repo else pathlib.Path(__file__).resolve().parents[2]
+        tool = repo / ".github/scripts/mutate.py"
+        if not (repo / ".git").exists() or not tool.is_file():
+            raise Stop(f"{repo} isn't a clone of Kit with its own tools (.github/scripts/mutate.py): run it from your clone, not the installed copy")
+        ref = a.since or git(repo, "describe", "--tags", "--abbrev=0", check=False)
+        if not ref:
+            raise Stop("there's no tag to count changes from: name one with --since")
+        if a.minutes <= 0:
+            raise Stop("--minutes is how long to keep trying: more than 0")
+        out_dir = repo / "dist"
+        out_dir.mkdir(exist_ok=True)
+        part = out_dir / "mistakes.md"
+        part.unlink() if part.exists() else None
+        print(f"kit-release: mistakes on purpose in what changed since {ref}, for {a.minutes:g} minutes (in a copy; nothing here is changed)", flush=True)
+        r = subprocess.run([sys.executable, str(tool), "--since", ref, "--minutes", str(a.minutes), "--notes", str(part), "--json", str(out_dir / "mistakes.json")], cwd=str(repo))
+        if r.returncode or not part.is_file():
+            raise Stop(f"the mistakes couldn't be tried (mutate.py ended with {r.returncode})")
+        text = part.read_text(encoding="utf-8").strip("\n") + "\n"
+        print("\nThe part for the release's notes:\n\n" + text)
+        if not a.write:
+            print("kit-release: nothing was written. --write puts that part under ## [Unreleased] in CHANGELOG.md.")
+            return 0
+        log_path = repo / "CHANGELOG.md"
+        log = log_path.read_text(encoding="utf-8")
+        m, body, _bullets = unreleased(log)
+        end = m.end() + len(body)
+        new_body = without_mistakes(body).rstrip("\n") + "\n\n" + text + "\n"
+        tmp = log_path.with_name(f".{log_path.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(log[:m.end()] + new_body + log[end:], encoding="utf-8")
+            os.replace(tmp, log_path)
+        except BaseException:
+            tmp.unlink() if tmp.exists() else None
+            raise
+        print("kit-release: CHANGELOG.md has the part under ## [Unreleased] now. Commit it with the rest; the release takes it into its notes.")
+        return 0
+    except (Stop, ValueError, OSError) as ex:
+        print(f"kit-release: {ex}", file=sys.stderr)
+        return 1
+
+
 def summary(body):
     """One short line per entry, by section, for the commit message."""
     items, section = [], ""
-    for ln in body.splitlines():
+    for ln in without_mistakes(body).splitlines():
         if ln.startswith("### "):
             section = ln[4:].strip()
         elif ln.startswith("- "):
@@ -623,9 +695,22 @@ def record_step(manifest, step, state, detail=""):
     m = json.loads(manifest.read_text(encoding="utf-8"))
     m.setdefault("steps", {})[step] = dict({"state": state, "at": dt.datetime.now().astimezone().isoformat(
         timespec="seconds")}, **({"detail": redact(detail)} if detail else {}))
-    tmp = manifest.with_name(manifest.name + ".tmp")
-    tmp.write_text(json.dumps(m, indent=1) + "\n", encoding="utf-8")
-    os.replace(tmp, manifest)
+    save_record(manifest, m)
+
+
+def save_record(path, m):
+    """release-VERSION.json, whole or not at all: written beside itself, then put in place in one step. (This command runs from a clone
+    alone, where Kit's one-step save may not be beside it, so it has its own.)"""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(m, indent=1) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def earlier_record(manifest, dest, commit):
@@ -727,7 +812,7 @@ def publish_from(repo, version, branch, out_dir, shown_dir, remote, dry, how):
         print(f"kit-release: on {where} already: " + ", ".join(k for k, v in done.items() if v)
               + "; still to do: " + ", ".join(k for k, v in done.items() if not v))
     notes = out_dir / f"notes-{version}.md"
-    notes.write_text(said, encoding="utf-8")
+    notes.write_text(said, encoding="utf-8")          # in place: the release's notes, made from the changelog again on every run
     ok, report = scan(repo, remote, branch, version, commit, notes)
     print(f"kit-release: scan: {report}")
     if not ok:
@@ -883,7 +968,7 @@ def write_manifest(out_dir, version, commit, zpath, sha, notes, report, dest=Non
          **({"refs": {"branch": branch, "tag": f"v{version}", "commit": commit}} if branch else {}),
          "steps": {"the branch": {"state": "to do"}, "the tag": {"state": "to do"}, "the release": {"state": "to do"}}}
     path = out_dir / f"release-{version}.json"
-    path.write_text(json.dumps(m, indent=1) + "\n", encoding="utf-8")
+    save_record(path, m)                              # the record a later step reads and saves again: one step, like those (1.9.9)
     return path
 
 
@@ -918,6 +1003,8 @@ def main(argv):
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_releasecheck
         return kit_releasecheck.main(argv[1:], pathlib.Path(__file__).resolve().parents[2])
+    if argv[:1] == ["mistakes"]:
+        return cmd_mistakes(argv[1:])
     ap = argparse.ArgumentParser(prog="kit-release", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("version")
@@ -979,6 +1066,8 @@ def main(argv):
     stale_docs = [p for p in sorted((repo / "docs").glob("*.md")) if p.with_suffix(".docx").exists()
                   and str(p.relative_to(repo).as_posix()) in edits]
     print(f"kit-release: {cur} -> {version} on {branch}, dated {date:%d-%b-%Y}")
+    if MISTAKES not in body:
+        print("kit-release: no mistakes on purpose were tried for this release, so its notes don't say what no test noticed (kit-release mistakes --write)")
     for f in edits:
         print(f"  edit {f}")
     if a.dry_run:
@@ -992,7 +1081,7 @@ def main(argv):
     if a.check:
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_releasecheck
-        print("Trying it the way GitHub does (about 40 minutes):")
+        print("Trying it the way GitHub does, and what changed the other ways a release is run (an hour or so):")
         if not kit_releasecheck.run(repo)["ok"]:
             print("kit-release: it doesn't pass, so nothing was cut or pushed", file=sys.stderr)
             return 1
@@ -1003,6 +1092,7 @@ def main(argv):
     committed = False
     try:
         for f, text in edits.items():
+            # in place: the version's files in the clone. What was there is held just above and put back below if a later step fails; git has it too
             (repo / f).write_bytes(text.encode("utf-8"))
         if a.build_docs:
             r = subprocess.run(a.build_docs, shell=True, cwd=str(repo), capture_output=True, text=True)  # noqa: S602 - the command you gave
@@ -1023,7 +1113,7 @@ def main(argv):
     except Stop as ex:
         if not committed:
             for f, data in before.items():
-                (repo / f).write_bytes(data)
+                (repo / f).write_bytes(data)          # in place: the files as they were, put back because a step failed
             git(repo, "reset", "-q", "--", *edits, check=False)
             if a.build_docs:
                 git(repo, "reset", "-q", "--", "docs", check=False)

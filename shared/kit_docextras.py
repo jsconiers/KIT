@@ -18,6 +18,7 @@ from xml.etree import ElementTree as ET
 
 import kit_daily as kd
 import kit_desk as desk
+import kit_save
 
 REL = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
 VER = re.compile(r"(?i)(?<![a-z0-9])v?(\d+(?:\.\d+)*)(?=[^0-9]*$)")
@@ -336,7 +337,7 @@ def cmd_lengths(op, argv):
         out = p.with_name(f"{p.stem}-three-lengths.md")
         if out.exists():
             raise desk.Fail(f"{out.name} is already there; move it first")
-        out.write_text(text, encoding="utf-8")
+        kit_save.text(out, text)
         print(f"Saved {out.name} beside it.")
     return 0
 
@@ -377,6 +378,6 @@ def cmd_lesson(kp, argv):
         path = doc.with_name(f"{doc.stem}-team-talk.md")
         if path.exists():
             raise desk.Fail(f"{path.name} is already there; move it first")
-        path.write_text(text, encoding="utf-8")
+        kit_save.text(path, text)
         print(f"Saved {path.name} beside it.")
     return 0

@@ -17,6 +17,7 @@ import math
 import os
 import pathlib
 import re
+import kit_day
 
 WORD = re.compile(r"[a-z]{4,}")
 COMMON = set("""kit kits your with from that this what when each file files list lists show shows says name names the and for
@@ -76,7 +77,7 @@ def quiet(entries, used, called):
 
 def hooks(kit, home=None, days=60, today=None):
     kit, home = pathlib.Path(kit), pathlib.Path(home or pathlib.Path.home())
-    since = ((today or dt.date.today()) - dt.timedelta(days=days)).isoformat()
+    since = ((today or kit_day.today()) - dt.timedelta(days=days)).isoformat()
     ran = collections.defaultdict(collections.Counter)
     first = {}
     try:
@@ -116,7 +117,7 @@ def hooks(kit, home=None, days=60, today=None):
 
 
 def report(kit, shared, entries, used, days, grace, home=None, own=(), today=None):
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     names = [e["name"] for e in entries]
     install = pathlib.Path(kit) / ".install"
     roots = [shared, install / "bin", install / "brief.d", install / "wrap.d", install / "life.d", install / "textback.d",

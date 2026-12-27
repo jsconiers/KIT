@@ -367,9 +367,25 @@ def put_back(kit, name=None):
             put(to, was, mode=mode)
     for k in record.get("links", []):                    # only one still pointing where this update pointed it
         at = pathlib.Path(k["at"])
-        if at.is_symlink() and os.readlink(at) == k["to"] and not os.path.exists(k["to"]):
+        if at.is_symlink() and points_at(os.readlink(at), k["to"]) and not os.path.exists(k["to"]):
             at.unlink()
     return root.name, left
+
+
+def points_at(got, to, windows=None):
+    """Whether GOT, what the system says a link points at, is TO, the place this update pointed it. Windows hands a link's target
+    back with \\\\?\\ in front, and holds C:\\Kit and c:/kit to be one place; until 1.9.9 the two were compared letter for letter, so
+    on Windows the link of a new command stayed behind when its update was put back (review case T37)."""
+    windows = os.name == "nt" if windows is None else windows
+    if not windows:
+        return str(got) == str(to)
+    import ntpath
+
+    def plain(p):
+        p = str(p)
+        p = "\\\\" + p[8:] if p[:8].upper() == "\\\\?\\UNC\\" else p[4:] if p.startswith("\\\\?\\") else p
+        return ntpath.normcase(ntpath.normpath(p))
+    return plain(got) == plain(to)
 
 
 def settle(kit, name, path):

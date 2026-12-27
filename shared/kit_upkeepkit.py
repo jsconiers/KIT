@@ -11,6 +11,7 @@ import re
 import kit_daily as kd
 import kit_desk as desk
 import kit_steps as ks
+import kit_save
 
 JOBS = ("chat", "code", "batch", "summarize", "embed", "vision")
 
@@ -168,7 +169,7 @@ def cmd_changed(ev, argv):
     print(f"{better} better, {worse} worse, {same} the same" + (f", {lost} not compared" if lost else "") + ".")
     log = ev.KIT / ".install" / "logs" / "evals" / f"changed-{dt.datetime.now():%Y%m%d-%H%M%S}.json"
     log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text(json.dumps([{"profile": k, "agent": ag, "case": c, **r} for (k, ag, c), r in got.items()], indent=1) + "\n", encoding="utf-8")
+    kit_save.text(log, json.dumps([{"profile": k, "agent": ag, "case": c, **r} for (k, ag, c), r in got.items()], indent=1) + "\n")
     if not worse and not lost:
         d["models"] = now
         desk.save(path, d, "kit-evals")

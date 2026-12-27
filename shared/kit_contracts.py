@@ -5,7 +5,8 @@ tested before every release.
   breaks(promised, now)   [what a reader would trip on]: a key that's gone, a value of another kind. A new key is fine
   callers(shared)         {command line's first words: [who reads it]}: every place in Kit's code or prompts that asks a Kit
                           command for JSON
-  load(shared)            the examples: {"name", "run", "files", "config", "env", "exits", "shape"}
+  load(shared)            the examples: {"name", "run", "files", "config", "env", "exits", "shape"}; "program" names one it needs, and
+                          "posix" says its stand-in (a file under bin/, which can be run) is a shell script
   run(entry, shared)      (exit code, the JSON it printed or None, what it said) in a throwaway Kit of its own
 
 An example is a command run on invented records in kit-sandbox's throwaway Kit. Standard library only.

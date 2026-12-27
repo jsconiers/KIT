@@ -20,10 +20,15 @@
   kit-precedent assume "RTO of 24 hours" | assume "RTO" ["24 hours"] [--project P] [--json]
         which documents assume this (1.9.2): the newest version of each in the library, the ones that say it, the ones that say
         another value, by section
-  kit-precedent answers ["SUBJECT"] [--project P] [--all] [--json]
+  kit-precedent answers ["SUBJECT"] [--project P] [--subject "NAME: words: unit"]... [--all] [--json]
         the same answer to every team (1.9.8): across the newest version of each document, the questions two of them answer
         differently (RTO, RPO, availability, support hours, regions, resilience, retention, backups, TLS, AES): each answer and
         the documents that give it, with the passage. Two systems can rightly differ: it shows where, and you say which matter
+  kit-precedent answers --subjects
+        what it reads an answer to, and your own questions (1.9.9): each takes a line in memory/context/subjects.md, with the
+        words that mark it and what marks the answer: "- patch window: patch window, maintenance window: clock". The answer
+        is marked by a unit of time, %, a unit of your own (characters, GB), number, clock, place, or the choices with |
+        between them (required | optional). A line that can't be read is listed with why
 
 It reads the sources listed in memory/context/precedent.md (files, and the markdown and text files
 directly inside listed folders), under the library root that memory/context/library.md names. It
@@ -362,7 +367,7 @@ def closest(a, root, srcs):
     docs = candidates_from_indexes(root, srcs) + candidates_from_library(top_terms)
     docs = merge(docs)
     months = current_months()
-    today = dt.date.today()
+    today = kit_day.today()
     found = []
     for score, d, hit in rank(docs, [w for w in qw if w in set(top_terms)], a.kind)[:a.closest]:
         when = parse_date(d["date"])

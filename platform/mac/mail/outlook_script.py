@@ -1,9 +1,9 @@
 """outlook_script: the AppleScript classic Outlook is asked with, and the asking (out of kitmail_outlook.py in 1.9.8).
 
 Every value that goes into a script is quoted as an AppleScript string by q(); nothing is run from it. There is no script that
-sends: a draft opens for you to review. osascript() runs one with a time limit; KITMAIL_OSASCRIPT names another program (tests)."""
+sends: a draft opens for you to review. osascript() runs one with a time limit, through Kit's one caller (1.9.9); KITMAIL_OSASCRIPT
+names another program (tests)."""
 import os
-import subprocess
 
 from outlook_base import Fail, TIMEOUT
 
@@ -505,18 +505,19 @@ return (v as text) & character id 31 & (n as text) & character id 31 & (c as tex
 def osascript(script):
     exe = os.environ.get("KITMAIL_OSASCRIPT") or "/usr/bin/osascript"
     cmd = exe.split() + ["-"]
+    import kit_call                           # Kit's one way to call a program (1.9.7): shared/ is on the path once outlook_base is loaded
     try:
-        r = subprocess.run(cmd, input=script, capture_output=True, text=True, timeout=TIMEOUT)
-    except subprocess.TimeoutExpired:
-        raise Fail(f"Outlook didn't answer in {TIMEOUT} seconds (kit-outlook check says whether it's hung)")
-    except OSError as e:
-        raise Fail(f"osascript didn't run ({e.strerror or type(e).__name__})")
-    if r.returncode != 0:
-        err = (r.stderr or "").strip()
+        r = kit_call.ran(cmd, TIMEOUT, "Outlook", given=script)
+    except kit_call.Failed as e:
+        if e.why == "slow":
+            raise Fail(f"Outlook didn't answer in {TIMEOUT} seconds (kit-outlook check says whether it's hung)")
+        raise Fail("osascript didn't run (" + (f"{cmd[0]} isn't there" if e.why == "missing" else str(e).split(": ", 1)[-1]) + ")")
+    if r.code != 0:
+        err = (r.err or "").strip()
         if "-1743" in err or "Not authorized" in err:
             raise Fail("macOS hasn't let Kit control Outlook (System Settings > Privacy & Security > Automation)")
         if "-1728" in err or "-1719" in err:
             raise Fail("Outlook couldn't find that (is this the classic Outlook? the new Outlook has no AppleScript)")
-        raise Fail("Outlook: " + (err.splitlines()[-1] if err else f"osascript exit {r.returncode}"))
-    out = r.stdout
+        raise Fail("Outlook: " + (err.splitlines()[-1] if err else f"osascript exit {r.code}"))
+    out = r.out
     return out[:-1] if out.endswith("\n") else out

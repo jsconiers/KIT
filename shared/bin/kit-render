@@ -38,6 +38,8 @@ import sys
 import tempfile
 import uuid
 import zipfile
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where the one-step save is (1.9.9)
+import kit_save  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 PROG = "kit-render"
@@ -375,7 +377,7 @@ def contact_sheet(dest, src, pdf, images, checks, engine):
             f"<h1>{e(src.name)}</h1><p class='meta'>{len(images)} page{'s' if len(images) != 1 else ''} &middot; "
             f"PDF: {e(pdf.name)} &middot; made with {e(engine)} on {today():%d-%b-%Y}</p>"
             f"<strong>Checks</strong><ul>{notes}</ul><div class='grid'>{cards}</div></body></html>\n")
-    dest.write_text(page, encoding="utf-8")
+    kit_save.text(dest, page)
     return dest
 
 

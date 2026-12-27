@@ -150,6 +150,7 @@ def main():
         text = (f"Demand refresh: skipped this week ({reason}). Add a \"Demands: what changed\" section "
                 f"to the review with only the line \"Refresh skipped: {reason}.\" Don't call the demand "
                 f"tracker or any connector for it.")
+        # in place: this run's own section, in the file the runner named; made new each run
         with open(a.out, "w", encoding="utf-8") as f:
             f.write(text + "\n")
         print(f"skip {reason}")
@@ -159,6 +160,7 @@ def main():
             "{{RUN_MINUTES}}": str(a.timeout // 60), "{{REGISTER_DIR}}": folder.replace("\\", "/")}
     for k, v in subs.items():
         text = text.replace(k, v)
+    # in place: this run's own section, in the file the runner named; made new each run
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(text.rstrip() + "\n")
     print("on")

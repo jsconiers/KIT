@@ -252,7 +252,7 @@ def main(argv):
     if a.write:
         kd.BRIEFS.mkdir(parents=True, exist_ok=True)
         path = kd.BRIEFS / "quiet-day.json"
-        path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+        kit_save.text(path, json.dumps(out, indent=1) + "\n")
         os.chmod(path, 0o600)
         txt = kd.BRIEFS / "quiet-day.txt"
         if quiet:

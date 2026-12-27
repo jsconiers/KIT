@@ -158,7 +158,7 @@ def write_file(path, pages):
     xml = '<mxfile host="kit-drawio">' + "".join(p.xml() for p in pages) + "</mxfile>\n"
     d = os.path.dirname(os.path.abspath(path))
     os.makedirs(d, exist_ok=True)
-    with open(path, "w", encoding="utf8") as f:
+    with open(path, "w", encoding="utf8") as f:          # in place: the drawing you asked for, made whole from what you gave; asking again makes it again
         f.write(xml)
 
 

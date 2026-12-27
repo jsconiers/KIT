@@ -288,7 +288,7 @@ rm -f "$S/flaky-count"
 # ---- connector health line (morning only) -------------------------------------------------------
 grep -q 'connector_health.py' "$HERE/platform/windows/morning/run.ps1" && grep -q 'CONNECTOR_CHECK' "$HERE/platform/windows/morning/run.ps1" \
   && ok "connectors: run.ps1 calls connector_health.py and honours CONNECTOR_CHECK" || bad "connector wiring"
-cp "$HERE/shared/morning/connector_health.py" "$M/"
+python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/morning/connector_health.py      # with what it loads, read from its own imports (1.9.9)
 KC="$KIT/.install/shared/bin/kit-connect"
 cat > "$KC" <<'KC'
 import json, os, sys, time
@@ -444,9 +444,14 @@ printf 'OUTLOOK_CHECK="off"\nCONNECTION_WAIT="0"\nCONNECTION_URL="http://kit-pro
 fresh; : > "$S/hits"; HTTPS_PROXY="http://127.0.0.1:$PORT" run worklist
 grep -q "kit-probe.invalid/ping" "$S/hits" && [ -f "$S/claude-args.txt" ] \
   && ok "connection: goes through HTTPS_PROXY (CONNECTION_URL wins over the default)" || bad "connection proxy"
-fresh; : > "$S/hits"; HTTPS_PROXY="http://127.0.0.1:$PORT" NO_PROXY="localhost,.invalid" run worklist
-! grep -q "kit-probe" "$S/hits" && grep -q "no internet connection" "$LOG" \
-  && ok "connection: NO_PROXY bypasses the proxy for its hosts" || bad "connection no_proxy"
+# Whether the probe goes round the proxy for a host NO_PROXY names is one function's answer, so it's asked of the function, with no
+# network at all. Until 1.9.9 the probe was let go round it and look kit-probe.invalid up: the one thing this test asked of the network.
+PP=$(RUNPS1="$HERE/platform/windows/morning/run.ps1" HTTPS_PROXY="http://proxy.example.test:8080" NO_PROXY="localhost,.invalid" pwsh -NoProfile -Command '
+  $src = Get-Content -Raw $env:RUNPS1
+  $m = [regex]::Match($src, "(?s)function Get-ProbeProxy.*?\n}\r?\n")
+  Invoke-Expression $m.Value
+  "[" + (Get-ProbeProxy "http://kit-probe.invalid/ping") + "][" + (Get-ProbeProxy "http://other.example.test/ping") + "]"' 2>/dev/null)
+[ "$PP" = "[][http://proxy.example.test:8080]" ] && ok "connection: NO_PROXY bypasses the proxy for its hosts" || bad "connection no_proxy ($PP)"
 
 # ---- Task Scheduler: the end-of-day task ------------------------------------------------------------------
 RT="$HERE/platform/windows/morning/register-tasks.ps1"

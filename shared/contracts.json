@@ -2,6 +2,14 @@
  "about": "What each command's JSON looks like to the commands that read it. kit-commands contracts runs every example in a throwaway Kit and compares; --update writes one again after a change you mean.",
  "examples": [
   {
+   "name": "connectors, for the morning's one line",
+   "run": ["kit-connect", "test", "--json"],
+   "files": {"memory/context/connector-guard.json": "{\"allowed_servers\": [\"wiki\"], \"credential_env\": {\"wiki\": [\"WIKI_MCP_NAME\"]}}", "bin/claude": "#!/bin/sh\n# a stand-in for Claude Code's own list of connectors\necho 'wiki: https://wiki.example.com/mcp (HTTP) - ✓ Connected'\n"},
+   "posix": true,
+   "exits": [1],
+   "shape": {"read": "true/false", "servers": [{"checks": [{"check": "text", "detail": "text", "pass": "true/false"}], "pass": "true/false", "server": "text"}]}
+  },
+  {
    "name": "the budget, for the dashboard's banner",
    "run": ["kit-cost", "check", "--json"],
    "config": {"COST_BUDGET_MONTHLY": "100"},

@@ -36,6 +36,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_radar as kr  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 YEAR = {1: "Year 1", 2: "Year 2", 3: "Year 3"}
 
@@ -196,7 +198,7 @@ def main(argv):
     if not root:
         print("kit-roadmap: no library root set in memory/context/library.md (or use --root)", file=sys.stderr)
         return 2
-    today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
+    today = dt.date.fromisoformat(a.today) if a.today else kit_day.today()
     start = dt.date.fromisoformat(a.start) if a.start else add_months(today.replace(day=1), 1)
     items = build(root, start)
     if a.json:
@@ -211,7 +213,7 @@ def main(argv):
         print(f"kit-roadmap: {out} already exists; use --force to replace it", file=sys.stderr)
         return 1
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(md, encoding="utf-8")
+    kit_save.text(out, md)
     print(f"kit-roadmap: {len(items)} initiatives in a draft roadmap: {out}")
     return 0
 

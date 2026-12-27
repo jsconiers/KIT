@@ -13,6 +13,7 @@ import hashlib
 import pathlib
 import re
 import subprocess
+import kit_day
 
 FOLDERS = ("memory", "preferences", "lessons")
 SKIP = {"INDEX.md", "commands.md"}                              # lists Kit writes itself
@@ -75,7 +76,7 @@ def notes(kit, personal=False):
             if fence or not m or m.group(2).startswith("<!--") or not re.search(r"[A-Za-z]{2}", m.group(2)):
                 continue
             had[(head, ln)] = had.get((head, ln), -1) + 1
-            out.append({"id": _id(rel, ln, head, had[(head, ln)]), "file": rel, "line": n, "raw": ln, "text": m.group(2), "day": min(days.get(n, old), dt.date.today()), "of": head})
+            out.append({"id": _id(rel, ln, head, had[(head, ln)]), "file": rel, "line": n, "raw": ln, "text": m.group(2), "day": min(days.get(n, old), kit_day.today()), "of": head})
     return sorted(out, key=lambda r: (r["day"], r["file"], r["line"]))
 
 

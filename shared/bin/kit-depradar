@@ -41,6 +41,8 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_radar as kr  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-depradar"
 WORK = "[work]"
@@ -237,7 +239,7 @@ def scan(life, root, radar, levels, project=None, all_docs=False):
                           "documents": hits, "unversioned": unversioned})
     order = {k: n for n, k in enumerate(LEVELS)}
     platforms.sort(key=lambda p: (order.get(p["flag"], 9), -len(p["documents"]), p["product"].lower()))
-    return {"generated": life.get("generated") or dt.date.today().isoformat(), "levels": list(levels),
+    return {"generated": life.get("generated") or kit_day.today().isoformat(), "levels": list(levels),
             "documents_read": len(docs), "unread": unread, "platforms": platforms,
             "documents_at_risk": len({(d["project"], d["file"]) for p in platforms for d in p["documents"]})}
 
@@ -322,7 +324,7 @@ def main(argv):
         print(f"{PROG}: no library root set in memory/context/library.md (or use --root)", file=sys.stderr)
         return 2
     try:
-        life = lifecycle(root, a.today or os.environ.get("KIT_TODAY"))
+        life = lifecycle(root, a.today)        # with none given, kit-lifecycle asks Kit's one today itself
     except (Stop, ValueError, OSError, subprocess.TimeoutExpired) as ex:
         if a.brief:
             return 0
@@ -338,9 +340,8 @@ def main(argv):
         out = kr.radar_dir(root) / "lifecycle"
         out.mkdir(parents=True, exist_ok=True)
         path = out / "dependency-radar.md"
-        path.write_text(report(res), encoding="utf-8")
-        (out / "dependency-radar.json").write_text(json.dumps(res, indent=1, ensure_ascii=False) + "\n",
-                                                   encoding="utf-8")
+        kit_save.text(path, report(res))
+        kit_save.text(out / "dependency-radar.json", json.dumps(res, indent=1, ensure_ascii=False) + "\n")
         if os.name != "nt":
             for p in (path, out / "dependency-radar.json"):
                 os.chmod(p, 0o600)

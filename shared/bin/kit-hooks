@@ -261,7 +261,7 @@ def keep_good(name, mode, out, version):
             os.chmod(CACHE, 0o700)
         o, j = cache_paths(name, mode)
         kit_save.data(o, out, 0o600)
-        j.write_text(json.dumps({"at": stamp(now()), "mode": mode, "version": version}) + "\n", encoding="utf-8")
+        kit_save.text(j, json.dumps({"at": stamp(now()), "mode": mode, "version": version}) + "\n")
     except OSError:
         pass
 

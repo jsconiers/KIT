@@ -186,7 +186,7 @@ def _private_dir():
         pass
     ign = STATE / ".gitignore"
     if not ign.exists():
-        ign.write_text("# Drafts held to cool off: never in Kit's history.\n*\n", encoding="utf-8")
+        kit_save.text(ign, "# Drafts held to cool off: never in Kit's history.\n*\n")
 
 
 def _write(path, data):

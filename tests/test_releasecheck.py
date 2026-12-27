@@ -74,6 +74,42 @@ try:
     check(s == {"oldest": "not tried", "windows": "not tried"} and got["ok"] and not got["whole"], "what can't be tried is said, and isn't a pass of everything", got)
     rc.oldest_python, rc.western = old_oldest, old_western
 
+    # the other ways a release is run (1.9.9), from the copy's own ways.py: a stand-in that says what it was asked
+    got, s = states(only=("ways",))
+    check(s == {"ways": "not tried"} and got["ok"] and not got["whole"], "a copy with no ways.py says so", got)
+    put(".github/scripts/ways.py", "import sys\na = sys.argv[1:]\n"
+        "if a == ['--list']:\n    print('this              py\\npython 3.8        py38\\npython 3.98       py398\\npython 3.99       py399\\nscheduled         py\\ninstalled         py\\n"
+        "no-network        not here: it needs Linux\\nwindows-text      py\\nwindows-codepage  py')\n    sys.exit(0)\n"
+        "print('asked', a)\nprint()\n"
+        "print('python 3.99       passed    3 passed, 0 failed, in 1 s')\nprint('installed         FAILED    2 passed, 1 failed, in 1 s: test_x.py')\n"
+        "print('no-network        left out  it needs Linux with unshare and strace')\nprint('windows-text      passed    nothing changed')\nsys.exit(1)\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "ways")
+    got, s = states(only=("ways",))
+    check(s == {"python 3.99": "ok", "installed": "FAILED", "no-network": "not tried", "windows-text": "ok"} and not got["ok"],
+          "each other way is a row of its own: passed, failed, or not tried here; the ways a round already ran in full aren't asked again, and of the other Pythons only the newest", got)
+    check(any("test_x.py" in d for _w, _s, d in got["rows"]) and any("unshare" in d for _w, _s, d in got["rows"]), "with what failed, and why one couldn't be tried", got["rows"])
+    git("tag", "v0.9.0", "HEAD~1")
+    seen = []
+    real = rc.subprocess.run
+    rc.subprocess.run = lambda cmd, *a, **k: (seen.append([str(c) for c in cmd]) if isinstance(cmd, list) else None) or real(cmd, *a, **k)
+    states(only=("ways",))
+    rc.subprocess.run = real
+    ran = [c for c in seen if any(x.endswith("ways.py") for x in c) and "--list" not in c]
+    check(len(ran) == 1 and ran[0][ran[0].index("--since") + 1] == "v0.9.0" and [ran[0][i + 1] for i, x in enumerate(ran[0]) if x == "--only"] == ["python 3.99", "installed", "no-network", "windows-text"],
+          "what changed is counted from the release before", ran)
+    git("tag", "v0.9.1")
+    seen.clear()
+    rc.subprocess.run = lambda cmd, *a, **k: (seen.append([str(c) for c in cmd]) if isinstance(cmd, list) else None) or real(cmd, *a, **k)
+    states(only=("ways",))
+    rc.subprocess.run = real
+    ran = [c for c in seen if any(x.endswith("ways.py") for x in c) and "--list" not in c]
+    check(len(ran) == 1 and ran[0][ran[0].index("--since") + 1] == "v0.9.0", "and for a commit that is a release itself, from the one before it", ran)
+    git("tag", "-d", "v0.9.0")
+    git("tag", "-d", "v0.9.1")
+    git("rm", "-q", ".github/scripts/ways.py")
+    git("commit", "-q", "-m", "no ways")
+
     put("fail", "x")
     git("add", "fail")
     git("commit", "-q", "-m", "breaks")

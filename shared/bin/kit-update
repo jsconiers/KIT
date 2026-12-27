@@ -29,6 +29,9 @@
                                         you're only told. UPDATE_UNDO: on, ask, or off
   kit-update --losing VERSION           what going back to an older version would lose sight of: records with files or fields it
                                         never heard of, by desk and count (1.9.0). Changes nothing; run it before a rollback
+  kit-update --moves                    records an update keeps somewhere new, which wait for your yes (1.9.9). An update never
+                                        moves a record by itself: the command that owns it says so when you run it, a scheduled
+                                        run leaves it where it is, and this lists every one still waiting, with how to say yes
 
 It works on the repo clone (~/KIT, or KIT_REPO if set) and never pushes. It stops, changing
 nothing, when the clone has uncommitted changes, or has commits GitHub doesn't (send those first
@@ -82,6 +85,8 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where the one-step save is (1.9.9)
+import kit_save  # noqa: E402
 
 HOME = pathlib.Path.home()
 REPO = pathlib.Path(os.environ.get("KIT_REPO", HOME / "KIT")).expanduser()
@@ -757,10 +762,9 @@ def _kept_release(root, zpath, digest, info):
     incoming = pathlib.Path(tempfile.mkdtemp(prefix=".incoming-", dir=RELEASES))
     try:
         shutil.move(str(root), str(incoming / "release"))
-        (incoming / "release" / MARKER).write_text(json.dumps({
+        kit_save.text(incoming / "release" / MARKER, json.dumps({
             "version": info["version"], "commit": commit, "file": zpath.name, "sha256": digest,
-            "kept": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")}, indent=2) + "\n",
-            encoding="utf-8")
+            "kept": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")}, indent=2) + "\n")
         if final.exists() and not remove_release(final):
             print(f"kit-update: refused: {final} is in the way and isn't one Kit can remove. Nothing installed.")
             return None
@@ -1103,6 +1107,38 @@ def first_run(mode):
     return 0
 
 
+# 1.9.9: a record moves only when you're there (kit_moves). Each module with a move of its own answers waiting_moves(kit).
+MOVERS = ("kit_amounts",)
+
+
+def moves_waiting():
+    import importlib
+    rows = []
+    for name in MOVERS:
+        try:
+            rows += importlib.import_module(name).waiting_moves(KIT)
+        except Exception as e:                            # noqa: BLE001 - one mover that can't answer doesn't hide the others
+            print(f"kit-update: {name} couldn't say what waits ({type(e).__name__}: {e})", file=sys.stderr)
+    import kit_moves
+    done = sorted((v["agreed"], v.get("what") or k) for k, v in kit_moves.state(KIT).items() if v.get("agreed"))
+    if not rows:
+        print("Nothing waits: no record is kept in a place an update has moved on from.")
+    else:
+        print(f"{len(rows)} record{'s' if len(rows) != 1 else ''} wait{'s' if len(rows) == 1 else ''} for your yes. Nothing moves until you say so, and a scheduled run never moves one:")
+        for r in rows:
+            print(f"  {r['shows']}")
+            print(f"    yes: {r['yes']}")
+    if done:
+        print("Moved on your yes:")
+        for day, what in done:
+            try:
+                day = datetime.date.fromisoformat(day).strftime("%d-%b-%Y")
+            except ValueError:
+                pass
+            print(f"  {day}: {what}")
+    return 0
+
+
 def main(argv):
     sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(prog="kit-update", description=__doc__,
@@ -1122,7 +1158,10 @@ def main(argv):
     ap.add_argument("--first-run", nargs="?", const="", metavar="RUN", help="the first run after an update: what's waiting, or (the runner) how it went")
     ap.add_argument("--losing", metavar="VERSION",
                     help="what going back to an older version would lose sight of, by desk and count; changes nothing (1.9.0)")
+    ap.add_argument("--moves", action="store_true", help="records an update keeps somewhere new, waiting for your yes; changes nothing (1.9.9)")
     args = ap.parse_args(argv)
+    if args.moves:
+        return moves_waiting()
     if args.first_run is not None:
         return first_run(args.first_run)
     if args.losing:

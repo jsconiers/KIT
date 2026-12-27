@@ -37,7 +37,6 @@ change step, and test cases with no requirement. Read-only unless --write; it ne
 matrix without --force, and it never calls an outside service.
 """
 import argparse
-import datetime as dt
 import json
 import os
 import pathlib
@@ -50,6 +49,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_mdtable  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_xlsx  # noqa: E402  (shared/kit_xlsx.py: standard library only)
+import kit_day  # noqa: E402
 
 REQ_PREFIXES = ["REQ", "FR", "NFR", "BR"]
 TEST_RX = re.compile(r"(?<![A-Za-z0-9])(TC|TEST|UAT|SIT)[-_]?(\d+(?:\.\d+)*)(?![A-Za-z0-9])")
@@ -568,7 +568,7 @@ def build(a, root):
     }
     name = folder.name if folder else docs["ia"].path.parent.name
     return {"project": name, "folder": str(folder) if folder else None,
-            "generated": dt.date.today().strftime("%d-%b-%Y"),
+            "generated": kit_day.today().strftime("%d-%b-%Y"),
             "sources": {"ia": str(files["ia"]), "gds": str(files["gds"]) if files.get("gds") else None,
                         "test_plan": str(files["test_plan"]) if files.get("test_plan") else None,
                         "change": str(files["change"]) if files.get("change") else None,
@@ -754,7 +754,7 @@ def main(argv):
         if a.xlsx:
             dest = ka.expand(a.xlsx)
         elif res["folder"]:
-            dest = pathlib.Path(res["folder"]) / "traceability" / f"trace-{dt.date.today().isoformat()}.xlsx"
+            dest = pathlib.Path(res["folder"]) / "traceability" / f"trace-{kit_day.today().isoformat()}.xlsx"
         else:
             sys.exit("kit-trace: --xlsx needs a file name when there's no project folder")
         if dest.suffix.lower() != ".xlsx":
@@ -769,7 +769,7 @@ def main(argv):
     if not a.write:
         print(text, end="")
         return 0
-    dest = pathlib.Path(res["folder"]) / "traceability" / f"trace-{dt.date.today().isoformat()}.md"
+    dest = pathlib.Path(res["folder"]) / "traceability" / f"trace-{kit_day.today().isoformat()}.md"
     if dest.exists() and not a.force:
         sys.exit(f"kit-trace: {dest} exists; add --force to replace it")
     dest.parent.mkdir(parents=True, exist_ok=True)

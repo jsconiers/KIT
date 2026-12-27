@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import time
+import kit_day
 
 ENDS = (".log", ".err", ".out")
 FAST = 10_000_000                # bytes a day that's worth a line
@@ -138,7 +139,7 @@ def trim(logs, limit, keep=2, failed=None):
 
 def growth(kit, logs=None, today=None, save=True):
     kit = pathlib.Path(kit)
-    state, today = kit / ".install/state/log-sizes.json", today or dt.date.today()
+    state, today = kit / ".install/state/log-sizes.json", today or kit_day.today()
     try:
         was = json.loads(state.read_text(encoding="utf-8"))
     except (OSError, ValueError):

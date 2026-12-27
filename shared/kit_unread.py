@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import re
+import kit_day
 
 LEAST = 4
 
@@ -100,7 +101,7 @@ def asked_why(kit, section, today=None):
     try:
         if section and p.parent.is_dir():
             with open(p, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"on": (today or dt.date.today()).isoformat(), "section": str(section)}) + "\n")
+                f.write(json.dumps({"on": (today or kit_day.today()).isoformat(), "section": str(section)}) + "\n")
             if os.name != "nt":
                 os.chmod(p, 0o600)
     except OSError:
@@ -141,7 +142,7 @@ def _one(cu, f, since, until):
 
 def quiet(kit, days=30, today=None, home=None):
     import kit_producers
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     rows = kit_producers.table(kit)
     said = spoke(kit, days, today)
     live = [r for r in rows if r["on"] and len(said.get(r["name"], ())) >= LEAST]

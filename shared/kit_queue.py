@@ -25,7 +25,7 @@ EMPTY_SPRINT = "No sprint running. Start one with `todo sprint start <name> <sta
 
 
 def today():
-    return dt.date.today()
+    return kit_day.today()
 
 
 def fmt(d):

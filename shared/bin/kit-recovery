@@ -9,17 +9,29 @@
                                      what users would see, what to look at first, and whom to call, by role. What the design
                                      doesn't say is left blank and marked (exit 1); a name, an address, or a number is left out
 
-  kit-recovery order RUNBOOK [--json]
+  kit-recovery order RUNBOOK [--owners] [--json]
                                      does the runbook start anywhere? (1.9.8) Each step read for what it brings up and
                                      what it only uses: a step that uses something a later step brings up, something no
                                      step brings up and the page never says is there, or "the system" with no name; and
-                                     the first step that could really be first (exit 1 with any finding)
-  kit-recovery outage "SERVICE" [--from DAY] [--days 7] [--doc RUNBOOK]... [--json FILE | --ics FILE] [--as-json]
+                                     the first step that could really be first (exit 1 with any finding). --owners
+                                     (1.9.9) adds who does each step: the steps that name no role, and the roles the
+                                     runbook names that nobody on the team map holds (kit-teammap duties and skills)
+  kit-recovery outage "SERVICE" [--from DAY] [--days 7] [--doc RUNBOOK]... [--diagram FILE]... [--links FILE]
+               [--no-diagrams] [--no-cmdb] [--json FILE | --ics FILE] [--as-json]
                                      one outage across every plan (1.9.8): take a service away for a week (from next
                                      Monday unless --from), and what counted on it: go-lives, rehearsals and demos on the
                                      calendar, to-dos due, and dated lines in your projects' documents that name it or
-                                     something that needs it (--doc reads a runbook for that; memory/context/depends.md
-                                     takes "- A needs B, C" lines). Read only
+                                     something that needs it. What needs what comes from the runbooks --doc names and
+                                     the "- A needs B, C" lines of memory/context/depends.md, and since 1.9.9, without
+                                     being handed anything, from the arrows of the diagrams in your projects' diagrams/
+                                     folders and from the CMDB's own links (CMDB_LINKS or --links: a relationships
+                                     export; and the link columns of the newest snapshot). Read only
+  kit-recovery tabletop "SERVICE" [--from DAY] [--days 7] [--runbook FILE] [--design FILE] [--write]
+                                     an outage rehearsed on paper (1.9.9): one service and one week as one packet for a
+                                     tabletop: what counted on it, whether its runbook starts anywhere and who does each
+                                     step, the first-hour card from its design, and the questions each gap puts to the
+                                     table. A runbook or a design named for the service is found in the library when
+                                     you name none. --write drafts it in briefs/drafts/ (exit 1 when there's a gap)
 
 It reads the stated targets (RTO, RPO, availability) and the design meant to meet them, then tests one against the
 other:
@@ -389,10 +401,10 @@ def render(res):
 
 
 def main(argv):
-    if argv[:1] in (["order"], ["outage"]):   # 1.9.8: what needs what, read from a runbook's own steps
-        import kit_depends
+    if argv[:1] in (["order"], ["outage"], ["tabletop"]):   # 1.9.8: what needs what, read from a runbook's own steps; 1.9.9: from the diagrams and the CMDB too
+        import kit_dependsmore as more
         import kit_desk
-        return kit_desk.call(PROG, kit_depends.cmd_order if argv[0] == "order" else kit_depends.cmd_outage, argv[1:])
+        return kit_desk.call(PROG, {"order": more.cmd_order, "outage": more.cmd_outage, "tabletop": more.cmd_tabletop}[argv[0]], argv[1:])
     if argv[:1] == ["card"]:                  # 1.9.7: the first hour of an outage, from the design's own text
         import kit_archmore
         import kit_desk

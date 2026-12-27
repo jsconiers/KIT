@@ -59,6 +59,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_day  # noqa: E402
 import kit_shown  # noqa: E402
 from kit_apps import calendar_command  # noqa: E402
+import kit_save  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 DIR = KIT / "feedback"
@@ -437,7 +438,7 @@ def block(title, rows):
 def write_private(name, text):
     ensure()
     f = DIR / name
-    f.write_text(text, encoding="utf-8")
+    kit_save.text(f, text)
     private(f)
     return f
 

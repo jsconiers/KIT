@@ -25,6 +25,7 @@ import math
 import os
 import pathlib
 import re
+import kit_day
 import kit_save
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -47,9 +48,7 @@ def setting(cfg, key, default=""):
 
 
 def now():
-    if os.environ.get("KIT_NOW"):
-        return dt.datetime.fromisoformat(os.environ["KIT_NOW"]).astimezone()   # naive: this computer's local time
-    return dt.datetime.now().astimezone()
+    return kit_day.now().astimezone()         # a made-up minute is this computer's local time, like the real one
 
 
 def midnight(d):
@@ -320,8 +319,8 @@ def set_pages_state(remaining):
     try:
         if remaining:
             PAGES.parent.mkdir(parents=True, exist_ok=True)
-            PAGES.write_text(json.dumps({"last_page": now().isoformat(timespec="seconds"), "remaining": remaining})
-                             + "\n", encoding="utf-8")
+            kit_save.text(PAGES, json.dumps({"last_page": now().isoformat(timespec="seconds"), "remaining": remaining})
+                             + "\n")
         else:
             PAGES.unlink()
     except OSError:

@@ -67,6 +67,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -194,7 +195,7 @@ def live_case(agent, case, model):
         for rel, content in (case.get("fixtures") or {}).items():
             f = work / rel
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(content, encoding="utf-8")
+            kit_save.text(f, content)
         before = snapshot(work)
         brief = case["brief"] + f"\n\n(Evaluation run. Case files are in {work}. Work only from them.)"
         cmd = ["claude", "-p", brief, "--agent", agent, "--output-format", "json", "--max-turns", "12",
@@ -413,7 +414,7 @@ def _claude_code(model, system, prompt, timeout=900):
     work = pathlib.Path(tempfile.mkdtemp(prefix="kit-evals-compare-"))
     try:
         sp = work / "system.md"
-        sp.write_text(system, encoding="utf-8")
+        kit_save.text(sp, system)
         cmd = ["claude", "-p", prompt, "--system-prompt-file", str(sp), "--tools", "", "--strict-mcp-config",
                "--no-session-persistence", "--max-turns", "1", "--output-format", "json"]
         if model:
@@ -579,7 +580,7 @@ def compare_main(argv):
     doc = {"agent": a.agent, "when": when, "ran": True, "summary": summary, "results": results, "not_run": not_run}
     try:
         saved.parent.mkdir(parents=True, exist_ok=True)
-        saved.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+        kit_save.text(saved, json.dumps(doc, indent=1) + "\n")
     except OSError:
         saved = None
     if a.json:

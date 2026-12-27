@@ -30,6 +30,7 @@ import pathlib
 import re
 import kit_save
 import kit_logs
+import kit_day
 
 PART = 25.0
 FIELD = re.compile(r"^\s*[-*]\s+\*\*([^*\n]+?)\*\*\s*:?(.*)$", re.M)
@@ -219,7 +220,7 @@ def band(score):
 
 def score(kit=None, today=None, reliability_report=None):
     kit = _kit(kit)
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     parts = [connectors(kit, today), runs(kit, reliability_report), audit(kit), setup(kit)]
     total = round(sum(p["score"] for p in parts))
     return {"score": total, "band": band(total), "parts": parts,
@@ -284,7 +285,7 @@ def history(kit=None):
 def record(res, kit=None, today=None):
     """Keep RES as today's score: one line a day (the day's latest wins), the last KEEP_DAYS days. Best effort."""
     kit = _kit(kit)
-    day = (today or dt.date.today()).isoformat()
+    day = (today or kit_day.today()).isoformat()
     rec = {"date": day, "score": res["score"], "parts": {p["name"]: p["score"] for p in res["parts"]},
            "problems": {p["name"]: [str(x)[:160] for x in p["problems"][:6]] for p in res["parts"]}}
     keep = [r for r in history(kit) if r["date"] != day and
@@ -301,7 +302,7 @@ def record(res, kit=None, today=None):
 def trend(kit=None, days=30, today=None):
     """The score over the last DAYS days and what moved it: each change of 2 points or more in a part, with the
     problems that came (a drop) or went (a rise) between the two days."""
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     since = today - dt.timedelta(days=days - 1)
     recs = [r for r in history(kit) if since <= dt.date.fromisoformat(r["date"]) <= today]
     moves = []

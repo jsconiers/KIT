@@ -14,13 +14,13 @@ line for each section that's missing and why:
 
 Nothing is added when nothing is missing. The block carries no [work] tag, so the work-only copy leaves it out.
 """
-import datetime as dt
 import json
 import os
 import pathlib
 import re
 
 import kit_save
+import kit_day
 
 WHY = {"empty": "nothing to report today", "failed": "its hook failed", "timeout": "its hook ran out of time",
        "off": "turned off (its hook isn't executable)", "gone": "its hook is gone from .install/brief.d",
@@ -83,7 +83,7 @@ def keep(mode, kit=None):
     hooks = {n: (r["title"] or n) for n, r in run.items() if r["status"] == "ok"}
     p = baseline_path(mode, kit)
     p.parent.mkdir(parents=True, exist_ok=True)
-    kit_save.text(p, json.dumps({"date": dt.date.today().isoformat(), "hooks": hooks}, indent=1) + "\n")      # in one step (1.9.8)
+    kit_save.text(p, json.dumps({"date": kit_day.today().isoformat(), "hooks": hooks}, indent=1) + "\n")      # in one step (1.9.8)
     return len(hooks)
 
 
@@ -94,7 +94,7 @@ def step_issues(mode, date=None, kit=None):
         import kit_steps as ks
     except ImportError:
         return []
-    recs = ks.load(kit, (date or dt.date.today()).isoformat(), mode) or []
+    recs = ks.load(kit, (date or kit_day.today()).isoformat(), mode) or []
     out = []
     for step, r in ks.latest(recs).items():
         if step in ("delivery", "replay") or r["status"] not in STEP_WHY:

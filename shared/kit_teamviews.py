@@ -14,6 +14,7 @@ import datetime as dt
 import math
 import re
 import statistics
+import kit_day
 
 DEFAULT_THRESHOLD = 8
 KINDS = ("demand", "ia", "gds", "poc", "other")
@@ -58,7 +59,7 @@ def load_view(records, threshold=DEFAULT_THRESHOLD, today=None):
     """One row per Kit with demand roll-ups. Each row: kit_id, owner_role, open, by_kind, by_stage,
     due (windows), aging (max and median days open, how many items have no opened date), as_of (the
     newest roll-up date), stale_days, overloaded."""
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     rows = {}
     for r in records:
         if r.get("schema") != "demand-rollup":
@@ -141,7 +142,7 @@ def experts(records, topic, today=None, per_kit=5):
     """Kits ranked by evidence on a topic. Each: kit_id, owner_role, score, evidence (count),
     citations (up to per_kit: record id, type, label, date), declared (self-declared level, or None).
     An empty list means no evidence in the cache."""
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     terms = _words(topic)
     if not terms:
         return []

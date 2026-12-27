@@ -24,6 +24,9 @@
 #   macos:           every test in tests/ on GitHub's macOS runner, the way the Mac runs Kit: run.sh under zsh,
 #                    run.ps1 under PowerShell 7, the shell tests under macOS's own bash, BSD tools first on the PATH
 #                    (.github/scripts/run_tests.py runs them several at a time, the timed ones alone).
+#   tests as installed, tests with no network (1.9.9):
+#                    every test again in a copy laid out as an install is, and again with the network taken away and each test
+#                    listened to (run_tests.py --as-installed, --no-network).
 #   ppmx:            the PPM Express MCP server (shared/ppmx): its tests against a fake PPM Express (the
 #                    tools, and kit-ppmx's pulse and meeting actions: tests/test_ppmx_work.py), the
 #                    OpenShift files rendered with kustomize, and the container image built and run the
@@ -472,6 +475,19 @@ jobs:
             if ($LASTEXITCODE) { $failed += $file }
           }
           if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
+      # 1.9.9 asks a pipe on Windows whether its reader has gone, and compares a link's target the way Windows hands it back: both are
+      # tried for real only here (tests/test_sprint_199.py asks the pipe directly; tests/test_notice_198.py, above, holds the command to it).
+      # tests/test_settle_199.py and tests/test_leaves_199.py work on a clone of the repository and stop commands dead at their writes;
+      # like tests/test_leaves_198.py they run on the Mac and on Linux until their helpers have been tried here.
+      - name: 1.9.9 on Windows (one today, the one-step save, one way to call a program, and what the sprint added)
+        run: |
+          $failed = @()
+          $files = @('tests/test_sprint_199.py', 'tests/test_arch_199.py', 'tests/test_trades_199.py', 'tests/test_work_199.py', 'tests/test_books_199.py')
+          foreach ($file in $files) {
+            python $file
+            if ($LASTEXITCODE) { $failed += $file }
+          }
+          if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
       # python-docx is pinned; check it for advisories before changing the version.
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
         run: |
@@ -516,6 +532,34 @@ jobs:
           python -m pip install --quiet --require-hashes --only-binary :all: -r shared/packages.txt || python -m pip install --quiet python-docx==1.1.2
       - name: Every test in tests/, on this Python
         run: python .github/scripts/run_tests.py --timeout 1200
+
+  # Two more ways every test is run (1.9.9), so that a release waits for each. As installed: a copy with no .git, .github, docs or dist,
+  # which is how a Kit that keeps its tests runs them each night (a test of 1.9.8 read a file only the repository has, and failed there
+  # after the release). With no network: taken away before the tests start, and each test listened to, so one that reaches outside or
+  # looks a name up fails with what it asked for.
+  ways:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {way: as installed, flag: "--as-installed"}
+          - {way: with no network, flag: "--no-network"}
+    name: tests ${{ matrix.way }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The tools the tests use (zsh, strace, python-docx with its checksums)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zsh strace
+          python -m pip install --quiet --require-hashes --only-binary :all: -r shared/packages.txt || python -m pip install --quiet python-docx==1.1.2
+          # Ubuntu keeps an ordinary user from making a network of its own; the no-network way needs one.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Every test in tests/, ${{ matrix.way }}
+        run: python .github/scripts/run_tests.py ${{ matrix.flag }} --timeout 1200
 
   # The brief's own steps, timed on a made-up Kit against the release before (1.9.3): one that got a fifth slower fails.
   speed:

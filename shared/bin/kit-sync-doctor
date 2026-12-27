@@ -297,7 +297,7 @@ def cmd_scrub(a):
         return 0
     for p, text, new, n in plans:
         prev = p.with_name(p.name + ".prev")
-        prev.write_text(text, encoding="utf-8")
+        kit_save.text(prev, text)
         kit_save.text(p, new, 0o600)
     print(f"{PROG}: took the to-do titles out of {total} failure line(s); the logs before are kept as NAME.prev "
           "(delete them once you've looked)")

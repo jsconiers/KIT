@@ -3,6 +3,12 @@
 
   python3 .github/scripts/mutate.py FILE... [--per-file 20] [--seed 1] [--tests 6] [--also TEST]... [--timeout 180]
                                     [--times RUN-LOG] [--json OUT] [--list]
+  python3 .github/scripts/mutate.py --since REF [--minutes 20] [--notes OUT.md] [the same options]
+        (1.9.9) what a release added: the mistakes go only into the lines of shared/ and platform/ that differ from REF, one from
+        each changed file in turn until the minutes are up, and the ones no test noticed are written as a part of the release's
+        notes (kit-release mistakes runs this, and the release puts the part in). Of the tests that name a file, the ones the
+        release itself added are run first: they're the ones written for its lines, and by name alone they came last. A mistake
+        is also tried against the tests that name the function it's in
 
 For each FILE (a module in shared/, or a command in shared/bin), up to --per-file small mistakes are chosen from its own code: a
 comparison turned round (== for !=, < for <=), "and" for "or", a "not" dropped, True for False, a small number one higher. Each is
@@ -51,8 +57,12 @@ def sites(src):
 
     skip = set()
     for node in ast.walk(tree):                           # the `if __name__ == "__main__":` block is how a command starts, not what it does
-        if isinstance(node, ast.If) and isinstance(node.test, ast.Compare) and "__name__" in ast.unparse(node.test):
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Compare) and "__name__" in (ast.get_source_segment(src, node.test) or ""):      # not ast.unparse: Python 3.8 has none
             skip |= {id(n) for n in ast.walk(node)}
+        elif isinstance(node, ast.Call):                  # how a saved file is laid out (json.dumps(..., indent=1)) is read by nothing, so a mistake
+            skip |= {id(k.value) for k in node.keywords if k.arg == "indent"}      # there isn't one (1.9.9: half of what a release's first try missed was this)
+            if node.args and (ast.get_source_segment(src, node.func) or "") == "sys.path.insert":
+                skip.add(id(node.args[0]))                # nor is where in the list a folder of Kit's own goes: first or second, it's found
     for node in ast.walk(tree):
         if id(node) in skip:
             continue
@@ -93,15 +103,28 @@ def mutate(src, site):
     return out
 
 
-def tests_for(path, also=(), times=None, most=6):
+def tests_for(path, also=(), times=None, most=6, first=()):
+    """The tests that name PATH's file, MOST of them at most: the ones in FIRST before the rest (the tests a release itself added,
+    1.9.9: a release's own tests are named late in the alphabet, and its first try left them out of the six), then the quickest
+    when TIMES says how long each takes, then by name. ALSO are run whether or not they name it."""
     stem = path.name[:-3] if path.suffix == ".py" else path.name
     word = re.compile(r"(?<![\w-])" + re.escape(stem) + r"(?![\w-])")
     found = []
     for t in sorted((ROOT / "tests").glob("test_*")):
         if t.suffix in (".py", ".sh") and (t.name in also or t.stem in also or word.search(t.read_text(encoding="utf-8", errors="replace"))):
             found.append(t.name)
-    found.sort(key=lambda n: (n not in also and n[:-3] not in also, (times or {}).get(n, 30.0), n))
-    return found[:most + len(also)]
+    found.sort(key=lambda n: (n not in also and n[:-3] not in also, n not in first, (times or {}).get(n, 30.0), n))
+    return found if most is None else found[:most + len(also)]
+
+
+def new_tests(ref):
+    """The names of the tests REF doesn't have: the ones a release added. Not the ones it only changed: a release touches many old
+    tests for reasons of its own (1.9.9 touched the two slowest, three minutes each, and for a while each mistake waited on both)."""
+    def git(*a):
+        r = subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, errors="replace")
+        return r.stdout if r.returncode == 0 else ""
+    names = git("diff", "--name-only", "--diff-filter=A", ref, "--", "tests").split("\n") + git("ls-files", "--others", "--exclude-standard", "--", "tests").split("\n")
+    return {pathlib.PurePosixPath(n.strip()).name for n in names if re.fullmatch(r"tests/test_[^/]+\.(?:py|sh)", n.strip())}
 
 
 def read_times(log):
@@ -125,9 +148,56 @@ def run_test(copy, name, timeout):
         return False
 
 
+def changed_since(ref):
+    """{file: the lines that differ from REF, or None for a file REF doesn't have}: Kit's own code in shared/ and platform/ that a
+    release added or changed. A mistake is only put where the release wrote something."""
+    def git(*a):
+        r = subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, errors="replace")
+        return r.stdout if r.returncode == 0 else ""
+    out, cur = {}, None
+    for line in git("diff", "-U0", "--no-color", ref, "--", "shared", "platform").splitlines():
+        if line.startswith("+++ "):
+            cur = line[6:] if line.startswith("+++ b/") else None
+        elif line.startswith("@@") and cur:
+            m = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line)
+            if m:
+                start, n = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
+                out.setdefault(cur, set()).update(range(start, start + n))
+    for f in git("ls-files", "--others", "--exclude-standard", "--", "shared", "platform").split("\n"):
+        if f.strip():
+            out[f.strip()] = None
+
+    def code(f):
+        p = ROOT / f
+        if not p.is_file() or "/data/" in f or "__pycache__" in f:
+            return False
+        if p.suffix == ".py":
+            return True
+        try:
+            return p.suffix == "" and "python" in p.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
+        except OSError:
+            return False
+    return {f: lines for f, lines in sorted(out.items()) if code(f)}
+
+
+def notes(report, tried, noticed, untried, minutes, ref):
+    """The part of a release's notes that says what no test noticed (Markdown)."""
+    where = f"the lines changed since {ref}" if ref else "the files named"
+    out = ["### Mistakes on purpose", "",
+           f"{tried} small mistake{'' if tried == 1 else 's'} put into {where}, one at a time" + (f", for {minutes:g} minutes" if minutes else "")
+           + f": a test noticed {noticed}." + (f" {untried} more weren't tried in the time." if untried else "")]
+    missed = [(r["file"], m) for r in report for m in r["missed"]]
+    if missed:
+        out += ["", f"No test noticed {'this one' if len(missed) == 1 else 'these ' + str(len(missed))}: either the line doesn't matter, or nothing checks what it does.", ""]
+        out += [f"- `{f}` line {m['line']}: {m['what']} (`{m['code'][:100].replace('`', chr(39))}`)" + ("" if m["green"] else ": no test names this file") for f, m in missed]
+    return "\n".join(out) + "\n"
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("files", nargs="+")
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--since", metavar="REF")
+    ap.add_argument("--minutes", type=float, default=0)
     ap.add_argument("--per-file", type=int, default=20)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--tests", type=int, default=6)
@@ -135,11 +205,18 @@ def main(argv):
     ap.add_argument("--timeout", type=int, default=180)
     ap.add_argument("--times")
     ap.add_argument("--json")
+    ap.add_argument("--notes")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args(argv)
     times = read_times(a.times) if a.times else {}
+    only = changed_since(a.since) if a.since else None
+    fresh = new_tests(a.since) if a.since else set()
+    if only is not None and not a.files and not only:
+        print(f"mutate: none of Kit's code in shared/ or platform/ differs from {a.since}, so there's nothing to try.")
+    if not a.files and only is None:
+        ap.error("name the files to put mistakes into, or --since REF for what changed since then")
     plan = []
-    for f in a.files:
+    for f in (a.files or sorted(only)):
         p = (ROOT / f).resolve() if not os.path.isabs(f) else pathlib.Path(f)
         try:
             rel = p.relative_to(ROOT)
@@ -148,52 +225,140 @@ def main(argv):
         except (OSError, ValueError, SyntaxError) as e:
             print(f"mutate: {f}: left out ({type(e).__name__})", file=sys.stderr)
             continue
+        if only is not None:
+            lines = only.get(rel.as_posix(), set())
+            every = [s for s in every if lines is None or s[0] in lines]
         rnd = random.Random(f"{a.seed}:{rel.as_posix()}")
-        chosen = sorted(rnd.sample(every, min(a.per_file, len(every))))
-        plan.append((rel, src, chosen, len(every), tests_for(p, a.also, times, a.tests)))
+        chosen = rnd.sample(every, min(a.per_file, len(every)))
+        if chosen or only is None:
+            named = tests_for(p, a.also, times, None, fresh)
+            plan.append({"rel": rel, "src": src, "chosen": chosen if a.minutes else sorted(chosen), "n": len(every), "tests": named[:a.tests + len(a.also)], "named": named})
     if a.list:
-        for rel, src, chosen, n, tests in plan:
-            print(f"{rel.as_posix()}: {len(chosen)} of {n} places; tests: {', '.join(tests) or 'NONE NAME IT'}")
-            for s in chosen:
-                print(f"  line {s[0]}: {s[4]}: {src.splitlines()[s[0] - 1].strip()[:110]}")
+        for f in plan:
+            print(f"{f['rel'].as_posix()}: {len(f['chosen'])} of {f['n']} places; tests: {', '.join(f['tests']) or 'NONE NAME IT'}")
+            for s in sorted(f["chosen"]):
+                print(f"  line {s[0]}: {s[4]}: {f['src'].splitlines()[s[0] - 1].strip()[:110]}")
         return 0
     work = pathlib.Path(tempfile.mkdtemp(prefix="kit-mutate-"))
     copy = work / "kit"
     shutil.copytree(ROOT, copy, symlinks=True, ignore=shutil.ignore_patterns(".git", "__pycache__", "dist", ".ruff_cache", "node_modules"))
-    report, started = [], time.time()
-    try:
-        for rel, src, chosen, n, tests in plan:
-            good = [t for t in tests if run_test(copy, t, a.timeout)]
-            row = {"file": rel.as_posix(), "places": n, "tried": 0, "noticed": 0, "missed": [], "tests": good, "left_out": [t for t in tests if t not in good]}
-            report.append(row)
-            print(f"\n{rel.as_posix()}: {len(chosen)} of {n} places, against {', '.join(good) or 'no test that names it'}" + (f" (already failing, left out: {', '.join(row['left_out'])})" if row["left_out"] else ""), flush=True)
-            if not good:
-                row["missed"] = [{"line": s[0], "what": s[4], "code": src.splitlines()[s[0] - 1].strip()[:160], "green": []} for s in chosen]
-                continue
-            for s in chosen:
+    started = time.time()
+    deadline = started + a.minutes * 60 if a.minutes else None
+    rows = {}
+    # One mistake from each file in turn, so that when the time is up every file a release touched has had some (1.9.9); with no limit, a file at a time as before.
+    turns = [(f, s) for i in range(max((len(f["chosen"]) for f in plan), default=0)) for f in plan if i < len(f["chosen"]) for s in [f["chosen"][i]]] if deadline \
+        else [(f, s) for f in plan for s in f["chosen"]]
+    untried = 0
+    base = {}                                             # each test's own run in the unchanged copy, once: (it passed, how long it took)
+
+    def passes(t):
+        if t not in base:
+            began = time.time()
+            base[t] = (run_test(copy, t, a.timeout), time.time() - began)
+        return base[t][0]
+
+    def pick(f):
+        """The tests for one file, chosen when its turn comes (1.9.9). A release touches a hundred files and the same few tests name
+        most of them: each is tried once in the unchanged copy and not again for every file, and of the tests that name a file the
+        ones already tried and quick go before the ones nobody has timed. The ones the release added still go first. 20 minutes
+        tried 13 mistakes the first time; most of them went on trying the same tests in a copy nothing had changed."""
+        if not deadline:
+            return f["tests"]
+        took = {t: v[1] for t, v in base.items() if v[0]}
+        failed = {t for t, v in base.items() if not v[0]}
+        names = [t for t in f["named"] if t not in failed or t in f["tests"]]
+        names.sort(key=lambda n: (n not in a.also and n[:-3] not in a.also, n not in fresh, took.get(n, times.get(n, 30.0)), n))
+        return names[:a.tests + len(a.also)]
+    words, inside = {}, {}                                # each test's own text, and each file's lines by the function they're in: read once
+
+    def near(f, line):
+        """Up to three more tests for one mistake: the ones that name the function it's in (1.9.9). Six tests are tried for a file and
+        thirty may name it, and the one written for this very function was often not among the six: a line that a test does check
+        was then listed as one nothing checks. A name under six letters says too little (main, load, later) and is passed over."""
+        if not deadline:
+            return []
+        rel = f["rel"]
+        if rel not in inside:
+            got = {}
+            try:
+                fns = [n for n in ast.walk(ast.parse(f["src"])) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            except SyntaxError:
+                fns = []
+            for n in sorted(fns, key=lambda n: -(getattr(n, "end_lineno", n.lineno) - n.lineno)):      # the widest first, so the innermost has the last word
+                for ln in range(n.lineno, getattr(n, "end_lineno", n.lineno) + 1):
+                    got[ln] = n.name
+            inside[rel] = got
+        name = inside[rel].get(line, "")
+        if len(name) < 6:
+            return []
+        word, found = re.compile(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])"), []
+        for t in f["named"]:
+            if t not in words:
                 try:
-                    (copy / rel).write_text(mutate(src, s), encoding="utf-8")
-                except SyntaxError:
-                    continue
-                row["tried"] += 1
-                by = next((t for t in good if not run_test(copy, t, a.timeout)), None)
-                (copy / rel).write_text(src, encoding="utf-8")
-                line = src.splitlines()[s[0] - 1].strip()[:120]
-                if by:
-                    row["noticed"] += 1
-                    print(f"  noticed  line {s[0]}: {s[4]} ({by})", flush=True)
-                else:
-                    row["missed"].append({"line": s[0], "what": s[4], "code": line, "green": good})
-                    print(f"  MISSED   line {s[0]}: {s[4]}: {line}", flush=True)
+                    words[t] = (ROOT / "tests" / t).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    words[t] = ""
+            if word.search(words[t]):
+                found.append(t)
+        found.sort(key=lambda t: (base.get(t, (True, times.get(t, 30.0)))[1], t))
+        return found[:3]
+    try:
+        for f in plan if not deadline else []:
+            rows[f["rel"]] = None
+        for n, (f, s) in enumerate(turns):
+            rel, src = f["rel"], f["src"]
+            if deadline and time.time() > deadline:
+                untried = len(turns) - n
+                print(f"\nThe {a.minutes:g} minutes are up: {untried} of the {len(turns)} mistakes weren't tried.", flush=True)
+                break
+            row = rows.get(rel)
+            if row is None:
+                mine = pick(f)
+                good = [t for t in mine if passes(t)]
+                good.sort(key=lambda t: (t not in fresh, base[t][1]))      # the release's own, then the quickest: a mistake that's noticed is noticed sooner
+                row = rows[rel] = {"file": rel.as_posix(), "places": f["n"], "tried": 0, "noticed": 0, "missed": [], "tests": good, "left_out": [t for t in mine if t not in good]}
+                print(f"\n{rel.as_posix()}: {len(f['chosen'])} of {f['n']} places, against {', '.join(good) or 'no test that names it'}"
+                      + (f" (already failing, left out: {', '.join(row['left_out'])})" if row["left_out"] else ""), flush=True)
+            good = [t for t in near(f, s[0]) if t not in row["tests"] and passes(t)] + row["tests"]      # while the copy is still unchanged
+            line = src.splitlines()[s[0] - 1].strip()
+            if not good:
+                row["missed"].append({"line": s[0], "what": s[4], "code": line[:160], "green": []})
+                continue
+            try:
+                (copy / rel).write_text(mutate(src, s), encoding="utf-8")
+            except SyntaxError:
+                continue
+            row["tried"] += 1
+            by = next((t for t in good if not run_test(copy, t, a.timeout)), None)
+            (copy / rel).write_text(src, encoding="utf-8")
+            if by:
+                row["noticed"] += 1
+                print(f"  noticed  {rel.name} line {s[0]}: {s[4]} ({by})", flush=True)
+            else:
+                row["missed"].append({"line": s[0], "what": s[4], "code": line[:120], "green": good})
+                print(f"  MISSED   {rel.name} line {s[0]}: {s[4]}: {line[:120]}", flush=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    report = [r for r in rows.values() if r is not None]
+    for r in report:
+        r["missed"].sort(key=lambda m: m["line"])
     tried, noticed = sum(r["tried"] for r in report), sum(r["noticed"] for r in report)
-    print(f"\n{noticed} of {tried} mistakes were noticed by a test, in {time.time() - started:.0f} s. The {tried - noticed} that weren't:")
+    print(f"\n{noticed} of {tried} mistakes were noticed by a test, in {time.time() - started:.0f} s. The {sum(len(r['missed']) for r in report)} that weren't:")
     for r in report:
         for m in r["missed"]:
             print(f"  {r['file']}:{m['line']}: {m['what']}: {m['code']}" + (f"   [green: {', '.join(m['green'])}]" if m["green"] else "   [no test names this file]"))
+    doc = {"seed": a.seed, "tried": tried, "noticed": noticed, "untried": untried, "files": report}
+    if a.since:
+        doc["since"] = a.since
+        head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        tree = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "shared", "platform"], capture_output=True, text=True).stdout.strip()
+        doc["head"], doc["clean"] = head, not tree
+    if a.minutes:
+        doc["minutes"] = a.minutes
     if a.json:
-        pathlib.Path(a.json).write_text(json.dumps({"seed": a.seed, "tried": tried, "noticed": noticed, "files": report}, indent=1) + "\n", encoding="utf-8")
+        pathlib.Path(a.json).write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+    if a.notes:
+        pathlib.Path(a.notes).write_text(notes(report, tried, noticed, untried, a.minutes, a.since), encoding="utf-8")
     return 0
 
 

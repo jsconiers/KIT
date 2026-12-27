@@ -71,7 +71,7 @@ PORTFILE, LOG = TMP / "port", TMP / "server.jsonl"
 server = subprocess.Popen([sys.executable, str(REPO / "tests/fake_llm_server.py"), str(SCRIPT), str(PORTFILE),
                            str(LOG)], env=dict(os.environ, FAKE_EXPECT_CREDENTIAL=FAKE_TOKEN),
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-atexit.register(server.terminate)
+atexit.register(lambda: server.terminate())       # whichever server is the last one (1.9.9): it's started again for each script, and the last outlived every run of the test
 for _ in range(100):
     if PORTFILE.exists() and PORTFILE.read_text().strip():
         break

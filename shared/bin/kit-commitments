@@ -43,6 +43,13 @@
                                     one nobody has told, the person kept by role (--roles, else "the person you promised
                                     for"). It reads the words: a team's name or a place can look like a person
 
+  kit-commitments undated [--json]
+                                    a promise with no date (1.9.9): the promises still standing that name no day, oldest
+                                    first, each with a day to propose (a week after it was found, or the next working
+                                    day once that has passed) and a line that lets it go, for you to say or not. Kit
+                                    sends nothing. Read only
+  kit-commitments due C3 DAY        give one its day (asks first in a session, as mark does)
+
 Proposals live in ~/Claude/Agents/kit/briefs/pending-commitments.md. Nothing is ever added to the
 queue by this command: you confirm each one with Kit in a session. Counterparts are recorded by
 role, never by name, and addresses are masked. Messages are read only from what you pass in;
@@ -57,6 +64,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_commitments as kc  # noqa: E402
+import kit_day  # noqa: E402
 
 
 def roles_of(text):
@@ -79,7 +87,7 @@ def others(a):
     except OSError as e:
         print(f"kit-commitments: {a.file} can't be read ({e.strerror or type(e).__name__})", file=sys.stderr)
         return 1
-    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    today = kit_day.today()
     me = [x.strip() for x in a.me if x.strip()] or [x.strip() for x in kc._setting("CHAT_NAMES").split(",") if x.strip()]
     owner = kc._setting("OWNER_NAME")
     me += [owner] if owner and owner not in me else []
@@ -143,6 +151,11 @@ def main(argv):
     oside.add_argument("--personal", action="store_true")
     o.add_argument("--write", action="store_true")
     o.add_argument("--json", action="store_true")
+    u = sub.add_parser("undated")
+    u.add_argument("--json", action="store_true")
+    d = sub.add_parser("due")
+    d.add_argument("id")
+    d.add_argument("day")
     w = sub.add_parser("sweep")
     w.add_argument("--days", type=int, default=7)
     w.add_argument("--write", action="store_true")
@@ -151,7 +164,7 @@ def main(argv):
     a = ap.parse_args(argv)
 
     if a.cmd == "sweep":
-        today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+        today = kit_day.today()
         found = kc.loose_ends(kc.session_messages(a.days, today))
         rows, new, skipped = kc.new_proposals(found)
         if a.write and new:
@@ -176,10 +189,44 @@ def main(argv):
 
     if a.cmd == "others":
         return others(a)
+    if a.cmd == "undated":                                # 1.9.9: a promise with no date
+        today = kit_day.today()
+        rows = kc.undated(today=today)
+        if a.json:
+            print(json.dumps(rows, indent=1))
+            return 0
+        if not rows:
+            print("Every promise still standing has a day, or there are none.")
+            return 0
+        print(f"{len(rows)} promise{'s' if len(rows) != 1 else ''} with no date, the oldest first:")
+        for r in rows:
+            day = dt.date.fromisoformat(r["propose"])
+            age = "" if r["age"] is None else " (today)" if r["age"] == 0 else f" ({r['age']} day{'s' if r['age'] != 1 else ''} ago)"
+            who = "" if r["role"].strip().lower() in ("self", "", "me") else f", to the {r['role']}" if not r["theirs"] else ""
+            print(f"  {r['id']}  {r['action']}{who}: found {r['found']}{age}, {r['status']}")
+            print(f"        a day to propose: {day:%a} {kc._fmt(day)}   (kit-commitments due {r['id']} {day.isoformat()})")
+            print("        or let it go: " + (f"\"{r['let_go']}\"   " if r["let_go"] else "") + f"(kit-commitments mark {r['id']} dropped)")
+        print("The day is a week after it was found, or the next working day once that has passed. The line is yours to say or not: Kit sends nothing.")
+        return 0
+    if a.cmd == "due":
+        if os.environ.get("KIT_SCHEDULED") or ".kit." in os.environ.get("XPC_SERVICE_NAME", ""):
+            print("kit-commitments: a scheduled run doesn't set a promise's day: say it in a session", file=sys.stderr)
+            return 1
+        day = kit_day.read(a.day, kit_day.today())
+        if day is None:
+            print(f"kit-commitments: {kit_day.no(a.day)}", file=sys.stderr)
+            return 2
+        try:
+            r = kc.set_due(a.id, day)
+        except KeyError:
+            print(f"kit-commitments: no proposal {a.id} (kit-commitments list --all)", file=sys.stderr)
+            return 1
+        print(f"{r['id']}: due {r['due']}: {r['action']}")
+        return 0
     if a.cmd == "chat":
         raw = pathlib.Path(a.file).read_text(encoding="utf-8", errors="replace") if a.file else sys.stdin.read()
         try:
-            base = dt.date.fromisoformat(a.date or os.environ.get("KIT_TODAY") or dt.date.today().isoformat())
+            base = dt.date.fromisoformat(a.date or kit_day.today().isoformat())
         except ValueError:
             print("kit-commitments: --date is YYYY-MM-DD", file=sys.stderr)
             return 2
@@ -227,7 +274,7 @@ def main(argv):
         raw = pathlib.Path(a.file).read_text(encoding="utf-8", errors="replace") if a.file else sys.stdin.read()
         found = []
         for head, body in kc.split_messages(raw):
-            base = kc._msg_date(head) or dt.date.today()
+            base = kc._msg_date(head) or kit_day.today()
             role = a.role or head.get("role", "")
             found += kc.find(body, base=base, source=kc.source_label("sent mail" if a.source == "mail" else "minutes", head),
                              role=role)

@@ -74,11 +74,11 @@ import json
 import os
 import re
 import statistics
-import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import kit_call  # noqa: E402
 import kit_save  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -709,14 +709,26 @@ def compute(kit, now, only=None, track=True, todo=DEFAULT_TODO, dashboard=True):
         try:
             if os.path.isdir(os.path.dirname(path)):
                 save_state(path, state)
-            if dashboard:
-                dash = os.path.join(SHARED, "dashboard.py")
-                if os.path.exists(dash):
-                    subprocess.run([sys.executable, dash], capture_output=True, stdin=subprocess.DEVNULL,
-                                   env=dict(os.environ, KIT_DIR=kit), timeout=120)
         except Exception as ex:  # noqa: BLE001
             warn(f"couldn't save the alerts: {short(ex)}")
+        else:
+            if dashboard:
+                redraw(kit)
     return state
+
+
+def redraw(kit):
+    """The dashboard made again, so its banner shows what just changed, asked through Kit's one caller (1.9.9). One that can't be made
+    is said, and the alerts stay saved: before, a slow dashboard read as the alerts not being saved."""
+    dash = os.path.join(SHARED, "dashboard.py")
+    if not os.path.exists(dash):
+        return
+    try:
+        r = kit_call.ran([sys.executable, dash], 120, "the dashboard", dict(os.environ, KIT_DIR=kit))
+        if r.code != 0:
+            warn(f"the dashboard wasn't made again: {short(r.err or r.out) or f'it ended with status {r.code}'}")
+    except kit_call.Failed as ex:
+        warn(f"the dashboard wasn't made again: {short(ex)}")
 
 
 def main(argv):
@@ -742,6 +754,7 @@ def main(argv):
         state, text = {"alerts": {}}, []
     if a.out:
         try:
+            # in place: this run's own lines, in the file the runner named; made new each run
             with open(a.out, "w", encoding="utf-8") as f:
                 f.write("".join(t + "\n" for t in text))
         except OSError as ex:

@@ -5,6 +5,13 @@
   kit-reliability --json       everything (7, 30, and 90 days) as JSON
   kit-reliability --no-write   don't refresh briefs/reliability.json (written by default, for the
                                dashboard, the metrics page, and the health check)
+  kit-reliability mornings [--release 1.9.8 | --since DATE] [--days 7] [--each] [--json]
+                               a week of mornings, timed (1.9.9): the mornings before the day a release was
+                               installed and the mornings from it on, part by part (before the model, reading
+                               ahead, the model, after it), as medians, from the day's log and the run's own
+                               record of its steps. It says whether the model's part got shorter, which is what
+                               reading ahead (1.9.8) was for, and what to try when it didn't. --each lists
+                               every morning. It only reads
 
 For each run type (morning, weekly, worklist, eod, open, journal, plus backup and sync) it counts
 runs, successes, failures, timeouts, degraded briefs, skips, retries, the success rate, median and
@@ -36,6 +43,10 @@ from kit_reliability import (analyse, backup_runs, CONFIG, costs, fmt_secs, KIT,
 
 
 def main(argv):
+    if argv[:1] == ["mornings"]:              # 1.9.9: a week of mornings, timed
+        import kit_desk
+        import kit_mornings
+        return kit_desk.call("kit-reliability", kit_mornings.cmd, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-reliability", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="print everything as JSON")

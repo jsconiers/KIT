@@ -7,13 +7,149 @@ versions follow [semantic versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- **A promise with no date.** `kit-commitments undated` lists the promises still standing that name no day, the oldest first. Each has a
+  day to propose (a week after it was found, or the next working day once that has passed) and, for one you made to someone, a line
+  that lets it go. `kit-commitments due ID DAY` gives one its day; it asks first, and a scheduled run can't. Kit sends nothing.
+- **Who is still waiting on a quiet project.** `kit-project quiet "WORDS" --waiting` lists the people a project left with something open:
+  the ones you promised something, the ones who promised you, and the ones holding a handoff of yours, by the role your records give.
+  Each has what's open between you and one line on where it stands. `--write` keeps the lines as one draft; nothing is sent.
+- **A role that got no hours.** `kit-meetload roles --quiet` names each role in `roles.md` with nothing on the calendar three weeks running,
+  and the one evening in the next two weeks that could take it: clear, not one you've set aside, and outside the rest day. A role you
+  give 0 hours is left out. Kit adds nothing to the calendar.
+- **What needs what, from the diagrams too.** `kit-recovery outage` knew only what a runbook told it. It now also reads the arrows of the
+  diagrams in your projects' `diagrams/` folders and the CMDB's own links (`CMDB_LINKS`, and the link columns of the newest snapshot),
+  and says what it read and what it left out. `--diagram`, `--links`, `--no-diagrams` and `--no-cmdb` choose.
+- **An outage, rehearsed on paper.** `kit-recovery tabletop "SERVICE"` is one packet for a tabletop: what counted on the service that week,
+  whether its runbook starts anywhere and who does each step, the first-hour card, and the questions each gap puts to the table.
+  `--write` drafts it. Roles only: no name is in it.
+- **A runbook step with no owner.** `kit-recovery order RUNBOOK --owners` adds the steps that name no role, and the roles the runbook names
+  that nobody on the team map holds.
+- **Your own questions for the disagreement check.** `kit-iadrift two` and `kit-precedent answers` read eleven subjects. A line in
+  `memory/context/subjects.md` adds one of yours, with the words that mark it and what marks its answer: a unit, a percentage, a number, a
+  time of day, a place, or a choice ("- patch window: patch window, maintenance window: clock"). `kit-precedent answers --subjects` lists
+  them all.
+- **A consent agenda by section.** `kit-signoff consent --by-section`: in each document signed off by section, the sections every required
+  role has approved as they are now go on the consent list, and only the rest are discussed, each with why.
+- **Sections that keep coming back.** `kit-signoff part --returned`: across every sign-off by section, the sections returned most, in how
+  many documents, and the reasons given, as a change to propose to the template.
+- **How close was the rehearsal, and what the board asks most.** `kit-boardasks close REHEARSAL` sets the questions the board really asked of
+  a design beside the ten its rehearsal wrote: had, nearly had, missed, and the rehearsed ones nobody asked. `kit-boardasks most` is the kept
+  questions by theme (cost, recovery, security, running it, delivery, or your own in `memory/context/board-themes.md`) with the share each
+  takes, then the words they keep coming back to and the questions asked of more than one design. No model is asked for either.
+- **The board's questions, read without a paid run's question.** `kit-boardasks` is `kit-rehearse asked` under a name of its own. Claude Code
+  asks before every form of `kit-rehearse`, since a rehearsal is a paid run; under this name the list is read without asking, and it
+  still asks before it writes. `kit-signoff part` and `kit-commitments others` are listed the same way: they read until `--write`.
+- **An open time for every trade.** The journal's table says when a trade closed. `kit-tradeinsights opens from FILE` reads when each one
+  opened from the broker's own record that you saved (orders, fills, or round trips; CSV or JSON), shows what it found, and with `--write`
+  keeps it beside the journals in `journal/opens.json`. A rule about entries can then be judged. Kit asks the broker nothing and places
+  no orders. `opens` shows which trades have a time and from where; `opens set` and `opens drop` are yours.
+- **Two rules at once, and both sides of what a rule stops.** `kit-tradeinsights rule A + B` runs two of your rules together and shows each
+  alone, the two together, and what each adds to the other. Every `rule` report now ends with the winning trades the rule would have
+  stopped beside the losing ones; `--stopped` lists each. A review only.
+- **Rules written, rules kept.** `kit-tradeinsights rule tracked` sets `journal/rules.md` beside what each day's journal says was kept or
+  broken: a rule you wrote that no journal tracks, and one the journals track that you never wrote down.
+- **A day your own rules skip.** `kit-tradeinsights rule today` says whether today's weekday or conditions are ones a written rule of yours
+  sits out; `--brief` is one line for the morning checklist, and nothing on any other day. It never says what to trade.
+- **What you may reuse, from the record.** `kit-library covered` told what a piece is from the name of the folder it's kept in. It now asks
+  the record first: the book ledger (`kit-author`) for what is in print, and any desk of your own in `.install/covered.d/` for what was
+  really handed in. Each line says which decided it, and what the record holds that the library doesn't is listed too. A chapter kept
+  under "published" whose book hasn't launched is yours again. `--no-record` goes by where a piece is kept alone.
+- **Cited the way the course asks.** `kit-library covered "SUBJECT" --cite` gives each piece to cite its citation in the style the course's
+  syllabus names (asked of the course's desk, or `--style apa|mla|chicago|harvard`, or "- style:" in `reuse.md`). It is filled from Kit's
+  records; what they don't hold is left blank and marked, never guessed.
+- **A week of mornings, timed.** `kit-reliability mornings` sets the mornings before a release was installed beside the mornings from it on,
+  part by part (before the model, reading ahead, the model, after it), and says whether the model's part got shorter and what to try
+  if it didn't. It is how 1.9.8's quicker morning is checked on your own Mac.
+- **Your allow list, from evidence.** `kit-permissions evidence` sets each rule for one of Kit's commands beside what that command did when
+  the tests ran it that way with every program listened to: only read, wrote its own records, wrote elsewhere, started a program that
+  can send, or never seen. It lists the rules another already covers. It changes nothing: your allow list changes only on your yes.
+- **Mistakes on purpose, each release.** `kit-release mistakes` puts small mistakes into what the release changed, for a set number of
+  minutes, and lists the ones no test noticed; `--write` puts that list in the release's notes. Each mistake is tried first against
+  the tests the release itself added and the ones that name the function it's in; a test is tried once in the unchanged copy and
+  not again for every file; and how a saved file is laid out is no place for a mistake.
+- **Every optional program, each night.** A nightly GitHub job takes each optional program away in turn and runs what should still work.
+  The table of what Kit does without each one is kept beside the release (`tests/WITHOUT.md`).
+
+### Changed
+- **A record moves only when you're there.** 1.9.8 moved what you paid out of two lists and into a closed folder the first time either
+  command ran. An update that moves where a record is kept now shows the move in a session and waits: `kit-expiry move` and `kit-lent move`
+  show what would move, `--yes` moves it, and a scheduled run leaves it where it is. `kit-update --moves` lists every move still waiting.
+  An amount a list still keeps stays readable there until you say yes.
+- **Each job's way, and an install's, before a push.** The test runner can run the tests the way an installed Kit runs them each night
+  (`--as-installed`: no repository folders), with the network taken away (`--no-network`), and only what a build changed (`--changed`).
+  `.github/scripts/ways.py` runs what changed each way a release is run: the oldest and newest Python, a scheduled Mac job, an
+  install, no network, and two stand-ins for Windows' text, which run the tests GitHub's Windows job runs. The release check asks
+  for that round before a cut.
+- **A row for every command.** The table of what each command may leave behind spoke only for commands a test made write. Every
+  registered command now has rows, or a line in the registry saying it leaves nothing, or only what you name, and the listening run must
+  not contradict it. `kit-commands leaves NAME` shows either.
+- **Halfway stops, for every command.** 1.9.8 stopped ten commands dead before each write. The listener now watches every step of every
+  run of every command and records what a stop there would find: a record missing or empty between two steps is a gap, and a test fails
+  on one.
+- **Records written in place that no test reaches.** `leaves.py writes` reads every place in Kit that writes a whole file at its own name.
+  Each record among them is saved in one step now; a page or a copy that is made again by asking says so beside it, and Kit's checks
+  fail on a new one.
+- **One way to call a program, the rest.** The connector check, Outlook's script runner and the alerts call other programs through the same
+  one caller as the rest of Kit, with one way to stop a program and everything it started.
+- **Today, asked one way.** The to-do list's own module asked the clock for the date, so `kit-queue hygiene` printed the real day on a
+  made-up one. It asks Kit's one today, and Kit's checks refuse another that doesn't.
+- **Tests that copy what they need.** A test that copies one command into a throwaway Kit takes the list of that command's parts from the
+  command's own imports. Two such lists went stale in 1.9.8 when a module was split.
+- **The last sameness rule.** The course desk's own rule for two titles being the same has joined the shared one (`kit_same.titled`).
+- **Kit's checks refuse four more things.** A test that sets a file's date from the real clock against a made-up day; a test that shows
+  two things ran together by how long they took; the way of joining two dicts that Python 3.8 doesn't have; and a function that is
+  kept to be called later reading a name its maker then uses for something else (the fault under "An error of a command's own").
+
 ### Fixed
+- **A reader that left, on Windows.** A command whose reader has gone (`kit-x | more`, closed early) ended with one line on Windows, since
+  it couldn't tell which pipe had closed. It asks the pipe itself now and ends without a word, as on the Mac.
+- **Three review cases on Windows.** S05, T37 and V20 from the earlier reviews still failed there, each for a reason of its own: meetings
+  with nobody in them read as time set aside, a link's target that Windows hands back with a prefix, and a log counted in bytes where
+  Windows ends a line with two. Each is fixed, and stays named in the tests until GitHub's Windows job shows it passing.
+- **Tests that reached for the network.** Six tests ran the scheduled runner without turning off its connection check, which asks the
+  API's address whether there's a connection before every model run. Each turns it off now, or stands a `curl` of its own in front, and
+  the whole suite passes with the network taken away (`run_tests.py --no-network`, which GitHub runs on every push).
+- **Two tests that left a server running.** The model lane's test and one of the second opinion's started their stand-in model server
+  again partway through and stopped only the first, so every run left a small program behind, and a run that waits for everything a
+  test started (the one with the network taken away) never ended. Each stops what it starts.
+- **An error of a command's own, said twice over.** Since 1.9.8 each command gives Python a function of its own to say errors with, so
+  that one whose reader has gone can end quietly. That function lost hold of the way errors were said before it. A command that failed
+  with an error of its own printed "'list' object is not callable" and a traceback of Kit's in front of the real one. The real error
+  was still shown under it and the exit status was right, so nothing was hidden from you. It was hidden from the tests' listener,
+  which was never told that a command had crashed and wrote it down as ended well. With the listener told, the tests' 8,000 runs of
+  Kit's commands held one crash it had missed: `kit-tradeinsights --month 2026-13` ended in a traceback, which its test took for a
+  refusal. One more was in its notes all along, unread: `kit-commands sync` went on to write its lists from a registry with a
+  mistake in it. Each says what's wrong in a sentence now. Making the table says every run that ended that way
+  (`leaves.py crashes LOG` does too), so one can't sit in a log unread, and the table of what Kit does without each optional
+  program was made again with the listener told: still no crash and no hang.
+- **The copy kept before a rule is taken out.** `kit-permissions prune --remove N --yes` keeps your settings file as it was before it
+  takes a rule out. The copy was written from the file's text, so a file Windows had saved came back with other line ends and without
+  its first bytes. The copy is the file's own bytes now.
 - **A 1.9.8 test that failed where Kit is installed.** `tests/test_sprint_198.py` read one of the repository's own check scripts, which an
   install doesn't have, so the nightly self-test of an installed Kit called that file failed. It leaves the one check out there, as
   the 1.9.3 test of the same script does. Nothing Kit does was affected.
 - **A stopwatch in an old test.** A 1.9.2 test showed that the brief's hooks run together by timing the run, and a slow machine once took
   1.71 seconds against its limit of 1.7. The hooks show it themselves now: one that finds another still going says so, and the one
   that asked to run alone counts who else is. The test of the lanes beneath them goes by each task's own times in the same way.
+
+### Mistakes on purpose
+
+32 small mistakes put into the lines changed since v1.9.8, one at a time, for 30 minutes: a test noticed 22. 647 more weren't tried in the time.
+
+No test noticed these 11: either the line doesn't matter, or nothing checks what it does.
+
+- `shared/bin/kit-depradar` line 344: False became True (`kit_save.text(out / "dependency-radar.json", json.dumps(res, indent=1, ensure_ascii=False) + "\n")`)
+- `shared/bin/kit-inplace` line 1066: 1 became 2 (`kit_save.text(out, page.replace("</h1>", "</h1>" + info, 1))`)
+- `shared/bin/kit-plugin` line 257: True became False (`kit_save.text(bp, json.dumps(builds, indent=2, sort_keys=True) + "\n")`)
+- `shared/bin/kit-ppmx` line 258: <= became < (`print(f"  note: the token expires {'today' if expires <= kit_day.today() else 'within two weeks'}; "`)
+- `shared/bin/kit-publish` line 496: 30 became 31 (`body = {"as_of": kit_day.today().isoformat(), "topics": topics[:30]}`)
+- `shared/bin/kit-tasks` line 195: 0 became 1 (`days = [first.date() + dt.timedelta(days=i) for i in range(max(0, (kit_day.today() - first.date()).d`)
+- `shared/bin/kit-touch` line 376: == became != (`done = day < today() or (day == today() and (kit_day.made_up()`)
+- `shared/deliver.py` line 624: or became and (`if job.get("test") or json.loads(p.read_text(encoding="utf-8")).get("date") != kit_day.today().isofo`)
+- `shared/doctor.py` line 413: 2 became 3 (`recent = [l for l in lines if l[:10] >= (kit_day.today() - dt.timedelta(days=2)).isoformat()]`)
+- `shared/kit_archmore.py` line 468: 0 became 1 (`name = pathlib.Path(argv[0]).stem`): no test names this file
+- `shared/kit_calcache.py` line 138: or became and (`day = day or kit_day.today()`)
 
 ## [1.9.8] - 2026-12-26
 

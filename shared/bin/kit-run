@@ -69,6 +69,7 @@ import kit_models  # noqa: E402
 import kit_providers  # noqa: E402
 import kit_secrets  # noqa: E402
 import kit_usage  # noqa: E402
+import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 MAX_READ = 200_000
@@ -582,7 +583,7 @@ class Tools:
 # ---- audit log ----------------------------------------------------------------------------------
 class Audit:
     def __init__(self, kit, run_id, agent, choice, parent=None):
-        self.path = kit / ".install/logs" / f"kit-run-{dt.date.today():%Y-%m}.jsonl"
+        self.path = kit / ".install/logs" / f"kit-run-{kit_day.today():%Y-%m}.jsonl"
         self.base = {"run": run_id, "agent": agent, "profile": choice.get("profile"),
                      "provider": choice.get("provider_name"), "model": choice.get("model"),
                      "data_class": choice.get("data_class")}

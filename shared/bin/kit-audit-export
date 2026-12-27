@@ -57,6 +57,8 @@ for cand in (SHARED, KIT / ".install/shared"):
     if (cand / "kit_records.py").exists():
         sys.path.insert(0, str(cand))
         break
+import kit_day  # noqa: E402 - Kit's one today (1.9.9); it sits beside kit_records
+import kit_save  # noqa: E402
 try:
     import kit_records
     _PATTERNS = kit_records.SECRET_PATTERNS
@@ -404,7 +406,7 @@ def build_controls(pack, start, end, controls, request, only):
         controls = [c for c in controls if c["id"] in wanted]
     else:
         missing = []
-    snapshot_ok = start <= dt.date.today() <= end
+    snapshot_ok = start <= kit_day.today() <= end
     index = []
     for c in controls:
         dest = pack / "controls" / kc.slug(c["id"], 40).upper()
@@ -426,7 +428,7 @@ def build_controls(pack, start, end, controls, request, only):
         rows.append(f"| {r['id']} | {r['name']} | {ev} | {start} to {end} | {gaps} |")
     gaps = [r for r in index if r["gap"]]
     text = (f"# Control evidence index\n\nAudit request: {request}\nPeriod: {start} to {end}\n"
-            f"Made: {dt.date.today()} by kit-audit-export --controls\n\n"
+            f"Made: {kit_day.today()} by kit-audit-export --controls\n\n"
             "| Control | Name | Evidence (items in the period) | Period | Gaps |\n|---|---|---|---|---|\n"
             + "\n".join(rows) + "\n\n## Gaps\n\n"
             + ("".join(f"- {r['id']} {r['name']}: no evidence in the period (looked in: "
@@ -434,9 +436,8 @@ def build_controls(pack, start, end, controls, request, only):
                or "None: every control has at least one item of evidence in the period.\n")
             + ("".join(f"- {m}: not in the control map, so nothing was gathered.\n" for m in missing)))
     (pack / "CONTROLS.md").write_text(text, encoding="utf-8")
-    (pack / "controls.json").write_text(json.dumps({"request": request, "from": str(start), "to": str(end),
-                                                    "controls": index, "not_in_map": missing}, indent=2) + "\n",
-                                        encoding="utf-8")
+    kit_save.text(pack / "controls.json", json.dumps({"request": request, "from": str(start), "to": str(end),
+                                                    "controls": index, "not_in_map": missing}, indent=2) + "\n")
     notes = [f"Controls: {len(index)} organised under controls/, {len(gaps)} with no evidence in the period"
              + (f" ({', '.join(r['id'] for r in gaps)})" if gaps else "")]
     if missing:
@@ -477,8 +478,8 @@ Notes:
     for p in sorted(pack.rglob("*")):
         if p.is_file() and p.name != "MANIFEST.json":
             manifest[p.relative_to(pack).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
-    (pack / "MANIFEST.json").write_text(json.dumps({"from": str(start), "to": str(end), "files": manifest},
-                                                   indent=2) + "\n", encoding="utf-8")
+    kit_save.text(pack / "MANIFEST.json", json.dumps({"from": str(start), "to": str(end), "files": manifest},
+                                                   indent=2) + "\n")
 
 
 def scan(pack):
@@ -494,7 +495,7 @@ def scan(pack):
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-audit-export", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    today = dt.date.today()
+    today = kit_day.today()
     ap.add_argument("--from", dest="start", default=str(today - dt.timedelta(days=30)))
     ap.add_argument("--to", dest="end", default=str(today))
     ap.add_argument("--out", help="folder for the pack (must not exist yet)")

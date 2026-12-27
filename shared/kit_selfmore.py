@@ -22,6 +22,7 @@ import sys
 import kit_daily as kd
 import kit_desk as desk
 import kit_promises as kp
+import kit_day
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -471,7 +472,7 @@ def cmd_sent(kl, argv):
     """kl is kit_lane: the lane's own log. One line a job: the files, the size, what was cut, and whether the answer was kept."""
     days, every, as_json = int(desk.number(desk.opt(argv, "--days", "7"), "--days", 1, 366, True)), desk.flag(argv, "--all"), desk.flag(argv, "--json")
     desk.done(argv, "kit-lane sent [--days 7] [--all] [--json]")
-    t, rows = dt.date.today(), []
+    t, rows = kit_day.today(), []
     for month in sorted({(t - dt.timedelta(days=n)).strftime("%Y-%m") for n in range(days + 1)}):
         for r in kl.month_records(month):
             try:

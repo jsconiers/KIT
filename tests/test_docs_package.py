@@ -15,6 +15,9 @@ import zipfile
 import xml.dom.minidom as minidom
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+if not (REPO / "docs").is_dir():          # an install keeps Kit's tests and not the repository's docs (1.9.9: it failed there)
+    print("skip  needs the repository: docs/ isn't part of an install")
+    sys.exit(0)
 P = F = 0
 
 

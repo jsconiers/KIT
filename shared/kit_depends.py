@@ -15,11 +15,15 @@
   needs(steps)              {name: {what it needs}} for every system a step brings up
   affected(name, graph)     {everything that needs NAME, directly or through something else: the chain back to it}
 
+  read_order(path), order_lines(...)       what `order` says of a runbook, as lines (1.9.9: the tabletop packet carries them too)
+  own_graph(docs), outage_report(...), outage_lines(...)   the same for `outage`
+
 It reads the words: a name is "the Orders database", "Billing API", `queue-7` in backticks, or a bare DNS or VPN; what a step
 "brings up" is decided by its verb. A real runbook will say things this misses, so every finding quotes its step. Read only.
+The two commands themselves are in kit_dependsmore since 1.9.9, with what they gained there: the arrows of your diagrams and the
+CMDB's links, a runbook's steps by who does them, and the packet for a tabletop.
 """
 import datetime as dt
-import json
 import pathlib
 import re
 
@@ -83,22 +87,23 @@ def names_in(text):
 
 
 def steps(blocks):
-    out, given, written, mode, texts = [], {}, {}, "steps", []
+    out, given, written, mode, texts, under = [], {}, {}, "steps", [], ""
     for b in blocks:
         if b.kind == "heading":
             mode = "given" if GIVEN_HEAD.search(b.text) else "skip" if SKIP_HEAD.search(b.text) else "steps"
+            under = " ".join(b.text.split())
             continue
         text = " ".join(b.text.split())
         if text:
-            texts.append((mode, b.where, text, names_in(text)))
-    for _mode, _where, _text, found in texts:
+            texts.append((mode, b.where, text, names_in(text), under))
+    for _mode, _where, _text, found, _under in texts:
         for raw, key, _at in found:
             if key:
                 written.setdefault(key, raw)
     kinds = {}                                            # "the database" is the Orders database when the page names only one database
     for key in written:
         kinds.setdefault(key.rsplit(" ", 1)[-1], set()).add(key)
-    for mode, where, text, found in texts:
+    for mode, where, text, found, under in texts:
         if mode == "skip":
             continue
         named, unnamed = [], [m.group(0) for m in GENERIC.finditer(text)]
@@ -122,7 +127,7 @@ def steps(blocks):
             # what a step brings up is what's named straight after one of its bringing-up verbs, in the same clause
             made = any(v <= at and not re.search(r"[,;.]|\b(?:and|then|to|at|on|against|with|from|over|via)\b", text[v:at]) and not names_between(text, v, at, named, key) for v in verbs)
             (makes if made else uses).append(key)
-        out.append({"n": len(out) + 1, "where": where, "text": text, "makes": makes, "uses": [u for u in uses if u not in makes], "unnamed": unnamed})
+        out.append({"n": len(out) + 1, "where": where, "text": text, "makes": makes, "uses": [u for u in uses if u not in makes], "unnamed": unnamed, "under": under})
     return out, given, written
 
 
@@ -192,49 +197,45 @@ def read_file_graph(path, written=None):
 
 
 # ------------------------------------------------------------------ the screens
-def cmd_order(argv):
+def read_order(path):
+    """(steps, given, written, problems) for a runbook, or desk.Fail when it has no steps Kit can read."""
     import kit_archdocs as ad
     import kit_desk as desk
-    import kit_undo
-    kit_undo.none("it only reads")
-    argv = list(argv)
-    as_json = desk.flag(argv, "--json")
-    if len(argv) != 1 or argv[0].startswith("--"):
-        raise desk.Fail("kit-recovery order RUNBOOK [--json]")
-    step_list, given, written = steps(ad.read(argv[0]))           # a file that isn't there, or can't be read, is ad.read's own plain Fail
+    step_list, given, written = steps(ad.read(path))               # a file that isn't there, or can't be read, is ad.read's own plain Fail
     if not step_list:
-        raise desk.Fail(f"{pathlib.Path(argv[0]).name} has no steps Kit can read: a runbook's steps are its paragraphs, list lines or table rows under a heading that isn't its overview or its prerequisites")
-    p = problems(step_list, given)
+        raise desk.Fail(f"{pathlib.Path(path).name} has no steps Kit can read: a runbook's steps are its paragraphs, list lines or table rows under a heading that isn't its overview or its prerequisites")
+    return step_list, given, written, problems(step_list, given)
+
+
+def order_lines(name, step_list, given, written, p):
+    """What `kit-recovery order` says of a runbook, a line a list entry."""
+    import kit_desk as desk
     w = lambda k: written.get(k, k)  # noqa: E731
-    if as_json:
-        print(json.dumps({"steps": [{k: v for k, v in s.items() if k != "where"} for s in step_list], "given": sorted(given), **p, "needs": {k: sorted(v) for k, v in needs(step_list).items()}}, indent=1))
-        return 1 if (p["late"] or p["never"] or p["unnamed"]) else 0
     named = list(dict.fromkeys(k for s in step_list for k in s["makes"] + s["uses"]))
-    print(f"{pathlib.Path(argv[0]).name}: {desk.plural(len(step_list), 'step')}, {desk.plural(len(named), 'system')} named" + (f" ({', '.join(w(k) for k in named[:8])}{', ...' if len(named) > 8 else ''})" if named else "")
-          + (f"; said to be there already: {', '.join(w(k) for k in sorted(given))}" if given else "; nothing is said to be there already"))
+    out = [f"{name}: {desk.plural(len(step_list), 'step')}, {desk.plural(len(named), 'system')} named" + (f" ({', '.join(w(k) for k in named[:8])}{', ...' if len(named) > 8 else ''})" if named else "")
+           + (f"; said to be there already: {', '.join(w(k) for k in sorted(given))}" if given else "; nothing is said to be there already")]
     clip = lambda t: t if len(t) <= 150 else t[:147] + "..."  # noqa: E731
     if p["late"]:
-        print(f"Out of order ({len(p['late'])}):")
-        for x in p["late"]:
-            print(f"  Step {x['step']} needs {w(x['needs'])}, which step {x['made_at']} brings up: \"{clip(x['text'])}\"")
+        out.append(f"Out of order ({len(p['late'])}):")
+        out += [f"  Step {x['step']} needs {w(x['needs'])}, which step {x['made_at']} brings up: \"{clip(x['text'])}\"" for x in p["late"]]
     if p["never"]:
-        print(f"Used, and never brought up or said to be there ({len(p['never'])}):")
-        for x in p["never"]:
-            print(f"  Step {x['step']}: {w(x['needs'])}: \"{clip(x['text'])}\"")
+        out.append(f"Used, and never brought up or said to be there ({len(p['never'])}):")
+        out += [f"  Step {x['step']}: {w(x['needs'])}: \"{clip(x['text'])}\"" for x in p["never"]]
     if p["unnamed"]:
-        print(f"A system nobody named ({len(p['unnamed'])}):")
-        for x in p["unnamed"]:
-            print(f"  Step {x['step']} says \"{x['words'][0]}\": \"{clip(x['text'])}\"")
+        out.append(f"A system nobody named ({len(p['unnamed'])}):")
+        out += [f"  Step {x['step']} says \"{x['words'][0]}\": \"{clip(x['text'])}\"" for x in p["unnamed"]]
     if p["start"] is None:
-        print("It starts nowhere: every step needs something a later step brings up.")
+        out.append("It starts nowhere: every step needs something a later step brings up.")
     elif p["start"] != 1:
-        print(f"Where it could start: step {p['start']}, the first that needs nothing a later step brings up. Step 1 can't be first.")
+        out.append(f"Where it could start: step {p['start']}, the first that needs nothing a later step brings up. Step 1 can't be first.")
     elif not (p["late"] or p["never"] or p["unnamed"]):
-        print("It starts at step 1, and every step has what it needs by the time it runs.")
+        out.append("It starts at step 1, and every step has what it needs by the time it runs.")
     else:
-        print("It can start at step 1.")
-    print("Kit read the words: a name it didn't see as a system, or a verb it didn't take as bringing one up, isn't here.")
-    return 1 if (p["late"] or p["never"] or p["unnamed"]) else 0
+        out.append("It can start at step 1.")
+    return out
+
+
+READ_THE_WORDS = "Kit read the words: a name it didn't see as a system, or a verb it didn't take as bringing one up, isn't here."
 
 
 DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b|\b(\d{1,2})[- ]([A-Z][a-z]{2})[a-z]*[- ,]+(\d{4})\b|\b([A-Z][a-z]{2})[a-z]* (\d{1,2}),? (\d{4})\b")
@@ -328,26 +329,14 @@ def outage(service, start, days, graph, raw_events, queue_lines, library_root, w
     return out
 
 
-def cmd_outage(argv):
+def next_monday(today):
+    return today + dt.timedelta(days=(7 - today.weekday()) % 7 or 7)
+
+
+def own_graph(docs=()):
+    """({A: {B}}, {name: as written}) from memory/context/depends.md and the runbooks named."""
     import kit_archdocs as ad
-    import kit_calread
     import kit_daily as kd
-    import kit_desk as desk
-    import kit_queue as kq
-    import kit_undo
-    kit_undo.none("it only reads")
-    argv = list(argv)
-    js, ics, as_json, frm = desk.opt(argv, "--json"), desk.opt(argv, "--ics"), desk.flag(argv, "--as-json"), desk.opt(argv, "--from")
-    days = desk.number(desk.opt(argv, "--days", "7"), "--days", 1, 60, True)
-    docs = []
-    while "--doc" in argv:
-        docs.append(desk.opt(argv, "--doc"))
-    usage = 'kit-recovery outage "SERVICE" [--from DAY] [--days 7] [--doc RUNBOOK]... [--json FILE | --ics FILE] [--as-json]'
-    if len(argv) != 1 or argv[0].startswith("--") or not argv[0].strip():
-        raise desk.Fail(usage)
-    service = " ".join(argv[0].split())
-    today = kd.today()
-    start = desk.day_of(frm) if frm else today + dt.timedelta(days=(7 - today.weekday()) % 7 or 7)
     written = {}
     graph = read_file_graph(kd.KIT / "memory" / "context" / "depends.md", written)
     for d in docs:
@@ -356,6 +345,15 @@ def cmd_outage(argv):
             written.setdefault(k, v)
         for k, v in needs(got).items():
             graph.setdefault(k, set()).update(v)
+    return graph, written
+
+
+def outage_report(service, start, days, graph, written, js=None, ics=None):
+    """The report for one service away, read from the calendar, the to-do list and the library, and why the calendar wasn't read ("")."""
+    import kit_calread
+    import kit_daily as kd
+    import kit_desk as desk
+    import kit_queue as kq
     no_cal = ""
     try:
         raw = kit_calread.read(start, start + dt.timedelta(days=days), js, ics)
@@ -370,33 +368,38 @@ def cmd_outage(argv):
     root = kd.library_root()
     rep = outage(service, start, days, graph, raw, lines, root if root and pathlib.Path(root).is_dir() else None, written)
     rep["calendar"] = "not read: " + no_cal if no_cal else "read"
-    if as_json:
-        print(json.dumps(rep, indent=1))
-        return 0
+    return rep, no_cal
+
+
+def outage_lines(rep, no_cal="", sources=""):
+    """What `kit-recovery outage` says, a line a list entry. SOURCES, when given, is the sentence that says where what-needs-what came from."""
+    import kit_daily as kd
+    import kit_desk as desk
+    service = rep["service"]
     f = lambda iso: kd.fmt(dt.date.fromisoformat(iso))  # noqa: E731
     n = len(rep["events"]) + len(rep["todos"]) + len(rep["lines"])
-    print(f"If {service} were away from {f(rep['from'])} to {f(rep['to'])}: " + (f"{desk.plural(n, 'thing')} in your plans counted on it." if n else "nothing dated in your plans names it, or anything known to need it."))
+    out = [f"If {service} were away from {f(rep['from'])} to {f(rep['to'])}: " + (f"{desk.plural(n, 'thing')} in your plans counted on it." if n else "nothing dated in your plans names it, or anything known to need it.")]
     if rep["needs_it"]:
-        print("  Known to need it: " + "; ".join(c[0] + (f" (through {c[1]})" if len(c) > 2 else "") for c in rep["needs_it"].values()))
+        chains = list(rep["needs_it"].values())
+        out.append("  Known to need it: " + "; ".join(c[0] + (f" (through {c[1]})" if len(c) > 2 else "") for c in chains[:14]) + (f"; and {len(chains) - 14} more (--as-json has them all)" if len(chains) > 14 else ""))
     else:
-        print('  Nothing is known to need it beyond its own name: `--doc RUNBOOK` reads a runbook for that, and memory/context/depends.md takes "- A needs B" lines.')
+        out.append('  Nothing is known to need it beyond its own name: `--doc RUNBOOK` reads a runbook for that, and memory/context/depends.md takes "- A needs B" lines.')
+    if sources:
+        out.append("  " + sources)
     for kind, head in (("go-live", "Go-lives"), ("rehearsal", "Rehearsals"), ("demo", "Demos"), ("test", "Tests and drills"), ("training", "Training"), ("meeting", "Other meetings that name it")):
         rows = [e for e in rep["events"] if e["kind"] == kind]
         if rows:
-            print(f"{head} ({len(rows)}):")
-            for e in rows:
-                print(f"  {f(e['day'])} {e['at']}  {e['title']}{e['why']}")
+            out.append(f"{head} ({len(rows)}):")
+            out += [f"  {f(e['day'])} {e['at']}  {e['title']}{e['why']}" for e in rows]
     if rep["todos"]:
-        print(f"To-dos due that week ({len(rep['todos'])}):")
-        for t in rep["todos"]:
-            print(f"  due {f(t['due'])}  {t['title']}{t['why']}")
+        out.append(f"To-dos due that week ({len(rep['todos'])}):")
+        out += [f"  due {f(t['due'])}  {t['title']}{t['why']}" for t in rep["todos"]]
     if rep["lines"]:
-        print(f"Dated lines in your projects' documents ({len(rep['lines'])}):")
-        for ln in rep["lines"][:20]:
-            print(f"  {f(ln['day'])}  {ln['project']}: {ln['text']}{ln['why']}  [{ln['file']}]")
+        out.append(f"Dated lines in your projects' documents ({len(rep['lines'])}):")
+        out += [f"  {f(ln['day'])}  {ln['project']}: {ln['text']}{ln['why']}  [{ln['file']}]" for ln in rep["lines"][:20]]
         if len(rep["lines"]) > 20:
-            print(f"  and {len(rep['lines']) - 20} more (--as-json has them all)")
+            out.append(f"  and {len(rep['lines']) - 20} more (--as-json has them all)")
     if no_cal:
-        print(f"The calendar wasn't read ({no_cal}), so meetings aren't in this: the to-dos and the documents are.")
-    print("Read from" + ("" if no_cal else " the calendar,") + " your to-do list and the library's project folders. Nothing was changed.")
-    return 0
+        out.append(f"The calendar wasn't read ({no_cal}), so meetings aren't in this: the to-dos and the documents are.")
+    out.append("Read from" + ("" if no_cal else " the calendar,") + " your to-do list and the library's project folders. Nothing was changed.")
+    return out

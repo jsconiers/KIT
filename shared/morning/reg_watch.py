@@ -164,6 +164,7 @@ def main(argv):
                 else f"{folder.rstrip('/')}/regulatory-watch-{month}.md").replace("\\", "/")
 
     if reason:
+        # in place: this run's own section, in the file the runner named; made new each run
         with open(a.out, "w", encoding="utf-8") as f:
             f.write(f"Monthly regulatory watch: skipped this month ({reason}). Add a \"Regulatory watch\" section "
                     f"to the review with only the line \"Skipped: {reason}.\" Don't ask the researcher for it.\n")
@@ -178,6 +179,7 @@ def main(argv):
                              if fallback else "")}
     for k, v in subs.items():
         text = text.replace(k, v)
+    # in place: this run's own section, in the file the runner named; made new each run
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(text.rstrip() + "\n")
     print("on")

@@ -37,6 +37,7 @@ BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_logs  # noqa: E402
 import kit_daily as kd  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-archradar"
 MADE = ("accepted", "approved", "adopted", "decided")
@@ -265,8 +266,8 @@ def main(argv):
     if a.write:
         base = kd.BRIEFS / f"archradar-{today.isoformat()}"
         base.parent.mkdir(parents=True, exist_ok=True)
-        base.with_suffix(".md").write_text(text, encoding="utf-8")
-        base.with_suffix(".json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        kit_save.text(base.with_suffix(".md"), text)
+        kit_save.text(base.with_suffix(".json"), json.dumps(data, indent=1))
         print(f"Saved {base.with_suffix('.md')} and .json")
     return 0
 

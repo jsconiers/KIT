@@ -13,13 +13,13 @@ and every address written in Kit's own settings (its config, models.json, kit-ru
 yours to run. A link check reads the links of a document you hand it, so those go by the document, not by this list.
 KIT_PLACES=off turns the stop off for one run. What you allow is in .install/state/places.json. Standard library only.
 """
-import datetime as dt
 import ipaddress
 import json
 import os
 import pathlib
 import re
 import urllib.parse
+import kit_day
 
 BUILT_IN = (("api.anthropic.com", "Claude, when a model is set to use the API"), ("api.openai.com", "a second opinion, when you've set one up"),
             ("rdap.org", "when a domain you track runs out (kit-expiry)"), ("api.osv.dev", "known security problems in the packages Kit uses (kit-upgrades)"),
@@ -142,7 +142,7 @@ def cmd(argv):
         if own_network(h):
             print(f"{h} is on your own network, which Kit may always reach: nothing to allow.")
             return 0
-        d["rows"].append({"host": h, "why": " ".join(why.split())[:160], "on": dt.date.today().strftime("%d-%b-%Y")})
+        d["rows"].append({"host": h, "why": " ".join(why.split())[:160], "on": kit_day.today().strftime("%d-%b-%Y")})
     desk.save(path, d, "kit-privacy")
     print(f"{h}: " + ("Kit may reach it now, for: " + d["rows"][-1]["why"] if sub == "allow" else "off your list" + (f"; it's still reachable ({ok(h)})" if ok(h) else "")))
     return 0

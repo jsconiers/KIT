@@ -520,7 +520,7 @@ check(held()["lent.json"]["returns"][lamp] == {"refund": 61.0}, "a second return
 rc, out, err = run(home, "kit-lent", "returns", "drop", lamp)
 check(rc == 0 and lamp not in held()["lent.json"]["returns"] and "1" in held()["lent.json"]["returns"] and "owed" in held()["lent.json"], "a return dropped takes its figures with it, and leaves the others'", (out + err, held()))
 
-print("lists from before 1.9.8: the amounts are moved, and it's said once")
+print("lists from before 1.9.8: the amounts wait for your yes (1.9.9), and move once you've said it")
 OLD_EXPIRY = {"warn_days": 30, "items": [{"name": "Domain", "kind": "renewal", "expires": "2027-03-01", "cost": 18.5}, {"name": "Licence", "kind": "license", "expires": "2027-06-01", "cost": 250},
                                          {"name": "Passport", "kind": "document", "expires": "2031-05-12"}]}
 OLD_LENT = {"things": [], "returns": [{"id": 1, "thing": "Boots", "to": "Outdoor Co", "by": "2026-12-03", "with": [], "refund": 40.0, "on": "2026-11-28", "packed": "", "sent": "", "receipt": "", "refunded": "", "got": None}],
@@ -530,30 +530,48 @@ amounts = kit / "money" / "amounts.json"
 put(kit / "expiry.json", OLD_EXPIRY)
 put(kit / "lent.json", OLD_LENT)
 rc, out, err = run(home, "kit-expiry", "year")
-check(rc == 0 and err.count("Kit moved what 2 renewals cost to money/amounts.json") == 1 and "(Said once.)" in err and "01-Mar Domain, $18" in out, "run by you, kit-expiry moves them and says so on the error stream", err + out)
-check("cost" not in (kit / "expiry.json").read_text() and held()["expiry.json"]["items"] == {"Domain": {"cost": 18.5}, "Licence": {"cost": 250}}, "the list has no costs left, and none was lost", (kit / "expiry.json").read_text())
+check(rc == 0 and err.count("What 2 renewals cost is still kept in expiry.json") == 1 and "Nothing was moved" in err and "01-Mar Domain, $18" in out and json.loads((kit / "expiry.json").read_text()) == OLD_EXPIRY
+      and not amounts.exists(), "run by you, kit-expiry shows the move and leaves the list as it is (1.9.8 moved it there and then)", err + out)
+rc, out, err = run(home, "kit-expiry", "year")
+check(rc == 0 and err == "" and "01-Mar Domain, $18" in out, "the second run that day says nothing more", err)
+rc, out, err = run(home, "kit-expiry", "move", "--yes")
+check(rc == 0 and "Kit moved what 2 renewals cost to money/amounts.json" in out and "cost" not in (kit / "expiry.json").read_text() and held()["expiry.json"]["items"] == {"Domain": {"cost": 18.5}, "Licence": {"cost": 250}},
+      "your yes moves them: the list has no costs left, and none was lost", out + err + (kit / "expiry.json").read_text())
 check((kit / "expiry.json.prev").exists() and json.loads((kit / "expiry.json.prev").read_text()) == OLD_EXPIRY, "the list as it was is the copy kept beside it")
 rc, out, err = run(home, "kit-expiry", "year")
-check(rc == 0 and "moved" not in err and "01-Mar Domain, $18" in out and not (kit / ".install/state/amounts-moved.json").exists(), "the second run says nothing more", err)
+check(rc == 0 and err == "" and "01-Mar Domain, $18" in out and not (kit / ".install/state/amounts-moved.json").exists(), "and nothing more is said", err)
 rc, out, err = run(home, "kit-lent", "returns")
-check(rc == 0 and err.count("Kit moved 2 amounts you're owed or were refunded") == 1 and held()["lent.json"] == {"returns": {"1": {"refund": 40.0}}, "owed": {"2": {"amount": 86.0}}}
+check(rc == 0 and err.count("2 amounts you're owed or were refunded are still kept in lent.json") == 1 and json.loads((kit / "lent.json").read_text()) == OLD_LENT and "lent.json" not in held(), "kit-lent shows its own, and waits too", err + out)
+rc, out, err = run(home, "kit-lent", "move", "--yes")
+check(rc == 0 and "Kit moved 2 amounts you're owed or were refunded" in out and held()["lent.json"] == {"returns": {"1": {"refund": 40.0}}, "owed": {"2": {"amount": 86.0}}}
       and not any(k in r for r in json.loads((kit / "lent.json").read_text())["returns"] + json.loads((kit / "lent.json").read_text())["owed"] for k in ("refund", "got", "amount")),
-      "kit-lent does the same for the refunds and what you're owed", err + out)
-check("moved" not in run(home, "kit-lent", "owed")[2], "and says it once")
-# a scheduled run reads nobody's error stream: the brief says it, once
+      "and moves the refunds and what you're owed on your yes", err + out)
+check("kept in lent.json" not in "".join(run(home, "kit-lent", "owed")[1:]) and "$86" in run(home, "kit-lent", "owed")[1], "after which it says nothing, and shows the amounts as before")
+# a scheduled run leaves the list where it is: the brief says it waits, once a week
 home, kit = new_kit()
 amounts = kit / "money" / "amounts.json"
 put(kit / "expiry.json", OLD_EXPIRY)
 put(kit / "lent.json", OLD_LENT)
 rc, out, err = run(home, "kit-expiry", "brief", KIT_SCHEDULED="1")
-check(rc == 0 and err == "" and out.count("Kit moved what 2 renewals cost to money/amounts.json") == 1 and "cost" not in (kit / "expiry.json").read_text(), "a scheduled run moves them and the brief's renewals say so", out + err)
-check("moved" not in "".join(run(home, "kit-expiry", "brief", KIT_SCHEDULED="1")[1:]), "the next brief doesn't")
+check(rc == 0 and err == "" and out.count("What 2 renewals cost is still kept in expiry.json") == 1 and json.loads((kit / "expiry.json").read_text()) == OLD_EXPIRY and not amounts.exists(),
+      "a scheduled run moves nothing, and the brief's renewals say what waits", out + err)
+check("still kept" not in "".join(run(home, "kit-expiry", "brief", KIT_SCHEDULED="1")[1:]), "the next brief doesn't")
+check("still kept" in run(home, "kit-expiry", "brief", today="2026-12-08", KIT_SCHEDULED="1")[1], "a week on it says so again, while it still waits")
 rc, out, err = run(home, "kit-lent", "list", KIT_SCHEDULED="1")
-check(rc == 0 and "moved" not in out + err and kit_amounts.waiting(kit) == {"lent.json": 2}, "a scheduled run that isn't a brief moves them and keeps the word for later", out + err)
+check(rc == 0 and "kept in lent.json" not in out + err and json.loads((kit / "lent.json").read_text()) == OLD_LENT, "a scheduled run that isn't a brief says nothing, and moves nothing", out + err)
 rc, out, err = run(home, "kit-lent", "brief", KIT_SCHEDULED="1")
-check(out.startswith("Lent and borrowed (personal)\n") and out.count("- Kit moved 2 amounts you're owed or were refunded") == 1 and kit_amounts.waiting(kit) == {}, "the brief's lent section says it", out + err)
-check("moved" not in "".join(run(home, "kit-lent", "brief", KIT_SCHEDULED="1")[1:]) + "".join(run(home, "kit-lent", "returns")[1:]), "once, whoever asks next")
-check(not any(c.isdigit() for c in kit_amounts.said(2, 1).replace("2 renewals", "").replace("1 amount", "")) and "$" not in kit_amounts.said(2, 1), "the sentence counts the amounts and never states one")
+check(out.startswith("Lent and borrowed (personal)\n") and out.count("- 2 amounts you're owed or were refunded are still kept in lent.json") == 1 and json.loads((kit / "lent.json").read_text()) == OLD_LENT, "the brief's lent section says it", out + err)
+rc, out, err = run(home, "kit-expiry", "move", "--yes", KIT_SCHEDULED="1")
+check(rc == 1 and "a scheduled run doesn't move a record" in err and json.loads((kit / "expiry.json").read_text()) == OLD_EXPIRY, "a scheduled run can't say yes for you", out + err)
+# what 1.9.8 moved in a scheduled run and never got to say is still said, once
+home, kit = new_kit()
+run(home, "kit-lent", "returns", "add", "Boots", "--to", "Outdoor Co", "--by", "2026-12-10", "--refund", "40")
+put(kit / ".install/state/amounts-moved.json", {"lent.json": 2})
+rc, out, err = run(home, "kit-lent", "returns")
+check(rc == 0 and err.count("Kit moved 2 amounts you're owed or were refunded") == 1 and "(Said once.)" in err and kit_amounts.waiting(kit) == {}, "a move 1.9.8 made while you were away is still told once", err)
+check("moved" not in run(home, "kit-lent", "returns")[2], "and only once")
+check(not any(c.isdigit() for c in kit_amounts.said(2, 1).replace("2 renewals", "").replace("1 amount", "")) and "$" not in kit_amounts.said(2, 1)
+      and "$" not in kit_amounts.shows("expiry.json", 2, "kit-expiry") + kit_amounts.shows("lent.json", 1, "kit-lent"), "the sentences count the amounts and never state one")
 
 print("when the amounts can't be read, nothing is saved over")
 home, kit = new_kit()
@@ -568,7 +586,11 @@ home, kit = new_kit()
 put(kit / "expiry.json", OLD_EXPIRY)
 os.environ["KIT_DIR"] = str(kit)
 try:
+    kept_as_is = kit_amounts.part(kit, "expiry.json", json.loads((kit / "expiry.json").read_text()))
+    check(kept_as_is == OLD_EXPIRY and not (kit / "money/amounts.json").exists(), "until you've said yes, part() takes nothing out of a row that keeps its own amount (1.9.9)", kept_as_is)
+    kit_amounts._NOW.add("expiry.json")                   # as settle() does, on your yes
     stripped = kit_amounts.part(kit, "expiry.json", json.loads((kit / "expiry.json").read_text()))
+    kit_amounts._NOW.discard("expiry.json")
     check(kit_amounts.carried("expiry.json", stripped) == 0 and kit_amounts.carried("expiry.json", OLD_EXPIRY) == 2 and json.loads((kit / "money/amounts.json").read_text())["expiry.json"]["items"]["Domain"] == {"cost": 18.5}
           and json.loads((kit / "expiry.json").read_text()) == OLD_EXPIRY, "part() keeps the amounts before the list is written again", stripped)
     joined = kit_amounts.join(kit, "expiry.json", json.loads(json.dumps(stripped)))
@@ -580,7 +602,10 @@ try:
 finally:
     os.environ["KIT_DIR"] = str(tmp / "none")
 rc, out, err = run(home, "kit-expiry", "year")
-check(rc == 0 and "01-Mar Domain, $18" in out and "cost" not in (kit / "expiry.json").read_text(), "the next run finishes the move", out + err)
+check(rc == 0 and "01-Mar Domain, $18" in out and "still kept in expiry.json" in err and json.loads((kit / "expiry.json").read_text()) == OLD_EXPIRY,
+      "a stop between the two saves loses nothing: the list still has its costs, and the move still waits", out + err)
+rc, out, err = run(home, "kit-expiry", "move", "--yes")
+check(rc == 0 and "cost" not in (kit / "expiry.json").read_text() and "01-Mar Domain, $18" in run(home, "kit-expiry", "year")[1], "and your yes finishes it", out + err)
 
 # ---------- what to carry, in the evening wrap ----------
 print("what to carry tomorrow, in the evening wrap")

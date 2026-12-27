@@ -38,6 +38,7 @@ import kit_arch as ka  # noqa: E402
 import kit_conform as kc  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-patterns"
 NOT_STATED = "not stated"
@@ -247,7 +248,7 @@ def cmd_draft(a):
         if dest.exists() and not a.force:
             raise Stop(f"{dest} is already there; --force replaces it")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(text, encoding="utf-8")
+        kit_save.text(dest, text)
         print(f"Saved: {dest}")
     else:
         print("(not saved; --write saves it in the patterns folder)")

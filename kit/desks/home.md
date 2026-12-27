@@ -89,6 +89,29 @@ Each proposes; none decides. A count or a pattern rests on what he entered: say 
   Never advise a trade, and never say what a rule "will" do.
 - A command that asks first though it only reads: `kit-permissions reading` shows the list. Adding a rule is his to do, with `--yes`.
 
+**What 1.9.9 added.** Offer one when what he says calls for it.
+- A promise with no day on it: `kit-commitments undated` gives each a day to propose, or a line that lets it go; `kit-commitments due ID
+  DAY` sets one, and only on his word. A quiet project with people still waiting on it: `kit-project quiet "WORDS" --waiting` (`--write`
+  drafts a line for each; nothing is sent). A role his calendar gave nothing for three weeks: `kit-meetload roles --quiet`.
+- A service down for a week, on paper: `kit-recovery tabletop "SERVICE"` is the whole packet (`--write` drafts it). `kit-recovery outage`
+  now also reads the arrows of the diagrams in his projects and the CMDB's own links, and says what it left out; `kit-recovery order
+  RUNBOOK --owners` names the steps with no role and the roles nobody holds.
+- A question of his own across documents: one line in `memory/context/subjects.md` ("- NAME: words: unit"), and `kit-precedent answers`
+  and `kit-iadrift two A B` read it like their own (`kit-precedent answers --subjects` lists what they read).
+- A review board: `kit-boardasks` reads the questions the board has really asked without a paid run (`most`, and `close REHEARSAL` for
+  how near a rehearsal came); `kit-signoff consent --by-section` is the agenda a section at a time, and `kit-signoff part --returned`
+  the sections that keep coming back.
+- His trading reviews: `kit-tradeinsights opens from FILE` takes each trade's open time from the broker's record he saved (Kit places no
+  orders and asks the broker nothing); `rule A + B` is two rules at once, `--stopped` lists what a rule would have stopped, `rule tracked`
+  sets the rules he wrote beside the ones his journals keep, and `rule today` says whether a written rule of his sits today out. Report
+  what they found; never advise a trade.
+- Before an assignment: `kit-library covered "SUBJECT"` now asks the record first (the book ledger for what's in print, and any desk of
+  his own in `.install/covered.d` for what was really handed in), and `--cite` gives each piece to cite its citation in the style the
+  course names. What the records don't hold is left blank and marked: don't fill a blank from memory.
+- Kit itself: `kit-reliability mornings` (a week of mornings timed, before a release and after); `kit-permissions evidence` (each allow
+  rule beside what that command did when the tests ran it); `kit-update --moves` (records an update would keep somewhere new: each waits
+  for his yes, as `kit-expiry move` and `kit-lent move` show; `--yes` is his to say).
+
 **The home lab (`kit-homelab`).** The machines in {{OWNER}}'s lab: their GPUs, drivers, the models installed, and what
 each serves at which address. Keep it current when he mentions a change (`kit-homelab set`, `serve`, `models`);
 `kit-homelab check` asks the services what they serve, and `kit-homelab drivers` flags a driver behind the newest

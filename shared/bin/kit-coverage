@@ -57,6 +57,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_arch as ka  # noqa: E402
+import kit_day  # noqa: E402
 
 
 def _load(name, path):
@@ -514,7 +515,7 @@ def build(root, only=None):
             row["frameworks"][key] = entry
         row["any_assessment"] = any(e["assessed"] for k, e in row["frameworks"].items() if k != "waivers")
         designs.append(row)
-    return {"generated": dt.date.today().strftime("%d-%b-%Y"), "root": str(root), "profile": prof,
+    return {"generated": kit_day.today().strftime("%d-%b-%Y"), "root": str(root), "profile": prof,
             "designs": designs, "portfolio": portfolio(designs, prof, cats, waivers),
             "registers": [rel(f, root) for f in regs]}
 
@@ -799,7 +800,7 @@ def note_date(p):
 
 def today():
     fake = os.environ.get("KIT_COVERAGE_TODAY")
-    return dt.date.fromisoformat(fake) if fake else dt.date.today()
+    return dt.date.fromisoformat(fake) if fake else kit_day.today()
 
 
 def history_path(out=None):

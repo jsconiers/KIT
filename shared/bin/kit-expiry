@@ -11,6 +11,9 @@
   kit-expiry add NAME [--date YYYY-MM-DD] [--every 1y] [--warn DAYS] [--work] [--kind KIND] [--how TEXT]
   kit-expiry cost NAME AMOUNT      what it costs each time it comes round (also add ... --cost N) (1.9.1). The amounts are
                                    kept in money/amounts.json, a folder texted questions and chats can't read (1.9.8)
+  kit-expiry move [--yes]          a list from before 1.9.8 still keeps its costs beside its dates. They move to that folder
+                                   only when you say so (1.9.9): this shows which would move, and --yes moves them. Until
+                                   then they stay where they are, a scheduled run included, and everything works as before
   kit-expiry year [--from 2027-01] [--write] [--json]
                                    a year of money dates (1.9.1): twelve months of insurance, registrations, taxes, tuition,
                                    and yearly bills, with each month's total and the heavy months marked; and what your own
@@ -94,6 +97,7 @@ import kit_amounts  # noqa: E402  (what a renewal costs, kept in money/; 1.9.8)
 import kit_day  # noqa: E402
 import kit_ledger  # noqa: E402
 import kit_secrets  # noqa: E402  (shared/kit_secrets.py: Keychain metadata by name)
+import kit_save  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 LIST = KIT / "expiry.json"
@@ -189,16 +193,47 @@ def save(cfg):
 
 
 def amounts_moved(brief=False):
-    """A list from before 1.9.8 still has its costs beside its dates, where a chat can read them: they're moved, and you're told once:
-    here, when you ran the command yourself; in the brief's renewals, when a scheduled run did."""
-    try:
-        kit_amounts.settle(KIT, "expiry.json", LIST, lambda: save(load()))
-    except kit_ledger.LedgerError:
+    """A list from before 1.9.8 still has its costs beside its dates, where a chat can read them. The move to the closed folder waits
+    for your yes (1.9.9; kit_moves): a command you run says so, once a day, and `kit-expiry move --yes` does it. A scheduled run
+    leaves the list as it is; 1.9.8 moved it then and there, whoever was running."""
+    import kit_moves
+    n = kit_amounts.moves(KIT, "expiry.json", LIST)
+    if not n:
+        if not brief and not kit_amounts.unattended():
+            line = kit_amounts.tell(KIT)                  # a move 1.9.8 made in a scheduled run and never got to say
+            if line:
+                print("kit-expiry: " + line, file=sys.stderr)
         return
-    if not brief and not kit_amounts.unattended():
-        line = kit_amounts.tell(KIT)
-        if line:
-            print("kit-expiry: " + line, file=sys.stderr)
+    if kit_moves.here() and not brief and kit_moves.due(KIT, kit_amounts.move_key("expiry.json")):
+        print("kit-expiry: " + kit_amounts.shows("expiry.json", n, "kit-expiry"), file=sys.stderr)
+
+
+def cmd_move(argv):
+    """kit-expiry move [--yes]: what each renewal costs, moved out of the list and into the closed folder, on your yes (1.9.9)."""
+    yes = "--yes" in argv
+    if [a for a in argv if a != "--yes"]:
+        print("kit-expiry: move [--yes]", file=sys.stderr)
+        return 2
+    try:
+        raw = kit_ledger.load(LIST, {}, desk="kit-expiry") if LIST.exists() else {}
+    except kit_ledger.LedgerError as e:
+        print(f"kit-expiry: {e}", file=sys.stderr)
+        return 1
+    names = kit_amounts.who("expiry.json", raw)
+    if not names:
+        print("Nothing to move: no renewal's cost is kept in the list itself. They're in money/amounts.json, behind the closed folder.")
+        return 0
+    print(f"What {len(names)} renewal{'s' if len(names) != 1 else ''} cost{'s' if len(names) == 1 else ''} is kept in expiry.json, beside the names and dates: " + ", ".join(names) + ".")
+    print("They'd move to money/amounts.json, a folder texted questions and chats can't read. The names and dates stay, and every command shows the costs as before.")
+    if not yes:
+        print("Nothing was moved. `kit-expiry move --yes` moves them.")
+        return 0
+    if kit_amounts.unattended():
+        print("kit-expiry: a scheduled run doesn't move a record: say it in a session", file=sys.stderr)
+        return 1
+    n = kit_amounts.settle(KIT, "expiry.json", LIST, lambda: save(load()))
+    print("Done. " + kit_amounts.said(n, 0, once=False) + " The list as it was is the copy kept beside it (expiry.json.prev).")
+    return 0
 
 
 def find(cfg, name):
@@ -288,7 +323,7 @@ def rows_for(cfg, today, live=True):
         rows.append({"item": item, "date": d, "left": left, "warn": warn, "note": note, "state": state})
     if live:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
-        CACHE.write_text(json.dumps(cache, indent=2) + "\n", encoding="utf-8")
+        kit_save.text(CACHE, json.dumps(cache, indent=2) + "\n")
     rows.sort(key=lambda r: (r["left"] if r["left"] is not None else 10 ** 6, r["item"]["name"].lower()))
     return rows
 
@@ -309,7 +344,7 @@ def cmd_list(argv):
     cfg = load()
     check, health = "--check" in argv, "--health" in argv
     problems = 0
-    for r in rows_for(cfg, dt.date.today(), live="--live" in argv):
+    for r in rows_for(cfg, kit_day.today(), live="--live" in argv):
         item, d, left, state, note = r["item"], r["date"], r["left"], r["state"], r["note"]
         if health and not is_health(item):
             continue
@@ -350,7 +385,7 @@ def cmd_brief(argv):
     cfg = load()
     queue = "--queue" in argv
     changed = False
-    for r in rows_for(cfg, dt.date.today(), live=False):
+    for r in rows_for(cfg, kit_day.today(), live=False):
         item, d, left, state = r["item"], r["date"], r["left"], r["state"]
         if (is_health(item) and item.get("check") != "keychain") or state not in ("EXPIRED", "SOON"):
             continue
@@ -362,9 +397,10 @@ def cmd_brief(argv):
             changed |= queue_todo(item, d, left)
     if changed:
         save(cfg)
-    line = kit_amounts.tell(KIT)                          # 1.9.8: amounts a scheduled run moved behind the closed folder, said once
-    if line:
-        print(line)
+    for line in (kit_amounts.tell(KIT),                   # 1.9.8: amounts a scheduled run moved behind the closed folder, said once
+                 kit_amounts.brief_line(KIT, "expiry.json", LIST, "kit-expiry")):   # 1.9.9: a move that waits for your yes, once a week
+        if line:
+            print(line)
     return 0
 
 
@@ -399,7 +435,7 @@ def cmd_add(argv):
         raise ValueError(f"{name!r} is already on the list (use set or renewed)")
     item = {"name": name, "kind": kind, "expires": parse_date(date).isoformat() if date else None}
     if every:
-        add_period(dt.date.today(), every)  # validates
+        add_period(kit_day.today(), every)  # validates
         item["every"] = every
     if warn:
         item["warn_days"] = int(warn)
@@ -464,10 +500,10 @@ def cmd_renewed(argv):
         if not item.get("every") or not item.get("expires"):
             raise ValueError(f"{item['name']} has no period (--every) or date; give --to DATE")
         new = add_period(dt.date.fromisoformat(item["expires"]), item["every"])
-        while new <= dt.date.today():
+        while new <= kit_day.today():
             new = add_period(new, item["every"])
     item["expires"] = new.isoformat()
-    item["renewed"] = dt.date.today().isoformat()
+    item["renewed"] = kit_day.today().isoformat()
     item.pop("queued", None)
     save(cfg)
     print(f"{item['name']}: renewed; next {new:%d-%b-%Y}")
@@ -486,7 +522,7 @@ def cmd_remove(argv):
 def cmd_json(argv):
     cfg = load()
     out = []
-    for r in rows_for(cfg, dt.date.today(), live="--live" in argv):   # --cached (older callers) is the default
+    for r in rows_for(cfg, kit_day.today(), live="--live" in argv):   # --cached (older callers) is the default
         it = r["item"]
         out.append({"name": it["name"], "date": r["date"].isoformat() if r["date"] else None,
                     "days_left": r["left"], "state": r["state"], "health": is_health(it),
@@ -516,7 +552,7 @@ def cmd_tokens(argv):
     warn = int(opt(argv, "--warn", "14"))
     lifetime = opt(argv, "--lifetime")
     if lifetime:
-        add_period(dt.date.today(), lifetime)   # validates
+        add_period(kit_day.today(), lifetime)   # validates
     add = "--add" in argv
     cfg = load()
     tracked = {i.get("entry"): i for i in cfg.get("items", []) if i.get("check") == "keychain"}
@@ -527,7 +563,7 @@ def cmd_tokens(argv):
         item = tracked.get(entry)
         if item:
             d, note = keychain_expiry(item)
-            state = f"{d:%d-%b-%Y} ({days_text((d - dt.date.today()).days)})" if d else note
+            state = f"{d:%d-%b-%Y} ({days_text((d - kit_day.today()).days)})" if d else note
             print(f"tracked   {entry:<28} {state}  [{item['name']}]")
             continue
         if entry == "kit-claude-token" and where == "not stored":
@@ -557,6 +593,8 @@ def cmd_tokens(argv):
 
 
 def main(argv):
+    if argv[:1] == ["move"]:                 # 1.9.9: a record moves only when you're there
+        return cmd_move(argv[1:])
     if not (argv and argv[0] in ("--help", "-h", "help")):
         amounts_moved(brief=argv[:1] == ["brief"])
     if argv and argv[0] == "year":           # 1.9.1

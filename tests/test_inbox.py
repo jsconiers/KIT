@@ -36,10 +36,7 @@ def main():
     (kit / "briefs").mkdir(parents=True)
     (kit / ".install/shared/bin").mkdir(parents=True)
     (kit / "memory/personal").mkdir(parents=True)
-    shutil.copy(SHARED / "bin/todo", kit / ".install/shared/bin/todo")
-    for f in ("kit_queue.py",):
-        if (SHARED / f).exists():
-            shutil.copy(SHARED / f, kit / ".install/shared/" / f)
+    kitbase.command(kit / ".install", "todo")          # with what it loads, read from its own imports (1.9.9)
     kitbase.base(kit / ".install/shared")
     (kit / "QUEUE.md").write_text(
         "# Queue\n\n## Alex\n\n- [ ] **Existing work item** [work] (added 01-Oct-2026)\n"

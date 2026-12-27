@@ -187,21 +187,22 @@ def broad(rules, parts, registry=()):
 
 def take_out(settings, manifest, rules, backup):
     settings = pathlib.Path(os.path.realpath(settings))
-    raw = settings.read_text(encoding="utf-8-sig")
+    was = settings.read_bytes()
+    raw = was.decode("utf-8-sig")
     data = json.loads(raw)
     allow = data["permissions"]["allow"]
     gone = [r for r in rules if r in allow]
     if not gone:
         return []
     backup.parent.mkdir(parents=True, exist_ok=True)
-    backup.write_text(raw, encoding="utf-8")
+    kit_save.data(backup, was)                            # the file as it was, byte for byte (1.9.9: its line ends and its first bytes used to be made over)
     os.chmod(backup, 0o600)
     data["permissions"]["allow"] = [r for r in allow if r not in gone]
     mode = settings.stat().st_mode & 0o777
     tmp = settings.with_name(f".{settings.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     json.loads(tmp.read_text(encoding="utf-8"))
-    if settings.read_text(encoding="utf-8-sig") != raw:
+    if settings.read_bytes() != was:
         tmp.unlink()
         raise ValueError("settings.json changed while this ran, so nothing was taken out: run it again")
     os.chmod(tmp, mode)

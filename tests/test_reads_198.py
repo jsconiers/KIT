@@ -20,6 +20,7 @@ import kit_permreading as pr  # noqa: E402
 # home folder is a record, a draft, a page or a setting, and a form that writes one isn't a reading form.
 QUIET = (".install/logs/", ".install/undo/", ".install/tmp/", ".install/cache/", ".install/state/shown/")
 BOOKKEEPING = {".install/state/commands-seen.json": "which commands you've been shown, so a new one is introduced once",
+               ".install/state/moves.json": "when a record that waits to be moved was last said to wait, so it's said once a day (1.9.9)",
                ".install/state/settings-seen.json": "the settings as they were when you last looked, so a change can be named",
                ".install/state/meeting-places.json": "where each meeting was when last read, so a moved one can be named",
                ".install/state/meet.json": "which command was introduced today"}
@@ -167,7 +168,8 @@ env = {k: v for k, v in os.environ.items() if not k.startswith(("KIT_", "UNDO", 
 env.update(HOME=str(home4), USERPROFILE=str(home4), KIT_DIR=str(kit4), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
 r = subprocess.run([sys.executable, "-c", code, str(SHARED)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=120)
 m = re.search(r"(\d+) forms of Kit's commands that only read would still ask first in a session\. `kit-permissions reading` lists them and adds the ones you choose\.", r.stdout)
-check(r.returncode == 0 and m and int(m.group(1)) == len(forms) - 2 and (home4 / ".claude" / "settings.json").read_text(encoding="utf-8") == before4,
+lent = sum(1 for c, _p, _r in forms if c == "kit-lent")          # the forms that one allow rule already covers: owed, terms, and since 1.9.9 move
+check(r.returncode == 0 and m and lent >= 2 and int(m.group(1)) == len(forms) - lent and (home4 / ".claude" / "settings.json").read_text(encoding="utf-8") == before4,
       "an install counts the reading forms that would still ask (it asks kit-permissions, as a command), says where the list is, and adds none", r.stdout[-400:] + r.stderr[-400:])
 
 done("1.9.8 reading forms")

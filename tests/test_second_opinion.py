@@ -361,7 +361,7 @@ ok(rc == 0 and "second opinion" in sc.get("notes", {}) and "second opinion" not 
    "score: the second opinion's note counts, and having none would cost nothing", out[:600] + err)
 config(SECOND_OPINION="off", SECOND_OPINION_PROFILE="so-api")
 newer = draft("Payments hub IA v0.5.md", "# v0.5\n")
-os.utime(newer, (time.time() + 60, time.time() + 60))
+os.utime(newer, (time.time() + 60, time.time() + 60))   # real clock: only so this draft is newer than the notes written a moment ago
 rc, out, err = run("score", "payments-hub", "--json", tool=LOOP)
 sc = json.loads(out) if rc == 0 else {}
 ok(rc == 0 and "second opinion" not in sc.get("notes", {}), "score: with the setting off, a second opinion older "
@@ -371,7 +371,7 @@ ok(rc == 0 and "second opinion" not in out.lower(), "plan: with SECOND_OPINION o
 
 # ---- kit-audit counts the sends --------------------------------------------------------------------------------
 OUT = TMP / "audit-out"
-NOW = (datetime.datetime.now().astimezone() + datetime.timedelta(minutes=30)).isoformat(timespec="seconds")
+NOW = (datetime.datetime.now().astimezone() + datetime.timedelta(minutes=30)).isoformat(timespec="seconds")   # real clock: kit-audit is told the hour (--now), so the sends logged a moment ago fall in its day
 r = subprocess.run([sys.executable, str(SHARED / "bin/kit-audit"), "--daily", "--log-dir", str(AUDIT), "--kit-dir",
                     str(KIT), "--out-dir", str(OUT), "--now", NOW], capture_output=True, text=True,
                    env=ENV, timeout=120)

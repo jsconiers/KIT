@@ -30,12 +30,12 @@ rule the owner moved to the allow list (the owner's decision, reported as expect
 rule that covers a missing ask rule's command (a shadow). Read only: it never changes a setting. For each gap it
 proposes the rule that would close it, for the owner to add.
 """
-import datetime as dt
 import json
 import pathlib
 import re
 import sys
 import kit_save
+import kit_day
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path.home()
@@ -342,7 +342,7 @@ def check(settings_files=None, kit_rules=None, kit=None, today=None):
                       "probes": rows, "proposed": proposed_rule(pat) if (slips or mode) else None})
     slipping = [x for x in rules if x["slips"]]
     report = {
-        "checked": (today or dt.date.today()).isoformat(),
+        "checked": (today or kit_day.today()).isoformat(),
         "label": LABEL,
         "settings": [{"path": p, "state": st} for p, st in s["files"]],
         "counts": {"ask": len(ask), "allow": len(allow), "deny": len(deny), "probed": len(rules),

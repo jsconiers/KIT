@@ -119,6 +119,7 @@ def main():
     if reason:
         text = (f"Ticket watcher: skipped today ({reason}). Add a \"Your tickets\" section with only the line "
                 f"\"[work] Not checked today: {reason}.\" Don't call the gateway or any connector for it.")
+        # in place: this run's own section, in the file the runner named; made new each run
         with open(a.out, "w", encoding="utf-8") as f:
             f.write(text + "\n")
         print(f"skip {reason}")
@@ -130,6 +131,7 @@ def main():
     for k, v in subs.items():
         text = text.replace(k, v)
     text = text.replace("{{OWNER}}", a.owner)
+    # in place: this run's own section, in the file the runner named; made new each run
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(text.rstrip() + "\n")
     print("on")

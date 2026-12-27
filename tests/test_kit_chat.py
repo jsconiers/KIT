@@ -41,10 +41,7 @@ bin_ = shared / "bin"
 bin_.mkdir(parents=True)
 (shared / "morning").mkdir()
 CONFIG = shared / "morning" / "config"
-for f in ("kit-chat", "kit-permissions", "kit-brieflint"):
-    shutil.copy(SHARED / "bin" / f, bin_ / f)
-for f in ("kit_permissions.py", "kit_policy_drift.py", "kit_untrusted.py", "kit_audience.py"):
-    shutil.copy(SHARED / f, shared / f)
+kitbase.beside(shared, "kit-chat", "kit-permissions", "kit-brieflint")     # each with what it loads (1.9.9)
 kitbase.base(shared)
 for d in ("memory/context", "briefs", "care", "journal", "letters"):
     (kit / d).mkdir(parents=True, exist_ok=True)

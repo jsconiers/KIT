@@ -146,9 +146,28 @@ if sys.version_info >= (3, 9):                 # (ast.unparse)
                     fails.append(f"{rel(p)}:{n.lineno}: this catches every error and says nothing; call kit_logs.note(), or put 'quiet:' and why beside it")
 
 # 5c. What Python 3.8 doesn't have (1.9.3): the oldest Kit promises to run on. A line that asks sys.version_info first is fine.
+# Since 1.9.9 the tests and the platform folders are read too, a file has to be Python 3.8 can read at all, and two dicts joined with |
+# (3.9) fail here: 1.9.8 had one in a module and one in a test, and only a full run on 3.8 found them.
 NEWER = {"is_relative_to": "3.9", "removeprefix": "3.9", "removesuffix": "3.9", "with_stem": "3.9", "randbytes": "3.9", "lcm": "3.9",
          "readlink": "3.9 on a path", "hardlink_to": "3.10", "pairwise": "3.10", "bit_count": "3.10", "batched": "3.12"}
-for f, tree in TREES.items():
+ALL_TREES = dict(TREES)
+if sys.version_info >= (3, 9):
+    for p in py:
+        name = rel(p).replace(os.sep, "/")
+        if name not in ALL_TREES and name.startswith(("tests/", "platform/", ".github/")):
+            ALL_TREES[name] = ast.parse(p.read_text(encoding="utf-8"))
+    for p in py:
+        try:
+            ast.parse(p.read_text(encoding="utf-8"), feature_version=(3, 8))
+        except SyntaxError as e:
+            fails.append(f"{rel(p)}:{e.lineno}: Python 3.8 can't read this ({e.msg}), and Kit runs on 3.8")
+
+
+def _a_dict(x):
+    return isinstance(x, (ast.Dict, ast.DictComp)) or isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "dict"
+
+
+for f, tree in ALL_TREES.items():
     lines = (ROOT / f).read_text(encoding="utf-8").split("\n")
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and "version_info" not in lines[n.lineno - 1]:
@@ -157,6 +176,10 @@ for f, tree in TREES.items():
                 fails.append(f"{f}:{n.lineno}: {name}() needs Python {NEWER[name]}, and Kit runs on 3.8")
             if name == "write_text" and any(k.arg == "newline" for k in n.keywords):
                 fails.append(f"{f}:{n.lineno}: write_text(newline=) needs Python 3.10, and Kit runs on 3.8; use kit_save.text()")
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr) and (_a_dict(n.left) or _a_dict(n.right)) \
+                or isinstance(n, ast.AugAssign) and isinstance(n.op, ast.BitOr) and _a_dict(n.value):
+            fails.append(f"{f}:{n.lineno}: two dicts joined with | need Python 3.9, and Kit runs on 3.8; write dict(a, **b) or {{**a, **b}}")
+counts["Python files held to what 3.8 has"] = len(ALL_TREES)
 
 # 5b. One list written out twice (1.9.3): a list of Kit's commands, sections, or folders in two files that share most of their
 # names, so a name added to one and not the other goes unseen. TWICE names the pairs that are meant, with why.
@@ -210,6 +233,212 @@ for f, tree in TREES.items():
                          f"({'maxsplit' if n.func.attr == 'split' else 'count'}=...), or Python 3.13 and later warn whoever runs it")
 counts["files looked at for re.split and re.sub arguments by position"] = len(TREES)
 
+# 5h. One today (1.9.9). Kit's commands ask kit_day what day it is, so the day a test makes up is the day everywhere. The to-do list's
+# own module asked the clock itself, and kit-queue hygiene printed the real day on a made-up one. A file of Kit's own that asks the clock
+# for the date, or reads KIT_TODAY or KIT_NOW itself, fails here. OWN_CLOCK names the ones that must, each with why.
+OWN_CLOCK = {"shared/kit_day.py": "the one today", "shared/clock/sitecustomize.py": "the pretend clock that kit-selftest dates runs Kit under",
+             "shared/ppmx/tools.py": "the connector is a package of its own, with its own setting for the day",
+             "shared/data/build_controls_data.py": "a build script's default for --date",
+             "shared/morning/reg_watch.py": "it runs without the rest of Kit on its path, and takes --date",
+             "platform/mac/mail/outlook_base.py": "the mail reader works without the rest of Kit, and has its own setting for the day",
+             "shared/bin/connector-guard": "a hook that stands alone; the month names its audit log",
+             "shared/bin/kit-release": "it runs from a clone with nothing else of Kit's loaded, dates a release by the clock, and takes --date",
+             "shared/kit_costs.py": "each entry of the cost ledger is stamped by the clock, so its month is the clock's; KIT_COST_TODAY is its own made-up day",
+             "shared/bin/kit-cost": "the same ledger, and the same KIT_COST_TODAY"}
+
+
+def _asks_the_date(n):
+    """date.today() however datetime was imported, or datetime.today()."""
+    return isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "today" and not n.args and \
+        (isinstance(n.func.value, ast.Attribute) and n.func.value.attr in ("date", "datetime") or isinstance(n.func.value, ast.Name) and n.func.value.id in ("date", "datetime"))
+
+
+looked = 0
+for p in py:
+    name = rel(p).replace(os.sep, "/")
+    if not name.startswith(("shared/", "platform/")) or name in OWN_CLOCK:
+        continue
+    text = p.read_text(encoding="utf-8")
+    looked += 1
+    if "today()" in text or "KIT_TODAY" in text or "KIT_NOW" in text:                # the code itself: a script a command writes out is its own
+        for n in ast.walk(ast.parse(text)):
+            if _asks_the_date(n):
+                fails.append(f"{name}:{n.lineno}: this asks the clock for the date; ask kit_day.today(), so a made-up day is the day here too, or say in OWN_CLOCK why it must")
+            key = n.slice if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Attribute) and n.value.attr == "environ" else \
+                n.args[0] if isinstance(n, ast.Call) and n.args and isinstance(n.func, ast.Attribute) and (n.func.attr == "getenv" or n.func.attr == "get" and isinstance(n.func.value, ast.Attribute) and n.func.value.attr == "environ") else None
+            key = getattr(key, "value", key) if type(key).__name__ == "Index" else key        # Python 3.8 wraps a subscript's key
+            if isinstance(key, ast.Constant) and key.value in ("KIT_TODAY", "KIT_NOW"):
+                fails.append(f"{name}:{n.lineno}: this reads {key.value} itself; ask kit_day (today, now, stamp, made_up), or say in OWN_CLOCK why it must")
+counts["files looked at for a today of their own"] = looked
+
+# 5i. A made-up day and the real clock (1.9.9). A test of 1.9.6 gave a file a date five days before the real today and ran a command on
+# a made-up day; on 26-Dec-2026 the real day passed the made-up one and the test began to fail. In a test that makes up a day (it names
+# KIT_TODAY or KIT_NOW), a date taken from the real clock fails here unless "real clock:" and why are beside it.
+# 5j. No stopwatch (1.9.9). Two tests showed that things ran together by how long they took, and GitHub's Mac was slower than their
+# limits. A test that holds what it timed under a limit fails here unless "stopwatch:" and why are beside it: a time limit that is
+# itself the thing tested, held to several times what it takes.
+CLOCKS = ("time", "monotonic", "perf_counter")
+
+
+def _real_now(n):
+    if not isinstance(n, ast.Call) or not isinstance(n.func, ast.Attribute):
+        return False
+    v = n.func.value
+    if n.func.attr in ("now", "today", "utcnow") and (isinstance(v, ast.Attribute) and v.attr in ("date", "datetime") or isinstance(v, ast.Name) and v.id in ("date", "datetime")):
+        return True
+    return False
+
+
+def _clock_call(n):
+    return isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in CLOCKS and isinstance(n.func.value, ast.Name) and n.func.value.id == "time"
+
+
+def _noted(lines, n, word):
+    """WORD beside it: on one of its own lines, or on a line of its own just above."""
+    above = lines[n.lineno - 2] if n.lineno >= 2 else ""
+    return any(word in x for x in lines[n.lineno - 1:getattr(n, "end_lineno", n.lineno)]) or above.lstrip().startswith("#") and word in above
+
+
+timed = 0
+for f, tree in ALL_TREES.items():
+    if not f.startswith("tests/"):
+        continue
+    text = (ROOT / f).read_text(encoding="utf-8")
+    lines = text.split("\n")
+    from_clock = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(_clock_call(x) or _real_now(x) for x in ast.walk(n.value)) for t in n.targets if isinstance(t, ast.Name)}
+    if re.search(r"KIT_(?:TODAY|NOW)\b", text):
+        for n in ast.walk(tree):
+            if _real_now(n) and not _noted(lines, n, "real clock:"):
+                fails.append(f"{f}:{n.lineno}: a date from the real clock in a test that makes up a day; use a fixed date, or put 'real clock:' and why beside it")
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "utime" and not _noted(lines, n, "real clock:") \
+                    and any(_clock_call(x) or _real_now(x) or isinstance(x, ast.Name) and x.id in from_clock for a in n.args[1:] for x in ast.walk(a)):
+                fails.append(f"{f}:{n.lineno}: a file dated from the real clock in a test that makes up a day; use a fixed date, or put 'real clock:' and why beside it")
+    spans = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and isinstance(n.value, ast.BinOp) and isinstance(n.value.op, ast.Sub) and _clock_call(n.value.left)
+             for t in n.targets if isinstance(t, ast.Name)}
+
+    def _span(x):
+        return isinstance(x, ast.Name) and x.id in spans or isinstance(x, ast.BinOp) and isinstance(x.op, ast.Sub) and _clock_call(x.left)
+
+    def _number(x):
+        return isinstance(x, ast.Constant) and isinstance(x.value, (int, float)) and not isinstance(x.value, bool)
+
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Compare):
+            sides = [n.left] + list(n.comparators)
+            for a, op, b in zip(sides, n.ops, sides[1:]):
+                if (isinstance(op, (ast.Lt, ast.LtE)) and _span(a) and _number(b) or isinstance(op, (ast.Gt, ast.GtE)) and _number(a) and _span(b)) and not _noted(lines, n, "stopwatch:"):
+                    timed += 1
+                    fails.append(f"{f}:{n.lineno}: this holds what it timed under a limit, and a slow machine is late and still right; show it another way "
+                                 "(what each part noted as it began and ended), or put 'stopwatch:' and why beside it")
+counts["tests looked at for a stopwatch and for the real clock on a made-up day"] = len([f for f in ALL_TREES if f.startswith("tests/")])
+
+# 5k. A whole file written at its own name (1.9.9). The listener (leaves.py) sees a record written in place only when a test makes the
+# command write it; 1.9.8 fixed the seven it found. This reads the code itself: every write_text, write_bytes and open-to-write in
+# shared/ and platform/ that isn't through kit_save. One is fine when it's a temporary file, a page or copy made again by asking, a
+# new file that can't replace one, or has "in place:" and why beside it. Any other is a record that a stop halfway leaves half written.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import leaves as _leaves  # noqa: E402
+_writes = _leaves.raw_writes(ROOT)
+for w in _writes:
+    if not w["why"]:
+        fails.append(f"{w['file']}:{w['line']}: {w['how']} {w['target']} writes a whole file at its own name: save it with kit_save (text, data, as_json), "
+                     "or say 'in place:' and why beside it (python3 .github/scripts/leaves.py writes --all lists them)")
+counts["whole-file writes read for a record written in place"] = len(_writes)
+
+# 5l. A function that's kept, and a name its maker uses again (1.9.9). 1.9.8's kit_opts.ready() made a function to say a command's errors
+# and gave it to Python (sys.excepthook). That function read `said`, the way errors were said before; further down, ready() used the
+# name `said` again, for a list. A function reads a name when it's called, not when it's made, so every error of a command's own was
+# answered with "'list' object is not callable" in front of it, and the tests' listener was never told a command had crashed. A
+# function made inside another that outlives the call (it's returned, set on something, or handed to a call), and reads a name its
+# maker sets both before it and again after it, fails here. Hold the value where the function is made: def hook(..., _before=before).
+# One that means to find the later value says "reads it late:" and why beside its def.
+def _bound(fn):
+    """{name: [lines]}: what FN itself gives a value to, not counting the functions made inside it."""
+    out = {}
+
+    def add(t, line):
+        if isinstance(t, ast.Name):
+            out.setdefault(t.id, []).append(line)
+        elif isinstance(t, (ast.Tuple, ast.List)):
+            for e in t.elts:
+                add(e, line)
+        elif isinstance(t, ast.Starred):
+            add(t.value, line)
+
+    def walk(n):
+        for c in ast.iter_child_nodes(n):
+            if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                out.setdefault(c.name, []).append(c.lineno)
+                continue
+            if isinstance(c, ast.Lambda):
+                continue
+            if isinstance(c, ast.Assign):
+                for t in c.targets:
+                    add(t, c.lineno)
+            elif isinstance(c, ast.AugAssign) or isinstance(c, ast.AnnAssign) and c.value is not None:
+                add(c.target, c.lineno)
+            elif isinstance(c, (ast.For, ast.AsyncFor)):
+                add(c.target, c.lineno)
+            elif isinstance(c, (ast.With, ast.AsyncWith)):
+                for it in c.items:
+                    if it.optional_vars is not None:
+                        add(it.optional_vars, c.lineno)
+            elif isinstance(c, ast.NamedExpr):
+                add(c.target, c.lineno)
+            elif isinstance(c, ast.ExceptHandler) and c.name:
+                out.setdefault(c.name, []).append(c.lineno)
+            elif isinstance(c, (ast.Import, ast.ImportFrom)):
+                for al in c.names:
+                    out.setdefault((al.asname or al.name).split(".")[0], []).append(c.lineno)
+            walk(c)
+    walk(fn)
+    return out
+
+
+def _made_inside(fn):
+    for c in ast.iter_child_nodes(fn):
+        if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield c
+        elif not isinstance(c, (ast.Lambda, ast.ClassDef)):
+            yield from _made_inside(c)
+
+
+def _kept(maker, name):
+    """How the function NAME, made inside MAKER, outlives the call: 'returned', 'set on something', 'handed to a call', or ''."""
+    for n in ast.walk(maker):
+        if isinstance(n, ast.Return) and n.value is not None and any(isinstance(x, ast.Name) and x.id == name for x in ast.walk(n.value)):
+            return "returned"
+        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Name) and n.value.id == name and any(isinstance(t, (ast.Attribute, ast.Subscript)) for t in n.targets):
+            return "set on something"
+        if isinstance(n, ast.Call) and any(isinstance(x, ast.Name) and x.id == name for x in list(n.args) + [k.value for k in n.keywords]):
+            return "handed to a call"
+    return ""
+
+
+kept_fns = 0
+for f, tree in ALL_TREES.items():
+    for maker in ast.walk(tree):
+        if not isinstance(maker, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        sets = None
+        for fn in _made_inside(maker):
+            how = _kept(maker, fn.name)
+            if not how:
+                continue
+            kept_fns += 1
+            sets = _bound(maker) if sets is None else sets
+            a = fn.args
+            own = set(_bound(fn)) | {x.arg for x in a.args + a.kwonlyargs + getattr(a, "posonlyargs", []) + [y for y in (a.vararg, a.kwarg) if y]}
+            own |= {x for n in ast.walk(fn) if isinstance(n, (ast.Nonlocal, ast.Global)) for x in n.names}      # it says so itself: it means the maker's
+            reads = {n.id for b in fn.body for n in ast.walk(b) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - own
+            for name in sorted(reads):
+                before = [ln for ln in sets.get(name, []) if ln < fn.lineno]
+                after = [ln for ln in sets.get(name, []) if ln > getattr(fn, "end_lineno", fn.lineno)]
+                if before and after and not _noted((ROOT / f).read_text(encoding="utf-8").split("\n"), fn, "reads it late:"):
+                    fails.append(f"{f}:{fn.lineno}: {fn.name}() is {how} and reads {name}, which {maker.name}() sets again on line {after[0]}: it will find the later one. "
+                                 f"Hold it where the function is made (def {fn.name}(..., _{name}={name})), give the later one another name, or put 'reads it late:' and why beside it")
+counts["functions that outlive their maker, read for a name it uses again"] = kept_fns
+
 # 5e. One reader of Kit's settings (1.9.7): shared/kit_runconfig.py. About 85 files each read the config their own way, and disagreed about a
 # note after a value, a line written twice and an indented one, so a setting could have two values in two commands. A function that takes
 # the config's lines apart itself fails here. OWN_READERS are the ones that must: they edit the file, check it line by line, or keep a
@@ -238,7 +467,7 @@ counts["files looked at for their own settings reader"] = len([p for p in py if 
 #   - a module of the bottom layer loads only the bottom layer, and one of the records layer only those two;
 #   - a shared module that loads a command file as if it were a module is one of the ones that already did (LOADS_A_COMMAND): the
 #     working parts of a command belong in a module with its own name (kit_costs, kit_libtext, kit_libsearch were the first out).
-BOTTOM = {"kit_save", "kit_day", "kit_args", "kit_runconfig", "kit_lock", "kit_call", "kit_closed", "kit_logs", "kit_mdtable", "kit_recur", "kit_read", "kit_shown",
+BOTTOM = {"kit_save", "kit_day", "kit_moves", "kit_args", "kit_runconfig", "kit_lock", "kit_call", "kit_closed", "kit_logs", "kit_mdtable", "kit_recur", "kit_read", "kit_shown",
           "kit_discreet", "kit_libtext", "kit_opts", "kit_untrusted", "kit_sharing", "kit_records", "kit_steps", "kit_holds", "kit_stuck", "kit_spoken"}
 RECORDS = {"kit_ledger", "kit_runs", "kit_undo", "kit_halfway", "kit_queue", "kit_daily", "kit_formats", "kit_drafts", "kit_libsearch", "kit_costs", "kit_limits", "kit_amounts"}
 LOADS_A_COMMAND = {"kit_canary": "it runs each command it watches", "kit_contracts": "it tries a command's output against its contract", "kit_sync_core": "the to-do list's own rules",

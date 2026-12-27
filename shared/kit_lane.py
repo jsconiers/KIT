@@ -29,6 +29,7 @@ import re
 import sys
 import time
 import kit_logs
+import kit_day
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -135,7 +136,7 @@ def saved_usd(usage, prices):
 def log(rec, kit=None):
     logs = pathlib.Path(kit) / ".install/logs" if kit else LOGS
     logs.mkdir(parents=True, exist_ok=True)
-    path = logs / f"lane-{dt.date.today():%Y-%m}.jsonl"
+    path = logs / f"lane-{kit_day.today():%Y-%m}.jsonl"
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
 
@@ -262,7 +263,7 @@ def transcribe(audio, audience, kit=None, language=None):
 
 def month_records(month=None, kit=None):
     logs = pathlib.Path(kit) / ".install/logs" if kit else LOGS
-    month = month or f"{dt.date.today():%Y-%m}"
+    month = month or f"{kit_day.today():%Y-%m}"
     path = logs / f"lane-{month}.jsonl"
     out = []
     try:
@@ -290,6 +291,6 @@ def summary(month=None, kit=None):
         if r.get("saved_usd") is not None:
             b["saved"] += r["saved_usd"]
             b["priced"] += 1
-    return {"month": month or f"{dt.date.today():%Y-%m}", "lanes": by,
+    return {"month": month or f"{kit_day.today():%Y-%m}", "lanes": by,
             "saved_usd": round(sum(b["saved"] for b in by.values()), 2),
             "priced": sum(b["priced"] for b in by.values()), "jobs": len(recs)}

@@ -77,8 +77,7 @@ def stale_days():
 
 
 def today():
-    t = os.environ.get("KIT_TODAY")
-    return dt.date.fromisoformat(t) if t else dt.date.today()
+    return kit_day.today()
 
 
 def parse_day(s):

@@ -297,7 +297,7 @@ ok(rc == 0 and "payments-hub: Not ready: 60/100" in out and "Must fix:" in out a
    "score: the text names the verdict and the must-fix findings", out)
 nxt = PROJ / "drafts/Payments hub IA v0.3.md"
 nxt.write_text("# v0.3\n", encoding="utf-8")
-os.utime(nxt, (time.time() + 60, time.time() + 60))
+os.utime(nxt, (time.time() + 60, time.time() + 60))   # real clock: only so this draft is newer than the notes written a moment ago
 sc = json.loads(run("score", "payments-hub", "--json")[1])
 ok(len(sc["stale"]) == 4 and sc["draft"].endswith("v0.3.md"), "score: notes older than the latest draft are stale",
    sc["stale"])

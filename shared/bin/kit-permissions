@@ -27,6 +27,11 @@
                                                  adds those rules to ~/.claude/settings.json, after a copy of it in
                                                  .install/backups/. Without --yes it only shows them. Never in a scheduled run.
                                                  A form one of your own ask or deny rules catches is left alone
+  kit-permissions evidence [--all] [--json]      your allow list from evidence (1.9.9): each rule for one of Kit's commands beside
+                                                 what that command did when the tests ran it that way, with every program
+                                                 listened to: only read, wrote its records, wrote elsewhere, started a program
+                                                 that can send, or never seen. Then the rules another of yours already covers,
+                                                 and the rules for a way of asking no command has now. It changes nothing
   kit-permissions tidy [--all] [--json]          your allow list read over (1.9.5): rules another one already covers, rules
                                                  for a command that's gone, and many that one could stand for, with what
                                                  that one would let through besides. Suggestions: it can't change a rule
@@ -69,6 +74,7 @@ for cand in (BIN.parent, pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR
         break
 import kit_permissions as kp  # noqa: E402
 import kit_policy_drift as pd  # noqa: E402
+import kit_day  # noqa: E402
 
 BUILT_IN = ["morning", "open", "weekly", "worklist", "eod", "journal"]
 OPTIONS = {   # config key -> (which run, what it adds at run time)
@@ -429,7 +435,7 @@ def cmd_prune(a):
     import datetime as dt
     import kit_commands
     import kit_prune as pr
-    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    today = kit_day.today()
     home = pathlib.Path(os.environ.get("HOME") or os.environ.get("USERPROFILE") or str(pathlib.Path.home()))
     settings = home / ".claude" / "settings.json"
     try:
@@ -523,6 +529,10 @@ def main(argv):
         import kit_desk
         import kit_permreading
         return kit_desk.call("kit-permissions", kit_permreading.cmd, argv[1:])
+    if argv[:1] == ["evidence"]:                               # 1.9.9
+        import kit_desk
+        import kit_permevidence
+        return kit_desk.call("kit-permissions", kit_permevidence.cmd, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-permissions", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")

@@ -317,7 +317,7 @@ def record(kit, run, day=None):
         eff = amap.get(pc["key"], pc["audience"])
         pc["decided"] = eff
         pc["decisions"] = decide(eff)
-    return {"record": RECORD_FORMAT, "run": run, "date": (day or dt.date.today()).isoformat(),
+    return {"record": RECORD_FORMAT, "run": run, "date": (day or kit_day.today()).isoformat(),
             "made": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "pieces": pieces, "titles": titles}
 
 
@@ -341,7 +341,7 @@ def load_record(kit, run, day=None):
     except (OSError, ValueError):
         return None
     if (not isinstance(rec, dict) or rec.get("record") != RECORD_FORMAT or not isinstance(rec.get("titles"), dict)
-            or rec.get("date") != (day or dt.date.today()).isoformat()):
+            or rec.get("date") != (day or kit_day.today()).isoformat()):
         return None
     return rec
 

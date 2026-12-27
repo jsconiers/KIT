@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kit_version  # noqa: E402
+import kit_day  # noqa: E402
 
 HOME = Path.home()
 KIT = HOME / "Claude" / "Agents" / "kit"
@@ -485,8 +486,10 @@ ALLOW += [
 ASK += [
     # kit: It runs any of Kit's commands, so a session uses the full names, which your rules know.
     "Bash(kit *)",
-    # kit-commitments: mark records your verdict on a proposed commitment, so it asks every time.
-    "Bash(kit-commitments mark *)",
+    # kit-commitments: mark records your verdict on a proposed commitment, so it asks every time; others only
+    # reads your sent mail until --write, which proposes to-dos, so that asks; due sets the day a promise is
+    # owed, which is yours to say.
+    "Bash(kit-commitments mark *)", "Bash(*kit-commitments others*--write*)", "Bash(kit-commitments due *)",
     # kit-actions: Approving a meeting action puts it in the queue, and dropping one decides it: each asks,
     # every time.
     "Bash(kit-actions approve *)", "Bash(kit-actions drop *)",
@@ -497,6 +500,9 @@ ASK += [
     # kit-author: Taking a reader off the team, or an endorsement off a book's list, deletes the record, so it
     # asks.
     "Bash(*kit-author readers remove*)", "Bash(*kit-author blurbs remove*)",
+    # kit-lent: move only shows what would move until it's told --yes; that takes what you're owed and were
+    # refunded out of the list and into the closed folder, and the yes is yours to give.
+    "Bash(*kit-lent move*--yes*)",
     # kit-library: Changing what the library catalogs (collections, tags, rules, exclusions) asks first; copying
     # to the phone mirror (iCloud) and staging a file to text both send files off the Mac, so they ask too.
     "Bash(kit-library add *)", "Bash(kit-library remove *)", "Bash(kit-library about *)", "Bash(kit-library tag *)",
@@ -513,6 +519,9 @@ ASK += [
     "Bash(kit-settings ui)", "Bash(kit-settings ui *)",
     # kit-answers: Applying writes answers into a project's question tracker, so it asks every time.
     "Bash(kit-answers apply *)",
+    # kit-signoff: part only reads until it's told to write: with --write it records a ruling on a document's
+    # sections, so that asks.
+    "Bash(*kit-signoff part*--write*)",
     # kit-docsite: A build runs the site's build tool, which runs any plugins or hooks the site's mkdocs.yml
     # names, so it asks.
     "Bash(kit-docsite build)", "Bash(kit-docsite build *)",
@@ -526,8 +535,13 @@ ASK += [
     "Bash(kit-second-opinion run *)", "Bash(kit-second-opinion check *)", "Bash(kit-second-opinion set *)",
     # kit-rehearse: A rehearsal runs Claude on a document (a paid run), so it asks first.
     "Bash(kit-rehearse *)",
+    # kit-boardasks: The list only reads; add, drop, and import with --write change what's kept, so they ask.
+    "Bash(*kit-boardasks add*)", "Bash(*kit-boardasks drop*)", "Bash(*kit-boardasks import*--write*)",
     # kit-revisit: ack records that you've looked at a decision again, so it asks.
     "Bash(*kit-revisit ack*)",
+    # kit-project: quiet only reads until --waiting --write, which keeps a line for each person as a draft in
+    # briefs/drafts/: a small thing, and still yours to ask for.
+    "Bash(*kit-project quiet*--write*)",
     # kit-peer-lessons: Accepting adds another person's lesson to the ones every session loads, and declining
     # decides it: each asks.
     "Bash(kit-peer-lessons accept *)", "Bash(kit-peer-lessons decline *)",
@@ -564,6 +578,9 @@ ASK += [
     # kit-replay: A replay reruns steps and a model run, at a cost, and a resend delivers a brief again: each
     # asks, every time, separately.
     "Bash(*kit-replay*--yes*)", "Bash(*kit-replay*--resend*)",
+    # kit-expiry: move only shows what would move until it's told --yes; that takes what each renewal costs out
+    # of the list and into the closed folder, and the yes is yours to give.
+    "Bash(*kit-expiry move*--yes*)",
     # kit-toolwatch: Approving lets every unattended run use a new tool that may write, send, or trade, so it
     # asks.
     "Bash(kit-toolwatch approve *)",
@@ -753,7 +770,7 @@ COMPUTER = "Mac" if sys.platform == "darwin" else ("PC" if os.name == "nt" else 
 
 
 def today():
-    d = dt.date.today()
+    d = kit_day.today()
     return f"{d.day:02d}-{MONTHS[d.month - 1]}-{d.year}"
 
 

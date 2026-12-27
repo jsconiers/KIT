@@ -41,6 +41,9 @@ import shutil
 import subprocess
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-docs"
 RESULT = "kit-docs-result.json"
@@ -154,7 +157,7 @@ def declared(m, d):
 
 
 def ctx_for(m, d, version, code):
-    today = dt.date.today()
+    today = kit_day.today()
     return {"version": version, "date": f"{today.day:02d}-{MONTHS[today.month - 1]}-{today.year}",
             "isodate": today.isoformat(), "commit": code.get("commit", ""), "build": str(m["_build"]),
             "docs": str(m["_docs"]), "name": d["name"]}
@@ -454,7 +457,7 @@ def cmd_build(m, args):
             docs_state[r["name"]] = {"version": version, "commit": code["commit"], "when": record["when"],
                                      "pages": r["pages"], "files": [pathlib.Path(f).name for f in r["files"]]}
     record["documents"] = docs_state
-    (m["_build"] / RESULT).write_text(json.dumps(record, indent=1), encoding="utf-8")
+    kit_save.text(m["_build"] / RESULT, json.dumps(record, indent=1))
     print(f"\nSaved {m['_build'] / RESULT}.")
     rc = 0 if all_ok else 1
     for flag, key in ((args.archive, "archive"), (args.stamp, "stamp")):
@@ -510,7 +513,7 @@ def bump_text(text, old, new, lines_re, skip_re, new_date, old_commit, new_commi
 def cmd_bump(m, args):
     code = code_state(m)
     new = args.version
-    today = dt.date.today()
+    today = kit_day.today()
     new_date = (f"{today.day:02d}-{MONTHS[today.month - 1]}-{today.year}", today.isoformat())
     bdir = backup_dir(m)
     planned = 0
@@ -556,7 +559,7 @@ def cmd_bump(m, args):
                 keep = bdir / "scripts" / f
                 keep.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(str(path), str(keep))
-                path.write_text(new_text, encoding="utf-8")
+                kit_save.text(path, new_text)
         for n in reminders(m, d, new):
             print(f"  note {d['name']}: {n} (write it before the build)")
     if args.write:

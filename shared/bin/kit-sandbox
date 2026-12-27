@@ -72,6 +72,8 @@ SHARED = BIN.parent
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 sys.path.insert(0, str(SHARED))
 import kit_lookahead  # noqa: E402  (reads a preview the same way kit-settings look does)
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-sandbox"
 MARK = ".kit-sandbox"
@@ -97,7 +99,7 @@ def config_value(text, key):
 def write(path, text, mode=0o600):
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    kit_save.text(path, text)
     if os.name != "nt":
         os.chmod(path, mode)
 
@@ -201,7 +203,7 @@ def cmd_new(a):
         if not a.force:
             raise Stop(f"{d} is a sandbox already (--force builds it again)")
         shutil.rmtree(d)
-    day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    day = kit_day.today()
     real = ""
     try:
         real = (KIT / ".install/shared/morning/config").read_text(encoding="utf-8", errors="replace")
@@ -480,7 +482,8 @@ def scratch_kit(entry, day):
     settings.update({k: str(v).replace("{scratch}", str(scratch)) for k, v in (entry.get("config") or {}).items()})
     build(kit, day, settings, own_models=False)
     for rel, text in list(SEED.items()) + list((entry.get("files") or {}).items()):
-        write(kit / rel, str(text).replace("{scratch}", str(scratch)))
+        # A file under bin/ is a stand-in for a program the command calls (claude, say), first on the PATH below: it can be run (1.9.9).
+        write(kit / rel, str(text).replace("{scratch}", str(scratch)), 0o700 if rel.startswith("bin/") else 0o600)
     write(kit / MARK, json.dumps({"made": dt.datetime.now().isoformat(timespec="seconds"), "day": day.isoformat(),
                                   "copied": [], "dryrun": True}) + "\n")
     (home / ".claude").mkdir(parents=True, exist_ok=True)
@@ -548,7 +551,7 @@ def cmd_dryrun(a):
         return 0
     if not entries:
         raise Stop("no preview matches")
-    day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    day = kit_day.today()
     got = [run_preview(x, day, keep=a.keep) for x in entries]
     if a.json:
         print(json.dumps(got, indent=1))
@@ -621,7 +624,7 @@ def cmd_bundle(a):
     for rel, text in files.items():
         made["/".join(inv.plain(w, form=True) for w in rel.split("/"))] = inv.text(text, rel)
     step_made = [step[0]] + kit_support.made_args(step[1:], inv, source)
-    day = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    day = kit_day.today()
     got = {}
     for which, these, cmd in (("yours", files, step), ("made", made, step_made)):
         scratch, kit, env = scratch_kit({"files": these}, day)

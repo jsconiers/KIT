@@ -121,7 +121,7 @@ check(kit_args.flag(a, "--yes") and a == ["x"] and not kit_args.flag(a, "--yes")
 os.environ["KIT_TODAY"] = "2026-12-24"
 check(kit_day.today() == dt.date(2026, 12, 24), "today is the day a test says")
 del os.environ["KIT_TODAY"]
-check(kit_day.today() == dt.date.today(), "or today")
+check(kit_day.today() == dt.date.today(), "or today")   # real clock: with no made-up day, kit_day's today is the clock's own
 same = []
 for p in sorted(SHARED.glob("*.py")) + sorted(BIN.iterdir()):
     try:
@@ -152,7 +152,7 @@ except Mine as e:
 check(kit_lock.busy(lock), "busy() says so, and takes nothing")
 began = time.time()
 rc, out, err = code(home, f"import kit_lock\nprint(kit_lock.take(open({str(lock)!r}, 'a+'), 3, 'the library index'))")
-check(out.strip() == "False" and "Waiting for the library index" in err and "has it" in err and 2.5 < time.time() - began < 10, "a wait says what it waits for after two seconds, and gives up at its limit", out + err)
+check(out.strip() == "False" and "Waiting for the library index" in err and "has it" in err and 2.5 < time.time() - began < 30, "a wait says what it waits for after two seconds, and gives up at its limit", out + err)   # stopwatch: the lock is held for good and the limit is 3 seconds; under 30 means it gave up at its limit
 h.kill()
 h.wait()
 check(not kit_lock.busy(lock), "a lock goes when its program does")

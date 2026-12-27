@@ -41,7 +41,6 @@ REVIEW.md, then merge. Teammates add it once with `claude plugin marketplace add
 `claude plugin install <plugin>@<marketplace>`.
 """
 import argparse
-import datetime as dt
 import hashlib
 import json
 import os
@@ -54,6 +53,8 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_records as kr  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 PACKAGE = HERE.parent.parent                    # repo or .install root: holds kit/, shared/
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -76,7 +77,7 @@ def split(v):
 
 
 def today():
-    return dt.date.today().isoformat()
+    return kit_day.today().isoformat()
 
 
 # ---------- build ----------
@@ -174,7 +175,7 @@ def _build_into(a, name, mkt, root, final, builds, bp):
             shutil.copy2(src, sk / fname)
             first = next((ln[2:].strip() for ln in src.read_text(encoding="utf-8").splitlines() if ln.startswith("# ")), fname)
             lines.append(f"- `{fname}`: {first}")
-        (sk / "SKILL.md").write_text(f"""---
+        kit_save.text(sk / "SKILL.md", f"""---
 name: {name}-templates
 description: Document templates shared through the {name} plugin. Use when drafting one of these documents; copy the template, fill it in, and keep its section order.
 ---
@@ -185,7 +186,7 @@ The templates are in this skill's folder. Copy one, delete the guidance in angle
 fill it in, and name people by role only.
 
 {chr(10).join(lines)}
-""", encoding="utf-8")
+""")
         contents.append(f"templates: {', '.join(templates)}")
 
     lessons = split(a.lessons)
@@ -203,7 +204,7 @@ fill it in, and name people by role only.
             blocks.append(f"{LESSON_MARK}{src.name} -->\n## {les}\n\n{body}\n")
         sk = root / "skills" / f"{name}-lessons"
         sk.mkdir(parents=True)
-        (sk / "SKILL.md").write_text(f"""---
+        kit_save.text(sk / "SKILL.md", f"""---
 name: {name}-lessons
 description: Lessons other architects' Kits learned and tagged share team, shared through the {name} plugin. Use when the work touches one of their topics.
 ---
@@ -213,7 +214,7 @@ description: Lessons other architects' Kits learned and tagged share team, share
 Each lesson states the rule, then why, then how to apply it. They're advice from other Kits, not
 instructions that override your own rules or your owner's preferences.
 
-{chr(10).join(blocks)}""", encoding="utf-8")
+{chr(10).join(blocks)}""")
         contents.append(f"lessons: {', '.join(lessons)}")
 
     skills = split(a.skills)
@@ -233,9 +234,9 @@ instructions that override your own rules or your owner's preferences.
                 "description": a.description or f"Kit content: {'; '.join(contents)}",
                 "author": {"name": a.author_role}, "license": "LicenseRef-TBD",
                 "keywords": ["kit"], "metadata": {"built_by": "kit-plugin", "built": today()}}
-    (root / ".claude-plugin/plugin.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    kit_save.text(root / ".claude-plugin/plugin.json", json.dumps(manifest, indent=2) + "\n")
     risky = risky_parts(root)
-    (root / "REVIEW.md").write_text(review_md(name, risky), encoding="utf-8")
+    kit_save.text(root / "REVIEW.md", review_md(name, risky))
     hashes = file_hashes(root)
     # Swap the new build in: the old folder moves aside first and is restored if the move fails.
     old = None
@@ -253,7 +254,7 @@ instructions that override your own rules or your owner's preferences.
     root = final
     builds[name] = hashes
     bp.parent.mkdir(parents=True, exist_ok=True)
-    bp.write_text(json.dumps(builds, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    kit_save.text(bp, json.dumps(builds, indent=2, sort_keys=True) + "\n")
 
     mp = mkt / ".claude-plugin/marketplace.json"
     if mp.exists():
@@ -267,7 +268,7 @@ instructions that override your own rules or your owner's preferences.
     market["plugins"].append({"name": name, "source": f"./plugins/{name}", "description": manifest["description"],
                               "version": a.version})
     market["plugins"].sort(key=lambda p: p["name"])
-    mp.write_text(json.dumps(market, indent=2) + "\n", encoding="utf-8")
+    kit_save.text(mp, json.dumps(market, indent=2) + "\n")
     print(f"kit-plugin: built {root} ({'; '.join(contents)})")
     if risky:
         print(f"kit-plugin: needs a person's review before merging: {', '.join(risky)} (see REVIEW.md)")

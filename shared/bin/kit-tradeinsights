@@ -49,7 +49,30 @@ What a rule of your own would have done (1.9.8). It reviews the trades you made;
         day's conditions, a price at the moment it would have closed a trade); by month, and the days it changes most.
         Rules it can run: no new trade after a time, flat by a time, none before a time, at most N round trips, stop after N
         losses (in a row) or wins, stop at a day's target or loss, wait N minutes after a loss, at most N contracts, calls or
-        puts only, only or never a setup, not on a weekday, only or never on days whose conditions have a word
+        puts only, only or never a setup, not on a weekday, only or never on days whose conditions have a word.
+        It ends with both sides of what the rule would have stopped (1.9.9): the winners beside the losers, the total and the
+        biggest of each; --stopped lists every one
+  kit-tradeinsights rule N + M | "RULE" + "RULE" [the same options]
+        two rules at once (1.9.9): each alone, the two together, and what each adds to the other. Together, a trade is taken
+        only when both would have let it be, given the trades taken before it
+  kit-tradeinsights rule tracked [--days 60 | --month YYYY-MM | --from D --to D] [--json]
+        rules written, rules kept (1.9.9): journal/rules.md beside what each day's journal says was kept or broken: the rules
+        that are both, a rule you wrote that no journal tracks, and one the journal tracks that you never wrote down
+  kit-tradeinsights rule today [--conditions "trend, gap up"] [--on DAY] [--brief]
+        a day your own rules skip (1.9.9): whether today's weekday or conditions are ones a written rule of yours sits out
+        ("not on Fridays", "not on trend days"). --brief is one line for the morning checklist, and nothing when none does.
+        It never says what to trade
+
+When each trade opened (1.9.9), so a rule about entries can be judged. Read only at the broker's end: Kit places no orders.
+
+  kit-tradeinsights opens [--days 90 | --month YYYY-MM | --from D --to D]
+        by month, the trades with an open time (from the journal's own Open column, from the broker's record, set by you),
+        and the ones with none
+  kit-tradeinsights opens from FILE [--write]
+        the broker's own record, saved as a file (its orders or fills, or its round trips; CSV or JSON): each journal trade with
+        no open time gets the opening fill of its contract that came before its close. Shown first; --write keeps them in
+        journal/opens.json, beside the journals and never in them
+  kit-tradeinsights opens set DAY CLOSE-HH:MM OPEN-HH:MM | opens drop DAY [CLOSE-HH:MM]
 
 The setup library (1.8.29): each trade's setup (breakout, fade, reclaim, ...: SETUPS in Kit's config) and each
 day's conditions (short or long gamma, trend or range, the open, VIX), then results by setup, overall and in
@@ -292,8 +315,11 @@ def period(a):
         if not m:
             raise SystemExit(f"{PROG}: --month takes YYYY-MM")
         y, mo = int(m.group(1)), int(m.group(2))
-        start = dt.date(y, mo, 1)
-        end = dt.date(y + (mo == 12), mo % 12 + 1, 1) - dt.timedelta(days=1)
+        try:
+            start = dt.date(y, mo, 1)
+            end = dt.date(y + (mo == 12), mo % 12 + 1, 1) - dt.timedelta(days=1)
+        except (ValueError, OverflowError):               # 2026-13 (1.9.9: it ended in a traceback, which the test of it took for a refusal)
+            raise SystemExit(f"{PROG}: {a.month} isn't a month (--month takes YYYY-MM)")
         return start, end, a.month
     end = kd.parse_date(a.to) if a.to else kd.today()
     start = kd.parse_date(a.start) if a.start else end - dt.timedelta(days=29)
@@ -311,7 +337,8 @@ def read_days(start, end):
             continue
         if start <= d <= end:
             days.append(parse_day(p))
-    return attach_setups(days)
+    import kit_tradeopens                                 # 1.9.9: when a trade opened, from the broker's record, where the journal's table doesn't say
+    return kit_tradeopens.attach(JOURNAL, attach_setups(days))
 
 
 def by_setup(trades):
@@ -556,10 +583,18 @@ def main(argv):
         import kit_desk
         import kit_tradehours
         return kit_desk.call(PROG, lambda a: kit_tradehours.cmd(sys.modules[__name__], a), argv[1:])
+    if argv[:2] in (["rule", "tracked"], ["rule", "today"]):   # 1.9.9: the rules you wrote beside the ones the journal keeps, and the day they sit out
+        import kit_desk
+        import kit_tradewritten
+        return kit_desk.call(PROG, lambda a: (kit_tradewritten.cmd_tracked if argv[1] == "tracked" else kit_tradewritten.cmd_today)(sys.modules[__name__], a), argv[2:])
     if argv and argv[0] == "rule":                        # 1.9.8: one of your own rules, run over the days you've already traded
         import kit_desk
         import kit_traderule
         return kit_desk.call(PROG, lambda a: kit_traderule.cmd(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] == "opens":                       # 1.9.9: when each trade opened, from the broker's own record (read only)
+        import kit_desk
+        import kit_tradeopens
+        return kit_desk.call(PROG, lambda a: kit_tradeopens.cmd(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("passed", "size", "near"):     # 1.9.7: three reviews of habits
         import kit_desk
         import kit_tradereview

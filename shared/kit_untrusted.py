@@ -22,11 +22,11 @@ guard, approvals) still stands behind it.
 
 Standard library only; Python 3.8.
 """
-import datetime as dt
 import os
 import re
 import secrets
 import sys
+import kit_day
 
 KINDS = ("document", "web", "mail", "calendar", "ticket", "message", "record", "research", "connector", "model",
          "file")
@@ -97,7 +97,7 @@ def for_output(text, source="", kind="document", stream=None):
 def header(source, kind="file", when=None):
     """The first line of a file Kit saves holding outside text."""
     kind = kind if kind in KINDS else "file"
-    when = when or dt.date.today().isoformat()
+    when = when or kit_day.today().isoformat()
     return f'<!-- kit:untrusted kind="{kind}" source="{_attr(source)}" saved="{_attr(when, 32)}" -->'
 
 

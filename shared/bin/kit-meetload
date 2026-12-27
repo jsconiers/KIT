@@ -44,6 +44,10 @@
         memory/context/roles.md, each with the hours a week you'd give it and the words its meetings' titles hold),
         the hours each got a week across the window against that target, what didn't fit any of them, and one thing
         that could move: in the role furthest over, the meeting that costs the most each week. Read only
+  kit-meetload roles --quiet [--weeks 3] [--from 18:00] [--json FILE | --ics FILE] [--as-json]
+        a role that got no hours (1.9.9): each role with nothing on the calendar three weeks running (this week counted),
+        and the one evening in the next two weeks that could take it: clear from 18:00 for three hours, not one you've
+        set aside (kit-meetload evening), and not inside the rest day. Kit adds nothing to the calendar
   kit-meetload lighter [DAY] [--simple 20]
         a lighter day, when you ask for one (1.9.1): what has to stay (other people, somewhere to be, a firm date),
         what could move, the short simple work grouped by kind, and what to leave for another day. It only
@@ -153,6 +157,7 @@ from kit_meettravel import cmd_travel, draft_note, drive_minutes, hop_line, ONLI
 from kit_meetfit import (away_days, cmd_fit, due_todos, EFFORT, effort_of, FIRM, fit_lines, fit_plan, hm, number_setting, one_stretch, open_minutes, read_todo, reserve,  # noqa: E402,F401
                          stretches, UNBROKEN)
 from kit_meetgap import BLOCKED, cmd_gap, DOC, none_free, open_todos, SPOT  # noqa: E402,F401 - the gap finder, in a part of its own (1.9.8)
+import kit_save  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -878,12 +883,12 @@ def cmd_timemap(argv):
 def save_timemap(start, profile, tm, text):
     base = KIT / "briefs" / f"timemap-{start.isoformat()}"
     base.parent.mkdir(parents=True, exist_ok=True)
-    base.with_suffix(".md").write_text(text, encoding="utf-8")
+    kit_save.text(base.with_suffix(".md"), text)
     data = {"week": kd.fmt(start), "profile": profile, "working_hours": tm["working_hours"],
             "projects": [{k: r[k] for k in ("project", "hours", "meetings", "blocks", "priority", "share")}
                          for r in tm["projects"]],
             "unassigned_hours": tm["unassigned_hours"], "mismatches": tm["mismatches"]}
-    base.with_suffix(".json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+    kit_save.text(base.with_suffix(".json"), json.dumps(data, indent=1))
     return base
 
 
@@ -1101,7 +1106,7 @@ def main(argv):
         if write:
             f = KIT / "briefs" / f"meetload-{today().isoformat()}.md"
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(text, encoding="utf-8")
+            kit_save.text(f, text)
             print(f"\nSaved {f}" + (" and delivered it to Kit Output > Reports." if deliver(f) else "."))
         if holds:
             if profile != "work":

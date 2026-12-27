@@ -93,12 +93,11 @@ check([r["id"] for r in got["records"]] == ["C1", "C2"] and got["last_id"] == 2,
       "each with its own ID: the second reads the first's save and takes the next", got)
 check(json.loads(out_b)["waited"] >= 0.8, "the second one waited its turn", out_b)
 
-# 2. A plain read never waits.
-a = writer("-", 1.5, marks / "c")
+# 2. A plain read never waits: it's back while the other still holds the ledger (no stopwatch since 1.9.9).
+a = writer("-", 3, marks / "c")
 wait_for(marks / "c")
-t0 = time.monotonic()
 plain = kl.load(led, {"records": []}, desk="kit-test")
-check(time.monotonic() - t0 < 0.5 and len(plain["records"]) == 2, "a plain read doesn't wait for a hold")
+check(a.poll() is None and len(plain["records"]) == 2, "a plain read doesn't wait for a hold")
 a.communicate(timeout=30)
 
 # 3. A wait that runs out: LedgerBusy, a message naming the ledger, exit 1, and the ledger as it was.

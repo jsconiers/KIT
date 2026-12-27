@@ -338,6 +338,7 @@ def dump(obj, path, lists):
         else:
             out.append(f"  {json.dumps(k)}: " + json.dumps(v, ensure_ascii=False) + comma)
     out.append("}")
+    # in place: a build step run by hand in the repository, where git keeps what was there
     pathlib.Path(path).write_text("\n".join(out) + "\n", encoding="utf-8")
 
 

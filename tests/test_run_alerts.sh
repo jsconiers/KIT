@@ -7,6 +7,9 @@
 # connector, nothing real is touched. Ends with run.sh wired end to end with a fake claude.
 #   bash tests/test_run_alerts.sh
 set -u
+# run.sh asks the API's address whether there's a connection before every model run (CONNECTION_CHECK). No test may ask a real
+# address (1.9.9: the suite runs with the network taken away), so it's off for every run here.
+export CONNECTION_CHECK=off
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 S="$(mktemp -d)"; trap 'chmod -R u+rw "$S" 2>/dev/null; rm -rf "$S"' EXIT
 export HOME="$S/home"
@@ -268,8 +271,8 @@ grep -q '^RUN_FAIL_STREAK="2"' "$CE" && grep -q '^COST_SPIKE_FACTOR="3"' "$CE" &
 if command -v zsh >/dev/null && command -v perl >/dev/null; then
   K2="$S/h2/Claude/Agents/kit"; M2="$K2/.install/shared/morning"
   mkdir -p "$M2" "$K2/.install/shared/bin" "$K2/.install/logs" "$K2/briefs" "$S/h2/.local/bin"
-  cp "$HERE/shared/morning/run_alerts.py" "$HERE/shared/morning/connector_health.py" "$HERE/shared/morning/prompt.md" \
-     "$HERE/shared/morning/prompt-worklist.md" "$M2/"
+  cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$M2/"
+  python3 "$HERE/tests/kitbase.py" copy "$K2/.install" shared/morning/run_alerts.py shared/morning/connector_health.py      # each with what it loads (1.9.9)
   cp "$HERE/shared/bin/kit-reliability" "$HERE/shared/bin/kit-cost" "$HERE/shared/bin/todo" "$K2/.install/shared/bin/"
   cp "$HERE/shared/kit_queue.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs,lock,shown,reliability}.py "$HERE/shared/kit_permissions.py" "$K2/.install/shared/"
   printf 'OWNER_NAME="Alex"\nOUTLOOK_CHECK="off"\nCONNECTOR_CHECK="off"\nDEGRADED_MODE="off"\nRETRY_ON="off"\n' > "$M2/config"
@@ -299,9 +302,11 @@ fi
 if command -v pwsh >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
   K3="$S/h3/Claude/Agents/kit"; M3="$K3/.install/shared/morning"
   mkdir -p "$M3" "$K3/.install/shared/bin" "$K3/.install/logs" "$K3/briefs" "$S/b3"
-  cp "$M2/run_alerts.py" "$M2/connector_health.py" "$M2/prompt.md" "$M2/prompt-worklist.md" "$M3/"
+  cp "$M2/prompt.md" "$M2/prompt-worklist.md" "$M3/"
+  python3 "$HERE/tests/kitbase.py" copy "$K3/.install" shared/morning/run_alerts.py shared/morning/connector_health.py
   cp "$K2/.install/shared/bin/kit-reliability" "$K2/.install/shared/bin/kit-cost" "$K2/.install/shared/bin/todo" "$K3/.install/shared/bin/"; cp "$HERE/shared/kit_queue.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs,lock,shown,reliability}.py "$HERE/shared/kit_permissions.py" "$K3/.install/shared/"
-  printf 'OWNER_NAME="Alex"\nCONNECTOR_CHECK="off"\nDEGRADED_MODE="off"\nRETRY_ON="off"\nDELIVERY="local"\n' > "$M3/config"
+  # run.ps1 takes CONNECTION_CHECK from the config alone, so it's turned off there: no test asks a real address (1.9.9).
+  printf 'OWNER_NAME="Alex"\nCONNECTOR_CHECK="off"\nCONNECTION_CHECK="off"\nDEGRADED_MODE="off"\nRETRY_ON="off"\nDELIVERY="local"\n' > "$M3/config"
   printf '# Queue\n\n## Alex\n\n## Kit\n\n## Waiting on others\n\n## Done\n' > "$K3/QUEUE.md"
   cat > "$S/b3/claude" <<EOF
 #!/bin/bash

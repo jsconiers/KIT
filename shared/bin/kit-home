@@ -33,6 +33,7 @@ PINS = KIT / ".install/palette.json"
 
 
 from kit_day import today  # noqa: E402 - Kit's one today (1.9.7)
+import kit_day  # noqa: E402
 
 
 def most_used(days=30):
@@ -41,7 +42,7 @@ def most_used(days=30):
         import kit_cmdusage as cu
         names = [c["name"] for c in kit_commands.commands(kit_commands.load(SHARED.parent)) if c.get("name")]
         claude = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))) / "projects"
-        end = dt.date.today()
+        end = kit_day.today()
         since = end - dt.timedelta(days=days)
         return list(cu.report(names, cu.from_transcripts(claude, since, end) + cu.from_history(cu.histories(), since, end))["used"])
     except Exception:  # noqa: BLE001 - the palette is only shorter without it

@@ -22,6 +22,7 @@ import re
 
 import kit_read
 import kit_save
+import kit_day
 
 STATE = ".install/state/first-run.json"
 UNDONE = ".install/state/update-undone.json"
@@ -102,7 +103,7 @@ def look(kit, mode, date=None):
     d = _json(kit / STATE)
     if not d:
         return None
-    date = date or dt.date.today().isoformat()
+    date = date or kit_day.today().isoformat()
     bad = broken(kit / ".install/shared")
     if bad:
         return {"state": "bad", "new": bad, "why": f"{', '.join(bad[:3])} can't be read as a program"}

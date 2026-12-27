@@ -8,6 +8,8 @@
 
 ready() also starts kit_stuck's watch (1.9.7): a command that passes its usual time has what it's waiting on saved, and says so.
 And (1.9.8) it sees that a command whose reader has gone (`kit-x | head -1`) ends quietly, where each one printed a traceback.
+On Windows it asks the pipe itself (1.9.9), where it used to say one line because it couldn't tell which pipe had closed.
+And any other error is said once, by whatever said errors before (1.9.9): 1.9.8 put an error of its own in front of every one.
 
 Exit status, everywhere: 0 done (or nothing to say), 1 it found something wrong or couldn't do it, 2 it wasn't asked right.
 Standard library only.
@@ -61,9 +63,35 @@ def _reader_left():
         return any(ev & (select.POLLERR | select.POLLHUP | select.POLLNVAL) for _fd, ev in poll.poll(0))
     except (AttributeError, ImportError, OSError, ValueError):
         pass                                              # no poll on this system (Windows)
+    if os.name == "nt":
+        return _reader_left_windows(fd)
     try:
         return None if stat.S_ISFIFO(os.fstat(fd).st_mode) else False
     except OSError:
+        return None
+
+
+def _reader_left_windows(fd):
+    """Windows has no poll, so the pipe is asked (1.9.9): a write of nothing. A pipe whose reader has gone refuses even that (232, the
+    pipe is being closed, or 109, the pipe has been ended), and one that's still read takes it. What isn't a pipe has no reader to
+    lose. Anything else, and it can't be told: None, and the caller says its one line."""
+    try:
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.GetFileType.argtypes, k.GetFileType.restype = [wintypes.HANDLE], wintypes.DWORD
+        k.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        k.WriteFile.restype = wintypes.BOOL
+        h = msvcrt.get_osfhandle(fd)
+        if k.GetFileType(h) != 3:                         # FILE_TYPE_PIPE
+            return False
+        n, nothing = wintypes.DWORD(0), ctypes.create_string_buffer(1)
+        ctypes.set_last_error(0)
+        if k.WriteFile(h, nothing, 0, ctypes.byref(n), None):
+            return False
+        return True if ctypes.get_last_error() in (109, 232) else None
+    except Exception:  # noqa: BLE001 - quiet: not being able to ask is the same as not being able to tell
         return None
 
 
@@ -86,11 +114,11 @@ def quiet_pipe(kind, err, tb, _said=sys.__excepthook__):
 
 def ready(argv=None):
     a = sys.argv if argv is None else argv
-    said = sys.excepthook
-    if getattr(said, "kit_quiet_pipe", False) is False:   # once, in front of whatever says an error now (Python's own way, or a listener's)
-        def hook(kind, err, tb):
-            quiet_pipe(kind, err, tb, said)
-        hook.kit_quiet_pipe = True
+    before = sys.excepthook
+    if getattr(before, "kit_quiet_pipe", False) is False:   # once, in front of whatever says an error now (Python's own way, or a listener's)
+        def hook(kind, err, tb, _before=before):          # held here, by value (1.9.9: 1.9.8 held it under a name this function uses again
+            quiet_pipe(kind, err, tb, _before)            # below for a list, so an error of a command's own was said twice over, the first
+        hook.kit_quiet_pipe = True                        # time as "'list' object is not callable", and a listener was never told of it)
         sys.excepthook = hook
     try:                                      # what it was doing if it passes its usual time (kit_stuck; 1.9.7). It never stops a command
         import kit_stuck

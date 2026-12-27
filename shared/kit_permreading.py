@@ -9,9 +9,12 @@ sets them against your allow list:
   report(forms, allow, ask, deny, declined)
                                       {"ask": [rule...], "covered": n, "yours": [(rule, the ask or deny rule of yours that catches it)],
                                        "declined": [rule...], "forms": n}
-  add(settings, manifest, rules, backup)
+  add(settings, manifest, rules, backup, asks=())
                                       the rules added to settings.json's allow list (a copy of the file kept first), and noted in the
-                                      install record as Kit's, so removing Kit takes them out again
+                                      install record as Kit's, so removing Kit takes them out again. ASKS go on the ask list with
+                                      them (1.9.9): the rules that still ask when a reading form is told to write
+  asks_with(rules, forms, have)       those ask rules, for the reading rules about to be added: a form that only reads until it's
+                                      given --write gets a rule that lets it read and a rule that asks when it would write
 
 A form only reads when it changes nothing but Kit's own logs, caches and the list of what a screen last showed; the tests hold each
 one to that with a real run. Whether a rule covers a form is judged with the drift check's model of Claude Code's matching, and
@@ -84,7 +87,20 @@ def report(forms, allow, ask=(), deny=(), declined=()):
     return out
 
 
-def add(settings, manifest, rules, backup):
+def asks_with(rules, forms, have=(), reg=None):
+    """The registry's ask rules that the reading RULES would otherwise let through, less the ones already on the ask list (HAVE)."""
+    reg = kit_commands.load() if reg is None else reg
+    by = {e["name"]: e for e in kit_commands.commands(reg)}
+    form = {rule: (name, pattern) for name, pattern, rule in forms}
+    out = []
+    for x in rules:
+        name, pattern = form.get(x, ("", ""))
+        if name in by:
+            out += [a for a in kit_commands.asks_under(by[name], pattern) if a and a not in have and a not in out]
+    return out
+
+
+def add(settings, manifest, rules, backup, asks=()):
     settings = pathlib.Path(os.path.realpath(settings))
     raw = settings.read_text(encoding="utf-8-sig")
     data = json.loads(raw)
@@ -92,12 +108,17 @@ def add(settings, manifest, rules, backup):
         raise ValueError("settings.json's permissions aren't the lists Claude Code keeps, so nothing was added")
     allow = data.setdefault("permissions", {}).setdefault("allow", [])
     new = [r for r in dict.fromkeys(rules) if r not in allow]
-    if not new:
+    if not isinstance(data["permissions"].get("ask", []), list):
+        raise ValueError("settings.json's ask list isn't a list, so nothing was added")
+    ask = data["permissions"].setdefault("ask", []) if asks else data["permissions"].get("ask", [])
+    new_asks = [r for r in dict.fromkeys(asks) if r not in ask]
+    if not new and not new_asks:
         return []
     backup.parent.mkdir(parents=True, exist_ok=True)
-    backup.write_text(raw, encoding="utf-8")
+    kit_save.text(backup, raw)
     os.chmod(backup, 0o600)
     allow += new
+    ask += new_asks
     mode = settings.stat().st_mode & 0o777
     tmp = settings.with_name(f".{settings.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -115,10 +136,13 @@ def add(settings, manifest, rules, backup):
         s = man["settings"]
         mine = s.setdefault("added", {}).setdefault("allow", [])
         mine += [r for r in new if r not in mine]
+        if new_asks:
+            theirs = s.setdefault("added", {}).setdefault("ask", [])
+            theirs += [r for r in new_asks if r not in theirs]
         if s.get("declined"):
             s["declined"] = [r for r in s["declined"] if r not in new]
         kit_save.text(manifest, json.dumps(man, indent=2) + "\n")
-    return new
+    return new + new_asks
 
 
 def cmd(argv):
@@ -166,6 +190,11 @@ def cmd(argv):
         print(f"{'Adding' if yes else 'Would add'} {desk.plural(len(pick), 'allow rule')} to {len(got['allow'])}:")
         for x in pick:
             print(f"  {x}")
+        asks = asks_with(pick, forms, got["ask"])
+        if asks:
+            print(f"And with {'it' if len(pick) == 1 else 'them'}, {desk.plural(len(asks), 'ask rule')}, so that one told to write still asks first:")
+            for x in asks:
+                print(f"  {x}")
         if not yes:
             print("Nothing was changed. Add --yes to do it; each lets a command that only reads run without asking.")
             return 0
@@ -173,7 +202,7 @@ def cmd(argv):
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         copy = kp.KIT / ".install" / "backups" / f"{stamp}-before-reading" / "settings.json"
         try:
-            new = add(f, kp.KIT / ".install" / "manifest.json", pick, copy)
+            new = add(f, kp.KIT / ".install" / "manifest.json", pick, copy, asks)
         except (OSError, ValueError, KeyError) as e:
             raise desk.Fail(str(e))
         print(f"Added {len(new)}. The file as it was: {copy}" if new else "They were all there already; nothing was changed.")

@@ -186,7 +186,7 @@ def main():
             got = panel()
             ok("Nothing on the calendar today" not in got and "Calendar unavailable" in got and "exit 1" in got,
                "dashboard: a failed command with no saved copy says the calendar is unavailable, and why", got)
-            today = __import__("datetime").date.today()
+            today = __import__("datetime").date.today()   # real clock: the dashboard reads the saved copy for the clock's own day; nothing here is told another
             sc = dk / ".install/cache"
             sc.mkdir(parents=True)
             (sc / f"calendar-{today.isoformat()}.json").write_text(json.dumps({
@@ -211,10 +211,7 @@ def main():
             (k / ".install/logs").mkdir(parents=True)
             sb = k / ".install/shared/bin"
             sb.mkdir(parents=True)
-            for n in ("kit-outlook", "kit-calcache"):
-                shutil.copy(HERE / "shared/bin" / n, sb / n)
-            for n in ("kit_calcache.py", "kit_daily.py", "kit_permissions.py", "kit_apps.py"):
-                shutil.copy(HERE / "shared" / n, k / ".install/shared" / n)
+            kitbase.command(k / ".install", "kit-outlook", "kit-calcache", "shared/kit_permissions.py")     # each with what it loads (1.9.9)
             kitbase.base(k / ".install/shared")
             (k / ".install/shared/morning").mkdir(parents=True)
             shutil.copy(HERE / "shared/morning/prompt.md", k / ".install/shared/morning/prompt.md")
@@ -232,7 +229,7 @@ def main():
             env.pop("KIT_DIR", None)
             # The Monday copy covers the real today only if today is within its range, so write one for today.
             import datetime as dt
-            today = dt.date.today().isoformat()
+            today = dt.date.today().isoformat()   # real clock: KIT_TODAY and KIT_NOW are emptied for this run, just above
             evs = [{"start": f"{today} 10:30", "title": "Cached standup"}]
             for p in (k / ".install/cache").glob("*.json"):
                 p.unlink()

@@ -25,13 +25,13 @@ number was.
 NAME says whose list and where it was seen ("todo Pat", "todo-text Pat", "tax-mileage 2026-11"): a list texted to a phone and one printed
 at the keyboard are two lists. Kept in .install/state/shown/, readable only by you and out of Kit's history. Standard library only.
 """
-import datetime as dt
 import hashlib
 import json
 import os
 import pathlib
 import re
 
+import kit_day
 import kit_save
 
 FOLDER = ".install/state/shown"
@@ -65,7 +65,7 @@ def show(name, rows, kit=None):
             p.parent.mkdir(parents=True, exist_ok=True, mode=0o700 if os.name != "nt" else 0o777)
         if not (p.parent / ".gitignore").exists():
             kit_save.text(p.parent / ".gitignore", "*\n", 0o600)
-        kit_save.as_json(p, {"name": str(name), "at": os.environ.get("KIT_NOW") or dt.datetime.now().isoformat(timespec="seconds"), "rows": rows}, 0o600)
+        kit_save.as_json(p, {"name": str(name), "at": kit_day.stamp(), "rows": rows}, 0o600)
     except OSError:                       # a list that can't be kept is still a list that was shown: its numbers are places, as before
         pass
     return mark_of(rows)

@@ -17,6 +17,9 @@ import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 CHECKS = REPO / ".github/scripts/checks.py"
+if not CHECKS.is_file():                  # an install keeps Kit's tests and not the repository's own checks (1.9.9: it failed there)
+    print("skip  needs the repository: .github/scripts/checks.py isn't part of an install")
+    sys.exit(0)
 SHIM_LICENSE = "shared/docsite/template/docs/assets/javascripts/iframe-worker-LICENSE.txt"
 P = F = 0
 
@@ -38,6 +41,7 @@ EMAIL = r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+" + AT + r"[A-Za-z0-9.-]+\.[A-Za
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="kit-checks-scan-"))
 (TMP / ".github/scripts").mkdir(parents=True)
 shutil.copy(CHECKS, TMP / ".github/scripts/checks.py")
+shutil.copy(CHECKS.with_name("leaves.py"), TMP / ".github/scripts/leaves.py")          # the reader of every write, which the checks ask (1.9.9)
 FILES = {
     "LICENSE": f"Copyright (c) 2026 Example Author <{ADDR}>\n\nPermission is hereby granted.\nWrite to {ADDR}.\n",
     SHIM_LICENSE: f"Copyright (c) 2020-2022 Example Author <{ADDR}>\n\nPermission is hereby granted.\n"

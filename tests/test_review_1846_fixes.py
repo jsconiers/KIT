@@ -94,7 +94,7 @@ held = kb._own(live)
 kb._own(dead).close()
 for d in (live, dead):
     who = json.loads((d / kb.REHEARSE_OWNER).read_text(encoding="utf-8"))
-    who["at"] = (dt.datetime.now() - dt.timedelta(hours=25)).isoformat(timespec="seconds")
+    who["at"] = (dt.datetime.now() - dt.timedelta(hours=25)).isoformat(timespec="seconds")   # real clock: how old a rehearsal's record is, by the clock's own hour; no made-up day is in this part
     (d / kb.REHEARSE_OWNER).write_text(json.dumps(who), encoding="utf-8")
 ok([kb._abandoned(d) for d in (live, dead, other)] == [False, True, False],
    "25 hours old: the live one stays, the one that ended goes, and one with no record stays")
@@ -174,7 +174,7 @@ receipt = KIT / ".install/logs/delivery-morning.json"
 
 def promoted(work):
     receipt.write_text(json.dumps({"mode": "morning", "date": kq.today().isoformat(), "test": False, "split": True,
-                                   "time": (dt.datetime.now() + dt.timedelta(seconds=2)).isoformat(timespec="seconds"),
+                                   "time": (dt.datetime.now() + dt.timedelta(seconds=2)).isoformat(timespec="seconds"),   # real clock: the receipt has to be newer than the run that ended a moment ago
                                    "sides": {"personal": {"state": "sent"}, "work": {"state": work}}}), encoding="utf-8")
     run("kit-queue", "promote", "--run", "morning")
     s = json.loads(AUTO.read_text(encoding="utf-8"))

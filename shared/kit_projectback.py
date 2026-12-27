@@ -12,6 +12,13 @@ project's folder in the library, on one screen:
   gather(words, kit, today)   the page as a dict; lines(page) prints it. Nothing is written, and nothing outside Kit's folder and the
                               library is read.
 
+`kit-project quiet "WORDS" --waiting [--write]` (1.9.9) is who is still waiting on it: the people the project left with something
+open, from the same records, each with what is open between you and one line on where it stands, for you to send or not.
+
+  left_waiting(page, kit)   [{"who", "on_you": [...], "on_them": [...], "line"}]: the people you promised something on it (Kit's
+                            commitments, by the role recorded there), the ones who promised you something, and the ones holding a
+                            handoff of yours. --write keeps the lines as one draft in briefs/drafts/; Kit sends nothing.
+
 A project is found by its folder's name, by another name you gave it (kit-project alias), or, when neither fits, by the words alone in
 Kit's records. Standard library and Kit's readers only.
 """
@@ -24,7 +31,7 @@ import kit_daily as kd
 import kit_desk as desk
 import kit_queue as kq
 
-USAGE = 'kit-project quiet "THE PROJECT, OR WORDS FROM THE MESSAGE" [--json]'
+USAGE = 'kit-project quiet "THE PROJECT, OR WORDS FROM THE MESSAGE" [--json] | quiet "..." --waiting [--write] [--json]'
 SKIP_NAMES = (".DS_Store", "Thumbs.db")
 
 
@@ -254,15 +261,130 @@ def lines(page, today=None):
     return out
 
 
+# ------------------------------------------------------------------ who is still waiting on it (1.9.9)
+def _said(text):
+    """A promise's words, ready to follow "I still owe you: ": no [work] tag, no "Waiting on X:" lead, no closing full stop."""
+    t = re.sub(r"^\[work\]\s*", "", str(text or "").strip())
+    t = re.sub(r"(?i)^waiting on [^:]{1,60}:\s*", "", t).strip().rstrip(".")
+    return t[:1].lower() + t[1:] if t[:1].isupper() and not t[:2].isupper() and t[:2] != "I " else t
+
+
+def left_waiting(page, kit=None, today=None):
+    """The people the project left with something open, each once, in the order of the oldest thing open with them."""
+    kit = pathlib.Path(kit or kd.KIT)
+    today = today or kd.today()
+    rxs = [_rx(n) for n in dict.fromkeys(n for n in (page["names"] or [page["asked"]]) if n.strip())]
+    people, unnamed = {}, 0
+
+    def add(who, way, what, ref, since="", due=""):
+        who = " ".join(str(who or "").split())
+        key = who.lower()
+        if not key:
+            return False
+        p = people.setdefault(key, {"who": who, "on_you": [], "on_them": []})
+        p[way].append({"what": what, "from": ref, "since": since, "due": due})
+        return True
+    try:
+        rows = (kit / "briefs" / "pending-commitments.md").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        rows = []
+    for ln in rows:
+        c = [x.strip() for x in ln.strip().strip("|").split("|")]
+        if len(c) < 7 or c[1] not in ("proposed", "confirmed") or not _names(c[2] + " " + c[5], rxs):
+            continue
+        due = "" if c[4].lower() in ("no date", "", "-") else c[4]
+        theirs = re.match(r"(?i)^(?:\[work\]\s*)?waiting on ([^:]{1,60}):", c[2])
+        if theirs:
+            add(c[3] if c[3].lower() not in ("self", "me", "") else theirs.group(1), "on_them", _said(c[2]), f"promise {c[0]}", c[6], due)
+        elif c[3].lower() not in ("self", "me", ""):
+            add(c[3], "on_you", _said(c[2]), f"promise {c[0]}", c[6], due)
+    for h in page["waiting"]["handoffs"]:
+        by = _day(h["by"])
+        if not add(h["to"], "on_them", _said(h["what"]), f"handoff {h['id']}".strip(), kd.fmt(_day(h["given"])) if _day(h["given"]) else "", kd.fmt(by) if by else ""):
+            unnamed += 1
+    for t in page["waiting"]["todos"]:
+        if t["section"] != "Waiting on others":
+            continue
+        m = re.search(r"(?i)\bwaiting on ([^:,(]{2,40})", t["title"])
+        if not (m and add(m.group(1).strip(), "on_them", _said(t["title"]), "to-do", kd.fmt(_day(t["on"])) if _day(t["on"]) else "", t["due"])):
+            unnamed += 1
+    f = page["folder"] or {}
+    name = page["project"] or page["asked"]
+    if page["quiet_days"] is None:
+        lead = f"Where {name} stands: nothing dated to go by."
+    else:
+        lead = f"Where {name} stands: nothing has moved on it since {kd.fmt(_day(page['last_moved']))} ({desk.plural(page['quiet_days'], 'day')})."
+    if f.get("status") and f["status"]["said"]:
+        said = f["status"]["said"]
+        title = len(said) > 1 and len(said[0].split()) <= 4 and not re.search(r"[.:;,]", said[0])          # "Status", "Weekly status report": the note's heading, not what it said
+        lead += f" The last status note ({kd.fmt(_day(f['status']['on']))}) said: {said[1 if title else 0][:160].rstrip('.')}."
+    elif f.get("last"):
+        lead += f" Its last document is {f['last']['path']} ({kd.fmt(_day(f['last']['on']))})."
+
+    def oldest(p):
+        days = [_day(x["since"]) for x in p["on_you"] + p["on_them"] if _day(x["since"])]
+        return min(days) if days else today
+    out = []
+    for p in sorted(people.values(), key=lambda p: (not p["on_you"], oldest(p), p["who"].lower())):
+        line = lead
+        if p["on_you"]:
+            line += " I still owe you: " + "; ".join(x["what"] + (f" (due {x['due']})" if x["due"] else "") for x in p["on_you"]) + "."
+        if p["on_them"]:
+            line += " I'm still counting on: " + "; ".join(x["what"] + (f" (by {x['due']})" if x["due"] else "") for x in p["on_them"]) + "."
+        out.append(dict(p, line=line))
+    return out, unnamed
+
+
+def waiting_lines(page, people, unnamed=0):
+    name = page["project"] or f'"{page["asked"]}"'
+    head = f"{name}: " + (f"quiet for {desk.plural(page['quiet_days'], 'day')} (last moved {kd.fmt(_day(page['last_moved']))})" if page["quiet_days"] is not None else "nothing dated to go by")
+    if not people:
+        return [head + ". Nobody is left waiting on it in Kit's records: no promise of yours or theirs names it, and no handoff is open."
+                + (f" {desk.plural(unnamed, 'open item')} name{'s' if unnamed == 1 else ''} it without saying who." if unnamed else "")]
+    out = [head + f". {desk.plural(len(people), 'person', 'people')} it left waiting:"]
+    for p in people:
+        bits = ([f"waiting on you for {desk.plural(len(p['on_you']), 'thing')}"] if p["on_you"] else []) + ([f"holding {desk.plural(len(p['on_them']), 'thing')} for you"] if p["on_them"] else [])
+        out.append(f"  {p['who']}: " + ", and ".join(bits))
+        for x in p["on_you"]:
+            out.append(f"    you said you'd {x['what']} ({x['from']}" + (f", found {x['since']}" if x["since"] else "") + (f", due {x['due']}" if x["due"] else ", no date") + ")")
+        for x in p["on_them"]:
+            out.append(f"    they have: {x['what']} ({x['from']}" + (f", since {x['since']}" if x["since"] else "") + (f", by {x['due']}" if x["due"] else "") + ")")
+        out.append(f"    To say: {p['line']}")
+    if unnamed:
+        out.append(f"  {desk.plural(unnamed, 'more open item')} name{'s' if unnamed == 1 else ''} it without saying who: kit-project quiet \"{page['asked']}\"")
+    return out
+
+
 def cmd(argv):
     argv = list(argv)
     as_json = desk.flag(argv, "--json")
+    asked, write = desk.flag(argv, "--waiting"), desk.flag(argv, "--write")
     words = " ".join(a for a in argv if not a.startswith("--")).strip()
-    if not words or any(a.startswith("--") for a in argv):
-        raise desk.Fail(USAGE)
+    if not words or any(a.startswith("--") for a in argv) or (write and not asked):
+        raise desk.Fail("--write goes with --waiting: it keeps the lines as a draft" if write and not asked and words else USAGE)
     import kit_undo
-    kit_undo.none("it only reads")
     page = gather(words)
+    if asked:                                             # 1.9.9: who is still waiting on it
+        people, unnamed = left_waiting(page)
+        if not (write and people and not as_json):
+            kit_undo.none("it only reads")
+        if as_json:
+            print(json.dumps(dict(page, left_waiting=people, unnamed=unnamed), indent=1))
+            return 0
+        if not page["found"]:
+            print("\n".join(lines(page)))
+            return 1
+        print("\n".join(waiting_lines(page, people, unnamed)))
+        if write and people:
+            name = page["project"] or page["asked"]
+            body = f"# Where {name} stands: a line for each person it left waiting\n\nDrafted {kd.fmt(kd.today())} from Kit's records. Nothing has been sent: each line is yours to change, send, or leave.\n"
+            for p in people:
+                body += f"\n## {p['who']}\n\n{p['line']}\n"
+            path = desk.draft("quiet-" + re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60], body)
+            print(f"Draft: {path}")
+        print("Kit sends nothing." if people else "Nothing was changed.")
+        return 0
+    kit_undo.none("it only reads")
     if as_json:
         print(json.dumps(page, indent=1))
         return 0

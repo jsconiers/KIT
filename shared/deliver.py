@@ -74,6 +74,7 @@ except ImportError:      # an install without it still delivers, holding a missi
 import kit_job  # noqa: E402  one delivery job for every send and retry (1.8.41)
 import kit_save
 import kit_logs
+import kit_day  # noqa: E402
 
 HOME = pathlib.Path.home()
 KIT = HOME / "Claude/Agents/kit"
@@ -398,7 +399,7 @@ def let_go_of_the_run_lock():
             if (d / "token").read_text(encoding="utf-8").strip() != held:
                 return False
             if os.environ.get("KIT_RUN_SENDING"):
-                pathlib.Path(os.environ["KIT_RUN_SENDING"]).write_text(os.environ.get("KIT_RUN_PID", "") + "\n", encoding="utf-8")
+                kit_save.text(pathlib.Path(os.environ["KIT_RUN_SENDING"]), os.environ.get("KIT_RUN_PID", "") + "\n")
             shutil.rmtree(d)
         say("the run lock is free while this waits")
         return True
@@ -620,8 +621,8 @@ def later(job, sent):
     what that side's part of the brief proposed starts its count (1.8.48; kit-queue promote)."""
     p = SHARED.parent / "logs" / f"delivery-{job.get('mode')}.json"
     try:
-        if job.get("test") or json.loads(p.read_text(encoding="utf-8")).get("date") != dt.date.today().isoformat() \
-                or str(job.get("made") or "")[:10] != dt.date.today().isoformat():
+        if job.get("test") or json.loads(p.read_text(encoding="utf-8")).get("date") != kit_day.today().isoformat() \
+                or str(job.get("made") or "")[:10] != kit_day.today().isoformat():
             return
         if not merge_receipt(p, {s: v for s, v in receipt_sides(job, sent).items() if s in sent}, job.get("id")):
             return                           # a later run of this kind has that receipt now (1.9.3): this job keeps its own account
@@ -661,7 +662,7 @@ def resend(a, cfg):
                 say("nothing sent")
                 return 4 if not bad else 1
             ctx = {"mode": job["mode"], "test": bool(job.get("test")), "cfg": cfg,
-                   "date": job.get("shown") or dt.date.today().strftime("%d-%b-%Y")}
+                   "date": job.get("shown") or kit_day.today().strftime("%d-%b-%Y")}
             sent = send_sides(job, sides, cfg, a.channels, ctx, path, "resend")
             for side, got in sent.items():
                 for key, res in got.items():
@@ -737,7 +738,7 @@ def main(argv=None):
 
     cfg = read_config(pathlib.Path(a.config)) if a.config else read_config()
     ctx = {"mode": a.mode, "text": slurp(a.text).strip(), "brief": slurp(a.brief),
-           "test": a.test, "cfg": cfg, "date": dt.date.today().strftime("%d-%b-%Y")}
+           "test": a.test, "cfg": cfg, "date": kit_day.today().strftime("%d-%b-%Y")}
     if not ctx["text"] and ctx["brief"]:
         ctx["text"] = ctx["brief"].strip()
 
@@ -841,7 +842,7 @@ def main(argv=None):
             say(f"result {name}: {'ok' if res == 'sent' else res.upper() if res == UNCERTAIN else 'FAILED'}")
     sides = receipt_sides(job, sent)
     if a.receipt:
-        write_receipt(a.receipt, {"mode": a.mode, "job": job.get("id"), "date": dt.date.today().isoformat(),
+        write_receipt(a.receipt, {"mode": a.mode, "job": job.get("id"), "date": kit_day.today().isoformat(),
                                   "time": dt.datetime.now().isoformat(timespec="seconds"), "split": split,
                                   "test": a.test, "sides": sides})
     if a.only_failed and not a.test:

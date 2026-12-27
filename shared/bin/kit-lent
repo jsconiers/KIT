@@ -24,6 +24,9 @@ with a friendly reminder drafted when it's time.
                                           and the statement to look in; a return sent three weeks ago with no refund shows here too
   kit-lent brief                          one line for the brief when something you borrowed is due back within three days, or
                                           something of yours is a week late
+  kit-lent move [--yes]                   a list from before 1.9.8 still keeps what you're owed beside the names. The amounts
+                                          move to money/amounts.json, a folder texted questions and chats can't read, only when
+                                          you say so (1.9.9): this shows which would move, and --yes moves them
 
 Notes are drafts in briefs/drafts/: Kit never sends one. The list is lent.json in Kit's folder, personal: never in a work section.
 """
@@ -53,16 +56,41 @@ def save(d):
 
 
 def amounts_moved(brief=False):
-    """A list from before 1.9.8 still has its refunds beside its returns, where a chat can read them: they're moved, and you're told
-    once: here, when you ran the command yourself; in the brief, when a scheduled run did."""
-    try:
-        kit_amounts.settle(desk.kit(), "lent.json", DATA, lambda: save(load(True)))
-    except desk.kit_ledger.LedgerError:
+    """A list from before 1.9.8 still has its refunds beside its returns, where a chat can read them. The move to the closed folder
+    waits for your yes (1.9.9; kit_moves): a command you run says so, once a day, and `kit-lent move --yes` does it. A scheduled run
+    leaves the list as it is."""
+    import kit_moves
+    n = kit_amounts.moves(desk.kit(), "lent.json", DATA)
+    if not n:
+        if not brief and not kit_amounts.unattended():
+            line = kit_amounts.tell(desk.kit())           # a move 1.9.8 made in a scheduled run and never got to say
+            if line:
+                print(f"{PROG}: " + line, file=sys.stderr)
         return
-    if not brief and not kit_amounts.unattended():
-        line = kit_amounts.tell(desk.kit())
-        if line:
-            print(f"{PROG}: " + line, file=sys.stderr)
+    if kit_moves.here() and not brief and kit_moves.due(desk.kit(), kit_amounts.move_key("lent.json")):
+        print(f"{PROG}: " + kit_amounts.shows("lent.json", n, PROG), file=sys.stderr)
+
+
+def cmd_move(argv):
+    """kit-lent move [--yes]: what you're owed and were refunded, moved out of the list and into the closed folder, on your yes (1.9.9)."""
+    argv = list(argv)
+    yes = desk.flag(argv, "--yes")
+    desk.done(argv, f"{PROG} move [--yes]")
+    raw = desk.kit_ledger.load(DATA, {}, desk=PROG) if DATA.exists() else {}
+    names = kit_amounts.who("lent.json", raw)
+    if not names:
+        print("Nothing to move: no amount is kept in the list itself. They're in money/amounts.json, behind the closed folder.")
+        return 0
+    print(f"{desk.plural(len(names), 'amount')} you're owed or were refunded {'is' if len(names) == 1 else 'are'} kept in lent.json, beside the names and dates: " + ", ".join(names) + ".")
+    print("They'd move to money/amounts.json, a folder texted questions and chats can't read. The names and dates stay, and every command shows the amounts as before.")
+    if not yes:
+        print(f"Nothing was moved. `{PROG} move --yes` moves them.")
+        return 0
+    if kit_amounts.unattended():
+        raise desk.Fail("a scheduled run doesn't move a record: say it in a session")
+    n = kit_amounts.settle(desk.kit(), "lent.json", DATA, lambda: save(load(True)))
+    print("Done. " + kit_amounts.said(0, n, once=False) + " The list as it was is the copy kept beside it (lent.json.prev).")
+    return 0
 
 
 def day(s):
@@ -250,9 +278,10 @@ def cmd_brief(argv):
                                                                           else f"was due back {kd.fmt(day(x['back']))}"))
         elif x["way"] == "out" and left <= -7:
             out.append(f"- {x['thing']}, lent to {x['who']}, was due back {kd.fmt(day(x['back']))}: kit-lent remind {x['id']} drafts the note")
-    line = kit_amounts.tell(desk.kit())                   # 1.9.8: amounts a scheduled run moved behind the closed folder, said once
-    if line:
-        out.append("- " + line)
+    for line in (kit_amounts.tell(desk.kit()),            # 1.9.8: amounts a scheduled run moved behind the closed folder, said once
+                 kit_amounts.brief_line(desk.kit(), "lent.json", DATA, PROG)):   # 1.9.9: a move that waits for your yes, once a week
+        if line:
+            out.append("- " + line)
     if out:
         print("Lent and borrowed (personal)\n" + "\n".join(out))
     return 0
@@ -266,11 +295,11 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    if sys.argv[1:2] not in (["--help"], ["-h"], ["help"]):
+    if sys.argv[1:2] not in (["--help"], ["-h"], ["help"], ["move"]):
         try:
             amounts_moved(brief=sys.argv[1:2] == ["brief"])   # 1.9.8: refunds kept beside the returns move behind the closed folder, said once
         except Exception as e:                            # noqa: BLE001 - the command's own read says what's wrong with the list
             if type(e).__name__ != "Fail":
                 raise
     sys.exit(desk.run(PROG, __doc__, {"out": lambda a: record("out", a), "in": lambda a: record("in", a), "back": cmd_back, "remind": cmd_remind,
-                                      "brief": cmd_brief, "list": cmd_list, "returns": cmd_returns, "owed": cmd_owed, "terms": cmd_terms}, cmd_list, sys.argv[1:]))
+                                      "brief": cmd_brief, "list": cmd_list, "returns": cmd_returns, "owed": cmd_owed, "terms": cmd_terms, "move": cmd_move}, cmd_list, sys.argv[1:]))

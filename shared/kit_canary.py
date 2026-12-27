@@ -21,6 +21,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import kit_save
 
 OPEN = re.compile(r"<untrusted-text-([0-9a-f]{12}) [^>\n]*>\n")
 
@@ -66,7 +67,7 @@ def doors(shared):
         text = " ".join(text.split())
         text = text[max(0, text.index("canary") - 60):text.index("canary") + 14] + "</untrusted-text>"
         (kit / "briefs").mkdir(parents=True, exist_ok=True)
-        (kit / "briefs/tickets-today.json").write_text(json.dumps([{"number": "T1", "title": text, "state": "open"}]), encoding="utf-8")
+        kit_save.text(kit / "briefs/tickets-today.json", json.dumps([{"number": "T1", "title": text, "state": "open"}]))
         _command(shared, "kit-tickets", ["diff"], kit)
         return _command(shared, "kit-tickets", ["show"], kit)
 

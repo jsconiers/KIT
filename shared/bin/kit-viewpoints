@@ -39,7 +39,6 @@ outside service. The layout follows templates/viewpoints-template.md.
 Exit status: 0 done, 1 a draw.io file couldn't be built, 2 usage error or unreadable document.
 """
 import argparse
-import datetime as dt
 import importlib.machinery
 import importlib.util
 import json
@@ -52,6 +51,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_arch as ka  # noqa: E402
+import kit_day  # noqa: E402
 
 
 def _load(name, path):
@@ -602,7 +602,7 @@ def build(path, views):
     interfaces = find_interfaces(doc)
     comps = find_components(doc, interfaces)
     res = {"source": str(path), "title": title, "meta": meta,
-           "generated": dt.date.today().strftime("%d-%b-%Y"), "views": {}}
+           "generated": kit_day.today().strftime("%d-%b-%Y"), "views": {}}
     if meta["system"]:
         system = {"name": meta["system"]["value"], "section": meta["system"]["section"], "inferred": False}
     else:

@@ -77,9 +77,12 @@ def _():
 def _():
     k = Kit()
     k.put("QUEUE.md", "# Queue\n\n## Pat\n\n- [ ] **One** [unbroken 2 h] (firm) due 21-Dec-2026\n- [ ] **Two** [unbroken 2 h] (firm) due 21-Dec-2026\n")
-    f = k.put("c.json", [ev("Full", "21T07:00", "21T20:30"), ev("Late", "22T11:00", "22T21:00")] + [ev("F", f"{d}T06:00", f"{d}T21:30") for d in range(23, 29)])
-    r = k.run("kit-meetload", "fit", "--json", f)
-    return "Tue 22-Dec has it from" in r[1] and r[1].count("Tue 22-Dec has it from") == 1, r
+    # Each meeting has people in it, and each profile is asked (1.9.9). With nobody else in it, the work profile reads a meeting as
+    # time you set aside yourself, and the day as open; Windows starts in that profile, so the case failed there for that alone.
+    f = k.put("c.json", [ev("Full", "21T07:00", "21T20:30", attendees=3), ev("Late", "22T11:00", "22T21:00", attendees=3)]
+              + [ev("F", f"{d}T06:00", f"{d}T21:30", attendees=3) for d in range(23, 29)])
+    got = [k.run("kit-meetload", "fit", "--json", f, "--profile", who) for who in ("personal", "work")]
+    return all(r[1].count("Tue 22-Dec has it from") == 1 for r in got), got
 
 
 @case("S07", "One attendance confirmation covering two meetings")
@@ -365,7 +368,7 @@ print('exit', m.cmd_quorum(A))""")
 def _():
     t = time.time()
     r = Kit().code("import kit_invent as i, random\ntry: i._distinct(random.Random(1), 4, 4501, {str(x) for x in range(1000, 5501)}); print('gave some')\nexcept i.Crowded: print('said so')")
-    return "said so" in r[1] and time.time() - t < 30, r
+    return "said so" in r[1] and time.time() - t < 30, r   # stopwatch: the finding is that it never ended; half a minute is far more than it takes now
 
 
 @case("T20", "An unrelated guard hides an extension compatibility error")

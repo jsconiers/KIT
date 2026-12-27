@@ -49,6 +49,9 @@ import pathlib
 import subprocess
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONFIG = KIT / ".install/shared/morning/config"
@@ -230,12 +233,12 @@ def recover(status, msg, retry):
         return status, msg
     if not running():
         return status, msg   # never start Outlook when it isn't open
-    stamp = KIT / f".install/logs/outlook-restart-{datetime.date.today().isoformat()}"
+    stamp = KIT / f".install/logs/outlook-restart-{kit_day.today().isoformat()}"
     if stamp.exists():
         return status, f"{msg} Kit already restarted Outlook once today, so it didn't again."
     try:
         stamp.parent.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(f"{datetime.datetime.now():%Y-%m-%d %H:%M} {status}\n", encoding="utf-8")
+        kit_save.text(stamp, f"{datetime.datetime.now():%Y-%m-%d %H:%M} {status}\n")
     except OSError:
         return status, msg
     log(f"recovery started ({status}): {msg}")
@@ -281,7 +284,7 @@ def main(argv):
     line = f"{status} {datetime.datetime.now():%Y-%m-%d %H:%M} {msg}"
     if out:
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(line + "\n", encoding="utf-8")
+        kit_save.text(out, line + "\n")
     print(line)
     return 0 if status in ("ok", "skipped") else 1
 

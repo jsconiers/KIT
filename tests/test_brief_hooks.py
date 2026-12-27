@@ -94,7 +94,7 @@ ok((kit / f"briefs/extra-{good}.txt").read_text(encoding="utf-8") == "Good hook\
    "a hook's output becomes its section, with the mode as its argument")
 ok(not (kit / f"briefs/extra-{broken}.txt").exists() and not (kit / f"briefs/extra-{empty}.txt").exists(),
    "a failed or empty hook leaves no section")
-ok(rows.get(child) == ["timeout", "after 5 s"] and took < 30, "a hook past HOOK_TIMEOUT is stopped", (rows, took))
+ok(rows.get(child) == ["timeout", "after 5 s"] and took < 30, "a hook past HOOK_TIMEOUT is stopped", (rows, took))   # stopwatch: HOOK_TIMEOUT is 5 seconds here and the hook would sleep on; under 30 means it was stopped at its limit
 time.sleep(4)
 ok(not marker.exists(), "and so is what it started", marker)
 recs = {r["hook"]: r for r in log()}
@@ -137,7 +137,7 @@ rc, out = kh("run", "morning", *BY_KIND, KIT_HOOKS_NO_SOLO="1")
 section = (kit / f"briefs/extra-{slow}.txt").read_text(encoding="utf-8")
 ok(tsv()[slow][0] == "ok" and section.startswith("Slow hook\n- done\n") and "Its last good result, from" in section,
    "the brief uses its last good result, marked with when it's from", section)
-ok(time.time() - start < 15, "and doesn't wait for it")
+ok(time.time() - start < 15, "and doesn't wait for it")   # stopwatch: the hook that runs on its own gets ten minutes; under 15 seconds means the brief didn't wait for it
 cache = kit / f".install/cache/hooks/{slow}.morning.json"
 old = (dt.datetime.now() - dt.timedelta(days=4)).isoformat(timespec="seconds")
 cache.write_text(json.dumps({"at": old, "mode": "morning"}), encoding="utf-8")

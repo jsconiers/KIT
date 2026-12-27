@@ -33,6 +33,13 @@ the approved version?" has one answer.
                                                  version, a vote still open or given with a condition or an
                                                  objection, open review findings, or an exception on the register.
                                                  --write saves <library root>/consent-agenda-YYYY-MM-DD.md
+  kit-signoff consent --by-section [PROJECT ...] [--write] [--json]
+                                                 a consent agenda by section (1.9.9), from the sign-offs by section
+                                                 below: in each document ruled on that way, the sections every required
+                                                 role has approved as they are now go on the consent list, and only
+                                                 the rest are discussed, each with why: returned (and whether it has
+                                                 changed since), approved before and changed since, or not ruled on by
+                                                 a role. --write saves consent-agenda-sections-YYYY-MM-DD.md
 
   kit-signoff part PROJECT [FILE] [--by ROLE] [--approve "SECTION"]... [--return "SECTION"]... [--approve-rest | --return-rest]
                    [--why TEXT] [--carry] [--write] [--json]
@@ -43,6 +50,11 @@ the approved version?" has one answer.
                                                  sections changed (to look at now) and which didn't, and which approved
                                                  ones changed; --carry records the approvals that still stand, so nobody
                                                  reviews those twice. With no FILE: every document ruled on by section
+  kit-signoff part --returned [PROJECT ...] [--top 5] [--json]
+                                                 sections that keep coming back (1.9.9): across every project's
+                                                 sign-offs by section, the sections returned most, in how many
+                                                 documents, and the reasons given, as a change to propose to the
+                                                 template. Read only
 
 PROJECT is a folder under <library root>/artifacts/ (the library root in memory/context/library.md), or a path to
 one. FILE is a file in the project (its drafts/ folder is looked in too), or a path. ADR is its ID (ADR-0007, or 7) in
@@ -708,7 +720,16 @@ def main(argv):
     p = sub.add_parser("consent")
     p.add_argument("projects", nargs="*"); p.add_argument("--for", dest="board", default="ARB chair")
     p.add_argument("--write", action="store_true"); p.add_argument("--json", action="store_true")
+    p.add_argument("--by-section", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "consent" and a.by_section:   # 1.9.9: the same agenda, a section at a time
+        import kit_desk
+        import kit_partsign
+        try:
+            return kit_partsign.cmd_consent(sys.modules[__name__], a)
+        except (Stop, kit_desk.Fail) as e:
+            print(f"{PROG}: {e}", file=sys.stderr)
+            return getattr(e, "code", 2)
     try:
         return {"consent": cmd_consent, "add": cmd_add, "list": cmd_list, "status": cmd_status, "check": cmd_check,
                 "require": cmd_require, "packet": cmd_packet}[a.cmd](a)

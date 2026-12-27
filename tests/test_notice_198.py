@@ -344,11 +344,17 @@ p.stdout.close()                                         # the reader has what i
 err = p.stderr.read().decode("utf-8", "replace")
 rc = p.wait(timeout=60)
 p.stderr.close()
-check(first.strip() == b"line 0" and "Traceback" not in err and "Exception ignored" not in err and rc != 0 and (os.name == "nt" or err == ""),
-      "a command whose reader has gone ends without a traceback (every command printed one: `kit-commands list | head -1`)", (rc, err[-400:]))
+check(first.strip() == b"line 0" and "Traceback" not in err and "Exception ignored" not in err and rc != 0 and err == "",
+      "a command whose reader has gone ends without a word, on Windows too since 1.9.9 (every command printed a traceback: `kit-commands list | head -1`)", (rc, err[-400:]))
 for body, name in (("1 / 0\n", "ZeroDivisionError"), ("raise BrokenPipeError(32, 'a pipe to something else')\n", "BrokenPipeError")):
     r = subprocess.run([py, str(put(tmp / "progs" / "kit-other", HEAD + "print('before')\n" + body))], capture_output=True, text=True, timeout=60)
-    check(r.returncode == 1 and r.stdout.strip() == "before" and (("Traceback" in r.stderr and name in r.stderr) or (os.name == "nt" and name == "BrokenPipeError" and "stopped, since" in r.stderr)),
-          f"any other error is still said in full, a {name} with its reader still there included", r.stderr[-300:])
+    check(r.returncode == 1 and r.stdout.strip() == "before" and "Traceback" in r.stderr and name in r.stderr,
+          f"any other error is still said in full, a {name} with its reader still there included (on Windows too since 1.9.9: it asks the pipe)", r.stderr[-300:])
+    check(r.stderr.lstrip().startswith("Traceback") and r.stderr.count("Traceback (most recent call last)") == 1 and "excepthook" not in r.stderr and "TypeError" not in r.stderr,
+          f"and it's said once, the way Python says it (1.9.9: 1.9.8 answered every {name} of a command's own with \"'list' object is not callable\" in front of it)", r.stderr[-500:])
+TOLD = HEAD.replace("import kit_opts\n", "sys.excepthook = lambda kind, err, tb: print('told of a', kind.__name__)\nimport kit_opts\n")
+r = subprocess.run([py, str(put(tmp / "progs" / "kit-told", TOLD + "1 / 0\n"))], capture_output=True, text=True, timeout=60)
+check(r.returncode == 1 and r.stdout.strip() == "told of a ZeroDivisionError" and r.stderr == "",
+      "whatever said errors before is still the one told of them (1.9.9: the tests' listener is, and in 1.9.8 it never heard that a command had crashed)", (r.returncode, r.stdout, r.stderr[-400:]))
 
 done("1.9.8 mistakes the tests now notice")

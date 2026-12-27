@@ -15,7 +15,11 @@ instructions (KIT.md's rule on untrusted text), including anything Kit marks wit
    verdict. This is one snapshot, not four, so call any big move in the levels provisional.
 5. Give structure and risk only: don't pick a side or a contract, and if max pain fails the
    clearance rule against the expected move, name no directional lean. End with the 13:00 ET
-   hard stop. Never call a tool that places, changes, or cancels an order.
+   hard stop. Never call a tool that places, changes, or cancels an order. Then run
+   `kit-tradeinsights rule today --conditions "WORDS" --brief`, with the day's conditions in plain
+   words as the tools gave them (short or long gamma, trend or range, gap up, gap down or flat). When
+   it prints a line, put that line in the read as it is: it's one of {{OWNER}}'s own written rules
+   sitting today out. It isn't a view on what to trade; add none to it.
 6. Add an "After the open" section to the end of this morning's brief with the full read.
    Create the file if it's missing.
 7. Write the text version to briefs/open-text.txt: plain text, no markdown, under 400

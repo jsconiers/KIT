@@ -37,7 +37,6 @@ Defaults: the title comes from the diagram's own title, the reference and versio
 name, the date is today, and the author is this account's full name.
 """
 import argparse
-import datetime
 import json
 import os
 import re
@@ -48,6 +47,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 import kit_logs  # noqa: E402
+import kit_day  # noqa: E402
 
 NS = "http://schemas.microsoft.com/office/visio/2012/main"
 V = "{" + NS + "}"
@@ -365,7 +365,7 @@ def main(argv=None):
     ap.add_argument("--title")
     ap.add_argument("--ref", help="the diagram's reference, such as a document or project number")
     ap.add_argument("--author")
-    ap.add_argument("--date", default=datetime.date.today().isoformat())
+    ap.add_argument("--date", default=kit_day.today().isoformat())
     ap.add_argument("--version", help="for example v1.0")
     ap.add_argument("--classification")
     ap.add_argument("--no-legend", action="store_true")

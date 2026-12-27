@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """When something optional is missing: each optional program taken away in turn, and what Kit does without it (1.9.8).
 
-  python3 .github/scripts/without.py [PROGRAM...] [--tests 8] [--timeout 300] [--times RUN-LOG] [--json OUT] [--list]
+  python3 .github/scripts/without.py [PROGRAM...] [--tests 8] [--timeout 300] [--times RUN-LOG] [--json OUT] [--markdown OUT] [--list]
 
 Kit looks for programs it can do without: pdftotext, pandoc, git, a text-to-speech voice, a shell. For each PROGRAM (default: every
 one Kit's code looks for that this computer has), the tests that name it, or name a file of Kit's that does, are run twice with every
@@ -14,7 +14,9 @@ What matters is what Kit's own programs did the second time:
   the test       a test that passes only with the program there, which is only worth knowing
 
 A program is taken away by putting a folder of links in front of each PATH folder that has it, with every other name in that folder
-kept. Nothing on the computer is changed. --list shows the programs and the tests it would run. Standard library only.
+kept. Nothing on the computer is changed. --list shows the programs and the tests it would run. --markdown writes the table for a
+person to read (1.9.9): .github/workflows/nightly.yml runs every program each night on GitHub and shows it, and tests/WITHOUT.md
+keeps the one made for each release. Standard library only.
 """
 import argparse
 import collections
@@ -131,6 +133,35 @@ def run(tests, path, log, timeout):
     return passed, ends
 
 
+def markdown(report, away=()):
+    """The table for a person: one row a program, and under it what each of Kit's programs did without it."""
+    def what(r):
+        if not r["tests"]:
+            return "no test names it"
+        if r.get("crashed") or r.get("hung"):
+            return "**a crash or a hang**"
+        if r.get("said"):
+            return "Kit said so and stopped"
+        return "Kit went on"
+    out = ["| Taken away | Tests run | Runs of Kit's programs | Without it |", "|---|---|---|---|"]
+    for r in report:
+        out.append(f"| `{r['program']}` | {len(r['tests'])} | {r.get('kit_programs', 0)} | {what(r)} |")
+    notes = []
+    for r in report:
+        for c, kinds in sorted((r.get("crashed") or {}).items()):
+            notes.append(f"- Without `{r['program']}`, `{c}` ended in an uncaught error ({', '.join(k[6:] for k in kinds)}): a traceback where a sentence belongs.")
+        for t in r.get("hung") or []:
+            notes.append(f"- Without `{r['program']}`, `{t}` didn't finish.")
+        if r.get("said"):
+            notes.append(f"- Without `{r['program']}`, these stopped with an error exit they don't have otherwise: " + ", ".join(f"`{c}`" for c in sorted(r["said"])) + ".")
+        if r.get("only_with"):
+            notes.append(f"- Only with `{r['program']}` there do these tests pass: " + ", ".join(f"`{t}`" for t in r["only_with"]) + ".")
+    bad = sum(1 for r in report if r.get("crashed") or r.get("hung"))
+    return ("\n".join(out) + "\n\n" + ("\n".join(notes) + "\n\n" if notes else "")
+            + f"{len(report)} programs taken away in turn; {bad} left a crash or a hang."
+            + (" Not on this computer, so not tried: " + ", ".join(f"`{p}`" for p in away) + "." if away else "") + "\n")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("programs", nargs="*")
@@ -138,6 +169,7 @@ def main(argv):
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--times")
     ap.add_argument("--json")
+    ap.add_argument("--markdown")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args(argv)
     times = {}
@@ -187,6 +219,8 @@ def main(argv):
             print("  went on: every program ended as it does with it there")
     if a.json and not a.list:
         pathlib.Path(a.json).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+    if a.markdown and not a.list:
+        pathlib.Path(a.markdown).write_text(markdown(report, away), encoding="utf-8")
     bad = [r for r in report if r.get("crashed") or r.get("hung")]
     if not a.list:
         print(f"\n{len(report)} programs taken away in turn; {len(bad)} left a crash or a hang" + (": " + ", ".join(r["program"] for r in bad) if bad else "") + ".")

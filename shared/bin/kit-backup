@@ -91,6 +91,7 @@ import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_save  # noqa: E402
+import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONFIG = KIT / ".install/shared/morning/config"
@@ -173,6 +174,7 @@ def encrypt_file(plain, out, secret):
         full = json.dumps(header, sort_keys=True).encode()
         old = os.umask(0o077)
         try:
+            # in place: the caller gives a name ending .part, and gives the archive its own name only when this is whole
             with open(out, "wb") as f:
                 f.write(MAGIC + len(full).to_bytes(4, "big") + full + body)
         finally:
@@ -760,7 +762,7 @@ def offsite(to=None, check_only=False, allow_plain=False):
     verified, verified_copy, repaired = prev.get("verified", ""), prev.get("verified_copy", ""), ""
     every = max(1, int(setting("BACKUP_OFFSITE_VERIFY_DAYS", "7") or 7))
     try:
-        due = not verified or (datetime.date.today() - datetime.date.fromisoformat(verified)).days >= every
+        due = not verified or (kit_day.today() - datetime.date.fromisoformat(verified)).days >= every
     except ValueError:
         due = True
     if due:
@@ -775,7 +777,7 @@ def offsite(to=None, check_only=False, allow_plain=False):
                     return failed(f"the copy of {c.name} no longer matches the original, and copying it again "
                                   f"didn't fix it ({problem})")
                 repaired = c.name
-            verified, verified_copy = datetime.date.today().isoformat(), c.name
+            verified, verified_copy = kit_day.today().isoformat(), c.name
             _offsite_log(f"checked {c.name} against its original: " + ("copied again, and it matches now" if repaired
                                                                          else "it matches"))
             break
@@ -845,9 +847,9 @@ def _own(scratch):
     kit_ledger = _ledger()
     lock = open(scratch / REHEARSE_LOCK, "a+", encoding="utf-8")
     kit_ledger._take(lock, 0)
-    (scratch / REHEARSE_OWNER).write_text(json.dumps({
+    kit_save.text(scratch / REHEARSE_OWNER, json.dumps({
         "made_by": "kit-backup rehearse", "kit": str(KIT), "pid": os.getpid(),
-        "at": datetime.datetime.now().isoformat(timespec="seconds")}) + "\n", encoding="utf-8")
+        "at": datetime.datetime.now().isoformat(timespec="seconds")}) + "\n")
     return lock
 
 

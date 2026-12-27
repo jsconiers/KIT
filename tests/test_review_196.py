@@ -521,9 +521,9 @@ def _():
         added = "Call the bank" in (k.kit / "QUEUE.md").read_text()
         said = "Waiting for the to-do list (QUEUE.md)" in r[2]                 # a word on the screen after two seconds, either way
         if done:
-            out.append((r[0] == 0 and added and said and took < 15, name, r, round(took)))
+            out.append((r[0] == 0 and added and said and took < 15, name, r, round(took)))   # stopwatch: the list is held for 4 seconds and the limit is 30; under 15 means it went ahead when the list was free
         else:
-            out.append((r[0] != 0 and not added and said and "so nothing was changed" in r[2] and "Traceback" not in r[2] and 2 < took < 15, name, r, round(took)))
+            out.append((r[0] != 0 and not added and said and "so nothing was changed" in r[2] and "Traceback" not in r[2] and 2 < took < 15, name, r, round(took)))   # stopwatch: the list is held for 30 seconds and the limit is 3; under 15 means it gave up at its limit
     k = Kit()
     r = k.run("todo", "Call the bank")
     out.append((r[0] == 0 and "Waiting" not in r[2], "nobody holds it: nothing is said", r))

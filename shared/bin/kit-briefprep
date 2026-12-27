@@ -114,7 +114,7 @@ def _section(out, words):
     p = kit() / "briefs" / out
     if words:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(words if words.endswith("\n") else words + "\n", encoding="utf-8")
+        kit_save.text(p, words if words.endswith("\n") else words + "\n")
     else:
         try:
             p.unlink()

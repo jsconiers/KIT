@@ -66,6 +66,7 @@ sys.path.insert(0, str(HERE.parent))
 import kit_mcp_client as mc  # noqa: E402
 import kit_extras  # noqa: E402
 import kit_ledger  # noqa: E402  (1.8.25: a record Kit can't read stops the scan; it's never taken for a first scan)
+import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 STATE = KIT / ".install/state/toolwatch.json"
@@ -95,8 +96,7 @@ class Fail(Exception):
 
 
 def today():
-    t = os.environ.get("KIT_TODAY")
-    return dt.date.fromisoformat(t) if t else dt.date.today()
+    return kit_day.today()
 
 
 def setting(key, default=""):

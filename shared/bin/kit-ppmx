@@ -75,6 +75,7 @@ from ppmx import actions as actions_mod  # noqa: E402
 from ppmx import pulse as pulse_mod  # noqa: E402
 from ppmx.client import PPMXError  # noqa: E402
 from ppmx.tools import TOOLS, Context, ToolError, t_current_user  # noqa: E402
+import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONFIG = KIT / ".install/shared/morning/config"
@@ -174,7 +175,7 @@ def audit_logger(settings):
             sys.stderr.flush()
         try:
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with open(folder / f"ppmx-{datetime.date.today():%Y-%m}.jsonl", "a", encoding="utf-8") as f:
+            with open(folder / f"ppmx-{kit_day.today():%Y-%m}.jsonl", "a", encoding="utf-8") as f:
                 f.write(line + "\n")
         except OSError:
             pass                                      # the call goes ahead; standard error still has it
@@ -253,8 +254,8 @@ def cmd_check(env):
     else:
         print("  changes: the token has no write scopes, so PPM Express will refuse them; reading works")
     expires = day(tok.get("expirationDate"))
-    if expires and expires - datetime.date.today() <= datetime.timedelta(days=14):
-        print(f"  note: the token expires {'today' if expires <= datetime.date.today() else 'within two weeks'}; "
+    if expires and expires - kit_day.today() <= datetime.timedelta(days=14):
+        print(f"  note: the token expires {'today' if expires <= kit_day.today() else 'within two weeks'}; "
               "create a new one in PPM Express > Automation")
     if settings.codes_file:
         try:
@@ -335,7 +336,7 @@ def backup(path):
         dest = folder / path.name
     else:
         dest = path.with_name(f"{path.name}.bak-{stamp}")
-    dest.write_bytes(path.read_bytes())
+    dest.write_bytes(path.read_bytes())              # in place: a copy kept before a change, under a new name with the time in it
     return dest
 
 

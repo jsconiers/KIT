@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import kit_save
+import kit_day
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 WEEKDAYS = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
@@ -134,7 +135,7 @@ def _saved_label(doc):
 
 def lookup(kit, day=None):
     """(events, label, kind) for `day` (today by default). kind is "cache", "recurring", or None."""
-    day = day or dt.date.today()
+    day = day or kit_day.today()
     all_copies = copies(kit)
     for saved, doc in all_copies:
         try:

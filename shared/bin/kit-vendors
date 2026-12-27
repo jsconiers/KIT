@@ -299,6 +299,7 @@ def cmd_questions(a):
             die(f"{out} is there already; kept (--force replaces it)")
         out.parent.mkdir(parents=True, exist_ok=True)
         if a.csv:
+            # in place: the list you named with --csv; one that's there is kept unless you say --force
             with open(str(out), "w", encoding="utf-8-sig", newline="") as f:   # the BOM tells Excel it's UTF-8
                 w = csv.writer(f)
                 w.writerow(["ID", "Section", "Question", "Must have", "Answer"])
@@ -311,7 +312,7 @@ def cmd_questions(a):
             lines += ["Answer each question in the Answer column and keep the IDs. A question marked must have is "
                       "required.", "", "| ID | Section | Question | Must have | Answer |", "|---|---|---|---|---|"]
             lines += [f"| {i} | {s} | {t.replace('|', '/')} | {m} | |" for i, s, t, m in rows]
-            out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            out.write_text("\n".join(lines) + "\n", encoding="utf-8")       # in place: the list you named with --md; one that's there is kept unless you say --force
         print(f"{PROG}: wrote {len(rows)} questions to {out}. Kit never sends it: check it, then send it yourself.")
     else:
         print(f"{PROG}: {data['title']} ({a.slug}): {len(rows)} questions [work]")

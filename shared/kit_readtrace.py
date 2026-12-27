@@ -252,7 +252,7 @@ def main(argv):
         except (OSError, ValueError):
             pass
         try:
-            with open(out, "w", encoding="utf-8") as f:
+            with open(out, "w", encoding="utf-8") as f:           # in place: what this one run read, for the tool that asked; new each run
                 json.dump(got, f)
         except OSError:
             pass

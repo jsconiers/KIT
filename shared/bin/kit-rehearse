@@ -22,6 +22,9 @@
         design each was asked of (that design's name and commonest words, never its text). A rehearsal of a design like one
         of them is given the closest twelve as a source, and says how many it used; --like shows which, and why. Kept in the
         library's operations/board-questions.json: work content, never in Kit's folder
+  kit-rehearse asked close REHEARSAL|DESIGN [--board "NAME"] | asked most [--board "NAME"] [--top 10]
+        how close a rehearsal was, and what the board asks most, by theme (1.9.9). `kit-boardasks` is the same list under a
+        name of its own: it reads without the question Claude Code asks before a paid run, and asks only when it would write
 
 The other side of kit-preread: a pre-read attacks someone else's design before you review it; a rehearsal
 gets you ready to defend your own. The run is closed the same way: the document's text, the team's

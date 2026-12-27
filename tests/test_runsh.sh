@@ -6,6 +6,10 @@
 # Everything runs in a throwaway folder with a fake Kit and a fake claude; nothing real is touched.
 #   bash tests/test_runsh.sh
 set -u
+# run.sh asks the API's address whether there's a connection before every model run (CONNECTION_CHECK). No test may ask a real
+# address (1.9.9: the suite runs with the network taken away), so it's off for every run here but the part that
+# tries the check itself, which stands a curl of its own in front of the real one.
+export CONNECTION_CHECK=off
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 S="$(mktemp -d)"; trap 'kill $HOLDER 2>/dev/null; rm -rf "$S"' EXIT
 HOLDER=""
@@ -364,7 +368,7 @@ fresh; rm -f "$S/flaky-count"; FAKE_FLAKY=1 run worklist
 rm -f "$S/flaky-count"
 
 # ---- connector health line (morning only) -------------------------------------------------------
-cp "$HERE/shared/morning/connector_health.py" "$M/"
+python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/morning/connector_health.py      # with what it loads, read from its own imports (1.9.9)
 KC="$KIT/.install/shared/bin/kit-connect"
 cat > "$KC" <<'KC'
 import json, os, sys, time
@@ -602,12 +606,12 @@ rm -f "$KIT/.install/shared/bin/kit-digest"
 printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "%s/curl-args.txt"\nexit 0\n' "$S" > "$S/home/.local/bin/curl"
 chmod +x "$S/home/.local/bin/curl"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
-fresh; ANTHROPIC_BASE_URL="https://llm-gateway.example.test" HTTPS_PROXY="http://proxy.example.test:8080" run morning
+fresh; CONNECTION_CHECK=on ANTHROPIC_BASE_URL="https://llm-gateway.example.test" HTTPS_PROXY="http://proxy.example.test:8080" run morning
 grep -qx "https://llm-gateway.example.test" "$S/curl-args.txt" && ok "connection check probes ANTHROPIC_BASE_URL" \
   || { bad "probe URL"; cat "$S/curl-args.txt"; }
 grep -A1 -x -- "--proxy" "$S/curl-args.txt" | grep -qx "http://proxy.example.test:8080" \
   && ok "connection check goes through HTTPS_PROXY" || bad "probe proxy"
-fresh; env -u ANTHROPIC_BASE_URL -u HTTPS_PROXY -u https_proxy HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" morning >/dev/null 2>&1
+fresh; env -u ANTHROPIC_BASE_URL -u HTTPS_PROXY -u https_proxy CONNECTION_CHECK=on HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" morning >/dev/null 2>&1
 grep -qx "https://api.anthropic.com" "$S/curl-args.txt" && ! grep -qx -- "--proxy" "$S/curl-args.txt" \
   && ok "with neither set: api.anthropic.com, no proxy" || { bad "default probe"; cat "$S/curl-args.txt"; }
 rm -f "$S/home/.local/bin/curl"

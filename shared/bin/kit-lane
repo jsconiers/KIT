@@ -34,6 +34,8 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_audience as ka  # noqa: E402  one decision for every file that could leave (1.8.41)
 import kit_lane as kl  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-lane"
 
@@ -61,7 +63,7 @@ def read_input(a):
 def emit(text, out):
     if out:
         p = pathlib.Path(out).expanduser()
-        p.write_text(text + "\n", encoding="utf-8")
+        kit_save.text(p, text + "\n")
         print(f"{PROG}: wrote {p}")
     else:
         print(text)
@@ -193,7 +195,7 @@ def cmd_report(a):
 def cmd_brief(a):
     if kl.setting("LANE_BRIEF", "on").lower() == "off":
         return 0
-    today = dt.date.today()
+    today = kit_day.today()
     if today.day > 7 and not a.force:
         return 0
     last = (today.replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")

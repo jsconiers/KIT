@@ -100,6 +100,16 @@ try:
     log = (kit / ".install/logs/backup-offsite.log").read_text()
     ok("no longer matches the original; copying it again" in log, "the log says so", log)
 
+    # The day the re-check comes due: seven days on, and not the day before (1.9.9: a mistake put here on purpose, eight for seven, went unnoticed).
+    for days, due in ((6, False), (7, True)):
+        s = status()
+        s["verified"] = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+        STATUS.write_text(json.dumps(s))
+        code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away))
+        st = status()
+        ok(code == 0 and (st["verified"] == dt.date.today().isoformat()) == due and ("checked against its original" in out) == due,
+           f"checked {days} days ago: " + ("due again today" if due else "not due yet"), (out, st))
+
     before = sorted(p.name for p in away.iterdir())
     fake("20261206-123000")
     code, out = run("offsite", "--check", BACKUP_OFFSITE_DIR=str(away))

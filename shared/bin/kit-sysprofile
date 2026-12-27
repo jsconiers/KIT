@@ -22,7 +22,6 @@ system page (knowledge/systems/<system>.md). A value only the curator inferred i
 """
 import argparse
 import csv
-import datetime as dt
 import json
 import pathlib
 import re
@@ -31,6 +30,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_arch as ka  # noqa: E402
+import kit_day  # noqa: E402
 
 PER_SECTION = 10
 SECTIONS = [
@@ -181,7 +181,7 @@ def collect(root, names):
 
 
 def render(name, aliases, found, missing, root, feaf=([], False, [])):
-    today = dt.date.today().strftime("%d-%b-%Y")
+    today = kit_day.today().strftime("%d-%b-%Y")
     out = [f"# System profile: {name}", "",
            "| Field | Value |", "|---|---|",
            f"| System | {name} |",

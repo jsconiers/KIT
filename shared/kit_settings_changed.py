@@ -16,7 +16,6 @@
 What Kit has seen is in .install/state/settings-seen.json: a mark of each value (never the value), the day it was first seen, and
 your reasons. Only names, days and reasons are kept. Standard library only.
 """
-import datetime as dt
 import hashlib
 import pathlib
 import re
@@ -25,6 +24,7 @@ import kit_read
 import kit_runconfig
 import kit_save
 import kit_settings
+import kit_day
 
 STATE = ".install/state/settings-seen.json"
 OTHERS = re.compile(r"^(?:PATH|HOME|LANG|LC_\w+|TZ|TMPDIR|SHELL|USER|\w*_PROXY|ANTHROPIC_\w+|CLAUDE_\w+|OPENAI_\w+|AWS_\w+|AZURE_\w+|GOOGLE_\w+|PYTHON\w+|NODE_\w+|SSL_\w+|REQUESTS_\w+)$", re.I)
@@ -80,7 +80,7 @@ def _page_edits(kit):
 
 def rows(kit, today=None):
     kit = pathlib.Path(kit)
-    today = (today or dt.date.today()).isoformat()
+    today = (today or kit_day.today()).isoformat()
     state = seen(kit)
     began = state.setdefault("began", today)
     first_time = not state["keys"]

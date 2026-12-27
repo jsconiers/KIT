@@ -27,6 +27,12 @@ The registry has one entry per command in shared/bin, and a few help rows about 
   changes     what it changes, when Kit's unattended runs must never run it: a string for the whole command,
               or {"subcommand": "what"} for some of its subcommands. Each becomes a deny rule in every
               unattended run ("Bash(<command> *)"), whatever the owner's own allow rules say
+  leaves      (1.9.9) "nothing" for a command that never writes a file of yours, or "only what you name" for one that writes
+              only the file or folder its own words point at (an --out, a copy) and never a record of Kit's; a colon and a few
+              words may follow ("nothing: it prints"). The table of what each command changes (shared/data/leaves.json) is
+              made from what the tests make a command do, so a command with no file there either never writes or was never
+              made to; this says which, and tests/test_leaves_199.py holds it to what the tests saw. `kit-commands leaves
+              --missing` lists the commands with neither a row of files nor this line
 
 Written from it, between ">>> kit-commands" and "<<< kit-commands" marker lines:
 
@@ -59,7 +65,7 @@ REGISTRY = "shared/commands.json"
 PLATFORMS = ("mac", "windows")
 PLATFORM_NAMES = {"mac": "macOS", "windows": "Windows"}
 INTERNAL = "internal"
-ENTRY_KEYS = ("name", "row", "of", "usage", "area", "platforms", "path", "help", "session", "changes")
+ENTRY_KEYS = ("name", "row", "of", "usage", "area", "platforms", "path", "help", "session", "changes", "leaves")
 SESSION_KEYS = ("allow", "allow_why", "ask", "ask_why", "retired_allow", "reads")
 NAME = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 WORD = r"[A-Za-z0-9*._=-]+"
@@ -146,10 +152,23 @@ def covered(e, pattern):
     """Whether one of command E's allow patterns matches the command its ask PATTERN is there to catch. Then the
     plain ask rule would only catch the command on its own: chained after another command (cd /tmp && ...), the
     allow rule covers its part and the ask rule, judged on the whole command, doesn't match (kit-permissions
-    drift). The wildcard on each side matches it in every shape."""
+    drift). The wildcard on each side matches it in every shape. A reading form counts as an allow pattern here
+    (1.9.9): it becomes one on your list when you say yes to it, and an option that makes it write (--write) has
+    to go on asking."""
     sample = base_command(rule(e["name"], pattern)[len("Bash("):-1])
     return any(matches(rule(e["name"], a)[len("Bash("):-1], sample)
-               for a in session(e).get("allow") or [] if isinstance(a, str))
+               for a in (session(e).get("allow") or []) + (session(e).get("reads") or []) if isinstance(a, str))
+
+
+def asks_under(e, pattern):
+    """The ask rules of command E that a rule for its reading form PATTERN would otherwise let through (1.9.9): a form that only
+    reads until it's told to write. Whoever adds the reading rule to an allow list adds these to the ask list with it."""
+    read = rule(e["name"], pattern)[len("Bash("):-1]
+    out = []
+    for p in session(e).get("ask") or []:
+        if isinstance(p, str) and covered(e, p) and matches(read, base_command(rule(e["name"], p)[len("Bash("):-1])):
+            out.append(proposed_rule(f"{e['name']} {p}"))
+    return out
 
 
 def changes(e):
@@ -232,9 +251,11 @@ def problems(reg, root=None):
                 out.append(f"{where}: \"row\" must be the README's label on one line, starting with a backtick")
             if not isinstance(e.get("of"), str) or not e.get("of"):
                 out.append(f"{where}: a row needs \"of\", the command or file it's about")
-            for k in ("usage", "platforms", "path", "session", "changes"):
+            for k in ("usage", "platforms", "path", "session", "changes", "leaves"):
                 if k in e:
                     out.append(f"{where}: \"{k}\" is for commands, not rows")
+        if "leaves" in e and has_name and not (isinstance(e["leaves"], str) and e["leaves"].startswith(("nothing", "only what you name")) and one_line(e["leaves"])):
+            out.append(f"{where}: \"leaves\" is \"nothing\" or \"only what you name\", with a colon and a few words after it if you like, on one line")
         if "usage" in e and not (isinstance(e["usage"], str) and has_name and isinstance(e["name"], str)
                                  and e["usage"].startswith(e["name"] + " ") and one_line(e["usage"])):
             out.append(f"{where}: \"usage\" must start with the command's name and a space")
@@ -596,8 +617,10 @@ def sync(root=None, dry_run=False):
     except RegistryError as e:
         return [], [str(e)]
     bad = problems(reg, root)
-    rendered = render(reg, root)
-    bad += [r for r in rendered.values() if isinstance(r, str)]
+    if bad:
+        return [], bad          # the blocks would be written from a broken registry: fix it first, as check does (1.9.9: this went on to
+    rendered = render(reg, root)                          # write them out, and a rule with no reason beside it ended in a traceback)
+    bad = [r for r in rendered.values() if isinstance(r, str)]
     if bad:
         return [], bad
     changed = [rel for rel, (old, new, _) in rendered.items() if old != new]

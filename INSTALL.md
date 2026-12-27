@@ -571,6 +571,7 @@ endpoints, Claude Code's permission rules, and every credential. Undo a change f
 | `THREADCHECK` | on | Before a reply draft opens, kitmail checks it against its `--thread FILE` (1.8.40): who's left off or added (you aren't counted: `KITMAIL_ME`, `OWNER_NAME`, `--from`), a question it may not answer, and an attachment it promises but can't carry. It only says so; `off` turns it off |
 | `CMDB_EXPORT`, `CMDB_EXPORT_CMD` | empty | The CMDB export `kit-cmdb` keeps each week: a CSV (or a folder whose newest CSV is used), or a command that prints one |
 | `CMDB_DRIFT_PCT`, `CMDB_KEEP` | 5, 12 | How far a cited CMDB count may drift from the latest export before `kit-cmdb check` and the weekly review flag it, and how many snapshots are kept |
+| `CMDB_LINKS` | empty | The CMDB's relationships export `kit-recovery outage` reads for what needs what: a CSV with parent, type and child columns, or a folder whose newest CSV is used (1.9.9) |
 | `SELFTEST`, `SELFTEST_STALE_HOURS` | on, 36 | The nightly self-test (`kit-selftest`) and when its last result counts as stale |
 | `WSJF_BRIEF` | on | The demand register's cost-of-delay order (`kit-wsjf`) in the weekly review when it differs |
 | `FITNESS_STALE_DAYS` | 90 | Days after which a fitness function's last measurement is stale, unless it has its own interval (`kit-fitness`); the weekly review lists stale and missed ones |

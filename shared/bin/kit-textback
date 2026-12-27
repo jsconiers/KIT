@@ -59,6 +59,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_closed  # noqa: E402
 import kit_logs  # noqa: E402
 import kit_save  # noqa: E402  (a whole file in one step; 1.9.8)
+import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 INSTALL = KIT / ".install"
@@ -372,7 +373,7 @@ def today_lines(day, ctx):
     due = todo_due(day)
     if due:
         lines.append("Due: " + "; ".join(due))
-    rc, out, _ = run(tool("kit-dates") + ["--json", "--days", "1" if day == dt.date.today() else "2"])
+    rc, out, _ = run(tool("kit-dates") + ["--json", "--days", "1" if day == kit_day.today() else "2"])
     try:
         dates = [d for d in json.loads(out) if d["date"] == day.isoformat()] if rc == 0 else []
     except (ValueError, KeyError):
@@ -443,13 +444,13 @@ def cmd_help(args, ctx):
 
 
 def cmd_today(args, ctx, day=None):
-    day = day or dt.date.today()
-    head = "Today" if day == dt.date.today() else f"{day:%a %d-%b}"
+    day = day or kit_day.today()
+    head = "Today" if day == kit_day.today() else f"{day:%a %d-%b}"
     return f"{head}:\n" + "\n".join(today_lines(day, ctx))
 
 
 def cmd_tomorrow(args, ctx):
-    return cmd_today(args, ctx, dt.date.today() + dt.timedelta(days=1))
+    return cmd_today(args, ctx, kit_day.today() + dt.timedelta(days=1))
 
 
 def cmd_todos(args, ctx):
@@ -619,7 +620,7 @@ def events_between(start, end):
 
 
 def cmd_week(args, ctx):
-    today = dt.date.today()
+    today = kit_day.today()
     events = events_between(today, today + dt.timedelta(days=6))
     if events is None:
         return "I couldn't read the calendar just now."
@@ -988,7 +989,7 @@ def cmd_move(args, ctx):
     if not text:
         return "Like: kit move dinner with Sam to Saturday 8pm"
     cals = kit_calendars()
-    today = dt.date.today()
+    today = kit_day.today()
     events = events_between(today, today + dt.timedelta(days=30))
     if events is None:
         return "I couldn't read the calendar just now."
@@ -1069,7 +1070,7 @@ def do_mail_draft(a, extra, ctx):
     fd, path = tempfile.mkstemp(prefix="kit-draft-", suffix=".txt")
     os.close(fd)
     try:
-        pathlib.Path(path).write_text(a["body"], encoding="utf-8")
+        kit_save.text(pathlib.Path(path), a["body"])
         cmd = ["kitmail", "draft", "--subject", a["subject"], "--body-file", path]
         for t in a["to"]:
             cmd += ["--to", t]

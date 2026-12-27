@@ -239,5 +239,5 @@ def write_release_notes(kit_dir, repo, prev, cur, before, after):
     briefs = Path(kit_dir) / "briefs"
     briefs.mkdir(parents=True, exist_ok=True)
     p = briefs / "kit-release-notes.md"
-    p.write_text(release_notes(repo, prev, cur, before, after), encoding="utf-8")
+    kit_save.text(p, release_notes(repo, prev, cur, before, after))
     return p

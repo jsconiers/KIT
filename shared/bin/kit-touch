@@ -373,7 +373,7 @@ def cmd_scan(argv):
         start = e.get("start", "")
         day = dt.date.fromisoformat(start[:10])
         # Later today hasn't happened yet (unless KIT_TODAY pins the date, as the tests do).
-        done = day < today() or (day == today() and (bool(os.environ.get("KIT_TODAY"))
+        done = day < today() or (day == today() and (kit_day.made_up()
                                                       or start[11:16] <= dt.datetime.now().strftime("%H:%M")))
         for n in names:
             seen.setdefault(n, []).append((day, how, done))
@@ -440,8 +440,7 @@ def window_spans(text):
 
 
 def now_here():
-    at = os.environ.get("KIT_NOW")
-    return (dt.datetime.fromisoformat(at) if at else dt.datetime.now()).astimezone()
+    return kit_day.now().astimezone()
 
 
 def good_hours(c, at):

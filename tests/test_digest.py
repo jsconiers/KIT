@@ -229,9 +229,7 @@ ok("<title>" not in o and "<nnnn>" not in o and "Not read" not in o and "ADR-000
 # A copy of kit-digest next to other tools that misbehave: one section's source breaking leaves the rest.
 fake = tmp / "fake"
 (fake / "bin").mkdir(parents=True)
-shutil.copy(str(SHARED / "bin/kit-digest"), str(fake / "bin/kit-digest"))
-for mod in ("kit_arch.py", "kit_compliance.py", "kit_daily.py", "kit_records.py"):
-    shutil.copy(str(SHARED / mod), str(fake / mod))
+kitbase.beside(fake, "kit-digest")                 # with what it loads, read from its own imports (1.9.9)
 kitbase.base(fake)
 (fake / "bin/kit-refarch").write_text("def parse_date(text):\n    return 1 // 0\n")
 (fake / "bin/kit-lifecycle").write_text("print('[\"x\", 1]')\n")

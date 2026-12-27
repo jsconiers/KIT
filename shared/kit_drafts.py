@@ -25,7 +25,7 @@ def save(kit, dest, text):
     while path.exists() and not ours(path):
         n += 1
         path = dest.with_name(f"{dest.stem}-{n}{dest.suffix}")
-    path.write_text(text, encoding="utf-8")
+    kit_save.text(path, text)
     seen[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
     store.parent.mkdir(parents=True, exist_ok=True)
     kit_save.text(store, json.dumps(seen, indent=1, sort_keys=True) + "\n")

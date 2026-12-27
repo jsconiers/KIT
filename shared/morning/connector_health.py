@@ -34,12 +34,12 @@ import json
 import os
 import pathlib
 import re
-import signal
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_call  # noqa: E402
 import kit_save  # noqa: E402
+import kit_day  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHARED = os.path.dirname(HERE)
@@ -54,28 +54,15 @@ def short(text, n=80):
 
 
 def run(kc, timeout):
-    """(returncode, stdout, stderr), or None on a timeout. The whole process tree is stopped on a
-    timeout, since kit-connect starts claude, which could otherwise hold the pipes open."""
-    kw = {"start_new_session": True} if os.name != "nt" else \
-        {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
-    p = subprocess.Popen([sys.executable, kc, "test", "--json"], stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, **kw)
+    """(returncode, stdout, stderr), or None when it took longer than TIMEOUT seconds. Asked through Kit's one caller (1.9.9), with
+    everything it starts stopped at the limit: kit-connect starts claude, which could otherwise hold the answer open."""
     try:
-        out, err = p.communicate(timeout=timeout)
-        return p.returncode, out, err
-    except subprocess.TimeoutExpired:
-        try:
-            if os.name != "nt":
-                os.killpg(p.pid, signal.SIGKILL)
-            else:
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
-        except OSError:
-            p.kill()
-        try:
-            p.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        return None
+        r = kit_call.ran([sys.executable, kc, "test", "--json"], timeout, "kit-connect", tree=True)
+    except kit_call.Failed as e:
+        if e.why == "slow":
+            return None
+        raise
+    return r.code, r.out, r.err
 
 
 def check(kc, timeout):
@@ -85,7 +72,7 @@ def check(kc, timeout):
         return None, "Connectors: not checked (kit-connect isn't installed)."
     try:
         r = run(kc, timeout)
-    except OSError as ex:
+    except kit_call.Failed as ex:
         return None, f"Connectors: not checked ({short(ex)})."
     if r is None:
         return None, f"Connectors: not checked (kit-connect didn't finish in {timeout} s)."
@@ -213,10 +200,13 @@ def queue_add(kit, todo, title, reason, today, detail=None, who="connector_healt
                             f"{title!r} -> {it['title']!r}")
             return True
     env = dict(os.environ, KIT_DIR=kit)   # todo takes the queue's lock itself, so it isn't held here
-    r = subprocess.run([sys.executable, todo, "work", title], capture_output=True, text=True, env=env,
-                       stdin=subprocess.DEVNULL, timeout=120)
-    if r.returncode != 0:
-        print(f"{who}: todo failed: {short(r.stderr or r.stdout)}", file=sys.stderr)
+    try:
+        r = kit_call.ran([sys.executable, todo, "work", title], 120, "the to-do list", env)
+    except kit_call.Failed as e:
+        print(f"{who}: todo failed: {short(e)}", file=sys.stderr)
+        return False
+    if r.code != 0:
+        print(f"{who}: todo failed: {short(r.err or r.out)}", file=sys.stderr)
         return False
     with _locked(kq, q):
         lines = kq.load(pathlib.Path(q))
@@ -317,11 +307,22 @@ def track(results, out_dir, kit, todo, n_streak, today):
         del alerts[name]
     if json.dumps(alerts, sort_keys=True) != before:
         kit_save.text(alerts_path, json.dumps(alerts, indent=1, sort_keys=True))
-        dash = os.path.join(SHARED, "dashboard.py")
-        if os.path.exists(dash):
-            subprocess.run([sys.executable, dash], capture_output=True, stdin=subprocess.DEVNULL,
-                           env=dict(os.environ, KIT_DIR=kit), timeout=120)
+        redraw(kit)
     return streaks
+
+
+def redraw(kit, who="connector_health"):
+    """The dashboard made again, so its banner shows what just changed. A dashboard that can't be made is said and no more: the alert
+    is saved already. run_alerts.py uses it too."""
+    dash = os.path.join(SHARED, "dashboard.py")
+    if not os.path.exists(dash):
+        return
+    try:
+        r = kit_call.ran([sys.executable, dash], 120, "the dashboard", dict(os.environ, KIT_DIR=kit))
+        if r.code != 0:
+            print(f"{who}: the dashboard wasn't made again: {short(r.err or r.out) or f'it ended with status {r.code}'}", file=sys.stderr)
+    except kit_call.Failed as e:
+        print(f"{who}: the dashboard wasn't made again: {short(e)}", file=sys.stderr)
 
 
 def main(argv):
@@ -347,13 +348,14 @@ def main(argv):
         try:
             sys.path.insert(0, SHARED)
             os.environ["KIT_DIR"] = a.kit
-            today = dt.date.fromisoformat(a.date) if a.date else dt.date.today()
+            today = dt.date.fromisoformat(a.date) if a.date else kit_day.today()
             streaks = track(results, out_dir, a.kit, a.todo, max(a.streak, 1), today)
             text = render(results, streaks)
         except Exception as ex:  # noqa: BLE001  (tracking is best-effort; the line still goes out)
             print(f"connector_health: outage tracking failed: {short(ex)}", file=sys.stderr)
     if a.out:
         try:
+            # in place: this run's own line, in the file the runner named; made new each run
             with open(a.out, "w", encoding="utf-8") as f:
                 f.write(text + ("\n" if text else ""))
         except OSError as ex:

@@ -120,6 +120,8 @@ rc, out, _ = run(PDFDIFF, old, new, "--write", "--html", TMP / "out/diff.html", 
 reports = sorted((PROJ / "reviews").glob("*-compare-2026-12-10.md"))
 ok(len(reports) == 1 and "# Payments hub IA v1.3.docx against Payments hub IA v1.2.docx" in reports[0].read_text(),
    "--write saves the report in the project's reviews/", [str(r) for r in reports])
+saved = reports[0].read_text().splitlines() if reports else []
+ok(len(saved) > 8 and any("Network design" in ln for ln in saved[2:]), "the whole of it, not its first line alone (a mistake put here on purpose went unnoticed)", saved[:12])
 page = (TMP / "out/diff.html").read_text()
 ok("<del>The</del><ins>A</ins>" in page and "<!DOCTYPE html>" in page, "--html marks the words", page[:300])
 deck = TMP / "out/what.pptx"

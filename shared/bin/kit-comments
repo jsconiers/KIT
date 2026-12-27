@@ -34,7 +34,6 @@ import os
 import pathlib
 import re
 import sys
-import datetime as dt
 import hashlib
 import tempfile
 import xml.etree.ElementTree as ET
@@ -44,6 +43,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_mdtable  # noqa: E402
 import kit_save  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
+import kit_day  # noqa: E402
 
 PROG = "kit-comments"
 NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -414,7 +414,7 @@ def cmd_harvest(a):
     files = []
     for f in a.files or []:
         files.append(dtx.find_doc(project, f))
-    today = os.environ.get("KIT_TODAY") or dt.date.today().isoformat()
+    today = kit_day.today().isoformat()
     rows, order, ch, docs = harvest(project, files, today)
     path = project / TRACKER
     counts = {}

@@ -26,6 +26,7 @@ import pathlib
 import uuid
 
 import kit_save
+import kit_day
 
 FORMAT = 2
 DONE = ("sent", "sent before", "nothing", "confirmed")
@@ -50,7 +51,7 @@ def path_for(kit, mode):
 
 def new(mode, test=False, split=False, shown=""):
     """A job for one delivery of MODE; SHOWN is the date as the run's texts and subjects give it."""
-    return {"job": FORMAT, "id": uuid.uuid4().hex[:16], "mode": mode, "made": stamp(), "date": dt.date.today().isoformat(), "shown": shown,
+    return {"job": FORMAT, "id": uuid.uuid4().hex[:16], "mode": mode, "made": stamp(), "date": kit_day.today().isoformat(), "shown": shown,
             "test": bool(test), "split": bool(split), "sides": {}, "attempts": []}
 
 

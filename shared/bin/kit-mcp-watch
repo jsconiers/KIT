@@ -42,6 +42,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_day  # noqa: E402
 import kit_logs  # noqa: E402
 import kit_save  # noqa: E402
 
@@ -71,7 +72,7 @@ def setting(key, default):
 
 
 def now():
-    return dt.datetime.fromisoformat(os.environ["KIT_NOW"]) if os.environ.get("KIT_NOW") else dt.datetime.now()
+    return kit_day.now()
 
 
 def scrub(text, n=140):

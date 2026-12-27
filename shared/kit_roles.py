@@ -17,6 +17,13 @@ counts every event on that calendar). An event goes to the first role one of who
   could_move(report)                 the one thing that could move: in the role furthest over its target, the meeting that costs the
                                      most each week, and the role furthest under that it could make room for
   by_month(raw, groups, start, end)  {"YYYY-MM": {group: hours}} for another view of the same count (a desk's own groups of words)
+  quiet(raw, rules, monday, n=3)     the roles with nothing on the calendar in each of the N weeks that end with this one (1.9.9)
+  free_evening(raw, first, days, at, hours, skip, rest)
+                                     the first evening from FIRST on that has nothing timed on it, isn't one you've set aside, and
+                                     isn't inside the rest day
+
+`kit-meetload roles --quiet` (1.9.9) is a role that got no hours: each role with nothing three weeks running, and the one evening in
+the next two weeks that could take it.
 
 Hours are counted once: two events at the same time in one role don't double it, and an event in two roles' words goes to the first.
 Read only. Standard library and Kit's calendar reader only.
@@ -158,6 +165,38 @@ def by_month(raw, groups, start, end):
     return out
 
 
+def quiet(raw, rule_list, monday, n=3):
+    """[{"role", "target", "last": the day it last had something, or ""}] for the roles with no timed event in any of the N weeks that
+    end with the week of MONDAY. A role whose target is 0 is one you mean to give nothing, and is left out."""
+    start, end = monday - dt.timedelta(weeks=n - 1), monday + dt.timedelta(weeks=1)
+    had, last = set(), {}
+    for x in timed(raw, start - dt.timedelta(weeks=12), end):
+        role = place(x["ev"], rule_list)
+        if not role:
+            continue
+        if x["s"].date() >= start:
+            had.add(role)
+        else:
+            last[role] = max(last.get(role, x["s"].date()), x["s"].date())
+    return [{"role": r["role"], "target": r["target"], "last": last[r["role"]].isoformat() if r["role"] in last else ""} for r in rule_list if r["role"] not in had and r["target"] != 0]
+
+
+def free_evening(raw, first, days=14, at=(18, 0), hours=3, skip=(), rest=None):
+    """(day, start, end) for the first evening from FIRST on, within DAYS, with nothing timed between AT and HOURS hours later. SKIP is the
+    days already taken (set aside, or given to another role); REST, when given, says whether a moment is inside the rest day."""
+    evs = timed(raw, first, first + dt.timedelta(days=days + 1))
+    for i in range(days):
+        day = first + dt.timedelta(days=i)
+        a = dt.datetime.combine(day, dt.time(*at))
+        b = a + dt.timedelta(hours=hours)
+        if day.isoformat() in skip or any(x["s"] < b and x["e"] > a for x in evs):
+            continue
+        if rest and (rest(a) or rest(b - dt.timedelta(minutes=1))):
+            continue
+        return day, a, b
+    return None
+
+
 def _h(x):
     return f"{x:.1f}".rstrip("0").rstrip(".") if x % 1 else f"{int(x)}"
 
@@ -188,7 +227,7 @@ def lines(report, bad=()):
     return out
 
 
-USAGE = "kit-meetload roles [--weeks 4] [--ahead] [--json FILE | --ics FILE] [--as-json]"
+USAGE = "kit-meetload roles [--weeks 4] [--ahead] [--json FILE | --ics FILE] [--as-json] | roles --quiet [--weeks 3] [--from 18:00] [--json FILE | --ics FILE] [--as-json]"
 SETUP = """memory/context/roles.md isn't there yet. One line a role, the hours a week you'd give it, and the words its meetings' titles hold:
 
     - work: 40 a week: standup, review, planning, [Work]
@@ -208,8 +247,13 @@ def cmd(ml, argv):
     kit_undo.none("it only reads")
     argv = list(argv)
     js, ics, ahead, as_json = desk.opt(argv, "--json"), desk.opt(argv, "--ics"), desk.flag(argv, "--ahead"), desk.flag(argv, "--as-json")
-    weeks = desk.number(desk.opt(argv, "--weeks", "4"), "--weeks", 1, 26, True)
+    silent, frm = desk.flag(argv, "--quiet"), desk.opt(argv, "--from")
+    weeks = desk.number(desk.opt(argv, "--weeks", "3" if silent else "4"), "--weeks", 1, 26, True)
     desk.done(argv, USAGE)
+    if (ahead or frm) and (ahead or not silent):
+        if silent:
+            raise desk.Fail("--quiet looks back, so --ahead doesn't go with it")
+        raise desk.Fail("--from goes with --quiet: the hour an evening starts")
     path = kd.KIT / "memory" / "context" / "roles.md"
     try:
         rule_list, bad = rules(path.read_text(encoding="utf-8"))
@@ -219,6 +263,8 @@ def cmd(ml, argv):
         raise desk.Fail("roles.md names no role Kit can read. " + SETUP.split("\n", 1)[1].strip())
     today = kd.today()
     monday = today - dt.timedelta(days=today.weekday())
+    if silent:                                            # 1.9.9: a role that got no hours
+        return _quiet(rule_list, bad, monday, today, int(weeks), frm, js, ics, as_json)
     start, end = (monday, monday + dt.timedelta(weeks=weeks)) if ahead else (monday - dt.timedelta(weeks=weeks - 1), monday + dt.timedelta(weeks=1))
     try:
         raw = kit_calread.read(start, end, js, ics)
@@ -229,4 +275,61 @@ def cmd(ml, argv):
         print(json.dumps({**report, "could_move": could_move(report), "unread": bad}, indent=1))
         return 0
     print("\n".join(lines(report, bad)))
+    return 0
+
+
+def _quiet(rule_list, bad, monday, today, weeks, frm, js, ics, as_json):
+    import json
+
+    import kit_calread
+    import kit_daily as kd
+    import kit_desk as desk
+    m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*", frm or "18:00")
+    if not m or int(m.group(1)) > 23 or int(m.group(2) or 0) > 59:
+        raise desk.Fail("--from is the hour an evening starts, like 18:00")
+    at = (int(m.group(1)), int(m.group(2) or 0))
+    try:
+        raw = kit_calread.read(monday - dt.timedelta(weeks=weeks + 11), today + dt.timedelta(days=16), js, ics)
+    except kit_calread.Fail as e:
+        raise desk.Fail(str(e))
+    rows = quiet(raw, rule_list, monday, weeks)
+    kept = set()
+    try:
+        kept = {r["day"] for r in desk.load(desk.kit() / "evenings.json", "kit-meetload", {"rows": []})["rows"]}
+    except (desk.Fail, KeyError, TypeError):
+        pass
+    rest = None
+    try:
+        import kit_restday
+        st = kit_restday.Settings()
+        if st.day and not st.problem():
+            rest = lambda t: st.current(t.astimezone()) is not None  # noqa: E731
+    except Exception:                                     # noqa: BLE001 - quiet: no rest day set, or one that can't be worked out, rules no evening out
+        rest = None
+    taken = set(kept)
+    for r in sorted(rows, key=lambda r: -(r["target"] or 0)):      # the role owed the most gets the first clear evening
+        got = free_evening(raw, today + dt.timedelta(days=1), 14, at, 3, taken, rest)
+        r["evening"] = {"day": got[0].isoformat(), "from": f"{got[1]:%H:%M}", "to": f"{got[2]:%H:%M}"} if got else None
+        if got:
+            taken.add(got[0].isoformat())
+    since = monday - dt.timedelta(weeks=weeks - 1)
+    if as_json:
+        print(json.dumps({"weeks": weeks, "from": since.isoformat(), "to": (monday + dt.timedelta(days=6)).isoformat(), "quiet": rows, "unread": list(bad)}, indent=1))
+        return 0
+    n = {1: "a week", 2: "two weeks running", 3: "three weeks running", 4: "four weeks running"}.get(weeks, f"{weeks} weeks running")
+    if not rows:
+        print(f"Every role in roles.md had something on the calendar in the last {weeks} week{'s' if weeks != 1 else ''} ({kd.fmt(since)} to {kd.fmt(monday + dt.timedelta(days=6))}).")
+    for r in rows:
+        last = f"; the last thing it had was on {kd.fmt(dt.date.fromisoformat(r['last']))}" if r["last"] else ""
+        print(f"{r['role']}: nothing on the calendar for {n} (since {kd.fmt(since)})" + (f", against {_h(r['target'])} h a week" if r["target"] is not None else "") + last + ".")
+        e = r["evening"]
+        if e:
+            d = dt.date.fromisoformat(e["day"])
+            print(f"  The one evening that could take it: {d:%a} {kd.fmt(d)}, {e['from']} to {e['to']} is clear. `kit-meetload evening add {e['day']} --from {e['from']} --note \"{r['role']}\"` keeps it.")
+        else:
+            print(f"  No evening in the next two weeks is clear from {at[0]:02d}:{at[1]:02d}" + (", outside the rest day and the evenings you've set aside" if rest or kept else "") + ".")
+    for b in bad:
+        print(f"A line in roles.md Kit couldn't read: {b}")
+    if rows:
+        print("An evening is clear when nothing timed is on the calendar then. Kit adds nothing to the calendar.")
     return 0

@@ -186,7 +186,7 @@ for i in range(3):
     ks.note_sync(kit, None, [{"title": "Water the plants", "due": None}, {"title": "Call Lee", "due": "2027-01-06" if i % 2 else "2027-01-05"}])
 raw = hist.read_text()
 check("Water" not in raw and "Lee" not in raw, "the sync's memory has no titles", raw[:300])
-now = dt.datetime.now().isoformat(timespec="minutes").replace("T", " ")
+now = dt.datetime.now().isoformat(timespec="minutes").replace("T", " ")   # real clock: the sync's memory was written a moment ago, so this run is told that same hour as its made-up one
 rc, o = run("kit-sync-doctor", "loops", KIT_NOW=now, KIT_TODAY=now[:10])
 check(rc == 1 and "Water the plants: came back 3 times" in o, "an item that keeps coming back", o)
 n = next(x.split(".")[0].strip() for x in o.splitlines() if "Water the plants" in x)
@@ -210,6 +210,8 @@ check(rc == 0 and "passed" in o and json.loads((kit / ".install/privacy.json").r
 r = subprocess.run([sys.executable, str(kit / ".install/bin/kit-plants"), "add", "Fern", "--room", "hall", "--due", "tomorrow"], capture_output=True, text=True, env=dict(ENV, PYTHONPATH=str(SHARED)))
 r2 = subprocess.run([sys.executable, str(next((kit / ".install/brief.d").iterdir())), "morning"], capture_output=True, text=True, env=dict(ENV, PYTHONPATH=str(SHARED)))
 check("1. Fern" in r.stdout and "1 one due within a week" in r2.stdout, "and it works, its brief line too", r.stdout + r.stderr + r2.stdout + r2.stderr)
+for h in (kit / ".install/brief.d").iterdir():           # its line has been shown. Left there, it runs again under the hooks further down, where
+    h.unlink()                                           # nothing gives it Kit's shared code, and it ended in a traceback nobody read (1.9.9)
 import kit_audience  # noqa: E402
 
 check("plants" in str(kit_audience.declared_private(kit)), "and texts and other models can't read it", kit_audience.declared_private(kit))

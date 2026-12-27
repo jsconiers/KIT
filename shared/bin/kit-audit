@@ -1319,6 +1319,7 @@ def privileges_main(argv):
     text = json.dumps(result, indent=2, default=str) + "\n" if args.json else Privileges.render(result)
     if args.out:
         try:
+            # in place: the report you named with --out; asking again makes it again
             with open(os.path.expanduser(args.out), "w", encoding="utf-8") as f:
                 f.write(text)
         except OSError as ex:

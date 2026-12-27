@@ -130,7 +130,7 @@ PERSONAL.write_text("Kit · Thu 10-Dec-2026\nPersonal to-dos: 3 due today\nFull 
 code, out = run("--script")
 ok(code == 0 and "3 due today" in out, "a date line with the year still counts as today's", out)
 PERSONAL.write_text("Personal to-dos: 4 due today\n")
-code, out = run("--script", today=__import__("datetime").date.today().isoformat())
+code, out = run("--script", today=__import__("datetime").date.today().isoformat())   # real clock: the file was written a moment ago, so the day this run is told has to be the real one
 ok(code == 0 and "4 due today" in out, "no date line: written today counts", out)
 PERSONAL.write_text("Kit · Thu 10-Dec\nPersonal to-dos: 1 overdue, 2 due today\nFull brief: briefs/2026-12-10.md\n")
 code, out = run("--script", today="2026-12-11")

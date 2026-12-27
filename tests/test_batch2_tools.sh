@@ -7,6 +7,9 @@
 # put GNU stat ahead of macOS's, where `stat -f` means something else).
 mode() { python3 -c 'import os,sys; print(format(os.stat(sys.argv[1]).st_mode & 0o777, "o"))' "$1"; }
 set -u
+# run.sh asks the API's address whether there's a connection before every model run (CONNECTION_CHECK). No test may ask a real
+# address (1.9.9: the suite runs with the network taken away), so it's off for every run here.
+export CONNECTION_CHECK=off
 export USER="${USER:-$(id -un)}"   # unset in some containers and scheduled jobs; kit-pause names plists by it
 export KIT_OUTLOOK_ANY_OS=1        # kit-outlook is macOS only; the fake pgrep and osascript below stand in anywhere
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

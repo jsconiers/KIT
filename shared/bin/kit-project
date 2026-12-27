@@ -20,6 +20,11 @@
                                        months ago, where it stood (the stage its documents reached, the last one written,
                                        the newest status note), what was waiting (open to-dos, handoffs, and promises that
                                        name it), and the last decision, with how long since any of it moved. Read only
+  kit-project quiet "THE PROJECT, OR WORDS" --waiting [--write] [--json]
+                                       who is still waiting on it (1.9.9): the people the quiet project left with something
+                                       open (the ones you promised something, the ones who promised you, and the ones holding
+                                       a handoff of yours), each with what's open between you and one line on where it
+                                       stands. --write keeps the lines as a draft in briefs/drafts/. Kit sends nothing
 
 Types: delivery, poc, lab, training, research (see memory/context/project-types.md). The project
 goes in <library root>/artifacts/<slug>/, with the library root from memory/context/library.md
@@ -27,11 +32,13 @@ goes in <library root>/artifacts/<slug>/, with the library root from memory/cont
 listing the type, stages, and folders. To undo, delete the new folder.
 """
 import argparse
-import datetime as dt
 import os
 import pathlib
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 TYPES = {
@@ -95,7 +102,7 @@ def main(argv):
     if proj.exists():
         sys.exit(f"kit-project: {proj} already exists; nothing was changed")
     folders, stages = TYPES[a.type]
-    readme = (f"# {a.slug}\n\nType: {a.type}. Created {dt.date.today():%d-%b-%Y} with kit-project.\n\n"
+    readme = (f"# {a.slug}\n\nType: {a.type}. Created {kit_day.today():%d-%b-%Y} with kit-project.\n\n"
               f"## Stages\n\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(stages, 1)) +
               "\n\n## Folders\n\n" + "\n".join(f"- `{f}/`" for f in folders) +
               "\n\nSee memory/context/project-types.md in the Kit folder for the agents and templates.\n")
@@ -109,7 +116,7 @@ def main(argv):
     proj.mkdir(parents=True)
     for f in folders:
         (proj / f).mkdir()
-    (proj / "README.md").write_text(readme, encoding="utf-8")
+    kit_save.text(proj / "README.md", readme)
     print("kit-project: done. To undo, delete the folder.")
     return 0
 

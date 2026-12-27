@@ -957,7 +957,7 @@ def backup(kit, path):
     if path.exists():
         shutil.copy2(str(path), str(dest))
     else:
-        dest.write_bytes(b"")
+        dest.write_bytes(b"")                         # in place: an empty stand-in, under a new name with the time in it, for a file that wasn't there
     return dest
 
 

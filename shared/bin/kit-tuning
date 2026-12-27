@@ -16,13 +16,13 @@ brief of the month) proposes changes to the brief's sections for your yes. Nothi
 TUNING_MIN (3): how many replies about a section in 30 days make a proposal. Only section names and counts are
 kept (.install/state/brief-tuning.jsonl and .json, owner-only).
 """
-import datetime as dt
 import pathlib
 import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_tuning as kt  # noqa: E402
+import kit_day  # noqa: E402
 
 
 def show():
@@ -77,7 +77,7 @@ def main(argv):
         print(f"Took back the change for {name}." if gone else f"Nothing to take back for {name}.")
         return 0
     if cmd == "brief":                 # once a month: the first morning brief of the month that has proposals
-        month = dt.date.today().strftime("%Y-%m")
+        month = kit_day.today().strftime("%Y-%m")
         if kt.load_state().get("shown") == month:
             return 0
         props = kt.proposals(write=True)

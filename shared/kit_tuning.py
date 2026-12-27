@@ -15,6 +15,7 @@ import pathlib
 import re
 import time
 import kit_save
+import kit_day
 
 VERBS = {"skip": "skip", "skipped": "skip", "drop": "skip", "less": "less", "shorter": "less", "more": "more",
          "longer": "more"}
@@ -155,7 +156,7 @@ def accept(pid):
     if not hit:
         raise KeyError(f"no proposal {pid} (kit-tuning shows them)")
     acc = [a for a in st.get("accepted", []) if a["section"] != hit["section"]]
-    acc.append({"section": hit["section"], "change": hit["change"], "since": dt.date.today().isoformat()})
+    acc.append({"section": hit["section"], "change": hit["change"], "since": kit_day.today().isoformat()})
     st["accepted"] = acc
     st["proposed"]["items"] = [p for p in items if p is not hit]
     _write(paths()["state"], json.dumps(st, indent=1) + "\n")

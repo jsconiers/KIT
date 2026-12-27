@@ -611,6 +611,10 @@ CMDB_EXPORT=""
 CMDB_EXPORT_CMD=""
 CMDB_DRIFT_PCT="5"
 CMDB_KEEP="12"
+# What needs what, from the CMDB (kit-recovery outage and tabletop, 1.9.9): CMDB_LINKS is the CMDB's relationships export, a
+# CSV with parent, type and child columns (or a folder whose newest CSV is used). The link columns of the newest snapshot
+# ("Depends on", "Used by") are read too, with nothing set here.
+CMDB_LINKS=""
 
 # Local model fallback (kit-degraded): "on" has a model on your own hardware write the summary at the top of the brief
 # Kit writes without a model (a usage limit, the budget's stop, a failed run). LOCAL_FALLBACK_PROFILE names its profile

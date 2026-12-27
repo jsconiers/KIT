@@ -20,6 +20,10 @@ where; and whoever asks gets the reason with the answer, so a screen can show wh
   alike(a, b, things, small=())
                               why two short notes are one problem, or "": the same thing named and the same trouble with it. THINGS
                               are the words that name a thing (the parts of a car, say); a note that names none goes by its other words
+  title(text)                 a title as it's compared: small letters, single spaces, no dash or stop at its ends
+  titled(a, b, strict=False)  (how alike from 0 to 1, why) for the titles of two dated things, such as a deadline in two copies of a
+                              syllabus; (0.0, "") when they're two. A number names one (Quiz 1 isn't Quiz 2). The course desk kept
+                              this rule to itself until 1.9.9
 
 Standard library only.
 """
@@ -170,3 +174,26 @@ def alike(a, b, things, small=()):
             return f"both name the {show(px & py)}, and the same trouble ({show(tx & ty)})" if tx & ty else ""
         return f"both name the {show(px & py)} and nothing else" if not tx and not ty else ""
     return f"most of their words are the same ({show(x & y)})" if len(x & y) * 2 >= max(len(x), len(y)) else ""
+
+
+def title(text):
+    return re.sub(r"\s+", " ", (text or "").lower()).strip(" -:|\u2013\u2014.;,")
+
+
+def titled(a, b, strict=False):
+    """How alike two titles are, and why they're read as one: the same title; one inside the other (four letters or more); or nearly
+    the same letters, eight in ten when STRICT (nothing else says they're one) and six in ten otherwise (they fall on one day).
+    When both have a number, the first of each must be the same."""
+    import difflib
+    a, b = title(a), title(b)
+    na, nb = re.findall(r"\d+", a), re.findall(r"\d+", b)
+    if not a or not b or (na and nb and na[0] != nb[0]):
+        return 0.0, ""
+    if a == b:
+        return 1.0, "the same title"
+    if len(min(a, b, key=len)) >= 4 and (a in b or b in a):
+        return 0.9, "one title holds the other"
+    r = difflib.SequenceMatcher(None, a, b).ratio()
+    if r >= (0.8 if strict else 0.6):
+        return r, f"nearly the same title ({round(r * 10)} letters in 10)"
+    return 0.0, ""

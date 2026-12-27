@@ -11,7 +11,11 @@
           tests        every test file, on this Python
           oldest       the same, on Python 3.8 (KIT_PY38, python3.8, or one uv keeps)
           windows      the files GitHub's Windows job runs, where text is read as Western European unless a program says otherwise
-        A state is "ok", "FAILED", or "not tried", with why. QUICK leaves the three rounds of tests out
+          ways         (1.9.9) what changed since the release before, run the other ways a release is run, a row for each: as an
+                       install has the tests (no .github, docs or dist), with the network taken away, with Windows' line ends
+                       stood in for (the tests its job runs), and on the newest other Python here (.github/scripts/ways.py;
+                       KIT_PYTHONS names more Pythons)
+        A state is "ok", "FAILED", or "not tried", with why. QUICK leaves the rounds of tests out
   oldest_python(), western()   the Python 3.8 and the locale here, or None
 
 What can't be tried here is said, never counted as passed. Standard library only.
@@ -26,7 +30,9 @@ import sys
 import tempfile
 import time
 
-TESTS = ("tests", "oldest", "windows")
+TESTS = ("tests", "oldest", "windows", "ways")
+# The ways of ways.py that a round above already runs in full: this Python as a scheduled job, the oldest Python, and Windows' code page.
+WAYS_DONE = ("this", "scheduled", "windows-codepage")
 ALL = ("files", "checks", "lint", "registry", "standalone", *TESTS)
 TOPS = ("shared", "tests", "platform", "kit", ".github")
 
@@ -144,9 +150,47 @@ def run(repo, ref="HEAD", quick=False, only=(), say=print):
                     tests(what, py, *[x for f in files for x in ("--only", f)], LC_ALL=loc, KIT_TEST_LOCALE="1", PYTHONCOERCECLOCALE="0")
                 else:
                     row(what, "not tried", "this computer has no Western European locale" if files else "the workflow names no files for it")
+            elif what == "ways":
+                for name, state, detail in other_ways(clone, home, top, py, since(git, commit)):
+                    row(name, state, detail)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     return {"commit": commit, "rows": rows, "ok": not any(s == "FAILED" for _w, s, _d in rows), "whole": set(todo) == set(ALL) and all(s == "ok" for _w, s, _d in rows)}
+
+
+def since(git, commit):
+    """The tag of the release before COMMIT ("" when there's none): what changed is counted from there."""
+    tag = git("describe", "--tags", "--abbrev=0", commit).stdout.strip()
+    if tag and git("rev-parse", "--verify", "-q", f"{tag}^{{commit}}").stdout.strip() == commit:          # COMMIT is a release itself
+        tag = git("describe", "--tags", "--abbrev=0", f"{commit}^").stdout.strip()
+    return tag
+
+
+def other_ways(clone, home, top, py, tag):
+    """[(way, state, detail)] from the clone's own ways.py: what changed since TAG (every test when there's no tag), each way that no
+    round above ran in full. Of the other Pythons, only the newest, and only when it's newer than this one or the oldest."""
+    script = clone / ".github/scripts/ways.py"
+    if not script.is_file():
+        return [("ways", "not tried", "this copy has no .github/scripts/ways.py")]
+    env = clean_env(home, KIT_WAYS_LOGS=str(top / "ways"), **({"KIT_PYTHONS": os.environ["KIT_PYTHONS"]} if os.environ.get("KIT_PYTHONS") else {}))
+    r = subprocess.run([py, str(script), "--list"], cwd=str(clone), env=env, capture_output=True, text=True, errors="replace")
+    names = [ln[:17].strip() for ln in r.stdout.splitlines() if ln.strip()]
+    if r.returncode or not names:
+        return [("ways", "FAILED", last(r))]
+    newest = max((n for n in names if n.startswith("python ")), key=lambda n: tuple(int(x) for x in re.findall(r"\d+", n)), default=None)
+    if newest and tuple(int(x) for x in re.findall(r"\d+", newest)) <= max(sys.version_info[:2], (3, 8)):
+        newest = None
+    want = [n for n in names if n not in WAYS_DONE and (not n.startswith("python ") or n == newest)]
+    r = subprocess.run([py, str(script)] + (["--since", tag] if tag else ["--all"]) + [x for n in want for x in ("--only", n)], cwd=str(clone), env=env, capture_output=True,
+                       text=True, errors="replace")
+    rows = []
+    for ln in r.stdout.splitlines():
+        m = re.match(r"(.{17}) (passed|FAILED|left out)\s+(.*)", ln)
+        if m and m.group(1).strip() in want:
+            rows.append((m.group(1).strip(), {"passed": "ok", "FAILED": "FAILED", "left out": "not tried"}[m.group(2)], m.group(3).strip()))
+    if not rows or (r.returncode and not any(s == "FAILED" for _n, s, _d in rows)):
+        rows.append(("ways", "FAILED", last(r)))
+    return rows
 
 
 def _shim(top, python):
@@ -162,7 +206,7 @@ def _shim(top, python):
 def main(argv, repo):
     import argparse
     ap = argparse.ArgumentParser(prog="kit-release check", description="Try what's committed the way GitHub does, before anything is pushed.")
-    ap.add_argument("--quick", action="store_true", help="without the three rounds of tests")
+    ap.add_argument("--quick", action="store_true", help="without the rounds of tests")
     ap.add_argument("--only", action="append", default=[], choices=ALL)
     ap.add_argument("--ref", default="HEAD")
     ap.add_argument("--repo")

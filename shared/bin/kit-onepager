@@ -30,7 +30,6 @@ unless --write or --docx; it never overwrites without --force, and never calls a
 The layout follows templates/executive-onepager-template.md.
 """
 import argparse
-import datetime as dt
 import json
 import pathlib
 import re
@@ -43,6 +42,7 @@ from xml.sax.saxutils import escape
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_arch as ka  # noqa: E402
+import kit_day  # noqa: E402
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MAX_DOCX_XML = 50 * 1024 * 1024
@@ -410,7 +410,7 @@ def build(path):
                        "items": [{"text": t, "section": s} for t, s in got[:limit]]}
     return {"source": str(path), "kind": doc_kind(path, title), "title": title,
             "meta": meta, "fields": fields,
-            "generated": dt.date.today().strftime("%d-%b-%Y")}
+            "generated": kit_day.today().strftime("%d-%b-%Y")}
 
 
 def cite(section):

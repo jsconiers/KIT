@@ -121,7 +121,7 @@ kit = fresh()
 (kit / ".install/state/restday-held.jsonl").write_text(json.dumps({"held": "2026-12-12T09:00:00", "text": "held one",
                                                                    "kind": "rest day"}) + "\n")
 rc, out, err = cmd(kit, "kit-unsent")
-today = dt.date.today().isoformat()
+today = dt.date.today().isoformat()   # real clock: this part clears any made-up day, and kit-unsent names today's own run
 ok(rc == 0 and "the morning run's text (the personal side didn't go)" in out
    and f"kit-replay {today} --resend" in out, "a failed morning text, the side that didn't go, and kit-replay", out + err)
 ok("the eod run's text" in out and "kit-unsent resend eod --yes" in out, "any other run: kit-unsent resend", out)

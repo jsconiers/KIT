@@ -4189,6 +4189,18 @@
         },
         "edit": true
       }
+    },
+    "CMDB_LINKS": {
+      "type": "string",
+      "description": "The CMDB's relationships export kit-recovery outage reads for what needs what: a CSV with parent, type and child columns, or a folder whose newest CSV is used.",
+      "x-kit": {
+        "group": "documents",
+        "label": "CMDB links (a CSV or a folder)",
+        "value": {
+          "kind": "path"
+        },
+        "edit": true
+      }
     }
   },
   "patternProperties": {

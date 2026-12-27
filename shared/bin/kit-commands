@@ -81,6 +81,8 @@ import textwrap
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_commands as kc  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):        # the help text isn't all ASCII; a Windows console may not be UTF-8
     try:
@@ -250,7 +252,7 @@ def verdict(e, sub):
 def cmd_usage(reg, args):
     import datetime as dt
     import kit_cmdusage as cu
-    today = dt.date.today()
+    today = kit_day.today()
     if args.month:
         try:
             first = dt.datetime.strptime(args.month, "%Y-%m").date()
@@ -317,6 +319,9 @@ def cmd_contracts(root, args):
         if e.get("program") and not shutil.which(e["program"]):
             skipped.append(f"{e['name']} (needs {e['program']})")
             continue
+        if e.get("posix") and os.name == "nt":                  # its stand-in for an outside program is a shell script (1.9.9)
+            skipped.append(f"{e['name']} (not on Windows)")
+            continue
         if "{repo}/docs" in json.dumps(e) and not (pathlib.Path(root) / "docs").is_dir():     # Kit's installed copy has no docs/
             skipped.append(f"{e['name']} (needs a clone's docs)")
             continue
@@ -332,7 +337,7 @@ def cmd_contracts(root, args):
                 bad.append(f"{e['name']}: {' '.join(e['run'][:2])} exits {rc}; it promises {', '.join(map(str, e['exits']))}")
             bad += [f"{e['name']}: {' '.join(e['run'][:2])}: {b}" for b in kx.breaks(e.get("shape"), kx.shape(got))]
     if args.update:
-        path.write_text(kx.written(doc), encoding="utf-8")
+        kit_save.text(path, kx.written(doc))
         print(f"Wrote {path}.")
     for line, who in kx.missing(doc["examples"], kx.callers(shared)):
         bad.append(f"{', '.join(who)} read{'s' if len(who) == 1 else ''} {line}'s JSON, and it has no example in contracts.json")
@@ -397,7 +402,7 @@ def cmd_retire(reg, root, args):
     import datetime as dt
     import kit_cmdusage as cu
     import kit_retire as kr
-    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    today = kit_day.today()
     kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
     entries = [c for c in kc.commands(reg) if c.get("name")]
     claude = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))) / "projects"

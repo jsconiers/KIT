@@ -56,13 +56,15 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_queue as kq  # noqa: E402  (shared/kit_queue.py)
 import kit_shown  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 KIT = kq.KIT
 QUEUE = kq.QUEUE
 CONFIG = KIT / ".install/shared/morning/config"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 FULL = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-TODAY = dt.date.today()
+TODAY = kit_day.today()
 
 
 def owner():
@@ -517,7 +519,7 @@ def sprint_cmd(argv):
         slug = re.sub(r"[^a-z0-9]+", "-", sp["name"].lower()).strip("-") or "sprint"
         out = KIT / "briefs" / f"sprint-{slug}.md"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text("\n".join(summary) + "\n", encoding="utf-8")
+        kit_save.text(out, "\n".join(summary) + "\n")
         r = sp["range"]
         body = ["", kq.EMPTY_SPRINT, ""]
         if left:

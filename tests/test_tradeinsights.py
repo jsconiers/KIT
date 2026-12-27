@@ -163,7 +163,8 @@ rc, out, _ = run("--json")
 ok(json.loads(out)["from"] == "2026-10-02", "the default is the last 30 days")
 rc, out, _ = run("--month", "2026-10", "--write")
 ok(rc == 0 and (J / "insights-2026-10.md").is_file(), "--write saves journal/insights-<period>.md", out)
-ok(run("--month", "2026-13")[0] != 0, "a bad month is refused")
+rc, out, err = run("--month", "2026-13")
+ok(rc != 0 and "2026-13 isn't a month" in err and "Traceback" not in err, "a bad month is refused, in a sentence (1.9.9: it was a traceback, and this test took that for a refusal)", err[-300:])
 
 # ---- the setup library (1.8.29): a Setup column, tags, phone notes, conditions, results by setup
 ok("## By setup" not in run("--month", "2026-10")[1], "no setups anywhere: no By setup table")

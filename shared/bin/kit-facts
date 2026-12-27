@@ -66,6 +66,7 @@ import kit_mdtable  # noqa: E402
 import kit_day  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-facts"
 SHEET = "facts.md"
@@ -118,7 +119,7 @@ def write_sheet(project, rows):
     lines = ["| " + " | ".join(HEAD) + " |", "|" + "|".join("---" for _ in HEAD) + "|"]
     for r in rows:
         lines.append("| " + " | ".join(r.get(f, "").replace("|", "/") for f in FIELDS) + " |")
-    p.write_text(intro + "\n".join(lines) + "\n", encoding="utf-8")
+    kit_save.text(p, intro + "\n".join(lines) + "\n")
 
 
 def find_row(rows, key):
@@ -175,7 +176,7 @@ def write_lib(rows):
     lines = ["| " + " | ".join(LIB_HEAD) + " |", "|" + "|".join("---" for _ in LIB_HEAD) + "|"]
     for r in rows:
         lines.append("| " + " | ".join(r.get(f, "").replace("|", "/") for f in LIB_FIELDS) + " |")
-    p.write_text(intro + "\n".join(lines) + "\n", encoding="utf-8")
+    kit_save.text(p, intro + "\n".join(lines) + "\n")
     return p
 
 

@@ -7,8 +7,16 @@
         the same answer to every team: across the newest version of each document in the library, the questions two of them
         answer differently: each answer, and the documents (and projects) that give it.
 
-  facts(blocks)             [{"subject", "value", "shown", "where", "text"}]: what a document states, one per statement
+  facts(blocks, own=())     [{"subject", "value", "shown", "where", "text"}]: what a document states, one per statement
   SUBJECTS                  the questions it can read an answer to, in the order they're shown
+  own(text)                 (your own questions, the lines it couldn't read): 1.9.9. A line of memory/context/subjects.md, or one given
+                            with --subject, is "- NAME: the words that mark it: what marks the answer". What marks the answer is a unit
+                            of time (minutes, days: any length of time is read), %, a unit of your own (characters, GB, nodes), number,
+                            clock (a time of day or a window: 02:00 to 06:00), place (where: a region or a country), or the choices
+                            themselves with | between them (yes | no). For example:
+                                - patch window: patch window, maintenance window: clock
+                                - where data may live: data residency, data may live, data is stored in: place
+                                - password length: password, passphrase: characters
   answer(fact_list)         {subject: {value: [facts]}}; 90 days and 3 months are one value
   compare(a, b)             [{"subject", "status": same | different | partly | only_a | only_b, "a": {...}, "b": {...}}]
   across(docs)              [{"subject", "answers": [{"shown", "docs": [...]}]}] for [(project, file, facts)], most-split first
@@ -116,6 +124,147 @@ def asserted(s, at):
     return not REJECTED.search(before[-60:])
 
 
+# ------------------------------------------------------------------ your own questions (1.9.9)
+OWN_FILE = "memory/context/subjects.md"
+OWN_LINE = re.compile(r"^\s*[-*]\s*\**([^:*]+?)\**\s*:\s*([^:]+?)\s*:\s*(.+?)\s*$")
+COUNTRY = re.compile(r"\b(?:EU|EEA|UK|US|USA|UAE|European Union|European Economic Area|United Kingdom|United States|Canada|Australia|India|Singapore|Japan|Germany|France|Ireland|Netherlands|"
+                     r"Switzerland|Sweden|Norway|Denmark|Finland|Spain|Italy|Poland|Brazil|Mexico|South Africa|Hong Kong|China|South Korea|New Zealand|Europe|North America|South America|Asia|Africa|"
+                     r"on-premises|on-prem)\b")
+WEEKDAY = re.compile(r"(?i)\b(mon|tue|wed|thu|fri|sat|sun)(?:s|day|sday|nesday|rsday|urday)?s?\b")
+KIND_WORDS = {"time": ("time", "duration", "how long", "length of time"), "pct": ("%", "percent", "percentage", "per cent"), "clock": ("clock", "time of day", "window", "a window", "when", "from to"),
+              "place": ("place", "places", "where", "region", "regions", "country", "countries", "location", "locations"), "number": ("number", "a number", "count", "how many")}
+
+
+def own(text, taken=()):
+    """([{"name", "words", "kind", "unit", "choices"}], ["line: why it couldn't be read"]) from lines of "- NAME: words, words: what marks the answer"."""
+    out, bad, seen = [], [], {s.lower() for s in SUBJECTS} | {t.lower() for t in taken}
+    for ln in str(text or "").splitlines():
+        if not ln.strip() or ln.lstrip().startswith(("#", ">", "<!--")):
+            continue
+        m = OWN_LINE.match(ln)
+        if not m:
+            if ln.lstrip().startswith(("-", "*")):
+                bad.append(f"{ln.strip()[:80]}: it needs three parts with a colon between them (the name: the words that mark it: what marks the answer)")
+            continue
+        name, words, unit = " ".join(m.group(1).split()), [w.strip() for w in m.group(2).split(",") if w.strip()], " ".join(m.group(3).split())
+        low = unit.lower().rstrip(".")
+        if name.lower() in seen:
+            bad.append(f"{name}: " + ("Kit already reads that" if name.lower() in {s.lower() for s in SUBJECTS} else "it's there twice"))
+            continue
+        if not words or any(len(w) < 3 for w in words):
+            bad.append(f"{name}: the words that mark it are each three letters or more")
+            continue
+        row = {"name": name, "words": words, "kind": "", "unit": "", "choices": []}
+        if "|" in unit:
+            row["kind"], row["choices"] = "choice", [c.strip() for c in unit.split("|") if c.strip()]
+            if len(row["choices"]) < 2:
+                bad.append(f"{name}: choices need two or more, with | between them")
+                continue
+        elif low in UNIT_MIN or low.rstrip("s") in UNIT_MIN or low in KIND_WORDS["time"]:
+            row["kind"] = "time"
+        else:
+            row["kind"] = next((k for k, ws in KIND_WORDS.items() if low in ws), "count")
+            if row["kind"] == "count":
+                if not re.fullmatch(r"[A-Za-z][A-Za-z -]{0,24}", unit):
+                    bad.append(f"{name}: {unit!r} isn't something Kit can read an answer by (a unit of time, %, a unit of your own, number, clock, place, or choices with | between them)")
+                    continue
+                row["unit"] = low
+        seen.add(name.lower())
+        out.append(row)
+    return out, bad
+
+
+def unread_said(bad):
+    return f"{len(bad)} of your own questions in {OWN_FILE} couldn't be read: " + ("; ".join(bad) if len(bad) == 1 else "`kit-precedent answers --subjects` says why each") + "."
+
+
+def load_own(kit, lines=(), fail=ValueError):
+    """Your questions from memory/context/subjects.md, and the lines of the file that couldn't be read; then the ones in LINES (each a
+    --subject), where one that can't be read is FAIL's to say, since you just typed it."""
+    text = ""
+    try:
+        text = (pathlib.Path(kit) / OWN_FILE).read_text(encoding="utf-8")
+    except OSError:
+        pass
+    mine, bad = own(text)
+    extra, wrong = own("\n".join("- " + ln.lstrip("-* ") for ln in lines), [x["name"] for x in mine])
+    if wrong:
+        raise fail("--subject " + wrong[0].lstrip("-* "))
+    return mine + extra, bad
+
+
+def _values(subj, plain):
+    """[(where it starts, value, as shown)] for every answer of SUBJ's kind in a sentence."""
+    kind, out = subj["kind"], []
+    if kind == "time":
+        for m in re.finditer(TIME, plain, re.I):
+            unit = re.sub(r"(?i)^(?:hrs?|h)$", "hours", re.sub(r"(?i)^mins?$", "minutes", re.sub(r"(?i)^secs?$", "seconds", m.group(2))))
+            out.append((m.start(), _minutes(m.group(1), m.group(2)), f"{m.group(1)} {unit}"))
+    elif kind == "pct":
+        out += [(m.start(), float(m.group(1)), f"{float(m.group(1)):g}%") for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)", plain, re.I)]
+    elif kind == "count":
+        stem = re.escape(re.sub(r"s$", "", subj["unit"]))
+        for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)\s*-?\s*" + stem + r"(?:s|es)?\b", plain, re.I):
+            n = float(m.group(1).replace(",", ""))
+            out.append((m.start(), n, f"{n:g} {subj['unit']}"))
+    elif kind == "number":
+        out += [(m.start(), float(m.group(1).replace(",", "")), m.group(1)) for m in re.finditer(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?![\w%]|\.\d)", plain)]
+    elif kind == "clock":
+        m = ALWAYS.search(plain)
+        if m:
+            out.append((m.start(), "24x7", "24x7"))
+        for m in SPAN.finditer(plain):
+            h1, m1, half1, h2, m2, half2 = m.groups()
+            half1, half2 = [(x or "").lower().replace(".", "") for x in (half1, half2)]
+            if not (m1 or half1 or m2 or half2):
+                continue                                  # "3-5" is a count; a window says its minutes or its am and pm
+            if not half1 and half2 == "pm" and int(h1) < int(h2) < 12:
+                half1 = "pm"
+            a, b = _clock(h1, m1, half1), _clock(h2, m2, half2)
+            if a is None or b is None:
+                continue
+            days = list(dict.fromkeys(d.group(1).capitalize() for d in WEEKDAY.finditer(plain)))
+            shown = f"{a // 60:02d}:{a % 60:02d}-{b // 60 % 24:02d}:{b % 60:02d}" + (" " + ", ".join(days) if days else "")
+            out.append((m.start(), shown, shown))
+    elif kind == "place":
+        for m in list(REGION.finditer(plain)) + list(PLACE.finditer(plain)) + list(COUNTRY.finditer(plain)):
+            name = m.group(0)
+            out.append((m.start(), re.sub(r"[\s-]+", " ", name.lower()), name))
+    elif kind == "choice":
+        for c in subj["choices"]:
+            out += [(m.start(), c.lower(), c) for m in re.finditer(r"(?<![\w-])" + r"[\s-]+".join(re.escape(w) for w in c.split()) + r"(?![\w-])", plain, re.I)]
+    return sorted(out, key=lambda v: v[0])
+
+
+def own_facts(where, s, subjects):
+    """What one sentence states of your own questions: the answer nearest the words that mark the question, in the same sentence and
+    no more than 80 characters off. A place question takes every place the sentence names."""
+    plain, out = s.replace("|", " "), []
+    for subj in subjects:
+        marks = [m for w in subj["words"] for m in re.finditer(r"(?<![\w-])" + r"[\s-]+".join(re.escape(x) for x in w.split()) + r"(?:s|es)?(?![\w-])", plain, re.I)]
+        if not marks:
+            continue
+        vals = [v for v in _values(subj, plain) if asserted(plain, v[0])]
+        if not vals:
+            continue
+
+        def off(v):
+            return min(v[0] - m.end() if v[0] >= m.end() else m.start() - v[0] for m in marks)
+        if subj["kind"] == "place":
+            near = [v for v in vals if off(v) <= 80]
+        else:
+            best = min(vals, key=lambda v: (off(v), v[0]))
+            mark = min(marks, key=lambda m: abs(best[0] - m.end()))
+            between = plain[min(mark.end(), best[0]):max(mark.end(), best[0])]
+            near = [best] if off(best) <= 80 and not PAST.search(between) else []
+        seen = set()
+        for _at, value, shown in near:
+            if value not in seen:
+                seen.add(value)
+                out.append({"subject": subj["name"], "value": value, "shown": shown, "where": where, "text": s})
+    return out
+
+
 def units(blocks):
     """(where, section, one sentence or one table row) for every block that isn't a heading or in a section about what wasn't chosen."""
     import kit_doctext as doc
@@ -129,13 +278,14 @@ def units(blocks):
                 yield b.where, s
 
 
-def facts(blocks):
+def facts(blocks, own=()):
     out = []
 
     def add(subject, value, shown, where, text):
         out.append({"subject": subject, "value": value, "shown": shown, "where": where, "text": text})
     for where, s in units(blocks):
         plain = s.replace("|", " ")
+        out += own_facts(where, s, own) if own else []
         for name, rx, kind in NUMBERS:
             for m in rx.finditer(plain):
                 g = [x for x in m.groups() if x]
@@ -172,32 +322,34 @@ def answer(fact_list, seen=None):
     return out
 
 
-def _side(subject, vals):
+def _side(subject, vals, sets=SETS):
     rows = sorted(vals.items(), key=lambda kv: str(kv[0]))
-    if subject in SETS and rows:
+    if subject in sets and rows:
         return {"values": [fs[0]["shown"] for _v, fs in rows], "passages": [{"shown": ", ".join(fs[0]["shown"] for _v, fs in rows), "where": rows[0][1][0]["where"], "text": rows[0][1][0]["text"], "times": 1}]}
     return {"values": [fs[0]["shown"] for _v, fs in rows], "passages": [{"shown": fs[0]["shown"], "where": fs[0]["where"], "text": fs[0]["text"], "times": len(fs)} for _v, fs in rows]}
 
 
-def compare(a, b):
-    """A and B are fact lists. One row per subject either states, in SUBJECTS order."""
+def compare(a, b, own=()):
+    """A and B are fact lists. One row per subject either states, in SUBJECTS order, then yours (OWN) in the order you gave them."""
     aa = answer(a)
     ab, rows = answer(b, aa), []
-    for subject in SUBJECTS:
+    sets = SETS | {x["name"] for x in own if x["kind"] == "place"}
+    for subject in SUBJECTS + tuple(x["name"] for x in own):
         va, vb = aa.get(subject, {}), ab.get(subject, {})
         if not va and not vb:
             continue
         ka, kb = set(va), set(vb)
         status = "only_a" if not vb else "only_b" if not va else "same" if ka == kb else "partly" if ka & kb else "different"
-        row = {"subject": subject, "status": status, "a": _side(subject, va), "b": _side(subject, vb)}
+        row = {"subject": subject, "status": status, "a": _side(subject, va, sets), "b": _side(subject, vb, sets)}
         if status == "partly":
             row["only_a"], row["only_b"] = [va[k][0]["shown"] for k in sorted(ka - kb, key=str)], [vb[k][0]["shown"] for k in sorted(kb - ka, key=str)]
         rows.append(row)
     return rows
 
 
-def across(docs, subject=None):
+def across(docs, subject=None, own=()):
     """DOCS is [(project, file, fact list)]. Per subject, the documents grouped by the answer each gives; most-split first."""
+    order = SUBJECTS + tuple(x["name"] for x in own)
     out, seen = [], {}
     read = []
     for project, f, fl in docs:
@@ -206,7 +358,7 @@ def across(docs, subject=None):
             seen.setdefault(subj, [])
             seen[subj] += [v for v in vals if v not in seen[subj]]
         read.append((project, f, got))
-    for subj in SUBJECTS:
+    for subj in order:
         if subject and subj.lower() != subject.lower():
             continue
         groups = {}
@@ -225,7 +377,7 @@ def across(docs, subject=None):
             for g in answers:
                 del g["said"]
             out.append({"subject": subj, "answers": answers, "documents": sum(len(g["docs"]) for g in answers), "projects": len({d["project"] for g in answers for d in g["docs"]})})
-    return sorted(out, key=lambda r: (-len(r["answers"]), SUBJECTS.index(r["subject"])))
+    return sorted(out, key=lambda r: (-len(r["answers"]), order.index(r["subject"])))
 
 
 # ------------------------------------------------------------------ the screens
@@ -243,16 +395,17 @@ def cmd_two(argv):
     kit_undo.none("it only reads")
     argv = list(argv)
     as_json, show_all = desk.flag(argv, "--json"), desk.flag(argv, "--all")
+    mine, bad_lines = load_own(desk.kit(), desk.many(argv, "--subject"), desk.Fail)
     if len(argv) != 2 or any(a.startswith("--") for a in argv):
-        raise desk.Fail("kit-iadrift two FIRST SECOND [--all] [--json]")
-    fa, fb = facts(ad.read(argv[0])), facts(ad.read(argv[1]))
-    rows = compare(fa, fb)
+        raise desk.Fail('kit-iadrift two FIRST SECOND [--subject "NAME: words: unit"]... [--all] [--json]')
+    fa, fb = facts(ad.read(argv[0]), mine), facts(ad.read(argv[1]), mine)
+    rows = compare(fa, fb, mine)
     names = [pathlib.Path(a).name for a in argv]
     if names[0] == names[1]:
         names = [str(pathlib.Path(a)) for a in argv]
     bad = [r for r in rows if r["status"] in ("different", "partly")]
     if as_json:
-        print(json.dumps({"first": names[0], "second": names[1], "rows": rows, "disagree": len(bad)}, indent=1, ensure_ascii=False))
+        print(json.dumps({"first": names[0], "second": names[1], "rows": rows, "disagree": len(bad), "yours": [x["name"] for x in mine], "unread": bad_lines}, indent=1, ensure_ascii=False))
         return 1 if bad else 0
     both = [r for r in rows if r["status"] in ("same", "different", "partly")]
     print(f"{names[0]} and {names[1]}: " + (f"{desk.plural(len(both), 'thing')} both state, {len(bad)} stated differently." if both else "nothing Kit can read is stated by both."))
@@ -268,7 +421,9 @@ def cmd_two(argv):
     if quiet and not show_all:
         same, one = [r["subject"] for r in quiet if r["status"] == "same"], [r["subject"] for r in quiet if r["status"] != "same"]
         print("Not shown: " + "; ".join(x for x in (f"the same in both: {', '.join(same)}" if same else "", f"stated by only one: {', '.join(one)}" if one else "") if x) + " (--all shows them)")
-    print("Kit reads: " + ", ".join(SUBJECTS) + ". Matched by wording and numbers: check each passage in the document.")
+    print("Kit reads: " + ", ".join(SUBJECTS) + (". And yours: " + ", ".join(x["name"] for x in mine) if mine else "") + ". Matched by wording and numbers: check each passage in the document.")
+    if bad_lines:
+        print(unread_said(bad_lines))
     return 1 if bad else 0
 
 
@@ -279,26 +434,43 @@ def cmd_answers(argv):
     kit_undo.none("it only reads")
     argv = list(argv)
     project, as_json, show_all = desk.opt(argv, "--project"), desk.flag(argv, "--json"), desk.flag(argv, "--all")
-    if len(argv) > 1 or any(a.startswith("--") for a in argv):
-        raise desk.Fail('kit-precedent answers ["SUBJECT"] [--project P] [--all] [--json]')
+    listing = desk.flag(argv, "--subjects")
+    mine, bad_lines = load_own(desk.kit(), desk.many(argv, "--subject"), desk.Fail)
+    if len(argv) > 1 or any(a.startswith("--") for a in argv) or (listing and argv):
+        raise desk.Fail('kit-precedent answers ["SUBJECT"] [--project P] [--subject "NAME: words: unit"]... [--subjects] [--all] [--json]')
+    if listing:                                           # 1.9.9: what it reads, and what of yours
+        said = {"time": "a length of time", "pct": "a percentage", "clock": "a time of day or a window", "place": "a region or a country", "number": "a number", "choice": "one of"}
+        print("Kit reads an answer to: " + ", ".join(SUBJECTS) + ".")
+        if mine:
+            print(f"And to {len(mine)} of yours ({OWN_FILE}):")
+            for x in mine:
+                how = (said["choice"] + " " + ", ".join(x["choices"])) if x["kind"] == "choice" else f"a number of {x['unit']}" if x["kind"] == "count" else said[x["kind"]]
+                print(f"  {x['name']}: marked by {', '.join(x['words'])}; the answer is {how}")
+        else:
+            print(f"None of yours yet. One takes a line in {OWN_FILE}:\n  - patch window: patch window, maintenance window: clock\n  - password length: password, passphrase: characters\n"
+                  "  - where data may live: data residency, data may live: place\nWhat marks the answer: a unit of time, %, a unit of your own, number, clock, place, or the choices with | between them.")
+        for b in bad_lines:
+            print(f"Couldn't be read: {b}")
+        return 1 if bad_lines else 0
     subject = argv[0].strip() if argv else None
     if subject:
         aka = {"hours": "support hours", "service hours": "support hours", "region": "regions named", "recovery time": "RTO", "recovery point": "RPO", "uptime": "availability", "tls": "TLS version", "aes": "AES key length", "backup": "backups"}
         subject = aka.get(subject.lower(), subject)
-        if subject.lower() not in [s.lower() for s in SUBJECTS]:
-            raise desk.Fail(f"Kit can't read an answer to {argv[0]!r}. It reads: {', '.join(SUBJECTS)}. For other words, `kit-precedent assume \"{argv[0]}\"` lists the documents that mention them")
+        if subject.lower() not in [s.lower() for s in SUBJECTS] + [x["name"].lower() for x in mine]:
+            raise desk.Fail(f"Kit can't read an answer to {argv[0]!r}. It reads: {', '.join(SUBJECTS)}" + (", and yours: " + ", ".join(x["name"] for x in mine) if mine else "")
+                            + f". A question of your own takes a line in {OWN_FILE} (kit-precedent answers --subjects shows how). For other words, `kit-precedent assume \"{argv[0]}\"` lists the documents that mention them")
     docs, unread = [], 0
     for pr, f in ad.docs(project=project):
         try:
-            docs.append((pr, ad.rel(f), facts(ad.read(f))))
+            docs.append((pr, ad.rel(f), facts(ad.read(f), mine)))
         except desk.Fail:
             unread += 1
     if not docs:
         raise desk.Fail("no documents to read" + (f" in the project {project}" if project else " under the library's artifacts folder"))
-    rows = across(docs, subject)
+    rows = across(docs, subject, mine)
     split = [r for r in rows if len(r["answers"]) > 1]
     if as_json:
-        print(json.dumps({"read": len(docs), "unread": unread, "questions": rows, "split": len(split)}, indent=1, ensure_ascii=False))
+        print(json.dumps({"read": len(docs), "unread": unread, "questions": rows, "split": len(split), "yours": [x["name"] for x in mine], "unread_subjects": bad_lines}, indent=1, ensure_ascii=False))
         return 0
     where = f"the project {project}" if project else "the library"
     print(f"{desk.plural(len(docs), 'document')} read in {where}" + (f" ({unread} couldn't be read)" if unread else "") + ": "
@@ -317,5 +489,7 @@ def cmd_answers(argv):
     agreed = [r["subject"] for r in rows if len(r["answers"]) < 2]
     if agreed and not (show_all or subject):
         print(f"One answer everywhere it's stated: {', '.join(agreed)} (--all shows them)")
+    if bad_lines:
+        print(unread_said(bad_lines))
     print("Two systems can rightly have different answers: this shows where they differ, and you say which matter. Read only.")
     return 0

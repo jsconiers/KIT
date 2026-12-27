@@ -20,6 +20,8 @@ import subprocess
 import sys
 import time
 
+import kit_save
+
 NAMES = {"morning": "Morning brief", "open": "Second morning brief", "eod": "End of the day", "weekly": "Weekly review", "worklist": "Afternoon list",
          "preflight": "Sign-in check", "meetprep": "Meeting prep", "backup": "Backup", "selftest": "Self-test", "sync": "To-do sync",
          "textback": "Texts to Kit", "library": "Library index", "offsite": "Off-site backup", "catchup": "Catch up on missed runs",
@@ -154,7 +156,7 @@ def save(job, old, new, state):
     state.mkdir(parents=True, exist_ok=True)
     kept = state / f"{p.name}.{time.strftime('%Y%m%d-%H%M%S')}"
     before = p.read_bytes()
-    kept.write_bytes(before)
+    kept.write_bytes(before)                          # in place: a copy of the job's file as it was, under a name with the time in it
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
     tmp.write_bytes(text.encode("utf-8"))
     os.chmod(tmp, p.stat().st_mode & 0o777)
@@ -168,9 +170,9 @@ def save(job, old, new, state):
             r = subprocess.run([ctl, "bootstrap", who, str(p)], capture_output=True, text=True, timeout=30)
             if r.returncode == 0:
                 return kept.name
-        p.write_bytes(before)
+        kit_save.data(p, before)                      # the old file back, in one step (1.9.9)
         subprocess.run([ctl, "bootstrap", who, str(p)], capture_output=True, timeout=30)
         raise ValueError(f"launchd didn't take the new time, so the old one is back ({(r.stderr or '').strip()[:120]})")
     except (OSError, subprocess.SubprocessError, AttributeError) as x:
-        p.write_bytes(before)
+        kit_save.data(p, before)
         raise ValueError(f"launchd can't be reached, so the old time is back ({type(x).__name__})")

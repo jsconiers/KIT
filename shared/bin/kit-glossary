@@ -761,7 +761,7 @@ def insert_md(src, dest, rows, heading_text):
             out = lines[:t0] + table + lines[t1:]
             how = f"replaced the table under \"{lines[hi].lstrip('# ')}\" ({n_terms(rows)}; it had {was} row{'s' if was != 1 else ''})"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text("\n".join(out) + "\n", encoding="utf-8")
+    kit_save.text(dest, "\n".join(out) + "\n")
     return how
 
 

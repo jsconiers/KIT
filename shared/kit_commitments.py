@@ -17,6 +17,7 @@ import pathlib
 import re
 import kit_save
 import kit_logs
+import kit_day
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.environ.get("KIT_DIR", HOME / "Claude/Agents/kit")).expanduser()
@@ -98,7 +99,7 @@ def _clean_action(phrase, rest):
 
 def find(text, base=None, source="", role=""):
     """Commitments in one message or minutes text. Returns a list of dicts."""
-    base = base or dt.date.today()
+    base = base or kit_day.today()
     found = []
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", own_text(text)):
         m = PROMISE.search(sentence)
@@ -235,7 +236,7 @@ def session_messages(days=7, today=None, root=None):
     """[(date, text, session)] for what you typed in your own Claude Code sessions over the last DAYS days: not
     Kit's scheduled runs (an SDK entry point), not subagents, not tool results or Claude Code's own notes."""
     import json
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     start = today - dt.timedelta(days=days)
     root = pathlib.Path(root) if root else _transcripts_root()
     out = []
@@ -326,6 +327,58 @@ def loose_ends(messages):
     return found
 
 
+# ---------- a promise with no date (1.9.9) ----------
+def undated(kit=None, today=None):
+    """The promises still standing (proposed or confirmed) that name no day, oldest first, each with a day to propose and a line
+    that lets it go. The day: a week after it was found, or, once that has passed, the next working day. The line is yours to say
+    or not: Kit sends nothing."""
+    import kit_day
+    today = today or kit_day.today()
+    out = []
+    for r in read_pending(kit):
+        if r["status"] not in ("proposed", "confirmed") or r["due"].strip().lower() not in ("no date", "", "-"):
+            continue
+        found = None
+        for fmt in ("%d-%b-%Y", "%Y-%m-%d"):
+            try:
+                found = dt.datetime.strptime(r["found"].strip(), fmt).date()
+                break
+            except ValueError:
+                continue
+        day = (found + dt.timedelta(days=7)) if found else today
+        if day <= today:
+            day = today + dt.timedelta(days=1)
+        while day.weekday() >= 5:
+            day += dt.timedelta(days=1)
+        action = re.sub(r"^\[work\]\s*", "", r["action"]).strip().rstrip(".")
+        mine = r["role"].strip().lower() in ("self", "", "me")
+        waits = action.lower().startswith("waiting on ")
+        said = action[0].lower() + action[1:] if action[:2] != "I " and not action[:1].isdigit() and not action[:2].isupper() else action
+        line = "" if mine or waits else f"I said I'd {said}. I'm not going to get to it, and I'd rather tell you now than leave it open."
+        out.append({"id": r["id"], "status": r["status"], "action": r["action"], "role": r["role"], "source": r["source"], "found": r["found"], "age": (today - found).days if found else None,
+                    "propose": day.isoformat(), "let_go": line, "theirs": waits})
+    return sorted(out, key=lambda x: (-(x["age"] if x["age"] is not None else -1), int(x["id"][1:])))
+
+
+def set_due(cid, day, kit=None, by="the owner, in a session"):
+    """Give a promise its day (DD-Mmm-YYYY in the table, as the rest are), and log it beside the verdicts."""
+    rows = read_pending(kit)
+    for r in rows:
+        if r["id"].upper() == cid.upper():
+            before = r["due"]
+            r["due"] = _fmt(day)
+            write_pending(rows, kit)
+            log = decisions_path(kit)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            new = not log.exists()
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"when": dt.datetime.now().isoformat(timespec="seconds"), "id": r["id"], "decision": "due " + r["due"], "was": before, "action": r["action"], "by": by}) + "\n")
+            if new and os.name != "nt":
+                os.chmod(log, 0o600)
+            return r
+    raise KeyError(cid)
+
+
 def decisions_path(kit=None):
     return (pathlib.Path(kit) if kit else KIT) / ".install" / "commitments" / "log.jsonl"
 
@@ -414,7 +467,7 @@ def _chat_day(base, day, date):
 
 def parse_chat(raw, base=None):
     """[{"name", "day", "text"}] from a pasted chat, in order."""
-    base = base or dt.date.today()
+    base = base or kit_day.today()
     lines = [ln.rstrip() for ln in (raw or "").replace("\r\n", "\n").split("\n")]
     has_headers = any(any(h.match(ln.strip()) for h in HEADERS) for ln in lines)
     out, cur = [], None
@@ -589,7 +642,7 @@ def for_others(messages, me=(), today=None, days=14):
     """MESSAGES: [(head, body)] of your own sent mail, as split_messages() gives them (now with To and Cc). Returns
     [{"who", "last", "action", "due", "said", "source", "copied", "since", "sentence"}]: each thing you said someone else will do,
     whether they were on that message, and (when they weren't) the first message you sent them afterwards, within DAYS."""
-    today = today or dt.date.today()
+    today = today or kit_day.today()
     dated = [(h, b, _msg_date(h)) for h, b in messages]
     mine = {w for x in me for w in [x.strip().lower().split(" ")[0], x.strip().lower().split(",")[-1].strip().split(" ")[0]] if w}
     rows, seen = [], set()
@@ -655,6 +708,6 @@ def others_proposals(rows, roles=None, work=None):
         # Few words of Kit's own around the promise: two different promises must not read as one (new_proposals goes by shared words).
         action = f"Tell {named or 'them'}: {_unname(r['action'], [full], lambda _n: (named or 'them').replace('the ', '', 1))}"
         is_work = work if work is not None else is_work_text(r["sentence"])
-        out.append({"action": ("[work] " if is_work else "") + action[:180], "due": r["due"], "role": role, "source": r["source"], "found": r["said"] or _fmt(dt.date.today())})
+        out.append({"action": ("[work] " if is_work else "") + action[:180], "due": r["due"], "role": role, "source": r["source"], "found": r["said"] or _fmt(kit_day.today())})
     return out
 

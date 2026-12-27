@@ -13,8 +13,19 @@ arrives. Work content: its ledger is in the project's folder beside signoffs.md,
   kit-signoff part PROJECT FILE --carry [--by ROLE] [--write]
         record, against this version, the approvals that still stand, so nobody reviews those sections twice
 
+  kit-signoff consent --by-section [PROJECT ...] [--write] [--json]
+        a consent agenda by section (1.9.9): for each document ruled on by section, the sections every required role has approved
+        as they are now go on the consent list, to approve together; the rest are for discussion, each with why (returned, and
+        whether it has changed since; approved before and changed since; not ruled on by a role). The roles are the ledger's
+        Required line, else the roles that have ruled on the document
+  kit-signoff part --returned [PROJECT ...] [--top 5] [--json]
+        sections that keep coming back (1.9.9): across every sign-off by section, the sections returned most, in how many
+        documents and projects, and the reasons given, as a change to propose to the template
+
   sections(blocks)          [{"title", "key", "sha", "words"}]: a section is a heading and what's under it, down to the next heading
   stand(rows, secs, role)   {"approved", "changed", "fixed", "unfixed", "new", "gone"} for one role's rulings against a file's sections
+  by_section(so, proj)      [{"document", "version", "file", "roles", "consent": [sections], "discuss": [{"section", "why"}]}]
+  returned(ledgers)         [{"section", "returned", "ruled", "documents", "projects", "reasons": [(reason, times)]}], most returned first
 
 A section is told by its heading (numbering and capitals aside); one that was renamed and not otherwise touched is found by its
 words. The ledger is PROJECT/signoff-parts.md, a table you can read and edit. Roles, never names. Nothing is sent to anyone.
@@ -137,6 +148,153 @@ def stand(rows, secs, doc, role):
     return res
 
 
+def by_section(so, proj):
+    """One project's documents that have been ruled on by section, each against its newest file."""
+    import kit_archdocs as ad
+    import kit_daily as kd
+    import kit_desk as desk
+    import kit_mdtable
+    rows = read(proj, kit_mdtable, kd)
+    required, _signed = so.read_ledger(proj)
+    out = []
+    for doc in sorted({r["document"] for r in rows if r["document"]}, key=str.lower):
+        mine = [r for r in rows if r["document"].lower() == doc.lower()]
+        files = so.doc_files(proj, doc, mine)
+        if not files:
+            out.append({"project": proj.name, "document": doc, "version": "", "file": "", "roles": [], "required": bool(required), "consent": [], "discuss": [], "unread": "its file isn't in the project"})
+            continue
+        version = max(files, key=so.vkey)
+        f = files[version]
+        try:
+            secs = sections(ad.read(str(f)))
+        except desk.Fail as e:
+            out.append({"project": proj.name, "document": doc, "version": version, "file": f.name, "roles": [], "required": bool(required), "consent": [], "discuss": [], "unread": str(e)})
+            continue
+        roles = required or list(dict.fromkeys(r["role"] for r in mine))
+        per = {role: stand(rows, secs, doc, role) for role in roles}
+        consent, discuss = [], []
+        for s in secs:
+            why = []
+            for role in roles:
+                kind, x = next(((k, x) for k in ("approved", "changed", "fixed", "unfixed") for x in per[role][k] if x["section"] == s["title"]), ("new", {}))
+                need = f" for: {x['why']}" if x.get("why") else ""
+                if kind != "approved":
+                    why.append({"new": f"{role} hasn't ruled on it", "changed": f"{role} approved it as it was in v{x.get('version') or '?'}, and its words have changed since",
+                                "fixed": f"{role} returned it{need}; it has changed since, so look at it now", "unfixed": f"{role} returned it{need}; not a word has changed"}[kind])
+            if why:
+                discuss.append({"section": s["title"], "why": why})
+            else:
+                consent.append(s["title"])
+        out.append({"project": proj.name, "document": doc, "version": version, "file": f.name, "roles": roles, "required": bool(required), "consent": consent, "discuss": discuss})
+    return out
+
+
+def cmd_consent(so, a):
+    """kit-signoff consent --by-section: A is kit-signoff's own parsed arguments (projects, write, json)."""
+    import kit_daily as kd
+    root = kd.library_root()
+    projs = [so.project_dir(p) for p in a.projects] if a.projects else sorted(p.parent for p in ((root / "artifacts").glob(f"*/{LEDGER}") if root and (root / "artifacts").is_dir() else []))
+    if not projs:
+        raise so.Stop("no project has sign-offs by section yet (kit-signoff part PROJECT FILE --by ROLE --approve ... --write)")
+    docs = [d for p in projs for d in by_section(so, p)]
+    yes, no = sum(len(d["consent"]) for d in docs), sum(len(d["discuss"]) for d in docs)
+    if a.json:
+        print(json.dumps({"documents": docs, "consent": yes, "discuss": no}, indent=1))
+        return 0
+    out = [f"# Consent agenda by section, {kd.fmt(kd.today())}", "",
+           "From each project's sign-offs by section. A section is on the consent list when every required role has approved it, word for word as it is now; only the rest need the meeting.", "",
+           f"{yes} section{'s' if yes != 1 else ''} to approve together, {no} to discuss, in {len(docs)} document{'s' if len(docs) != 1 else ''}."]
+    for d in docs:
+        out += ["", f"## {d['project']}: {d['document']}" + (f" v{d['version']}" if d["version"] else "") + (f" ({d['file']})" if d["file"] else ""), ""]
+        if d.get("unread"):
+            out.append(f"Couldn't be set against its rulings: {d['unread']}.")
+            continue
+        out.append("Roles: " + ", ".join(d["roles"]) + (" (the ledger's Required line)" if d["required"] else " (no Required line, so these are the roles that have ruled on it: kit-signoff require sets who must)"))
+        total = len(d["consent"]) + len(d["discuss"])
+        out += ["", f"To approve together ({len(d['consent'])} of {total}): " + ("; ".join(d["consent"]) if d["consent"] else "none"), "", f"To discuss ({len(d['discuss'])}):" + ("" if d["discuss"] else " none")]
+        out += [f"- {x['section']}: " + "; ".join(x["why"]) for x in d["discuss"]]
+    out += ["", "Any member may ask for a section to move from the first list to the second."]
+    text = "\n".join(out)
+    print(text)
+    if a.write:
+        if not root:
+            raise so.Stop("no library root to save it in (memory/context/library.md)")
+        dest = root / f"consent-agenda-sections-{kd.today().isoformat()}.md"
+        kd.write(dest, text + "\n")
+        print(f"\nkit-signoff: saved {dest}")
+    return 0
+
+
+def returned(ledgers):
+    """LEDGERS is [(project name, rows)]. A ruling is an approval or a return; an approval carried forward isn't a new one."""
+    by = {}
+    for project, rows in ledgers:
+        for r in rows:
+            if r["verdict"] not in ("approved", "returned"):
+                continue
+            e = by.setdefault(norm(r["section"]) or r["section"].lower(), {"section": r["section"], "returned": 0, "ruled": 0, "docs": set(), "projects": set(), "why": {}})
+            e["ruled"] += 1
+            if r["verdict"] == "returned":
+                e["returned"] += 1
+                e["section"] = r["section"]
+                e["docs"].add((project, r["document"].lower()))
+                e["projects"].add(project)
+                why = " ".join(r["why"].split()).rstrip(".")
+                if why:
+                    k = why.lower()
+                    e["why"].setdefault(k, [why, 0])[1] += 1
+    out = [{"section": re.sub(r"^\s*(?:\d+(?:\.\d+)*[.)]?)\s+", "", e["section"]), "returned": e["returned"], "ruled": e["ruled"], "documents": len(e["docs"]), "projects": len(e["projects"]),
+            "reasons": sorted(((w, n) for w, n in e["why"].values()), key=lambda x: (-x[1], x[0].lower()))} for e in by.values() if e["returned"]]
+    return sorted(out, key=lambda e: (-e["returned"], -e["documents"], e["section"].lower()))
+
+
+def cmd_returned(so, argv):
+    import kit_daily as kd
+    import kit_desk as desk
+    import kit_mdtable
+    import kit_undo
+    kit_undo.none("it only reads")
+    as_json = desk.flag(argv, "--json")
+    top = desk.number(desk.opt(argv, "--top", "5"), "--top", 1, 50, True)
+    if any(a.startswith("--") for a in argv):
+        raise desk.Fail("kit-signoff part --returned [PROJECT ...] [--top 5] [--json]")
+    root = kd.library_root()
+    try:
+        projs = [so.project_dir(p) for p in argv] if argv else sorted(p.parent for p in ((root / "artifacts").glob(f"*/{LEDGER}") if root and (root / "artifacts").is_dir() else []))
+    except so.Stop as e:
+        raise desk.Fail(str(e))
+    if not projs:
+        raise desk.Fail("no project has sign-offs by section yet (kit-signoff part PROJECT FILE --by ROLE --approve ... --write)")
+    ledgers = [(p.name, read(p, kit_mdtable, kd)) for p in projs]
+    rows = returned(ledgers)
+    rulings = sum(1 for _n, rs in ledgers for r in rs if r["verdict"] in ("approved", "returned"))
+    back = sum(r["returned"] for r in rows)
+    if as_json:
+        print(json.dumps({"projects": len(projs), "rulings": rulings, "returned": back, "sections": rows[:top]}, indent=1))
+        return 0
+    print(f"Sign-offs by section in {desk.plural(len(projs), 'project')}: {desk.plural(rulings, 'ruling')}, {back} of them a return.")
+    if not rows:
+        print("No section has been returned yet, so there's nothing to propose.")
+        return 0
+    print("Returned most:")
+    for i, r in enumerate(rows[:top], 1):
+        print(f"  {i}. {r['section']}: returned {desk.plural(r['returned'], 'time')} in {desk.plural(r['documents'], 'document')}" + (f" ({desk.plural(r['projects'], 'project')})" if len(projs) > 1 else "")
+              + f", of the {r['ruled']} times it was ruled on")
+        for why, n in r["reasons"][:5]:
+            print(f"       {why}" + (f" ({n} times)" if n > 1 else ""))
+        if len(r["reasons"]) > 5:
+            print(f"       and {len(r['reasons']) - 5} more reasons (--json has them all)")
+    first = rows[0]
+    if first["returned"] < 2:
+        print("Nothing has come back twice yet: one return is a document's own gap, not the template's.")
+        return 0
+    asked = "; ".join(w for w, _n in first["reasons"][:3])
+    print(f"A change to propose to the template: the \"{first['section']}\" section comes back more than any other ({first['returned']} of the {first['ruled']} times it was ruled on)."
+          + (f" Say in its guidance what reviewers have asked for: {asked}." if asked else " No reason was given with the returns, so ask the reviewers what it lacks."))
+    print("From the rulings as recorded. Nothing was changed, and the template is yours to change.")
+    return 0
+
+
 def cmd(so, argv):
     """SO is kit-signoff: the project's folder, the file, a document's name and version are its to decide."""
     import kit_archdocs as ad
@@ -145,6 +303,8 @@ def cmd(so, argv):
     import kit_mdtable
     import shlex
     argv = list(argv)
+    if desk.flag(argv, "--returned"):                    # 1.9.9: sections that keep coming back, across every project
+        return cmd_returned(so, argv)
     by, why, date = desk.opt(argv, "--by"), desk.opt(argv, "--why") or "", desk.opt(argv, "--date")
     ok, back = desk.many(argv, "--approve"), desk.many(argv, "--return")
     ok_rest, back_rest, carry, write_it, as_json = desk.flag(argv, "--approve-rest"), desk.flag(argv, "--return-rest"), desk.flag(argv, "--carry"), desk.flag(argv, "--write"), desk.flag(argv, "--json")

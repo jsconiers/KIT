@@ -66,6 +66,7 @@ from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_save  # noqa: E402
+import kit_day  # noqa: E402
 try:
     import kit_spid  # noqa: E402  (shared/kit_spid.py: the same item, by the sync client's ID first; 1.8.32)
 except ImportError:  # an install without it: the file ID alone, as before
@@ -951,7 +952,7 @@ def cmd_history_row(args):
             ".install/shared/morning/config"
         m = re.search(r'^OWNER_NAME="?([^"\n]*)"?', cfg.read_text(errors="ignore", encoding="utf-8"), re.M) if cfg.exists() else None
         author = m.group(1).strip() if m else ""
-    today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+    today = kit_day.today()
     values = {"version": version or "", "date": today.strftime(fmt), "author": author, "summary": summary}
     row = []
     for c in header:
@@ -1050,11 +1051,11 @@ def cmd_diff(args):
     written = []
     if args.write:
         kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
-        today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+        today = kit_day.today()
         slug = re.sub(r"[^a-z0-9]+", "-", f.stem.lower()).strip("-")[:60] or "document"
         dest = kit / "briefs" / "inplace" / f"{slug}-diff-{today.isoformat()}.md"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(f"# {after.name} against its archive copy\n\n" + text, encoding="utf-8")
+        kit_save.text(dest, f"# {after.name} against its archive copy\n\n" + text)
         written.append(dest)
     if args.html:
         out = pathlib.Path(os.path.expanduser(args.html))
@@ -1062,14 +1063,14 @@ def cmd_diff(args):
         page = dd.html_report(result, f"{after.name} against {archive.name}", archive.name, after.name)
         info = "".join(f"<p class='lead'>{dd.html.escape(x)}</p>" for x in extra + [f"Note: {n}" for n in
                                                                                     result["notes"]])
-        out.write_text(page.replace("</h1>", "</h1>" + info, 1), encoding="utf-8")
+        kit_save.text(out, page.replace("</h1>", "</h1>" + info, 1))
         written.append(out)
     if args.deck:
         tpl = None if args.plain else (pathlib.Path(os.path.expanduser(args.template)) if args.template
                                        else dd.deck_template())
         if tpl is not None and not tpl.is_file():
             raise Refused(f"no slide template at {tpl}")
-        today = dt.date.fromisoformat(os.environ["KIT_TODAY"]) if os.environ.get("KIT_TODAY") else dt.date.today()
+        today = kit_day.today()
         va, vb = result["version_before"], result["version_after"]
         title = (result.get("title_b") or re.sub(r"[\s_-]*\bv\d+(\.\d+)*\b.*$", "", f.stem, flags=re.I) or f.stem)
         try:

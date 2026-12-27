@@ -37,10 +37,23 @@ def today():
     return dt.date.fromisoformat(s) if s else dt.date.today()
 
 
+_today = today                                # for read(), whose own TODAY is the day it's told
+
+
 def now():
     """This minute, or the one a test says it is (KIT_NOW)."""
     s = os.environ.get("KIT_NOW")
     return dt.datetime.fromisoformat(s) if s else dt.datetime.now()
+
+
+def stamp():
+    """This second, written down (2027-01-14T08:30:00), or the minute a test says it is, as the test wrote it (KIT_NOW)."""
+    return os.environ.get("KIT_NOW") or dt.datetime.now().isoformat(timespec="seconds")
+
+
+def made_up():
+    """Whether a test has said what day it is (KIT_TODAY): the hour on the real clock then says nothing about that day."""
+    return bool(os.environ.get("KIT_TODAY"))
 
 
 def no(text):
@@ -93,7 +106,7 @@ def weekday(word):
 
 
 def read(text, today=None, past=False, today_counts=True, back=0):
-    s, t = _clean(text), today or dt.date.today()
+    s, t = _clean(text), today or _today()
     if not s:
         return None
     if s in ("today", "tonight", "tomorrow", "yesterday"):

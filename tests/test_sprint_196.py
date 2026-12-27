@@ -170,10 +170,10 @@ check(all(w in text for w in ("What date is the estimate good until?", "Case 441
 rc, out, err = run(home, "kit-touch", "cue", "Bank", "--ask", "Why?", "--ref", "4417 1234 5678 9012")
 check(rc != 0 and "looks like an account" in err and not list((kit / "briefs/drafts").glob("call-bank*.html")), "no account or card number", out + err)
 check(run(home, "kit-touch", "cue", "Bank")[0] != 0, "no question, no page")
-check(kit_cue.sweep(kit, dt.datetime.now()) == 0 and page.exists(), "not yet")
-check(kit_cue.sweep(kit, dt.datetime.now() + dt.timedelta(days=400)) == 1 and not page.exists(), "its time is up: gone")
+check(kit_cue.sweep(kit, dt.datetime.now()) == 0 and page.exists(), "not yet")   # real clock: the page was written a moment ago, and the sweep is handed the hour to judge it by
+check(kit_cue.sweep(kit, dt.datetime.now() + dt.timedelta(days=400)) == 1 and not page.exists(), "its time is up: gone")   # real clock: the same, 400 days on
 keep = put(kit / "briefs/drafts/call-notes.html", "<p>mine</p>")
-check(kit_cue.sweep(kit, dt.datetime.now() + dt.timedelta(days=4000)) == 0 and keep.exists(), "a page Kit didn't make is never touched")
+check(kit_cue.sweep(kit, dt.datetime.now() + dt.timedelta(days=4000)) == 0 and keep.exists(), "a page Kit didn't make is never touched")   # real clock: the same, 4,000 days on
 
 # ------------------------------------------------------------------ invitations that don't say why
 def ev(title, notes="", who=3, **k):

@@ -28,6 +28,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kit_logs  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 try:            # the configuration files' schemas (shared/schema/), beside this file
     import kit_schema
     SCHEMA_ERROR = ""
@@ -239,7 +241,7 @@ def check_runs():
 def check_tokens():
     tok = HOME / ".etrade/tokens.pickle"
     if tok.exists():
-        midnight = dt.datetime.combine(dt.date.today(), dt.time())
+        midnight = dt.datetime.combine(kit_day.today(), dt.time())
         fresh = dt.datetime.fromtimestamp(tok.stat().st_mtime) >= midnight
         check(fresh, "E*TRADE login", "renewed today",
               "token is from before midnight, so the SPX print stays down until you renew it",
@@ -408,7 +410,7 @@ def check_mail_index():
     if not log.exists():
         return
     lines = log.read_text(errors="ignore", encoding="utf-8").splitlines()[-20:]
-    recent = [l for l in lines if l[:10] >= (dt.date.today() - dt.timedelta(days=2)).isoformat()]
+    recent = [l for l in lines if l[:10] >= (kit_day.today() - dt.timedelta(days=2)).isoformat()]
     if not recent:
         return
     last = recent[-1]
@@ -644,7 +646,7 @@ def check_outlook():
     if len(parts) < 4:
         return
     status, day, msg = parts[0], parts[1], parts[3]
-    if day != dt.date.today().isoformat():
+    if day != kit_day.today().isoformat():
         return   # only today's check counts
     if status in ("ok", "skipped", "not-running"):
         add("ok", "Outlook", msg)
@@ -835,7 +837,7 @@ def fix_agents():
     dest = HOME / ".claude/agents"
     dest.mkdir(parents=True, exist_ok=True)
     for f in (KIT / "agents").glob("*.md"):
-        (dest / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+        kit_save.text(dest / f.name, f.read_text(encoding="utf-8"))
     print("Copied Kit's staff into ~/.claude/agents")
 
 
@@ -1218,7 +1220,7 @@ def readiness_line(total, counts):
 
 
 def render_readiness(r):
-    out = [f"Agent readiness, {dt.date.today():%d-%b-%Y}: {r['summary']}.", "",
+    out = [f"Agent readiness, {kit_day.today():%d-%b-%Y}: {r['summary']}.", "",
            "By cause (agents affected; an agent can have more than one):"]
     for cause, c in r["by_cause"].items():
         blk = f", blocking {len(c['blocking'])}" if c["blocking"] else ""

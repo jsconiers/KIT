@@ -39,6 +39,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_day  # noqa: E402
 import kit_arch as ka  # noqa: E402
+import kit_save  # noqa: E402
 
 GOOD = 4          # a candidate below this score isn't a good match
 DATE_FORMATS = ("%d-%b-%Y", "%Y-%m-%d", "%d %b %Y", "%Y/%m/%d")
@@ -182,7 +183,7 @@ def conform_main(argv):
         print(f"kit-refarch: no such file: {gds}", file=sys.stderr)
         return 2
     root = ka.expand(a.root) if a.root else ka.library_root()
-    today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else dt.date.today()
+    today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else kit_day.today()
     if a.refarch:
         ref = pathlib.Path(a.refarch).expanduser()
         if not ref.is_file():
@@ -222,7 +223,7 @@ def conform_main(argv):
         else:
             dest = ka.KIT / "briefs" / "conformance" / f"{stem}-conformance-{today.isoformat()}.md"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(f"# Conformance: {gds.name}\n\n" + text, encoding="utf-8")
+        kit_save.text(dest, f"# Conformance: {gds.name}\n\n" + text)
         res["written"] = str(dest)
     if a.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
@@ -254,7 +255,7 @@ def main(argv):
     else:
         ap.error("give the demand as text, --file, or on stdin")
     root = ka.expand(a.root) if a.root else ka.library_root()
-    today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else dt.date.today()
+    today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else kit_day.today()
     terms = ka.key_terms(demand)
     dphr = phrases(demand)
     sources = ka.refarch_sources(root)

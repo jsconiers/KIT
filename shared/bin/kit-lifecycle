@@ -66,6 +66,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_radar as kr  # noqa: E402
+import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 URGENT_DAYS, WARNING_DAYS, STALE_DAYS = 365, 730, 180
 ALIASES = {
@@ -397,7 +399,7 @@ def main(argv):
         print("kit-lifecycle: no library root set in memory/context/library.md (or use --root)", file=sys.stderr)
         return 2
     radar = kr.radar_dir(root)
-    today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
+    today = dt.date.fromisoformat(a.today) if a.today else kit_day.today()
     if a.import_file:
         return do_import(a, radar, today)
     inv = pathlib.Path(a.inventory).expanduser() if a.inventory else find_inventory(radar)
@@ -425,8 +427,8 @@ def main(argv):
         return 0
     out = radar / "lifecycle"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "summary.md").write_text(md, encoding="utf-8")
-    (out / "summary.json").write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
+    kit_save.text(out / "summary.md", md)
+    kit_save.text(out / "summary.json", json.dumps(s, indent=2) + "\n")
     c = s["counts"]
     print(f"kit-lifecycle: {len(s['items'])} product versions: {c['past']} past, {c['extended']} in extended "
           f"support, {c['urgent']} urgent, "
@@ -450,7 +452,7 @@ def do_import(a, radar, today):
         print(f"kit-lifecycle: couldn't read the export: {e}", file=sys.stderr)
         return 2
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    kit_save.text(dest, json.dumps(doc, indent=2) + "\n")
     q = doc["quality"]
     print(f"kit-lifecycle: imported {q['records']} records from {src.name} ({q['skipped_no_os']} skipped with no "
           f"OS, {q['skipped_unknown_os']} \"Unknown\", {q['duplicates']} marked duplicate); wrote {dest}")

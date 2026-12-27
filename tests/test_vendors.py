@@ -40,9 +40,7 @@ bin_.mkdir(parents=True)
 (kit / "memory/context").mkdir(parents=True)
 lib = tmp / "library"
 lib.mkdir()
-shutil.copy(SHARED / "bin/kit-vendors", bin_ / "kit-vendors")
-for f in ("kit_compliance.py", "kit_records.py", "kit_vendor_scoring.py", "kit_vendor_base.py", "kit_vendor_import.py", "kit_vendor_claims.py", "kit_vendor_exits.py"):
-    shutil.copy(SHARED / f, kit / ".install/shared" / f)
+kitbase.command(kit / ".install", "kit-vendors")   # with what it loads, read from its own imports (1.9.9): its parts were split in 1.9.8
 kitbase.base(kit / ".install/shared")
 LIBMD = kit / "memory/context/library.md"
 env = dict(os.environ, KIT_DIR=str(kit), KIT_TODAY="2026-11-02", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")

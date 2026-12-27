@@ -23,6 +23,7 @@ import os
 import pathlib
 import re
 
+import kit_day
 import kit_save
 
 FOLDER = ".install/halfway"
@@ -38,7 +39,7 @@ def _kit(kit=None):
 
 
 def _now():
-    return os.environ.get("KIT_NOW") or dt.datetime.now().isoformat(timespec="seconds")
+    return kit_day.stamp()
 
 
 def _file(job, kit=None):

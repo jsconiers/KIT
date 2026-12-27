@@ -16,6 +16,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import kit_save
 
 RULES = [
     "Read(~/Claude/Agents/kit/memory/personal/**)",
@@ -107,7 +108,7 @@ def main(argv):
         if not perms:
             del data["permissions"]
         if data:
-            path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            kit_save.text(path, json.dumps(data, indent=2) + "\n")
         else:
             path.unlink()
         print(f"Removed Kit's work protection from {folder}")
@@ -118,7 +119,7 @@ def main(argv):
     added = [r for r in RULES if r not in deny]
     deny.extend(added)
     path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    kit_save.text(path, json.dumps(data, indent=2) + "\n")
     print(f"Protected {folder}: {len(added)} rules added, {len(RULES) - len(added)} already there")
     print("git:", keep_out_of_git(folder))
     print("It applies when you start Claude Code in this folder.")

@@ -21,10 +21,12 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kit_template  # noqa: E402  (shared/kit_template.py)
+import kit_save  # noqa: E402  (shared/kit_save.py: the one-step save)
 import kit_queue  # noqa: E402  (shared/kit_queue.py)
 import kit_settings  # noqa: E402  (shared/kit_settings.py: the Settings panel)
 import kit_health  # noqa: E402  (shared/kit_health.py: the health score badge)
 import kit_logs
+import kit_day  # noqa: E402
 try:
     import kit_calcache as kcal  # noqa: E402  (the calendar command's result, and the saved calendar)
 except ImportError:  # an older install without it
@@ -228,7 +230,7 @@ def schedule():
         state, got = "failed", f"the calendar command didn't run ({type(ex).__name__})"
     if state == "failed":
         why = got
-        evs, label, kind = kcal.lookup(KIT, dt.date.today()) if kcal is not None else ([], "", None)
+        evs, label, kind = kcal.lookup(KIT, kit_day.today()) if kcal is not None else ([], "", None)
         if kind is None:
             return (f'<p class="empty">Calendar unavailable: {e(why)}. Check the calendar command (CALENDAR_JSON_CMD '
                     'in the run settings, or kitcal) and that the calendar app is running.</p>')
@@ -367,7 +369,7 @@ def outlook_banner():
         parts = (KIT / "briefs/outlook.txt").read_text(errors="ignore", encoding="utf-8").strip().split(" ", 3)
     except OSError:
         return ""
-    if len(parts) < 4 or parts[1] != dt.date.today().isoformat() or parts[0] not in ("hung", "not-responding"):
+    if len(parts) < 4 or parts[1] != kit_day.today().isoformat() or parts[0] not in ("hung", "not-responding"):
         return ""
     return (f'<div class="banner" role="alert"><strong>Outlook is hung</strong> {e(parts[3])} Calendar and mail in '
             "today's brief are stale or from Kit's saved copy.</div>")
@@ -640,7 +642,7 @@ def sprint_panel():
         hist[f"{TODAY:%Y-%m-%d}"] = total - done_pts
         try:
             hist_file.parent.mkdir(parents=True, exist_ok=True)
-            hist_file.write_text(json.dumps(hist_all, indent=1), encoding="utf-8")
+            kit_save.text(hist_file, json.dumps(hist_all, indent=1))       # read above and saved again: one step (1.9.9)
         except OSError:
             pass
     left = (sp["end"] - TODAY).days

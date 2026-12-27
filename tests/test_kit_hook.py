@@ -272,7 +272,7 @@ try:
         r = sh(guard("pre"), call("mcp__wiki__get_page", "r6"), KIT_CONNECTOR_GUARD_CONFIG=str(stuck_cfg),
                KIT_GUARD_TIMEOUT="1")
         took = time.monotonic() - t0
-        ok(r.returncode == 0 and denied(r) and "took more than 1s" in denied(r) and took < 20,
+        ok(r.returncode == 0 and denied(r) and "took more than 1s" in denied(r) and took < 20,   # stopwatch: the guard would wait on its log for good and its limit is 1 second; under 20 means it gave up at it
            "a guard stuck writing its log: the call is denied at KIT_GUARD_TIMEOUT", (r.returncode, r.stdout, r.stderr,
                                                                                     round(took, 1)))
         for ev in ("post", "stop"):

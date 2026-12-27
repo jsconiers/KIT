@@ -35,6 +35,8 @@ import importlib.util
 import pathlib
 import re
 import sys
+import kit_day
+import kit_save
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -117,13 +119,13 @@ class _Seen:
         return self.key(rid) in self.data["items"]
 
     def add(self, rid):
-        self.data["items"][self.key(rid)] = dt.date.today().isoformat()
+        self.data["items"][self.key(rid)] = kit_day.today().isoformat()
         self.save()
 
     def prune(self, present):
         """Forget IDs filed more than SEEN_DAYS ago that are no longer on the device."""
         keep = {self.key(r) for r in present}
-        cut = (dt.date.today() - dt.timedelta(days=SEEN_DAYS)).isoformat()
+        cut = (kit_day.today() - dt.timedelta(days=SEEN_DAYS)).isoformat()
         stale = [k for k, d in self.data["items"].items()
                  if k.startswith(self.prefix + "|") and k not in keep and str(d) < cut]
         for k in stale:
@@ -154,7 +156,7 @@ def mark_ok(log_path):
     try:
         p = pathlib.Path(log_path).with_name("sync.ok")
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(dt.datetime.now().isoformat(timespec="seconds") + "\n", encoding="utf-8")
+        kit_save.text(p, dt.datetime.now().isoformat(timespec="seconds") + "\n")
     except OSError:
         pass
 

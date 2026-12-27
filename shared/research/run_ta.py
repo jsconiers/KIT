@@ -61,6 +61,7 @@ try:
 except Exception:  # noqa: BLE001
     kit_logs.note()
     mark = f'<!-- kit:untrusted kind="research" source="TradingAgents research on {ticker}" -->'
+# in place: the report for one ticker and day, in the file kit-research named; asking again makes it again
 out.write_text(
     mark + "\n"
     f"# {ticker}: TradingAgents research for {day}\n\n"
