@@ -53,9 +53,10 @@ run without asking.
       The manuals held against the commands they describe (1.9.5): a command that isn't Kit's, a subcommand its code never
       names, an option it doesn't have, with the file and line. Read from the code; nothing is run. In your live Kit, your
       own KIT.md and its desks' pages too.
-  kit-commands slow [NAME ...] [--keep] [--all]
+  kit-commands slow [NAME ...] [--top 20] [--keep] [--all] [--json]
       How long each command takes to answer --help, and which of Kit's modules it loads first (1.9.5); then what's half as
-      slow again as when these were last kept (--keep), and 60 ms more at least.
+      slow again as when these were last kept (--keep), and 60 ms more at least. The slowest twenty (--top), each with the
+      three parts that cost it most to load (1.9.10).
   kit-commands handbook [--yes] [--root DIR]
       KIT.md is read in every session (1.9.5): the parts that belong to one kind of work move to desks/PAGE.md, word for word, and
       KIT.md keeps an index of them. Without --yes, what would move and what it saves; with nothing to move, whether they agree.
@@ -188,8 +189,13 @@ def cmd_show(reg, args):
               file=sys.stderr)
         return 2
     d = describe(e)
+    try:                                                  # 1.9.10: what's left if it's stopped part-way, on its own page
+        import kit_leftbehind
+        left = kit_leftbehind.stopped(e["name"], kit=os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+    except Exception:                                     # noqa: BLE001 - quiet: the table isn't there (a clone without it), and the page goes on without
+        left = None
     if args.json:
-        print(json.dumps(d, indent=2, ensure_ascii=False))
+        print(json.dumps(dict(d, stopped={k: v for k, v in left.items() if k != "words"}) if left else d, indent=2, ensure_ascii=False))
         return 0
     w = width()
     print(f"{e.get('usage') or e['name']} ({area_title(reg, e.get('area'))})")
@@ -210,6 +216,10 @@ def cmd_show(reg, args):
     else:
         print("On the PATH: no; run it from a clone.")
     sub = name.split()[1:] if len(name.split()) > 1 else []
+    if left:
+        print()
+        for ln in left["words"]:
+            print(textwrap.fill(ln, width=w, break_long_words=False, break_on_hyphens=False))
     print("\nIn a Claude Code session (the rules Kit's installer adds):")
     if not d["session"]["allow"] and not d["session"]["ask"]:
         print("  no rule: Claude Code asks before it runs, unless your own settings allow it.")
@@ -465,15 +475,16 @@ def cmd_slow(argv):
     import kit_desk as desk
     import kit_examples as x
     import kit_save
-    keep, every = desk.flag(argv, "--keep"), desk.flag(argv, "--all")
+    keep, every, as_json = desk.flag(argv, "--keep"), desk.flag(argv, "--all"), desk.flag(argv, "--json")
+    top = int(desk.number(desk.opt(argv, "--top", "20"), "--top", 1, 500, True))
     here, f = pathlib.Path(__file__).resolve().parent, desk.kit() / ".install/state/command-speed.json"
     names = [n for n in argv if not n.startswith("-")]
-    desk.done([a for a in argv if a.startswith("-")], "kit-commands slow [NAME ...] [--keep] [--all]")
+    desk.done([a for a in argv if a.startswith("-")], "kit-commands slow [NAME ...] [--top 20] [--keep] [--all] [--json]")
     bad = [n for n in names if not (here / n).is_file()]
     if bad:
         raise desk.Fail(f"no command {bad[0]!r}")
     paths = [here / n for n in names] or [here / c["name"] for c in kc.commands(kc.load()) if c.get("name") and (here / c["name"]).is_file()]
-    if not names:
+    if not names and not as_json:
         print(f"Timing --help for {len(paths)} commands, about {max(1, round(len(paths) * .35 / 10) * 10)} seconds.", flush=True)
     now = x.timings([p for p in paths if "python" in p.read_text(encoding="utf-8", errors="replace")[:60]])
     try:
@@ -481,9 +492,15 @@ def cmd_slow(argv):
     except (OSError, ValueError, KeyError, TypeError):
         before = {}
     rows = sorted(now.items(), key=lambda r: -r[1]["ms"])
-    for n, r in rows if every or names else rows[:12]:
-        print(f"  {n:<24} {r['ms']:>5} ms" + (f"  loads {len(r['loads'])}: {', '.join(r['loads'][:8])}" + (" ..." if len(r["loads"]) > 8 else "") if r["loads"] else ""))
     slow = x.slower(now, before)
+    if as_json:                                           # 1.9.10: the slowest twenty, with what costs each of them most
+        print(json.dumps({"timed": len(rows), "slowest": [{"command": n, "ms": r["ms"], "loads": r["loads"], "costly": [{"part": m, "ms": ms} for m, ms in r.get("costly", [])]}
+                                                             for n, r in (rows if every or names else rows[:top])], "slower": [{"command": n, "was": a, "now": b} for n, a, b in slow]}, indent=1))
+        return 1 if slow else 0
+    for n, r in rows if every or names else rows[:top]:
+        print(f"  {n:<24} {r['ms']:>5} ms" + (f"  loads {len(r['loads'])}: {', '.join(r['loads'][:8])}" + (" ..." if len(r["loads"]) > 8 else "") if r["loads"] else ""))
+        if r.get("costly"):
+            print(f"  {'':<24}          most of it: " + ", ".join(f"{m} {ms:g} ms" for m, ms in r["costly"]))
     for n, was, is_ in slow:
         print(f"Slower than it was: {n}, {was} ms then and {is_} ms now.")
     if before and not slow:

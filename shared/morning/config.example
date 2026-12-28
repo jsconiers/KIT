@@ -683,6 +683,10 @@ RELEASE_PUSH_CMD=""
 # on that commit pass (the Windows tests too), for up to RELEASE_CHECKS_MIN minutes (1.8.47).
 RELEASE_CHECKS="off"
 RELEASE_CHECKS_MIN="45"
+# GitHub's runs before main, not after (1.9.10): `kit-release VERSION --try` pushes a release already cut to a branch of its own
+# (release/vVERSION), and `kit-release VERSION --jobs` says what GitHub's runs made of it. Publishing refuses while any of them
+# failed or is still going; "on" here refuses unless every one passed.
+RELEASE_JOBS_FIRST="off"
 # Version claims between Kits (kit-release claim, 1.8.33): RELEASE_CLAIMS="check" (the default) has kit-release stop
 # when another Kit claimed the version or the remote already has its tag, and say when it isn't claimed; "require"
 # also stops on an unclaimed one; "off" skips the check. The claims live on RELEASE_CLAIMS_REMOTE (a remote's name or

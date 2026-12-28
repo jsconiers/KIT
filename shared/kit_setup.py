@@ -113,8 +113,8 @@ ALLOW += [
     "Bash(kit-cooloff buys *)", "Bash(kit-cooloff buy *)", "Bash(kit-cooloff promises)",
     "Bash(kit-cooloff promises *)",
     # kit-meetload: It reads the calendar and the minutes; it writes only Kit's own files: the report with
-    # --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes with
-    # --draft. Nothing reaches the calendar or anyone's mail.
+    # --write, holds to open with --holds and focus, declutter's drafts with --write, and travel's notes, or its
+    # drives as holds in a calendar file to open, with --draft. Nothing reaches the calendar or anyone's mail.
     "Bash(kit-meetload *)",
     # kit-tradeinsights: It reads the journals and writes into journal/ only with --write, tag, and conditions.
     "Bash(kit-tradeinsights)", "Bash(kit-tradeinsights *)",
@@ -171,7 +171,7 @@ ALLOW += [
     # kit-answers: Proposing, harvesting, listing, and dropping change only Kit's own proposals.
     "Bash(kit-answers list)", "Bash(kit-answers list *)", "Bash(kit-answers propose *)",
     "Bash(kit-answers harvest *)", "Bash(kit-answers drop *)", "Bash(kit-answers keep *)", "Bash(kit-answers kept)",
-    "Bash(kit-answers kept *)", "Bash(kit-answers match *)",
+    "Bash(kit-answers kept *)", "Bash(kit-answers match *)", "Bash(kit-answers twice)", "Bash(kit-answers twice *)",
     # kit-bundle: check and log only read; a plan or a publish asks.
     "Bash(kit-bundle check *)", "Bash(kit-bundle log)", "Bash(kit-bundle log *)",
     # kit-recovery: It only reads the GDS and the IA.
@@ -184,7 +184,7 @@ ALLOW += [
     # report of its own.
     "Bash(kit-refarch conform *)",
     # kit-precedent: They read, or keep Kit's own records; nothing is sent, and no document is changed.
-    "Bash(kit-precedent assume *)",
+    "Bash(kit-precedent assume *)", "Bash(kit-precedent keep-answers)",
     # kit-signoff: The ledger's reading commands; add, require, and consent can write (with --write), so they
     # ask.
     "Bash(kit-signoff list *)", "Bash(kit-signoff status *)", "Bash(kit-signoff check *)",
@@ -363,7 +363,7 @@ ALLOW += [
     "Bash(kit-reportcard --json)", "Bash(kit-reportcard --json *)", "Bash(kit-reportcard calibrate)",
     "Bash(kit-reportcard calibrate *)",
     # kit-permissions: It reads the config, Kit's folder, and these settings; taking rules out with prune
-    # --remove, and adding them with reading --add, asks.
+    # --remove, and adding them with reading --add or offer --add, asks.
     "Bash(kit-permissions)", "Bash(kit-permissions *)",
     # kit-ppmx: The connection check, the tool list, and the setup steps change nothing; the portfolio pulse and
     # the proposals for meeting actions only read PPM Express.
@@ -553,6 +553,7 @@ ASK += [
     "Bash(kit-chat *)",
     # kit-permissions: It takes allow rules out of Claude Code's settings, or adds them.
     "Bash(*kit-permissions prune*--remove*)", "Bash(*kit-permissions reading*--add*)",
+    "Bash(*kit-permissions offer*--add*)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
@@ -798,11 +799,20 @@ def write_text_atomic(path, text, new_mode=0o600):
 
 
 def backup(label):
-    dest = INSTALL_DIR / "backups" / f"{stamp()}-{label}"
+    # 1.9.10: a folder of its own for each copy. Two made in one second shared a folder, and the second replaced the first.
+    base, n = INSTALL_DIR / "backups" / f"{stamp()}-{label}", 1
+    dest = base
     saved = []
     for src in (CLAUDE_MD, SETTINGS):
         if src.exists():
-            dest.mkdir(parents=True, exist_ok=True)
+            while not saved:
+                try:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.mkdir()                      # the making decides whose it is
+                    break
+                except FileExistsError:
+                    n += 1
+                    dest = base.with_name(f"{base.name}-{n}")
             shutil.copy2(str(real(src)), str(dest / src.name))
             saved.append(src.name)
     return dest if saved else None

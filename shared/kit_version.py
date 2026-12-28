@@ -173,6 +173,8 @@ def release_notes(repo, prev, cur, before, after):
         if gone:
             lines.append(f"Removed {label}: " + ", ".join(f"`{a}`" for a in gone))
     lines += permission_lines(cur)
+    # 1.9.10: an install touches nothing in your settings, so what a release has for them is offered, here, where an update is read.
+    lines += ["", "For your settings: `kit-permissions offer` shows the ask rules and reading forms this release has that yours don't, and adds only the ones you choose."]
     return "\n".join(lines).rstrip() + "\n"
 
 

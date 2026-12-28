@@ -3965,6 +3965,22 @@
         "label": "Release: minutes to wait for the checks"
       }
     },
+    "RELEASE_JOBS_FIRST": {
+      "type": "string",
+      "description": "Maintainers: on has kit-release refuse to push the branch or the tag unless every one of GitHub's runs passed on the release's commit (kit-release VERSION --try puts it on a branch of its own for them). Off, it refuses only while a run failed or is still going.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Release: GitHub's runs before main",
+        "value": {
+          "kind": "choice",
+          "values": [
+            "off",
+            "on"
+          ]
+        },
+        "edit": true
+      }
+    },
     "RELEASE_CLAIMS": {
       "type": "string",
       "description": "Maintainers: the version claims check when kit-release cuts or publishes (check, require, or off).",

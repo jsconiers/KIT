@@ -44,7 +44,47 @@ def read(start, end, js=None, ics=None):
         raw = from_kitcal(start, end)
     if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
         raise Fail("the calendar's answer isn't a list of events, so it can't be told what's on it")
+    return checked(raw)
+
+
+INCOMPLETE = []              # the events of the last read() that couldn't be read in full: (title, what couldn't be)
+
+
+def checked(raw):
+    """Each event's own fields, looked at once, here (1.9.10, X21). An error handed back inside the list was read as an event with
+    no time, and passed over, so a calendar that failed looked like a free week; and a word where the number of people goes
+    stopped the command that met it. An error stops the read. An event with a field that can't be read stays, without that field,
+    and is listed in INCOMPLETE so a command can say its count is short. An empty list is still an empty calendar."""
+    del INCOMPLETE[:]
+    for ev in raw:
+        title = str(ev.get("title") or ev.get("subject") or "").strip() or "(no title)"
+        if not ev.get("start") and any(ev.get(k) for k in ("error", "errors", "message", "detail")):
+            said = next(str(ev[k]) for k in ("error", "errors", "message", "detail") if ev.get(k))
+            raise Fail(f"the calendar answered with an error, so it can't be told what's on it: {' '.join(said.split())[:160]}")
+        if not ev.get("start") or parse_when(ev.get("start")) is None:
+            INCOMPLETE.append((title, "when it starts"))
+        elif ev.get("end") and parse_when(ev.get("end")) is None:
+            INCOMPLETE.append((title, "when it ends"))
+        n = ev.get("attendees")
+        if n is not None and not isinstance(n, list):
+            try:
+                if isinstance(n, bool):
+                    raise ValueError
+                ev["attendees"] = max(0, int(n))
+            except (TypeError, ValueError):
+                ev["attendees"] = 0
+                INCOMPLETE.append((title, "how many people are in it"))
     return raw
+
+
+def incomplete():
+    """A line for whoever reads the count, or ""."""
+    if not INCOMPLETE:
+        return ""
+    what = sorted({w for _t, w in INCOMPLETE})
+    return (f"{len(INCOMPLETE)} event{'s' if len(INCOMPLETE) != 1 else ''} on the calendar couldn't be read in full ({', '.join(what)}): "
+            + "; ".join(t for t, _w in INCOMPLETE[:3]) + (f" and {len(INCOMPLETE) - 3} more" if len(INCOMPLETE) > 3 else "")
+            + ". What's counted here is short of them, so a gap may not be free.")
 
 
 def parse_when(s):
@@ -102,6 +142,22 @@ def ics_time(value, params):
     return t, False
 
 
+def ics_zone(value, params):
+    """The zone an ICS date-time is written in, or None for one that's local, a whole day, or in a zone this Python can't name."""
+    if "VALUE=DATE" in params.upper() and len(value.strip()) == 8:
+        return None
+    zone = re.search(r"TZID=\"?([^\";:]+)", params, re.I)
+    if value.strip().endswith("Z") or zone and re.fullmatch(r"(?i)(?:etc/)?(?:utc|gmt|z|zulu)", zone.group(1).strip()):
+        return dt.timezone.utc
+    if zone:
+        try:
+            from zoneinfo import ZoneInfo
+            return ZoneInfo(zone.group(1).strip())
+        except Exception:  # noqa: BLE001 - quiet: an unknown zone is read as local, and ics_time has noted it
+            return None
+    return None
+
+
 def ics_until(value):
     """RRULE's UNTIL as the last moment it allows. A bare date (20261130) means the whole of that day, so
     a meeting at 10:00 on the UNTIL date still counts."""
@@ -121,14 +177,21 @@ def expand(ev, rule, start, end):
     only, and that is said on standard error, never passed over."""
     first, r = ev["start"], kit_recur.parse(rule)
     until = ics_until(r["UNTIL"]) if r.get("UNTIL") else None
-    days = kit_recur.dates(r, first.date(), (end - dt.timedelta(microseconds=1)).date())
+    # 1.9.10 (X19): a series written in another zone repeats by that zone's clock, and each date is turned to local time on its own.
+    # The first start was turned to local time and that hour used for every date, so a 15:00 UTC meeting stayed at 10:00 here after
+    # the clocks went forward, an hour early.
+    zone = ev.get("zone") if not ev.get("all_day") else None
+    there = first.astimezone().astimezone(zone) if zone else first
+    days = kit_recur.dates(r, there.date(), (end + (dt.timedelta(days=1) if zone else -dt.timedelta(microseconds=1))).date())
     if days is None:
         UNKNOWN.append((ev.get("title", ""), rule))
         print(f"kit: \"{ev.get('title') or 'an event'}\" repeats by a rule Kit doesn't know ({rule[:80]}), so only its first date is counted", file=sys.stderr)
         return [first] if start <= first < end else []
     out = []
     for d in days:
-        c = dt.datetime.combine(d, first.time())
+        c = dt.datetime.combine(d, there.time())
+        if zone:
+            c = c.replace(tzinfo=zone).astimezone().replace(tzinfo=None)
         if until and c > until or c >= end:
             break
         if c >= start:
@@ -155,6 +218,7 @@ def from_ics(path, start, end):
             try:
                 if name == "DTSTART":
                     cur["start"], cur["all_day"] = ics_time(value, params)
+                    cur["zone"] = ics_zone(value, params)
                 elif name == "DTEND":
                     cur["end"] = ics_time(value, params)[0]
                 elif name == "SUMMARY":
@@ -170,6 +234,8 @@ def from_ics(path, start, end):
                 elif name == "ORGANIZER":
                     cn = re.search(r'(?i)(?:^|;)CN=(?:"([^"]*)"|([^;]*))', params)
                     cur["organizer"] = ((cn.group(1) or cn.group(2) or "") if cn else "").strip() or re.sub(r"(?i)^mailto:", "", value).strip()
+                    if "@" in value:                             # the address too (1.9.10, W10): two people can show one name
+                        cur["organizer_email"] = re.sub(r"(?i)^mailto:", "", value).strip().lower()
                 elif name == "ATTENDEE":
                     cur["attendees"] = cur.get("attendees", 0) + 1
                     cn = re.search(r'(?i)(?:^|;)CN=(?:"([^"]*)"|([^;]*))', params)
@@ -202,6 +268,7 @@ def from_ics(path, start, end):
                         "attendees": e.get("attendees", 0), "show_as": e.get("show_as"),
                         **({"id": f"{e['uid']}|{s.isoformat(timespec='minutes')}", "series": e["uid"]} if e.get("uid") else {}),
                         **({"organizer": e["organizer"]} if e.get("organizer") else {}),
+                        **({"organizer_email": e["organizer_email"]} if e.get("organizer_email") else {}),
                         **({"replies": e["replies"]} if e.get("replies") else {})})
     return out
 
@@ -210,6 +277,13 @@ TRAVEL = re.compile(r"\b(flights?|fly|rental|pick ?up|drop ?off|reminder|hotel|c
                     r"trip|depart|departs|arrive|arrives)\b", re.I)
 LONG = dt.timedelta(hours=12)
 CAL_LIMIT = 300                     # seconds the calendar may take to answer
+
+
+def who_mails(ev):
+    """An event's organizer's address, "" when it gives none (1.9.10, W10): two people can show one name."""
+    o = ev.get("organizer")
+    at = re.search(r"[\w.+-]+@[\w.-]+\w", " ".join([str(ev.get("organizer_email") or ""), str(o.get("email") or "") if isinstance(o, dict) else str(o or "")]))
+    return at.group(0).lower() if at else ""
 
 
 def who_runs(ev):
@@ -227,7 +301,7 @@ def normalize(raw, start, end, profile):
     and so on. A timed event of 12 hours or more (a trip, a conference) is a span, not a meeting, and the same
     event on two calendars counts once: one_event() says when two are one, and a row's "joined" why its end was taken
     from another."""
-    meetings, blocks, spans, seen = [], [], [], {}
+    meetings, blocks, spans, seen, rows = [], [], [], {}, []
     for ev in raw if isinstance(raw, list) else []:
         if ev.get("all_day"):
             continue
@@ -239,24 +313,21 @@ def normalize(raw, start, end, profile):
         if not s or not e or e <= s or s >= end or e <= start:
             continue
         n = ev.get("attendees")
-        people = len(n) if isinstance(n, list) else int(n or 0)
+        try:
+            people = len(n) if isinstance(n, list) else int(n or 0)
+        except (TypeError, ValueError):                              # a list that didn't come through read(): counted as nobody, not a crash
+            people = 0
         row = {"s": s, "e": e, "title": (ev.get("title") or ev.get("subject") or "").strip() or "(no title)",
                "recurring": bool(ev.get("recurring")), "people": people,
                "mine": bool(ev.get("i_organize")) or str(ev.get("my_response") or "").lower() == "organizer",
-               "id": str(ev.get("id") or ev.get("uid") or ""), "organizer": who_runs(ev), "calendar": str(ev.get("calendar") or ""), "joined": ""}
+               "id": str(ev.get("id") or ev.get("uid") or ""), "organizer": who_runs(ev), "organizer_email": who_mails(ev), "calendar": str(ev.get("calendar") or ""), "joined": ""}
         key, twin = (row["title"].lower(), s), None
         for old in seen.get(key, []):
             why = one_event(old, row)
             if why:
                 twin = old
                 if row["e"] > old["e"]:                              # the longer stands, whichever came first, and its row says another was joined to it
-                    was = old["e"]
                     old["e"] = row["e"]
-                    if (old["e"] - s >= LONG) != (was - s >= LONG):
-                        for group in (meetings, blocks, spans):
-                            if old in group:
-                                group.remove(old)
-                        spans.append(old)
                 if "longer" in why:
                     old["joined"] = why
                 old["people"], old["mine"] = max(old["people"], people), old["mine"] or row["mine"]
@@ -264,9 +335,13 @@ def normalize(raw, start, end, profile):
         if twin is not None:
             continue
         seen.setdefault(key, []).append(row)
-        if e - s >= LONG:
+        rows.append(row)
+    # What each is, once every copy has been read (1.9.10, X22): a copy with nobody on it, met first, made a meeting of five your own
+    # block, and the other way round it was a meeting.
+    for row in rows:
+        if row["e"] - row["s"] >= LONG:
             spans.append(row)
-        elif profile == "work" and people == 0 and not row["mine"]:
+        elif profile == "work" and row["people"] == 0 and not row["mine"]:
             blocks.append(row)
         else:
             meetings.append(row)

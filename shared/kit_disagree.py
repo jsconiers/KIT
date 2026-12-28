@@ -427,17 +427,42 @@ def cmd_two(argv):
     return 1 if bad else 0
 
 
+KEPT = ".install/state/answers-by-month"
+
+
+def by_doc(rows):
+    """{subject: {document: its answer}} from across()'s rows: what a month's reading is kept as (1.9.10)."""
+    return {r["subject"]: {d["file"]: g["shown"] for g in r["answers"] for d in g["docs"]} for r in rows}
+
+
+def moved(then, now):
+    """[{"subject", "was": [answers], "now": [answers], "by": [{"file", "was", "now"}]}] for each question whose set of answers isn't
+    what it was, with the documents that moved it: one that says something else now, a new one, or one that's gone."""
+    out = []
+    for subj in sorted(set(then) | set(now)):
+        a, b = then.get(subj, {}), now.get(subj, {})
+        if sorted(set(a.values())) == sorted(set(b.values())):
+            continue
+        by = [{"file": f, "was": a.get(f, ""), "now": b.get(f, "")} for f in sorted(set(a) | set(b)) if a.get(f, "") != b.get(f, "")]
+        out.append({"subject": subj, "was": sorted(set(a.values())), "now": sorted(set(b.values())), "by": by})
+    return out
+
+
 def cmd_answers(argv):
     import kit_archdocs as ad
     import kit_desk as desk
     import kit_undo
-    kit_undo.none("it only reads")
     argv = list(argv)
+    keep, want_moved, since = desk.flag(argv, "--keep-now"), desk.flag(argv, "--moved"), desk.opt(argv, "--since")
+    if desk.flag(argv, "--keep"):                          # every form of `answers` only reads: keeping is its own word
+        raise desk.Fail("to keep this month's answers: kit-precedent keep-answers")
+    if not keep:
+        kit_undo.none("it only reads")
     project, as_json, show_all = desk.opt(argv, "--project"), desk.flag(argv, "--json"), desk.flag(argv, "--all")
     listing = desk.flag(argv, "--subjects")
     mine, bad_lines = load_own(desk.kit(), desk.many(argv, "--subject"), desk.Fail)
     if len(argv) > 1 or any(a.startswith("--") for a in argv) or (listing and argv):
-        raise desk.Fail('kit-precedent answers ["SUBJECT"] [--project P] [--subject "NAME: words: unit"]... [--subjects] [--all] [--json]')
+        raise desk.Fail('kit-precedent answers ["SUBJECT"] [--project P] [--subject "NAME: words: unit"]... [--subjects] [--all] [--json] | answers --moved [--since YYYY-MM] [--json] | keep-answers')
     if listing:                                           # 1.9.9: what it reads, and what of yours
         said = {"time": "a length of time", "pct": "a percentage", "clock": "a time of day or a window", "place": "a region or a country", "number": "a number", "choice": "one of"}
         print("Kit reads an answer to: " + ", ".join(SUBJECTS) + ".")
@@ -469,6 +494,48 @@ def cmd_answers(argv):
         raise desk.Fail("no documents to read" + (f" in the project {project}" if project else " under the library's artifacts folder"))
     rows = across(docs, subject, mine)
     split = [r for r in rows if len(r["answers"]) > 1]
+    if keep or want_moved:                                # 1.9.10: the answers kept month to month, and what moved them
+        import datetime as dt
+
+        import kit_day
+        import kit_save
+        if subject or project:
+            raise desk.Fail("keeping a month's answers, and --moved, are for the whole library: leave the subject and --project off")
+        folder, month = desk.kit() / KEPT, f"{kit_day.today():%Y-%m}"
+        now = by_doc(rows)
+        if keep:
+            folder.mkdir(parents=True, exist_ok=True)
+            if not (folder / ".gitignore").exists():
+                kit_save.text(folder / ".gitignore", "*\n", 0o600)
+            kit_save.text(folder / f"{month}.json", json.dumps({"month": month, "kept": kit_day.today().isoformat(), "answers": now}, indent=1, ensure_ascii=False, sort_keys=True) + "\n", 0o600)
+            print(f"Kept as {month}'s answers: {desk.plural(len(now), 'question')} across {desk.plural(len(docs), 'document')}. kit-precedent answers --moved sets a later month against it.")
+            return 0
+        if since and not re.fullmatch(r"\d{4}-\d{2}", since):
+            raise desk.Fail("--since is a month: 2026-11")
+        have = sorted(p.stem for p in folder.glob("????-??.json")) if folder.is_dir() else []
+        earlier = [m for m in have if m < month] if not since else [m for m in have if m == since]
+        if not earlier:
+            raise desk.Fail((f"no answers are kept for {since}" if since else "no earlier month's answers are kept yet") + (f" (kept: {', '.join(have)})" if have else "")
+                            + ": kit-precedent keep-answers keeps this month's, and next month there's something to set against")
+        try:
+            then = json.loads((folder / f"{earlier[-1]}.json").read_text(encoding="utf-8"))["answers"]
+        except (OSError, ValueError, KeyError):
+            raise desk.Fail(f"{earlier[-1]}'s kept answers can't be read")
+        got = moved(then, now)
+        if as_json:
+            print(json.dumps({"since": earlier[-1], "moved": got}, indent=1, ensure_ascii=False))
+            return 0
+        label = f"{dt.date.fromisoformat(earlier[-1] + '-01'):%B %Y}"
+        if not got:
+            print(f"No question's answers have moved since {label}'s were kept.")
+            return 0
+        print(f"{desk.plural(len(got), 'question')} whose answers moved since {label}:")
+        for g in got:
+            print(f"{g['subject']}: was {' | '.join(g['was']) or 'not stated'}; now {' | '.join(g['now']) or 'not stated'}")
+            for d in g["by"]:
+                print(f"    {d['file']}: " + (f"{d['was']} then, {d['now']} now" if d["was"] and d["now"] else f"new, and says {d['now']}" if d["now"] else f"said {d['was']}, and isn't read now"))
+        print("A document that moved an answer may be right to: this shows which did. Read only.")
+        return 1
     if as_json:
         print(json.dumps({"read": len(docs), "unread": unread, "questions": rows, "split": len(split), "yours": [x["name"] for x in mine], "unread_subjects": bad_lines}, indent=1, ensure_ascii=False))
         return 0

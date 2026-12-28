@@ -32,6 +32,9 @@
 #                    OpenShift files rendered with kustomize, and the container image built and run the
 #                    way OpenShift runs it (a random non-root user, a read-only root filesystem, no
 #                    capabilities). See tests/test_ppmx.py and tests/ppmx_container_smoke.py.
+#   Every step of the first two jobs runs whatever the one before it did (1.9.10): a step that failed used to keep the steps after it
+#   from being tried at all, so a second fault waited for a second push. Each step asks only that the job's tools were set up
+#   (the step called "ready"); when they weren't, the rest are skipped and shown as skipped. A step that failed still fails the job.
 name: Checks
 
 on:
@@ -48,39 +51,52 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install zsh
+        id: ready
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
       - name: Run Kit's checks
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           SCAN_PATTERNS: ${{ secrets.SCAN_PATTERNS }}
         run: python3 .github/scripts/checks.py
       - name: The code checker (ruff.toml says what it looks for)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pipx run ruff==0.16.9 check .
       - name: Owner name test
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python3 tests/test_owner_name.py
       - name: Connector guard launcher tests (kit-hook)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python3 tests/test_kit_hook.py
       - name: Credential lookup tests (doctor and kit-connect)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python3 tests/test_credentials.py
       - name: kit-mcp-env tests (MCP servers' tokens from the credential store)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python3 tests/test_mcp_env.py
       - name: Health check tests (setup paths, MCP launch setup)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_setup_paths.py
           python3 tests/test_mcp_launch.py
       - name: kit-review-loop tests (merge, feedback, and the readiness score offline, run with a fake claude)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python3 tests/test_review_loop.py
       - name: Settings page and configuration snapshot tests (kit-settings ui, kit-config)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_settings.py
           python3 tests/test_kit_config.py
       - name: Review loop page, dashboard Reviews panel, and health badge tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_review_ui.py
           python3 tests/test_health_score.py
       - name: Usage-limit guard tests (detector, reset parsing, kit-cost limit, run.sh and preflight standing down)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_usage_limit.py
       - name: Sprint tools tests (monthly report, traceability workbook, token expiry, ticket watcher, MCP watchdog, release)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_wins_month.py
           python3 tests/test_trace_xlsx.py
@@ -95,6 +111,7 @@ jobs:
           python3 tests/test_docs_package.py
           python3 tests/test_owner_allow.py
       - name: Consistency checks, precedent, drift, setup wizard, docs builder, and review drafts tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_diagtext.py
           python3 tests/test_dedupe.py
@@ -110,51 +127,63 @@ jobs:
           python3 tests/test_pages.py
           python3 tests/test_docs_archive.py
       - name: Outlook recovery and calendar cache tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_outlook_recover.py
           python3 tests/test_calendar_cache.py
       - name: kit-update tests (reinstall when the install lags; landed patches with rebuilt documents)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python3 tests/test_kit_update.py
       - name: kit-update zip tests (release zips checked as untrusted, installed, kept, pruned)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python3 tests/test_kit_update_zip.py
       - name: End-of-day wrap and review rehearsal tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_wrap.py
           python3 tests/test_rehearse.py
       - name: Vendor desk, team coverage map, and architecture digest tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_vendors.py
           python3 tests/test_teammap.py
           python3 tests/test_digest.py
       - name: Technical debt register, RACI matrix, recognition, and gift planner tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_techdebt.py
           bash tests/test_stakeholders.sh
           python3 tests/test_recognition.py
           python3 tests/test_gifts.py
       - name: Author's desk tests (launch checklist, series bible check, royalty reports, the launch dashboard)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python3 tests/test_author.py
       - name: Cross-reference graph, meeting actions, sharing labels, and lock guard tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_links.py
           python3 tests/test_actions.py
           python3 tests/test_publish_labels.py
           python3 tests/test_lock_guard.py
       - name: Permission lists, kit-permissions, and kit-chat tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_permissions.py
           python3 tests/test_kit_chat.py
       - name: Command registry, configuration schemas, untrusted labels, and exclusion lists tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_commands.py
           python3 tests/test_schema.py
           python3 tests/test_untrusted.py
           python3 tests/test_exclusions.py
       - name: Backup tests (encryption, restore, and archives built to escape the restore)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_backup_restore.py
           bash tests/test_backup_encrypt.sh
       - name: Document checks tests (comparison, render, cover, template guard, comments, glossary, conformance, reference facts, pattern cards)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           sudo apt-get install -y -qq poppler-utils
           python3 tests/test_docdiff.py
@@ -167,6 +196,7 @@ jobs:
           python3 tests/test_facts_library.py
           python3 tests/test_patterns.py
       - name: Contact map, mail style, decision and session journals, time-off auto-pack, and printed patches tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_contact_map.py
           python3 tests/test_edits.py
@@ -175,6 +205,7 @@ jobs:
           python3 tests/test_timeoff_auto.py
           python3 tests/test_printpatch.py
       - name: Brief linter, model cost per task, IA-to-GDS drift, Secure by Design trend, and review readiness tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_brieflint.py
           python3 tests/test_cost_tasks.py
@@ -182,6 +213,7 @@ jobs:
           python3 tests/test_coverage_trend.py
           python3 tests/test_review_readiness.py
       - name: Figure legibility, glossary insert, speaker notes, comment harvest, questions in lockstep, and report cards tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_legibility.py
           python3 tests/test_glossary_insert.py
@@ -190,6 +222,7 @@ jobs:
           python3 tests/test_questions_sync.py
           python3 tests/test_reportcard.py
       - name: Rest day, AI register, recovery feasibility, version bundle, and open-questions register tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_restday.py
           python3 tests/test_airegister.py
@@ -197,11 +230,13 @@ jobs:
           python3 tests/test_bundle.py
           python3 tests/test_questions_register.py
       - name: Answer intake, loose-ends sweep, and monthly note tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_answers.py
           python3 tests/test_loose_ends.py
           python3 tests/test_whatsnew.py
       - name: Replies owed, meeting-action closure, dependency radar, timeline, peer lessons, dashboards, and local model tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_heatmap.py
           python3 tests/test_closure.py
@@ -211,12 +246,14 @@ jobs:
           python3 tests/test_desks.py
           python3 tests/test_local_fallback.py
       - name: One-step publishing, health trend, quiet day, and quiet hours tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_release_publish.py
           python3 tests/test_health_trend.py
           python3 tests/test_quietday.py
           python3 tests/test_quiet_hours.py
       - name: Release notes shown once, sync doctor, travel time, resumable publishing, delivery job, and audience record tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_notes_shown.py
           python3 tests/test_sync_doctor.py
@@ -225,6 +262,7 @@ jobs:
           python3 tests/test_delivery_job.py
           python3 tests/test_audience_record.py
       - name: 1.8.42 tests (a day that fits, back from leave, restore rehearsal, audiobook check, models side by side, hook times, configuration inspector, fitness functions)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_dayfit.py
           python3 tests/test_back_from_leave.py
@@ -235,11 +273,13 @@ jobs:
           python3 tests/test_config_inspect.py
           python3 tests/test_fitness.py
       - name: Print-ready check and new-tool alarm tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           sudo apt-get install -y -qq poppler-utils
           python3 tests/test_printcheck.py
           python3 tests/test_toolwatch.py
       - name: Handoffs, revisit triggers, reading time, the home lab, and the brief, meeting pack, and audience tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_handoffs.py
           python3 tests/test_revisit.py
@@ -249,6 +289,7 @@ jobs:
           python3 tests/test_audience.py
           bash tests/test_meetprep.sh
       - name: 1.8.32 tests (live filter check, first use, settled queue items, SharePoint identity, off-computer backups, pasted chats, holes, writer self-check, time map, radar, meeting prep, signing, master-first copies, Outlook kitmail)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_guard_filter_live.py
           python3 tests/test_audit_firstuse.py
@@ -266,6 +307,7 @@ jobs:
           python3 tests/test_kitmail_outlook.py
           python3 tests/test_kitmail_both.py
       - name: 1.8.33 tests (nightly self-test, cool-off queue, cost-of-delay order, vendor claims, endorsements, version claims, model lane, second opinion on request)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_selftest.py
           python3 tests/test_cooloff.py
@@ -276,6 +318,7 @@ jobs:
           python3 tests/test_lane.py
           python3 tests/test_second_opinion_astra.py
       - name: 1.8.40 tests (text-back's test mode, the draft-to-thread check, CMDB counts, the sandbox, ledger holds, dry runs)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python3 tests/test_textback_dry.py
           python3 tests/test_threadcheck.py
@@ -287,9 +330,11 @@ jobs:
           python3 tests/test_deliver_split.py
           python3 tests/test_inbox_intake.py
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         with:
           python-version: "3.12"
       - name: Letter builder test
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python -m pip install --quiet python-docx
           python tests/test_kit_letter.py
@@ -306,63 +351,88 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        id: ready
         with:
           python-version: "3.12"
       - name: Owner name test
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_owner_name.py
       - name: Letter builder test
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python -m pip install --quiet python-docx
           python tests/test_kit_letter.py
       - name: Install, reinstall, and repair
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           KIT_OWNER: Testy
         run: .\.github\scripts\windows-install-test.ps1
       - name: Connector guard launcher tests on Windows (kit-hook in Git Bash)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_kit_hook.py
       - name: Credential lookup tests on Windows (Credential Manager, for real)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_credentials.py
       - name: kit-mcp-env tests on Windows (Credential Manager, for real)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_mcp_env.py
       - name: Setup paths health check tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_setup_paths.py
       - name: MCP launch health check tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_mcp_launch.py
       - name: kit-review-loop tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_review_loop.py
       - name: Cost ledger tests on Windows (jobs that finish at once)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_cost_ledger.py
       - name: Backup tests on Windows (encryption, restore, and archives built to escape the restore)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) { $env:PATH = "C:\Program Files\Git\mingw64\bin;C:\Program Files\Git\usr\bin;" + $env:PATH }
           openssl version
           python tests/test_backup_restore.py
       - name: kit-update tests on Windows (install.ps1 stand-in)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_kit_update.py
       - name: kit-update zip tests on Windows (install.ps1 stand-in)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_kit_update_zip.py
       # One test per step: PowerShell fails a step only on its last command's exit code.
       - name: PPM Express MCP tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_ppmx.py
       - name: PPM Express pulse and meeting actions tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_ppmx_work.py
       - name: End-of-day wrap tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_wrap.py
       - name: Vendor desk tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_vendors.py
       - name: Team coverage map tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_teammap.py
       - name: Architecture digest tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_digest.py
       - name: Technical debt register tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_techdebt.py
       - name: Gift planner tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_gifts.py
       - name: Recognition tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_recognition.py
       - name: Author's desk tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_author.py
       - name: Cross-reference graph, meeting actions, and sharing labels tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python tests/test_links.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -370,18 +440,25 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_publish_labels.py
       - name: Permission lists and kit-permissions tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_permissions.py
       - name: Command registry check on Windows (the lists written from shared/commands.json)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python shared/bin/kit-commands check
       - name: Command registry tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_commands.py
       - name: Configuration schema tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_schema.py
       - name: Untrusted label tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_untrusted.py
       - name: Exclusion list tests on Windows (kitmail and kitcal refuse a list they can't read)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_exclusions.py
       - name: 1.8.42 tests on Windows (brief hooks run by their kind and timed, fitness functions, audiobook check)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python tests/test_brief_hooks.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -389,8 +466,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_audiocheck.py
       - name: Review rehearsal tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_rehearse.py
       - name: Handoffs, revisit triggers, reading time, and home lab tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python tests/test_handoffs.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -400,6 +479,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_homelab.py
       - name: Settled queue items, holes, pasted chats, radar, meeting prep, and master-first copies tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python tests/test_queue_auto.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -413,6 +493,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_derive.py
       - name: Cost-of-delay order, vendor claims, endorsements, and version claims tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python tests/test_wsjf.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -422,6 +503,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_version_claims.py
       - name: Draft-to-thread check, CMDB counts, and ledger holds tests on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python tests/test_threadcheck.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -429,20 +511,25 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_ledger_hold.py
       - name: 1.9.0 tests on Windows (undo, where a line came from, targeted updates, the home page, previews, the privacy map, canaries)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python tests/test_going_back.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_home_preview_and_checks.py
       - name: 1.9.1 tests on Windows (the fifty small ones)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_quick_wins_191.py
       - name: 1.9.2 tests on Windows (the sprint, and work done together)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_sprint_192.py
       - name: 1.9.3 tests on Windows (one way to read a date, save a file, take an option, and undo a session)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_sprint_193.py
       # In the next two steps every file runs, and the step fails when any of them did: PowerShell alone fails a step only on its last
       # command's exit code. Until 1.9.7 the first of them had no such check, and four of the reviews' cases failed on Windows unseen.
       # All four are fixed and pass here since 1.9.9; tests/review_cases.py would name one that didn't (OPEN_ON_WINDOWS, empty now).
       - name: the 1.9.2 review's findings, and the small additions, on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           $failed = @()
           $files = @('tests/test_review_192.py', 'tests/test_review_193.py', 'tests/test_small_ideas_193.py', 'tests/test_releasecheck.py',
@@ -453,6 +540,7 @@ jobs:
           }
           if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
       - name: 1.9.7 on Windows (the 1.9.6 review's cases, the shared parts, files that won't read, and the small additions)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           $failed = @()
           $files = @('tests/test_review_196.py', 'tests/test_sprint_197.py', 'tests/test_modules_import.py', 'tests/test_broken_files.py',
@@ -467,6 +555,7 @@ jobs:
       # tests/test_leaves_198.py stops a command dead at each of its writes. Its helper hasn't been tried on Windows yet, so it runs on
       # the Mac and on Linux only until it has (the one-step save it checks has its own Windows tests, from 1.9.0).
       - name: 1.9.8 on Windows (the quicker morning, the reading forms, the new subcommands, and the mistakes the tests now notice)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           $failed = @()
           $files = @('tests/test_sprint_198.py', 'tests/test_ideas_198.py', 'tests/test_reads_198.py', 'tests/test_notice_198.py')
@@ -480,6 +569,7 @@ jobs:
       # tests/test_settle_199.py and tests/test_leaves_199.py work on a clone of the repository and stop commands dead at their writes;
       # like tests/test_leaves_198.py they run on the Mac and on Linux until their helpers have been tried here.
       - name: 1.9.9 on Windows (one today, the one-step save, one way to call a program, and what the sprint added)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           $failed = @()
           $files = @('tests/test_sprint_199.py', 'tests/test_arch_199.py', 'tests/test_trades_199.py', 'tests/test_work_199.py', 'tests/test_books_199.py')
@@ -489,7 +579,11 @@ jobs:
           }
           if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
       # python-docx is pinned; check it for advisories before changing the version.
+      - name: 1.9.10 on Windows (the two reviews' findings, and what the sprint added)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: python tests/test_review_1910.py
       - name: Windows fixes tests on Windows (python-docx for kit-library's Word file)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python -m pip install --quiet python-docx==1.1.2
           python tests/test_windows_fixes.py

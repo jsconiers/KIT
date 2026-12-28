@@ -39,6 +39,7 @@ STEPS = {
     "audit": ("shell", "the auditor's daily or weekly check (kit-audit)"),
     "connectors": ("shell", "connector check (connector_health.py, kit-connect test)"),
     "alerts": ("shell", "run and cost alerts (run_alerts.py)"),
+    "budget": ("shell", "the budget check before a run (kit-cost check; 1.9.10: recorded when it gives no answer)"),
     "dates": ("shell", "dates for the brief (kit-dates brief; a replay never adds to-dos)"),
     "renewals": ("shell", "renewals for the brief (kit-expiry brief; a replay never adds to-dos)"),
     "model": ("model", "the model run that writes the brief"),

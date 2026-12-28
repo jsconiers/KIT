@@ -98,6 +98,9 @@ def broken(shared):
     return out
 
 
+MISSING_RUNS = 3          # runs a part that worked before may leave no record in, before Kit says so and stops waiting
+
+
 def look(kit, mode, date=None):
     kit = pathlib.Path(kit)
     d = _json(kit / STATE)
@@ -116,7 +119,7 @@ def look(kit, mode, date=None):
         return {"state": "unknown", "new": [], "why": f"the {mode} run left no record of its parts"}
     new = sorted(n for n, s in now.items() if s in WRONG and before.get(n) in OK)
     if not new:
-        return {"state": "fine", "new": [], "why": ""}
+        return {"state": "fine", "new": [], "why": "", "missing": sorted(n for n, s in before.items() if s in OK and n not in now and kit_steps.kind(n) != "shell")}     # sections and hooks; a runner's step may not come round every run
     said = ", ".join(re.sub(r"^\d+-", "", n) for n in new[:6])
     return {"state": "bad" if len(new) >= MANY else "some", "new": new, "why": f"{said} worked before it and {'fail' if len(new) > 1 else 'fails'} now"}
 
@@ -142,12 +145,31 @@ def after(kit, mode, back, losing, how="on", date=None):
     v, was = d.get("version"), d.get("was")
     by_hand = f"kit-update --files-back {d['backup']}" if d.get("backup") else "see kit-update --help"
     if isinstance(d.get("going_back"), dict):          # a run began going back and was cut off before it could say how it ended (1.9.7)
+        if how in ("off", "ask"):                      # 1.9.10 (X11): the setting as it is now decides, not as it was when going back began
+            if not d["going_back"].get("held"):
+                d["going_back"]["held"] = True
+                kit_save.as_json(kit / STATE, d, 0o600)
+                _notice(kit, f"Kit {v} had a bad first run, and going back to {was} was begun and cut off. UPDATE_UNDO is \"{how}\" now, so Kit hasn't finished it and has changed nothing. "
+                        f"To finish it by hand: {by_hand}")
+            return f"first run of {v}: going back was cut off, and UPDATE_UNDO is {how} now; said, and nothing changed"
         return _go_back(kit, d, back, by_hand, str(d["going_back"].get("why") or "its first run was a bad one"))
     if how == "off":
         return ""
     r = look(kit, mode, date)
     if r["state"] == "unknown":
         return f"first run of {v}: can't tell yet ({r['why']}); the next run is looked at"
+    if r["state"] == "fine" and r.get("missing"):      # 1.9.10 (X12): parts that worked before and left no record now aren't parts that still work
+        seen = d.get("missing_runs") if isinstance(d.get("missing_runs"), dict) else {}
+        seen[mode] = int(seen.get(mode) or 0) + 1
+        said = ", ".join(re.sub(r"^\d+-", "", n) for n in r["missing"][:6])
+        if seen[mode] < MISSING_RUNS:
+            d["missing_runs"] = seen
+            kit_save.as_json(kit / STATE, d, 0o600)
+            return f"first run of {v}: can't tell yet ({len(r['missing'])} part{'s' if len(r['missing']) != 1 else ''} that worked before left no record this time: {said}); the next run is looked at"
+        _notice(kit, f"Kit {v}: {said} ran under {was} and {'have' if len(r['missing']) != 1 else 'has'} left no record in {MISSING_RUNS} {mode} runs since the update. "
+                f"If this version retired {'them' if len(r['missing']) != 1 else 'it'}, there's nothing to do. If not, to go back to {was}: {by_hand}")
+        (kit / STATE).unlink()
+        return f"first run of {v}: {said} left no record in {MISSING_RUNS} runs; said, and nothing undone"
     # What's found is written down before the record of the update goes, so a stop between the two is seen by the next run (1.9.7:
     # the record went first, and a rollback that was cut off left neither a notice nor anything for the next run to find).
     if r["state"] == "fine":

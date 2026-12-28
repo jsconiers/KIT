@@ -189,7 +189,7 @@ def load():
 
 def save(cfg):
     LIST.parent.mkdir(parents=True, exist_ok=True)       # a full disk used to leave half an expiry.tmp behind (1.9.7)
-    kit_ledger.save(LIST, kit_amounts.part(KIT, "expiry.json", cfg), indent=2, ensure_ascii=True, desk="kit-expiry")
+    kit_amounts.save(KIT, "expiry.json", cfg, lambda out: kit_ledger.save(LIST, out, indent=2, ensure_ascii=True, desk="kit-expiry"))
 
 
 def amounts_moved(brief=False):
@@ -225,6 +225,11 @@ def cmd_move(argv):
         return 0
     print(f"What {len(names)} renewal{'s' if len(names) != 1 else ''} cost{'s' if len(names) == 1 else ''} is kept in expiry.json, beside the names and dates: " + ", ".join(names) + ".")
     print("They'd move to money/amounts.json, a folder texted questions and chats can't read. The names and dates stay, and every command shows the costs as before.")
+    twice = kit_amounts.clashes("expiry.json", raw)
+    if twice:
+        print("kit-expiry: nothing was moved. " + ("Two renewals share a name" if len(twice) == 1 else "Some renewals share a name") + f" ({', '.join(twice)}), and a cost is kept by its renewal's name, so one would take the other's place. "
+              "Give each a name of its own in expiry.json first.", file=sys.stderr)
+        return 1
     if not yes:
         print("Nothing was moved. `kit-expiry move --yes` moves them.")
         return 0
@@ -232,7 +237,7 @@ def cmd_move(argv):
         print("kit-expiry: a scheduled run doesn't move a record: say it in a session", file=sys.stderr)
         return 1
     n = kit_amounts.settle(KIT, "expiry.json", LIST, lambda: save(load()))
-    print("Done. " + kit_amounts.said(n, 0, once=False) + " The list as it was is the copy kept beside it (expiry.json.prev).")
+    print("Done. " + kit_amounts.said(n, 0, once=False) + " The list as it was is kept with them, as money/expiry.json.before-move.")
     return 0
 
 

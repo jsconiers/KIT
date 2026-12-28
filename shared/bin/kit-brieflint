@@ -139,7 +139,10 @@ def lint(text):
         for i in verb_spots(clause):
             rest = clause[i:]
             before = clause[:i]
-            if NEG.search(before) or ELSEWHO.search(before):
+            # 1.9.10 (review of 27-Dec-2026, No. 95): a "don't" covers its own part of the sentence, and what's joined to it by "or".
+            # It covered everything after it, so "Don't touch the shared drive, and send the summary to the team" passed clean.
+            own = max([m.end() for m in re.finditer(r"(?:,|;|\band\b|\bthen\b|\balso\b|\bbut\b)\s+", before, re.I)] or [0])
+            if NEG.search(before[own:]) or ELSEWHO.search(before):
                 continue
             for rid, label, why, rx, sev in COMPILED:
                 if rx.match(rest):

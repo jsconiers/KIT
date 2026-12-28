@@ -181,7 +181,7 @@ def come_back(kit, now=None, jobs=None):
         seen = seen if isinstance(seen, dict) else {}
     except (OSError, ValueError):
         seen = {}
-    fresh, ready = {}, None
+    fresh, waiting = {}, []
     for r in rows:
         key = f"{r['mode']} {now.date().isoformat()}"
         fresh[key] = seen.get(key) or now.isoformat(timespec="seconds")
@@ -189,14 +189,21 @@ def come_back(kit, now=None, jobs=None):
             waited = now - dt.datetime.fromisoformat(fresh[key]) >= dt.timedelta(minutes=10)
         except ValueError:
             waited = False
-        if waited and ready is None:
-            ready = r
+        if waited:
+            waiting.append(r)
     if fresh != seen:
         kit_save.as_json(p, fresh, 0o600)
-    if not ready or kit_runs.in_the_way(kit, ready["mode"]):
-        return ""
-    n = claim(kit, ready["mode"], now.date(), now)
-    if not n:
+    # 1.9.10 (X13): the first that can be started, in the order they were due, and one at a time. Only the earliest was looked at, so
+    # a morning run that had used up its tries kept the open run, still worth having, from ever being tried.
+    ready = n = None
+    for r in waiting:
+        if kit_runs.in_the_way(kit, r["mode"]):
+            continue
+        n = claim(kit, r["mode"], now.date(), now)
+        if n:
+            ready = r
+            break
+    if not ready:
         return ""
     ok, why = start(ready)
     tried(kit, ready["mode"], now.date(), n, now, ok, why)

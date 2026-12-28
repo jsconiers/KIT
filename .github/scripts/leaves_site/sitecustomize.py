@@ -39,6 +39,38 @@ def _wanted():
     return base.startswith("kit") or base in ("todo", "doctor.py", "deliver.py", "dashboard.py", "run_alerts.py", "guard_check.py", "life_dashboard.py") or "/shared/" in full or "/platform/" in full or "/bin/" in full
 
 
+def _carry():
+    """A program started with surroundings of its own is still heard (1.9.10). A test that gives a child its own PYTHONPATH, or a
+    clean environment, took this folder off the path, and the child ran unheard: one test did. Every start made from Python has
+    this folder put back at the front of the child's PYTHONPATH, and the log's name with it."""
+    try:
+        import subprocess
+    except Exception:                                     # noqa: BLE001
+        return
+    here, made = os.path.dirname(os.path.abspath(__file__)), subprocess.Popen.__init__
+    if getattr(made, "_leaves", False):
+        return
+
+    def init(self, *a, **k):
+        env = k.get("env")
+        if env is not None:
+            try:
+                env = dict(env)
+                parts = [x for x in str(env.get("PYTHONPATH") or "").split(os.pathsep) if x]
+                if here not in parts:
+                    env["PYTHONPATH"] = os.pathsep.join([here] + parts)
+                env.setdefault("LEAVES_TRACE_LOG", _LOG)
+                k["env"] = env
+            except Exception:                             # noqa: BLE001
+                pass
+        return made(self, *a, **k)
+    init._leaves = True
+    subprocess.Popen.__init__ = init
+
+
+if _LOG:
+    _carry()
+
 if _wanted():
     _ev, _st = [], {"code": None, "raised": None, "crash": None, "on": True}
     _seen = {}                                            # each file this run changed: how it was first found, and the worst it was found since

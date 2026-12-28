@@ -73,8 +73,9 @@ else:
           "the two mistakes in the line a test checks are noticed, and the two in the line nothing checks aren't", (r.stdout[-900:], r.stderr[-300:]))
     check(rows.get("shared/other.py", {}).get("tried") == 0 and [m["green"] for m in rows.get("shared/other.py", {}).get("missed", [])] == [[]], "a new file no test names is listed as that, with nothing run", rows.get("shared/other.py"))
     notes = (tmp / "m.md").read_text() if (tmp / "m.md").exists() else ""
-    check(notes.startswith("### Mistakes on purpose\n\n4 small mistakes put into the lines changed since v0.1.0, one at a time: a test noticed 2.") and "No test noticed these 3:" in notes
-          and "- `shared/small.py` line 10: == became != (`return n == 3`)" in notes and "- `shared/other.py` line 2: and became or (`return a and b`): no test names this file" in notes,
+    check(notes.startswith("### Mistakes on purpose\n\n5 small mistakes planned for the lines changed since v0.1.0, one at a time: 2 a test noticed; 2 ran against a test that stayed green; "
+                           "1 had no test to run against.") and "No test noticed these 2:" in notes and doc.get("endings", {}).get("adds_up") is True and doc["endings"]["planned"] == 5
+          and "- `shared/small.py` line 10: == became != (`return n == 3`)" in notes and "tried against nothing" in notes and "- `shared/other.py` line 2: and became or" in notes.split("tried against nothing")[1],
           "the part for the notes counts them and names each one no test noticed", notes)
     check((R / "shared/small.py").read_text().count("n == 3") == 1 and "n < 1" in (R / "shared/small.py").read_text() and sh(GIT, "status", "--porcelain").stdout.count("\n") == 2,
           "the clone itself is as it was: the mistakes went into a copy", sh(GIT, "status", "--porcelain").stdout)
@@ -140,9 +141,9 @@ else:
     r = sh(sys.executable, "shared/bin/kit-release", "mistakes", "--minutes", "2", "--write", "--repo", str(R))
     log = (R / "CHANGELOG.md").read_text()
     check(r.returncode == 0 and log.count("### Mistakes on purpose") == 1 and log.index("### Added") < log.index("### Mistakes on purpose") < log.index("## [0.1.0]") and "- The first one." in log
-          and "a test noticed 2" in log, "--write puts it under Unreleased, after what changed and before the release below", log)
+          and "2 a test noticed" in log, "--write puts it under Unreleased, after what changed and before the release below", log)
     sh(sys.executable, "shared/bin/kit-release", "mistakes", "--minutes", "2", "--write", "--repo", str(R))
-    check((R / "CHANGELOG.md").read_text().count("### Mistakes on purpose") == 1 and (R / "CHANGELOG.md").read_text().count("No test noticed these 3") == 1, "tried again, the part is replaced, not said twice")
+    check((R / "CHANGELOG.md").read_text().count("### Mistakes on purpose") == 1 and (R / "CHANGELOG.md").read_text().count("No test noticed these 2") == 1, "tried again, the part is replaced, not said twice")
     sh(GIT, "add", "-A")
     sh(GIT, "commit", "-q", "-m", "the release's work")
     r = sh(sys.executable, "shared/bin/kit-release", "0.2.0", "--dry-run", "--no-zip", "--repo", str(R))
@@ -281,7 +282,7 @@ def morning(kit, d, start="07:47:10", end="07:54:10", rc=0, ahead=None, after=12
 
 
 home, kit = new_kit()
-put(kit / ".install/VERSION.json", {"version": "1.9.8", "commit": "abc", "installed": "2026-12-10 21:10", "history": [{"version": "1.9.7", "commit": "x", "installed": "2026-11-28 09:00"}]})
+put(kit / ".install/VERSION.json", {"version": "1.9.8", "commit": "abc", "installed": "2026-12-10 06:10", "history": [{"version": "1.9.7", "commit": "x", "installed": "2026-11-28 09:00"}]})
 day0 = dt.date(2026, 12, 1)
 for i in range(16):
     d = day0 + dt.timedelta(days=i)
@@ -308,7 +309,7 @@ rc, out, err = run(home, "kit-reliability", "mornings", "--release", "1.9.3", to
 check(rc == 1 and "no record of when 1.9.3 was installed" in err and "--since DATE" in err, "a release this Kit has no install day for asks for the day", out + err)
 # the model's part no shorter: what to try
 home, kit = new_kit()
-put(kit / ".install/VERSION.json", {"version": "1.9.8", "commit": "abc", "installed": "2026-12-10 21:10"})
+put(kit / ".install/VERSION.json", {"version": "1.9.8", "commit": "abc", "installed": "2026-12-10 06:10"})
 for i in range(16):
     d = day0 + dt.timedelta(days=i)
     late = d >= dt.date(2026, 12, 10)
@@ -356,7 +357,7 @@ rc, out, err = run(home, "kit-expiry", "move", "--yes")
 rows = {i["name"]: i for i in json.loads((kit / "expiry.json").read_text())["items"]}
 check(rc == 0 and not any("cost" in i for i in rows.values()) and json.loads(amounts.read_text())["expiry.json"]["items"] == {"Domain": {"cost": 20.0}, "Licence": {"cost": 250}, "Gym": {"cost": 40.0}}
       and "The year: $310" in run(home, "kit-expiry", "year")[1], "your yes moves them all, and nothing is lost on the way", (rows, amounts.read_text(), out + err))
-check("\nDone. Kit moved what 2 renewals cost to money/amounts.json" in out and "(Said once.)" not in out and out.rstrip().endswith("The list as it was is the copy kept beside it (expiry.json.prev)."),
+check("\nDone. Kit moved what 2 renewals cost to money/amounts.json" in out and "(Said once.)" not in out and out.rstrip().endswith("The list as it was is kept with them, as money/expiry.json.before-move."),
       "and says what it did in the words of a thing you asked for, not of a notice said once (a mistake put here on purpose went unnoticed)", out)
 rc, out, err = run(home, "kit-update", "--moves")
 check(rc == 0 and out.startswith("Nothing waits:") and "Moved on your yes:\n  01-Dec-2026: what 2 renewals cost, from expiry.json to money/amounts.json" in out, "after which nothing waits, and the yes is on record with its day", out + err)

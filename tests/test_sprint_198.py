@@ -418,7 +418,7 @@ check(got == [("Hall 10", ["hall 10", "HALL  10"], "the same time and place"), (
 for a, b, want in (("+1 (404) 555-0142", "4045550142", "one number, written two ways"), ("4045550142", "4045550142", "one number"), ("Pat@" + "Example.com", "pat@example.com", "one address"),          # in two pieces: only example.com, spelled so, is an address the public copy may hold
                    ("4045550142", "4045550143", ""), ("pat@example.com", "4045550142", ""), ("", "", "")):
     check(kit_same.people(a, b) == want, f"people: {a!r} and {b!r}", kit_same.people(a, b))
-check(kit_unreplied.key is kit_same.person and kit_same.person("+1 404 555 0142") == "4045550142", "the texts' reader uses the one rule", "")
+check(kit_unreplied.key is kit_same.person and kit_same.person("+1 404 555 0142") == kit_same.person("4045550142") == "+14045550142", "the texts' reader uses the one rule", "")
 # a person's two conversations, read as one, and the screen says why
 import sqlite3  # noqa: E402
 chat = tmp / "texts" / "chat.db"
@@ -458,7 +458,7 @@ for what, a, b, want in (("one number", ev(id="x1"), ev(id="x1", e=T + dt.timede
 # invitations
 inv = lambda **kw: dict({"title": "Sync", "start": "2026-12-22T10:00:00", "attendees": ["a", "b", "c"], "organizer": "Ana <ana@example.com>"}, **kw)  # noqa: E731
 check(kit_same.series(inv(series="S1")) == (("series", "S1", "sync"), "the calendar says they're one series") and kit_same.series(inv(recurring=True, id="R9|2026-12-22"))[0] == ("series", "R9", "sync")
-      and kit_same.series(inv()) == (("title", "sync", "ana"), "one title, from one sender") and kit_same.series(inv(organizer="Bo <bo@example.com>"))[0] != kit_same.series(inv())[0]
+      and kit_same.series(inv()) == (("title", "sync", "ana@example.com"), "one title, from one sender") and kit_same.series(inv(organizer="Bo <bo@example.com>"))[0] != kit_same.series(inv())[0]
       and kit_purpose.series_of(inv(series="S1")) == ("series", "S1", "sync"), "invitations: the series by the calendar's own word, else the title and who sent it", "")
 rows = kit_purpose.rows_of([inv(series="S1"), inv(series="S1", start="2026-12-29T10:00:00"), inv(title="Quick call", organizer="Bo <bo@example.com>")], dt.date(2026, 12, 20))
 check([(r["title"], len(r["dates"]), r["joined"]) for r in rows] == [("Sync", 2, "the calendar says they're one series"), ("Quick call", 1, "")], "a row that stands for several dates says why they're one", rows)
@@ -537,7 +537,8 @@ check(rc == 0 and err == "" and "01-Mar Domain, $18" in out, "the second run tha
 rc, out, err = run(home, "kit-expiry", "move", "--yes")
 check(rc == 0 and "Kit moved what 2 renewals cost to money/amounts.json" in out and "cost" not in (kit / "expiry.json").read_text() and held()["expiry.json"]["items"] == {"Domain": {"cost": 18.5}, "Licence": {"cost": 250}},
       "your yes moves them: the list has no costs left, and none was lost", out + err + (kit / "expiry.json").read_text())
-check((kit / "expiry.json.prev").exists() and json.loads((kit / "expiry.json.prev").read_text()) == OLD_EXPIRY, "the list as it was is the copy kept beside it")
+check(json.loads((kit / "money/expiry.json.before-move").read_text()) == OLD_EXPIRY and "cost" not in (kit / "expiry.json.prev").read_text(),
+      "the list as it was is kept behind the closed folder, and the copy beside the list has no costs (1.9.10: it had them all)")
 rc, out, err = run(home, "kit-expiry", "year")
 check(rc == 0 and err == "" and "01-Mar Domain, $18" in out and not (kit / ".install/state/amounts-moved.json").exists(), "and nothing more is said", err)
 rc, out, err = run(home, "kit-lent", "returns")

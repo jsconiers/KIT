@@ -88,9 +88,26 @@ def joined(things, key):
 
 # ---------- people ----------
 
+HOME_CODE = "1"      # the country a number written without one is in (1.9.10): a local number and the same one with this code are one person
+
+
 def person(handle):
+    """A number or an address as the one person it reaches. A country code that was written is kept (1.9.10, W11): the last ten digits
+    alone made +44 20 7946 0958 and +1 207 946 0958 one person, and a reply to one hid a question from the other. A number with no
+    code is taken to be in the home country, so the local and the international way of writing one number still meet."""
     handle = str(handle or "").strip()
-    return handle.lower() if "@" in handle else re.sub(r"\D", "", handle)[-10:]
+    if "@" in handle:
+        return handle.lower()
+    d = re.sub(r"\D", "", handle)
+    if not d:
+        return ""
+    if handle.startswith("+"):
+        return "+" + d
+    if handle.startswith("00") and len(d) > 11:
+        return "+" + d[2:]
+    if len(d) == 10 + len(HOME_CODE) and d.startswith(HOME_CODE):
+        return "+" + d
+    return "+" + HOME_CODE + d if len(d) == 10 else d
 
 
 def people(a, b):
@@ -110,6 +127,8 @@ def events(a, b):
         return "the calendar gives them one number"
     if a["organizer"] and b["organizer"] and a["organizer"] != b["organizer"]:
         return ""
+    if a.get("organizer_email") and b.get("organizer_email") and a["organizer_email"] != b["organizer_email"]:
+        return ""                                         # one name shown by two addresses is two people (1.9.10, W10)
     if a["e"] == b["e"]:
         return "one title, start and end" + ("" if a.get("calendar") == b.get("calendar") else ", on two calendars")
     return f"one title and start; one ends at {min(a['e'], b['e']):%H:%M} and the other at {max(a['e'], b['e']):%H:%M}, and the longer is kept"
@@ -123,7 +142,11 @@ def series(ev):
     title = str(ev.get("title") or ev.get("subject") or "").strip().lower()
     if own:
         return ("series", own, title), "the calendar says they're one series"
-    return ("title", title, str(ev.get("organizer") or "").split("<")[0].strip().lower()), "one title, from one sender"
+    o = ev.get("organizer")
+    who = str((o.get("name") or o.get("email") or "") if isinstance(o, dict) else o or "")
+    at = re.search(r"[\w.+-]+@[\w.-]+\w", " ".join([str(ev.get("organizer_email") or ""), str(o.get("email") or "") if isinstance(o, dict) else str(o or "")]))
+    # 1.9.10 (W10): the sender's address before the name they show. Two people who both show as "Sam Lee" were one sender, and the second got no question.
+    return ("title", title, at.group(0).lower() if at else who.split("<")[0].strip().lower()), "one title, from one sender"
 
 
 # ---------- bookings ----------
@@ -154,11 +177,12 @@ def written(text, small=()):
     return out
 
 
-def alike(a, b, things, small=()):
+def alike(a, b, things, small=(), beside=()):
     """Two notes of one problem: the same thing named AND the same trouble with it (1.9.7, for the notes on a car). Half the words of the
     shorter note used to be enough, so "Brake noise" joined "Engine noise", and "Steering wheel shakes" joined "Steering is heavy". A
     note that names no thing goes by its other words, and one with nothing but a thing by the thing. The answer is the reason, in A's
-    own words, or ""."""
+    own words, or "". BESIDE is the words that say where on the thing or in what conditions (1.9.10, W15): they aren't the trouble, so
+    "Left brake squeals" and "Left brake sticks" share a place and are two problems, as are a noise when hot and a stall when hot."""
     said = written(a, small)
     x, y = set(said), words(b, small)
     if not x or not y:
@@ -166,6 +190,9 @@ def alike(a, b, things, small=()):
     if x == y:
         return "the same words"
     show = lambda stems: _list(sorted(said[s] for s in stems))      # noqa: E731
+    beside = set(beside)
+    if (x - beside) and (y - beside):                       # where and when are left out of it, unless a note says nothing else
+        x, y = x - beside, y - beside
     px, py, tx, ty = x & things, y & things, x - things, y - things
     if px or py:                                            # a thing is named: it has to be the same thing
         if not px & py:

@@ -32,6 +32,13 @@
                                                  listened to: only read, wrote its records, wrote elsewhere, started a program
                                                  that can send, or never seen. Then the rules another of yours already covers,
                                                  and the rules for a way of asking no command has now. It changes nothing
+  kit-permissions offer [--all] [--json] [--brief]
+                                                 what an update brought for your settings (1.9.10): Kit's ask rules that aren't
+                                                 on your ask list and the reading forms that still ask first, the ones new
+                                                 since you last looked, each with what it changes and whether its command writes
+  kit-permissions offer --add N[,N...] [--yes] | --no N[,N...] | --declined | --again N[,N...]
+                                                 add the ones you choose, after a copy of settings.json (never in a scheduled
+                                                 run); keep a no; see the no's again. Nothing is offered twice
   kit-permissions tidy [--all] [--json]          your allow list read over (1.9.5): rules another one already covers, rules
                                                  for a command that's gone, and many that one could stand for, with what
                                                  that one would let through besides. Suggestions: it can't change a rule
@@ -529,6 +536,10 @@ def main(argv):
         import kit_desk
         import kit_permreading
         return kit_desk.call("kit-permissions", kit_permreading.cmd, argv[1:])
+    if argv[:1] == ["offer"]:                                  # 1.9.10
+        import kit_desk
+        import kit_permoffer
+        return kit_desk.call("kit-permissions", kit_permoffer.cmd, argv[1:])
     if argv[:1] == ["evidence"]:                               # 1.9.9
         import kit_desk
         import kit_permevidence

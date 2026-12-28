@@ -19,12 +19,13 @@ projects), and create or update them, each change approved by you.
                               slipped, are overdue, or come due in 14 days, and what else changed since last
                               week's snapshot (--save keeps this week's in briefs/ppmx/). Read only. On
                               Mondays the morning brief has it when PPMX_PULSE="on"
-  kit-ppmx still [--weeks 3] [--brief] [--json]
+  kit-ppmx still [--weeks 3] [--brief] [--line] [--json]
                               reported fine, and nothing moved (1.9.8): open projects that were never at risk in
                               the last weeks' snapshots while their status, progress, finish date and every key
                               date read the same in each, and nothing moved here either: no document in the
                               library folder tied to it, no to-do or ticket that names it. From what Kit saved;
-                              PPM Express isn't asked. Read only
+                              PPM Express isn't asked. Read only. --line (1.9.10) is the one line Monday's pulse
+                              carries: how many, and the portfolio and the manager with the most of them
   kit-ppmx actions [FILE] [--project ID|NAME]
                               meeting actions into PPM Express: from minutes (or briefs/pending-actions.md),
                               propose a task to create or update for each action, and save the proposals.
@@ -229,6 +230,14 @@ def call(settings, token, name, args, tables=None, via="kit-ppmx call"):
     return not res["isError"], res["content"][0]["text"]
 
 
+
+def token_note(expires, today):
+    """What to say of a token's last day, or "": from fourteen days before it, and "today" on the day and after."""
+    if expires and expires - today <= datetime.timedelta(days=14):
+        return (f"  note: the token expires {'today' if expires <= today else 'within two weeks'}; "
+                "create a new one in PPM Express > Automation")
+    return ""
+
 def cmd_check(env):
     got = ready(env)
     if not got:
@@ -253,10 +262,9 @@ def cmd_check(env):
         print("  changes: the token's scopes allow them; Claude Code asks before each one")
     else:
         print("  changes: the token has no write scopes, so PPM Express will refuse them; reading works")
-    expires = day(tok.get("expirationDate"))
-    if expires and expires - kit_day.today() <= datetime.timedelta(days=14):
-        print(f"  note: the token expires {'today' if expires <= kit_day.today() else 'within two weeks'}; "
-              "create a new one in PPM Express > Automation")
+    note = token_note(day(tok.get("expirationDate")), kit_day.today())
+    if note:
+        print(note)
     if settings.codes_file:
         try:
             load_codes(settings.codes_file)
@@ -550,6 +558,13 @@ def cmd_pulse(env, argv):
     elif a.brief:
         print(title)
         print("\n".join(pulse_mod.lines(rep)))
+        try:                                              # 1.9.10: and the projects that haven't moved, added up, in one line
+            import kit_still
+            line = kit_still.most_line(kit_still.find(kit_still.snapshots(WORK_DIR), 3, today, KIT, project_map()))
+            if line:
+                print(line)
+        except Exception:                                 # noqa: BLE001 - quiet: the pulse is said whether or not this can be
+            pass
     else:
         print(f"{title}, {pulse_mod.fmt_day(today.isoformat())}"
               + (f" (scope: {raw})" if raw.lower() != "all" else ""))

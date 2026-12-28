@@ -52,7 +52,7 @@ def load(write=False):
 
 
 def save(d):
-    desk.save(DATA, kit_amounts.part(desk.kit(), "lent.json", d), PROG)
+    kit_amounts.save(desk.kit(), "lent.json", d, lambda out: desk.save(DATA, out, PROG))
 
 
 def amounts_moved(brief=False):
@@ -83,13 +83,16 @@ def cmd_move(argv):
         return 0
     print(f"{desk.plural(len(names), 'amount')} you're owed or were refunded {'is' if len(names) == 1 else 'are'} kept in lent.json, beside the names and dates: " + ", ".join(names) + ".")
     print("They'd move to money/amounts.json, a folder texted questions and chats can't read. The names and dates stay, and every command shows the amounts as before.")
+    twice = kit_amounts.clashes("lent.json", raw)
+    if twice:
+        raise desk.Fail(f"nothing was moved: rows of lent.json share a number or have none ({', '.join(twice)}), and an amount is kept by its row's number. Give each its own first")
     if not yes:
         print(f"Nothing was moved. `{PROG} move --yes` moves them.")
         return 0
     if kit_amounts.unattended():
         raise desk.Fail("a scheduled run doesn't move a record: say it in a session")
     n = kit_amounts.settle(desk.kit(), "lent.json", DATA, lambda: save(load(True)))
-    print("Done. " + kit_amounts.said(0, n, once=False) + " The list as it was is the copy kept beside it (lent.json.prev).")
+    print("Done. " + kit_amounts.said(0, n, once=False) + " The list as it was is kept with them, as money/lent.json.before-move.")
     return 0
 
 

@@ -60,6 +60,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import sys
 import re
 import sqlite3
 
@@ -267,6 +268,19 @@ class FolderTransport:
         if old and isinstance(old.get("chain"), list) and not verify_chain(old):
             chain = extend_chain(old["chain"], old.get("files") or {}, files)
         else:
+            if old and isinstance(old.get("chain"), list):
+                # 1.9.10 (No. 58): this Kit's own history is damaged. A new one was started without a word here, while the other
+                # Kits were warned. The damaged manifest is kept beside the new one, and the owner is told.
+                kept = mpath.with_name(f"{mpath.stem}.damaged-{kr.now_iso()[:19].replace(':', '').replace('-', '')}{mpath.suffix}")
+                try:
+                    kit_save.data(kept, mpath.read_bytes(), 0o600)
+                except OSError:
+                    kept = None
+                problems = verify_chain(old)
+                why = problems[0] if problems else "it doesn't follow"
+                OWN_CHAIN.append(f"this Kit's own history in the shared folder was damaged ({why}), so a new one was started"
+                                 + (f"; the damaged one is kept as {kept.name}" if kept else "; the damaged one couldn't be kept"))
+                print("kit: " + OWN_CHAIN[-1], file=sys.stderr)
             chain = extend_chain([], {}, files)   # first chain (or a manifest from before chains)
         self._guard_own(mpath)
         atomic_write(mpath, json.dumps({"kit_id": self.kit_id, "updated": kr.now_iso(), "files": files,
@@ -629,6 +643,10 @@ def sources(kit=KIT):
     return [FolderTransport(s["outbox"], s["kit_id"], "outbox")]
 
 
+PARTIAL = ("file", "chain", "syncing", "conflict", "tampered", "unverified")     # a warning of these kinds means a Kit's folder wasn't read whole
+OWN_CHAIN = []           # what finish() found wrong with this Kit's own history, for the command to say (1.9.10)
+
+
 def team_retention(kit=None):
     """(older_than_days or None, holds dict) for cached team records: the "team_cache" rule in
     retention.json and the legal holds kit-retention keeps. Unreadable files mean keep everything
@@ -715,13 +733,24 @@ class Cache:
                                              f"(had {known[0]} entries, head {known[1][:12]}; now {seq}): "
                                              "its history was replaced"))
                     self.db.execute("INSERT OR REPLACE INTO chain_heads VALUES (?,?,?,?)", (t.origin, kit, seq, head))
-                read_kits = t.kits()
-                for (rid,) in self.db.execute(
-                        f"SELECT id FROM records WHERE origin = ? AND kit_id IN ({','.join('?' * len(read_kits))})",
+                # 1.9.10 (review of 27-Dec-2026, Nos. 55 and 56): a record goes only when its Kit's folder was read in full, and never
+                # one in a project on legal hold. One file that couldn't be read, or a broken history, used to take that Kit's
+                # cached records with it; and they went without a look at the holds.
+                partial = {str(w[1]).split("/")[0] for w in warnings if w[0] in PARTIAL}
+                read_kits = [k for k in t.kits() if k not in partial]
+                holds = team_retention()[1]
+                for rid, project in self.db.execute(
+                        f"SELECT id, project FROM records WHERE origin = ? AND kit_id IN ({','.join('?' * len(read_kits))})",
                         (t.origin, *read_kits)).fetchall() if read_kits else []:
-                    if rid not in seen:
-                        self.db.execute("DELETE FROM records WHERE id = ?", (rid,))
-                        counts["removed"] += 1
+                    if rid in seen:
+                        continue
+                    if holds and ("all" in holds or project in holds):
+                        counts["held"] = counts.get("held", 0) + 1
+                        continue
+                    self.db.execute("DELETE FROM records WHERE id = ?", (rid,))
+                    counts["removed"] += 1
+                for k in sorted(partial & set(t.kits())):
+                    all_warnings.append(("kept", k, "its folder wasn't read in full, so the records Kit already had from it are kept as they were"))
             self.db.execute("DELETE FROM warnings")
             self.db.executemany("INSERT INTO warnings VALUES (?,?,?,?)", [(*w, now) for w in all_warnings])
             self.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_sync', ?)", (now,))

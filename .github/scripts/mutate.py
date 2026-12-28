@@ -143,9 +143,26 @@ def run_test(copy, name, timeout):
     env.pop("KIT_DIR", None)
     try:
         r = subprocess.run(cmd, cwd=str(copy), capture_output=True, text=True, errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL)
-        return r.returncode == 0
+        LAST[0] = "ok" if r.returncode == 0 else "failed"
     except subprocess.TimeoutExpired:
-        return False
+        LAST[0] = "timeout"                                # not a test noticing anything: its own ending (1.9.10)
+    return LAST[0] == "ok"
+
+
+LAST = [""]                  # how the last test run ended: ok, failed or timeout
+ENDINGS = (("noticed", "a test noticed"), ("missed", "ran against a test that stayed green"), ("no_test", "had no test to run against"), ("timed_out", "ran out of time in a test"),
+           ("invalid", "couldn't be made without breaking the file"), ("untried", "weren't tried in the time"))
+
+
+def tally(report, untried, planned):
+    """How each planned mistake ended, and whether that adds up to the plan (1.9.10; the 1.9.9 review's X42). The notes of 1.9.9 said
+    32 were tried and 22 noticed, and listed eleven as missed: the eleventh had no test to be tried against, and was written among
+    the ones a test had failed to notice."""
+    out = {"noticed": sum(r["noticed"] for r in report), "missed": sum(len([m for m in r["missed"] if m["green"]]) for r in report),
+           "no_test": sum(len([m for m in r["missed"] if not m["green"]]) for r in report), "timed_out": sum(len(r.get("timed_out", [])) for r in report),
+           "invalid": sum(r.get("invalid", 0) for r in report), "untried": untried}
+    out["planned"], out["adds_up"] = planned, sum(out.values()) == planned
+    return out
 
 
 def changed_since(ref):
@@ -180,16 +197,31 @@ def changed_since(ref):
     return {f: lines for f, lines in sorted(out.items()) if code(f)}
 
 
-def notes(report, tried, noticed, untried, minutes, ref):
-    """The part of a release's notes that says what no test noticed (Markdown)."""
+def notes(report, tried, noticed, untried, minutes, ref, planned=None):
+    """The part of a release's notes that says what no test noticed (Markdown). Each ending is counted on its own, and the counts
+    add up to what was planned (1.9.10)."""
     where = f"the lines changed since {ref}" if ref else "the files named"
+    t = tally(report, untried, planned if planned is not None else 0)
+    if planned is None:
+        t["planned"] = sum(v for k, v in t.items() if k not in ("planned", "adds_up"))
+        t["adds_up"] = True
+    parts = [f"{t[k]} {words}" for k, words in ENDINGS if t[k]]
     out = ["### Mistakes on purpose", "",
-           f"{tried} small mistake{'' if tried == 1 else 's'} put into {where}, one at a time" + (f", for {minutes:g} minutes" if minutes else "")
-           + f": a test noticed {noticed}." + (f" {untried} more weren't tried in the time." if untried else "")]
-    missed = [(r["file"], m) for r in report for m in r["missed"]]
+           f"{t['planned']} small mistake{'' if t['planned'] == 1 else 's'} planned for {where}, one at a time" + (f", for {minutes:g} minutes" if minutes else "")
+           + ": " + ("; ".join(parts) if parts else "none was tried") + "."
+           + ("" if t["adds_up"] else f" (These don't add up to the {t['planned']} planned: the count is wrong somewhere.)")]
+    missed = [(r["file"], m) for r in report for m in r["missed"] if m["green"]]
     if missed:
         out += ["", f"No test noticed {'this one' if len(missed) == 1 else 'these ' + str(len(missed))}: either the line doesn't matter, or nothing checks what it does.", ""]
-        out += [f"- `{f}` line {m['line']}: {m['what']} (`{m['code'][:100].replace('`', chr(39))}`)" + ("" if m["green"] else ": no test names this file") for f, m in missed]
+        out += [f"- `{f}` line {m['line']}: {m['what']} (`{m['code'][:100].replace('`', chr(39))}`)" for f, m in missed]
+    bare = [(r["file"], m) for r in report for m in r["missed"] if not m["green"]]
+    if bare:
+        out += ["", f"No test names the file, so {'this one was' if len(bare) == 1 else 'these ' + str(len(bare)) + ' were'} tried against nothing:", ""]
+        out += [f"- `{f}` line {m['line']}: {m['what']}" for f, m in bare]
+    slow = [(r["file"], m) for r in report for m in r.get("timed_out", [])]
+    if slow:
+        out += ["", "A test ran out of time on " + ("this one" if len(slow) == 1 else f"these {len(slow)}") + ", which isn't the same as noticing it:", ""]
+        out += [f"- `{f}` line {m['line']}: {m['what']} ({', '.join(m['tests'])})" for f, m in slow]
     return "\n".join(out) + "\n"
 
 
@@ -198,6 +230,7 @@ def main(argv):
     ap.add_argument("files", nargs="*")
     ap.add_argument("--since", metavar="REF")
     ap.add_argument("--minutes", type=float, default=0)
+    ap.add_argument("--hours", type=float, default=0, help="the same in hours, for a night's run (1.9.10)")
     ap.add_argument("--per-file", type=int, default=20)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--tests", type=int, default=6)
@@ -208,6 +241,7 @@ def main(argv):
     ap.add_argument("--notes")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args(argv)
+    a.minutes = a.minutes or a.hours * 60
     times = read_times(a.times) if a.times else {}
     only = changed_since(a.since) if a.since else None
     fresh = new_tests(a.since) if a.since else set()
@@ -316,7 +350,7 @@ def main(argv):
                 mine = pick(f)
                 good = [t for t in mine if passes(t)]
                 good.sort(key=lambda t: (t not in fresh, base[t][1]))      # the release's own, then the quickest: a mistake that's noticed is noticed sooner
-                row = rows[rel] = {"file": rel.as_posix(), "places": f["n"], "tried": 0, "noticed": 0, "missed": [], "tests": good, "left_out": [t for t in mine if t not in good]}
+                row = rows[rel] = {"file": rel.as_posix(), "places": f["n"], "tried": 0, "noticed": 0, "missed": [], "timed_out": [], "invalid": 0, "tests": good, "left_out": [t for t in mine if t not in good]}
                 print(f"\n{rel.as_posix()}: {len(f['chosen'])} of {f['n']} places, against {', '.join(good) or 'no test that names it'}"
                       + (f" (already failing, left out: {', '.join(row['left_out'])})" if row["left_out"] else ""), flush=True)
             good = [t for t in near(f, s[0]) if t not in row["tests"] and passes(t)] + row["tests"]      # while the copy is still unchanged
@@ -327,13 +361,25 @@ def main(argv):
             try:
                 (copy / rel).write_text(mutate(src, s), encoding="utf-8")
             except SyntaxError:
+                row["invalid"] += 1
                 continue
             row["tried"] += 1
-            by = next((t for t in good if not run_test(copy, t, a.timeout)), None)
+            by, slow = None, []
+            for t in good:
+                if run_test(copy, t, a.timeout):
+                    continue
+                if LAST[0] == "timeout":
+                    slow.append(t)
+                    continue
+                by = t
+                break
             (copy / rel).write_text(src, encoding="utf-8")
             if by:
                 row["noticed"] += 1
                 print(f"  noticed  {rel.name} line {s[0]}: {s[4]} ({by})", flush=True)
+            elif slow:
+                row["timed_out"].append({"line": s[0], "what": s[4], "code": line[:120], "tests": slow})
+                print(f"  TIMED OUT {rel.name} line {s[0]}: {s[4]} ({', '.join(slow)})", flush=True)
             else:
                 row["missed"].append({"line": s[0], "what": s[4], "code": line[:120], "green": good})
                 print(f"  MISSED   {rel.name} line {s[0]}: {s[4]}: {line[:120]}", flush=True)
@@ -347,7 +393,9 @@ def main(argv):
     for r in report:
         for m in r["missed"]:
             print(f"  {r['file']}:{m['line']}: {m['what']}: {m['code']}" + (f"   [green: {', '.join(m['green'])}]" if m["green"] else "   [no test names this file]"))
-    doc = {"seed": a.seed, "tried": tried, "noticed": noticed, "untried": untried, "files": report}
+    doc = {"seed": a.seed, "tried": tried, "noticed": noticed, "untried": untried, "files": report, "endings": tally(report, untried, len(turns))}
+    said = doc["endings"]
+    print("Of the " + str(said["planned"]) + " planned: " + "; ".join(f"{said[k]} {w}" for k, w in ENDINGS) + "." + ("" if said["adds_up"] else " THESE DON'T ADD UP."))
     if a.since:
         doc["since"] = a.since
         head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -358,7 +406,7 @@ def main(argv):
     if a.json:
         pathlib.Path(a.json).write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
     if a.notes:
-        pathlib.Path(a.notes).write_text(notes(report, tried, noticed, untried, a.minutes, a.since), encoding="utf-8")
+        pathlib.Path(a.notes).write_text(notes(report, tried, noticed, untried, a.minutes, a.since, len(turns)), encoding="utf-8")
     return 0
 
 

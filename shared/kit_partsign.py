@@ -23,7 +23,7 @@ arrives. Work content: its ledger is in the project's folder beside signoffs.md,
         documents and projects, and the reasons given, as a change to propose to the template
 
   sections(blocks)          [{"title", "key", "sha", "words"}]: a section is a heading and what's under it, down to the next heading
-  stand(rows, secs, role)   {"approved", "changed", "fixed", "unfixed", "new", "gone"} for one role's rulings against a file's sections
+  stand(rows, secs, role)   {"approved", "changed", "fixed", "unfixed", "conflict", "new", "gone"} for one role's rulings against a file's sections
   by_section(so, proj)      [{"document", "version", "file", "roles", "consent": [sections], "discuss": [{"section", "why"}]}]
   returned(ledgers)         [{"section", "returned", "ruled", "documents", "projects", "reasons": [(reason, times)]}], most returned first
 
@@ -124,15 +124,28 @@ def stand(rows, secs, doc, role):
     last = latest(rows, doc, role)
     by_key, by_sha = {s["key"]: s for s in secs}, {}
     for s in secs:
-        by_sha.setdefault(s["sha"], s)
-    res, used = {"approved": [], "changed": [], "fixed": [], "unfixed": [], "new": [], "gone": []}, set()
+        by_sha.setdefault(s["sha"], []).append(s)
+    res, used = {"approved": [], "changed": [], "fixed": [], "unfixed": [], "conflict": [], "new": [], "gone": []}, set()
+    # 1.9.10 (X35): a ruling follows its words to a new heading only one to one. Two sections with the same words, one approved and one
+    # returned, both fit the one section that replaced them, and the agenda took the approval.
+    moved = {}
+    for key, r in last.items():
+        if key not in by_key:
+            moved.setdefault(r["sha"], []).append(r)
     for key, r in last.items():
         s = by_key.get(key)
         if s is None and r["sha"] in by_sha:
-            other = by_sha[r["sha"]]                      # the same words under a new heading
-            if other["key"] not in last:
-                s = other
-            elif last[other["key"]]["sha"] == r["sha"]:
+            fresh = [x for x in by_sha[r["sha"]] if x["key"] not in last]      # the same words under a new heading
+            if fresh and (len(fresh) > 1 or len(moved[r["sha"]]) > 1):
+                for x in fresh:
+                    if x["key"] not in used:
+                        used.add(x["key"])
+                        res["conflict"].append({"section": x["title"], "sha": x["sha"], "version": r["version"], "date": r["date"], "why": "", "was": "",
+                                                "then": [f"{m['section']} ({m['verdict']})" for m in moved[r["sha"]]]})
+                continue
+            if fresh:
+                s = fresh[0]
+            elif any(last[x["key"]]["sha"] == r["sha"] for x in by_sha[r["sha"]]):
                 continue                                  # and already ruled on under the new one: this row is its history
         if s is None:
             res["gone"].append({"section": r["section"], "was": r["verdict"], "version": r["version"]})
@@ -143,7 +156,7 @@ def stand(rows, secs, doc, role):
         res[kind].append({"section": s["title"], "sha": s["sha"], "version": r["version"], "date": r["date"], "why": r["why"], "was": r["verdict"], "then": r["section"] if norm(r["section"]) != s["key"] else ""})
     res["new"] = [{"section": s["title"], "sha": s["sha"]} for s in secs if s["key"] not in used]
     place = {s["title"]: i for i, s in enumerate(secs)}
-    for k in ("approved", "changed", "fixed", "unfixed"):
+    for k in ("approved", "changed", "fixed", "unfixed", "conflict"):
         res[k].sort(key=lambda x: place.get(x["section"], 0))     # in the document's own order
     return res
 
@@ -176,10 +189,10 @@ def by_section(so, proj):
         for s in secs:
             why = []
             for role in roles:
-                kind, x = next(((k, x) for k in ("approved", "changed", "fixed", "unfixed") for x in per[role][k] if x["section"] == s["title"]), ("new", {}))
+                kind, x = next(((k, x) for k in ("conflict", "unfixed", "fixed", "changed", "approved") for x in per[role][k] if x["section"] == s["title"]), ("new", {}))
                 need = f" for: {x['why']}" if x.get("why") else ""
                 if kind != "approved":
-                    why.append({"new": f"{role} hasn't ruled on it", "changed": f"{role} approved it as it was in v{x.get('version') or '?'}, and its words have changed since",
+                    why.append({"new": f"{role} hasn't ruled on it", "conflict": f"{role} ruled on these words under more than one heading, {' and '.join(x.get('then') or [])}, so which ruling it carries can't be told", "changed": f"{role} approved it as it was in v{x.get('version') or '?'}, and its words have changed since",
                                 "fixed": f"{role} returned it{need}; it has changed since, so look at it now", "unfixed": f"{role} returned it{need}; not a word has changed"}[kind])
             if why:
                 discuss.append({"section": s["title"], "why": why})
@@ -390,7 +403,7 @@ def cmd(so, argv):
         return 0
     if as_json:
         print(json.dumps({"document": doc, "version": version, "file": f.name, "roles": got}, indent=1))
-        return 0 if all(not (r["changed"] or r["fixed"] or r["unfixed"] or r["new"]) for r in got.values()) else 1
+        return 0 if all(not (r["changed"] or r["fixed"] or r["unfixed"] or r["conflict"] or r["new"]) for r in got.values()) else 1
     need = False
     for role, res in got.items():
         was = sorted({x["version"] for k in ("approved", "changed", "fixed", "unfixed") for x in res[k] if x["version"]})
@@ -403,6 +416,8 @@ def cmd(so, argv):
             for x in res["fixed"]:
                 if x["why"]:
                     print(f"      {x['section']} was returned for: {x['why']}")
+        for x in res["conflict"]:
+            print(f"  {x['section']}: its words were ruled on under more than one heading ({'; '.join(x['then'])}), so no ruling is carried to it. Rule on it again.")
         if res["unfixed"]:
             print(f"  Returned, and not a word changed ({len(res['unfixed'])}): {names(res['unfixed'])}")
         if res["changed"]:

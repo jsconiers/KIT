@@ -370,7 +370,7 @@ def today_lines(day, ctx):
         lines.append("Calendar: " + "; ".join(evs) + (f" (+{len(events) - 8} more)" if len(events) > 8 else ""))
     else:
         lines.append("Calendar: couldn't read it" if events is None else "Calendar: nothing")
-    due = todo_due(day)
+    due = todo_due(day, "text")
     if due:
         lines.append("Due: " + "; ".join(due))
     rc, out, _ = run(tool("kit-dates") + ["--json", "--days", "1" if day == kit_day.today() else "2"])
@@ -391,11 +391,11 @@ def today_lines(day, ctx):
     return lines
 
 
-def owner_items(seen="off"):
+def owner_items(seen="off", keep=False):
     """the owner's open items as `todo` lists them: (number, text, overdue_or_today_flag). SEEN "text" when the list is about to be texted:
     the numbers of that text are then what a later "kit done 3" means, whatever the list has become, and whatever was read at the keyboard
     meanwhile (1.9.7). Read for anything else, it leaves what you saw alone."""
-    rc, out, _ = run(tool("todo"), env=dict(os.environ, PATH=PATH, KIT_SHOWN=seen))
+    rc, out, _ = run(tool("todo"), env=dict(os.environ, PATH=PATH, KIT_SHOWN=seen, KIT_SHOWN_KEEP="1" if keep else "0"))
     items, section = [], None
     for line in out.splitlines():
         m = re.match(r"^(\S.*) \((\d+)\)$", line)
@@ -414,9 +414,12 @@ def short_item(text):
     return t.strip()
 
 
-def todo_due(day):
+def todo_due(day, seen="off"):
+    """The to-dos due by DAY. SEEN "text" when they're about to be texted (1.9.10, W29): each then goes under the number it had in the
+    list you were last texted, which is the one "kit done 2" goes by, and one added since takes the next number. They were the
+    list's places at that moment, while "done" went by the older text."""
     out = []
-    for n, text in owner_items():
+    for n, text in owner_items(seen, keep=seen != "off"):
         m = re.search(r"due (\d{2}-\w{3}-\d{4})", text)
         if not m:
             continue

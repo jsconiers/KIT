@@ -270,11 +270,56 @@ def cmd_kept(argv):
     return 0
 
 
+def _alike(a, b):
+    x, y = words(a), words(b)
+    return len(x & y) / max(1, len(x | y))
+
+
+def same_week(asked, q, who, today, days=7):
+    """The other people who asked much the same as Q in the last DAYS days: [(who, day)], the latest of each."""
+    since, out = (today - dt.timedelta(days=days)).isoformat(), {}
+    for x in asked:
+        name = str(x.get("who") or "").strip()
+        if name and name.lower() != (who or "").lower() and str(x.get("on") or "") >= since and _alike(q, x.get("q") or "") >= .4:
+            out[name] = max(out.get(name, ""), x["on"])
+    return sorted(out.items(), key=lambda r: (r[1], r[0]))
+
+
+def cmd_twice(argv):
+    """kit-answers twice [--days 7]: what two or more people asked in one week (1.9.10): one answer for all of them, and an offer to keep it."""
+    days = int(desk.number(desk.opt(argv, "--days", "7"), "--days", 1, 60, True))
+    desk.done(argv, "kit-answers twice [--days 7]")
+    near = desk.load(desk.kit() / "answers-asked.json", "kit-answers", {"asked": []})
+    _path, d = _kept()
+    since = (kd.today() - dt.timedelta(days=days)).isoformat()
+    rows = [x for x in near["asked"] if x.get("who") and str(x.get("on") or "") >= since]
+    groups = []
+    for x in rows:
+        g = next((g for g in groups if _alike(g[0]["q"], x["q"]) >= .4), None)
+        groups.append([x]) if g is None else g.append(x)
+    groups = [g for g in groups if len({x["who"].lower() for x in g}) > 1]
+    if not groups:
+        print(f"Nobody asked the same thing as somebody else in the last {desk.plural(days, 'day')}. (kit-answers match \"...\" --from NAME notes who asked.)")
+        return 0
+    for g in groups:
+        who = list(dict.fromkeys(x["who"] for x in g))
+        kept = next((r for r in d["rows"] if any(x.get("kept") == r["id"] for x in g)), None)
+        print(f"{' and '.join(who)} asked much the same: {g[0]['q']}")
+        if kept:
+            print(f"  One answer for {'both' if len(who) == 2 else 'all of them'}: {kept['id']}. {kept['q']} (kit-answers match \"{g[0]['q'][:60]}\" --draft writes it once, for you to send to each)")
+        else:
+            print(f"  No answer is kept for it. Answer it once for {'both' if len(who) == 2 else 'all of them'}, then keep it for the next: kit-answers keep \"{g[0]['q'][:80]}\" --answer \"...\" --source \"WHERE IT COMES FROM\"")
+    return 1
+
+
 def cmd_match(argv):
     draft = desk.flag(argv, "--draft")
+    who = " ".join((desk.opt(argv, "--from") or "").split())[:40]
     q = " ".join(argv).strip()
     if not q:
-        raise desk.Fail('kit-answers match "WHAT THEY ASKED" [--draft]')
+        raise desk.Fail('kit-answers match "WHAT THEY ASKED" [--from NAME] [--draft]')
+    if who:
+        desk.no_secret(who)
     path, d = _kept(True)
     w = words(q)
     got = sorted(((len(w & words(r["q"])) / max(1, len(w | words(r["q"]))), len(w & words(r["q"])), r) for r in d["rows"]), key=lambda x: (-x[0], x[2]["id"]))
@@ -282,17 +327,29 @@ def cmd_match(argv):
     if not got:
         near = desk.load(desk.kit() / "answers-asked.json", "kit-answers", {"asked": []}, True)
         n = 1 + sum(1 for x in near["asked"] if len(w & words(x["q"])) / max(1, len(w | words(x["q"]))) >= .4)
-        near["asked"] = (near["asked"] + [{"q": q[:300], "on": kd.today().isoformat()}])[-500:]
+        others = same_week(near["asked"], q, who, kd.today()) if who else []
+        near["asked"] = (near["asked"] + [dict({"q": q[:300], "on": kd.today().isoformat()}, **({"who": who} if who else {}))])[-500:]
         desk.save(desk.kit() / "answers-asked.json", near, "kit-answers")
         print("No kept answer fits." + (f" That's {n} times something like it has come up: worth keeping an answer." if n > 1 else ""))
+        if others:                                            # 1.9.10: the same question from two people in a week
+            print(f"{' and '.join(o for o, _d in others)} asked much the same this week ({', '.join(kd.fmt(dt.date.fromisoformat(day)) for _o, day in others)}): one answer would do for "
+                  f"{'both' if len(others) == 1 else 'all of them'}. Once it's written, keep it for the next: kit-answers keep \"{q[:80]}\" --answer \"...\" --source \"WHERE IT COMES FROM\"")
         return 1
     r = got[0]
     r["asked"] += 1
     desk.save(path, d, "kit-answers")
+    others = []
+    if who:
+        near = desk.load(desk.kit() / "answers-asked.json", "kit-answers", {"asked": []}, True)
+        others = same_week(near["asked"], q, who, kd.today())
+        near["asked"] = (near["asked"] + [{"q": q[:300], "on": kd.today().isoformat(), "who": who, "kept": r["id"]}])[-500:]
+        desk.save(desk.kit() / "answers-asked.json", near, "kit-answers")
     stale = r["check"] <= kd.today().isoformat()
     print(f"{r['id']}. {r['q']}\n\n{r['a']}\n\nFrom {r['source']}; reviewed {kd.fmt(dt.date.fromisoformat(r['reviewed']))}." + (" It's past its check date: look at it before you use it." if stale else ""))
     for o in got[1:]:
         print(f"Also near: {o['id']}. {o['q']}")
+    if others:
+        print(f"{' and '.join(o for o, _d in others)} asked much the same this week: the one answer goes to {'both' if len(others) == 1 else 'all of them'}.")
     if draft and not stale:
         print(f"Drafted: {desk.draft(f'answer-{r_slug(q)}', r['a'] + chr(10))}")
     elif draft:

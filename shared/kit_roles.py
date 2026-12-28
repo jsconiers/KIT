@@ -82,23 +82,54 @@ def place(ev, rule_list):
     return ""
 
 
-def timed(raw, start, end):
-    """The events that count, each once: [{"s", "e", "title", "calendar", "series"}] between START and END (days, END not included)."""
+def _one(a, b):
+    """Two rows with one title, start and end are one event unless something says they're two (1.9.10, X28): two places, two people
+    who called them, or two numbers on one calendar. The title and the times alone were looked at, so of two visits at one hour to
+    two churches the second was dropped, and which church showed no visit depended on the order they came in."""
+    said = lambda ev, *names: next((str(ev.get(n)).strip().lower() for n in names if ev.get(n) and not isinstance(ev.get(n), dict)),  # noqa: E731
+                                   str((ev.get(names[0]) or {}).get("email") or (ev.get(names[0]) or {}).get("name") or "").strip().lower() if isinstance(ev.get(names[0]), dict) else "")
+    ia, ib = said(a, "id", "uid"), said(b, "id", "uid")
+    if ia and ia == ib:
+        return True
+    for names in (("location",), ("organizer_email",), ("organizer",)):
+        x, y = said(a, *names), said(b, *names)
+        if x and y and x != y:
+            return False
+    return not (ia and ib and said(a, "calendar") == said(b, "calendar"))
+
+
+def timed(raw, start, end, long=False):
+    """The events that count, each once: [{"s", "e", "title", "calendar", "series"}] between START and END (days, END not included).
+    LONG keeps the ones that run sixteen hours or more (1.9.10, X17): they're left out of the hours, as a day blocked off rather
+    than a meeting, and they still fill the time they cover."""
     a, b = dt.datetime.combine(start, dt.time(0)), dt.datetime.combine(end, dt.time(0))
-    out, seen = [], set()
+    out, seen = [], {}
     for ev in raw if isinstance(raw, list) else []:
         if not isinstance(ev, dict) or ev.get("all_day") or str(ev.get("my_response") or "").lower() in ("declined", "decline") or str(ev.get("show_as") or "").lower() == "free":
             continue
         s, e = _when(ev.get("start")), _when(ev.get("end") or ev.get("start"))
-        if not s or not e or e <= s or s >= b or e <= a or e - s >= LONG:
+        if not s or not e or e <= s or s >= b or e <= a or e - s >= LONG and not long:
             continue
         title = str(ev.get("title") or ev.get("subject") or "").strip() or "(no title)"
         key = (title.lower(), s, e)
-        if key in seen:
+        if any(_one(ev, other) for other in seen.get(key, [])):
             continue
-        seen.add(key)
+        seen.setdefault(key, []).append(ev)
         out.append({"s": max(s, a), "e": min(e, b), "title": title, "calendar": str(ev.get("calendar") or ""), "series": bool(ev.get("recurring") or ev.get("series_id") or ev.get("recurrence")), "ev": ev})
     return sorted(out, key=lambda x: (x["s"], x["e"], x["title"]))
+
+
+def by_day(s, e):
+    """A span cut at each midnight (1.9.10, X29), so the part of a late visit that falls on Monday, or on the first of the month,
+    is counted there. It was all counted where it started."""
+    out = []
+    while s.date() < e.date():
+        cut = dt.datetime.combine(s.date() + dt.timedelta(days=1), dt.time(0))
+        out.append((s, cut))
+        s = cut
+    if e > s:
+        out.append((s, e))
+    return out
 
 
 def _hours(spans):
@@ -157,8 +188,8 @@ def by_month(raw, groups, start, end):
     spans = {}
     for x in timed(raw, start, end):
         role = place(x["ev"], rule_list)
-        day = x["s"].date()
-        spans.setdefault((f"{day.year:04d}-{day.month:02d}", role), []).append((x["s"], x["e"]))
+        for s, e in by_day(x["s"], x["e"]):
+            spans.setdefault((f"{s.year:04d}-{s.month:02d}", role), []).append((s, e))
     out = {}
     for (month, role), sp in sorted(spans.items()):
         out.setdefault(month, {})[role] = round(_hours(sp), 2)
@@ -184,7 +215,7 @@ def quiet(raw, rule_list, monday, n=3):
 def free_evening(raw, first, days=14, at=(18, 0), hours=3, skip=(), rest=None):
     """(day, start, end) for the first evening from FIRST on, within DAYS, with nothing timed between AT and HOURS hours later. SKIP is the
     days already taken (set aside, or given to another role); REST, when given, says whether a moment is inside the rest day."""
-    evs = timed(raw, first, first + dt.timedelta(days=days + 1))
+    evs = timed(raw, first - dt.timedelta(days=31), first + dt.timedelta(days=days + 1), long=True)     # whatever is busy then, a long shift or a block of days too (1.9.10, X17)
     for i in range(days):
         day = first + dt.timedelta(days=i)
         a = dt.datetime.combine(day, dt.time(*at))
@@ -250,9 +281,9 @@ def cmd(ml, argv):
     silent, frm = desk.flag(argv, "--quiet"), desk.opt(argv, "--from")
     weeks = desk.number(desk.opt(argv, "--weeks", "3" if silent else "4"), "--weeks", 1, 26, True)
     desk.done(argv, USAGE)
-    if (ahead or frm) and (ahead or not silent):
-        if silent:
-            raise desk.Fail("--quiet looks back, so --ahead doesn't go with it")
+    if silent and ahead:                                  # 1.9.10 (X18): every use of --ahead was refused, with a word about --from
+        raise desk.Fail("--quiet looks back, so --ahead doesn't go with it")
+    if frm and not silent:
         raise desk.Fail("--from goes with --quiet: the hour an evening starts")
     path = kd.KIT / "memory" / "context" / "roles.md"
     try:

@@ -23,6 +23,7 @@ cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$
 cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
 mkdir -p "$KIT/.install/shared/bin"   # the table of sections both platforms run from (1.9.0)
 cp "$HERE/shared/bin/kit-briefprep" "$KIT/.install/shared/bin/"
+python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-briefprep      # with every part it loads, read from its own imports (1.9.10): three commands here stood without one, and each printed an error nobody read
 cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs,call,reuse,readtrace}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 run() { HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" "$1" >/dev/null 2>&1; }
@@ -289,6 +290,7 @@ rm -f "$KIT/.install/brief.d/40-marker" "$S/hook-ran"
 rm -rf "$KIT/.install/logs/.run.lock"
 mkdir -p "$KIT/.install/shared/bin"
 cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_calcache.py" "$KIT/.install/shared/"
+python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-degraded
 BRIEF="$KIT/briefs/$(date +%Y-%m-%d).md"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; FAKE_FAIL=1 run morning
@@ -318,6 +320,19 @@ printf 'OUTLOOK_CHECK="off"\nDEGRADED_MODE="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; run morning
 [ -f "$S/claude-args.txt" ] && [ ! -f "$BRIEF" ] && ok "degraded: DEGRADED_MODE=off keeps the old behaviour (claude runs)" || bad "degraded off"
 rm -f "$KIT/.install/shared/bin/kit-cost"
+# A budget check that crashes isn't a budget that's fine (1.9.10; review of 27-Dec-2026, No. 41): the run goes ahead, and it's written down and said.
+cat > "$KIT/.install/shared/bin/kit-cost" <<'KC'
+import sys
+if sys.argv[1:2] == ["check"]:
+    sys.exit("the ledger can't be read")
+KC
+printf 'OUTLOOK_CHECK="off"\nDELIVERY="local"\n' > "$M/config"
+fresh; rm -f "$KIT/.install/logs/"*.cost-check-notice; run worklist
+[ -f "$S/claude-args.txt" ] && grep -q "budget check: kit-cost gave no answer (exit 1: the ledger can't be read" "$LOG" && grep -q "worklist run goes ahead unchecked" "$LOG" \
+  && ok "budget: a check that gives no answer is logged, and the run still goes ahead" || bad "budget check crash"
+grep -q "the budget check itself failed" "$KIT/.install/logs/cost-check-notice.txt" 2>/dev/null \
+  && ok "budget: and a notice of it is written for delivery" || bad "budget check notice"
+rm -f "$KIT/.install/shared/bin/kit-cost" "$KIT/.install/logs/"*.cost-check-notice
 # The morning brief still comes when another run holds the lock: from kit-degraded, with no model call.
 printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="0"\n' > "$M/config"
 mkdir -p "$KIT/.install/logs/.run.lock"; sleep 30 & HOLDER=$!; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"
@@ -474,6 +489,7 @@ rm -f "$M/demand_refresh.py" "$M/prompt-demand-refresh.md" "$KIT/memory/context/
 
 # ---- end-of-day wrap: kit-wrap, no model call, unless EOD_MODEL="on" ----------------------------------
 cp "$HERE/shared/bin/kit-wrap" "$HERE/shared/bin/kit-meetprep" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_firstten.py" "$KIT/.install/shared/"
+python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-wrap shared/bin/kit-meetprep
 cp "$HERE/shared/morning/prompt-eod.md" "$M/"
 printf '# Queue\n\n## Alex\n\n- [ ] **Send the report** [work]: due %s (added 01-Oct-2026)\n\n## Done\n' "$(date +%d-%b-%Y)" > "$KIT/QUEUE.md"
 EOD="$KIT/briefs/eod-$(date +%Y-%m-%d).md"
@@ -625,6 +641,7 @@ printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d" "$KIT/.install/shared/bin"
 for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience kit-hooks; do
   cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
+python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-briefprep shared/bin/kit-sections shared/bin/kit-unsent shared/bin/kit-approvals shared/bin/kit-changes shared/bin/kit-tuning shared/bin/kit-textaudit shared/bin/kit-audience shared/bin/kit-hooks
 for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
          kit_ledger.py kit_job.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
 printf '#!/bin/sh\necho "Good hook"\necho "- a line"\n' > "$KIT/.install/brief.d/10-good"

@@ -202,6 +202,9 @@ def main(argv):
         for r in rows:
             day = dt.date.fromisoformat(r["propose"])
             age = "" if r["age"] is None else " (today)" if r["age"] == 0 else f" ({r['age']} day{'s' if r['age'] != 1 else ''} ago)"
+            if r.get("empty"):
+                print(f"  {r['id']}  (this row has no words: open briefs/pending-commitments.md and say what was promised, or kit-commitments mark {r['id']} dropped)")
+                continue
             who = "" if r["role"].strip().lower() in ("self", "", "me") else f", to the {r['role']}" if not r["theirs"] else ""
             print(f"  {r['id']}  {r['action']}{who}: found {r['found']}{age}, {r['status']}")
             print(f"        a day to propose: {day:%a} {kc._fmt(day)}   (kit-commitments due {r['id']} {day.isoformat()})")
@@ -220,6 +223,9 @@ def main(argv):
             r = kc.set_due(a.id, day)
         except KeyError:
             print(f"kit-commitments: no proposal {a.id} (kit-commitments list --all)", file=sys.stderr)
+            return 1
+        except (kc.Unsure, OSError) as e:
+            print(f"kit-commitments: {e}", file=sys.stderr)
             return 1
         print(f"{r['id']}: due {r['due']}: {r['action']}")
         return 0
@@ -292,6 +298,9 @@ def main(argv):
             r = kc.mark(a.id, a.status)
         except KeyError:
             print(f"kit-commitments: no {a.id}", file=sys.stderr)
+            return 1
+        except (kc.Unsure, OSError) as e:
+            print(f"kit-commitments: {e}", file=sys.stderr)
             return 1
         print(f"kit-commitments: {r['id']} {r['status']}: {r['action']}")
         if a.status == "confirmed" and "Waiting on " in r["action"]:

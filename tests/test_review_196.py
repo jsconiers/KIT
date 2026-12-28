@@ -658,7 +658,7 @@ print(json.dumps(out))""")
 # One table of line forms, and what every reader of Kit's settings must make of each. KEY is a setting none of them knows.
 FORMS = (("quoted, with a note after it", 'AAA_ONE="7"  # why\n', "7"), ("bare, with a note after it", "AAA_ONE=7 # why\n", "7"), ("written twice: the last one stands", 'AAA_ONE="3"\nAAA_ONE="7"\n', "7"),
          ("set in from the margin", '  AAA_ONE="7"\n', "7"), ("with export before it", 'export AAA_ONE="7"\n', "7"), ("in single quotes", "AAA_ONE='7'\n", "7"),
-         ("a note with quotes in it", 'AAA_ONE="7" # the "old" value was 3\n', "7"), ("commented out", '# AAA_ONE="7"\n', None), ("set to nothing", "AAA_ONE=\n", None), ("not there", 'OTHER="7"\n', None))
+         ("a note with quotes in it", 'AAA_ONE="7" # the "old" value was 3\n', "7"), ("commented out", '# AAA_ONE="7"\n', None), ("set to nothing", "AAA_ONE=\n", None), ("set to nothing, with a note after it", "AAA_ONE= # why\n", None), ("not there", 'OTHER="7"\n', None))
 READERS = """import sys, os, json, pathlib, importlib.machinery as m, importlib.util as u, contextlib, io, inspect, re
 roots, kit = %r, pathlib.Path(os.environ['KIT_DIR'])
 sys.path[:0] = [r for r in roots if os.path.isdir(r)]

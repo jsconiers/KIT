@@ -58,14 +58,14 @@ def mark_of(rows):
     return hashlib.sha256(json.dumps(list(rows), ensure_ascii=False).encode("utf-8")).hexdigest()[:6]
 
 
-def show(name, rows, kit=None):
+def show(name, rows, kit=None, finished=()):
     rows, p = [str(r) for r in rows], _file(name, kit)
     try:
         if not p.parent.is_dir():
             p.parent.mkdir(parents=True, exist_ok=True, mode=0o700 if os.name != "nt" else 0o777)
         if not (p.parent / ".gitignore").exists():
             kit_save.text(p.parent / ".gitignore", "*\n", 0o600)
-        kit_save.as_json(p, {"name": str(name), "at": kit_day.stamp(), "rows": rows}, 0o600)
+        kit_save.as_json(p, dict({"name": str(name), "at": kit_day.stamp(), "rows": rows}, **({"finished": sorted(set(finished))} if finished else {})), 0o600)
     except OSError:                       # a list that can't be kept is still a list that was shown: its numbers are places, as before
         pass
     return mark_of(rows)
@@ -77,7 +77,8 @@ def last(name, kit=None):
         rows = [str(r) for r in d["rows"]]
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return {"at": str(d.get("at") or ""), "rows": rows, "mark": mark_of(rows)}
+    done = d.get("finished") if isinstance(d.get("finished"), list) else []
+    return {"at": str(d.get("at") or ""), "rows": rows, "mark": mark_of(rows), "finished": [n for n in done if isinstance(n, int)]}
 
 
 def _short(row, most=60):
@@ -100,6 +101,8 @@ def pick(name, n, now, alike=None, kit=None):
             return new[n - len(rows) - 1]
         raise Gone(n, "", f"the list you were shown had {len(rows)}, so there's no number {n} to go by")
     want = rows[n - 1]
+    if n in seen["finished"]:                                   # 1.9.10 (W29): said twice, it used to go looking for something that read like it
+        raise Gone(n, want, f"number {n} of the list you were shown ({_short(want)}) is finished, and isn't on it any more")
     same = [i for i, r in enumerate(now) if r == want]
     if len(same) == 1:
         return same[0]
@@ -127,7 +130,40 @@ def reword(name, n, row, kit=None):
     seen = last(name, kit)
     if seen and 1 <= n <= len(seen["rows"]):
         seen["rows"][n - 1] = str(row)
-        show(name, seen["rows"], kit)
+        show(name, seen["rows"], kit, seen["finished"])
+
+
+def again(name, now, alike=None, kit=None):
+    """The number each row of NOW goes by, for a list shown a second time in part (1.9.10, W29): a row keeps the number it was first
+    shown under, and one that's new takes the next number after them all. A text of what's due today used to count from the list as
+    it stood, while "done 2" went by the list texted before it."""
+    now, seen = [str(r) for r in now], last(name, kit)
+    if not seen:
+        show(name, now, kit)
+        return list(range(1, len(now) + 1))
+    out = [0] * len(now)
+    for n in range(1, len(seen["rows"]) + 1):
+        try:
+            i = pick(name, n, now, alike, kit)
+        except Gone:
+            continue
+        if not out[i]:
+            out[i] = n
+    rows = list(seen["rows"])
+    for i, r in enumerate(now):
+        if not out[i]:
+            rows.append(r)
+            out[i] = len(rows)
+    if rows != seen["rows"]:
+        show(name, rows, kit, seen["finished"])
+    return out
+
+
+def finish(name, n, kit=None):
+    """Number N of the list that was shown is finished, or gone by your word: said again, it means nothing else (1.9.10)."""
+    seen = last(name, kit)
+    if seen and 1 <= n <= len(seen["rows"]):
+        show(name, seen["rows"], kit, seen["finished"] + [n])
 
 
 def changes(name, now, kit=None):

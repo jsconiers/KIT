@@ -38,3 +38,38 @@ jobs:
             without.json
             without.md
           retention-days: 90
+  # Mistakes on purpose, with hours (1.9.10). A mistake takes about a minute to try, so the minutes a release sets aside reach few:
+  # 32 were tried for 1.9.9 and 647 weren't. Each night the lines changed since the last release get four hours, the quickest tests
+  # first, and every planned mistake is counted under how it ended (noticed, missed, no test, timed out, invalid, untried).
+  mistakes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The tools the tests use
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zsh
+          python -m pip install --quiet --require-hashes --only-binary :all: -r shared/packages.txt || python -m pip install --quiet python-docx==1.1.2
+      - name: Small mistakes in what changed since the last release, for four hours
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || git describe --tags --abbrev=0 --match 'v*')
+          python .github/scripts/mutate.py --since "$last" --hours 4 --json mistakes.json --notes mistakes.md
+          status=$?
+          cat mistakes.md >> "$GITHUB_STEP_SUMMARY"
+          python -c "import json,sys; e=json.load(open('mistakes.json'))['endings']; sys.exit(0 if e['adds_up'] else 'the endings do not add up to the plan: %r' % e)" || status=1
+          exit $status
+      - name: Keep the count with the run
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mistakes-on-purpose
+          path: |
+            mistakes.json
+            mistakes.md
+          retention-days: 90

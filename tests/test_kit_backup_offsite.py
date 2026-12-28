@@ -99,6 +99,17 @@ try:
        and st["verified_copy"] == a3.name, "a copy that no longer matches its original is copied again", (out, st))
     log = (kit / ".install/logs/backup-offsite.log").read_text()
     ok("no longer matches the original; copying it again" in log, "the log says so", log)
+    # 1.9.10 (review of 27-Dec-2026, No. 73): the newest copy is read again too, not only the oldest.
+    s = status()
+    s["verified"] = (dt.date.today() - dt.timedelta(days=10)).isoformat()
+    STATUS.write_text(json.dumps(s))
+    (away / a4.name).write_bytes(os.urandom(a4.stat().st_size))
+    code, out = run("offsite", BACKUP_OFFSITE_DIR=str(away))
+    log = (kit / ".install/logs/backup-offsite.log").read_text()
+    ok(code == 0 and (away / a4.name).read_bytes() == a4.read_bytes() and f"the copy of {a4.name} no longer matches" in log and status()["verified_copy"] == a3.name,
+       "the newest copy, damaged since it was made, is found and copied again", (out, log[-400:]))
+    code, out = run("offsite", "--to")
+    ok(code != 0 and "--to needs a folder" in out, "offsite --to with no folder is refused", out)
 
     # The day the re-check comes due: seven days on, and not the day before (1.9.9: a mistake put here on purpose, eight for seven, went unnoticed).
     for days, due in ((6, False), (7, True)):

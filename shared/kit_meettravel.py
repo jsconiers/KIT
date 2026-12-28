@@ -120,6 +120,46 @@ def tight_hops(evs, where, drives, buffer_min):
     return hops, unknown
 
 
+def holds(evs, where, drives, buffer_min):
+    """The drives of each day as holds for the calendar (1.9.10): [{"day", "from", "to", "s", "e", "drive", "for", "fits"}]. One before
+    each appointment at a place you have to get to from the place before it, and, when places.md names a Home, the drive out to the
+    day's first place and back from its last: both ways. Only where both places and the drive between them are known. "fits" is
+    False when the hold would start before the appointment before it ends."""
+    home = next((n for n in where if n.lower() == "home"), None)
+    out, by_day = [], {}
+    for ev in evs:
+        ev["place"] = place_of(ev, where)
+        if ev["place"] not in ("", "online"):
+            by_day.setdefault(ev["s"].date(), []).append(ev)
+    for day, rows in sorted(by_day.items()):
+        rows.sort(key=lambda r: r["s"])
+        last = None
+        for i, b in enumerate(rows):
+            frm, ends = (last["place"], last["e"]) if last is not None else (home, None)
+            if frm and frm != b["place"]:
+                mins = drive_minutes(frm, b["place"], drives)
+                if mins is not None:
+                    start = b["s"] - dt.timedelta(minutes=mins + buffer_min)
+                    out.append({"day": day, "from": frm, "to": b["place"], "s": start, "e": b["s"], "drive": mins, "for": b["title"], "fits": ends is None or start >= ends})
+            if last is None or b["e"] >= last["e"] or b["place"] != last["place"]:
+                last = b
+        if home and last is not None and last["place"] != home:
+            mins = drive_minutes(last["place"], home, drives)
+            if mins is not None:
+                end = max(r["e"] for r in rows)
+                out.append({"day": day, "from": last["place"], "to": home, "s": end, "e": end + dt.timedelta(minutes=mins + buffer_min), "drive": mins, "for": "the way home", "fits": True})
+    return out
+
+
+def holds_ics(rows):
+    """The holds as a calendar file to open yourself: Kit adds nothing to a calendar."""
+    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Kit//travel holds//EN"]
+    for i, h in enumerate(rows, 1):
+        out += ["BEGIN:VEVENT", f"UID:kit-drive-{h['s']:%Y%m%dT%H%M}-{i}@kit.invalid", f"DTSTART:{h['s']:%Y%m%dT%H%M%S}", f"DTEND:{h['e']:%Y%m%dT%H%M%S}",
+                f"SUMMARY:Drive: {h['from']} to {h['to']}", f"DESCRIPTION:{h['drive']} min drive\\, for {h['for']}. A hold Kit drafted; change or delete it as you like.", "END:VEVENT"]
+    return "\r\n".join(out + ["END:VCALENDAR"]) + "\r\n"
+
+
 def proposals(h):
     later = (h["b"]["s"] + dt.timedelta(minutes=h["short"])).strftime("%H:%M")
     earlier = (h["a"]["e"] - dt.timedelta(minutes=h["short"])).strftime("%H:%M")
@@ -158,7 +198,7 @@ def cmd_travel(argv):
         argv = argv[1:]
     days = int(opt(argv, "--days", "2" if brief else "7"))
     frm, js, ics = opt(argv, "--from"), opt(argv, "--json"), opt(argv, "--ics")
-    draft, as_json = flag(argv, "--draft"), flag(argv, "--as-json")
+    draft, as_json, want_holds = flag(argv, "--draft"), flag(argv, "--as-json"), flag(argv, "--holds")
     if argv:
         raise Fail(f"unknown: {' '.join(argv)} (kit-meetload --help)")
     where, drives = places()
@@ -177,6 +217,26 @@ def cmd_travel(argv):
         buffer_min = max(0, int(setting("TRAVEL_BUFFER_MIN", "10")))
     except ValueError:
         buffer_min = 10
+    if want_holds:                                        # 1.9.10: each drive as a hold, both ways; a draft, never put on the calendar
+        rows = holds(travel_events(raw, s_dt, e_dt), where, drives, buffer_min)
+        if as_json:
+            print(json.dumps({"holds": [{"day": h["day"].isoformat(), "from": h["from"], "to": h["to"], "starts": h["s"].strftime("%H:%M"), "ends": h["e"].strftime("%H:%M"),
+                                         "drive": h["drive"], "for": h["for"], "fits": h["fits"]} for h in rows]}, indent=1))
+            return 0
+        print(f"Drives as holds, {start:%a %d-%b} to {end - DAY:%a %d-%b} ({buffer_min} min added to each for parking and walking in):")
+        if not rows:
+            print("- none: no two appointments are at places with a drive between them in " + PLACES.name
+                  + ("" if any(n.lower() == "home" for n in where) else '. With a place called Home there, the drive out and the drive back are held too'))
+        for h in rows:
+            print(f"- {h['s']:%a %d-%b %H:%M} to {h['e']:%H:%M}: {h['from']} to {h['to']} ({h['drive']} min), for {h['for']}" + ("" if h["fits"] else "  DOESN'T FIT: it starts before the appointment before it ends"))
+        if draft and rows:
+            import kit_drafts
+            path = KIT / "briefs" / "drafts" / f"travel-holds-{start:%Y-%m-%d}.ics"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            print(f"Drafted: {kit_drafts.save(KIT, path, holds_ics(rows)).relative_to(KIT)}. Open it to add the holds yourself; Kit put nothing on your calendar.")
+        elif rows:
+            print("--draft writes them as a calendar file you can open. Nothing is put on your calendar.")
+        return 0
     hops, unknown = tight_hops(travel_events(raw, s_dt, e_dt), where, drives, buffer_min)
     if as_json:
         print(json.dumps({"hops": [{"day": h["b"]["s"].date().isoformat(), "from": h["from"], "to": h["to"],

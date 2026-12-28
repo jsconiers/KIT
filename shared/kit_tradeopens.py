@@ -205,11 +205,35 @@ def place(days, rec):
         trips.setdefault(t["date"], []).append(dict(t, used=False))
     for v in fills.values():
         v.sort(key=lambda f: f["at"])
+    for d in days:                                        # 1.9.10: a trade whose open time is known already has its fill, and no later trade is given it
+        for t in d["trades"]:
+            if t.get("open") is None:
+                continue
+            strike, side = contract(t.get("contract"))
+            trip = next((x for x in trips.get(d["date"], []) if not x["used"] and x["open"] == t["open"] and x["close"] is not None and abs(x["close"] - t["close"]) <= 1
+                         and (not x["strike"] or not strike or (x["strike"], x["side"]) == (strike, side))), None)
+            if trip:
+                trip["used"] = True
+            need = float(t.get("qty") or 0) or None
+            for f in fills.get(d["date"], []):
+                if f["at"] != t["open"] or (strike and (f["strike"], f["side"]) != (strike, side)) or not (f["used"] < f["qty"] if f["qty"] else not f["used"]):
+                    continue
+                room = (f["qty"] - f["used"]) if f["qty"] else 1.0
+                take = room if need is None else min(room, need)
+                f["used"] += take if f["qty"] else 1.0
+                if need is None:
+                    break
+                need -= take
+                if need <= 1e-9:
+                    break
     for d in days:
+        nth = {}
         for t in sorted(d["trades"], key=lambda t: t["close"]):
+            key = (clock(t["close"]), contract(t.get("contract")))
+            mine_nth = nth[key] = nth.get(key, -1) + 1
             if t.get("open") is not None:
                 continue
-            row = {"date": d["date"].isoformat(), "close": clock(t["close"]), "contract": t.get("contract", ""), "open": None, "why": ""}
+            row = {"date": d["date"].isoformat(), "close": clock(t["close"]), "contract": t.get("contract", ""), "open": None, "why": "", "nth": mine_nth}
             out.append(row)
             strike, side = contract(t.get("contract"))
             trip = next((x for x in trips.get(d["date"], []) if not x["used"] and x["close"] is not None and abs(x["close"] - t["close"]) <= 1 and x["open"] <= t["close"]
@@ -243,12 +267,26 @@ def place(days, rec):
     return out
 
 
-def load(journal):
+class Damaged(ValueError):
+    """journal/opens.json is there and can't be read."""
+
+
+def load(journal, strict=False):
+    """The kept open times. Only a ledger that isn't there is an empty one. One that is there and can't be read is empty to a reader,
+    and STRICT, which every writer asks for, refuses it: 1.9.10, since a new time saved over a damaged ledger replaced every date
+    that could still have been got back from it."""
+    f = pathlib.Path(journal) / LEDGER
     try:
-        d = json.loads((pathlib.Path(journal) / LEDGER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if not (isinstance(d, dict) and isinstance(d.get("days"), dict) and all(isinstance(v, list) for v in d["days"].values())):
+            raise ValueError("not the shape Kit writes")
+    except FileNotFoundError:
         return {"days": {}}
-    return d if isinstance(d, dict) and isinstance(d.get("days"), dict) else {"days": {}}
+    except (OSError, ValueError) as e:
+        if strict:
+            raise Damaged(f"journal/{LEDGER} can't be read ({type(e).__name__}), so nothing was changed. Mend it, or move it aside to start a new one; its bytes are as they were")
+        return {"days": {}}
+    return d
 
 
 def save(journal, d):
@@ -261,28 +299,44 @@ def attach(journal, days):
     led = load(journal)["days"]
     for d in days:
         rows = led.get(d["date"].isoformat()) or []
-        for t in d["trades"]:
+        nth = {}
+        for t in sorted(d["trades"], key=lambda t: t["close"]):
+            strike, side = contract(t.get("contract"))
+            key = (clock(t["close"]), (strike, side))
+            n = nth[key] = nth.get(key, -1) + 1
             if t.get("open") is not None:
                 t["open_from"] = "journal"
                 continue
-            strike, side = contract(t.get("contract"))
             got = [r for r in rows if isinstance(r, dict) and r.get("close") == clock(t["close"])]
-            got = [r for r in got if contract(r.get("contract")) == (strike, side)] or ([got[0]] if len(got) == 1 else [])
+            same = [r for r in got if contract(r.get("contract")) == (strike, side)]
+            if same:                                      # 1.9.10: the second of two trades of one contract that closed in one minute has a time of its own
+                got = [r for r in same if int(r.get("nth") or 0) == n]
+            else:                                         # a time kept for another contract is this trade's only when one of the two names no contract (1.9.10)
+                got = [got[0]] if len(got) == 1 and (not strike or not contract(got[0].get("contract"))[0]) else []
             m = HHMM.match(str(got[0].get("open") or "")) if got else None
             if m and int(m.group(1)) * 60 + int(m.group(2)) <= t["close"]:
                 t["open"], t["open_from"] = int(m.group(1)) * 60 + int(m.group(2)), "you" if got[0].get("from") == "you" else "broker"
     return days
 
 
-def _keep(led, date, close, contract_text, opened, where):
+def _keep(led, date, close, contract_text, opened, where, nth=0):
     rows = led["days"].setdefault(date, [])
-    old = next((r for r in rows if r.get("close") == close and contract(r.get("contract")) == contract(contract_text)), None)
+    old = next((r for r in rows if r.get("close") == close and contract(r.get("contract")) == contract(contract_text) and int(r.get("nth") or 0) == nth), None)
     new = {"close": close, "contract": contract_text, "open": opened, "from": where}
+    if nth:
+        new["nth"] = nth
     if old is None:
         rows.append(new)
     else:
         old.update(new)
-    rows.sort(key=lambda r: (r.get("close") or "", r.get("contract") or ""))
+    rows.sort(key=lambda r: (r.get("close") or "", r.get("contract") or "", int(r.get("nth") or 0)))
+
+
+def _mine(ti, desk):
+    try:
+        return load(ti.JOURNAL, strict=True)
+    except Damaged as e:
+        raise desk.Fail(str(e))
 
 
 def cmd(ti, argv):
@@ -307,7 +361,7 @@ def cmd(ti, argv):
             raise desk.Fail(f"{len(got)} trades closed at {close} on {kd.fmt(day)}: `opens from FILE` places them by their contracts")
         if opened > close:
             raise desk.Fail(f"{opened} is after it closed ({close})")
-        led = load(ti.JOURNAL)
+        led = _mine(ti, desk)
         _keep(led, day.isoformat(), close, got[0].get("contract", ""), opened, "you")
         save(ti.JOURNAL, led)
         print(f"{kd.fmt(day)}: the trade that closed at {close} opened at {opened}. Kept in journal/{LEDGER}; the journal itself isn't changed.")
@@ -316,7 +370,7 @@ def cmd(ti, argv):
         if len(argv) not in (2, 3) or (len(argv) == 3 and not HHMM.match(argv[2])):
             raise desk.Fail("kit-tradeinsights opens drop DAY [CLOSE-HH:MM]")
         day = desk.day_of(argv[1], past=True)
-        led = load(ti.JOURNAL)
+        led = _mine(ti, desk)
         rows = led["days"].get(day.isoformat()) or []
         close = clock(int(HHMM.match(argv[2]).group(1)) * 60 + int(HHMM.match(argv[2]).group(2))) if len(argv) == 3 else None
         keep = [r for r in rows if close is not None and r.get("close") != close]
@@ -372,9 +426,9 @@ def cmd(ti, argv):
                 print("Nothing was kept. --write keeps them in journal/" + LEDGER + "; the journals themselves are never changed.")
             return 0
         if found:
-            led = load(ti.JOURNAL)
+            led = _mine(ti, desk)
             for r in found:
-                _keep(led, r["date"], r["close"], r["contract"], r["open"], f.name)
+                _keep(led, r["date"], r["close"], r["contract"], r["open"], f.name, r.get("nth", 0))
             save(ti.JOURNAL, led)
         if not as_json:
             print(f"Kept {desk.plural(len(found), 'open time')} in journal/{LEDGER}. `kit-tradeinsights rule` can judge those trades by when they opened now.")

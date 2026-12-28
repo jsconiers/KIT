@@ -5,6 +5,87 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+Items 1 to 31 of the list made from the two reviews of 1.9.9 (27-Dec-2026): the findings of both, grouped by fix, and seven additions.
+
+### Added
+- **What an update brought for your settings, offered.** An install touches nothing in your settings, so Kit's newer ask rules and the
+  reading forms that still ask first were left for you to find. `kit-permissions offer` shows the ones new since you last looked, each with
+  what it changes (before and after), the command it's for, and whether that form writes. `offer --add N --yes` adds the ones you choose,
+  after a copy of settings.json; `--no N` keeps a no, `--declined` shows the no's again, and nothing is offered twice. The note after an
+  update points to it. Never in a scheduled run.
+- **What changed for you.** `kit-whatsnew --for-you` sets the newest release against the commands you used in the month before it: what
+  changed an answer first, the most used command first, and a count of the changes for commands you didn't use.
+- **GitHub's runs before main.** `kit-release VERSION --try` pushes a release already cut to a branch of its own, `--jobs` says what
+  GitHub's runs made of that commit, and publishing refuses while any failed or is still going (`RELEASE_JOBS_FIRST="on"` refuses unless
+  all passed). 1.9.9's first push failed four jobs with main already moved.
+- **The same question from two people.** `kit-answers match "..." --from NAME` notes who asked, and says when somebody else asked much the
+  same this week: one answer for both, and an offer to keep it. `kit-answers twice` lists them.
+- **Travel time, as holds.** `kit-meetload travel --holds` gives each drive as a hold, out and back when places.md names a Home, and marks
+  one that won't fit. `--draft` writes them as a calendar file to open yourself. Kit puts nothing on a calendar.
+- **The answer changed.** `kit-precedent keep-answers` keeps this month's answers; `kit-precedent answers --moved` sets a later month
+  against them: each question whose answers moved, and the document that moved them.
+- **Still fine, by portfolio.** `kit-ppmx still --line`: how many projects haven't moved, and the portfolio and the manager with the most
+  of them. Monday's pulse carries the line.
+- **The slowest twenty, and why.** `kit-commands slow --top 20` adds the three parts that cost each command most to load.
+- **What a command leaves.** `kit-commands show NAME` says what's left if the command is stopped part-way: never half, half of which
+  file, nothing of yours, or not known.
+
+### Changed
+- **A phone number keeps its country.** Two numbers in two countries that end in the same ten digits were one person, so a reply to one
+  hid a question from the other. A number written without a country code is read as the home country's.
+- **Who sent an invitation is their address.** Two people who show one name were one sender, and the second got no question.
+- **A don't covers its own part of a sentence.** `kit-brieflint` passed "Don't touch the shared drive, and send the summary to the team".
+- **Mistakes on purpose, counted by how each ended.** Noticed, missed, no test to run against, timed out, invalid and untried are counted
+  apart and add up to the plan. A night's run gives them four hours (`mutate.py --hours`).
+- **Every step of GitHub's first two jobs runs** whatever the step before it did, so one failure no longer hides the next.
+- **A cache is kept out of your Kit folder's history.** The runner gives `.install/cache` an ignore file before it commits anything. What a
+  history already holds stays in it.
+
+### Fixed
+Records that could be lost or doubled:
+- A promise's row is changed in place, under a lock, and put back if the change can't be logged; a row with no words is shown.
+- A list and its amounts are saved as one change, rolled back if the second half fails; rows that share a name keep their own amounts.
+- When a trade opened: a damaged record is said, not read as empty, and two trades in one contract keep their own times.
+- An update checks each file again before it replaces or restores it, keeps a file you changed, and says so. Two updates, two backups,
+  or two copies of the settings made in the same second no longer share a name.
+- A rollback that was cut off isn't retried once `UPDATE_UNDO` is off; parts that left no record aren't taken as working.
+- `kit-backup`: the newest off-computer copy is re-checked too; an old backup that can't be removed no longer stops the copy and the
+  rehearsal; `restore FILE --to` with no folder restores nothing.
+- Team sync keeps a Kit's cached records when its folder wasn't read in full, and never drops one on legal hold. When this Kit's own
+  history is damaged, the owner is told and the damaged file kept.
+- A half-made file whose rows are whole but which ends without a line break is "can't be told", never cleared in bulk; a line from a
+  folder you declared private isn't printed.
+
+The calendar:
+- An evening inside a sixteen-hour shift, an overnight shift or a block of days is no longer free. `kit-meetload roles --ahead` works.
+- A series written in UTC or another zone follows that zone's clock through a daylight-saving change.
+- A rule with a day of the month and a weekday means both. Parts of a rule Kit can't work out are said as not known.
+- An error handed back inside the calendar's list stops the read; an event with a field that can't be read is counted as far as it goes,
+  and said. A meeting is a meeting whichever copy of it is read first.
+- Two visits at one hour in two places are both counted; hours after midnight go to the day they fall on.
+
+Which one is meant:
+- A to-do's number is the one you were last texted: what's due today goes under those numbers, a number said twice checks nothing else
+  off, and a reminder with the same title and another date is another reminder.
+- A numbered reply about something else, or a question back, doesn't settle a budget.
+- One section with the words of two that were ruled on differently carries neither ruling to the consent agenda.
+
+The runs:
+- A missed run that used up its tries no longer keeps a later one from starting. A budget check that gives no answer is logged and
+  said, and the run goes ahead.
+- A morning begun again is timed from its last start; the morning before an evening install belongs to the old release.
+- `run.ps1` reads `KEY= # note` as empty, as the Mac's runner does.
+
+### Tests
+- `tests/test_review_1910.py`: one section for each group above. `.github/scripts/listen_cost.py` times one test plain and listened to.
+- The listener hears a program a test starts with a module path of its own. The Mac runner's test stands its commands up with every
+  part they load. Five lines at the edge of a day have a test each.
+- Changed because what they checked changed: `test_sprint_198.py` (a number's key, a sender's key, the kept list's name),
+  `test_settle_199.py` (the hour of an install, the wording of the mistakes part, one line's ending), `test_review_196.py` (one row added
+  to the settings table).
+
 ## [1.9.9] - 2026-12-27
 
 ### Added

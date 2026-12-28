@@ -78,6 +78,11 @@
 
   kit-meetload travel [--days 7] [--from DATE] [--json FILE | --ics FILE] [--draft] [--as-json]
   kit-meetload travel brief [--days 2]
+  kit-meetload travel --holds [--days 7] [--from DATE] [--json FILE | --ics FILE] [--draft] [--as-json]
+        each drive as a hold for the calendar (1.9.10): one before every appointment you have to drive to from the place
+        before it, and, with a place called Home in places.md, the drive out to the day's first place and back from its
+        last. One that would start before the appointment before it ends is marked. --draft writes them as a calendar
+        file in briefs/drafts/ for you to open; Kit puts nothing on a calendar
         back-to-back appointments in different places (1.8.41): two timed events on the same day, each at a place
         you've named in memory/context/places.md, where the gap between them is shorter than the drive (the minutes
         you've given there), each flagged with the drive and how short the gap is, and a proposal: join the second
@@ -1097,11 +1102,15 @@ def main(argv):
         a = audit(meetings, blocks, start, end, profile, wh, spans)
         if brief:
             lines = brief_lines(a, profile, ahead)
+            if kit_calread.incomplete():                  # 1.9.10 (X21): said wherever the count is
+                lines = list(lines) + [kit_calread.incomplete()]
             if lines:
                 print("Meeting load" if profile == "work" else "Calendar load")
                 print("\n".join(lines))
             return 0
         text = report(a, start, end, profile, wh, source, note)
+        if kit_calread.incomplete():
+            text = text.rstrip("\n") + "\n\n" + kit_calread.incomplete() + "\n"
         print(text, end="")
         if write:
             f = KIT / "briefs" / f"meetload-{today().isoformat()}.md"

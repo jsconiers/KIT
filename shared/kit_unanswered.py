@@ -51,10 +51,27 @@ def _named(line):
     return bool(re.search(r"\S+@\S+\.\S+|\d{3}[-.\s]\d{4}", line)) or any(w.lower() not in NOT_NAMES for w in re.findall(r"\b[A-Z][A-Za-z'&-]+\b", line))
 
 
+MONEY_ASK = re.compile(r"(?i)\bhow much\b|\bbudget\b|\bcost\b|\bprice\b|\bamount\b|\bestimate\b|\bquote\b")
+MONEY = re.compile(r"(?i)[$€£]\s?\d|\d[\d,.]*\s?(?:k|m|usd|eur|gbp|dollars?|euros?|pounds?|percent|%)\b")
+OTHER = re.compile(r"(?i)\b\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?\b|\b\d[\d,.]*\s?(?:days?|hours?|hrs?|weeks?|months?|years?|minutes?|mins?|people|persons?|"
+                   r"am|pm|st|nd|rd|th|times?|rooms?|nights?|seats?|chairs?|tables?)\b|\b(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,4}\b")
+BARE = re.compile(r"(?i)(?:about|around|roughly|approx\.?|~|under|over|up to|at most|at least)?\s*[$€£]?\d[\d,.]*\s*(?:k|m)?\.?")
+
+
+def _figure(line, asked=""):
+    """True when a line gives the figure asked for (1.9.10, W12). For money, that's an amount with its sign or unit, or a number and
+    nothing else; "I am out 3 days" has a number in it and says nothing about a budget. A count takes any number, as before."""
+    if not re.search(r"\d", line):
+        return False
+    if not MONEY_ASK.search(asked) or MONEY.search(line) or BARE.fullmatch(line.strip()):
+        return True
+    return bool(re.search(r"\d", OTHER.sub(" ", line)))     # a number that isn't a count of days, a time or a date
+
+
 KINDS = (("who or which", re.compile(r"(?i)\bwho(?:m|se)?\b|\bwhich\b|\bcontact\b|\bname\b"), _named),
          ("when", re.compile(r"(?i)\bwhen\b|\bwhat (?:time|day|date)\b|\bby when\b|\bdeadline\b|\bhow soon\b"),
           re.compile(r"(?i)\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b\d{1,2}(?::\d{2}|\s?[ap]m)\b|\b(?:today|tomorrow|tonight|next week|this week)\b|\b\d{1,2}/\d{1,2}\b").search),
-         ("how much", re.compile(r"(?i)\bhow (?:much|many)\b|\bbudget\b|\bcost\b|\bprice\b|\bnumber of\b|\btotal\b|\bamount\b|\bestimate\b|\bquote\b"), re.compile(r"\d").search),
+         ("how much", re.compile(r"(?i)\bhow (?:much|many)\b|\bbudget\b|\bcost\b|\bprice\b|\bnumber of\b|\btotal\b|\bamount\b|\bestimate\b|\bquote\b"), _figure),
          ("yes or no", re.compile(r"(?i)^(?:can|could|will|would|is|are|do|does|did|should|have|has|may)\b"),
           re.compile(r"(?i)\b(?:yes|no|yep|nope|sure|agreed|approved|confirmed|declined|can't|cannot|won't|will do|not (?:yet|possible|needed))\b").search))
 
@@ -62,7 +79,7 @@ KINDS = (("who or which", re.compile(r"(?i)\bwho(?:m|se)?\b|\bwhich\b|\bcontact\
 def gives(asked, line):
     """True when LINE holds the kind of thing ASKED is after: a name for who or which, a day for when, a figure for how much, a yes or a
     no for a question that takes one."""
-    return any(q.search(asked) and a(line) for _kind, q, a in KINDS)
+    return any(q.search(asked) and (a(line, asked) if a is _figure else a(line)) for _kind, q, a in KINDS)
 
 
 def _sentences(text):
@@ -96,7 +113,11 @@ def _reply_to(ask, body):
             line = m.group(1).strip()
             # The number counts only when the line is about the same thing (1.9.7): a reply with a numbered list of its own, about
             # something else, used to mark every request answered. Otherwise it's a maybe, and the reply's other words are still read.
-            if (tc.significant(line) & want or gives(ask["text"], line)) and not DEFER.search(line):
+            # 1.9.10 (W12): and a question back isn't an answer, whatever number it sits under; nor is a figure about something else.
+            about = tc.significant(line) & want
+            if MONEY_ASK.search(ask["text"]) and re.search(r"\d", line) and not _figure(line, ask["text"]) and len(about) * 2 < len(want):
+                about = set()
+            if (about or gives(ask["text"], line)) and not DEFER.search(line) and not line.rstrip().endswith("?"):
                 return "answered", line
             best = ("maybe", line)
     parts = _sentences(own)

@@ -46,8 +46,12 @@ def until_date(value):
 
 
 def month_days(y, m, rule, default_day):
+    """The days of one month a rule picks. A day of the month and a weekday together mean both (1.9.10, X20): BYMONTHDAY=13 with
+    BYDAY=FR is Friday the 13th. The days of the month were given back before the weekday was looked at, so a Monday the 13th came
+    out of a Friday-only rule. BYSETPOS picks from what's left, last."""
     import calendar as _cal
     last = _cal.monthrange(y, m)[1]
+    picked = None
     if rule.get("BYMONTHDAY"):
         out = []
         for x in rule["BYMONTHDAY"].split(","):
@@ -58,9 +62,9 @@ def month_days(y, m, rule, default_day):
             d = d if d > 0 else last + 1 + d
             if 1 <= d <= last:
                 out.append(d)
-        return sorted(set(out))
+        picked = set(out)
     if rule.get("BYDAY"):
-        picked = []
+        days = []
         for tok in rule["BYDAY"].split(","):
             mm = re.fullmatch(r"([+-]?\d{1,2})?([A-Z]{2})", tok.strip())
             if not mm or mm.group(2) not in WD:
@@ -70,26 +74,28 @@ def month_days(y, m, rule, default_day):
             if mm.group(1):
                 k = int(mm.group(1))
                 if 1 <= k <= len(all_wd):
-                    picked.append(all_wd[k - 1])
+                    days.append(all_wd[k - 1])
                 elif -len(all_wd) <= k <= -1:
-                    picked.append(all_wd[k])
+                    days.append(all_wd[k])
             else:
-                picked += all_wd
-        picked = sorted(set(picked))
-        if rule.get("BYSETPOS"):
-            out = []
-            for x in rule["BYSETPOS"].split(","):
-                try:
-                    k = int(x)
-                except ValueError:
-                    continue
-                if 1 <= k <= len(picked):
-                    out.append(picked[k - 1])
-                elif -len(picked) <= k <= -1:
-                    out.append(picked[k])
-            return sorted(set(out))
-        return picked
-    return [default_day] if default_day <= last else []
+                days += all_wd
+        picked = set(days) if picked is None else picked & set(days)
+    if picked is None:
+        return [default_day] if default_day <= last else []
+    picked = sorted(picked)
+    if rule.get("BYSETPOS"):
+        out = []
+        for x in rule["BYSETPOS"].split(","):
+            try:
+                k = int(x)
+            except ValueError:
+                continue
+            if 1 <= k <= len(picked):
+                out.append(picked[k - 1])
+            elif -len(picked) <= k <= -1:
+                out.append(picked[k])
+        return sorted(set(out))
+    return picked
 
 
 def dates(rule, first, stop):
@@ -112,6 +118,8 @@ def dates(rule, first, stop):
     out, n, k = [], 0, 0
     if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY"):
         return None
+    if any(rule.get(x) for x in ("BYWEEKNO", "BYYEARDAY", "BYHOUR", "BYMINUTE", "BYSECOND")) or rule.get("BYSETPOS") and freq in ("DAILY", "WEEKLY"):
+        return None                                   # parts this doesn't work out (1.9.10): said as not known, never read as if they weren't there
     if freq == "WEEKLY" and any(re.match(r"[+-]?\d", x) for x in (rule.get("BYDAY") or "").split(",") if x):
         return None
     week0 = first - dt.timedelta(days=(first.weekday() - wkst) % 7)

@@ -150,17 +150,23 @@ def seen_as(section):
 def same_item(a, b):
     """Two lines of one item, whatever its dates and tags say now."""
     t = lambda x: (re.match(r"- \[.\] \*\*(.+?)\*\*", x) or [None, x])[1].strip().lower()  # noqa: E731
-    return t(a) == t(b)
+    due = lambda x: (re.search(r"due (\d{2}-\w{3}-\d{4})", x) or [None, ""])[1]  # noqa: E731
+    # 1.9.10 (W29): two reminders with one title and two due dates are two things. A date you change with `todo` keeps its number
+    # anyway (keep_number); one that differs any other way is a different line, and Kit asks.
+    return t(a) == t(b) and (not due(a) or not due(b) or due(a) == due(b))
 
 
 def show():
     lines = kq.load(QUEUE)
     for name, label in ((owner(), owner()), ("Kit", "Kit"), ("Waiting on others", "Waiting on others")):
         found = items(lines, name)
-        if SEEN != "off":                             # the numbers below are the ones a later `done 3` means, whatever has moved by then (1.9.7)
+        nums = list(range(1, len(found) + 1))
+        if SEEN != "off" and os.environ.get("KIT_SHOWN_KEEP") == "1":     # part of a list that was shown before: each item under the number it had then (1.9.10)
+            nums = kit_shown.again(seen_as(name), [lines[i] for i, _j in found], alike=same_item)
+        elif SEEN != "off":                           # the numbers below are the ones a later `done 3` means, whatever has moved by then (1.9.7)
             kit_shown.show(seen_as(name), [lines[i] for i, _j in found])
         print(f"\n{label} ({len(found)})")
-        for n, (i, _) in enumerate(found, 1):
+        for n, (i, _) in zip(nums, found):
             text = lines[i][6:]
             due = re.search(r"due (\d{2}-\w{3}-\d{4})", text)
             flag = ""
@@ -247,6 +253,8 @@ def done(section, number, took=None):
                 also.append(kq.split_item(twin[0])[0])
                 break
     save(lines)
+    if SEEN != "off":                         # that number is used up (1.9.10, W29): `done 1` twice finished whatever else had its title
+        kit_shown.finish(seen_as(section), number)
     print(f"Done: {title}" + "".join(f"\nDone with it: {x}" for x in also))
     if took:
         import kit_times

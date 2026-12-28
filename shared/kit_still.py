@@ -22,7 +22,7 @@ import pathlib
 import kit_daily as kd
 import kit_desk as desk
 
-USAGE = "kit-ppmx still [--weeks 3] [--brief] [--json]"
+USAGE = "kit-ppmx still [--weeks 3] [--brief] [--line] [--json]"
 FACTS = ("status", "progress", "finish", "start", "manager")
 RISK_WORDS = ("at risk", "critical")
 
@@ -112,9 +112,33 @@ def find(snaps, weeks=3, today=None, kit=None, project_map=None, tickets=()):
             continue                                      # something in PPM Express moved
         here = local(str(p.get("name", "")), slugs.get(pid, ""), kit, root, window[0][0], tickets)
         row = {"id": pid, "name": str(p.get("name", "")), "status": str(p.get("status", "")) or "no status", "progress": str(p.get("progress", "")), "finish": str(p.get("finish", "")),
+               "portfolio": str(p.get("portfolio", "") or ""),
                "key_dates": len(_dates(new, pid)), "manager": str(p.get("manager", "")), **here}
         (rep["moved"] if here["moved"] else rep["still"]).append(row)
     return rep
+
+
+def most(rep):
+    """The projects that haven't moved, added up (1.9.10): {"still": n, "portfolio": (name, n) or None, "manager": (name, n) or None}.
+    The portfolio and the manager with the most of them; a tie goes to the name first in the alphabet, and one project alone names
+    nobody."""
+    def top(key):
+        count = {}
+        for r in rep["still"]:
+            if r.get(key):
+                count[r[key]] = count.get(r[key], 0) + 1
+        best = sorted(count.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:1]
+        return best[0] if best and best[0][1] > 1 else None
+    return {"still": len(rep["still"]), "portfolio": top("portfolio"), "manager": top("manager")}
+
+
+def most_line(rep):
+    """One line for Monday's pulse, or "" when fewer than two projects stand still or nothing gathers them."""
+    m = most(rep)
+    parts = [f"{m[k][1]} in the {m[k][0]} portfolio" if k == "portfolio" else f"{m[k][1]} managed by {m[k][0]}" for k in ("portfolio", "manager") if m[k]]
+    if m["still"] < 2 or not parts:
+        return ""
+    return (f"[work] Reported fine and not moving, {_fmt(rep['from'])} to {_fmt(rep['to'])}: {m['still']} projects, " + " and ".join(parts) + " (kit-ppmx still)")
 
 
 def _fmt(iso):
@@ -147,6 +171,9 @@ def lines(rep, brief=False):
         out.append(f"[work]   {r['name']}: " + ", ".join(facts) + ("; " + "; ".join(seen) if seen else "") + (f" (not checked: {'; '.join(r['blind'])})" if r["blind"] and not brief else ""))
     if brief and len(rep["still"]) > 6:
         out.append(f"[work]   and {len(rep['still']) - 6} more: kit-ppmx still")
+    if not brief and most_line(rep):
+        m = most(rep)
+        out.append("[work] Most of them: " + " and ".join(f"{m[k][1]} in the {m[k][0]} portfolio" if k == "portfolio" else f"{m[k][1]} managed by {m[k][0]}" for k in ("portfolio", "manager") if m[k]) + ".")
     if not brief:
         if rep["moved"]:
             out.append(f"[work] Unchanged in PPM Express, though work moved here ({len(rep['moved'])}): "
@@ -160,7 +187,7 @@ def lines(rep, brief=False):
 
 def cmd(argv, folder, project_map):
     argv = list(argv)
-    brief, as_json = desk.flag(argv, "--brief"), desk.flag(argv, "--json")
+    brief, as_json, one = desk.flag(argv, "--brief"), desk.flag(argv, "--json"), desk.flag(argv, "--line")
     weeks = desk.opt(argv, "--weeks", "3")
     desk.done(argv, USAGE)
     if not str(weeks).isdigit() or not 2 <= int(weeks) <= 26:
@@ -175,7 +202,12 @@ def cmd(argv, folder, project_map):
         pass
     rep = find(snapshots(folder), int(weeks), kd.today(), kd.KIT, project_map, tickets)
     if as_json:
-        print(json.dumps(rep, indent=1))
+        m = most(rep)
+        print(json.dumps(dict(rep, most={"still": m["still"], "portfolio": list(m["portfolio"]) if m["portfolio"] else None, "manager": list(m["manager"]) if m["manager"] else None}), indent=1))
+        return 0
+    if one:                                               # the one line Monday's pulse carries (1.9.10)
+        if most_line(rep):
+            print(most_line(rep))
         return 0
     out = lines(rep, brief)
     if out:

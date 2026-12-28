@@ -905,8 +905,16 @@ def cut_off():
     except Exception:           # noqa: BLE001 - quiet: a question asked on the way to something else never stops it
         return ""
     if not got:
-        return ""
+        try:
+            name = kt.back_cut_off(KIT)
+        except Exception:       # noqa: BLE001 - quiet: the question is only which update; the message goes without its name
+            name = ""
+        return (f"Putting an update's files back was stopped part-way, so some are the older version's and some the newer's. To finish putting them back: kit-update --files-back {name}"
+                if name else "")
     name, new, old = got
+    if new and not old:                       # 1.9.10 (W23): stopped after the last file and before the version record
+        return (f"An update was stopped after its files were written and before it was recorded: every file is the new version's, and Kit's record still names the old one. "
+                f"To finish it: kit-update --files --apply. To put the files back instead: kit-update --files-back {name}")
     if new is None:
         return f"An update was stopped while its files were being written, and its own list ({name}) can't be read. Run the update again: kit-update --files --apply"
     if not new:
@@ -959,8 +967,12 @@ def targeted(args):
                 print(f"kit-update: and the records are still in the older shape ({e2}): kit-formats up --yes")
             return 1
         kt.unmark(KIT)                          # an update that was cut off is whole again, the old way round
-        print(f"kit-update: {name}'s files are back as they were." + (f" Left alone, since they changed after it: {', '.join(left)}" if left else ""))
-        print("The version record went back with them." if not left else "")
+        if left:                                # 1.9.10 (X10): not "back as they were" when a file you changed since was kept
+            print(f"kit-update: {name} was put back except for {len(left)} file{'s' if len(left) != 1 else ''} changed since it, which {'were' if len(left) != 1 else 'was'} kept as "
+                  f"{'they are' if len(left) != 1 else 'it is'}: {', '.join(left)}. Kit may be two versions side by side; look at {'each' if len(left) != 1 else 'it'} before relying on it.")
+            return 4
+        print(f"kit-update: {name}'s files are back as they were.")
+        print("The version record went back with them.")
         return 0
     if args.rules:
         got = say_rules(INSTALL / "shared")
@@ -1046,7 +1058,7 @@ def targeted(args):
     rows.append({"path": "", "to": str(record), "kind": "record", "had": kt.sha(kt.read(record)), "new": kt.read(record),
                  "exec": False, "what": "copy", "why": ""})
     try:
-        done = kt.apply(rows, KIT)
+        done = kt.apply(rows, KIT, hold=True)
     except kt.Stop as e:
         git("reset", "--quiet", "--hard", where)
         print(f"kit-update: {e}")
@@ -1059,6 +1071,7 @@ def targeted(args):
     kt.prune(KIT)
     import kit_firstrun
     kit_firstrun.note(KIT, cur["version"], prev.get("version"), done["backup"])      # its first morning or weekly run is looked at
+    kt.unmark(KIT)                              # 1.9.10 (W23): the note that an update is under way stays until it's recorded, not only until its files are written
     print(f"\nkit-update: Kit {prev.get('version')} -> {cur['version']} ({cur['commit'][:7]}): {done['done'] - 1} files"
           + (f"; new commands: {', '.join(made)}" if made else "") + (f"; not linked, since something else has the name: {', '.join(other)}" if other else ""))
     if notes:
@@ -1091,7 +1104,7 @@ def first_run(mode):
 
     def back(name):
         r = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--files-back", name], capture_output=True, encoding="utf-8", errors="replace")
-        return r.returncode == 0, " ".join((r.stdout + r.stderr).split())[-300:]
+        return r.returncode == 0, " ".join((r.stdout + r.stderr).split())[-400:]
 
     def lost(was):
         found = kit_goback.main(KIT, REPO, was)
@@ -1121,8 +1134,12 @@ def moves_waiting():
             print(f"kit-update: {name} couldn't say what waits ({type(e).__name__}: {e})", file=sys.stderr)
     import kit_moves
     done = sorted((v["agreed"], v.get("what") or k) for k, v in kit_moves.state(KIT).items() if v.get("agreed"))
+    unsure = [r for r in rows if r.get("n") is None]
+    rows = [r for r in rows if r.get("n") is not None]
+    for r in unsure:                                      # 1.9.10: a list that can't be read isn't a list with nothing waiting
+        print(f"Not checked: {r['shows']}")
     if not rows:
-        print("Nothing waits: no record is kept in a place an update has moved on from.")
+        print("Nothing else waits." if unsure else "Nothing waits: no record is kept in a place an update has moved on from.")
     else:
         print(f"{len(rows)} record{'s' if len(rows) != 1 else ''} wait{'s' if len(rows) == 1 else ''} for your yes. Nothing moves until you say so, and a scheduled run never moves one:")
         for r in rows:
@@ -1136,7 +1153,7 @@ def moves_waiting():
             except ValueError:
                 pass
             print(f"  {day}: {what}")
-    return 0
+    return 1 if unsure else 0
 
 
 def main(argv):

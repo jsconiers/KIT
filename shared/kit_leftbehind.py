@@ -64,6 +64,26 @@ def gaps(entry):
     return [g for g in entry.get("gaps") or [] if isinstance(g, list) and len(g) == 2 and not BOOKKEEPING.search(str(g[0])) and not REMADE.search(str(g[0]))]
 
 
+def stopped(name, table=None, kit=None):
+    """What's left if NAME is stopped part-way, in a sentence or two, for its own page (kit-commands show; 1.9.10), and the same as
+    data: {"seen": runs watched, "half": [files a stop could leave half written], "between": [[file, how]], "words": [...]}."""
+    table = load(kit) if table is None else table
+    entry = table.get(name)
+    if not entry:
+        return {"seen": 0, "half": [], "between": [], "words": ["If it's stopped part-way: no run of it was watched when the tests ran, so what it would leave isn't known."]}
+    got, half, between = rows(entry), halves(entry), gaps(entry)
+    if not got:
+        words = [f"If it's stopped part-way: nothing of yours is touched. In {entry['runs']} runs of the tests it changed only Kit's own logs and undo copies."]
+    elif not half and not between:
+        words = [f"If it's stopped part-way: each record is left as it was or as it would be, never half ({entry['runs']} runs of the tests were watched"
+                 + (f", {entry['steps']} steps of writing" if entry.get("steps") else "") + "). What it writes: " + ", ".join(r[0] for r in got[:6]) + (f" and {len(got) - 6} more" if len(got) > 6 else "") + "."]
+    else:
+        words = ["If it's stopped part-way: " + "; ".join(([f"a stop mid-write could leave half of {', '.join(r[0] for r in half)}"] if half else [])
+                                                           + [f"between two of its steps {g[0]} was {' or '.join(g[1])}, and a stop there would lose it" for g in between]) + "."]
+    words.append(f"The whole list: kit-commands leaves {name}")
+    return {"seen": entry["runs"], "half": [r[0] for r in half], "between": [[g[0], g[1]] for g in between], "words": words}
+
+
 NOTHING, NAMED = "nothing", "only what you name"
 
 

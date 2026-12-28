@@ -24,6 +24,11 @@
         the same answer to every team (1.9.8): across the newest version of each document, the questions two of them answer
         differently (RTO, RPO, availability, support hours, regions, resilience, retention, backups, TLS, AES): each answer and
         the documents that give it, with the passage. Two systems can rightly differ: it shows where, and you say which matter
+  kit-precedent keep-answers
+        this month's answers, kept in Kit's own records (1.9.10), one file a month
+  kit-precedent answers --moved [--since YYYY-MM] [--json]
+        the answer changed: set against the last earlier month kept, each question whose answers moved, and the document that
+        moved them: one that says something else now, a new one, or one no longer read. Read only; exit 1 when something moved
   kit-precedent answers --subjects
         what it reads an answer to, and your own questions (1.9.9): each takes a line in memory/context/subjects.md, with the
         words that mark it and what marks the answer: "- patch window: patch window, maintenance window: clock". The answer
@@ -426,6 +431,13 @@ def closest(a, root, srcs):
 
 def main(argv):
     new = {"assume": "kit_archdocs.cmd_assume", "answers": "kit_disagree.cmd_answers"}
+    if argv[:1] == ["keep-answers"]:                           # 1.9.10: this month's answers, kept to set a later month against
+        import kit_desk
+        import kit_disagree
+        if argv[1:]:
+            print("kit-precedent: keep-answers takes nothing after it", file=sys.stderr)
+            return 2
+        return kit_desk.call("kit-precedent", kit_disagree.cmd_answers, ["--keep-now"])
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

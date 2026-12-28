@@ -197,21 +197,34 @@ def put(path, data, execute=False, mode=None):
     os.replace(tmp, path)
 
 
-def apply(rows, kit, now=None):
-    """Every file is checked again first: one that changed since the plan stops all of it, before anything is written."""
+def apply(rows, kit, now=None, hold=False):
+    """Every file is checked again first: one that changed since the plan stops all of it, before anything is written. With HOLD the
+    note that an update is under way stays when the files are in place, for the caller to take away (unmark) once the version
+    record and what follows are written too (1.9.10, W23: a stop between the two left new files, the old version, and no note)."""
     kit = pathlib.Path(kit)
     moved = [r["to"] for r in rows if sha(read(r["to"])) != r["had"]]
     if moved:
         raise Stop("changed while this was being worked out, so nothing was written: " + ", ".join(moved[:5]))
     stamp = (now or dt.datetime.now()).strftime("%Y%m%d-%H%M%S")
-    root = kit / BACKUPS / f"update-{stamp}"
-    root.mkdir(parents=True, mode=0o700 if os.name != "nt" else 0o777)
+    root, n = kit / BACKUPS / f"update-{stamp}", 1
+    (kit / BACKUPS).mkdir(parents=True, exist_ok=True, mode=0o700 if os.name != "nt" else 0o777)
+    while True:                                           # 1.9.10: two updates in one second each get a folder of their own; mkdir decides, so neither takes the other's
+        try:
+            root.mkdir(mode=0o700 if os.name != "nt" else 0o777)
+            break
+        except FileExistsError:
+            n += 1
+            root = kit / BACKUPS / f"update-{stamp}-{n}"
     kept = []
     for i, r in enumerate(rows):
         to = pathlib.Path(r["to"])
         if r["what"] == "clash":
             to = beside(to, r["new"])         # looked at again now: one written since the plan isn't written over
         old = read(to)
+        if r["what"] != "clash" and sha(old) != r["had"]:     # 1.9.10 (V09): saved after the check above and before its copy was taken; nothing is installed yet
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+            raise Stop(f"{to.name} was changed while this was being worked out, so nothing was written. That change is kept; try again")
         entry = {"to": str(to), "copy": None, "mode": None, "existed": old is not None, "before": sha(old), "after": None if r["what"] == "remove" else sha(r["new"])}
         if r["what"] == "keep":
             continue
@@ -245,7 +258,8 @@ def apply(rows, kit, now=None):
         raise Stop("it was stopped while the files were being written, so everything is back as it was; run it again when you're ready") from None
     finally:
         _stops(old_signals)
-    unmark(kit)
+    if not hold:
+        unmark(kit)
     return {"backup": root.name, "done": len(kept)}
 
 
@@ -281,6 +295,39 @@ def mark(kit, name, count):
         kit_halfway.begin(JOB, ["its files"], f"{count} files of an update were being written", back=[f"kit-update --files-back {name}"], kit=kit)
     except (ImportError, OSError):               # an older Kit's shared folder, mid-update: the update itself still goes on
         pass
+
+
+BACK_JOB = "kit-update files back"
+
+
+def back_mark(kit, name, count):
+    """Going back keeps a note while it writes, as an install does (1.9.10, X09): a disk error part-way left some files old, some new,
+    the newer version on record and nothing to say so."""
+    try:
+        import kit_halfway
+        kit_halfway.begin(BACK_JOB, ["its files"], f"{count} files of an update were being put back", back=[f"kit-update --files-back {name}"], kit=kit)
+    except (ImportError, OSError):
+        pass
+
+
+def back_unmark(kit):
+    try:
+        import kit_halfway
+        kit_halfway.end(BACK_JOB, kit)
+    except (ImportError, OSError):
+        pass
+
+
+def back_cut_off(kit):
+    """The update that was being put back when everything stopped, or ""."""
+    try:
+        import kit_halfway
+        note = kit_halfway.get(BACK_JOB, kit)
+    except ImportError:
+        return ""
+    if not note or note.get("pid") == os.getpid():
+        return ""
+    return next((b.split()[-1] for b in note.get("back", []) if "--files-back" in b), "")
 
 
 def unmark(kit):
@@ -340,7 +387,7 @@ def look_back(kit, name=None):
             if sha(cur) != e["after"]:
                 left.append(e["to"])
             else:
-                todo.append((pathlib.Path(e["to"]), was, e["mode"]))
+                todo.append((pathlib.Path(e["to"]), was, e["mode"], e["after"]))
     if bad:
         raise Stop(f"{root.name} can't be put back whole, so nothing was changed: {', '.join(bad[:5])}")
     return root, record, todo, left
@@ -360,11 +407,16 @@ def version_in(kit, root, record):
 def put_back(kit, name=None):
     """One update's files as they were (the newest, without a name): [what was left alone, since it changed after]."""
     root, record, todo, left = look_back(kit, name)
-    for to, was, mode in todo:
+    back_mark(kit, root.name, len(todo))
+    for to, was, mode, after in todo:
+        if sha(read(to)) != after:                       # 1.9.10 (X03): saved while the files before it were being put back. It's kept, and said
+            left.append(str(to))
+            continue
         if was is None:
             to.unlink()
         else:
             put(to, was, mode=mode)
+    back_unmark(kit)
     for k in record.get("links", []):                    # only one still pointing where this update pointed it
         at = pathlib.Path(k["at"])
         if at.is_symlink() and points_at(os.readlink(at), k["to"]) and not os.path.exists(k["to"]):

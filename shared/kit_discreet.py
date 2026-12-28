@@ -81,6 +81,14 @@ def _cap(w):
     return w[:1].isupper() and not (len(w.rstrip(".")) > 1 and w.rstrip(".").isupper())
 
 
+PARTICLES = {"de", "la", "del", "della", "di", "da", "dos", "das", "du", "le", "van", "von", "der", "den", "ten", "ter", "bin", "ibn", "al", "el", "st", "y"}
+
+
+def _shout(w):
+    w = w.rstrip(".,;:")
+    return len(w) > 2 and w.isalpha() and w.isupper()
+
+
 def _known(known):
     """({full names, lower}, {surnames that are nobody's first name, lower})."""
     full, last, first = set(), set(), set()
@@ -113,16 +121,20 @@ def last_names(text, known=()):
     at = [m.start() for m in WORD.finditer(text)]
     i = 0
     while i < len(words) - 1:
-        a, b = words[i], words[i + 1]
-        gap = text[at[i] + len(a):at[i + 1]]
-        named = _cap(a) and _cap(b) and not gap.strip() and _plain(a) not in NOT_NAMES | TITLES and _plain(b) not in NOT_NAMES | TITLES and not a.endswith((".", ":"))
+        a, j = words[i], i + 1
+        while j < len(words) - 1 and _plain(words[j]) in PARTICLES and not text[at[j - 1] + len(words[j - 1]):at[j]].strip():
+            j += 1                                                    # 1.9.10 (W02): "Ruth de la Cruz": the small words of a surname don't end the name
+        b = words[j]
+        gap = text[at[j - 1] + len(words[j - 1]):at[j]]
+        shout = _shout(a) and _shout(b) and j == i + 1                # 1.9.10 (W02): "RUTH BAKER", two words in capitals side by side
+        named = (_cap(a) and _cap(b) or shout) and not gap.strip() and _plain(a) not in NOT_NAMES | TITLES and _plain(b) not in NOT_NAMES | TITLES and not a.endswith((".", ":"))
         if named and at[i] in starts and _plain(a) in STARTERS:
             named = False                                             # "Take Ruth": the first is only the start of the line
         if named:
-            pair = f"{a} {b.rstrip('.,;:')}"
+            pair = " ".join([a] + words[i + 1:j] + [b.rstrip('.,;:')])
             if not any(pair.lower() in o.lower() or o.lower() in pair.lower() for o in out):
                 out.append(pair)
-            i += 2
+            i = j + 1
             continue
         i += 1
     return out

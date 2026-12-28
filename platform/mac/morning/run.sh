@@ -79,6 +79,10 @@ export KIT_SCHEDULED=1          # what these runs change is listed apart (kit-un
 export KIT_RUN_ID="$MODE-$(date +%Y%m%d-%H%M%S)"   # one name for all of this run's changes (kit-undo session --run; 1.9.3)
 export PATH="$HOME/Claude/Agents/kit/.install/python:$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 mkdir -p "$LOGDIR" "$KIT/briefs" "$KIT/journal"
+# What Kit reads ahead and keeps overnight is a cache, and stays out of the folder's history (1.9.10): the run commits whatever isn't
+# ignored, and the night's copies of the calendar and the inbox list had no ignore file of their own. New files only: what a
+# history already holds isn't taken out of it here.
+[ -d "$KIT/.install/cache" ] && [ ! -e "$KIT/.install/cache/.gitignore" ] && { print -r -- '*' > "$KIT/.install/cache/.gitignore"; } 2>/dev/null
 [ -f "$SHAREDIR/config" ] && source "$SHAREDIR/config"
 # Long-lived login (optional): a token from `claude setup-token`, stored in the login Keychain as
 # "kit-claude-token" (security add-generic-password -U -s kit-claude-token -a "$USER" -w), keeps
@@ -347,10 +351,22 @@ fi
 # one notice a day. Without a budget, or without kit-cost, every run goes ahead.
 COST_LEVEL="ok"; COST_PCT=""
 if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
-  COST_LINE=$(python3 "$KIT/.install/shared/bin/kit-cost" check --mode "$MODE" 2>/dev/null)
+  COST_LINE=$(python3 "$KIT/.install/shared/bin/kit-cost" check --mode "$MODE" 2>"$LOGDIR/.cost-check.$$"); COST_RC=$?
   COST_LEVEL=${COST_LINE%% *}
   COST_PCT=$(print -r -- "$COST_LINE" | cut -d' ' -f2 | tr -d ';')
-  case "$COST_LEVEL" in ok|warn|stop) ;; *) COST_LEVEL="ok" ;; esac
+  # 1.9.10 (review of 27-Dec-2026, No. 41): a budget check that gives no answer isn't a budget that's fine. It counted as "ok" and
+  # nothing was written down. The run still goes ahead (a broken check mustn't stop the morning), and it's logged and said once a day.
+  case "$COST_LEVEL" in ok|warn|stop) ;; *)
+    COST_WHY=$(head -c 160 "$LOGDIR/.cost-check.$$" 2>/dev/null | tr '\n' ' ')
+    echo "== $(date) budget check: kit-cost gave no answer (exit $COST_RC${COST_WHY:+: $COST_WHY}); the $MODE run goes ahead unchecked" >> "$LOG"
+    step_rec budget failed "kit-cost gave no answer (exit $COST_RC)"
+    if [ "$MODE" != "replay" ] && [ ! -f "$LOGDIR/$TODAY.cost-check-notice" ]; then
+      echo "Kit · Budget: the budget check itself failed (kit-cost gave no answer, exit $COST_RC), so Kit can't tell whether this month's budget is used up. Runs go ahead meanwhile. See: kit-cost" > "$LOGDIR/cost-check-notice.txt"
+      deliver "$LOGDIR/cost-check-notice.txt" nobrief >> "$LOG" 2>&1 && touch "$LOGDIR/$TODAY.cost-check-notice"
+    fi
+    COST_LEVEL="ok" ;;
+  esac
+  rm -f "$LOGDIR/.cost-check.$$"
   if [ -z "$RESEND" ] && [ "$COST_LEVEL" = "stop" ] && [[ " ${COST_ESSENTIAL_MODES:-morning} " != *" $ESS_MODE "* ]]; then
     echo "== $(date) $MODE run skipped: $COST_PCT of the monthly budget used (stop at ${COST_STOP_PCT:-95}%)" >> "$LOG"
     step_rec "$SELF_STEP" skipped "$COST_PCT of the monthly budget used"

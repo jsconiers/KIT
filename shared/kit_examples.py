@@ -108,7 +108,7 @@ def timings(paths, tries=3):
     out = {}
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     for p in paths:
-        p, best, loads = pathlib.Path(p), None, []
+        p, best, loads, costly = pathlib.Path(p), None, [], []
         for i in range(tries):
             t = time.monotonic()
             r = subprocess.run([sys.executable, *(["-X", "importtime"] if i == 0 else []), str(p), "--help"], capture_output=True, encoding="utf-8", errors="replace",
@@ -116,10 +116,21 @@ def timings(paths, tries=3):
             took = (time.monotonic() - t) * 1000
             if i == 0:
                 loads = [m.group(1) for m in re.finditer(r"(?m)^import time:.*\|\s+(kit_\w+)\s*$", r.stderr)]
+                costly = heaviest(r.stderr)
             else:
                 best = took if best is None else min(best, took)
-        out[p.name] = {"ms": round(best), "loads": loads}
+        out[p.name] = {"ms": round(best), "loads": loads, "costly": costly}
     return out
+
+
+def heaviest(importtime, most=3):
+    """[(module, ms)]: the parts that took longest to load, each with everything it loads itself, from Python's own account of a
+    start (-X importtime), top-level imports only (1.9.10). So the slowest commands can say what makes them slow."""
+    rows = []
+    for m in re.finditer(r"(?m)^import time:\s+(\d+)\s+\|\s+(\d+)\s+\|(\s+)(\S+)\s*$", importtime or ""):
+        if len(m.group(3)) <= 1 and m.group(4) not in ("site", "encodings", "sitecustomize"):
+            rows.append((m.group(4), round(int(m.group(2)) / 1000, 1)))
+    return sorted(rows, key=lambda r: -r[1])[:most]
 
 
 def slower(now, before):

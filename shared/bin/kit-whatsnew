@@ -8,6 +8,12 @@
   ... --write                        save the note as Kit's briefs/whatsnew-YYYY-MM.md (one already there is kept;
                                      --force replaces it)
   ... --json
+  kit-whatsnew --for-you [--release VERSION] [--json]
+                                     after an update (1.9.10): what the newest release (or the one named) changed in the
+                                     commands you used in the month before it, the most used first, and how many of its
+                                     changes are for commands you didn't use. Which commands you used is counted as
+                                     kit-commands usage counts it: names only, from Claude Code's sessions and your shell's
+                                     history, never what you asked. It writes nothing
 
 It reads the release notes of the Kit installed here (CHANGELOG.md beside .install/VERSION, else the copy beside
 this tool): each release dated in the window, its new abilities (the Added entries, each to its first sentence), and
@@ -160,6 +166,67 @@ def brief(rs, ps, label, saved):
     return "\n".join(out) + "\n"
 
 
+NAMED = re.compile(r"(?<![\w/.-])(kit-[a-z0-9][a-z0-9-]*|kitmail|kitcal|todo)(?![\w-])")
+
+
+def for_you(release, used):
+    """(rows for the commands you used, how many entries name none of them). A row: {"command", "times", "kind", "text"}; the kinds
+    that change an answer first (Fixed, Changed), then what's new, and within a kind the most used command first."""
+    order = {"Fixed": 0, "Changed": 1, "Security": 1, "Removed": 1, "Added": 2}
+    rows, rest = [], 0
+    for kind, entries in release["sections"].items():
+        for e in entries:
+            mine = sorted({n for n in NAMED.findall(e) if n in used}, key=lambda n: (-used[n]["times"], n))
+            if not mine:
+                rest += 1
+                continue
+            rows.append({"command": mine[0], "also": mine[1:], "times": used[mine[0]]["times"], "kind": kind, "text": first_sentence(e, 300)})
+    rows.sort(key=lambda r: (order.get(r["kind"], 3), -r["times"], r["command"]))
+    return rows, rest
+
+
+def cmd_for_you(a):
+    import kit_cmdusage as cu
+    import kit_commands
+    path = changelog()
+    rs = sorted(releases(path), key=lambda r: [int(x) for x in r["version"].split(".")])
+    if a.release:
+        rs = [r for r in rs if r["version"] == a.release.lstrip("v")]
+    if not rs:
+        print(f"{PROG}: " + (f"the release notes have no {a.release}" if a.release else "the release notes name no release"), file=sys.stderr)
+        return 1
+    rel = rs[-1]
+    until, since = rel["date"], rel["date"] - dt.timedelta(days=31)
+    home = pathlib.Path(os.environ.get("HOME") or os.environ.get("USERPROFILE") or str(pathlib.Path.home()))
+    lines = cu.from_transcripts(home / ".claude" / "projects", since, until) + cu.from_history(cu.histories(home), since, until)
+    try:
+        registered = [e["name"] for e in kit_commands.commands(kit_commands.load())]
+    except Exception:                                     # noqa: BLE001 - quiet: a registry that can't be read, and every kit-* name still counts, as your own
+        registered = []
+    rep = cu.report(registered, lines)
+    used = dict(rep["own"], **rep["used"])
+    rows, rest = for_you(rel, used)
+    total = sum(len(v) for v in rel["sections"].values())
+    if a.json:
+        print(json.dumps({"version": rel["version"], "date": str(rel["date"]), "from": str(since), "commands_used": len(used), "changes": total, "for_you": rows, "others": rest}, indent=1))
+        return 0
+    print(f"Kit {rel['version']} ({rel['date']:%d-%b-%Y}), set against the {len(used)} of Kit's commands you used in the month before it:")
+    if not used:
+        print("  No use of Kit's commands is on record for that month (Claude Code's sessions, and a shell history that keeps times), so nothing can be put first.")
+    elif not rows:
+        print(f"  None of its {total} changes names a command you used.")
+    last = None
+    for r in rows:
+        head = {"Fixed": "Fixed: an answer you may have had was wrong", "Changed": "Changed: it answers differently now", "Added": "New in a command you use"}.get(r["kind"], r["kind"])
+        if head != last:
+            print(f"\n{head}")
+            last = head
+        print(f"  {r['command']} ({r['times']} time{'s' if r['times'] != 1 else ''}" + (", and " + ", ".join(r["also"]) if r["also"] else "") + f"): {r['text']}")
+    if rest:
+        print(f"\n{rest} more change{'s' if rest != 1 else ''} name{'s' if rest == 1 else ''} no command you used: kit-whatsnew shows them all.")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--month")
@@ -168,9 +235,16 @@ def main(argv):
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--for-you", dest="for_you", action="store_true")
+    ap.add_argument("--release")
     a = ap.parse_args(argv)
     if not changelog():
         print(f"{PROG}: no CHANGELOG.md found (is Kit installed?)", file=sys.stderr)
+        return 2
+    if a.for_you:
+        return cmd_for_you(a)
+    if a.release:
+        print(f"{PROG}: --release goes with --for-you", file=sys.stderr)
         return 2
     start, end, label = window(a)
     rs, ps = gather(start, end)

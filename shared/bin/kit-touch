@@ -355,6 +355,13 @@ def cmd_remove(argv):
     return 0
 
 
+def happened(start, day_now, clock, pinned=False):
+    """Whether a meeting that starts at START (2026-12-21T15:00...) has taken place: any earlier day has, a later day hasn't, and
+    today's has once its hour has come. Later today hasn't happened yet, unless the day is one a test pinned, which has no hour."""
+    day = dt.date.fromisoformat(start[:10])
+    return day < day_now or (day == day_now and (pinned or start[11:16] <= clock))
+
+
 def cmd_scan(argv):
     argv = list(argv)
     days = int(opt(argv, "--days", "120"))
@@ -372,9 +379,7 @@ def cmd_scan(argv):
             continue
         start = e.get("start", "")
         day = dt.date.fromisoformat(start[:10])
-        # Later today hasn't happened yet (unless KIT_TODAY pins the date, as the tests do).
-        done = day < today() or (day == today() and (kit_day.made_up()
-                                                      or start[11:16] <= dt.datetime.now().strftime("%H:%M")))
+        done = happened(start, today(), dt.datetime.now().strftime("%H:%M"), kit_day.made_up())
         for n in names:
             seen.setdefault(n, []).append((day, how, done))
     updated, new = [], []

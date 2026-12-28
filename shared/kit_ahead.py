@@ -187,6 +187,9 @@ def _keep_night(kit, row):
     try:
         if row["status"] == "read":
             p.parent.mkdir(parents=True, exist_ok=True)
+            ignore = pathlib.Path(kit) / ".install" / "cache" / ".gitignore"      # a cache, kept out of the folder's history from the start (1.9.10)
+            if not ignore.exists():
+                kit_save.text(ignore, "*\n", 0o600)
             kit_save.text(p, json.dumps({"day": today().isoformat(), "at": row["at"], "rows": row["rows"], "free": row.get("free", "")}, ensure_ascii=False) + "\n", 0o600)
             row["from"] = "night"
         elif row["status"] == "failed" and p.exists():

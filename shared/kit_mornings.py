@@ -64,10 +64,17 @@ def _steps(kit, day):
 def one(kit, log):
     """The morning run in one day's log, timed, or None when the day had none. A test run (start morning test) isn't a morning."""
     rows = _stamped(log)
-    start = next((i for i, (w, t) in enumerate(rows) if w and re.fullmatch(r"start morning\s*", t)), None)
-    if start is None:
+    starts = [i for i, (w, t) in enumerate(rows) if w and re.fullmatch(r"start morning\s*", t)]
+    if not starts:
         return None
-    end = next((i for i in range(start + 1, len(rows)) if rows[i][0] and re.match(r"end morning rc=(\d+)", rows[i][1])), None)
+    # 1.9.10 (X36): a start is paired with the end that comes before the next start. The first start was paired with the next end
+    # whatever lay between, so a run stopped at 07:00 and one that took two minutes at 08:00 read as one run of an hour and two
+    # minutes. The morning that's timed is the last that ran to its end, or the last that began when none did.
+    tries = []
+    for n, i in enumerate(starts):
+        stop = starts[n + 1] if n + 1 < len(starts) else len(rows)
+        tries.append((i, next((j for j in range(i + 1, stop) if rows[j][0] and re.match(r"end morning rc=(\d+)", rows[j][1])), None)))
+    start, end = next((t for t in reversed(tries) if t[1] is not None), tries[-1])
     first = start
     for i in range(start - 1, -1, -1):                    # back to where the run before it ended: the lines between are this run getting ready
         w, t = rows[i]
@@ -93,7 +100,7 @@ def one(kit, log):
         last = when
     final = max([w for _s, w in recorded if ended and w >= ended] or [ended]) if ended else None
     timed_out = any(w is None and "hit its time limit" in t or (w and "hit its time limit" in t) for w, t in rows[start:(end or len(rows))])
-    row = {"day": day, "before": (model_at - began).total_seconds() if began and model_at and first != start else None,
+    row = {"day": day, "at": (began or model_at).isoformat(timespec="seconds"), "tries": len(tries), "before": (model_at - began).total_seconds() if began and model_at and first != start else None,
            "ahead": round(ahead, 1) if read else None, "ahead_read": read,
            "model": (ended - model_at).total_seconds() if ended and model_at else None,
            "after": (final - ended).total_seconds() if final and ended and final > ended else None,
@@ -133,6 +140,32 @@ def installed(kit, version):
     return min(days) if days else None
 
 
+def installed_at(kit, version):
+    """(when VERSION was installed, when the release after it was, each a datetime, a date when the record has no hour, or None)
+    (1.9.10, X37). The hour was dropped, so a morning run before an evening install was counted as a morning of the new release;
+    and the mornings of later releases stayed in its count."""
+    try:
+        v = json.loads((pathlib.Path(kit) / ".install" / "VERSION.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None, None
+    seen = []
+    for e in [v] + list(v.get("history") or []) + ([v["previous"]] if isinstance(v.get("previous"), dict) else []):
+        if not isinstance(e, dict):
+            continue
+        text = str(e.get("installed") or "").strip()
+        try:
+            when = dt.datetime.fromisoformat(text.replace(" ", "T")) if len(text) > 10 else dt.date.fromisoformat(text)
+        except ValueError:
+            continue
+        seen.append((when, str(e.get("version") or "")))
+    at_start = lambda w: w if isinstance(w, dt.datetime) else dt.datetime.combine(w, dt.time(0))  # noqa: E731
+    mine = sorted((w for w, ver in seen if ver == version), key=at_start)
+    if not mine:
+        return None, None
+    later = sorted((w for w, ver in seen if ver != version and at_start(w) > at_start(mine[0])), key=at_start)
+    return mine[0], (later[0] if later else None)
+
+
 def _median(values):
     values = [v for v in values if v is not None]
     return statistics.median(values) if values else None
@@ -156,13 +189,26 @@ def sections(kit, days):
     return sorted(((s, round(statistics.median(v), 1)) for s, v in got.items()), key=lambda x: -x[1])
 
 
-def compare(kit, rows, day, n=7):
-    cut = day.isoformat()
-    before, after = [r for r in rows if r["day"] < cut][-n:], [r for r in rows if r["day"] >= cut][:n]
+def compare(kit, rows, day, n=7, until=None):
+    """DAY is a date, or the moment of an install; UNTIL, when given, is where the next release begins. With only a date for an
+    install, a morning on that day could be either side of it, so it's left out and named in "unsure"."""
+    unsure = []
+    if isinstance(day, dt.datetime):
+        at, cut = day.isoformat(timespec="seconds"), day.date().isoformat()
+        before, after = [r for r in rows if r.get("at", r["day"]) < at], [r for r in rows if r.get("at", r["day"]) >= at]
+    else:
+        cut = day.isoformat()
+        before, after = [r for r in rows if r["day"] < cut], [r for r in rows if r["day"] >= cut]
+    if until is not None:
+        end = until.isoformat(timespec="seconds") if isinstance(until, dt.datetime) else until.isoformat()
+        after = [r for r in after if (r.get("at", r["day"]) if isinstance(until, dt.datetime) else r["day"]) < end]
+        if not isinstance(until, dt.datetime):
+            unsure += [r["day"] for r in rows if r["day"] == end]
+    before, after = before[-n:], after[:n]
     good = lambda rs: [r for r in rs if r["ok"]]  # noqa: E731
     parts = {p: [_median(r[p] for r in good(before)), _median(r[p] for r in good(after))] for p in PARTS}
     steps = sorted({s for r in before + after for s in r["steps"]})
-    return {"day": cut, "before": before, "after": after, "parts": parts, "counted": [len(good(before)), len(good(after))],
+    return {"day": cut, "unsure": sorted(set(unsure)), "before": before, "after": after, "parts": parts, "counted": [len(good(before)), len(good(after))],
             "steps": {s: [_median(r["steps"].get(s) for r in good(before)), _median(r["steps"].get(s) for r in good(after))] for s in steps},
             "slowest": sections(kit, [r["day"] for r in after])[:5], "ahead_read": sum(1 for r in after if r["ahead_read"])}
 
@@ -225,6 +271,8 @@ def lines(c, name="it", each=False):
                        + ("   <- from here on" if r["day"] == c["after"][0]["day"] and c["after"] else ""))
         if c["steps"]:
             out.append("By the run's own record of its steps (before, after): " + "; ".join(f"{s} {hm(v[0])}, {hm(v[1])}" for s, v in c["steps"].items()) + ".")
+    if c.get("unsure"):
+        out.append("Left out, since the record has the day of an install and not the hour, so the morning could be either side of it: " + ", ".join(c["unsure"]) + ".")
     return out + verdict(c, name)
 
 
@@ -249,12 +297,17 @@ def cmd(argv):
         name = f"{day:%d-%b-%Y}"
     else:
         release = (release or "1.9.8").lstrip("v")
-        day = installed(kit, release)
-        if not day:
+        at, until = installed_at(kit, release)
+        if not at:
             raise desk.Fail(f"this Kit has no record of when {release} was installed (.install/VERSION.json keeps the last few): name the day with --since DATE")
-        name = f"Kit {release}"
+        day, name = at if isinstance(at, dt.date) and not isinstance(at, dt.datetime) else at.date(), f"Kit {release}"
+    until = None if since else until
     rows = mornings(kit, day - dt.timedelta(days=n * 4 + 14))
-    c = compare(kit, rows, day, n)
+    if since or isinstance(at, dt.datetime):
+        c = compare(kit, rows, day if since else at, n, until)
+    else:                                                 # only the day is on record: that day's morning could be either side of the install
+        c = compare(kit, [r for r in rows if r["day"] != day.isoformat()], day, n, until)
+        c["unsure"] = sorted(set(c["unsure"] + [r["day"] for r in rows if r["day"] == day.isoformat()]))
     if as_json:
         print(json.dumps(dict(c, name=name, verdict=verdict(c, name)), indent=1))
         return 0

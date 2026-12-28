@@ -799,6 +799,8 @@ def publish_from(repo, version, branch, out_dir, shown_dir, remote, dry, how):
                    "doesn't have, so it isn't made public: nothing changed. Take it off the draft, then publish again")
     if others:
         print(f"kit-release: the release on {where} also holds {', '.join(others[:5])}, which isn't from here")
+    if not there and not dry:                                       # the tag hasn't moved yet: GitHub's jobs first (1.9.10)
+        jobs_gate(repo, dest, commit, version)
     done = {"the branch": remote_branch_has(repo, remote, branch, commit), "the tag": bool(there),
             "the release": rel is not None and not rel["draft"] and not missing}
     if all(done.values()):
@@ -1018,6 +1020,8 @@ def main(argv):
     ap.add_argument("--check", action="store_true", help="first try what's committed the way GitHub does; stop if it fails")
     ap.add_argument("--publish", action="store_true", help="after the cut: scan, push the branch, the tag, the release")
     ap.add_argument("--publish-only", action="store_true", help="publish a release already cut (its tag exists)")
+    ap.add_argument("--try", dest="try_first", action="store_true", help="push a release already cut to a branch of its own (release/vVERSION), so GitHub's jobs run before main or the tag move")
+    ap.add_argument("--jobs", action="store_true", help="say what GitHub's jobs made of the release's commit; exit 0 only when all passed")
     ap.add_argument("--remote", default="origin", help="the remote to publish to (default origin)")
     ap.add_argument("--sign", action="store_true", help="sign the zip (RELEASE_SIGN says how)")
     ap.add_argument("--sign-with", metavar="HOW", help="pem:CERT,KEY | p12:FILE | keychain:NAME | windows:THUMBPRINT")
@@ -1026,6 +1030,8 @@ def main(argv):
         print("kit-release: --sign needs RELEASE_SIGN (or --sign-with): pem:CERT.pem,KEY.pem, p12:FILE.p12, "
               "keychain:NAME, or windows:THUMBPRINT", file=sys.stderr)
         return 1
+    if a.try_first or a.jobs:
+        return jobs_first(a)
     if a.publish_only:
         return publish_only(a)
     try:
@@ -1168,6 +1174,97 @@ def main(argv):
         return 0
     print("kit-release: nothing was pushed. When you're ready: git push --follow-tags")
     return 0
+
+
+# ---------------------------------------------------------------- GitHub's jobs before main, not after (1.9.10)
+# A release used to go to main and be tagged, and then GitHub's jobs ran: when four of them failed, main stood red until the fix.
+# Now the commit goes to a branch of its own first (--try), the jobs run there, and main and the tag move once they've all passed
+# (--jobs says whether they have; publishing refuses while any failed or is still running). Read through gh only.
+JOBS_GOOD = ("success", "neutral", "skipped")
+
+
+def jobs_branch(version):
+    return f"release/v{str(version).lstrip('v')}"
+
+
+def jobs_rows(gh, repo, commit, cwd=None):
+    """[{"name", "status", "conclusion"}], one for each of GitHub's runs on COMMIT (the last try of each), or None when it can't
+    be told."""
+    if not gh or not repo:
+        return None
+    try:
+        r = subprocess.run([gh, "run", "list", "--repo", repo, "--commit", commit, "--limit", "100", "--json", "name,status,conclusion,createdAt"],
+                           cwd=cwd, capture_output=True, text=True, timeout=120)
+        got = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if not isinstance(got, list):
+        return None
+    latest = {}
+    try:
+        for x in sorted(got, key=lambda x: str(x.get("createdAt") or "")):      # a run made again: its last answer stands
+            latest[str(x["name"])] = {"name": str(x["name"]), "status": str(x.get("status") or ""), "conclusion": str(x.get("conclusion") or "")}
+    except (KeyError, TypeError, AttributeError):
+        return None
+    return list(latest.values())
+
+
+def jobs_verdict(found):
+    if found is None:
+        return "unknown", "GitHub's jobs for this commit couldn't be read"
+    if not found:
+        return "none", "GitHub hasn't run anything on this commit yet"
+    bad = sorted(x["name"] for x in found if x["status"] == "completed" and x["conclusion"] not in JOBS_GOOD)
+    going = sorted(x["name"] for x in found if x["status"] != "completed")
+    if bad:
+        return "failed", f"{len(bad)} of GitHub's {len(found)} runs failed on this commit: {', '.join(bad[:6])}" + (f" and {len(bad) - 6} more" if len(bad) > 6 else "")
+    if going:
+        return "running", f"{len(going)} of GitHub's {len(found)} runs are still going on this commit: {', '.join(going[:6])}" + (f" and {len(going) - 6} more" if len(going) > 6 else "")
+    return "passed", f"all {len(found)} of GitHub's runs passed on this commit"
+
+
+def jobs_gate(repo, dest, commit, version):
+    """Before main or the tag move (1.9.10): refused while GitHub's jobs on this commit have failed or are still running. When they
+    can't be read, or none has run, RELEASE_JOBS_FIRST="on" refuses too; without it the release goes on as it always did."""
+    state, said = jobs_verdict(jobs_rows(shutil.which("gh"), dest["repo"], commit, str(repo)))
+    strict = setting("RELEASE_JOBS_FIRST").lower() in ("on", "yes", "true", "1")
+    if state in ("failed", "running") or strict and state != "passed":
+        raise Stop(f"{said}, so nothing was pushed to the branch or the tag. `kit-release {version} --try` puts the commit on {jobs_branch(version)} "
+                   f"for the jobs to run, and `kit-release {version} --jobs` says when they've passed")
+    if state == "passed":
+        print(f"kit-release: {said}")
+
+
+def jobs_first(a):
+    """--try: the release's commit to a branch of its own. --jobs: what GitHub's jobs made of it."""
+    try:
+        version = a.version.lstrip("v")
+        version_tuple(version)
+        repo = pathlib.Path(a.repo).expanduser().resolve() if a.repo else pathlib.Path(__file__).resolve().parents[2]
+        if not git(repo, "tag", "--list", f"v{version}"):
+            raise Stop(f"there's no tag v{version} here: cut the release first (the tag stays on this computer until it's published)")
+        commit = git(repo, "rev-parse", f"v{version}^{{commit}}")
+        dest = destination(repo, a.remote)
+        if a.try_first:
+            name = jobs_branch(version)
+            if a.dry_run:
+                print(f"kit-release: would push {commit[:7]} to {name} on {dest['repo'] or dest['url']}; main and the tag would stay where they are")
+                return 0
+            claims_gate(repo, a.remote, version, commit)
+            r = subprocess.run(["git", "-C", str(repo), "push", "-q", a.remote, f"{commit}:refs/heads/{name}"], capture_output=True, text=True, timeout=600)
+            if r.returncode != 0:
+                raise Stop(f"{name} couldn't be pushed ({(r.stderr or r.stdout).strip()[:200]}); nothing else was")
+            print(f"kit-release: {commit[:7]} is on {name} at {dest['repo'] or dest['url']}. main and the tag haven't moved. When GitHub's jobs are done: kit-release {version} --jobs")
+            return 0
+        found = jobs_rows(shutil.which("gh"), dest["repo"], commit, str(repo))
+        state, said = jobs_verdict(found)
+        for x in sorted(found or [], key=lambda x: x["name"]):
+            print(f"  {x['conclusion'] or x['status']:<12}{x['name']}")
+        print(f"kit-release: {said}." + (f" To publish: kit-release {version} --publish-only" if state == "passed" else ""))
+        return 0 if state == "passed" else 1
+    except (Stop, ValueError, OSError, subprocess.SubprocessError) as ex:
+        print(f"kit-release: {ex}", file=sys.stderr)
+        return 1
 
 
 def publish_only(a):

@@ -45,14 +45,19 @@ def whole(path, of):
             return False
     if ext == ".jsonl":
         try:
-            return all(json.loads(x) is not None for x in text.splitlines() if x.strip()) and text.endswith("\n")
+            rows = [json.loads(x) for x in text.splitlines() if x.strip()]
         except ValueError:
             return False
+        # 1.9.10 (W04): every line reads, and the file doesn't end in a line break. A file written by another program can end so; that
+        # alone isn't a sign it was cut off, so it's "can't be told", which is never cleared in bulk.
+        return (True if text.endswith("\n") else None) if rows else None
     if ext in (".html", ".htm"):
         return "</html>" in text.lower()
     if ext in (".csv", ".tsv"):
         rows = list(csv.reader(text.splitlines(), delimiter="\t" if ext == ".tsv" else ","))
-        return bool(rows) and len({len(r) for r in rows if r}) == 1 and text.endswith("\n")
+        if not rows or len({len(r) for r in rows if r}) != 1:
+            return False
+        return True if text.endswith("\n") else None       # as above (1.9.10): whole rows with no last line break may be all of it
     return None
 
 
@@ -70,7 +75,12 @@ def closed(kit, p):
     """Whether what's in it is kept off the screen: it's in one of Kit's closed folders, where a session's model would read it too."""
     import kit_closed
     rel = p.relative_to(kit).as_posix()
-    return any(rel == f or rel.startswith(f + "/") for f in kit_closed.FOLDERS)
+    if any(rel == f or rel.startswith(f + "/") for f in kit_closed.FOLDERS):
+        return True
+    try:                                                  # 1.9.10 (X02): and the folders you declared private yourself, in any spelling, as a chat's own check reads them
+        return bool(kit_closed.folder_of(p, "chat", kit))
+    except (ValueError, OSError):
+        return True
 
 
 def _id(kit, p, st):

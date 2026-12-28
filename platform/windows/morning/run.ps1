@@ -84,6 +84,11 @@ $Today    = Get-Date -Format "yyyy-MM-dd"
 $Log      = Join-Path $LogDir "$Today.log"
 
 New-Item -ItemType Directory -Force -Path $LogDir, (Join-Path $KitHome "briefs"), (Join-Path $KitHome "journal") | Out-Null
+# What Kit reads ahead and keeps overnight is a cache, and stays out of the folder's history (1.9.10; as run.sh does).
+$cacheDir = Join-Path $KitHome ".install\cache"
+if ((Test-Path -LiteralPath $cacheDir) -and -not (Test-Path -LiteralPath (Join-Path $cacheDir ".gitignore"))) {
+    try { [System.IO.File]::WriteAllText((Join-Path $cacheDir ".gitignore"), "*`n") } catch { }
+}
 
 function Write-Log([string]$msg) {
     # Append a line to the day's log; best-effort so a logging failure never aborts a run.
@@ -109,6 +114,8 @@ function Read-Config([string]$path) {
         if ($val.Length -ge 1 -and ($val[0] -eq '"' -or $val[0] -eq "'")) {
             $end = $val.IndexOf($val[0], 1)
             $val = if ($end -gt 0) { $val.Substring(1, $end - 1) } else { $val.Substring(1) }
+        } elseif ($val.StartsWith("#")) {
+            $val = ""          # KEY= # note: nothing was set, and the note isn't the value (1.9.10, W20; as kit_runconfig reads it)
         } else {
             $val = ($val -split '\s+#', 2)[0].Trim()
         }
@@ -570,10 +577,24 @@ $kitCost = Join-Path $KitHome ".install\shared\bin\kit-cost"
 $pyc = Resolve-Python
 if ($null -ne $pyc -and (Test-Path -LiteralPath $kitCost)) {
     $costLine = (& $pyc.Exe @($pyc.Args + @($kitCost, "check", "--mode", $Mode)) 2>$null | Select-Object -First 1)
+    $costRc = $LASTEXITCODE
+    $costKnown = $false
     if ($costLine) {
         $parts = "$costLine" -split ' '
-        if ($parts[0] -in @("ok", "warn", "stop")) { $CostLevel = $parts[0] }
+        if ($parts[0] -in @("ok", "warn", "stop")) { $CostLevel = $parts[0]; $costKnown = $true }
         if ($parts.Count -gt 1) { $CostPct = $parts[1].TrimEnd(';') }
+    }
+    if (-not $costKnown) {
+        # 1.9.10 (review of 27-Dec-2026, No. 41): a budget check that gives no answer isn't a budget that's fine. The run goes
+        # ahead, and it's logged and said once a day.
+        Write-Log "== $(Get-Date) budget check: kit-cost gave no answer (exit $costRc); the $Mode run goes ahead unchecked"
+        Add-Step "budget" "failed" "kit-cost gave no answer (exit $costRc)"
+        $checkMark = Join-Path $LogDir "$Today.cost-check-notice"
+        if ($Mode -ne "replay" -and -not (Test-Path -LiteralPath $checkMark)) {
+            $checkNote = Join-Path $LogDir "cost-check-notice.txt"
+            Set-Content -LiteralPath $checkNote -Encoding UTF8 -Value "Kit budget: the budget check itself failed (kit-cost gave no answer, exit $costRc), so Kit can't tell whether this month's budget is used up. Runs go ahead meanwhile. See: kit-cost"
+            if (Send-Brief $checkNote $false) { New-Item -ItemType File -Force -Path $checkMark | Out-Null }
+        }
     }
     $essential = (Cfg "COST_ESSENTIAL_MODES" "morning") -split '\s+'
     if (-not $Resend -and $CostLevel -eq "stop" -and $essential -notcontains $EssMode) {

@@ -8,8 +8,11 @@
   kit-answers faq [--min 3] [--topic T] [--write]
         before they ask twice (1.9.7): the kept answers asked for three times or more, as one page to send; --write drafts it.
         One past its check date is marked, and the exit is 1
-  kit-answers match "WHAT THEY ASKED" [--draft]
-        the kept answer that fits, or that none does and how often it has come up. --draft writes it as a draft
+  kit-answers match "WHAT THEY ASKED" [--from NAME] [--draft]
+        the kept answer that fits, or that none does and how often it has come up. --draft writes it as a draft. --from notes
+        who asked (a first name), and says when somebody else asked much the same this week: one answer for both (1.9.10)
+  kit-answers twice [--days 7]
+        what two or more people asked within a week of each other: the kept answer that serves them all, or an offer to keep one
   kit-answers propose (--text FILE | --mail FILE.eml | --image FILE | --stdin) [--project P] [--source "WHERE"]
                       [--by ROLE] [--json]
         a pasted chat, a mail saved from Outlook or Mail (.eml), a screenshot (its text read with tesseract), or
@@ -496,7 +499,7 @@ def cmd_drop(a):
 
 
 def main(argv):
-    new = {"keep": "kit_promises.cmd_keep", "kept": "kit_promises.cmd_kept", "match": "kit_promises.cmd_match", "faq": "kit_archmore.cmd_faq"}
+    new = {"keep": "kit_promises.cmd_keep", "kept": "kit_promises.cmd_kept", "match": "kit_promises.cmd_match", "twice": "kit_promises.cmd_twice", "faq": "kit_archmore.cmd_faq"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

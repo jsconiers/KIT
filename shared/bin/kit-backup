@@ -436,6 +436,11 @@ def make(encrypt=None, allow_plain=False):
         os.chmod(dest, 0o700)
     stamp = datetime.datetime.now()
     name = f"kit-backup-{stamp:%Y%m%d-%H%M%S}.tar.gz"
+    # 1.9.10: a name of its own before anything is written. Two backups in one second had one name, both said they'd worked, and
+    # one archive was left. The next free second is taken, so the name still says about when, and an earlier backup is never replaced.
+    while any((dest / (name + end)).exists() for end in ("", ".enc", ".part", ".enc.part", ".failed", ".enc.failed")):
+        stamp += datetime.timedelta(seconds=1)
+        name = f"kit-backup-{stamp:%Y%m%d-%H%M%S}.tar.gz"
     try:
         files = walk(KIT, skip_under=dest.resolve())
         manifest = {"made": stamp.astimezone().isoformat(timespec="seconds"), "kit": str(KIT),
@@ -509,8 +514,11 @@ def make(encrypt=None, allow_plain=False):
           + (", encrypted" if encrypt else "") + "), checked")
     keep = int(setting("BACKUP_KEEP", "14") or 14)
     for old_archive in archives()[max(keep, 1):]:
-        old_archive.unlink()
-        print(f"kit-backup: removed the old backup {old_archive.name} (keeping {keep})")
+        try:                                     # 1.9.10 (No. 74): one that can't be removed is said, and the copy elsewhere and the rehearsal still happen
+            old_archive.unlink()
+            print(f"kit-backup: removed the old backup {old_archive.name} (keeping {keep})")
+        except OSError as e:
+            print(f"kit-backup: couldn't remove the old backup {old_archive.name} ({e.strerror or type(e).__name__}); it stays, and the rest goes on")
     rc = 0
     if setting("BACKUP_OFFSITE", "off").lower() in ("on", "yes", "true", "1"):
         rc = offsite()
@@ -766,21 +774,25 @@ def offsite(to=None, check_only=False, allow_plain=False):
     except ValueError:
         due = True
     if due:
-        for c in reversed(have):                     # the oldest copy whose original is still here
+        # 1.9.10 (review of 27-Dec-2026, No. 73): the newest copy too. Only the oldest was read again, so the copy you'd reach for
+        # first could go bad and nobody would know. One copied in this run was checked as it was copied.
+        with_orig = [c for c in have if (src / c.name).is_file()]
+        fixed = []
+        again = with_orig[-1:] + [c for c in with_orig[:1] if c.name not in copied and c is not with_orig[-1]]
+        for c in again:                              # the oldest copy whose original is still here, then the newest
             orig = src / c.name
-            if not orig.is_file():
-                continue
             if sha256(c) != sha256(orig):
                 _offsite_log(f"the copy of {c.name} no longer matches the original; copying it again")
                 problem = _copy_checked(orig, dest)
                 if problem:
                     return failed(f"the copy of {c.name} no longer matches the original, and copying it again "
                                   f"didn't fix it ({problem})")
-                repaired = c.name
-            verified, verified_copy = kit_day.today().isoformat(), c.name
-            _offsite_log(f"checked {c.name} against its original: " + ("copied again, and it matches now" if repaired
+                repaired = repaired or c.name
+                fixed.append(c.name)
+            verified = kit_day.today().isoformat()
+            verified_copy = verified_copy if c is not again[0] else c.name     # the status names the oldest, as before; the newest is in the log
+            _offsite_log(f"checked {c.name} against its original: " + ("copied again, and it matches now" if c.name in fixed
                                                                          else "it matches"))
-            break
     newest = have[0].name if have else ""
     made = made_at(newest)
     arrived = (datetime.datetime.now().isoformat(timespec="seconds") if newest in copied
@@ -1244,7 +1256,9 @@ def main(argv):
     if cmd == "verify":
         return verify(rest[0] if rest else None)
     if cmd == "offsite":
-        to = rest[rest.index("--to") + 1] if "--to" in rest and rest.index("--to") + 1 < len(rest) else None
+        if "--to" in rest and (rest.index("--to") + 1 >= len(rest) or rest[rest.index("--to") + 1].startswith("--")):
+            sys.exit("kit-backup: --to needs a folder after it. Nothing was copied.")
+        to = rest[rest.index("--to") + 1] if "--to" in rest else None
         return offsite(to, check_only="--check" in rest, allow_plain=allow_plain)
     if cmd == "rehearse":
         files = [r for r in rest if not r.startswith("--")]
@@ -1253,7 +1267,11 @@ def main(argv):
     if cmd == "restore":
         if not rest:
             sys.exit("Usage: kit-backup restore ARCHIVE [--to DIR]")
-        to = rest[rest.index("--to") + 1] if "--to" in rest and rest.index("--to") + 1 < len(rest) else None
+        if "--to" in rest and (rest.index("--to") + 1 >= len(rest) or rest[rest.index("--to") + 1].startswith("--") or not rest[rest.index("--to") + 1].strip()):
+            sys.exit("kit-backup: --to needs a folder after it. Nothing was restored.")     # 1.9.10 (No. 84): left off, it meant the live Kit folder
+        to = rest[rest.index("--to") + 1] if "--to" in rest else None
+        if rest[0] == "--to":
+            sys.exit("Usage: kit-backup restore ARCHIVE [--to DIR]")
         return restore(rest[0], to)
     sys.exit(f"kit-backup: unknown command '{cmd}'. Run kit-backup --help.")
 

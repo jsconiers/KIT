@@ -157,23 +157,105 @@ def pending_path(kit=None):
     return (pathlib.Path(kit) if kit else KIT) / "briefs/pending-commitments.md"
 
 
-def read_pending(kit=None):
+class Unsure(ValueError):
+    """The table can't be changed safely: the row asked for is there twice, or can't be read."""
+
+
+def _cells(line):
+    """A row's seven cells, or None. A row written by hand with no spaces round its bars is a row all the same (1.9.10: it used to be
+    skipped, and the next save, which wrote the table again from the rows it had read, dropped it)."""
+    t = line.strip()
+    if not (t.startswith("|") and t.endswith("|")):
+        return None
+    cells = [c.strip() for c in t[1:-1].split("|")]
+    return cells if len(cells) == 7 and re.match(r"^C\d+$", cells[0]) and re.match(r"^\w+$", cells[1]) else None
+
+
+def _line(r):
+    return f"| {r['id']} | {r['status']} | {r['action']} | {r['role']} | {r['due']} | {r['source']} | {r['found']} |"
+
+
+def _lines(kit=None):
     p = pending_path(kit)
-    rows = []
-    if p.exists():
-        for line in p.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"^\| (C\d+) \| (\w+) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \|$", line)
-            if m:
-                rows.append(dict(zip(("id", "status", "action", "role", "due", "source", "found"), m.groups())))
-    return rows
+    return p.read_text(encoding="utf-8").split("\n") if p.exists() else None
+
+
+def _save(lines, kit=None):
+    p = pending_path(kit)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    kit_save.text(p, "\n".join(lines), 0o600)
+
+
+def _locked(kit=None):
+    """One writer of the table at a time, from its read to its save (1.9.10: two changes at once each read the table, and the second
+    to save put back what the first had changed)."""
+    import kit_lock
+    p = pending_path(kit)
+    return kit_lock.held(p.with_name(p.name + ".lock"), what="the list of promises")
+
+
+def read_pending(kit=None):
+    return [dict(zip(("id", "status", "action", "role", "due", "source", "found"), c)) for c in map(_cells, _lines(kit) or []) if c]
 
 
 def write_pending(rows, kit=None):
-    p = pending_path(kit)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    body = "".join(f"| {r['id']} | {r['status']} | {r['action']} | {r['role']} | {r['due']} | {r['source']} | {r['found']} |\n"
-                   for r in rows)
-    kit_save.text(p, HEADER + body, 0o600)
+    """Add to the table the rows it doesn't have. Every line already there stays as it is, byte for byte: a row is changed only by
+    mark() and set_due(), one row at a time. A new row whose number another program took meanwhile gets the next free one, and the
+    row handed in is told (its "id" changes)."""
+    with _locked(kit):
+        lines = _lines(kit)
+        if lines is None:
+            lines = HEADER.split("\n")
+        while lines and lines[-1] == "":
+            lines.pop()
+        have = {c[0]: c for c in map(_cells, lines) if c}
+        top = max([int(i[1:]) for i in have] or [0])
+        added = False
+        for r in rows:
+            mine = have.get(r["id"])
+            if mine is not None:
+                if mine[2] == str(r["action"]).strip():
+                    continue
+                top += 1
+                r["id"] = f"C{top}"
+            top = max(top, int(r["id"][1:]))
+            have[r["id"]] = _cells(_line(r)) or [r["id"]]
+            lines.append(_line(r))
+            added = True
+        if added or not pending_path(kit).exists():
+            _save(lines + [""], kit)
+
+
+def _change(cid, kit, edit, decision, by):
+    """Change one row where it stands and log the decision. The other lines aren't touched. If the log can't be written the row is
+    put back as it was, so the table never says what the log doesn't (1.9.10)."""
+    with _locked(kit):
+        lines = _lines(kit) or []
+        at = [i for i, ln in enumerate(lines) if (_cells(ln) or [""])[0].upper() == cid.upper()]
+        if not at:
+            if any(re.match(r"^\|\s*%s\s*\|" % re.escape(cid), ln, re.I) for ln in lines):
+                raise Unsure(f"the row for {cid} in {pending_path(kit).name} can't be read (it should have seven cells); nothing was changed")
+            raise KeyError(cid)
+        if len(at) > 1:
+            raise Unsure(f"{cid} is in {pending_path(kit).name} {len(at)} times; nothing was changed. Give each row a number of its own")
+        was_line = lines[at[0]]
+        r = dict(zip(("id", "status", "action", "role", "due", "source", "found"), _cells(was_line)))
+        before = edit(r)
+        lines[at[0]] = _line(r)
+        _save(lines, kit)
+        try:
+            log = decisions_path(kit)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            new = not log.exists()
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"when": dt.datetime.now().isoformat(timespec="seconds"), "id": r["id"], "decision": decision(r), "was": before, "action": r["action"], "by": by}) + "\n")
+            if new and os.name != "nt":
+                os.chmod(log, 0o600)
+        except OSError as e:
+            lines[at[0]] = was_line
+            _save(lines, kit)
+            raise OSError(f"the decision couldn't be logged ({e.strerror or e}), so {r['id']} was put back as it was")
+        return r
 
 
 def new_proposals(found, kit=None):
@@ -353,6 +435,10 @@ def undated(kit=None, today=None):
         action = re.sub(r"^\[work\]\s*", "", r["action"]).strip().rstrip(".")
         mine = r["role"].strip().lower() in ("self", "", "me")
         waits = action.lower().startswith("waiting on ")
+        if not action:                                    # a row with no words: named by the caller, never drafted for (1.9.10: it stopped the whole list)
+            out.append({"id": r["id"], "status": r["status"], "action": "", "role": r["role"], "source": r["source"], "found": r["found"], "age": (today - found).days if found else None,
+                        "propose": day.isoformat(), "let_go": "", "theirs": False, "empty": True})
+            continue
         said = action[0].lower() + action[1:] if action[:2] != "I " and not action[:1].isdigit() and not action[:2].isupper() else action
         line = "" if mine or waits else f"I said I'd {said}. I'm not going to get to it, and I'd rather tell you now than leave it open."
         out.append({"id": r["id"], "status": r["status"], "action": r["action"], "role": r["role"], "source": r["source"], "found": r["found"], "age": (today - found).days if found else None,
@@ -362,21 +448,10 @@ def undated(kit=None, today=None):
 
 def set_due(cid, day, kit=None, by="the owner, in a session"):
     """Give a promise its day (DD-Mmm-YYYY in the table, as the rest are), and log it beside the verdicts."""
-    rows = read_pending(kit)
-    for r in rows:
-        if r["id"].upper() == cid.upper():
-            before = r["due"]
-            r["due"] = _fmt(day)
-            write_pending(rows, kit)
-            log = decisions_path(kit)
-            log.parent.mkdir(parents=True, exist_ok=True)
-            new = not log.exists()
-            with open(log, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"when": dt.datetime.now().isoformat(timespec="seconds"), "id": r["id"], "decision": "due " + r["due"], "was": before, "action": r["action"], "by": by}) + "\n")
-            if new and os.name != "nt":
-                os.chmod(log, 0o600)
-            return r
-    raise KeyError(cid)
+    def edit(r):
+        before, r["due"] = r["due"], _fmt(day)
+        return before
+    return _change(cid, kit, edit, lambda r: "due " + r["due"], by)
 
 
 def decisions_path(kit=None):
@@ -388,22 +463,10 @@ def mark(cid, status, kit=None, by="the owner, in a session"):
     `kit-commitments mark` asks every time in a session, and Kit's unattended runs can't run it (1.8.27)."""
     if status not in ("confirmed", "dropped", "proposed"):
         raise ValueError("status is confirmed, dropped, or proposed")
-    rows = read_pending(kit)
-    for r in rows:
-        if r["id"].upper() == cid.upper():
-            before = r["status"]
-            r["status"] = status
-            write_pending(rows, kit)
-            log = decisions_path(kit)
-            log.parent.mkdir(parents=True, exist_ok=True)
-            new = not log.exists()
-            with open(log, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"when": dt.datetime.now().isoformat(timespec="seconds"), "id": r["id"],
-                                    "decision": status, "was": before, "action": r["action"], "by": by}) + "\n")
-            if new and os.name != "nt":
-                os.chmod(log, 0o600)
-            return r
-    raise KeyError(cid)
+    def edit(r):
+        before, r["status"] = r["status"], status
+        return before
+    return _change(cid, kit, edit, lambda r: status, by)
 
 
 def source_label(kind, head):
