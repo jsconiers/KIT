@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.9.10] - 2026-12-28
 
 Items 1 to 31 of the list made from the two reviews of 1.9.9 (27-Dec-2026): the findings of both, grouped by fix, and seven additions.
 
