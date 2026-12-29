@@ -10,6 +10,12 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
   kit-author books                    every book, with its series, status, and launch date
   kit-author launch "TITLE"           its launch checklist, dated from the launch day (from 90 days before to 30
                                       after); launch "TITLE" done N... | undo N... | add "ITEM" --offset -14
+  kit-author launch "TITLE" day [add HH:MM "WHAT" [--kind post|mail|price|other] [--in ZONE] | drop N |
+                  zones "Eastern, Pacific, Europe/London" | zones none]
+                                      launch day by the clock (1.9.11): each post, mail, and price change at its
+                                      minute, on your clock and your readers'. --in is for a time given in another
+                                      zone (a store's midnight, say). A time the clocks skip or repeat that day is
+                                      said. Kit posts nothing, sends nothing, and changes no price
   kit-author bible SERIES             the series bible: characters, places, things, and terms, with their facts
   kit-author bible SERIES add NAME [--kind character|place|thing|term] [--alias A,B] [--fact "eyes=brown"]...
                   [--age "BOOK=AGE"]...
@@ -279,6 +285,14 @@ Small additions (1.9.7); records in author/more/:
   kit-author posts MANUSCRIPT --chapter N [--write]    six posts in the chapter's own words, drafted for you to post
   kit-author concerns "TITLE" rank        where the comments pile up: the passages by how many notes each drew
   kit-author leans DRAFT [--run 3] [--share 40]    how often a chapter cites each work, and the stretches that rest on one author
+
+Small additions (1.9.11):
+  kit-author cited FILE|FOLDER... [--all]     one source cited with different years, editions, or spellings across your papers and chapters,
+                                          with the way most of them have it; no file is changed
+  kit-author thanks "TITLE" [add "NAME" --for "WHAT THEY GAVE OR KNEW" | leave "NAME" [--undo]] [--write]
+                                          who to thank, for an acknowledgments page, from the proofs, comments, readers, endorsements,
+                                          permissions, and places that said yes, and which record each name is from; --write drafts the
+                                          page in author/readers/thanks/, owner-only
 """
 import pathlib
 import sys
@@ -303,7 +317,16 @@ from kit_author_pace import cmd_pace  # noqa: E402
 from kit_author_signing import cmd_sign, cmd_studio  # noqa: E402
 from kit_author_print import cmd_courtesy, cmd_signatures  # noqa: E402
 from kit_author_guide import cmd_promise, cmd_questions  # noqa: E402
+from kit_author_cited import cmd_cited  # noqa: E402
+from kit_author_thanks import cmd_thanks  # noqa: E402
 from kit_author_stock import cmd_copies, cmd_order, cmd_price, cmd_table  # noqa: E402
+
+
+def launch(argv):
+    if argv[1:2] == ["day"]:                               # the day itself, by the clock (1.9.11), loaded only when it's asked for
+        import kit_author_day
+        return kit_author_day.cmd_launch(argv)
+    return cmd_launch(argv)
 
 
 def main(argv):
@@ -320,7 +343,7 @@ def main(argv):
         if argv[0] == "concerns":
             return kit_desk.call("kit-author", kit_authormore.cmd_concerns_rank, [argv[1]])
         return kit_desk.call("kit-author", getattr(kit_authormore, more[argv[0]]), argv[1:])
-    cmds = {"book": cmd_book, "books": cmd_books, "launch": cmd_launch, "bible": cmd_bible, "royalties": cmd_royalties,
+    cmds = {"book": cmd_book, "books": cmd_books, "launch": launch, "bible": cmd_bible, "royalties": cmd_royalties,
             "dashboard": cmd_dashboard, "brief": cmd_brief, "readers": cmd_readers, "printcheck": cmd_printcheck,
             "audiocheck": cmd_audiocheck,
             "pace": cmd_pace, "blurbs": cmd_blurbs, "freeze": cmd_freeze, "rights": cmd_rights,
@@ -329,7 +352,7 @@ def main(argv):
             "names": cmd_names, "promises": cmd_promises, "stories": cmd_stories, "group": cmd_group, "declined": cmd_declined,
             "also": cmd_also, "listing": cmd_listing, "discuss": cmd_discuss, "press": cmd_press,
             "ripple": cmd_ripple, "concerns": cmd_concerns, "outreach": cmd_outreach, "index": cmd_index,
-            "questions": cmd_questions, "promise": cmd_promise}
+            "questions": cmd_questions, "promise": cmd_promise, "cited": cmd_cited, "thanks": cmd_thanks}
     try:
         if not argv:
             return cmd_overview([])

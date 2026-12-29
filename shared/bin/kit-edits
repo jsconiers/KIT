@@ -389,12 +389,13 @@ def cmd_learn(a):
         have = {norm(x["text"]) for x in read_pending()} | {norm(re.sub(r"\(learned.*$", "", ln[2:]))
                                                            for ln in style_lines()} | {norm(t) for t in read_dropped()}
         new = [x for x in found if norm(x["text"]) not in have]
-        items = read_pending() + new
-        for i, x in enumerate(items, 1):
+        waiting = read_pending()                  # 1.9.11: a proposal keeps its number until it's added or dropped
+        top = max([int(x["id"][1:]) for x in waiting] or [0])
+        for i, x in enumerate(new, top + 1):
             x["id"] = f"L{i}"
-        write_pending(items)
+        write_pending(waiting + new)
         if not a.json:
-            print(f"Saved {len(new)} new proposal{'s' if len(new) != 1 else ''} to {PENDING}")
+            print(f"Saved {len(new)} new proposal{'s' if len(new) != 1 else ''} to {PENDING}" + (f", as {', '.join(x['id'] for x in new)}" if new else ""))
     return 0 if found else 1
 
 
@@ -441,10 +442,8 @@ def cmd_approve(a):
     head += "".join(f"- {x['text']} (learned {kd.fmt(kd.today())} from {x['count']} of your edits)\n" for x in pick)
     kd.write(STYLE, head)
     rest = [x for x in items if x not in pick]
-    for i, x in enumerate(rest, 1):
-        x["id"] = f"L{i}"
     write_pending(rest)
-    print(f"Added to {STYLE}")
+    print(f"Added to {STYLE}" + (f". Still waiting: {', '.join(x['id'] for x in rest)}" if rest else ""))
     return 0
 
 
@@ -459,8 +458,6 @@ def cmd_drop(a):
     if not a.write:
         print("(nothing written; add --write)")
         return 0
-    for i, x in enumerate(rest, 1):
-        x["id"] = f"L{i}"
     write_pending(rest, read_dropped() + [x["text"] for x in gone])
     print("It won't be proposed again.")
     return 0

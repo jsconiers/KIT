@@ -74,6 +74,15 @@ When each trade opened (1.9.9), so a rule about entries can be judged. Read only
         journal/opens.json, beside the journals and never in them
   kit-tradeinsights opens set DAY CLOSE-HH:MM OPEN-HH:MM | opens drop DAY [CLOSE-HH:MM]
 
+Two more reviews (1.9.11), which only read.
+
+  kit-tradeinsights fees [--days 90 | --month YYYY-MM | --from D --to D] [--json]
+        what fees took: fees against gross, by month and for each round trip, from the totals in your journals. A day whose
+        journal gives no fees is left out and said; nothing is estimated
+  kit-tradeinsights meetings [--days 90 | --month YYYY-MM | --from D --to D] [--calendar FILE] [--json]
+        trades opened during a meeting you'd accepted, and what they made beside the others. A meeting you declined, answered
+        "tentative" or never answered, and an all-day event, aren't counted as meetings, and it says how many trades fell in them
+
 The setup library (1.8.29): each trade's setup (breakout, fade, reclaim, ...: SETUPS in Kit's config) and each
 day's conditions (short or long gamma, trend or range, the open, VIX), then results by setup, overall and in
 conditions like today's.
@@ -595,6 +604,11 @@ def main(argv):
         import kit_desk
         import kit_tradeopens
         return kit_desk.call(PROG, lambda a: kit_tradeopens.cmd(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] in ("fees", "meetings"):          # 1.9.11: what fees took, and trades opened during a meeting
+        import kit_desk
+        import kit_tradefees
+        import kit_trademeets
+        return kit_desk.call(PROG, lambda a: (kit_tradefees if argv[0] == "fees" else kit_trademeets).cmd(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("passed", "size", "near"):     # 1.9.7: three reviews of habits
         import kit_desk
         import kit_tradereview

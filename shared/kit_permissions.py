@@ -134,6 +134,7 @@ RECORD_COMMANDS = [
     ("kit-homelab kit-model", "models.json (a provider's address)"), ("kit-homelab speed", "the lab list"),
     ("kit-lane run", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-lane transcribe", "a model call outside Claude (your own hardware or your organization's gateway)"),
+    ("kit-lane jobs", "with move or back, which model a job runs on (.install/state/lane-jobs.json)"),
     ("kit-chat", "Kit's spend (a paid run of one of its agents)"),
     ("kit-reportcard mark", "your verdicts on agents' drafts"), ("kit-pause", "Kit's schedule"),
     ("kit-permissions prune", "Claude Code's allow rules"), ("kit-permissions reading", "Claude Code's allow rules"),

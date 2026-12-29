@@ -255,7 +255,10 @@ def record(a, rec):
 def cmd_add(a):
     path = register(a)
     text, found, recs = load(path)
-    if not text.strip() or not found:
+    if text.strip() and not found:            # 1.9.11: a register whose heading wasn't known was replaced by the template
+        raise Stop(f"{path} has no table this command knows (it looks for an ID and a use case column), so nothing was added. "
+                   "Check its heading row, or give --register FILE")
+    if not text.strip():
         text = kc.template(None, "ai-system-register-template.md") or TEMPLATE
         found, recs = kc.rows(text, MUST, COLUMNS)[0], []
     if not all([a.model, a.data, a.tier, a.owner]):
@@ -311,7 +314,9 @@ def cmd_set(a):
     for h in head:
         nh = kc.norm(h)
         order.append(next((k for k, rx in COLUMNS if k not in order and re.search(rx, nh)), None))
-    lines[rec["_line"]] = "| " + " | ".join(kc.clean_cell(rec.get(k, "")) if k else "" for k in order) + " |"
+    was = kc.cells(lines[rec["_line"]]) or []      # 1.9.11: a column of the team's own, or one not being changed, keeps its cell as it is
+    row = [kc.clean_cell(rec.get(k, "")) if k in changed else was[n] if n < len(was) else "" for n, k in enumerate(order)]
+    lines[rec["_line"]] = "| " + " | ".join(row + was[len(order):]) + " |"
     kc.write(path, "\n".join(lines) + "\n")
     print(f"{PROG}: changed {rec['id']} in {path}")
     return 0

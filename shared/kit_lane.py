@@ -15,7 +15,8 @@ refused by a provider marked work and a work job by one marked personal, whateve
 passes kit-delegate's policy (models.json enabled_phase, org_profile, and the provider's max_data_class after the
 organization's cap) for the job's data class: personal jobs are LANE_PERSONAL_CLASS (default confidential), work
 jobs LANE_WORK_CLASS (default internal). There's no quiet fallback to another model: a refused or failed job says
-why, and the caller decides (kit-lane exits 2 refused, 3 failed).
+why, and the caller decides (kit-lane exits 2 refused, 3 failed). A personal job you moved yourself, since the home model did it
+poorly (kit-lane jobs, 1.9.11), goes to the profile you said, under the same policy.
 
 Each job is one line in .install/logs/lane-YYYY-MM.jsonl (when, job, lane, profile, provider, model, tokens,
 seconds, outcome, and what the same tokens would have cost on the compare profile), never the text. The input is
@@ -86,13 +87,14 @@ def data_class(audience):
     return dc if dc in ("public", "internal", "confidential") else "confidential"
 
 
-def choose(cfg, audience, lane=None):
-    """{"profile", "provider_name", "provider", "model", "prices", "data_class", "entry"} for this lane, or Refused."""
+def choose(cfg, audience, lane=None, profile=None):
+    """{"profile", "provider_name", "provider", "model", "prices", "data_class", "entry"} for this lane, or Refused.
+    PROFILE: another profile than the lane's, held to the same rules (a job you moved; kit_lanejobs, 1.9.11)."""
     import kit_models
     lane = lane or audience
     if audience not in AUDIENCES:
         raise Refused(f"no audience {audience!r}: personal or work")
-    name = lanes(cfg).get(lane)
+    name = profile or lanes(cfg).get(lane)
     if not name:
         raise Refused(f"no {lane} lane in models.json (\"lanes\": {{\"{lane}\": PROFILE}}): "
                       + ("work jobs stay with Claude" if audience == "work" else "personal jobs stay with Claude"))
@@ -164,17 +166,25 @@ def prompt_for(job, text, fields=None, n=5, prompt=None, source="a file"):
 
 
 def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit=None, max_output=2000,
-        client_for=None, files=None, fit=False, kept=""):
+        client_for=None, files=None, fit=False, kept="", moved=None):
     """{"text", "lane", "profile", "model", "usage", "seconds", "saved_usd"}; raises Refused or Failed. FILES (their names), FIT (cut a
     text that's too long to the limit, and say how much went, instead of refusing it), and KEPT (where the answer will be saved) are
-    kept with the job's line in the log, for `kit-lane sent` (1.9.7): names and sizes, never the text."""
+    kept with the job's line in the log, for `kit-lane sent` (1.9.7): names and sizes, never the text. MOVED is the record of a job you moved to another
+    model (kit_lanejobs, 1.9.11): personal content only, and refused when that model may not take it."""
     import kit_providers
     import kit_secrets
     tagged = tagged_parts(text, prompt, fields, source)
     if audience == "personal" and tagged:      # whoever calls, a [work] part never takes the personal lane (1.8.43)
         raise Refused(f"the {' and the '.join(tagged)} carries the [work] tag; the personal lane doesn't take it")
     cfg = config(kit)
-    ch = choose(cfg, audience)
+    if moved is not None and audience == "personal":
+        import kit_lanejobs
+        try:
+            ch = kit_lanejobs.chosen(sys.modules[__name__], cfg, moved)
+        except Refused as e:
+            raise Refused(f"{e}. You moved {job} there; kit-lane jobs back {job} --yes puts it back on the home model") from None
+    else:
+        ch = choose(cfg, audience)
     limit = int(setting("LANE_MAX_CHARS", "120000") or 120000)
     cut = 0
     if len(text) > limit and fit:
@@ -212,7 +222,7 @@ def run(job, text, audience, fields=None, n=5, prompt=None, source="a file", kit
                "profile": ch["profile"], "provider": ch["provider_name"], "model": ch["model"],
                "data_class": ch["data_class"], "outcome": outcome, "seconds": secs,
                "input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens"),
-               "compare": cname, "saved_usd": saved_usd(usage, prices) if outcome == "ok" else None}
+               "compare": cname, "saved_usd": saved_usd(usage, prices) if outcome == "ok" and ch["lane"] != "moved" else None}
         if why:
             rec["why"] = why
         rec.update(files=[pathlib.Path(str(f)).name for f in (files or [])][:20], chars=len(text), cut=cut, kept=pathlib.Path(kept).name if kept and outcome == "ok" else "")

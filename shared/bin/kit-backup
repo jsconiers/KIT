@@ -99,7 +99,10 @@ SKIP_DIRS = {".git", "__pycache__", ".install/logs", ".install/library", ".insta
 # library: the catalog, rebuilt by kit-library index. undo: copies kept for days, of things some of which you've since let go (1.9.3)
 SKIP_NAMES = {".DS_Store"}
 # Copies that are local and kept for days only (1.8.40): a backup would keep them for as long as the backup lasts.
-SKIP_FILES = {".install/textback/sent-texts.jsonl", ".install/textback/sent-texts.tmp"}
+# state.json: text-back rewrites it all day, so it changed between the manifest and the archive and failed the whole backup. Left out,
+# a restored Kit starts its watch afresh (the last 15 minutes) rather than from an old place, answering old texts over again.
+SKIP_FILES = {".install/textback/sent-texts.jsonl", ".install/textback/sent-texts.tmp",
+              ".install/textback/state.json", ".install/textback/state.tmp"}
 SKIP_SUFFIXES = (".pyc",)
 PATTERN = re.compile(r"^kit-backup-\d{8}-\d{6}\.tar\.gz(\.enc)?$")
 MAGIC = b"KITBAK1\n"

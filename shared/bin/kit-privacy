@@ -12,13 +12,16 @@
                                named places on the internet (1.9.7): every address Kit's own code may reach, on one list: the
                                few public services it names, your own network, the addresses in your settings, and the ones
                                you've allowed. A request to any other stops and gives the line that would allow it
+  kit-privacy amounts [--json] amounts kept anywhere else (1.9.11): every file outside money/ with an amount in it, the field,
+                               and how many, so you can move each or leave it on purpose. It opens your files to count them,
+                               shows no amount, and changes nothing
   kit-privacy brief            for the weekly review: only what needs a look
   kit-privacy --json           the map as data
 
 It says, for each place: who it's for, how many files, whether Kit's git history and the backup have it and whether the
 backup is encrypted, how long it's kept, and whether texted questions, chats, and other models can read it. Those answers
 come from the code and settings that do the closing, so the map can't drift from them. It reads names, counts, and dates,
-never what's in a file. Your own folders are declared in .install/privacy.json. KIT_DIR sets Kit's folder.
+never what's in a file (amounts does read them, and prints none of it). Your own folders are declared in .install/privacy.json. KIT_DIR sets Kit's folder.
 """
 import json
 import os
@@ -58,6 +61,10 @@ def main(argv):
         import kit_desk
         import kit_places
         return kit_desk.call("kit-privacy", kit_places.cmd, argv[1:])
+    if cmd == "amounts":                      # 1.9.11: every place outside money/ that keeps one
+        import kit_amountplaces
+        import kit_desk
+        return kit_desk.call("kit-privacy", lambda a: kit_amountplaces.cmd(KIT, a), argv[1:])
     if cmd == "declare":
         if len(argv) < 3 or argv[2] not in kit_audience.AUDIENCES:
             print(f"kit-privacy declare PLACE AUDIENCE [WHAT...] (an audience is one of {', '.join(kit_audience.AUDIENCES)})")

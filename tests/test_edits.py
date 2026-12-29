@@ -123,7 +123,7 @@ style = (KIT / "memory/mail-style.md").read_text()
 ok(style.startswith("# Mail style\n\nHow Alex writes mail") and "- Write \"use\", not \"utilize\" (learned 10-Dec-2026 "
    "from 3 of your edits)" in style, "approved lessons go in the mail style, with the owner's name", style)
 ok((KIT / "briefs/pending-style-lessons.md").read_text().count("**L") == 3, "and leave the waiting list")
-rc, out, _ = run("drop", "L1", "--write")
+rc, out, _ = run("drop", "L2", "--write")      # the ones left keep their numbers (1.9.11)
 rc, out, _ = run("list")
 ok("Your mail style" in out and "2 lessons" in out and "Waiting for your yes: 2" in out, "drop and list", out)
 rc, out, err = run("approve", "L9", "--write")

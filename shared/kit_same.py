@@ -24,6 +24,11 @@ where; and whoever asks gets the reason with the answer, so a screen can show wh
   titled(a, b, strict=False)  (how alike from 0 to 1, why) for the titles of two dated things, such as a deadline in two copies of a
                               syllabus; (0.0, "") when they're two. A number names one (Quiz 1 isn't Quiz 2). The course desk kept
                               this rule to itself until 1.9.9
+  listed(a, b)                "yes" when two names of things are one thing ("the tripod", "Tripod or stand"), "maybe" when they only share
+                              the word that names it ("camera", "camera bag"), else "" (1.9.11). Whole words, one or many the same
+  named(thing, text)          "yes" when TEXT has every word of THING's name, "maybe" when it has only the last ("Acme dishwasher",
+                              "dishwasher leaks"), else "" (1.9.11)
+  names(text)                 the words of a thing's name, in order, as those two compare them
 
 Standard library only.
 """
@@ -224,3 +229,44 @@ def titled(a, b, strict=False):
     if r >= (0.8 if strict else 0.6):
         return r, f"nearly the same title ({round(r * 10)} letters in 10)"
     return 0.0, ""
+
+
+# ---------- the names of things (1.9.11) ----------
+
+FILLER = set("a an the my your our his her its their this that each every and or per".split())
+ASIDE = re.compile(r"(?i)\b(?:for|on|in|at|from|with|under|by|to|of)\b")
+
+
+def names(text):
+    """The words of a name, in order: small letters, whole words, "chairs" and "chair" one word; no filler and no count in front."""
+    s = re.sub(r"(?i)^\s*(?:\d+\s*(?:x\s+|\s)\s*)?(?:(?:a|the|my)\s+)?(?:(?:pairs?|sets?|box(?:es)?)\s+of\s+)?", "", str(text or "").replace("\u2019", "'"))
+    out = []
+    for w in re.findall(r"\w+", re.sub(r"'s\b|'", "", s.lower())):
+        if w not in FILLER:
+            out.append(w[:-3] + "y" if len(w) > 4 and w.endswith("ies") else w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+    return out
+
+
+def _pieces(text):
+    """A line's things, each as its words: "Phone and charger" is a phone, a charger, and the line as a whole."""
+    return [w for w in [names(text)] + [names(p) for p in re.split(r"(?i)[,;/&+()]|\b(?:and|or)\b", str(text or ""))] if w]
+
+
+def _heads(text):
+    """The word that names each thing in TEXT: the last before a "for" or an "on" ("Books for the table": the books)."""
+    return {w[-1] for p in re.split(r"(?i)[,;/&+()]|\b(?:and|or)\b", str(text or "")) for w in [names(ASIDE.split(re.sub(r"(?i)\b(?:pairs?|sets?|box(?:es)?)\s+of\s+", "", p))[0])] if w}
+
+
+def listed(a, b):
+    x, y = _pieces(a), _pieces(b)
+    if any(set(p) == set(q) for p in x for q in y):
+        return "yes"
+    both = {w for p in x for w in p} & {w for p in y for w in p}
+    return "maybe" if both & (_heads(a) | _heads(b)) else ""
+
+
+def named(thing, text):
+    said = set(names(text))
+    if any(set(p) <= said for p in _pieces(thing)):
+        return "yes"
+    return "maybe" if _heads(thing) & said else ""

@@ -302,9 +302,17 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
                     changed.append(f"checked off on phone: {title}")
                     ticked.append(title)
                     break
+    clear_error = None
+    if hasattr(backend, "clear_done"):         # 1.9.11: the ticked items leave the device only now that QUEUE.md has them
+        try:
+            backend.clear_done(mirror_name)
+        except Exception as ex:  # noqa: BLE001  they stay ticked there, and the next sync clears them
+            clear_error = ex
     if kit_kitself is not None:
         kit_kitself.note_sync(getattr(todo, "KIT", pathlib.Path(todo.QUEUE).parent), side, want, ticked)
     if ack_error is not None:
         raise RuntimeError(f"filed {len(take)} item(s) from {inbox_name} but couldn't mark them done there "
                            f"({ack_error}); the next sync skips them and tries again")
+    if clear_error is not None:
+        raise RuntimeError(f"checked off {len(ticked)} item(s) but couldn't clear them from {mirror_name} ({clear_error}); the next sync tries again")
     return changed

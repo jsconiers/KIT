@@ -5,6 +5,51 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+Nine more additions from the list made from the two reviews of 1.9.9, and what an overnight review of the code found, each finding
+checked against the code before it was fixed.
+
+### Added
+- **One source, cited three ways.** `kit-author cited` reads the reference lists in your papers and chapters and finds one source cited with
+  different years, editions, or spellings. It shows each way with the files it's in and the one most of them use, and warns that another
+  edition has other page numbers. You pick; no file is changed.
+- **Launch day, hour by hour.** `kit-author launch "TITLE" day` lists launch day by the clock: each post, mail, and price change on your
+  clock and on your readers', with the date when it's another day there. A time the clocks skip or repeat that day is said, and a launch
+  that moves is worked out again. Kit posts nothing, sends nothing, and changes no price.
+- **Nobody left out of the thanks.** `kit-author thanks` gathers everyone your records say helped with a book, from proofreaders to a
+  library that said yes, and shows which record each name is from. Someone sent a copy with nothing back is listed apart, and you can add
+  a person or leave one out. `--write` drafts the acknowledgments page for you to finish.
+- **What fees took.** `kit-tradeinsights fees` sets fees against gross, by month and for each round trip, from the totals your journals
+  already hold. A day whose journal gives no fees, gives an estimate, or whose figures don't go together is left out and named, with why.
+- **Trades during meetings.** `kit-tradeinsights meetings` lists the trades you opened during a meeting you'd accepted, and what they made
+  beside the others. A meeting you declined, answered tentative, or never answered isn't counted, and a trade with no open time, or on a
+  day with no calendar, is said to be one it can't judge. Times only, never a meeting's title.
+- **Amounts kept anywhere else.** `kit-privacy amounts` names every file outside money/ with an amount in it: the file, the field, and how
+  many, never the amount. What a texted question or a chat could read comes first. It changes nothing.
+- **A warranty about to end, with something wrong.** `kit-household claims` sets each repair that isn't done against the warranties you've
+  written down, and says to claim first when one ends within 60 days. A near match is a question. It never reads a warranty's terms.
+- **The wrong model for the job.** `kit-lane jobs` shows which jobs your home model did poorly by your own trials (three or more, over half
+  of them poor), and where each could run instead. `kit-lane jobs move JOB --to PROFILE --yes` moves one, for personal files you name;
+  `jobs back` undoes it. Only in a session. Work content is never moved, and a model that may not take personal content is never offered.
+- **A day with the car spoken for.** `kit-meetload car` finds two appointments that both need the one car, the certain clashes apart from
+  the ones that might be. An .ics file's own locations are read now, here and in `kit-meetload travel`.
+
+### Fixed
+- **The AI register.** `kit-airegister add` no longer replaces a register whose heading it doesn't know with an empty template: it stops,
+  and nothing is changed. `set` keeps a column of your own, and the cells you didn't change, as they were.
+- **The author's desk** stops on a damaged file (royalties, pace, readers, and the rest) in place of reading it as empty and saving over it.
+- **A reminder ticked on the phone** stays ticked until the to-do is checked off here, so a sync stopped part-way can't lose it (Apple
+  Reminders).
+- **`kit-actions approve`** says an action was approved, and logs it, only once it's saved; one wrong number among them does nothing.
+- **`kit-edits`** proposals keep their numbers after one is approved or dropped, so the next number you give is the one you read.
+- **`kit-plugin`** looks for keys in every text file, whatever its name, and flags an environment file.
+- **The backup** leaves out the texting helper's own state file, which changes while the backup reads it and failed the check.
+
+### Tests
+- `tests/test_1911_fixes.py`, `test_1911_money.py`, `test_1911_home.py`, `test_1911_books.py`. Changed because what they checked changed: `test_edits.py`
+  (a proposal's number).
+
 ## [1.9.10] - 2026-12-28
 
 Items 1 to 31 of the list made from the two reviews of 1.9.9 (27-Dec-2026): the findings of both, grouped by fix, and seven additions.

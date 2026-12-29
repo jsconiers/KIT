@@ -51,6 +51,8 @@ TRAVEL_BUFFER_MIN, with a way to make it work: join the earlier one remotely, le
 late; `--draft` writes a note asking for the later start, for him to send. The morning brief lists today's and
 tomorrow's tight moves (times and places only). When a drive is missing or wrong, add or fix its line; never guess
 one.
+When two people's appointments share his calendar and there's one car, `kit-meetload car` (1.9.11) says which
+clashes are certain and which might be; ask about the ones that might be, and leave the calendar alone.
 
 **A day that fits (`kit-meetload fit`).** Each morning Kit sets the effort of what's due today against the open time on
 {{OWNER}}'s calendar. An estimate in a to-do counts ("~45m", "(2h)"); without one, DAYFIT_DEFAULT_MIN. When the day

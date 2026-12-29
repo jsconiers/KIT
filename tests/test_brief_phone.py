@@ -111,6 +111,15 @@ r = py(kit, "import importlib.machinery, importlib.util, os, sys; "
 listed = r[1] if isinstance(r, tuple) else str(r)
 ok(".install/textback/sent-texts.jsonl" not in listed and listed.strip(),
    "the sent-texts log is left out of backups", listed[-300:])
+(kit / ".install/textback/state.json").write_text('{"last_rowid": 1}')
+(kit / ".install/textback/state.tmp").write_text("{}")
+r = py(kit, "import importlib.machinery, importlib.util; "
+            f"ld = importlib.machinery.SourceFileLoader('kb', {str(BIN / 'kit-backup')!r}); "
+            "m = importlib.util.module_from_spec(importlib.util.spec_from_loader('kb', ld)); ld.exec_module(m); "
+            "print('\\n'.join(m.walk(m.KIT)))")
+listed = r[1] if isinstance(r, tuple) else str(r)
+ok(".install/textback/state." not in listed and ".install/textback/sent.jsonl" in listed,
+   "text-back's changing state file is left out of backups, and the rest of its folder isn't", listed[-300:])
 
 # ---- B. kit-unsent: every text that didn't go
 kit = fresh()

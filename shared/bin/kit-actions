@@ -464,15 +464,15 @@ def _approve(ids, owner_arg, due_arg, dry):
     except OSError:
         sys.exit(f"kit-actions: can't read {kq.QUEUE}")
     owner_sec = kq.owner_section(lines, kq.configured_owner(kd.read(kd.CONFIG)))
-    done = []
+    done, said, logged = [], [], []        # 1.9.11: said and logged only once both files are saved, so a wrong ID stops it with nothing done
     for ident in ids:
         e = pend.get(ident)
         if e["status"] != "proposed":
-            print(f"  {e['id']}: already {e['status']}" + (f" on {e['when']}" if e["when"] else "") + "; nothing to do")
+            said.append(f"  {e['id']}: already {e['status']}" + (f" on {e['when']}" if e["when"] else "") + "; nothing to do")
             continue
         owner = owner_role(owner_arg) if owner_arg else (owner_role(e["owner"]) or "to be confirmed")
         if owner == "to be confirmed":
-            print(f"  {e['id']}: its owner is to be confirmed; approve it with --owner ROLE (\"owner\" for yours)")
+            said.append(f"  {e['id']}: its owner is to be confirmed; approve it with --owner ROLE (\"owner\" for yours)")
             continue
         due = ""
         if due_arg:
@@ -490,10 +490,10 @@ def _approve(ids, owner_arg, due_arg, dry):
             sys.exit(f"kit-actions: QUEUE.md has no {'owner' if section == owner_sec else section!r} section")
         dup = kq.find_duplicate(lines, section, e["action"])
         if dup:
-            print(f"  {e['id']}: already in the queue ({section}: {dup[0]['title']}); marked confirmed, nothing added")
+            said.append(f"  {e['id']}: already in the queue ({section}: {dup[0]['title']}); marked confirmed, nothing added")
             entry = None
         else:
-            print(f"  {e['id']}: {'would add' if dry else 'added'} to {section}: {entry.strip()}")
+            said.append(f"  {e['id']}: {'would add' if dry else 'added'} to {section}: {entry.strip()}")
         if dry:
             continue
         if entry:
@@ -509,38 +509,46 @@ def _approve(ids, owner_arg, due_arg, dry):
             e["due"] = due
         pend.update(e)
         done.append(e)
-        log({"when": kd.now().isoformat(timespec="seconds"), "id": e["id"], "decision": "approved",
+        logged.append({"when": kd.now().isoformat(timespec="seconds"), "id": e["id"], "decision": "approved",
              "action": e["action"], "owner": owner, "due": due, "project": e["project"],
              "added": entry or "", "section": section if entry else "", "file": s.get("file", ""),
              "line": s.get("line"), "quote": s.get("quote", ""), "by": "the owner, in a session"})
+    if done and not dry:
+        kq.write(lines)
+        pend.save()
+        for row in logged:
+            log(row)
+    if said:
+        print("\n".join(said))
     if dry:
         print("kit-actions: dry run; nothing changed")
         return 0
-    if done:
-        kq.write(lines)
-        pend.save()
     print(f"kit-actions: {len(done)} approved")
     return 0
 
 
 def cmd_drop(ids):
     pend = Pending()
-    n = 0
+    n, said, logged = 0, [], []
     for ident in ids:
         e = pend.get(ident)
         if e["status"] != "proposed":
-            print(f"  {e['id']}: already {e['status']}" + (f" on {e['when']}" if e["when"] else ""))
+            said.append(f"  {e['id']}: already {e['status']}" + (f" on {e['when']}" if e["when"] else ""))
             continue
         e["status"], e["when"] = "dropped", kd.fmt(kd.today())
         pend.update(e)
         s = pend.state["items"].get(e["id"], {})
-        log({"when": kd.now().isoformat(timespec="seconds"), "id": e["id"], "decision": "dropped",
+        logged.append({"when": kd.now().isoformat(timespec="seconds"), "id": e["id"], "decision": "dropped",
              "action": e["action"], "owner": e["owner"], "due": e["due"], "project": e["project"],
              "file": s.get("file", ""), "line": s.get("line"), "quote": s.get("quote", ""),
              "by": "the owner, in a session"})
-        print(f"  {e['id']}: dropped ({e['action']})")
+        said.append(f"  {e['id']}: dropped ({e['action']})")
         n += 1
     pend.save()
+    for row in logged:
+        log(row)
+    if said:
+        print("\n".join(said))
     print(f"kit-actions: {n} dropped")
     return 0
 

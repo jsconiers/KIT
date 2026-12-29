@@ -110,10 +110,10 @@ function run(argv) {
   var want = JSON.parse(argv[0]);
   var app = Application("Reminders");
   var list = ensure(app, argv[1]);
-  var done = [], have = {};
+  var done = [], ticked = {}, have = {};
   list.reminders().forEach(function (r) {
     var n = r.name();
-    if (r.completed()) { done.push(n); app.delete(r); } else { have[n] = r; }
+    if (r.completed()) { done.push({id: r.id(), name: n}); ticked[n] = true; } else { have[n] = r; }
   });
   var keep = {};
   want.forEach(function (w) {
@@ -123,7 +123,7 @@ function run(argv) {
     if (r) {
       var cur = r.dueDate();
       if (due && (!cur || cur.getTime() !== due.getTime())) { r.dueDate = due; }
-    } else {
+    } else if (!ticked[w.title]) {
       var props = {name: w.title};
       if (due) { props.dueDate = due; }
       list.reminders.push(app.Reminder(props));
@@ -131,6 +131,22 @@ function run(argv) {
   });
   Object.keys(have).forEach(function (n) { if (!keep[n]) { app.delete(have[n]); } });
   return JSON.stringify(done);
+}
+"""
+
+# 1.9.11: ticked-off reminders go only once Kit has checked their to-dos off (argv: list name, JSON list of IDs). The mirror used to delete
+# them first, so a sync that stopped part-way lost the tick and the to-do came back.
+JS_CLEAR = JS_COMMON + r"""
+function run(argv) {
+  var app = Application("Reminders");
+  var list = ensure(app, argv[0]);
+  var want = {}, gone = [];
+  JSON.parse(argv[1]).forEach(function (i) { want[i] = true; });
+  list.reminders().forEach(function (r) {
+    var i = r.id();
+    if (want[i] && r.completed()) { gone.push(i); app.delete(r); }
+  });
+  return JSON.stringify(gone);
 }
 """
 
@@ -173,8 +189,15 @@ class AppleRemindersBackend:
         return jxa(JS_COMPLETE, list_name, json.dumps(ids), step=f"marking {len(ids)} item(s) done in {list_name}")
 
     def mirror(self, desired_items, list_name):
-        return jxa(JS_MIRROR, json.dumps(desired_items), list_name,
-                   step=f"mirroring {len(desired_items)} to-do(s) to {list_name}")
+        ticked = jxa(JS_MIRROR, json.dumps(desired_items), list_name,
+                     step=f"mirroring {len(desired_items)} to-do(s) to {list_name}")
+        self.ticked = [t["id"] for t in ticked]
+        return [t["name"] for t in ticked]
+
+    def clear_done(self, list_name):
+        """Delete the ticked-off reminders the last mirror() named, now that Kit has them."""
+        ids, self.ticked = getattr(self, "ticked", []), []
+        return jxa(JS_CLEAR, list_name, json.dumps(ids), step=f"clearing {len(ids)} ticked item(s) in {list_name}") if ids else []
 
 
 def setting(key):

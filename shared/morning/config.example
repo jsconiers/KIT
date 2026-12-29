@@ -628,7 +628,7 @@ LOCAL_FALLBACK_TIMEOUT="120"
 LOCAL_FALLBACK_ANY_HOST="off"
 # The model lane (kit-lane, 1.8.33): small jobs (summarize, outline, clean up, pull out fields, a question) go to the
 # profile models.json's "lanes" name for the audience (personal: your own hardware; work: your organization's
-# gateway), never to Claude, and the month's report counts what they would have cost at the "compare" profile's
+# gateway), never to Claude unless you move a job there yourself (kit-lane jobs, 1.9.11), and the month's report counts what they would have cost at the "compare" profile's
 # price. A personal job may carry up to LANE_PERSONAL_CLASS, a work job up to LANE_WORK_CLASS (models.json's own
 # ceilings still apply); a job over LANE_MAX_CHARS characters is refused. LANE_BRIEF puts last month's savings in
 # the weekly review in the first week of a month.

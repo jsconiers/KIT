@@ -67,7 +67,8 @@ They propose; they don't decide. Say what a finding rests on, and that a design 
   `benefits`, `kit-lent owed`. An amount stays on the screen: never in a text.
 - The house: `kit-household repair`, `finish`, `room`, `ready`, `storm`, `seller`, `manual`, `leaving`, `turn`, `album`. Never a code or a
   password. `kit-lent returns by` and `terms`, `kit-meals guests`, `kit-pdfdiff form`, `kit-homelab draw` and `trial`. When a trip goes on
-  the calendar: `kit-expiry trip --back DATE`.
+  the calendar: `kit-expiry trip --back DATE`. When something in the house breaks, `kit-household claims` says whether its warranty ends
+  soon, so he claims before anyone fixes it (1.9.11); whether the warranty covers it is for him to check.
 - Kit itself. A job that ended halfway: `kit-tasks stopped`. `kit-settings changed`, `kit-backup behind`, `kit-lane sent`. When a
   request stops because its address isn't on the list, show him `kit-privacy places` and the line that would allow it: allowing is his.
 Each proposes; none decides. A count or a pattern rests on what he entered: say how many.

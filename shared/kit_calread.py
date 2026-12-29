@@ -223,6 +223,8 @@ def from_ics(path, start, end):
                     cur["end"] = ics_time(value, params)[0]
                 elif name == "SUMMARY":
                     cur["title"] = value.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").strip()
+                elif name == "LOCATION":                     # 1.9.11: a place in an .ics file was passed over, so only a title could name one
+                    cur["location"] = re.sub(r"\\([,;\\])", r"\1", re.sub(r"\\[nN]", " ", value)).strip()
                 elif name == "RRULE":
                     cur["rrule"] = value
                 elif name == "EXDATE":
@@ -266,6 +268,7 @@ def from_ics(path, start, end):
                         "end": (s + length).isoformat(sep=" ", timespec="minutes"), "all_day": e.get("all_day", False),
                         "recurring": bool(e.get("rrule") or e.get("recurrence_id")),
                         "attendees": e.get("attendees", 0), "show_as": e.get("show_as"),
+                        **({"location": e["location"]} if e.get("location") else {}),
                         **({"id": f"{e['uid']}|{s.isoformat(timespec='minutes')}", "series": e["uid"]} if e.get("uid") else {}),
                         **({"organizer": e["organizer"]} if e.get("organizer") else {}),
                         **({"organizer_email": e["organizer_email"]} if e.get("organizer_email") else {}),

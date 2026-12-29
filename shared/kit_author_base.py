@@ -132,7 +132,7 @@ def write(path, text, private=False):
 
 
 def jload(path, default):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return json.loads(json.dumps(default))
+    """One of the desk's files, or DEFAULT when there's none. A damaged one stops the command (1.9.11): it was read as empty, and the
+    next save went over it."""
+    import kit_ledger
+    return kit_ledger.load(path, default, expect=None, desk="kit-author")

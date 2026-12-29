@@ -452,7 +452,8 @@ ALLOW += [
     # kit-preview: They read the trials' notes and write their own page; a prompt preview costs two model runs,
     # and a trial is yours to start, so those ask.
     "Bash(kit-preview status)", "Bash(kit-preview show)", "Bash(kit-preview show *)", "Bash(kit-preview brief)",
-    # kit-privacy: It reads names, counts, dates, and settings, never what's in a file.
+    # kit-privacy: It reads names, counts, dates, and settings, never what's in a file, except `amounts`, which
+    # looks for amounts and prints none of them.
     "Bash(kit-privacy)", "Bash(kit-privacy show *)", "Bash(kit-privacy page)", "Bash(kit-privacy brief)",
     # kit-cost: It reads the ledger and the briefs.
     "Bash(kit-cost sections)", "Bash(kit-cost sections *)",
@@ -547,8 +548,9 @@ ASK += [
     "Bash(kit-peer-lessons accept *)", "Bash(kit-peer-lessons decline *)",
     # kit-homelab: kit-model --apply changes models.json, so it asks.
     "Bash(kit-homelab kit-model --apply)", "Bash(kit-homelab kit-model --apply *)",
-    # kit-lane: run and transcribe send text or audio to a model outside Claude, so each asks.
-    "Bash(kit-lane run *)", "Bash(kit-lane transcribe *)",
+    # kit-lane: run and transcribe send text or audio to a model outside Claude, so each asks. jobs move and
+    # jobs back change which model a job goes to.
+    "Bash(kit-lane run *)", "Bash(kit-lane transcribe *)", "Bash(kit-lane jobs move *)", "Bash(kit-lane jobs back *)",
     # kit-chat: A chat job runs Claude (a paid run), so it asks first.
     "Bash(kit-chat *)",
     # kit-permissions: It takes allow rules out of Claude Code's settings, or adds them.

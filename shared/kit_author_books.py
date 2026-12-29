@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import re
 
+import kit_read
 from kit_author_base import BOOKS, CHECKLIST, Fail, LAUNCH, STATUSES, fmt, jload, opt, parse_day, today, write
 
 def books():
@@ -31,7 +32,7 @@ def find_book(d, title):
 
 def launch_items():
     """The launch checklist: yours from author/launch-checklist.json when it has any items, else the usual one."""
-    data = jload(CHECKLIST, None)
+    data = kit_read.json_file(CHECKLIST, None, expect=None).data      # only read here, never saved: a damaged one means the usual list
     items = []
     for x in data if isinstance(data, list) else []:
         if isinstance(x, dict):

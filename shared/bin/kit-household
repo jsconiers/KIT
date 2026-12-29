@@ -44,6 +44,9 @@ Small additions (1.9.7):
                                            to the shutoff guide
   kit-household manual N|"THING" [--file F | --where "the kitchen drawer" | --link URL] [--warranty-until DAY] [--warranty "..."]
   kit-household manuals [ROOM]             one drawer of manuals: each thing's manual and warranty, and a missing serial number
+  kit-household claims [--days 60]         a warranty about to end, with something wrong (1.9.11): each repair that isn't done on a thing whose
+                                           warranty ends within 60 days: claim first. The warranties are the ones here and
+                                           the ones on kit-expiry's lists. Read only
   kit-household leaving add out|back "WHAT" --before 2d | --after 1h [--me] | leaving remove N
   kit-household leaving [--flight "DAY HH:MM"] [--back "DAY HH:MM"] [--airport-minutes 120] [--print]
                                            leaving the house for a week: the order of things on the way out and back, each timed
@@ -397,4 +400,8 @@ if __name__ == "__main__":
         return go
     cmds = {"sitter": cmd_sitter, "shutoff": cmd_shutoff, "shutoffs": cmd_shutoffs, "part": cmd_part, "parts": cmd_parts, "own": cmd_own, "inventory": cmd_inventory}
     cmds.update({n: more(n) for n in ("repair", "finish", "finishes", "room", "ready", "storm", "seller", "manual", "manuals", "leaving", "turn", "turns", "album")})
+    def claims(argv):                         # 1.9.11
+        import kit_warranty
+        return kit_warranty.cmd_claims(sys.modules[__name__], argv)
+    cmds["claims"] = claims
     sys.exit(desk.run(PROG, __doc__, cmds, cmd_top, sys.argv[1:]))

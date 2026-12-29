@@ -14,6 +14,11 @@ use they saved is counted.
         what went to the home model (1.9.7): for each job on your own server (the personal lane; --all for every lane), the
         files that were in it, how many characters went, how much was cut to fit (run --fit cuts a text that's too long to
         LANE_MAX_CHARS instead of refusing it), and whether the answer was kept (--out). Names and sizes, never the text
+  kit-lane jobs [--json]     the wrong model for the job (1.9.11): the jobs your home model did poorly, by your own trials
+                             (kit-homelab trial), and where each could run instead. It shows; it moves nothing
+  kit-lane jobs move JOB [--to PROFILE] [--yes] | jobs back JOB [--yes]
+        run that job on another profile from now on, for personal files you name; back undoes it. Only with --yes, never in
+        a scheduled run, and never to a model that may not take personal content. Work content is never moved
   kit-lane status [--json]   where each lane goes, whether its provider may take it, and whether it answers now
   kit-lane report [--month YYYY-MM] [--json]
         the month's jobs by lane, what failed, the tokens, and what the same tokens would have cost on the compare
@@ -35,6 +40,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_audience as ka  # noqa: E402  one decision for every file that could leave (1.8.41)
 import kit_lane as kl  # noqa: E402
 import kit_day  # noqa: E402
+import kit_ledger  # noqa: E402
 import kit_save  # noqa: E402
 
 PROG = "kit-lane"
@@ -92,7 +98,16 @@ def cmd_run(a):
         return 2
     try:
         named = [a.input] if a.input not in (None, "-") else []
-        r = kl.run(a.job, text, audience, fields, a.n, a.prompt, source, files=named, fit=a.fit, kept=a.out or "")
+        moved = None
+        if named and audience == "personal":  # a job you moved off the home model (1.9.11): only a file named here, which was checked above
+            import kit_lanejobs
+            try:
+                moved, stays = kit_lanejobs.for_file(a.job, a.input, kl.KIT)
+            except kit_ledger.LedgerError as e:
+                raise kl.Refused(str(e)) from None
+            if stays:
+                print(f"{PROG}: {stays}", file=sys.stderr)
+        r = kl.run(a.job, text, audience, fields, a.n, a.prompt, source, files=named, fit=a.fit, kept=a.out or "", moved=moved)
     except kl.Refused as e:
         print(f"{PROG}: refused: {e}", file=sys.stderr)
         return 2
@@ -171,6 +186,12 @@ def cmd_status(a):
     for r in rows:
         print(f"{r['lane']:<11} {r.get('profile') or '-':<16} {r.get('model') or '':<24} {r['state']}"
               + (f"; {r['reach']}" if r.get("reach") else ""))
+    import kit_lanejobs
+    try:
+        for job, r in sorted(kit_lanejobs.load(kl.KIT)["jobs"].items()):
+            print(f"You moved {job} to {r['to']} (kit-lane jobs).")
+    except kit_ledger.LedgerError as e:
+        print(e)
     print(f"Savings priced at: {cname}" + ("" if prices else " (no usd_per_mtok there, so tokens only)"))
     return 0
 
@@ -241,6 +262,10 @@ def main(argv):
         import kit_desk
         import kit_selfmore
         return kit_desk.call(PROG, lambda x: kit_selfmore.cmd_sent(kl, x), argv[1:])
+    if argv[:1] == ["jobs"]:                  # 1.9.11: the jobs the home model did poorly, and where you moved them
+        import kit_desk
+        import kit_lanejobs
+        return kit_desk.call(PROG, lambda x: kit_lanejobs.cmd(kl, x), argv[1:])
     a = ap.parse_args(argv)
     fn = {"run": cmd_run, "transcribe": cmd_transcribe, "status": cmd_status, "report": cmd_report,
           "brief": cmd_brief}.get(a.cmd)

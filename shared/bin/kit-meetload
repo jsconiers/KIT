@@ -96,6 +96,12 @@
             ## Drives
             - Office to Riverside church: 55       (minutes, either way)
         TRAVEL_BUFFER_MIN (default 10) is added to each drive for parking and walking in.
+  kit-meetload car [--days 7] [--from DATE] [--json FILE | --ics FILE] [--as-json]
+        a day with the car spoken for (1.9.11): two appointments, yours or someone else's on the same calendar, that both
+        need the one car. An appointment needs it only when its place is one you've named in places.md, and isn't online
+        or at Home. Certain: they overlap, or the drive between them is longer than the time between them. Might be:
+        only the drive home and back out makes them meet, a drive isn't known, or a place was read out of a title.
+        Read only: nothing is put on a calendar
 
   kit-meetload fit [--date DATE] [--profile P] [--json FILE | --ics FILE] [--as-json]
   kit-meetload fit brief
@@ -1044,6 +1050,9 @@ def main(argv):
             return cmd_timemap(argv[1:])
         if argv and argv[0] == "travel":
             return cmd_travel(argv[1:])
+        if argv and argv[0] == "car":                      # 1.9.11
+            import kit_meetcar
+            return kit_meetcar.cmd_car(argv[1:])
         if argv and argv[0] == "start":
             return cmd_start(argv[1:])
         if argv and argv[0] == "gap":
