@@ -173,7 +173,7 @@ OUT
 exit 1
 """)
         kc = subprocess.run([sys.executable, str(HERE / "shared/bin/kit-connect"), "test", "ppmx"], capture_output=True,
-                            text=True, timeout=120, env=dict(os.environ, KIT_DIR=str(TMP / "kit")))
+                            text=True, timeout=120, env=dict(os.environ, KIT_DIR=str(TMP / "kit"), PYTHONUTF8="1"))   # as every Kit command is started
         ok(kc.returncode == 0 and f"present: {PRESENT} (keychain)" in kc.stdout,
            "kit-connect finds the token in the Keychain the same way", kc.stdout + kc.stderr)
 finally:

@@ -16,8 +16,11 @@ import os
 import pathlib
 import time
 
+import kit_door
+
 
 def data(path, raw, mode=None):
+    kit_door.check(path)                                     # read-only here: nothing is written (1.9.12)
     path = pathlib.Path(path)
     real = pathlib.Path(os.path.realpath(path)) if path.is_symlink() else path
     real.parent.mkdir(parents=True, exist_ok=True)

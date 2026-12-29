@@ -167,21 +167,34 @@ def ledger():
     return d
 
 
+def covers(k, x):
+    """Whether a report's total K (platform, month, title, format, market, currency) speaks for the ledger's row X: the same book, format,
+    and currency in that month, at the same marketplace or where either gives no marketplace."""
+    return (k[:2] + k[3:4] + k[5:] == (x["platform"], x["month"], x["format"], x["currency"]) and " ".join(k[2].lower().split()) == " ".join(x["title"].lower().split())
+            and (k[4] == x["market"] or "all" in (k[4], x["market"])))
+
+
+def row_line(x):
+    return f"  {x['month']} {x['title']}, {x['format']}, {x['market']}: {x['royalty']:,.2f} {x['currency']} on {x['units']:,.0f}"
+
+
 def cmd_royalties(argv):
     argv = list(argv)
     if argv[:1] == ["import"]:
         argv.pop(0)
         platform = opt(argv, "--platform")
+        whole = "--whole" in argv
+        argv = [x for x in argv if x != "--whole"]
         if platform and platform.lower() not in ("kdp", "ingramspark"):
             raise Fail("--platform is kdp or ingramspark")
         if not argv:
-            raise Fail("kit-author royalties import FILE [--platform kdp|ingramspark]")
+            raise Fail("kit-author royalties import FILE [--platform kdp|ingramspark] [--whole]")
         f = pathlib.Path(os.path.expanduser(argv[0]))
         if not f.is_file():
             raise Fail(f"no file {argv[0]}")
         digest = hashlib.sha256(f.read_bytes()).hexdigest()
         d = ledger()
-        if any(x["sha256"] == digest for x in d["imports"]):
+        if any(x["sha256"] == digest for x in d["imports"]) and not whole:
             raise Fail(f"{f.name} was imported already")
         plat, rows = parse_report(f, platform.lower() if platform else None)
         agg = {}
@@ -191,9 +204,12 @@ def cmd_royalties(argv):
             a["units"] += r["units"]
             a["royalty"] += r["royalty"]
         months = {k[1] for k in agg}
-        before = len(d["rows"])
-        d["rows"] = [x for x in d["rows"] if not (x["platform"] == plat and x["month"] in months)]
-        replaced = before - len(d["rows"])
+        # 1.9.12 (F0746): only what the report speaks for. Every row of its months went, so a report of page reads alone took January's sales.
+        same = [x for x in d["rows"] if x["platform"] == plat and x["month"] in months]
+        gone = [x for x in same if whole or any(covers(k, x) for k in agg)]
+        stay = [x for x in same if x not in gone]
+        d["rows"] = [x for x in d["rows"] if x not in gone]
+        replaced = len(gone)
         for (p, mo, t, fm, mk, cu), a in agg.items():
             d["rows"].append({"platform": p, "month": mo, "title": t, "format": fm, "market": mk, "currency": cu,
                               "units": round(a["units"], 2), "royalty": round(a["royalty"], 2)})
@@ -205,6 +221,11 @@ def cmd_royalties(argv):
         usd = sum(a["royalty"] for k, a in agg.items() if k[5] == "USD")
         print(f"Imported {f.name} ({plat}): {len(agg)} total(s) for {', '.join(sorted(months))}; ${usd:,.2f} in USD"
               + (f"; replaced {replaced} earlier total(s) for those months" if replaced else "") + ".")
+        for word, some in (("Replaced", gone), ("Kept, because this report doesn't have them", stay)):
+            if some:
+                print(f"{word}:\n" + "\n".join(row_line(x) for x in some[:12]) + (f"\n  and {len(some) - 12} more" if len(some) > 12 else ""))
+        if stay:
+            print("If this report is everything for those months, import it again with --whole and those are replaced too.")
         return 0
     year = int(opt(argv, "--year", str(today().year)))
     as_html, deliver = "--html" in argv, "--deliver" in argv

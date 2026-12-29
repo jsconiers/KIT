@@ -106,6 +106,7 @@ import uuid
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_closed  # noqa: E402
+import kit_door  # noqa: E402
 import kit_libsearch  # noqa: E402
 from kit_libsearch import BOOKS, CHAPTERS, find_refs, fts_query, ref_label  # noqa: E402,F401 - search and references live there (1.9.7)
 # Reading text out of files lives in kit_libtext (1.9.7): every name is still here, for the commands that load this one for them.
@@ -422,13 +423,17 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
 
 def connect(create=True):
-    if not create and not DB.exists():
+    if (not create or kit_door.on()) and not DB.exists():
         raise Fail("there's no catalog yet: run kit-library index")
+    if kit_door.on():                                    # read-only here (1.9.12)
+        at, uri = kit_door.database(DB)
+        return sqlite3.connect(at, timeout=60, uri=uri)
     STATE.mkdir(parents=True, exist_ok=True)
     os.chmod(STATE, 0o700)
     db = sqlite3.connect(str(DB), timeout=60)
     db.execute("PRAGMA busy_timeout=60000")
     db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA secure_delete=ON")                # what's taken out is written over, not only marked free (1.9.12)
     db.executescript(SCHEMA)
     for p in (DB, pathlib.Path(str(DB) + "-wal"), pathlib.Path(str(DB) + "-shm")):
         if p.exists():
@@ -475,6 +480,8 @@ def forget(db, doc_ids):
         db.execute("DELETE FROM docs WHERE id=?", (doc,))
         db.execute("DELETE FROM fts WHERE rowid=?", (doc,))
         db.execute("DELETE FROM refs WHERE doc=?", (doc,))
+    if doc_ids:                                          # the word index keeps a removed document's words until its parts are put together (1.9.12)
+        db.execute("INSERT INTO fts(fts) VALUES('optimize')")
 
 
 def retag(db, cfg):
@@ -1928,6 +1935,9 @@ def main(argv):
         print(f"kit-library: {e}", file=sys.stderr)
         return 1
     except sqlite3.OperationalError as e:
+        if kit_door.on() and "readonly" in str(e):
+            print(f"kit-library: {kit_door.SAID}.", file=sys.stderr)
+            return 1
         print(f"kit-library: the catalog had a problem ({e}); kit-library index --full rebuilds it",
               file=sys.stderr)
         return 1

@@ -25,6 +25,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_ledger  # noqa: E402
 import kit_save  # noqa: E402
 from kit_apps import mail_command  # noqa: E402
 import kit_daily as kd  # noqa: E402
@@ -55,11 +56,8 @@ def me():
 
 
 def seen():
-    try:
-        d = json.loads(SEEN.read_text(encoding="utf-8"))
-        return [r for r in d if isinstance(r, dict) and r.get("address")] if isinstance(d, list) else []
-    except (OSError, ValueError):
-        return []
+    """The ones caught so far. A damaged list stops the command (1.9.12): read as empty, it was saved over with the newest alone."""
+    return [r for r in kit_ledger.load(SEEN, [], expect=list, desk="kit-imposter") if isinstance(r, dict) and r.get("address")]
 
 
 def keep(msg, got, source):
@@ -103,9 +101,9 @@ def cmd_check(argv):
     print("\n".join(say(msg, got)))
     if got["level"] == "clear":
         return 0
-    keep(msg, got, "forwarded")
     print("Don't answer it. Ask anyone who sent codes or money to call the card's company or their bank now, and report the "
-          "address to the mail service it came from.\n`kit-imposter warn` drafts the warning for your people.")
+          "address to the mail service it came from.\n`kit-imposter warn` drafts the warning for your people.", flush=True)
+    keep(msg, got, "forwarded")
     return 1
 
 
@@ -159,9 +157,10 @@ def cmd_scan(argv):
         print(f"None of the {n} message{'s' if n != 1 else ''} in the last {hours} hours uses your name from another address.")
         return 0
     for msg, got in found:
-        keep(msg, got, "inbox")
         print("\n".join(say(msg, got) + [f"  Subject: {msg['subject'][:100]}", ""]))
-    print("`kit-imposter warn` drafts the warning for your people.")
+    print("`kit-imposter warn` drafts the warning for your people.", flush=True)
+    for msg, got in found:                               # kept after they're said: a damaged list never hides one
+        keep(msg, got, "inbox")
     return 1
 
 
@@ -237,7 +236,11 @@ def cmd_brief(argv):
         found, _n = scan(26)
     except Fail:
         return 0                                        # not set up, or the mail didn't answer: the mail's own check says so
-    new = [(m, g) for m, g in found if keep(m, g, "inbox")]
+    damaged = ""
+    try:
+        new = [(m, g) for m, g in found if keep(m, g, "inbox")]
+    except kit_ledger.LedgerError as e:                  # still said: the warning matters more than the list of them
+        new, damaged = found, e.why
     if new:
         print("Pretending to be you")
         for m, g in new[:5]:
@@ -246,6 +249,8 @@ def cmd_brief(argv):
                   + ". Don't answer it; `kit-imposter warn` drafts a warning for your people.")
         if len(new) > 5:
             print(f"- And {len(new) - 5} more (`kit-imposter seen`).")
+        if damaged:
+            print(f"- The list of the ones already caught {damaged}, so you may have been told of these before. It was left as it was: {SEEN}")
     return 0
 
 

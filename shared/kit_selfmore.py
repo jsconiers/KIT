@@ -23,6 +23,7 @@ import kit_daily as kd
 import kit_desk as desk
 import kit_promises as kp
 import kit_day
+import kit_door
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -91,12 +92,14 @@ def cmd_meet(argv):
         if best is None:
             d["last"] = t.isoformat() if recent else d["last"]
             d["now"] = ""
-            desk.save(path, d, "kit-commands")
+            if not kit_door.on():                             # read-only here (1.9.12): shown all the same
+                desk.save(path, d, "kit-commands")
             if not brief:
                 print("Nothing on your list this week reads like a job for a command you haven't used.")
             return 0
         d.update(last=t.isoformat(), now=best[1], why=best[2], shown=(d["shown"] + [best[1]])[-200:])
-        desk.save(path, d, "kit-commands")
+        if not kit_door.on():
+            desk.save(path, d, "kit-commands")
     if not d.get("now"):
         if not brief:
             print("Nothing this week. (kit-commands meet --next looks again.)")

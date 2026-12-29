@@ -267,9 +267,11 @@ echo '{{"type":"result","result":"done","total_cost_usd":0.01,"usage":{{}}}}'
     unsent.write_text("Kit · the text that didn't go\n")
     r = replay("yesterday", "--yes", "--resend")
     check("--resend doesn't combine with --yes (exit 2)", r.returncode == 2 and "on its own" in r.stderr, r.stderr)
+    ks.add(kit, today, "morning", "delivery", "failed", "kept in briefs/unsent-morning.txt")   # a later run's text took its place
     r = replay("yesterday", "--resend")
     check("a saved text from another day is refused", r.returncode == 2 and "not " + dt.date.fromisoformat(y).strftime(
         "%d-%b-%Y") in r.stderr, r.stderr)
+    ks.add(kit, today, "morning", "delivery", "delivered")
     ystamp = dt.datetime.combine(dt.date.fromisoformat(y), dt.time(8, 0)).timestamp()
     os.utime(unsent, (ystamp, ystamp))
     r = replay("yesterday")

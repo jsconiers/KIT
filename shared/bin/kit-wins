@@ -39,6 +39,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_ledger  # noqa: E402
 import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
@@ -149,12 +150,12 @@ def gather():
 
 def load_seen():
     """Keys collect has already taken from the sources. Without the file (a log from before it existed),
-    the log's own lines stand in, as they always did."""
-    try:
-        data = json.loads(SEEN.read_text(encoding="utf-8-sig"))
-        return set(data.get("keys", [])) if isinstance(data, dict) else set()
-    except (OSError, ValueError):
-        return set()
+    the log's own lines stand in, as they always did. A damaged one stops the command (1.9.12): read as empty, it
+    brought back lines you'd reworded or taken out, and was saved over."""
+    keys = kit_ledger.load(SEEN, {"keys": []}, desk="kit-wins").get("keys")
+    if not isinstance(keys, list):
+        sys.exit(f"kit-wins: {SEEN} has no list of keys in it. Nothing was changed. Fix the file, then run this again.")
+    return set(keys)
 
 
 def save_seen(keys):

@@ -324,6 +324,10 @@ function Send-Brief([string]$textFile, [bool]$withBrief = $true) {
     return (Invoke-FileFallback "$Test$message" "channels '$Delivery' unavailable")
 }
 
+# A notice that's sent once: done when it went, and when it may have (deliver.py's exit 3), so the next skipped run doesn't
+# send it again (1.9.12). One that didn't go is tried again.
+function Send-NoticeOnce([string]$textFile) { return ((Send-Brief $textFile $false) -or $script:DeliveredInPart) }
+
 # A text that didn't go is kept for kit-replay --resend with its work and personal versions beside it (1.8.10:
 # briefs\unsent-MODE-work.txt and -personal.txt), so a resend gives each side its own text, as the run would have:
 # deliver.py finds them next to briefs\unsent-MODE.txt. A text that went clears all three.
@@ -593,7 +597,7 @@ if ($null -ne $pyc -and (Test-Path -LiteralPath $kitCost)) {
         if ($Mode -ne "replay" -and -not (Test-Path -LiteralPath $checkMark)) {
             $checkNote = Join-Path $LogDir "cost-check-notice.txt"
             Set-Content -LiteralPath $checkNote -Encoding UTF8 -Value "Kit budget: the budget check itself failed (kit-cost gave no answer, exit $costRc), so Kit can't tell whether this month's budget is used up. Runs go ahead meanwhile. See: kit-cost"
-            if (Send-Brief $checkNote $false) { New-Item -ItemType File -Force -Path $checkMark | Out-Null }
+            if (Send-NoticeOnce $checkNote) { New-Item -ItemType File -Force -Path $checkMark | Out-Null }
         }
     }
     $essential = (Cfg "COST_ESSENTIAL_MODES" "morning") -split '\s+'
@@ -604,7 +608,7 @@ if ($null -ne $pyc -and (Test-Path -LiteralPath $kitCost)) {
         if ($Mode -ne "replay" -and -not (Test-Path -LiteralPath $noticeMark)) {
             $notice = Join-Path $LogDir "cost-notice.txt"
             Set-Content -LiteralPath $notice -Encoding UTF8 -Value "Kit budget: $CostPct of this month's budget is used, so Kit skipped its $Mode run. The morning brief still runs. See: kit-cost"
-            if (Send-Brief $notice $false) { New-Item -ItemType File -Force -Path $noticeMark | Out-Null }
+            if (Send-NoticeOnce $notice) { New-Item -ItemType File -Force -Path $noticeMark | Out-Null }
         }
         Invoke-RunAlerts @("--only", "cost")
         exit 0
@@ -630,7 +634,7 @@ function Send-LimitNotice {
     $msg = "$(& $pyc.Exe @($pyc.Args + @($kitLimits, 'notice')) 2>$null | Select-Object -First 1)"
     if ($msg.Trim() -eq "") { return }
     Set-Content -LiteralPath $n -Encoding UTF8 -Value $msg
-    if (Send-Brief $n $false) { Set-Content -LiteralPath $mark -Encoding ASCII -Value "$(Get-Date)" }
+    if (Send-NoticeOnce $n) { Set-Content -LiteralPath $mark -Encoding ASCII -Value "$(Get-Date)" }
 }
 if (-not $Resend -and $LimitGuard -and $null -ne $pyc -and (Test-Path -LiteralPath $kitLimits)) {
     $limitLine = "$(& $pyc.Exe @($pyc.Args + @($kitLimits, 'check', '--mode', $Mode)) 2>$null | Select-Object -First 1)"
@@ -1007,7 +1011,7 @@ if ($Resend) {
             if (Test-Path -LiteralPath $keptJob) {
                 # The run's delivery job (1.8.41): its frozen texts, to the sides that never went, through the
                 # channels configured now: the same deliver.py --resend as every other door.
-                $dargs = @($deliver, "--mode", $RR, "--resend", $keptJob)
+                $dargs = @($deliver, "--mode", $RR, "--resend", $keptJob, "--keep-sent", (Join-Path $KitHome "briefs\resent-$RR-$RD"))
                 if ("$env:KIT_REPLAY_UNCERTAIN" -eq "1") { $dargs += "--include-uncertain" }
             } else {
                 $dargs = @($deliver, "--mode", $RR, "--text", $u)
@@ -1225,9 +1229,10 @@ if ($Mode -in @("morning", "weekly") -and (Test-Path -LiteralPath $kitBriefprep)
     $bpArgs = @("before", $Mode)
     if ($Test -ne "") { $bpArgs += "--test" }
     # Its own limit, and a minute more before this one stops it (1.9.2: it was 240 for the weekly review too).
-    $bpSaid = Cfg "BRIEF_PREP_LIMIT" $(if ($Mode -eq "weekly") { "900" } else { "220" })
+    $bpOwn = if ($Mode -eq "weekly") { 900 } else { 220 }     # and what a mistyped one falls back to (1.9.12)
+    $bpSaid = Cfg "BRIEF_PREP_LIMIT" "$bpOwn"
     $bpLimit = 0
-    if (-not [int]::TryParse($bpSaid, [ref]$bpLimit) -or $bpLimit -lt 30 -or $bpLimit -gt 7200) { $bpLimit = 220 }
+    if (-not [int]::TryParse($bpSaid, [ref]$bpLimit) -or $bpLimit -lt 30 -or $bpLimit -gt 7200) { $bpLimit = $bpOwn }
     $bpLimit += 60
     [void](Invoke-KitPy $kitBriefprep $bpArgs $bpLimit)
     $tuneTxt = Join-Path $KitHome "briefs\brief-tuning.txt"
@@ -1441,13 +1446,14 @@ function Invoke-ClaudeOnce {
         param($claudeArgs, $workDir, $outFile, $errFile)
         Set-Location -LiteralPath $workDir
         & claude @claudeArgs 1> $outFile 2> $errFile
-        exit $LASTEXITCODE
+        $LASTEXITCODE   # the job's only output: a job's own "exit N" never reaches the script that started it
     } -ArgumentList $claudeArgs, $KitHome, $RunOut, $RunErr
     # Note: -ArgumentList unrolls one level, so the claudeArgs array arrives intact as param 1.
 
     if (Wait-Job $job -Timeout $Timeout) {
-        $null = Receive-Job $job -ErrorAction SilentlyContinue
-        $script:rc = if ($null -ne $job.ChildJobs[0].JobStateInfo.Reason) { 1 } else { 0 }
+        # claude's own exit code; no code (claude never started, or the job broke) is a failure (1.9.12: every run was rc=0).
+        $got = Receive-Job $job -ErrorAction SilentlyContinue | Select-Object -Last 1
+        $script:rc = if ("$got" -match '^-?\d+$') { [int]"$got" } else { 1 }
         if ($job.State -eq "Failed") { $script:rc = 1 }
     } else {
         Stop-Job $job -ErrorAction SilentlyContinue

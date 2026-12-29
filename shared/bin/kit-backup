@@ -82,6 +82,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -967,13 +968,16 @@ def inspect_restore(restored, live):
     q_back, q_now = _open_items(restored / "QUEUE.md"), _open_items(live / "QUEUE.md")
     l_back = _ledgers(restored)
     try:
-        l_now = _ledgers(live) if live.is_dir() else {}
+        l_now, seen = (_ledgers(live), True) if live.is_dir() else ({}, False)
     except Unreadable:
-        l_now = {}
+        l_now, seen = {}, False
     same = sum(1 for k, v in l_back.items() if v and l_now.get(k) and v["digest"] == l_now[k]["digest"])
     changed = sum(1 for k, v in l_back.items() if v and l_now.get(k) and v["digest"] != l_now[k]["digest"])
     # A ledger that doesn't read now either is the Kit's own trouble (kit_ledger check), not the backup's.
-    unreadable = sorted(k for k, v in l_back.items() if v is None and l_now.get(k, 0) is not None)
+    # Nor is one that isn't in the Kit now: its bytes match the backup's own list, so it was damaged when it was backed up
+    # (1.9.12, No. 81). With no Kit to look at, nothing says that, and it's reported as before.
+    before = sorted(k for k, v in l_back.items() if v is None and seen and k not in l_now)
+    unreadable = sorted(k for k, v in l_back.items() if v is None and l_now.get(k, 0) is not None and k not in before)
     also_now = sorted(k for k, v in l_back.items() if v is None and k in l_now and l_now[k] is None)
     newer = sorted(k for k in l_now if k not in l_back)
     hist = _history(restored)
@@ -995,7 +999,7 @@ def inspect_restore(restored, live):
     return {"files": files, "queue": sum((q_back or {}).values()), "queue_now": sum((q_now or {}).values()),
             "queue_sections": q_back or {}, "ledgers": sum(1 for v in l_back.values() if v),
             "ledgers_same": same, "ledgers_changed": changed, "ledgers_unreadable": unreadable,
-            "ledgers_unreadable_now_too": len(also_now), "ledgers_new_since": len(newer),
+            "ledgers_unreadable_now_too": len(also_now), "ledgers_damaged_before": before, "ledgers_new_since": len(newer),
             "history": {"head": hist[0][:7], "date": hist[1], "commits": hist[2], "behind": behind} if hist else None,
             "problems": problems}
 
@@ -1073,6 +1077,7 @@ def run_rehearsal(arg=None):
                                               "ledgers_changed", "ledgers_new_since", "ledgers_unreadable_now_too",
                                               "history")})
         result["ledgers_unreadable"] = len(report["ledgers_unreadable"])
+        result["ledgers_damaged_before"] = len(report["ledgers_damaged_before"])
     _note_rehearsal(result)
     return result, report
 
@@ -1123,6 +1128,8 @@ def rehearse(arg=None, auto=False, brief=False, as_json=False):
         print("  " + ln)
     if report and report["ledgers_unreadable"]:
         print("  Ledgers that came back unreadable: " + ", ".join(report["ledgers_unreadable"]))
+    if report and report["ledgers_damaged_before"]:
+        print("  Already damaged when backed up, and not in your Kit now: " + ", ".join(report["ledgers_damaged_before"]))
     return 0 if result["ok"] else 1
 
 def rehearsal_lines(r, days, brief=False):
@@ -1142,7 +1149,10 @@ def rehearsal_lines(r, days, brief=False):
                f"{r.get('ledgers_changed', 0)} changed since the backup"
                + (f"; {r['ledgers_new_since']} started since" if r.get("ledgers_new_since") else "")
                + (f"; {r['ledgers_unreadable_now_too']} don't read now either (kit_ledger check)"
-                  if r.get("ledgers_unreadable_now_too") else "") + ".")
+                  if r.get("ledgers_unreadable_now_too") else "")
+               + (f"; {r['ledgers_damaged_before']} {'was' if r['ledgers_damaged_before'] == 1 else 'were'} already damaged when backed up and "
+                  f"{'is' if r['ledgers_damaged_before'] == 1 else 'are'} gone from your Kit since, which isn't the restore's doing"
+                  if r.get("ledgers_damaged_before") else "") + ".")
     h = r.get("history")
     if h:
         out.append(f"The history: {h['commits']:,} commits, to {h['head']} ({str(h['date'])[:10]})"
@@ -1166,6 +1176,16 @@ def verify(arg):
         return 1
     print(f"kit-backup: {archive} checks out")
     return 0
+
+
+def _part_way(e, archive, dest, done, total, history):
+    """What to say of a restore that stopped (1.9.12, No. 82). What's there is left as it is: it may be all there is."""
+    why = "you stopped it" if isinstance(e, KeyboardInterrupt) else " ".join(str(e).split()) or type(e).__name__
+    far = (f"{done:,} of {total:,} files are in {dest}" if done < total else f"all {total:,} files are in {dest}"
+           + (", and the history isn't, or not all of it" if history else ""))
+    return (f"kit-backup: the restore stopped part-way ({why}): {far}.\nNothing was deleted, and the backup is as it was. "
+            f"To start again once that's fixed, move what's there aside and restore again:\n  mv {shlex.quote(str(dest))} {shlex.quote(str(dest) + '.partial')}\n  "
+            f"kit-backup restore {shlex.quote(str(archive))} --to {shlex.quote(str(dest))}")
 
 
 def restore(arg, to):
@@ -1200,20 +1220,24 @@ def restore(arg, to):
         if unsafe:
             sys.exit("kit-backup: the archive names files outside the restore, so nothing was restored: "
                      + ", ".join(repr(r) for r in unsafe[:5]))
-        for src, target in plan:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, target)
-        g = manifest.get("git")
-        if g:
-            git("init", "-q", str(dest))
-            git("fetch", "-q", "--update-head-ok", str(pathlib.Path(tmp, "repo.bundle")), "+refs/*:refs/*", cwd=dest)
-            if g.get("branch"):
-                git("symbolic-ref", "HEAD", f"refs/heads/{g['branch']}", cwd=dest)
-            else:
-                git("update-ref", "--no-deref", "HEAD", g["head"], cwd=dest)
-            git("reset", "-q", cwd=dest)   # index to HEAD; the restored files stay as they were
-            for remote in git("remote", cwd=dest).split():
-                git("remote", "remove", remote, cwd=dest)
+        g, done = manifest.get("git"), 0
+        try:
+            for src, target in plan:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target)
+                done += 1
+            if g:
+                git("init", "-q", str(dest))
+                git("fetch", "-q", "--update-head-ok", str(pathlib.Path(tmp, "repo.bundle")), "+refs/*:refs/*", cwd=dest)
+                if g.get("branch"):
+                    git("symbolic-ref", "HEAD", f"refs/heads/{g['branch']}", cwd=dest)
+                else:
+                    git("update-ref", "--no-deref", "HEAD", g["head"], cwd=dest)
+                git("reset", "-q", cwd=dest)   # index to HEAD; the restored files stay as they were
+                for remote in git("remote", cwd=dest).split():
+                    git("remote", "remove", remote, cwd=dest)
+        except (OSError, RuntimeError, KeyboardInterrupt) as e:
+            sys.exit(_part_way(e, archive, dest, done, len(plan), bool(g)))
     print(f"kit-backup: restored {len(manifest['files'])} files"
           + (f" and history at {g['head'][:7]}" if g else "") + f" into {dest}")
     if dest == KIT:

@@ -140,6 +140,7 @@ ConfigMap):
 | `PPMX_MY_NAME` | none | stdio only: your name as PPM Express shows it, so `"me"` matches exactly (`/me` gives no name). The HTTP service ignores it |
 | `PPMX_CODES_FILE` | none | A JSON file of labels that add to or override the published codes: `{"OverallStatus": {"1": "Watch"}}`; `"Task.Status"` limits a table to one kind of record |
 | `PPMX_ALLOWED_ORIGINS` | none | Browser origins the HTTP server accepts; a request from any other is refused |
+| `PPMX_TRUSTED_PROXIES` | none | Addresses or networks (`10.128.0.0/14`), with commas between them, of the proxies in front of the HTTP server. The audit log takes a caller's address from `X-Forwarded-For` only when one of these connected; otherwise it records the address that connected |
 | `PPMX_MAX_BODY` | 1048576 | The largest request the HTTP server reads, in bytes |
 | `PPMX_AUDIT` | on | Audit lines on standard error |
 | `PPMX_TOKEN_ENV` | `PPMX_TOKEN` | stdio only: the variable that holds your token |

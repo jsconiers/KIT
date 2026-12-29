@@ -60,6 +60,7 @@ import kit_closed  # noqa: E402
 import kit_logs  # noqa: E402
 import kit_save  # noqa: E402  (a whole file in one step; 1.9.8)
 import kit_day  # noqa: E402
+import kit_lock  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 INSTALL = KIT / ".install"
@@ -184,7 +185,7 @@ def save_state(st):
 
 
 RESEND_EVERY = 300          # seconds between tries of a reply that didn't send
-RESEND_FOR = 12 * 3600      # how long such a reply keeps being tried
+RESEND_FOR = 12 * 3600      # how long such a reply keeps being tried, time paused not counted (1.9.12)
 
 
 def answered_this_hour(st):
@@ -203,10 +204,14 @@ def resend_unsent(st, cfg):
     """Try again the replies that didn't send (st["unsent"]), oldest first, at most every RESEND_EVERY seconds
     each and for RESEND_FOR. The command that made a reply isn't run again: its finished text is sent."""
     waiting = st.get("unsent") or []
+    now, keep, looked = time.time(), [], st.pop("paused_look", None)     # when Kit was last seen paused
+    if PAUSED.exists():
+        st["paused_look"] = now
     if not waiting:
         return
-    now, keep = time.time(), []
     for u in waiting:
+        if looked:
+            u["first"] = u.get("first", now) + max(0, now - max(looked, u.get("first", now)))
         if now - u.get("first", now) > RESEND_FOR:
             log(f"gave up resending a reply after {RESEND_FOR // 3600} hours: {u.get('text', '')!r}")
             continue
@@ -217,7 +222,8 @@ def resend_unsent(st, cfg):
         u["last"], u["tries"] = now, u.get("tries", 1) + 1
         reply = u["reply"]
         if now - u.get("asked", now) > 600 and not reply.startswith("(Your text from"):
-            reply = f"(Your text from {dt.datetime.fromtimestamp(u['asked']):%H:%M}) " + reply
+            asked = dt.datetime.fromtimestamp(u["asked"])
+            reply = f"(Your text from {asked:%H:%M}) " + reply if now - u["asked"] < 20 * 3600 else f"(Your text from {asked:%d-%b %H:%M}) " + reply
         sent = deliver(reply, st, cfg)
         if sent:
             clear_held(u.get("held"))
@@ -830,10 +836,13 @@ CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
 def pending_load():
-    try:
-        return {k: v for k, v in json.loads(PENDING.read_text(encoding="utf-8-sig")).items() if v.get("expires", 0) > time.time()}
-    except (OSError, ValueError):
-        return {}
+    """The codes still good. A list that can't be read is said in the log and kept beside the new one, as the state is (1.9.12)."""
+    import kit_read
+    r = kit_read.json_file(PENDING, {})
+    if r.unreadable:
+        kept = None if DRY else kit_read.keep(PENDING, KIT)
+        log(f"the list of waiting codes can't be read ({r.why}), so no code from before now works" + (f"; it's kept as {kept.name}" if kept else ""))
+    return {k: v for k, v in r.data.items() if isinstance(v, dict) and v.get("expires", 0) > time.time()}
 
 
 def pending_save(p):
@@ -1208,8 +1217,6 @@ def ask(question, ctx):
         "\n\nContext:\n"
         + "\n".join(context) + f"\n\nHis text: {question}")
     model = cfg.get("TEXTBACK_MODEL") or "sonnet"
-    fd, out_path = tempfile.mkstemp(prefix="kit-textback-", suffix=".json")
-    os.close(fd)
     env = dict(os.environ, PATH=PATH, **SAFE_ENV)    # kit-library show and search refuse closed documents
     if not env.get("CLAUDE_CODE_OAUTH_TOKEN"):
         rc, tok, _ = run(["security", "find-generic-password", "-s", "kit-claude-token", "-w"], timeout=15)
@@ -1223,18 +1230,22 @@ def ask(question, ctx):
     # working folder) and the Read rules below, never the rest of the disk; the Read deny rules cover them.
     cmd = ask_command(prompt, model)
     started = time.time()
+    fd, out_path = tempfile.mkstemp(prefix="kit-textback-", suffix=".json")
+    os.close(fd)
     try:
-        with open(out_path, "w", encoding="utf-8") as f:
-            r = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, text=True, timeout=240, cwd=str(KIT),
-                               env=env, stdin=subprocess.DEVNULL)
-        rc = r.returncode
-    except subprocess.TimeoutExpired:
-        rc = 142
-    raw = pathlib.Path(out_path).read_text(errors="replace", encoding="utf-8")
-    if cost.exists():
-        run([sys.executable, str(cost), "record", "--mode", "textback", "--rc", str(rc), "--json-file",
-             out_path, "--log", str(LOG)], timeout=30)
-    os.unlink(out_path)
+        try:
+            with open(out_path, "w", encoding="utf-8") as f:
+                r = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, text=True, timeout=240, cwd=str(KIT),
+                                   env=env, stdin=subprocess.DEVNULL)
+            rc = r.returncode
+        except subprocess.TimeoutExpired:
+            rc = 142
+        raw = pathlib.Path(out_path).read_text(errors="replace", encoding="utf-8")
+        if cost.exists():
+            run([sys.executable, str(cost), "record", "--mode", "textback", "--rc", str(rc), "--json-file",
+                 out_path, "--log", str(LOG)], timeout=30)
+    finally:
+        os.unlink(out_path)                   # whatever happened, claude not starting among it (1.9.12)
     try:
         answer = (json.loads(raw).get("result") or "").strip()
     except ValueError:
@@ -1431,15 +1442,27 @@ def context(cfg):
             "propose": propose, "log": log}
 
 
+def one_look(cfg, wait):
+    """One look at Messages, from reading the state to saving it, and one at a time (1.9.12): `once` run by hand beside the watcher could
+    save over what the other had just answered. kit_lock.Busy when another look is going."""
+    with kit_lock.Job(STATE_DIR / ".look.lock", "another look at your texts is going"):
+        st = load_state()
+        ok = check(st, cfg, context(cfg), wait=wait)
+        save_state(st)
+    return ok, st
+
+
 def cmd_watch():
     while True:
         cfg = read_config()
         if cfg.get("TEXTBACK", "off").lower() != "on":
             time.sleep(60)
             continue
-        st = load_state()
-        ok = check(st, cfg, context(cfg))
-        save_state(st)
+        try:
+            ok, st = one_look(cfg, 50)
+        except kit_lock.Busy:
+            time.sleep(5)
+            continue
         if not ok:
             time.sleep(120 if st.get("access_problem") else 60)
 
@@ -1473,10 +1496,11 @@ def main(argv):
         return cmd_watch()
     if cmd == "once":
         cfg = read_config()
-        st = load_state()
-        ok = check(st, cfg, context(cfg), wait=0)
-        save_state(st)
-        return 0 if ok else 1
+        try:
+            return 0 if one_look(cfg, 0)[0] else 1
+        except kit_lock.Busy as e:
+            print(f"kit-textback once: {e}, so this one did nothing. When that's the watcher, it answers by itself.", file=sys.stderr)
+            return 1
     if cmd == "test":
         DRY = True
         cfg = read_config()

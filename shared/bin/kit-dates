@@ -7,7 +7,8 @@
                 [--relation TEXT] [--note TEXT] [--once]
                                 DATE is MM-DD for a yearly date with no year, or YYYY-MM-DD (or
                                 DD-Mmm-YYYY) when the year is known, which adds the age or the count
-  kit-dates remove NAME [--what WHAT]
+  kit-dates remove NAME [--what WHAT] [--gifts]
+                                --gifts: their gift ideas and what you've bought too (1.9.12)
   kit-dates use NAME early|late|done|right [--what WHAT]
                                 was the reminder any use (1.9.7): too early, too late, done already, or about right. After
                                 three, two alike among the last three move that date's lead time, and it says so
@@ -593,7 +594,8 @@ def cmd_add(argv):
 
 def cmd_remove(argv):
     argv = list(argv)
-    what = opt(argv, "--what")
+    what, gifts = opt(argv, "--what"), "--gifts" in argv
+    argv = [a for a in argv if a != "--gifts"]
     name = " ".join(argv).strip().lower()
     cfg = load()
     hits = [i for i in cfg.get("items", []) if i["name"].lower() == name
@@ -601,12 +603,25 @@ def cmd_remove(argv):
     if not hits:
         hits = [i for i in cfg.get("items", []) if name and name in i["name"].lower()
                 and (not what or (i.get("what") or "").lower() == what.lower())]
+    kept = cfg.get("gifts") or {}
+    if gifts and not hits:                                # the date went before; the gifts are still here
+        key = next((k for k in kept if name and k.lower() == name), None)
+        if key:
+            del kept[key]
+            save(cfg)
+            print(f"Removed: the gifts kept for {key}")
+            return 0
     if len(hits) != 1:
         raise LookupError(f"{len(hits)} dates match {name!r}" + (": " + "; ".join(
             f"{i['name']} ({i.get('what')})" for i in hits) if hits else ""))
     cfg["items"].remove(hits[0])
+    key = next((k for k in kept if k.lower() == hits[0]["name"].lower()), None) if not any(i["name"].lower() == hits[0]["name"].lower() for i in cfg["items"]) else None
+    if key and gifts:                                     # (with another date of theirs still on the list, the gifts stay with it)
+        del kept[key]
     save(cfg)
-    print(f"Removed: {hits[0]['name']} ({hits[0].get('what')})")
+    print(f"Removed: {hits[0]['name']} ({hits[0].get('what')})" + (", and the gifts kept for them" if key and gifts else ""))
+    if key and not gifts:
+        print(f"Their gift ideas and what you've bought are kept: kit-dates remove \"{key}\" --gifts takes those out too.")
     return 0
 
 

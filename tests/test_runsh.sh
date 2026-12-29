@@ -20,11 +20,11 @@ KIT="$S/home/Claude/Agents/kit"
 M="$KIT/.install/shared/morning"
 mkdir -p "$M" "$KIT/.install/logs" "$KIT/briefs" "$S/home/.local/bin"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$M/"
-cp "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
+cp "$HERE"/shared/kit_{save,door,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
 mkdir -p "$KIT/.install/shared/bin"   # the table of sections both platforms run from (1.9.0)
 cp "$HERE/shared/bin/kit-briefprep" "$KIT/.install/shared/bin/"
 python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-briefprep      # with every part it loads, read from its own imports (1.9.10): three commands here stood without one, and each printed an error nobody read
-cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs,call,reuse,readtrace}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
+cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE"/shared/kit_{save,door,logs,day,mdtable,closed,runconfig,args,read,costs,call,reuse,readtrace}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 run() { HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" "$1" >/dev/null 2>&1; }
 fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/briefs/"*-text*.txt; }
@@ -289,7 +289,7 @@ rm -f "$KIT/.install/brief.d/40-marker" "$S/hook-ran"
 # ---- degraded mode ---------------------------------------------------------------------------
 rm -rf "$KIT/.install/logs/.run.lock"
 mkdir -p "$KIT/.install/shared/bin"
-cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_calcache.py" "$KIT/.install/shared/"
+cp "$HERE/shared/bin/kit-degraded" "$KIT/.install/shared/bin/"; cp "$HERE/shared/kit_daily.py" "$HERE"/shared/kit_{save,door,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_calcache.py" "$KIT/.install/shared/"
 python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-degraded
 BRIEF="$KIT/briefs/$(date +%Y-%m-%d).md"
 printf 'OUTLOOK_CHECK="off"\n' > "$M/config"

@@ -15,7 +15,7 @@ The ways:
   installed         as an install has them, and scheduled: no .git, .github, docs or dist (--as-installed)
   no-network        with the network taken away and each test listened to (--no-network; Linux with unshare and strace)
   windows-text      Windows' line ends, stood in for (KIT_WINLIKE; .github/scripts/winlike)
-  windows-codepage  Windows' older code page for text, when this computer has such a locale (cp1252)
+  windows-codepage  Windows' older code page for text (cp1252), when this computer has a locale near it (Latin-1 or Latin-9)
 
 --all runs every test each way and not only what changed. A way this computer can't stand in for is named and left out. The last
 two are stand-ins for GitHub's Windows job, so they run only the tests that job runs: the ones its steps name in
@@ -104,8 +104,9 @@ def ways(given):
     out.append(("windows-text", [sys.executable], {"KIT_WINLIKE": "1", "__windows": True, "PYTHONPATH": os.pathsep.join([str(win)] + [p for p in [os.environ.get("PYTHONPATH")] if p])},
                 "" if posix and (win / "sitecustomize.py").is_file() else "this is Windows itself" if not posix else "the stand-in isn't here"))
     loc = cp1252_locale() if posix else None
-    out.append(("windows-codepage", [sys.executable], {"LC_ALL": loc or "", "KIT_TEST_LOCALE": "1", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0", "__windows": True},
-                "" if loc else "this is Windows itself" if not posix else "this computer has no cp1252 locale (locale -a)"))
+    out.append(("windows-codepage", [sys.executable], {"LC_ALL": loc or "", "KIT_TEST_LOCALE": "1", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0", "KIT_WINLIKE_CODEPAGE": "cp1252", "__windows": True,
+                                                       "PYTHONPATH": os.pathsep.join([str(win)] + [p for p in [os.environ.get("PYTHONPATH")] if p])},
+                "" if loc else "this is Windows itself" if not posix else "this computer has no Latin-1, Latin-9 or cp1252 locale (locale -a)"))
     return out
 
 

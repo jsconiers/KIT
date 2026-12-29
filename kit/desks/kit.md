@@ -89,3 +89,10 @@ never take a rule out yourself. `kit-sections unread` lists sections with no sig
 `kit-storage leftovers` is what a stopped program left half made; `--keep` and `--clear` only on a yes. `kit-commands examples` checks the
 manuals, and `kit-commands slow` times the commands. After an update, `kit-update --first-run` says whether its first run is still to come;
 if that run undid it, say why before offering the update again.
+
+**Where a record goes, who reads a closed folder, and a session that only looks (1.9.12).** "Where would a note about someone end up?":
+`kit-privacy follow` walks an invented person through a throwaway Kit and says every place the name reached and what clears it.
+`kit-privacy readers COMMAND` (or a folder) says which commands may read which closed folder and why; `--run` checks it. Neither
+touches {{OWNER}}'s own records. When he wants an agent or a session that can look and change nothing, `kit-permissions door` shows its
+settings; `--out FILE` writes them to a file of its own, only on his yes. It holds Kit's commands, not other programs or connectors:
+say so when he asks what it stops.

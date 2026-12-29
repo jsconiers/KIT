@@ -540,7 +540,7 @@ def cmd_normal(argv):
     _text, found, recs = kc.load_exceptions(path)
     if found is None:
         raise desk.Fail(f"{path} has no table with ID and Expiry columns")
-    recs = [r for r in recs if r["status_n"] not in ("candidate", "revoked")]
+    every, recs = len(recs), [r for r in recs if r["status_n"] not in ("candidate", "revoked")]
     out = []
     pol = lambda r: " ".join(re.sub(r"(?i)\b(?:v(?:ersion)?\s*\d[\d.]*|section|sec\.|§)\b", " ", r["policy"]).lower().split())  # noqa: E731
     by = {}
@@ -574,7 +574,8 @@ def cmd_normal(argv):
         return 1 if out else 0
     for r in out:
         print("- " + r["ask"])
-    print(f"{desk.plural(len(recs), 'exception')} read. " + (f"{desk.plural(len(out), 'question')} for the owner of the standard." if out else "None renewed more than once, and no reason shared by three designs."))
+    left = f" ({every - len(recs)} more only proposed or revoked, and left out)" if every > len(recs) else ""        # as many as the list shows (1.9.12)
+    print(f"{desk.plural(len(recs), 'exception')} read{left}. " + (f"{desk.plural(len(out), 'question')} for the owner of the standard." if out else "None renewed more than once, and no reason shared by three designs."))
     return 1 if out else 0
 
 

@@ -228,6 +228,16 @@ def shared_accounts():
     return pairs
 
 
+def pairs_for(got):
+    """shared_accounts() for a listing with both apps in it; when it can't be told, that's said, since a message may show twice (1.9.12)."""
+    if len(got) != 2:
+        return None
+    pairs = shared_accounts()
+    if pairs is None:
+        print("kitmail: the two apps' accounts couldn't be read, so a message both of them have may be listed twice", file=sys.stderr)
+    return pairs
+
+
 def without_twins(got, pairs=None):
     """GOT with Outlook's copy of each message Apple Mail has too dropped (1.8.39): an account set up in both apps
     gets each message twice. A copy is the same sender and subject (case and spacing aside), received within two
@@ -277,12 +287,9 @@ def show(msgs, text):
     if not text:
         print(json.dumps(msgs, ensure_ascii=False))
         return
+    import kit_save                           # through a temporary file of its own: two listings at once shared one (1.9.12)
     LAST.parent.mkdir(parents=True, exist_ok=True)
-    tmp = LAST.with_suffix(".tmp")
-    tmp.write_text(json.dumps({str(i): [m["app"], str(m.get("id", ""))] for i, m in enumerate(msgs, 1)}),
-                   encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, LAST)
+    kit_save.text(LAST, json.dumps({str(i): [m["app"], str(m.get("id", ""))] for i, m in enumerate(msgs, 1)}), 0o600)
     for i, m in enumerate(msgs, 1):
         frm = str(m.get("from") or "")
         who = re.sub(r"\s*<[^>]*>", "", frm).strip() or frm
@@ -317,7 +324,7 @@ def cmd_inbox(args, text):
     each = ["inbox", "--hours", str(hours), "--limit", str(limit)] + (["--unread"] if unread else [])
     got, missed = gather(lambda app: as_list(app, *ask(app, each)))
     say_missed(missed, "inbox is")
-    show(merged(without_twins(got, shared_accounts() if len(got) == 2 else None), limit), text)
+    show(merged(without_twins(got, pairs_for(got)), limit), text)
 
 
 def cmd_search(args, text):
@@ -351,7 +358,7 @@ def cmd_search(args, text):
     if folder != "inbox":
         print("kitmail: Apple Mail's inbox only (kitmail doesn't read its sent mail)", file=sys.stderr)
     say_missed(missed, "mail is")
-    show(merged(without_twins(got, shared_accounts() if len(got) == 2 else None), limit), text)
+    show(merged(without_twins(got, pairs_for(got)), limit), text)
 
 
 def resolve(args):

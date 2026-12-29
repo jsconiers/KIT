@@ -24,8 +24,7 @@ import kit_desk as desk
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 
 
-def _usd(n):
-    return f"{'-' if n < 0 else ''}${abs(n):,.0f}"
+_usd = desk.usd
 
 
 def _month(text, start):

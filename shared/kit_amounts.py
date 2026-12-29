@@ -16,8 +16,14 @@ stay where they were; the amounts are kept in money/amounts.json and put back in
                             to a row that keeps none of its own goes to the closed folder straight away, as it has since 1.9.8
   shows(name, n, prog)      the sentence that shows the move, and how to say yes. It counts the amounts and never states one
   who(name, data)           the rows whose amounts would move, by name
+  read(kit, name, load)     the list LOAD() reads, with its amounts, both from the same save (1.9.12)
   save(kit, name, data, write)
-                            the list and its amounts saved as one change (1.9.10): see save() and recover()
+                            the list and its amounts saved as one change (1.9.10). In four steps since 1.9.12:
+    plan(kit, name, data)     what each file would hold, and the version of each this command read. Writes nothing
+    stage(kit, plan)          both, before and after, written down in money/.amounts-pending.json. The two files aren't touched
+    commit(kit, plan, write)  the amounts, then the list, then the note goes. A file that isn't the version the plan was made from is
+                              a conflict, and neither is changed
+    recover(kit)              a save that was stopped: done when the list was saved, undone when it wasn't. Every read asks it first
   clashes(name, data)       rows that share a name or have none, whose amounts can't be kept by name
   settle(kit, name, file, save)
                             move them now: your yes (`kit-expiry move --yes`, `kit-lent move --yes`). How many were moved
@@ -35,6 +41,7 @@ import json
 import os
 import pathlib
 import shutil
+import sys
 
 import kit_ledger
 import kit_moves
@@ -49,8 +56,8 @@ def path(kit):
     return pathlib.Path(kit) / "money" / "amounts.json"
 
 
-def _kept(kit, for_update=False):
-    return kit_ledger.load(path(kit), {}, desk=DESK, for_update=for_update)
+def _kept(kit):
+    return kit_ledger.load(path(kit), {}, desk=DESK)
 
 
 def _pending(kit):
@@ -64,27 +71,120 @@ def _bytes(f):
         return None
 
 
-def recover(kit):
-    """A save of a list and its amounts that was stopped between the two (1.9.10). The amounts are saved first, with a note of what
-    they were and of the list as it stood. If the list is still that list, its save never happened, and the amounts go back to what
-    they were; if it's another, the pair was saved, and the note is dropped. Either way the next read sees one whole pair."""
-    note = _pending(kit)
-    if not note.exists():
+def _turn(kit):
+    """One command at a time between a list and its amounts (1.9.12). A read waits for a save to finish: 1.9.10's took the note of a
+    save still going for one that had been stopped, and put the amounts back under it. Nobody takes a ledger's hold in here, so two
+    desks can't wait on each other."""
+    return kit_ledger.locked(path(kit).with_name("amounts"), kit=kit, desk=DESK)
+
+
+def _parsed(raw):
+    """What a list holds: None when it isn't there. ValueError when it can't be read."""
+    return None if raw is None else json.loads(raw.decode("utf-8-sig"))
+
+
+def _rows(name, data):
+    """{(rows, the row's own name): the row} for a list."""
+    return {(rows, str(row.get(key))): row for rows, key, _fields, _always in WHERE[name]
+            for row in ((data.get(rows) or []) if isinstance(data, dict) else []) if isinstance(row, dict)}
+
+
+def _fits(name, now, before, after, had, new):
+    """The amounts that go with the list as it is NOW, from those kept before the save (HAD) and those it was saving (NEW). A list changed
+    by hand since is neither the one before nor the one after: a row that reads as the save left it gets the new amounts, any other the old."""
+    if now == after:
+        return new
+    out = copy.deepcopy(had or {})
+    if now != before:
+        here, was, then = _rows(name, now), _rows(name, before), _rows(name, after)
+        for rows, k in {(r, k) for side in (had, new) for r, recs in (side or {}).items() for k in recs}:
+            if here.get((rows, k)) == then.get((rows, k)) != was.get((rows, k)):
+                rec = ((new or {}).get(rows) or {}).get(k)
+                if rec is None:
+                    out.get(rows, {}).pop(k, None)
+                else:
+                    out.setdefault(rows, {})[k] = rec
+    return {rows: recs for rows, recs in out.items() if recs} or None
+
+
+def _keep(kit, name, mine, back=False):
+    """Save one list's amounts, with the other list's as they are. BACK: a file the stopped save had made goes again."""
+    kept = _kept(kit)
+    if mine:
+        kept[name] = mine
+    else:
+        kept.pop(name, None)
+    if back and not set(kept) - {"about"}:
+        with contextlib.suppress(FileNotFoundError):
+            path(kit).unlink()
         return
-    try:
-        got = json.loads(note.read_text(encoding="utf-8"))
-        name, had, before = got["name"], got["had"], got["list"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return                                            # a note that can't be read decides nothing; the two files stay as they are
-    now = _bytes(pathlib.Path(kit) / name)
-    if hashlib.sha256(now or b"").hexdigest() == before and name in WHERE:
-        if had:
-            kit_ledger.save(path(kit), had, desk=DESK)
-        else:
-            with contextlib.suppress(OSError):
-                path(kit).unlink()
+    _put(kit, kept)
+
+
+def _drop(kit):
     with contextlib.suppress(OSError):
-        note.unlink()
+        _pending(kit).unlink()
+
+
+def _aside(kit, name, got):
+    """The note of a stopped save that couldn't be settled for certain, kept in the closed folder, and what to look at. No amount is said."""
+    import kit_save
+    n, f = 1, path(kit).with_name("amounts-unsettled.json")
+    while f.exists():
+        n += 1
+        f = f.with_name(f"amounts-unsettled-{n}.json")
+    kit_save.as_json(f, got, 0o600)
+    had, new = got["mine"], got["now"]
+    known = _rows(name, got["out"])
+    known.update(_rows(name, _parsed((got["was"] or "{}").encode("utf-8"))))
+    differ = sorted({(r, k) for side in (had, new) for r, recs in (side or {}).items() for k in recs if ((had or {}).get(r) or {}).get(k) != ((new or {}).get(r) or {}).get(k)})
+    names = [str(known.get(x, {}).get("name") or known.get(x, {}).get("thing") or known.get(x, {}).get("what") or x[1]) for x in differ]
+    print(f"kit-amounts: a save of {name} was stopped part way, and a file was changed by hand since, so Kit can't be sure which amounts belong with it. "
+          f"Check what's kept for {', '.join(names)}. The amounts from before and after are both in money/{f.name}.", file=sys.stderr)
+
+
+def recover(kit):
+    """Settle a save of a list and its amounts that was stopped part way (1.9.10). The note stage() leaves holds both files as they
+    were and as they'd be. The list is saved last, so it says which: the list as it was, and the amounts go back; the list as it
+    would be, and the amounts are the new ones. Either way the next read sees one whole pair. A list that can't be read
+    settles nothing: the note stays until it can (1.9.12; the note used to be dropped, and the amounts left as the stopped save had them)."""
+    if _pending(kit).exists():
+        with _turn(kit):
+            _recover(kit)
+
+
+def _recover(kit):
+    if not _pending(kit).exists():
+        return
+    got = kit_ledger.load(_pending(kit), {}, desk=DESK)
+    name = got.get("name")
+    if name not in WHERE or not ("now" in got or "list" in got):
+        raise kit_ledger.LedgerError(f"{DESK}: money/{_pending(kit).name} doesn't say which save it was for. Nothing was changed. Look over money/amounts.json, "
+                                     "then move that note out of the folder and run this again.", path=_pending(kit), why="can't be used")
+    file = pathlib.Path(kit) / name
+    try:
+        raw = _bytes(file)
+        now = _parsed(raw)
+    except ValueError:
+        return
+    if raw is None and file.exists():
+        return
+    if "now" not in got:                                  # a note 1.9.10 or 1.9.11 left: it says only what the list was
+        if hashlib.sha256(raw or b"").hexdigest() == got["list"]:
+            _keep(kit, name, (got.get("had") or {}).get(name), back=True)
+        _drop(kit)
+        return
+    had, new = got["mine"], got["now"]
+    before, after = _parsed(None if got["was"] is None else got["was"].encode("utf-8")), got["out"]
+    kept, want = _kept(kit).get(name), _fits(name, now, before, after, had, new)
+    known = kept in (had, new)                            # anything else was put there by hand since, and stays
+    if not known or now not in (before, after):
+        _aside(kit, name, got)
+    if known and kept != want:
+        _keep(kit, name, want, back=True)
+    if got.get("move") and now == after:
+        behind(kit, name, file, None if got["was"] is None else got["was"].encode("utf-8"))
+    _drop(kit)
 
 
 def clashes(name, data):
@@ -102,12 +202,30 @@ def clashes(name, data):
     return out
 
 
+_SEEN = {}                                                # (the Kit, the list) -> its amounts as this command last read or saved them
+
+
 def join(kit, name, data):
+    return read(kit, name, lambda: data)
+
+
+def read(kit, name, load):
+    """LOAD() reads the list; its rows get their amounts back. Both are read in one turn, so they're from the same save (1.9.12). A
+    command that means to save the list takes its hold on it before this (kit_ledger.hold)."""
+    if not path(kit).parent.exists():
+        return _join(kit, name, load())
+    with _turn(kit):
+        _recover(kit)
+        return _join(kit, name, load())
+
+
+def _join(kit, name, data):
     spec = WHERE.get(name)
     if not spec or not isinstance(data, dict):
         return data
-    recover(kit)
-    kept = (_kept(kit).get(name) or {}) if path(kit).exists() else {}
+    kept = _kept(kit).get(name)
+    _SEEN[(str(kit), name)] = copy.deepcopy(kept)
+    kept = kept or {}
     for rows, key, fields, always in spec:
         mine = kept.get(rows) or {}
         for row in data.get(rows) or []:
@@ -162,7 +280,7 @@ def _split(kit, name, data):
         return None
     twice = set(clashes(name, data))                      # 1.9.10: rows that share a name keep their own amounts
     out = copy.deepcopy(data)
-    had = _kept(kit, for_update=True) if path(kit).exists() else {}
+    had = _kept(kit)
     now = copy.deepcopy(had)
     mine = {}
     for rows, key, fields, _always in spec:
@@ -203,36 +321,76 @@ def part(kit, name, data):
     return out
 
 
-def save(kit, name, data, write):
-    """Save a list and its amounts as one change (1.9.10). WRITE(list without amounts) saves the list. The amounts are saved first,
-    with a note of what they were; if WRITE fails they're put back, and if the program is stopped between the two, the next read
-    puts them back (recover). So a row is never left in the list with its amount gone, or gone from the list with its amount kept."""
+def plan(kit, name, data):
+    """What saving DATA would leave in each file, and the versions it was made from: the list's and its amounts' as this command read
+    them. None when nothing may be taken out of the list. Writes nothing."""
     got = _split(kit, name, data)
     if got is None:
-        return write(data)
+        return None
     out, had, now = got
-    if now == had:
-        return write(out)
-    import kit_save
-    p = path(kit)
-    if not p.parent.exists():
-        p.parent.mkdir(parents=True, mode=0o700 if os.name != "nt" else 0o777)
-    kit_save.text(_pending(kit), json.dumps({"name": name, "had": had, "list": hashlib.sha256(_bytes(pathlib.Path(kit) / name) or b"").hexdigest()}), 0o600)
-    _put(kit, now)
-    try:
-        done = write(out)
-    except BaseException:
-        if had:
-            kit_ledger.save(p, had, desk=DESK)
-        else:
-            with contextlib.suppress(OSError):
-                p.unlink()
-        with contextlib.suppress(OSError):
-            _pending(kit).unlink()
-        raise
-    with contextlib.suppress(OSError):
-        _pending(kit).unlink()
+    file, mine = pathlib.Path(kit) / name, had.get(name)
+    raw = _bytes(file)
+    return {"name": name, "out": json.loads(json.dumps(out)), "was": None if raw is None else raw.decode("utf-8"), "mine": mine, "now": now.get(name),
+            "had": had, "move": name in _NOW, "versions": {"list": kit_ledger.version(file), "amounts": _SEEN.get((str(kit), name), mine)}}
+
+
+def _pairs(p):
+    """True when a plan changes both files: only then can a stop fall between them."""
+    return p["mine"] != p["now"] and _parsed(None if p["was"] is None else p["was"].encode("utf-8")) != p["out"]
+
+
+def stage(kit, p):
+    """Write the plan down, in the closed folder, readable only by you: both files as they are and as they'd be."""
+    if not path(kit).parent.exists():
+        path(kit).parent.mkdir(parents=True, mode=0o700 if os.name != "nt" else 0o777)
+    note = _pending(kit)
+    if note.exists():
+        raise kit_ledger.LedgerError(f"{DESK}: the last save of a list and its amounts was stopped part way, and can't be settled while that list can't be read. "
+                                     "Nothing was changed. `kit-expiry list` and `kit-lent list` say which it is.", path=note, why="still waits")
+    kit_ledger.load(note, {}, desk=DESK)                  # so the ledger's own check knows there was none
+    row = {k: v for k, v in p.items() if k != "versions"}
+    row["list"] = hashlib.sha256((p["was"] or "").encode("utf-8")).hexdigest()      # with "had", what 1.9.10 and 1.9.11 go by, after a step back to one
+    kit_ledger.write_text(note, json.dumps(row), mode=0o600, keep_previous=False, desk=DESK)
+
+
+def commit(kit, p, write):
+    """Save the pair: the amounts, then WRITE(the list without them), then the note goes. If either file has moved on from the version
+    the plan was made from, that's a conflict and neither is changed. If a save fails, the pair is put back as it was."""
+    name, file = p["name"], pathlib.Path(kit) / p["name"]
+    moved = file if kit_ledger.on_disk(file) != p["versions"]["list"] else path(kit) if _kept(kit).get(name) != p["versions"]["amounts"] else None
+    if moved is not None:
+        _drop(kit)                                        # nothing was saved yet, so there's nothing to settle
+        raise kit_ledger.conflict(moved, DESK if moved == path(kit) else "")
+    if not _pairs(p):
+        done = write(p["out"])
+        if p["mine"] != p["now"]:
+            _keep(kit, name, p["now"])
+    else:
+        try:
+            _keep(kit, name, p["now"])
+            done = write(p["out"])
+        except BaseException:
+            with contextlib.suppress(OSError, kit_ledger.LedgerError):      # what can't be put back now is, at the next read
+                _recover(kit)
+            raise
+        if p["move"]:
+            behind(kit, name, file, None if p["was"] is None else p["was"].encode("utf-8"))
+        _drop(kit)
+    _SEEN[(str(kit), name)] = copy.deepcopy(p["now"])
     return done
+
+
+def save(kit, name, data, write):
+    """Save a list and its amounts as one change (1.9.10): plan, stage, commit, in one turn. WRITE(list without amounts) saves the list."""
+    with _turn(kit):
+        if path(kit).parent.exists():
+            _recover(kit)
+        p = plan(kit, name, data)
+        if p is None:
+            return write(data)
+        if _pairs(p):
+            stage(kit, p)
+        return commit(kit, p, write)
 
 
 def carried(name, data):
@@ -323,13 +481,11 @@ def settle(kit, name, file, save):
     if n and clashes(name, raw):
         return 0
     if n:
-        was = _bytes(file)
         _NOW.add(name)
         try:
             save()
         finally:
             _NOW.discard(name)
-        behind(kit, name, file, was)
         what = f"what {n} renewal{'s' if n != 1 else ''} cost{'s' if n == 1 else ''}" if name == "expiry.json" else f"{n} amount{'s' if n != 1 else ''} you're owed or were refunded"
         kit_moves.agree(kit, move_key(name), f"{what}, from {name} to money/amounts.json")   # your yes, noted with its day
     return n
@@ -338,17 +494,18 @@ def settle(kit, name, file, save):
 def behind(kit, name, file, was):
     """The list as it was before its amounts moved goes behind the closed folder too (money/NAME.before-move), and the copy the
     ledger keeps beside the list (NAME.prev) becomes the list as it is now: 1.9.10, since that copy still held every amount where a
-    texted question or a chat could read it."""
+    texted question or a chat could read it. Part of the save since 1.9.12: a move stopped before this used to leave that copy for good."""
     if was is None:
         return
     import kit_save
-    kit_save.data(path(kit).with_name(name + ".before-move"), was)
-    with contextlib.suppress(OSError):
-        os.chmod(path(kit).with_name(name + ".before-move"), 0o600)
+    kit_save.data(path(kit).with_name(name + ".before-move"), was, 0o600)
     prev = kit_ledger.previous(file)
     if prev.exists():
         with contextlib.suppress(OSError):
             shutil.copy2(str(file), str(prev))
+    for half in pathlib.Path(file).parent.glob(f".{prev.name}.*.tmp"):        # that copy, half made when an earlier try was stopped
+        with contextlib.suppress(OSError):
+            half.unlink()
 
 
 def unattended():

@@ -23,7 +23,7 @@ MODES = ("morning", "weekly", "worklist", "eod", "open", "journal")
 
 # run.sh stamps lines with `date` ("Mon Oct 19 07:30:06 EDT 2026"); run.ps1 with Get-Date, which in
 # the en-US culture gives "10/19/2026 07:30:06" (or "10/19/2026 7:30:06 AM").
-STAMP = re.compile(r"^== (\w{3} \w{3} +\d+ \d\d:\d\d:\d\d \w+ \d{4}"
+STAMP = re.compile(r"^== (\w{3} \w{3} +\d+ \d\d:\d\d:\d\d \S+ \d{4}"
                    r"|\d{1,2}/\d{1,2}/\d{4} \d{1,2}:\d\d:\d\d(?: [AP]M)?) (.*)$")
 
 

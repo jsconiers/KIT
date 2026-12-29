@@ -80,4 +80,7 @@ vendor release, a volume threshold), `kit-revisit` checks the conditions. When {
 or a new measure, record it (`kit-revisit seen "PostgreSQL 17"`, `kit-revisit measure "orders per day" 52000`); a
 condition for an ADR he doesn't want to edit goes in the ledger (`kit-revisit add ADR-0012 "CONDITION"`). When the
 weekly review lists one that fired, help him look at the decision again, and `kit-revisit ack ADR-0012` once he has
-(it asks). Work content.
+(it asks). When {{OWNER}} decides to leave something as it is on purpose, offer to write the wait down: `kit-revisit wait add "WHAT"
+--owner ROLE --while "WHAT HAS TO STAY TRUE" --until "WHAT REOPENS IT, OR A DATE"`. All three are required: ask for the one he didn't
+say, never make it up. When a condition stops holding or the event comes, mark it (`wait gone`, `wait happened`); what happens then is
+his to say (`wait end`, `wait again`; both ask). Work content.

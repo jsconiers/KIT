@@ -162,6 +162,10 @@ ok(fb is None, "a fresh helper agent in the same session starts clean (agent_id)
 fb, rec, err = call(SV, {"table": "hosts", "query": "os=hpux", "limit": 5000}, text({"total": 4128}), "w2", "A3")
 ok(fb and "same as a different query" in fb["reason"] and rec.get("agent_id") == "A3",
    "within one helper's run, a different filter with the same total is still flagged", (fb, rec))
+with open(LOG, "a", encoding="utf-8") as f:
+    f.write(json.dumps({"event": "stop", "session": "w2", "agent_id": "A3", "agent": "gateway"}) + "\n")
+fb, rec, err = call(SV, {"table": "hosts", "query": "os=solaris", "limit": 5000}, text({"total": 4127}), "w2", "A3")
+ok(fb and "same as a different query" in fb["reason"], "a helper resumed under its own id after a stop keeps its earlier queries", fb)
 
 fb, rec, err = call("mcp__tickets__get_record", {"id": "REQ1"}, text({"total": 90000}))
 ok(fb is None and not rec.get("filter_flag"), "only search-type tools are checked", fb)

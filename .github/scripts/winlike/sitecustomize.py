@@ -1,9 +1,16 @@
 """A stand-in for how Windows writes text, for trying a test on a Mac or on Linux before GitHub's Windows job does (ways.py uses it).
 With KIT_WINLIKE=1 and this folder on PYTHONPATH, a file opened as text with no newline given gets \\r\\n for each \\n written, as it
 does there. A file whose text begins "#!" is left alone: a script a test writes for this computer's own shell, in a part of the test
-that Windows never runs. It changes nothing about paths, permissions, or which programs exist. Standard library only."""
+that Windows never runs. It changes nothing about paths, permissions, or which programs exist.
+
+With KIT_WINLIKE_CODEPAGE=cp1252 (1.9.12), text read or written with no encoding given is in Windows' own code page. The locale a Mac
+or Linux has for this is Latin-1 or Latin-9, and neither has the curly quotes and dashes cp1252 has, so four tests that pass on
+Windows failed here. Standard library only."""
 import builtins
+import codecs
+import encodings
 import io
+import locale
 import os
 import sys
 
@@ -36,5 +43,20 @@ if os.environ.get("KIT_WINLIKE") == "1":
     for _s in (sys.stdout, sys.stderr):
         try:
             _s.reconfigure(newline="\r\n")
+        except Exception:  # noqa: BLE001 - a stream that can't be changed is left as it is
+            pass
+
+_page = os.environ.get("KIT_WINLIKE_CODEPAGE")
+_here = locale.getpreferredencoding(False)
+if _page and codecs.lookup(_here).name.startswith("iso8859") and hasattr(codecs, "unregister"):
+    # The locale's own name now answers with Windows' code page. Taking a search function away empties what Python had looked up.
+    encodings._cache[encodings.normalize_encoding(_here).lower()] = codecs.lookup(_page)
+    encodings._cache[_here.lower()] = codecs.lookup(_page)
+    _none = lambda _name: None  # noqa: E731
+    codecs.register(_none)
+    codecs.unregister(_none)
+    for _s in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding=_page)
         except Exception:  # noqa: BLE001 - a stream that can't be changed is left as it is
             pass

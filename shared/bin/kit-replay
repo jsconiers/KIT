@@ -57,10 +57,11 @@ adds no to-dos, follow-up drafts, or proposals twice. When the date isn't today,
 and the addendum says so.
 
 Afterwards each rerun step's result is added to the run's record (marked as a replay), and a "Replayed" section,
-with each step and a pointer to the addendum, is added to the end of that day's brief. --yes is for a session,
+with each step and a pointer to the addendum, is added to the end of that day's brief (with no brief that day, it
+goes in briefs/DATE-replay-note.md, 1.9.12). A step the replay never got to is listed as having no result. --yes is for a session,
 on the owner's yes, and so is --resend (each asks separately); scheduled runs and texts never replay or resend.
 
-Exit status: 0 done (or nothing to rerun), 1 a rerun step or the resend failed, 2 no record, a date outside the
+Exit status: 0 done (or nothing to rerun), 1 a rerun step or the resend failed or gave no result, 2 no record, a date outside the
 window, or a bad argument, 3 a run holds the lock or Kit is paused.
 """
 import argparse
@@ -193,6 +194,8 @@ def runner_cmd(kit):
 
 def append_brief(kit, date, run, results, addendum, today, now):
     b = brief_path(kit, date, run)
+    if not b.exists():                         # 1.9.12 (No. 107): a note alone isn't that day's brief
+        b = addendum.with_name(f"{addendum.stem}-note.md")
     lines = [f"\n\n## Replayed {now:%H:%M} {fmt(today)} (kit-replay)\n"]
     if date != today.isoformat():
         lines.append(f"Rerun on {fmt(today)}, so these steps used that day's data, not "
@@ -259,6 +262,29 @@ def failed_sides(kit, run):
         return None
 
 
+def kept_day(kit, run, day, today, u):
+    """The day the text in U (briefs/unsent-RUN.txt, kept with no delivery job) is from, by what the run wrote down: its receipt's
+    date, else the newest day from DAY on whose step record says the delivery failed, since a later failure replaces the text (1.9.12,
+    No. 105: the file's own date alone, which an edit changes). When neither says, or that day's run was cut off before it could, the
+    file's date."""
+    try:
+        return dt.date.fromisoformat(json.loads((kit / "briefs" / f"unsent-{run}.receipt.json").read_text(encoding="utf-8"))["date"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    changed = dt.date.fromtimestamp(u.stat().st_mtime)
+    for n in range((today - day).days + 1):
+        d = today - dt.timedelta(days=n)
+        records = ks.load(kit, d.isoformat(), run)
+        if records is None:
+            continue
+        last = ks.latest(records).get("delivery")
+        if last and last["status"] == "failed":
+            return d
+        if last is None and d == changed:
+            break
+    return changed
+
+
 def resend_refusal(kit, cfg, run):
     """Why a resend of RUN's saved text must not go, or None. With split delivery the personal channels may get
     only the personal version, which the run keeps beside the text since 1.8.10. A run with a delivery job
@@ -303,7 +329,7 @@ def resend(kit, cfg, day, run, records, today, as_json, uncertain=False):
               "or it was cleared).", file=sys.stderr)
         return 2
     try:
-        kept = dt.date.fromisoformat(job["date"]) if job else dt.date.fromtimestamp(u.stat().st_mtime)
+        kept = dt.date.fromisoformat(job["date"]) if job else kept_day(kit, run, day, today, u)
     except (KeyError, TypeError, ValueError):
         kept = dt.date.fromtimestamp(u.stat().st_mtime)
     if kept != day:
@@ -476,15 +502,21 @@ def main(argv):
     if blocked:
         print(f"kit-replay: skipped: {blocked[0].get('detail', '')}", file=sys.stderr)
         return 3
+    # 1.9.12 (No. 103): a replay stopped part-way says which steps it never got to. The budget check isn't one of them: the runner
+    # makes it before the first step, and records it only when it fails.
+    got = {r["step"] for r in res}
+    res += [{"step": s, "status": "no result", "detail": "nothing recorded: the replay stopped before it, or had nothing to run for it"}
+            for s in rerun if s not in got and s != "budget"]
     b = append_brief(kit, date, a.run, res, addendum_path(kit, date, a.run), today, dt.datetime.now())
-    bad = [r for r in res if r["status"] in ks.RERUN]
+    bad = [r for r in res if r["status"] in ks.RERUN or r["status"] == "no result"]
     if a.json:
         print(json.dumps({"date": date, "run": a.run, "results": res, "brief": str(b)}, indent=2,
                          ensure_ascii=False))
     else:
         for r in res:
             print(f"  {r['step']:<16} {r['status']:<10} {r.get('detail', '')}".rstrip())
-        print(f"Added a Replayed section to briefs/{b.name}.")
+        print(f"Added a Replayed section to briefs/{b.name}." if b == brief_path(kit, date, a.run)
+              else f"There's no brief for that day, so what the replay did is in briefs/{b.name}.")
     return 1 if bad else 0
 
 

@@ -404,6 +404,15 @@ jobs:
       - name: PPM Express MCP tests on Windows
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_ppmx.py
+      - name: The runners, Outlook, and texting (1.9.12) on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: python tests/test_1912_runs.py
+      - name: A list and its amounts, diagrams, and waits (1.9.12) on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: python tests/test_1912_ideas.py
+      - name: The low findings (1.9.12) on Windows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: python tests/test_1912_lows.py
       - name: PPM Express pulse and meeting actions tests on Windows
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python tests/test_ppmx_work.py

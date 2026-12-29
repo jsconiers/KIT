@@ -116,10 +116,10 @@ RECORD_COMMANDS = [
     ("kit-revisit add", "the revisit ledger in the decisions folder"), ("kit-revisit drop", "the revisit ledger"),
     ("kit-revisit seen", "the revisit ledger"), ("kit-revisit measure", "the revisit ledger"),
     ("kit-revisit ack", "the revisit ledger"), ("kit-revisit dissent", "the revisit ledger"),
-    ("kit-revisit assumptions", "the assumption register"), ("kit-cmdb cite", "the project's cited CMDB counts"),
-    ("kit-cmdb uncite", "the project's cited CMDB counts"), ("kit-cmdb snapshot", "the library's CMDB snapshots"),
-    ("kit-cmdb domains", "the domain register"), ("kit-wsjf waiting", "the list of decisions waiting"),
-    ("kit-oncall", "the list of services and their support"),
+    ("kit-revisit assumptions", "the assumption register"), ("kit-revisit wait", "the revisit ledger"),
+    ("kit-cmdb cite", "the project's cited CMDB counts"), ("kit-cmdb uncite", "the project's cited CMDB counts"),
+    ("kit-cmdb snapshot", "the library's CMDB snapshots"), ("kit-cmdb domains", "the domain register"),
+    ("kit-wsjf waiting", "the list of decisions waiting"), ("kit-oncall", "the list of services and their support"),
     ("kit-golive", "the go-live lists, runbooks, clocks, and windows"),
     ("kit-incidents", "the incidents and their lessons"), ("kit-interface", "the list of an interface's consumers"),
     ("kit-lifecycle standards", "the standards kept"), ("kit-lifecycle retire", "the retirement list"),
@@ -649,6 +649,21 @@ def chat_own(cfg=None, kit=None, platform=None):
     return out, refused
 
 
+class WrongShape(ValueError):
+    """A settings file that's valid JSON and isn't one of Claude Code's."""
+
+
+def _rules(path):
+    """{"allow": [...], "ask": [...], "deny": [...]} from a settings file. Raises OSError or ValueError when it can't be read, or
+    isn't the shape of one (1.9.12, No. 16: valid JSON of another shape stopped kit-permissions explain)."""
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    perms = (data.get("permissions") or {}) if isinstance(data, dict) else None
+    out = {key: perms.get(key) or [] for key in ("allow", "ask", "deny")} if isinstance(perms, dict) else None
+    if out is None or any(not isinstance(v, list) for v in out.values()):
+        raise WrongShape("not the shape of a settings file")
+    return out
+
+
 def chat_inherited(kit=None):
     """[(rule, source)]: the allow rules a chat job still picks up: managed settings', and those in the Kit folder's
     own .claude/settings.json and settings.local.json (--setting-sources project,local). Raises SettingsUnreadable
@@ -659,10 +674,10 @@ def chat_inherited(kit=None):
         if path == user or not path.exists():
             continue
         try:
-            perms = json.loads(path.read_text(encoding="utf-8-sig")).get("permissions") or {}
-        except (OSError, ValueError, AttributeError) as e:
-            raise SettingsUnreadable(f"{path}: {type(e).__name__}")
-        for r in perms.get("allow") or []:
+            perms = _rules(path)
+        except (OSError, ValueError) as e:
+            raise SettingsUnreadable(f"{path}: {e if isinstance(e, WrongShape) else type(e).__name__}")
+        for r in perms["allow"]:
             if isinstance(r, str) and r.strip():
                 out.append((r.strip(), label))
     return out
@@ -738,13 +753,13 @@ def inherited(kit=None):
         if not path.exists():
             continue
         try:
-            perms = json.loads(path.read_text(encoding="utf-8-sig")).get("permissions") or {}
+            perms = _rules(path)
         except (OSError, ValueError) as e:
-            out["files"].append((label, str(path), f"unreadable ({type(e).__name__})"))
+            out["files"].append((label, str(path), f"unreadable ({e if isinstance(e, WrongShape) else type(e).__name__})"))
             continue
         out["files"].append((label, str(path), "read"))
         for key in ("allow", "ask", "deny"):
-            for r in perms.get(key) or []:
+            for r in perms[key]:
                 if isinstance(r, str):
                     out[key].append((r, label))
     return out

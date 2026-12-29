@@ -6,7 +6,8 @@ in that server's own environment only, the way kit-ppmx gets PPMX_TOKEN.
   kit-mcp-env --check NAME [NAME=ENTRY ...] [-- COMMAND ...]
 
 For each NAME, the server starts with an environment variable NAME holding the secret stored under the
-entry NAME (or ENTRY, when given). A variable already set in the environment is used as it is. The
+entry NAME (or ENTRY, when given). A variable already set in the environment is used as it is; one
+set to nothing (or only spaces) counts as not set, so the stored secret takes its place. The
 values go only into the server's environment: never printed, logged, written to a file, or put on a
 command line, and the MCP configuration holds only their names. If one can't be found, the server isn't
 started: kit-mcp-env says which entry to store and how, on standard error, and exits 2, so Claude Code

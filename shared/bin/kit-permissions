@@ -39,6 +39,11 @@
   kit-permissions offer --add N[,N...] [--yes] | --no N[,N...] | --declined | --again N[,N...]
                                                  add the ones you choose, after a copy of settings.json (never in a scheduled
                                                  run); keep a no; see the no's again. Nothing is offered twice
+  kit-permissions door [--out FILE] [--json]     a read-only door (1.9.12): the settings for a session, or an agent in it, that
+                                                 can look at anything in Kit it may usually read and change nothing. --out writes
+                                                 them to a file you name, for claude --settings FILE; your own settings aren't
+                                                 touched. Kit's own code holds it (KIT_READ_ONLY=1, which works for one command
+                                                 too): no save, no delete, nothing sent, no other program started
   kit-permissions tidy [--all] [--json]          your allow list read over (1.9.5): rules another one already covers, rules
                                                  for a command that's gone, and many that one could stand for, with what
                                                  that one would let through besides. Suggestions: it can't change a rule
@@ -532,6 +537,10 @@ def main(argv):
         import kit_desk
         import kit_permtidy
         return kit_desk.call("kit-permissions", kit_permtidy.cmd, argv[1:])
+    if argv[:1] == ["door"]:                                   # 1.9.12
+        import kit_desk
+        import kit_doorset
+        return kit_desk.call("kit-permissions", kit_doorset.cmd, argv[1:])
     if argv[:1] == ["reading"]:                                # 1.9.8
         import kit_desk
         import kit_permreading

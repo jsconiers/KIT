@@ -533,6 +533,10 @@ wnaps.clear()
 run_tool("create_task", {"project_id": F.A1, "name": "Retry me"}, Context(wclient, wsettings, {}, BUSY))
 ok(wnaps == [0] and sum(1 for x in wfake.writes if x[3] == {"attributes": {"Name": "Retry me"}}) == 1,
    "a write PPM Express answered 429 is sent again, once it says to", str(wnaps))
+wfake.gateway_503, wfake.sent_503 = 5, 0
+ok(raises(lambda: run_tool("create_task", {"project_id": F.A1, "name": "Once only"}, w), PPMXError, "check there") and wfake.sent_503 == 1,
+   "a write answered 503 is sent once: a proxy may say 503 after PPM Express took it", str(wfake.sent_503))
+wfake.gateway_503 = 0
 ro_ctx = Context(wclient, Settings({"PPMX_BASE_URL": WBASE, "PPMX_WRITES": "off"}), {}, ALEX)
 n = len(wfake.writes)
 ok(raises(lambda: run_tool("create_task", {"project_id": F.A1, "name": "x"}, ro_ctx), ToolError, "read-only")

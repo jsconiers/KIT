@@ -453,8 +453,9 @@ ALLOW += [
     # and a trial is yours to start, so those ask.
     "Bash(kit-preview status)", "Bash(kit-preview show)", "Bash(kit-preview show *)", "Bash(kit-preview brief)",
     # kit-privacy: It reads names, counts, dates, and settings, never what's in a file, except `amounts`, which
-    # looks for amounts and prints none of them.
+    # looks for amounts and prints none of them; `follow` works in a throwaway Kit.
     "Bash(kit-privacy)", "Bash(kit-privacy show *)", "Bash(kit-privacy page)", "Bash(kit-privacy brief)",
+    "Bash(kit-privacy follow)", "Bash(kit-privacy follow --json)",
     # kit-cost: It reads the ledger and the briefs.
     "Bash(kit-cost sections)", "Bash(kit-cost sections *)",
     # kit-expiry: Kit's own renewals list: Kit keeps its own notes without prompting.
@@ -538,8 +539,8 @@ ASK += [
     "Bash(kit-rehearse *)",
     # kit-boardasks: The list only reads; add, drop, and import with --write change what's kept, so they ask.
     "Bash(*kit-boardasks add*)", "Bash(*kit-boardasks drop*)", "Bash(*kit-boardasks import*--write*)",
-    # kit-revisit: ack records that you've looked at a decision again, so it asks.
-    "Bash(*kit-revisit ack*)",
+    # kit-revisit: ack, wait again, and wait end record that you've looked at a decision again, so they ask.
+    "Bash(*kit-revisit ack*)", "Bash(*kit-revisit wait again*)", "Bash(*kit-revisit wait end*)",
     # kit-project: quiet only reads until --waiting --write, which keeps a line for each person as a draft in
     # briefs/drafts/: a small thing, and still yours to ask for.
     "Bash(*kit-project quiet*--write*)",
@@ -553,9 +554,10 @@ ASK += [
     "Bash(kit-lane run *)", "Bash(kit-lane transcribe *)", "Bash(kit-lane jobs move *)", "Bash(kit-lane jobs back *)",
     # kit-chat: A chat job runs Claude (a paid run), so it asks first.
     "Bash(kit-chat *)",
-    # kit-permissions: It takes allow rules out of Claude Code's settings, or adds them.
+    # kit-permissions: It takes allow rules out of Claude Code's settings, or adds them; door --out writes a
+    # file you name.
     "Bash(*kit-permissions prune*--remove*)", "Bash(*kit-permissions reading*--add*)",
-    "Bash(*kit-permissions offer*--add*)",
+    "Bash(*kit-permissions offer*--add*)", "Bash(*kit-permissions door*--out*)",
     # kit-ppmx: A PPM Express call from the command line can change PPM Express (a create_ or update_ tool), so
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.

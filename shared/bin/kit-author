@@ -45,10 +45,11 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                                       lists the corrections still missing from it, the ones to look at yourself, and
                                       two readers who want different things. A proof is a PDF (needs Poppler), .docx,
                                       .md, or .txt. It's all in author/proofs/, owner-only and out of Kit's history
-  kit-author royalties import FILE [--platform kdp|ingramspark]
+  kit-author royalties import FILE [--platform kdp|ingramspark] [--whole]
                                       a KDP or IngramSpark report (.csv or .xlsx): kept as totals by month,
                                       book, format, and marketplace; a later report for the same months
-                                      replaces them
+                                      replaces the totals it has, and lists what it replaced and what it
+                                      left. --whole: it's everything for those months, so replace them all
   kit-author royalties [--year YYYY] [--html] [--deliver]
                                       units and royalties by month, book, and format; --html writes a page with
                                       a chart (author/royalties/), --deliver puts it in Kit Output > Other > Author

@@ -91,6 +91,8 @@ def private(path):
 def ensure():
     DIR.mkdir(parents=True, exist_ok=True)
     private(DIR)
+    if not (DIR / ".gitignore").exists():                 # never in Kit's own history, whatever that keeps out by itself (1.9.12)
+        kit_save.text(DIR / ".gitignore", "*\n", 0o600)
 
 
 def load_people():
@@ -394,15 +396,19 @@ def cmd_remove_person(argv):
     if forget:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             raise Fail("--forget deletes notes, so it needs you at the keyboard")
-        try:
-            import kit_undo
-            kit_undo.forget("feedback/")                 # nor an older copy of them (1.9.0)
-        except ImportError:
-            pass
-        ans = input(f"Delete all {len(mine(notes(), p))} notes on {p['name']}? This can't be undone. [y/N] ")
+        slug = re.sub(r'[^a-z0-9]+', '-', p['name'].lower())
+        pages = [f for f in sorted(DIR.glob("*.md")) if re.fullmatch(rf"(?:prep|review|360)-{re.escape(slug)}-\d[\d-]*(?:-to-[\d-]+)?", f.stem)]      # what prep, review and kit-360 wrote from the notes (1.9.12)
+        ans = input(f"Delete all {len(mine(notes(), p))} notes on {p['name']}" + (f", and the {len(pages)} page{'s' if len(pages) != 1 else ''} made from them" if pages else "") + "? This can't be undone. [y/N] ")
         if ans.strip().lower() not in ("y", "yes"):
             print("Kept.")
             return 0
+        try:
+            import kit_undo
+            kit_undo.forget("feedback/", names=True)                 # nor an older copy of them (1.9.0), once you've said yes (1.9.12: a no dropped them too)
+        except ImportError:
+            pass
+        for f in pages:
+            f.unlink()
         save_notes([r for r in notes() if r.get("person") != p["name"]])
         if THANKS.exists():
             save_thanks([r for r in thanks() if r.get("person") != p["name"]])

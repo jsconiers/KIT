@@ -820,7 +820,7 @@
     {
       "name": "kit-diagram-diff",
       "area": "arch",
-      "help": "What changed between two versions of a draw.io or Visio diagram",
+      "help": "What changed between two versions of a draw.io or Visio diagram; `revisions` takes a diagram through all its revisions: boxes and arrows added, removed, or moved, arrows turned round, and a box that went and came back, with a possible rename asked, not assumed (1.9.12)",
       "leaves": "nothing: it reads the two diagrams and prints what changed"
     },
     {
@@ -942,12 +942,12 @@
     {
       "name": "kit-revisit",
       "area": "arch",
-      "help": "ADR revisit triggers: each decision's \"Revisit when\" conditions (a date, a vendor release, a volume threshold), from the ADR or added in a ledger beside the ADRs (the ADR never changes), fired by the date, a release you record (`seen`) or the radar's eol.json lists, or the latest measure you record (`measure`); the weekly review lists the ones that fired until you `ack` them; `dissent` keeps a minority opinion with the decision and brings it back if what it predicted comes true (1.9.1); `superseded` finds a draft that leans on a replaced decision, and `assumptions` keeps what the plans rest on, with an owner and an expiry (1.9.2)",
+      "help": "ADR revisit triggers: each decision's \"Revisit when\" conditions (a date, a vendor release, a volume threshold), from the ADR or added in a ledger beside the ADRs (the ADR never changes), fired by the date, a release you record (`seen`) or the radar's eol.json lists, or the latest measure you record (`measure`); the weekly review lists the ones that fired until you `ack` them; `dissent` keeps a minority opinion with the decision and brings it back if what it predicted comes true (1.9.1); `superseded` finds a draft that leans on a replaced decision, and `assumptions` keeps what the plans rest on, with an owner and an expiry (1.9.2); `wait` keeps a decision to do nothing: its owner, what has to stay true, and what reopens it, and lists it as due when either changes (1.9.12)",
       "session": {
         "allow": ["", "*"],
         "allow_why": "It reads the ADRs; its other commands write only its ledger beside them, and ack asks.",
-        "ask": ["ack *"],
-        "ask_why": "ack records that you've looked at a decision again, so it asks."
+        "ask": ["ack *", "wait again *", "wait end *"],
+        "ask_why": "ack, wait again, and wait end record that you've looked at a decision again, so they ask."
       },
       "changes": {
         "add": "the revisit ledger in the decisions folder",
@@ -956,7 +956,8 @@
         "measure": "the revisit ledger",
         "ack": "the revisit ledger",
         "dissent": "the revisit ledger",
-        "assumptions": "the assumption register"
+        "assumptions": "the assumption register",
+        "wait": "the revisit ledger"
       }
     },
     {
@@ -1398,12 +1399,12 @@
     {
       "name": "kit-permissions",
       "area": "ops",
-      "help": "What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it; `drift` checks that every ask rule still fires when its command is chained or wrapped and that no allow rule lets one through (a model of Claude Code's matching; the installers run it last); `changes` lists the Claude Code rules the last install added, retired, or kept, and the tools the new-tool alarm holds. Read only; `prune` (1.8.49) lists the allow rules nothing has used in 90 days and the ones broader than what was ever run, and takes out the ones you say; `tidy` (1.9.5) reads your allow list over for rules another one covers, and can't change one; `reading` lists the forms of Kit's commands that only read and would still ask first, with the rule for each, and `reading --add N --yes` adds the ones you choose after a copy of settings.json (1.9.8); `evidence` (1.9.9) sets each of your allow rules for Kit's commands beside what the tests saw that command do when it was run that way: only read, wrote its records, wrote elsewhere, wrote where pointed, can send, or not seen; with the rules another rule of yours already covers, and the ones for a way of asking no command has now. It changes nothing; `offer` (1.9.10) shows what an update brought for your settings, the ask rules that aren't on your ask list and the reading forms that still ask first, the ones new since you last looked, each with what it changes and whether its command writes; `offer --add N --yes` adds the ones you choose after a copy of settings.json, `--no N` keeps a no, and nothing is offered twice",
+      "help": "What each unattended run may do and what it never may: `explain MODE` shows its own list, its deny list and why each rule is there, and which of your Claude Code allow rules it takes back; `list` gives every run in a line; `deny MODE` prints the deny list as the run gets it; `drift` checks that every ask rule still fires when its command is chained or wrapped and that no allow rule lets one through (a model of Claude Code's matching; the installers run it last); `changes` lists the Claude Code rules the last install added, retired, or kept, and the tools the new-tool alarm holds. Read only; `prune` (1.8.49) lists the allow rules nothing has used in 90 days and the ones broader than what was ever run, and takes out the ones you say; `tidy` (1.9.5) reads your allow list over for rules another one covers, and can't change one; `reading` lists the forms of Kit's commands that only read and would still ask first, with the rule for each, and `reading --add N --yes` adds the ones you choose after a copy of settings.json (1.9.8); `evidence` (1.9.9) sets each of your allow rules for Kit's commands beside what the tests saw that command do when it was run that way: only read, wrote its records, wrote elsewhere, wrote where pointed, can send, or not seen; with the rules another rule of yours already covers, and the ones for a way of asking no command has now. It changes nothing; `offer` (1.9.10) shows what an update brought for your settings, the ask rules that aren't on your ask list and the reading forms that still ask first, the ones new since you last looked, each with what it changes and whether its command writes; `offer --add N --yes` adds the ones you choose after a copy of settings.json, `--no N` keeps a no, and nothing is offered twice; `door` gives the settings for a read-only session, and KIT_READ_ONLY=1 makes every command refuse to change anything (1.9.12)",
       "session": {
         "allow": ["", "*"],
         "allow_why": "It reads the config, Kit's folder, and these settings; taking rules out with prune --remove, and adding them with reading --add or offer --add, asks.",
-        "ask": ["prune *--remove*", "reading *--add*", "offer *--add*"],
-        "ask_why": "It takes allow rules out of Claude Code's settings, or adds them.",
+        "ask": ["prune *--remove*", "reading *--add*", "offer *--add*", "door *--out*"],
+        "ask_why": "It takes allow rules out of Claude Code's settings, or adds them; door --out writes a file you name.",
         "reads": ["evidence", "evidence *"]
       },
       "changes": {
@@ -1842,11 +1843,11 @@
     {
       "name": "kit-privacy",
       "area": "ops",
-      "help": "The privacy map (1.9.0): every place Kit keeps records, who each is for, whether Kit's history and the backup have it and whether that's encrypted, how long it's kept, and whether texted questions, chats, and other models can read it, from the code and settings that decide it. It names a folder nobody has declared, a private one others on this computer could open, and one in history that shouldn't be. `page` writes it out, `show PLACE`, `declare PLACE AUDIENCE`; in the weekly review when something needs a look; a folder you declare private or care is closed to texted questions, chats, and other models (1.9.1); `places` is every address Kit's own code may reach, on one list: the public services it names, your own network, the addresses in your settings, and the ones you've allowed; a request to any other stops (1.9.7); `amounts` names every file outside money/ with an amount in it, by field and count, never the amount (1.9.11)",
+      "help": "The privacy map (1.9.0): every place Kit keeps records, who each is for, whether Kit's history and the backup have it and whether that's encrypted, how long it's kept, and whether texted questions, chats, and other models can read it, from the code and settings that decide it. It names a folder nobody has declared, a private one others on this computer could open, and one in history that shouldn't be. `page` writes it out, `show PLACE`, `declare PLACE AUDIENCE`; in the weekly review when something needs a look; a folder you declare private or care is closed to texted questions, chats, and other models (1.9.1); `places` is every address Kit's own code may reach, on one list: the public services it names, your own network, the addresses in your settings, and the ones you've allowed; a request to any other stops (1.9.7); `amounts` names every file outside money/ with an amount in it, by field and count, never the amount (1.9.11). `follow` puts made-up names through a throwaway Kit and says every place they reach and when each is gone; `readers` says which command may read a closed folder and why, and `readers --run` asks them all (1.9.12)",
       "session": {
-        "allow": ["", "show *", "page", "brief"],
-        "allow_why": "It reads names, counts, dates, and settings, never what's in a file, except `amounts`, which looks for amounts and prints none of them.",
-        "reads": ["places", "places check *", "amounts", "amounts *"]
+        "allow": ["", "show *", "page", "brief", "follow", "follow --json"],
+        "allow_why": "It reads names, counts, dates, and settings, never what's in a file, except `amounts`, which looks for amounts and prints none of them; `follow` works in a throwaway Kit.",
+        "reads": ["places", "places check *", "amounts", "amounts *", "readers", "readers *"]
       },
       "changes": {
         "declare": "who a folder is for"
@@ -2036,7 +2037,7 @@
     {
       "name": "kit-publish",
       "area": "internal",
-      "help": "writes this Kit's shareable records"
+      "help": "writes this Kit's shareable records; `--prune` takes out the ones whose source is gone, and `--prune --off` those of a type you've turned off"
     },
     {
       "name": "kit-grammar",

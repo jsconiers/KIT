@@ -8,6 +8,7 @@ A source's day is the one in its name, else its first date, else the file's own.
 not wrong. Dates, versions, section numbers, and years are left out. Standard library only.
 """
 import datetime as dt
+import os
 import pathlib
 import re
 
@@ -103,6 +104,18 @@ def table_text(text):
     return "\n".join(" | ".join(c.strip() for c in r) for r in rows) + "\n"
 
 
+def under(folder, kinds):
+    """The documents in FOLDER. A folder above Kit's own closed ones (your home folder, say) used to bring care notes and feedback in
+    as sources (1.9.12): they're left out, unless FOLDER is one of them or in one."""
+    import kit_closed
+    doors = [] if kit_closed.folder_of(folder, "chat") else [d for _f, d in kit_closed._doors("chat", None)]
+    out = []
+    for base, dirs, files in os.walk(str(folder)):
+        dirs[:] = sorted(d for d in dirs if kit_closed._fold(os.path.realpath(os.path.join(base, d))) not in doors)
+        out += [pathlib.Path(base) / f for f in files if pathlib.Path(f).suffix.lower() in kinds and not f.startswith((".", "~$"))]
+    return sorted(out)
+
+
 def cmd(argv):
     """kit-facts source DOC [--in FILE|FOLDER]... [--all]"""
     import kit_daily as kd
@@ -121,13 +134,13 @@ def cmd(argv):
     for p in [pathlib.Path(x).expanduser().resolve() for x in places] or [doc.parent]:
         if not p.exists():
             raise desk.Fail(f"nothing at {p}")
-        files += [p] if p.is_file() else sorted(x for x in p.rglob("*") if x.suffix.lower() in kinds and not x.name.startswith((".", "~$")))[:400]
+        files += [p] if p.is_file() else under(p, kinds)[:400]
 
     def read(p):
         try:
-            return kit_doctext.text_of(p) if p.suffix.lower() not in (".md", ".txt", ".csv") else table_text(p.read_text(encoding="utf-8-sig", errors="replace")) if p.suffix.lower() == ".csv" \
+            return "\n".join(b.text for b in kit_doctext.blocks(p)) if p.suffix.lower() not in (".md", ".txt", ".csv") else table_text(p.read_text(encoding="utf-8-sig", errors="replace")) if p.suffix.lower() == ".csv" \
                 else p.read_text(encoding="utf-8-sig", errors="replace")
-        except (OSError, ValueError, KeyError, SystemExit):
+        except (OSError, ValueError, KeyError, SystemExit, kit_doctext.Stop):
             return ""
     rows = figures(read(doc))
     if not rows:

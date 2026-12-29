@@ -194,6 +194,6 @@ def propose(ctx, actions, project_map=None, me=None, given_project=None, due_key
         if pid not in tasks_of:
             tasks_of[pid] = ctx.rows("tasks", id=pid)
         keys = [pick(t, "due")[0] for t in tasks_of[pid] if pick(t, "due")[0]]
-        key = max(set(keys), key=keys.count) if keys else due_key
+        key = min(set(keys), key=lambda k: (-keys.count(k), k != due_key, k)) if keys else due_key      # a tie: the usual field, then by name (1.9.12)
         out.append(propose_one(a, project, how, tasks_of[pid], me, key))
     return out

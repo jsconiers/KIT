@@ -132,6 +132,7 @@ class Fake:
         self.hits = {}
         self.writes = []
         self.busy_done = set()
+        self.gateway_503 = self.sent_503 = 0
         self.lock = threading.Lock()
 
     def count(self, who, path):
@@ -181,6 +182,11 @@ def make_handler(fake):
                     self.send(429, {"error": "slow down"}, [("Retry-After", "0")])
                     return None
                 who = "alex"
+            if who == "alex" and self.command != "GET" and fake.gateway_503:       # a proxy's 503, on its way back
+                fake.gateway_503 -= 1
+                fake.sent_503 += 1
+                self.send(503, {"error": "unavailable"}, [("Retry-After", "0")])
+                return None
             self.lost = who == "lost"
             if self.lost:
                 who = "alex"

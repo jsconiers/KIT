@@ -125,6 +125,13 @@ def ready(argv=None):
         kit_stuck.watch(os.path.basename(a[0]))
     except Exception:  # noqa: BLE001 - quiet: a command starts whether or not the watch can
         pass
+    try:                                      # KIT_READ_ONLY=1: this command changes nothing (kit_door; 1.9.12)
+        import kit_door
+    except ImportError:
+        if os.environ.get("KIT_READ_ONLY"):   # half a Kit, and asked to change nothing: it doesn't start
+            sys.exit("Kit is read-only here (KIT_READ_ONLY), and the part that holds it to that is missing, so nothing was run")
+    else:
+        kit_door.shut()
     if len(a) == 2 and a[1] == "help":
         a[1] = "--help"
         return

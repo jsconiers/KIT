@@ -48,7 +48,9 @@ LONG, AGAIN = 60, 14
 def load(write=False):
     """The list. What a store owes you, and what came, is kept in money/amounts.json, behind the closed folder, and put back into
     its row here (kit_amounts; 1.9.8)."""
-    return kit_amounts.join(desk.kit(), "lent.json", desk.load(DATA, PROG, {"things": [], "returns": []}, write))
+    if write:
+        desk.kit_ledger.hold(DATA, desk=PROG)             # before kit_amounts takes its turn: a hold is never waited for inside one (1.9.12)
+    return kit_amounts.read(desk.kit(), "lent.json", lambda: desk.load(DATA, PROG, {"things": [], "returns": []}, write))
 
 
 def save(d):

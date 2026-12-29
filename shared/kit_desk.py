@@ -61,6 +61,12 @@ def number(text, what, low=0, high=None, whole=False):
     return int(n) if whole else n
 
 
+def usd(n):
+    """An amount in dollars: whole ones without cents, and any other with them, so a list adds up to its total as it's shown (1.9.12)."""
+    n = round(float(n), 2)
+    return f"{'-' if n < 0 else ''}${abs(n):,.{0 if n == int(n) else 2}f}"
+
+
 def day_of(text, past=False):
     d = kit_day.read(text, kd.today(), past)
     if d is None:

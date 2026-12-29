@@ -47,7 +47,8 @@ that never went, through the channels configured now. A send that may have gone 
 answer within its time after the text was handed to it, or a job was found mid-send): exit 3 like a delivery in
 part, and no resend repeats it unless --include-uncertain says so; `--confirm FILE [--side SIDE]` records that it
 arrived. A resend exits 0 when nothing is left, 3 when something went this time and something is left, 1 when
-nothing went, and 4 when nothing was due (what's left needs checking).
+nothing went, and 4 when nothing was due (what's left needs checking). --keep-sent NAME keeps what the run's job sent, once
+nothing is left of it, as NAME.txt, NAME-work.txt and NAME-personal.txt (1.9.12: a job with no text files beside it left no copy).
 """
 import argparse
 import contextlib
@@ -670,6 +671,7 @@ def resend(a, cfg):
             later(job, sent)
             went_now = [s for s in sent if job["sides"][s]["state"] == "sent"]
             if not kit_job.left(job):
+                keep_sent(a.keep_sent, job)
                 kit_job.remove(path)
                 return 0
             say(f"still to go: {kit_job.summary(job)}")
@@ -679,6 +681,16 @@ def resend(a, cfg):
             say(f"another delivery of {path.name} is going; nothing was sent: try again when it's done")
             return 2
         raise
+
+
+def keep_sent(name, job):
+    """--keep-sent NAME: the texts of a job that all went, as a run's own resent copies are named. It never fails the resend."""
+    for side, v in job["sides"].items() if name else ():
+        if v.get("text"):
+            try:
+                kit_save.text(f"{name}{'' if side == 'all' else '-' + side}.txt", v["text"].rstrip("\n") + "\n", 0o600)
+            except OSError as ex:
+                say(f"no copy kept of what went ({ex.strerror or type(ex).__name__})")
 
 
 def confirm(a):
@@ -721,6 +733,7 @@ def main(argv=None):
     ap.add_argument("--job", metavar="FILE", help="keep this delivery's job (the frozen texts, each side's state, "
                     "every attempt) in FILE until every side went (1.8.41)")
     ap.add_argument("--resend", metavar="JOB", help="send a kept job's frozen texts to the sides that never went")
+    ap.add_argument("--keep-sent", metavar="NAME", help="with --resend: once every side went, keep the texts as NAME.txt and NAME-SIDE.txt")
     ap.add_argument("--include-uncertain", action="store_true",
                     help="with --resend: also send the sides that need checking (they may have gone)")
     ap.add_argument("--confirm", metavar="JOB", help="record that the sides that need checking arrived")

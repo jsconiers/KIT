@@ -447,6 +447,8 @@ def cmd_missed(argv):
     desk.done(argv, f"{PROG} missed [RUN --start]")
     now = kd.now() if hasattr(kd, "now") else dt.datetime.now()
     rows = [r for r in kit_missed.missed(KIT, now) if not want or r["mode"] == want]
+    for x in kit_missed.useful(KIT)[1]:
+        print(f"{PROG}: {x}. Fix it with kit-settings.", file=sys.stderr)
     for r in rows:
         print(f"The {r['mode']} run was due at {r['due']:%H:%M} and never began" + (f"; it was of use until {r['until']:%H:%M}." if r["late"] else f". It's of use until {r['until']:%H:%M}: {PROG} missed {r['mode']} --start"))
         if r.get("held"):

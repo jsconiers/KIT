@@ -26,6 +26,8 @@ import os
 import sys
 import time
 
+import kit_door
+
 BUSY = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, getattr(errno, "EDEADLK", 35), getattr(errno, "EDEADLOCK", 36))
 WAIT = 60.0
 LOCK_AT = 1 << 30        # Windows: the one byte that's locked. Past any note, and a lock may lie past the end of its file
@@ -125,6 +127,10 @@ def let_go(f):
 
 @contextlib.contextmanager
 def held(path, wait=WAIT, what=""):
+    if kit_door.on():                                        # read-only here (1.9.12): there's nothing to take turns over
+        with open(os.devnull, "a+", encoding="utf-8") as f:
+            yield f
+        return
     os.makedirs(os.path.dirname(os.path.abspath(str(path))), exist_ok=True)
     with open(str(path), "a+", encoding="utf-8") as f:
         if not take(f, wait, what):
@@ -141,6 +147,8 @@ class Job:
         self.path, self.said, self.error, self.f = str(path), said, error, None
 
     def __enter__(self):
+        if kit_door.on():
+            return self
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         self.f = open(self.path, "a+", encoding="utf-8")
         if not take(self.f, 0, say=None):

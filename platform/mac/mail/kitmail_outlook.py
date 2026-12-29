@@ -96,6 +96,7 @@ def _shared_folder():
 if _shared_folder() and _shared_folder() not in sys.path:
     sys.path.insert(0, _shared_folder())
 import kit_recur  # noqa: E402
+import kit_save  # noqa: E402  (a whole file in one step)
 
 month_days, series_dates = kit_recur.month_days, kit_recur.dates
 # a calendar's own text, time zones, and the clock a repeating meeting keeps: Kit's one set (shared/kit_ics.py; 1.9.8)
@@ -141,10 +142,7 @@ def show_listing(msgs, text, sent=False):
         print(json.dumps([{k: m[k] for k in keys} for m in msgs], ensure_ascii=False))
         return
     LAST.parent.mkdir(parents=True, exist_ok=True)
-    tmp = LAST.with_suffix(".tmp")
-    tmp.write_text(json.dumps({str(i): m["id"] for i, m in enumerate(msgs, 1)}), encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, LAST)
+    kit_save.text(LAST, json.dumps({str(i): m["id"] for i, m in enumerate(msgs, 1)}), 0o600)   # a temporary file of its own (1.9.12)
     for i, m in enumerate(msgs, 1):
         if sent:                         # mail you sent: who it went to, not you
             first = (m.get("to") or "").split(",")[0].strip()

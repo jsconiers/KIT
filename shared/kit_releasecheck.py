@@ -5,12 +5,12 @@
         scheduled job's few settings, no Kit of yours, nothing uncommitted): {"commit", "rows": [(what, state, detail)], "ok"}
           files        nothing the copy would lack: files in shared/, tests/, platform/, kit/, or .github/ that git doesn't know
           checks       .github/scripts/checks.py
-          lint         the code checker, when it's installed
+          lint         the code checker, the version the workflow names: ruff on the PATH, or the copy uv keeps
           registry     kit-commands check, and the examples in the help
           standalone   the PPM Express server with nothing of Kit's beside it
           tests        every test file, on this Python
           oldest       the same, on Python 3.8 (KIT_PY38, python3.8, or one uv keeps)
-          windows      the files GitHub's Windows job runs, where text is read as Western European unless a program says otherwise
+          windows      the files GitHub's Windows job runs, where text is read in Windows' own code page (cp1252) unless a program says otherwise
           ways         (1.9.9) what changed since the release before, run the other ways a release is run, a row for each: as an
                        install has the tests (no .github, docs or dist), with the network taken away, with Windows' line ends
                        stood in for (the tests its job runs), and on the newest other Python here (.github/scripts/ways.py;
@@ -50,6 +50,24 @@ def oldest_python():
             if r.stdout.strip() == "True":
                 return p
     return None
+
+
+def ruff(clone):
+    """(the command that runs the code checker, "") or (None, why not). It's the version checks.yml names, so this Mac and GitHub can't
+    disagree: a ruff here of that version, or the one uv has kept. Nothing is downloaded."""
+    text = (pathlib.Path(clone) / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    m = re.search(r"ruff==([\d.]+)", text)
+    want = m.group(1) if m else ""
+    here, uv = shutil.which("ruff"), shutil.which("uv")
+    if here:
+        said = subprocess.run([here, "--version"], capture_output=True, text=True, errors="replace").stdout.split()
+        if not want or said[-1:] == [want]:
+            return [here], ""
+    if uv and want:
+        cmd = [uv, "tool", "run", "--offline", f"ruff@{want}"]
+        if subprocess.run([*cmd, "--version"], capture_output=True, text=True, errors="replace").returncode == 0:
+            return cmd, ""
+    return None, f"ruff {want} isn't here" + (f" (this one is {said[-1] if said else 'unknown'})" if here else "") + f": uv tool install ruff=={want}, or uv tool run ruff@{want} once"
 
 
 def western():
@@ -122,11 +140,11 @@ def run(repo, ref="HEAD", quick=False, only=(), say=print):
             elif what == "checks":
                 did(what, subprocess.run([py, ".github/scripts/checks.py"], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace"))
             elif what == "lint":
-                tool = shutil.which("ruff")
-                if tool:
-                    did(what, subprocess.run([tool, "check", "--no-cache", "."], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace"))
+                tool, why = ruff(clone)
+                if tool:                  # uv looks for what it keeps from this home, so this one isn't given the empty one
+                    did(what, subprocess.run([*tool, "check", "--no-cache", "."], cwd=str(clone), capture_output=True, text=True, errors="replace"))
                 else:
-                    row(what, "not tried", "ruff isn't installed here")
+                    row(what, "not tried", why)
             elif what == "registry":
                 r = subprocess.run([py, "shared/bin/kit-commands", "check", "--root", "."], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace")
                 if r.returncode == 0:
@@ -139,17 +157,18 @@ def run(repo, ref="HEAD", quick=False, only=(), say=print):
                 did(what, subprocess.run([py, "-c", "import importlib\n" + "\n".join(f"importlib.import_module('ppmx.{n}')" for n in names)], cwd=str(alone), env=clean_env(home),
                                          capture_output=True, text=True, errors="replace"), f"{len(names)} modules")
             elif what == "tests":
-                tests(what, py, "--as-scheduled")
+                tests(what, py, "--as-scheduled", KIT_TEST_READERS="all")   # 1.9.12: every form of every command heard, where the suite hears a sample
             elif what == "oldest":
                 old = oldest_python()
                 if old:
                     tests(what, old, PATH=os.pathsep.join([str(_shim(top, old)), os.environ.get("PATH", "")]))
                 else:
-                    row(what, "not tried", "there's no Python 3.8 here (KIT_PY38 names one)")
+                    row(what, "not tried", "there's no Python 3.8 here: uv python install 3.8, or KIT_PY38 names one")
             elif what == "windows":
                 loc, files = western(), windows_files(clone)
                 if loc and files:
-                    tests(what, py, *[x for f in files for x in ("--only", f)], LC_ALL=loc, KIT_TEST_LOCALE="1", PYTHONCOERCECLOCALE="0")
+                    tests(what, py, *[x for f in files for x in ("--only", f)], LC_ALL=loc, KIT_TEST_LOCALE="1", PYTHONCOERCECLOCALE="0",
+                          KIT_WINLIKE_CODEPAGE="cp1252", PYTHONPATH=str(clone / ".github/scripts/winlike"))
                 else:
                     row(what, "not tried", "this computer has no Western European locale" if files else "the workflow names no files for it")
             elif what == "ways":

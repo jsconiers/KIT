@@ -273,7 +273,8 @@ def utc_offset(s):
 
 class RuleZone(dt.tzinfo):
     """A time zone from the STANDARD and DAYLIGHT parts of a VTIMEZONE: each part starts at its DTSTART, then again by
-    its yearly RRULE (and at each RDATE); the part in force at a wall time is the one that started last."""
+    its yearly RRULE (and at each RDATE); the part in force at a wall time is the one that started last. An hour that comes
+    twice, or one the clocks skip, is told by fold, as Python's own zones do (1.9.12)."""
 
     def __init__(self, name, observances):
         self.name, self.parts, self._years = name, [], {}
@@ -309,39 +310,46 @@ class RuleZone(dt.tzinfo):
             self._years[year] = got
         return self._years[year]
 
-    def part_at(self, wall):
+    def changes(self, year):
+        """[(the wall time a part starts, by the clock before it, the part)] that may bear on a time in YEAR."""
+        once = [(t, p) for p in self.parts for t in ([] if p["rule"].get("FREQ") else [p["start"]]) + p["rdates"]]
+        return once + [x for y in (year - 1, year, year + 1) for x in self.onsets(y)]
+
+    def part_at(self, wall, fold=0):
+        """(offset, daylight) at a wall time. The clocks move by TO less FROM as a part starts: fold 0 is the time by the clock
+        before the change, fold 1 by the one after it, which matters only in the hour that's repeated or skipped."""
         best = None
-        for p in self.parts:
-            for t in ([] if p["rule"].get("FREQ") else [p["start"]]) + p["rdates"]:
-                if t <= wall and (best is None or t > best[0]):
-                    best = (t, p)
-        for y in (wall.year - 1, wall.year):
-            for t, p in self.onsets(y):
-                if t <= wall and (best is None or t > best[0]):
-                    best = (t, p)
+        for t, p in self.changes(wall.year):
+            moved = p["to"] - p["from"]
+            if t + (min if fold else max)(moved, dt.timedelta(0)) <= wall and (best is None or t > best[0]):
+                best = (t, p)
         if best is None:                      # before every part began: the first part's offset before it
             first = min(self.parts, key=lambda p: p["start"])
             return first["from"], False
         return best[1]["to"], best[1]["daylight"]
 
     def utcoffset(self, d):
-        return self.part_at(d.replace(tzinfo=None))[0] if self.parts else dt.timedelta(0)
+        return self.part_at(d.replace(tzinfo=None), d.fold)[0] if self.parts else dt.timedelta(0)
 
     def dst(self, d):
         if not self.parts:
             return dt.timedelta(0)
-        off, daylight = self.part_at(d.replace(tzinfo=None))
+        off, daylight = self.part_at(d.replace(tzinfo=None), d.fold)
         return off - self.std if daylight else dt.timedelta(0)
 
     def tzname(self, d):
         return self.name
 
     def fromutc(self, d):
-        u = d.replace(tzinfo=None)
-        for off in sorted({p["to"] for p in self.parts} | {p["from"] for p in self.parts}):
-            if self.part_at(u + off)[0] == off:
-                return (u + off).replace(tzinfo=self)
-        return (u + self.utcoffset(u)).replace(tzinfo=self)
+        """By the last change before that moment (1.9.12): asked of each offset in turn, the second time round of a repeated hour
+        fitted none, and in London, Paris, and Sydney it came out an hour late."""
+        u = d.replace(tzinfo=None, fold=0)
+        if not self.parts:
+            return u.replace(tzinfo=self)
+        past = [(t - p["from"], p["to"]) for t, p in self.changes(u.year) if t - p["from"] <= u]
+        off = max(past, key=lambda x: x[0])[1] if past else min(self.parts, key=lambda p: p["start"])["from"]
+        wall = u + off
+        return wall.replace(tzinfo=self, fold=int(self.part_at(wall)[0] != off))
 
 
 def zone_label(z):

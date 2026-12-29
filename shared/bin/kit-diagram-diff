@@ -3,6 +3,11 @@
 
   kit-diagram-diff OLD NEW            compare two draw.io (.drawio or .xml) or Visio (.vsdx) files
   kit-diagram-diff OLD NEW --json     the same comparison as JSON
+  kit-diagram-diff revisions DIAGRAM DIAGRAM [DIAGRAM ...] [--json]
+                                      a diagram through its revisions (1.9.12), the oldest first: named boxes and
+                                      arrows added, removed, or moved, and arrows turned round, one revision to the
+                                      next, and a box that went and came back. draw.io, Visio, or a -spec.json. A box
+                                      that may have been renamed is a question; a whole drawing shifted isn't a move
 
 Pages are matched by name. On each page it lists components added and removed, components renamed
 (same id, new label) or restyled (same id and label, new shape style), and connections added and
@@ -166,6 +171,10 @@ def render(d):
 
 
 def main(argv):
+    if argv[:1] == ["revisions"]:             # 1.9.12
+        import kit_desk
+        import kit_revisions
+        return kit_desk.call("kit-diagram-diff", kit_revisions.cmd_revisions, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-diagram-diff", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("old")

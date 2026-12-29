@@ -15,6 +15,7 @@ DEFAULTS = {
     "PPMX_MAX_ROWS": "200",         # the most rows one call returns
     "PPMX_ALLOW_HTTP": "",          # "1" allows a plain-HTTP base URL (tests); loopback addresses always may
     "PPMX_ALLOWED_ORIGINS": "",     # browser origins the HTTP server accepts; a request from any other is refused
+    "PPMX_TRUSTED_PROXIES": "",     # addresses or networks whose X-Forwarded-For the audit log believes; none unless set
     "PPMX_MAX_BODY": "1048576",     # the largest request body the HTTP server reads, in bytes
     "PPMX_CODES_FILE": "",          # optional JSON file of code tables (see codes.py)
     "PPMX_WRITES": "on",            # "off" makes the server read-only: no create or update tools at all
@@ -42,6 +43,7 @@ class Settings:
         self.allow_http = get("PPMX_ALLOW_HTTP").lower() in ("1", "true", "yes", "on")
         self.allowed_origins = {o.strip().rstrip("/") for o in get("PPMX_ALLOWED_ORIGINS").split(",")
                                 if o.strip()}
+        self.trusted_proxies, self.bad_proxies = _networks(get("PPMX_TRUSTED_PROXIES"))
         self.max_body = int(_number(get("PPMX_MAX_BODY"), 1048576, 1024, 16 * 1048576))
         self.codes_file = get("PPMX_CODES_FILE")
         self.my_name = get("PPMX_MY_NAME")[:120]
@@ -58,6 +60,18 @@ class Settings:
     @property
     def ready(self):
         return bool(self.base_url) and not self.problem
+
+
+def _networks(text):
+    """(networks, what in TEXT isn't one), from addresses and networks (10.128.0.0/14) with commas between them."""
+    good, bad = [], []
+    for part in (p.strip() for p in text.split(",")):
+        if part:
+            try:
+                good.append(ipaddress.ip_network(part, strict=False))
+            except ValueError:
+                bad.append(part)
+    return good, bad
 
 
 def _number(text, default, low, high):

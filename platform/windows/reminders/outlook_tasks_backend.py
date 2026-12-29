@@ -10,6 +10,7 @@ needs, so the reconciliation logic itself does not care which OS it runs on:
     complete(list_name, ids)    -> marks those items complete, once Kit has filed them
     mirror(desired_items, list) -> creates missing, updates due dates, removes items no longer
                                     desired, and returns the titles completed on the device
+    clear_done(list_name)       -> deletes those completed ones, once Kit has checked them off
 
 Two-list model (same as macOS):
   - "Kit Inbox"    — a pull list: anything you add there becomes a to-do at the next sync.
@@ -143,8 +144,8 @@ class OutlookTasksBackend:
 
         `desired_items` is a list of {"title": str, "due": ISO-date-str-or-None}.
 
-        - Items completed in Outlook are deleted and their titles returned (so the caller can
-          check them off in QUEUE.md).
+        - Items completed in Outlook have their titles returned (so the caller can check them
+          off in QUEUE.md) and stay until clear_done().
         - Desired items missing from the folder are created (tagged with the Kit category).
         - A desired item whose due date differs gets its due date updated (only when a due date
           is desired — a desired item with no due date leaves any existing due date alone,
@@ -154,13 +155,13 @@ class OutlookTasksBackend:
         Mirrors JS_MIRROR on macOS.
         """
         folder = self.ensure_list(list_name)
-        done, have = [], {}
+        done, have, self.ticked = [], {}, []
         for item in self._snapshot(folder):
             try:
                 subject = item.Subject or ""
                 if item.Complete:
                     done.append(subject)
-                    item.Delete()
+                    self.ticked.append(item.EntryID)
                 else:
                     have[subject] = item
             except Exception:  # noqa: BLE001
@@ -178,7 +179,7 @@ class OutlookTasksBackend:
                         self._set_due(item, want_date)
                     except Exception:  # noqa: BLE001
                         pass
-            else:
+            elif title not in done:      # one completed there is about to be checked off, so it isn't made again
                 try:
                     new = folder.Items.Add(OL_TASK_ITEM)
                     new.Subject = title
@@ -201,3 +202,20 @@ class OutlookTasksBackend:
                     pass
 
         return done
+
+    def clear_done(self, list_name):
+        """Delete the completed items the last mirror() named, now that Kit has checked them off (1.9.12: the mirror
+        deleted them first, so a sync that stopped part-way lost the tick). Tries them all, then raises if any failed."""
+        want, self.ticked = set(getattr(self, "ticked", [])), []
+        gone, failed = [], []
+        for item in self._snapshot(self.ensure_list(list_name)) if want else []:
+            try:
+                rid = item.EntryID
+                if rid in want and item.Complete:
+                    item.Delete()
+                    gone.append(rid)
+            except Exception as ex:  # noqa: BLE001 - it stays completed there, and the next sync clears it
+                failed.append(str(ex))
+        if failed:
+            raise RuntimeError(f"{len(failed)} completed item(s) not cleared: {failed[0]}")
+        return gone

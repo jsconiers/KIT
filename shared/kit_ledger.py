@@ -26,6 +26,9 @@ kept (1.8.25). Standard library only.
       Every save also checks the file is still the one this command read (1.8.40): a ledger another command saved
       in between (one that didn't hold it) isn't saved over. LedgerConflict says so and nothing is saved; the
       command can simply be run again.
+  version(path), on_disk(path), conflict(path, desk)
+      For a change over two files (1.9.12): the version this command read, the one there now, and the LedgerConflict to
+      raise when they differ.
   locked(path, kit=None, desk="")
       A short exclusive lock for a file that isn't a ledger, shared by every program that takes it: the phone's
       prayer inbox is appended to and claimed under it (kit_inbox and the prayer desk).
@@ -61,6 +64,8 @@ import shutil
 import sys
 import tempfile
 import time
+
+import kit_door
 
 PROBLEMS = pathlib.Path(".install/logs/ledger-problems.json")
 
@@ -247,6 +252,29 @@ def _changed_since_read(path):
     except OSError:
         return False   # the save itself will say what's wrong
     return _digest(now) != _READ[key]
+
+
+def version(path):
+    """Which version of a ledger this command stands on (1.9.12): the one it last read or saved there, or what's on disk when it never
+    read it. A change planned over two files carries both versions, and is refused when either has moved on (kit_amounts.commit)."""
+    path = pathlib.Path(path)
+    key = str(path.resolve())
+    return _READ[key] if key in _READ else on_disk(path)
+
+
+def on_disk(path):
+    """The version that's there now, in version()'s own terms; "" for a missing file."""
+    try:
+        return _digest(pathlib.Path(path).read_bytes())
+    except FileNotFoundError:
+        return ""
+
+
+def conflict(path, desk=""):
+    who = desk or pathlib.Path(sys.argv[0] or "kit").name or "kit"
+    return LedgerConflict(f"{who}: {_rel(path)} was changed by another Kit command after this one read "
+                          "it. Nothing was saved, so that change stays as it is. Run this again.",
+                          path=path, why="changed since read")
 
 
 def _locks(kit=None):
@@ -437,6 +465,7 @@ def _keep_previous(path):
 def write_text(path, text, mode=0o600, keep_previous=True, desk=""):
     """Write `text` to the ledger through a unique temporary file, keeping the current file as NAME.prev. A ledger
     this command read is saved only if it's still what it read (1.8.40): LedgerConflict otherwise."""
+    kit_door.check(path)                                     # read-only here: nothing is written (1.9.12)
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     began = time.monotonic()
@@ -450,10 +479,7 @@ def write_text(path, text, mode=0o600, keep_previous=True, desk=""):
             os.chmod(tmp, mode)
         with _lock(path):
             if _changed_since_read(path):
-                who = desk or pathlib.Path(sys.argv[0] or "kit").name or "kit"
-                raise LedgerConflict(f"{who}: {_rel(path)} was changed by another Kit command after this one read "
-                                     "it. Nothing was saved, so that change stays as it is. Run this again.",
-                                     path=path, why="changed since read")
+                raise conflict(path, desk)
             if keep_previous:
                 _keep_previous(path)
             os.replace(tmp, path)

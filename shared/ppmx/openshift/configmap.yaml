@@ -19,3 +19,5 @@ data:
   PPMX_WORK_MAX_PROJECTS: "25"
   PPMX_WORK_SECONDS: "30"
   PPMX_ALLOWED_ORIGINS: ""
+  # The routers' addresses or networks. Empty: the audit log records the router's address, not the caller's.
+  PPMX_TRUSTED_PROXIES: ""

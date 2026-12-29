@@ -1,0 +1,190 @@
+"""kit_door: the read-only door (1.9.12). With KIT_READ_ONLY=1 set, Kit's commands look at anything they usually may and change nothing.
+
+  on()               whether the door is shut: KIT_READ_ONLY is set to anything but 0, off, no, or false
+  check(path)        what the save helpers call first (kit_save, kit_ledger, kit_lock): raises ReadOnly when it's shut
+  shut()             called as a command starts (kit_opts.ready): from here on, whatever this program tries to write, rename, delete, or
+                     make is refused, and so is a request that sends something, a message, a signal to another program, and starting
+                     any program but Kit's own (which are held the same way) and the few in LOOKS, which only look
+  database(path)     how to open one of Kit's databases: as usual, or to read only
+
+The settings for a session or an agent behind the door are kit_doorset's (kit-permissions door).
+
+What may still be written: the system's scratch folder, when it isn't in Kit's folder. Kit's own bookkeeping (its logs, the undo, what was
+shown last) is left as it was, without a word. A command that had anything else refused ends with a line that says so. One record is
+still written: connector-guard's audit log, since a session that only looks is no reason to stop logging what it asked for.
+
+What it can't stop: a program that isn't Kit's (an editor, a shell's own redirection, a connector), and a program that takes the variable
+away first. The settings file closes those as far as Claude Code's rules can. Only a session with no tool but these is sure.
+Standard library only; Python 3.8 and later.
+"""
+import os
+import sys
+import tempfile
+
+SAID = "Kit is read-only here (KIT_READ_ONLY), so nothing was changed"
+# program: the first words it may be started with, or () for any. They print and change nothing
+LOOKS = {"git": ("status", "log", "show", "diff", "rev-parse", "ls-files", "cat-file", "symbolic-ref", "rev-list", "ls-tree", "describe", "check-ignore", "merge-base", "for-each-ref", "blame", "grep"),
+         "launchctl": ("print", "list", "blame"), "pmset": ("-g",), "defaults": ("read",), "ps": (), "uname": (), "sw_vers": (), "vm_stat": (), "df": (), "uptime": (), "which": (),
+         "pdftotext": (), "pdfinfo": (), "mdls": ()}
+WRITES = {"os.rename": 2, "os.remove": 1, "os.rmdir": 1, "os.mkdir": 1, "os.truncate": 1, "os.chmod": 1, "os.chown": 1, "os.utime": 1, "os.setxattr": 1, "os.removexattr": 1, "os.link": 2, "os.symlink": 2}
+FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+_shut, _refused, _said, _scratch = [False], [], [False], []
+
+
+class ReadOnly(PermissionError):
+    """Something that would have changed a file, behind the read-only door."""
+
+    def __init__(self, what=""):
+        super().__init__(13, SAID, what or None)
+
+    def __str__(self):                                    # a command says its errors by their words: said there, it isn't said again at the end
+        _said[0] = True
+        return SAID
+
+
+def on():
+    return os.environ.get("KIT_READ_ONLY", "").strip().lower() not in ("", "0", "off", "no", "false")
+
+
+def _within(p, top):
+    return p == top or p.startswith(top.rstrip(os.sep) + os.sep)
+
+
+def _kit():
+    return os.path.realpath(os.path.expanduser(os.environ.get("KIT_DIR") or "~/Claude/Agents/kit"))
+
+
+def _may(path):
+    if path is None or isinstance(path, int):             # an open file: it was let through, or not, when it was opened
+        return True
+    try:
+        p = os.fsdecode(path)
+        real = os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(p))), os.path.basename(p))
+    except (TypeError, ValueError):
+        return False
+    if real in ("/dev/null", "/dev/tty", "/dev/stdout", "/dev/stderr") or p.lower() in ("nul", "con"):
+        return True
+    return not _within(os.path.realpath(real), _kit()) and not _within(real, _kit()) and any(_within(os.path.realpath(real), t) for t in _scratch)
+
+
+def _refuse(what, path=""):
+    at = os.path.realpath(os.fsdecode(path)) if path else ""
+    if not (at and _within(at, os.path.join(_kit(), ".install"))):       # bookkeeping isn't worth a line
+        _refused.append(what)
+    raise ReadOnly(what)
+
+
+def check(path=""):
+    """Raise ReadOnly when the door is shut. A save helper calls it before it does anything."""
+    if on():
+        shut()
+        if not (path and _may(path)):
+            _refuse(f"write {path}", path)
+
+
+def _program(args):
+    """Whether a program may be started: one of Kit's own on Python, or one of LOOKS."""
+    words = args[1] if len(args) > 1 and args[1] else [args[0]]
+    if isinstance(words, (str, bytes)):
+        return False                                      # a shell's line could be anything
+    words = [os.fsdecode(w) for w in words]
+    name, rest = os.path.basename(words[0]).lower(), words[1:]
+    name = name[:-4] if name.endswith(".exe") else name
+    env = args[3] if len(args) > 3 else None
+    if env is not None and "KIT_READ_ONLY" not in env and b"KIT_READ_ONLY" not in env:
+        kept = False                                      # it would start with the door open
+    else:
+        kept = True
+    here = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    own = lambda p: any(_within(os.path.realpath(p), top) for top in (here, os.path.join(_kit(), ".install")))  # noqa: E731
+    if name.startswith("python") or os.path.realpath(words[0]) == os.path.realpath(sys.executable):
+        while rest and rest[0] in ("-I", "-u", "-B", "-E", "-s"):
+            rest = rest[1:]
+        return kept and bool(rest) and not rest[0].startswith("-") and own(rest[0])
+    if name in LOOKS:
+        while name == "git" and rest[:1] in (["-C"], ["-c"]):
+            rest = rest[2:]
+        return not LOOKS[name] or bool(rest) and rest[0] in LOOKS[name] and not any(r.startswith(("--output", "--ext-diff")) for r in rest)
+    if own(words[0]):
+        try:
+            with open(words[0], "rb") as f:
+                return kept and b"python" in f.readline(200)
+        except OSError:
+            return False
+    return False
+
+
+def _hook(event, args):
+    if event == "open":
+        path, mode, flags = (list(args) + [None, None, None])[:3]
+        if (any(c in mode for c in "wax+") if isinstance(mode, str) else bool((flags or 0) & FLAGS)) and not _may(path):
+            _refuse(f"write {path}", path)
+    elif event in WRITES:
+        for p in (args[1:2] if event in ("os.link", "os.symlink") else args[:WRITES[event]]):
+            if not _may(p):
+                if event == "os.mkdir" and os.path.isdir(p):
+                    raise FileExistsError(17, "File exists", os.fsdecode(p))
+                _refuse(f"{event[3:]} {p}", p)
+    elif event == "sqlite3.connect":
+        at = os.fsdecode(args[0]) if isinstance(args[0], (str, bytes, os.PathLike)) else ""
+        if at not in ("", ":memory:") and "mode=ro" not in at and "immutable=1" not in at and not _may(at):
+            _refuse(f"open {at} to change it", "" if at.startswith("file:") else at)
+    elif event == "subprocess.Popen":
+        if not _program(args):
+            _refuse(f"start {args[0]}")
+    elif event in ("os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile"):
+        if os.path.basename(sys._getframe(1).f_code.co_filename) != "subprocess.py":
+            _refuse(f"start {args[0]}")
+    elif event in ("os.kill", "os.killpg"):
+        if args[1] != 0:
+            _refuse("stop a program")
+    elif event == "urllib.Request":
+        if args[1] is not None or (len(args) > 3 and str(args[3] or "GET").upper() not in ("GET", "HEAD")):
+            _refuse("send something")
+    elif event in ("smtplib.connect", "ftplib.connect", "imaplib.open", "poplib.connect", "telnetlib.Telnet.open"):
+        _refuse("reach a mail or file server")
+
+
+def _told(kind, err, tb, _before=None):
+    if isinstance(err, ReadOnly):
+        _said[0] = True
+        print(f"{os.path.basename(sys.argv[0] or 'kit')}: {SAID}.", file=sys.stderr)
+    else:
+        (_before or sys.__excepthook__)(kind, err, tb)
+
+
+def _last():
+    if _refused and not _said[0]:
+        try:
+            print(f"{SAID}, whatever is said above.", file=sys.stderr)
+        except (OSError, ValueError):
+            pass
+
+
+def shut():
+    """Hold this program to the door, when it's shut. Called again, it does nothing."""
+    if _shut[0] or not on():
+        return
+    _shut[0] = True
+    if not hasattr(sys, "addaudithook"):
+        return
+    import atexit
+    _scratch[:] = [os.path.realpath(tempfile.gettempdir())]  # found now: looking for it later would try a file in each candidate
+    sys.dont_write_bytecode = True
+    before = sys.excepthook
+    sys.excepthook = lambda kind, err, tb: _told(kind, err, tb, before)
+    atexit.register(_last)
+    sys.addaudithook(_hook)
+
+
+def database(path):
+    """(what to give sqlite3.connect, whether it's a uri) for PATH: as usual, or to read only behind the door. One that nobody has open and
+    whose journal is empty is opened as a file that can't change, since SQLite would make its own files beside it otherwise."""
+    if not on():
+        return str(path), False
+    import pathlib
+    import urllib.parse
+    wal = str(path) + "-wal"
+    still = not os.path.exists(wal) or os.path.getsize(wal) == 0
+    p = urllib.parse.quote(pathlib.Path(path).absolute().as_posix())
+    return "file:" + ("" if p.startswith("/") else "/") + p + ("?mode=ro&immutable=1" if still else "?mode=ro"), True

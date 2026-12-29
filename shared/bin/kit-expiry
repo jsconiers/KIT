@@ -96,6 +96,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_amounts  # noqa: E402  (what a renewal costs, kept in money/; 1.9.8)
 import kit_day  # noqa: E402
 import kit_ledger  # noqa: E402
+import kit_read  # noqa: E402
 import kit_secrets  # noqa: E402  (shared/kit_secrets.py: Keychain metadata by name)
 import kit_save  # noqa: E402
 
@@ -183,8 +184,10 @@ def add_period(d, spec):
 def load():
     """What runs out, and when. A file Kit can't read stops the command, with the file as it was (kit_ledger; 1.9.7). What each
     costs is kept in money/amounts.json, behind the closed folder, and put back into its row here (kit_amounts; 1.9.8)."""
-    cfg = kit_ledger.load(LIST, {"warn_days": 30, "items": []}, desk="kit-expiry", for_update=__name__ == "__main__")
-    return kit_amounts.join(KIT, "expiry.json", cfg)
+    own = __name__ == "__main__"
+    if own:
+        kit_ledger.hold(LIST, desk="kit-expiry")          # before kit_amounts takes its turn: a hold is never waited for inside one (1.9.12)
+    return kit_amounts.read(KIT, "expiry.json", lambda: kit_ledger.load(LIST, {"warn_days": 30, "items": []}, desk="kit-expiry", for_update=own))
 
 
 def save(cfg):
@@ -305,9 +308,21 @@ def resolve(item, cache):
         return None, f"lookup failed ({str(e)[:80]})"
 
 
+def cached():
+    """{name: the date last looked up}. It holds nothing but what a lookup gives again, so a damaged one, or a date in it that isn't
+    one, is only "not looked up yet" (1.9.12: it stopped the list, the brief, and the health check)."""
+    out = {}
+    for name, day in kit_read.json_file(CACHE, {}).data.items():
+        try:
+            out[name] = dt.date.fromisoformat(day).isoformat()
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def rows_for(cfg, today, live=True):
     """One row per item. live=False skips the network lookups (cached dates only)."""
-    cache = json.loads(CACHE.read_text(encoding="utf-8-sig")) if CACHE.exists() else {}
+    cache = cached()
     rows = []
     for item in cfg.get("items", []):
         if not live and item.get("check") and item.get("check") != "keychain":

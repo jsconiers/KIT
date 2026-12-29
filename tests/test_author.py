@@ -185,8 +185,8 @@ rc, o, e = run("royalties", "import", str(tmp / "ingram.csv"))
 check(rc == 0 and "(ingramspark)" in o and "$18.40 in USD" in o, "import an IngramSpark CSV (a return in brackets)", o + e)
 xlsx(tmp / "kdp2.xlsx", [("eBook Royalty", [HEAD, [46296, "The Lamp and the Road", "A", "B0X", "Amazon.com", "70%",
                                                     "Standard", 14, 0, 14, 4.99, 48.90, "USD"]])])
-rc, o, e = run("royalties", "import", str(tmp / "kdp2.xlsx"))
-check(rc == 0 and "replaced 3 earlier total(s) for those months" in o, "a later KDP report for October replaces it", o + e)
+rc, o, e = run("royalties", "import", str(tmp / "kdp2.xlsx"), "--whole")
+check(rc == 0 and "replaced 3 earlier total(s) for those months" in o, "a later KDP report for October, said to be the whole of it, replaces it", o + e)
 rc, o, e = run("royalties", "--html")
 check(rc == 0 and "Royalties, 2026: $67.30 on 21 units (in USD; no other currencies)" in o
       and "By month: Oct $48.90 (14); Nov $18.40 (7)" in o, "the dashboard's totals", o + e)

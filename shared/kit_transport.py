@@ -458,17 +458,22 @@ class FolderTransport:
         why = policy_check(rec, self)
         if why:
             raise TransportError(f"organization profile refuses this message: {why}")
-        self.publish(rec)
-        self.finish()
         text, paths = canonical(rec), []
-        for kit in to:
+        for kit in to:                        # every inbox first (1.9.12, No. 59: a clash at the second left it half sent)
             path = self.inbox_dir(kit) / f"{self.kit_id}--message--{local_id(rec)}.json"
             if not self._inside(path, self.inbox_dir(kit)):
                 raise TransportError("refusing to write outside that Kit's inbox")
-            if path.exists() and path.read_text(encoding="utf-8", errors="ignore") != text:
-                raise TransportError(f"{kit}'s inbox already has a different message with this id")
-            atomic_write(path, text)
+            try:
+                clash = path.exists() and path.read_text(encoding="utf-8", errors="ignore") != text
+            except OSError as e:
+                raise TransportError(f"{kit}'s inbox can't be checked ({e.strerror or type(e).__name__}); nothing was sent")
+            if clash:
+                raise TransportError(f"{kit}'s inbox already has a different message with this id; nothing was sent")
             paths.append(path)
+        self.publish(rec)
+        self.finish()
+        for path in paths:
+            atomic_write(path, text)
         return paths
 
     def _check_message(self, f, data, schemas):
@@ -514,8 +519,13 @@ class FolderTransport:
             if CONFLICT.search(f.name):
                 warnings.append(("conflict", f"inbox/{f.name}", "sync-conflict or temporary copy: skipped"))
                 continue
+            try:                              # one that can't be read is passed over and said (1.9.12, No. 57: it stopped them all)
+                small = f.stat().st_size <= MAX_BYTES
+                data = f.read_bytes() if small else b""
+            except OSError as e:
+                warnings.append(("file", f"inbox/{f.name}", f"can't be read ({e.strerror or type(e).__name__}), maybe still syncing: skipped"))
+                continue
             if "--message--" in f.name:
-                data = f.read_bytes() if f.stat().st_size <= MAX_BYTES else b""
                 rec, why = self._check_message(f, data, schemas) if data else (None, "too large")
                 if why:
                     warnings.append(("rejected", f"inbox/{f.name}", why))
@@ -526,7 +536,7 @@ class FolderTransport:
                               "ack": (ack or {}).get("state", ""), "kind": "message",
                               "expired": bool(exp and exp < now)})
                 continue
-            item = self.read_path(f) if f.stat().st_size <= MAX_BYTES else None
+            item = self.read_path(f) if small else None
             sender = f.name.split("--", 1)[0]
             why = ""
             if not isinstance(item, dict) or item.get("inbox_version") != INBOX_VERSION:

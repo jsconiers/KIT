@@ -58,6 +58,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_arch as ka  # noqa: E402
 import kit_day  # noqa: E402
+import kit_ledger  # noqa: E402
 
 
 def _load(name, path):
@@ -808,11 +809,8 @@ def history_path(out=None):
 
 
 def load_history(path):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    """The months kept so far. A damaged file stops the command (1.9.12): read as empty, it was saved over with this month alone."""
+    return kit_ledger.load(path, {}, desk="kit-coverage")
 
 
 def record_history(path, res):
@@ -940,6 +938,8 @@ def main(argv):
     if a.project and not (root / "artifacts" / a.project).is_dir():
         print(f"kit-coverage: no project folder {a.project} under {root / 'artifacts'}", file=sys.stderr)
         return 2
+    if a.trend or (a.write and not a.project):
+        load_history(history_path(a.out))              # before anything is written, so a damaged one stops it with nothing changed
     res = build(root, a.project)
     if a.trend:
         hp = history_path(a.out)

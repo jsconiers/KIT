@@ -9,8 +9,10 @@
   life(kit, mode, day)      {"due", "started", "waited", "steps", "ended", "sent", "said"}: when each thing happened, so a slow run
                             isn't taken for one that never ran
 
+  useful(kit)               ({mode: until when it's of use}, [the entries of RUN_USEFUL that can't be used, each named])
+
 A run is of use until: RUN_USEFUL, "morning=15:00 open=11:45", over what's below. Times come from the schedule on this computer and
-the runs' own log. Standard library only.
+the runs' own log (kit_attempts). Standard library only.
 """
 import datetime as dt
 import json
@@ -19,23 +21,41 @@ import pathlib
 import re
 import subprocess
 
+import kit_attempts
 import kit_runconfig
 import kit_runs
 import kit_save
 import kit_schedule
 
 UNTIL = {"morning": "15:00", "weekly": "23:00", "open": "11:45", "worklist": "16:00", "eod": "23:30", "journal": "23:30"}
+OTHER = "21:00"                      # a run of your own
 STATE = ".install/state/missed-runs.json"
-STAMP = re.compile(r"^== \w{3} (\w{3}) +(\d+) (\d\d:\d\d:\d\d) \S+ (\d{4}) (.*)$")
 
 
 setting = kit_runconfig.of                 # (kit, key, default): Kit's one reader of its settings (1.9.7)
 
 
+def _a_run(kit, mode):
+    return mode in UNTIL or bool(re.fullmatch(r"[a-z][a-z0-9-]*", mode)) and (pathlib.Path(kit) / f".install/prompts/prompt-{mode}.md").is_file()
+
+
+def useful(kit):
+    """({mode: "HH:MM"}, [what's wrong with an entry of RUN_USEFUL]). Each entry is read apart (1.9.12): one that isn't a run and a time of
+    day is named and left out, and that run keeps its usual time. 09:75 used to stop the check for every run."""
+    out, wrong = dict(UNTIL), []
+    for word in re.sub(r"\s*=\s*", "=", setting(kit, "RUN_USEFUL")).replace(",", " ").replace(";", " ").split():
+        m = re.fullmatch(r"([^=]+)=(\d{1,2}):(\d{2})", word)
+        if m and _a_run(kit, m.group(1)) and int(m.group(2)) < 24 and int(m.group(3)) < 60:
+            out[m.group(1)] = f"{m.group(2)}:{m.group(3)}"
+            continue
+        mode = word.split("=")[0]
+        wrong.append(f"RUN_USEFUL: '{word}' " + (f"isn't a time of day, so the {mode} run keeps {out.get(mode, OTHER)}" if _a_run(kit, mode)
+                                                 else "isn't one of Kit's runs and a time (like morning=15:00), so it's left out"))
+    return out, wrong
+
+
 def until(kit):
-    out = dict(UNTIL)
-    out.update({k: v for k, v in re.findall(r"([a-z][a-z0-9-]*)=(\d{1,2}:\d{2})", setting(kit, "RUN_USEFUL"))})
-    return out
+    return useful(kit)[0]
 
 
 def runs(kit, jobs=None):
@@ -43,25 +63,8 @@ def runs(kit, jobs=None):
     out = []
     for j in kit_schedule.jobs() if jobs is None else jobs:
         mode = re.sub(r"^.*\bkit\.", "", j["id"])
-        if mode in UNTIL or re.fullmatch(r"[a-z][a-z0-9-]*", mode) and (pathlib.Path(kit) / f".install/prompts/prompt-{mode}.md").is_file():
+        if _a_run(kit, mode):
             out.append((mode, j))
-    return out
-
-
-def log_lines(kit, day):
-    """[(when, what)] of a day's log: the lines that carry a time."""
-    try:
-        text = (pathlib.Path(kit) / f".install/logs/{day.isoformat()}.log").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    out = []
-    for ln in text.splitlines():
-        m = STAMP.match(ln)
-        if m:
-            try:
-                out.append((dt.datetime.strptime(" ".join(m.group(i) for i in (1, 2, 4, 3)), "%b %d %Y %H:%M:%S"), m.group(5)))
-            except ValueError:
-                continue
     return out
 
 
@@ -79,7 +82,7 @@ def missed(kit, now, jobs=None):
     if (kit / ".install/PAUSED").exists():
         return []
     skip, stop, out = setting(kit, "SKIP_DAYS").split(), until(kit), []
-    said = [w for _t, w in log_lines(kit, now.date())]
+    said = [w for t, w in kit_attempts.lines(kit, now.date()) if t]
     locks = kit_runs.going(kit)
     going = {r.mode for r in locks if r.state == "going"}
     unsure = {r.mode: r.why for r in locks if r.state != "going"}        # a lock that may be an old one: the run is said, with what's in its way (1.9.7)
@@ -90,14 +93,14 @@ def missed(kit, now, jobs=None):
         due = [d for d in due if d <= now - dt.timedelta(minutes=5)]
         if not due or done(kit, mode, now.date()) or mode in going:
             continue
-        if any(re.match(rf"(?:start )?{re.escape(mode)}\b", w) for w in said):
+        if any(re.match(rf"(?:start )?{re.escape(mode)}(?![\w-])", w) for w in said):
             continue                                                  # it began, or was skipped with a reason
         try:
             if j.get("path") and pathlib.Path(j["path"]).stat().st_mtime > max(due).timestamp():
                 continue                                              # put on the schedule after it was due
         except OSError:
             continue
-        end = _at(now.date(), stop.get(mode, "21:00"))
+        end = _at(now.date(), stop.get(mode, OTHER))
         out.append({"mode": mode, "id": j["id"], "due": max(due), "until": end, "late": now > end, "held": unsure.get(mode, "")})
     return sorted(out, key=lambda x: x["due"])
 
@@ -174,14 +177,15 @@ def come_back(kit, now=None, jobs=None):
     now, kit = now or dt.datetime.now(), pathlib.Path(kit)
     if setting(kit, "RUN_MISSED", "on") == "off":
         return ""
-    rows = [r for r in missed(kit, now, jobs) if not r["late"]]
+    rows, wrong = [r for r in missed(kit, now, jobs) if not r["late"]], "; ".join(useful(kit)[1])
     p = kit / STATE
     try:
         seen = json.loads(p.read_text(encoding="utf-8"))
         seen = seen if isinstance(seen, dict) else {}
     except (OSError, ValueError):
         seen = {}
-    fresh, waiting = {}, []
+    fresh, waiting = {"RUN_USEFUL": wrong} if wrong else {}, []
+    note = wrong if wrong != seen.get("RUN_USEFUL", "") else ""           # said once, not at every look
     for r in rows:
         key = f"{r['mode']} {now.date().isoformat()}"
         fresh[key] = seen.get(key) or now.isoformat(timespec="seconds")
@@ -204,13 +208,13 @@ def come_back(kit, now=None, jobs=None):
             ready = r
             break
     if not ready:
-        return ""
+        return note
     ok, why = start(ready)
     tried(kit, ready["mode"], now.date(), n, now, ok, why)
     line = f"{ready['mode']} run: due at {ready['due']:%H:%M} and never began; " + ("started now" if ok else f"it couldn't be started ({why})") + (f", try {n} of {TRIES}" if n > 1 or not ok else "")
     with open(kit / ".install/logs/catchup.log", "a", encoding="utf-8") as f:
         f.write(f"{now:%Y-%m-%d %H:%M} {line}\n")
-    return line
+    return "; ".join(x for x in (note, line) if x)
 
 
 def life(kit, mode, day, jobs=None):
@@ -220,34 +224,15 @@ def life(kit, mode, day, jobs=None):
         due = [_at(day, t["at"]) for t in j["times"] if day.isoweekday() in t["days"]] if m == mode else []
         if due:
             out["due"] = min(due)
-    began = None
-    for at, w in log_lines(kit, day):
-        if re.match(rf"{re.escape(mode)}: waiting for another run", w):
-            began, out["held"] = at, (re.search(r"\(([^)]*)\)", w) or [None, "another run"])[1]
-        elif re.match(rf"start {re.escape(mode)}\b", w):
-            out["started"], out["ended"] = at, None
-            if began:
-                out["waited"], began = (at - began).total_seconds() / 60, None
-        elif re.match(rf"end {re.escape(mode)}\b", w):
-            out["ended"] = at
-            m = re.search(r"rc=(\d+)", w)
-            out["said"] = "" if not m or m.group(1) == "0" else f"exit {m.group(1)}"
-        elif re.match(rf"{re.escape(mode)} run (?:skipped|stopped)", w):
-            out["said"] = re.sub(rf"^{re.escape(mode)} run ", "", w)[:200]
-    f = kit / ".install/logs/steps" / f"{day.isoformat()}-{mode}.jsonl"
-    try:
-        rows = [json.loads(x) for x in f.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
-    except (OSError, ValueError):
-        rows = []
-    for r in rows:
-        if isinstance(r, dict) and r.get("step"):
-            try:
-                at = dt.datetime.fromisoformat(str(r.get("ts")))
-            except ValueError:
-                continue
-            out["steps"].append((at, r["step"], r.get("status", ""), r.get("detail", "")))
-            if r["step"] == "delivery":
-                out["sent"] = r.get("status", "")
+    tries = kit_attempts.attempts(kit, day, mode)
+    a = ([t for t in tries if not t["test"]] or tries or [None])[-1]     # the last time it began; a test run only when there's no other
+    if a:
+        out.update(started=a["start"], ended=a["end"], waited=a["waited"], held=a["held"], steps=a["steps"], said=f"exit {a['rc']}" if a["rc"] else "")
+    else:
+        out.update(said=kit_attempts.skipped(kit, day, mode), steps=kit_attempts.steps(kit, day, mode))
+    for _at_, step, status, _detail in out["steps"]:
+        if step == "delivery":
+            out["sent"] = status
     if not out["sent"] and done(kit, mode, day):
         out["sent"] = "done"
     return out

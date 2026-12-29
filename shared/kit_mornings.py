@@ -25,86 +25,40 @@ import pathlib
 import re
 import statistics
 
+import kit_attempts
+
 PARTS = ("before", "ahead", "model", "after", "whole")
 NAMES = {"before": "before the model", "ahead": "reading ahead", "model": "the model", "after": "after the model", "whole": "the whole run"}
 AHEAD = re.compile(r"kit-briefprep: the (calendar|inbox): read at \d\d:\d\d:\d\d in ([\d.]+) s")
 
 
-def _stamped(log):
-    """[(when or None, the rest of the line)] for a day's log: a stamped line has its time, any other line None."""
-    import kit_reliability as kr
-    out = []
-    try:
-        text = pathlib.Path(log).read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return out
-    for line in text.splitlines():
-        m = kr.STAMP.match(line)
-        out.append((kr.parse_when(m.group(1)), m.group(2)) if m else (None, line))
-    return out
-
-
-def _steps(kit, day):
-    """[(step, when)] from the run's own record of that morning, in order; a replay's lines left out."""
-    out = []
-    try:
-        text = (pathlib.Path(kit) / ".install" / "logs" / "steps" / f"{day}-morning.jsonl").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return out
-    for line in text.splitlines():
-        try:
-            r = json.loads(line)
-            if not r.get("replay"):
-                out.append((str(r["step"]), dt.datetime.fromisoformat(str(r["ts"]))))
-        except (ValueError, KeyError, TypeError):
-            continue
-    return out
-
-
 def one(kit, log):
-    """The morning run in one day's log, timed, or None when the day had none. A test run (start morning test) isn't a morning."""
-    rows = _stamped(log)
-    starts = [i for i, (w, t) in enumerate(rows) if w and re.fullmatch(r"start morning\s*", t)]
-    if not starts:
-        return None
-    # 1.9.10 (X36): a start is paired with the end that comes before the next start. The first start was paired with the next end
-    # whatever lay between, so a run stopped at 07:00 and one that took two minutes at 08:00 read as one run of an hour and two
-    # minutes. The morning that's timed is the last that ran to its end, or the last that began when none did.
-    tries = []
-    for n, i in enumerate(starts):
-        stop = starts[n + 1] if n + 1 < len(starts) else len(rows)
-        tries.append((i, next((j for j in range(i + 1, stop) if rows[j][0] and re.match(r"end morning rc=(\d+)", rows[j][1])), None)))
-    start, end = next((t for t in reversed(tries) if t[1] is not None), tries[-1])
-    first = start
-    for i in range(start - 1, -1, -1):                    # back to where the run before it ended: the lines between are this run getting ready
-        w, t = rows[i]
-        if w and re.match(r"(?:end \w+ rc=|start \w+|\w+ run skipped|replay )", t):
-            break
-        if w:
-            first = i
+    """The morning run in one day's log, timed, or None when the day had none. A test run isn't a morning."""
     day = pathlib.Path(log).stem
-    began, model_at = rows[first][0], rows[start][0]
-    ended = rows[end][0] if end is not None else None
-    rc = int(re.match(r"end morning rc=(\d+)", rows[end][1]).group(1)) if end is not None else None
+    tries = [a for a in kit_attempts.attempts(kit, day, "morning", log) if not a["test"]]
+    if not tries:
+        return None
+    # The morning that's timed is the last that ran to its end, or the last that began when none did (1.9.10, X36).
+    a = next((t for t in reversed(tries) if t["end"]), tries[-1])
+    first, start, _end = a["at"]
+    began, model_at, ended = a["from"], a["start"], a["end"]
     ahead, read = 0.0, 0
-    for _w, t in rows[first:start]:
+    for _w, t in kit_attempts.lines(kit, day, log)[first:start]:
         m = AHEAD.search(t)
         if m:
             ahead += float(m.group(2))
             read += 1
     steps, last = {}, began
-    recorded = _steps(kit, day)
-    for step, when in recorded:
-        if last and when >= last:
+    for when, step, _status, _detail in a["steps"]:
+        if when >= last:
             steps[step] = steps.get(step, 0.0) + (when - last).total_seconds()
         last = when
-    final = max([w for _s, w in recorded if ended and w >= ended] or [ended]) if ended else None
-    timed_out = any(w is None and "hit its time limit" in t or (w and "hit its time limit" in t) for w, t in rows[start:(end or len(rows))])
-    row = {"day": day, "at": (began or model_at).isoformat(timespec="seconds"), "tries": len(tries), "before": (model_at - began).total_seconds() if began and model_at and first != start else None,
+    final = max([s[0] for s in a["steps"] if s[0] >= ended] or [ended]) if ended else None
+    row = {"day": day, "at": began.isoformat(timespec="seconds"), "tries": len(tries), "before": (model_at - began).total_seconds() if first != start else None,
            "ahead": round(ahead, 1) if read else None, "ahead_read": read,
-           "model": (ended - model_at).total_seconds() if ended and model_at else None,
-           "after": (final - ended).total_seconds() if final and ended and final > ended else None,
-           "ok": rc == 0 and not timed_out, "steps": {k: round(v, 1) for k, v in steps.items()}}
+           "model": (ended - model_at).total_seconds() if ended else None,
+           "after": (final - ended).total_seconds() if ended and final > ended else None,
+           "ok": a["outcome"] == "ok", "steps": {k: round(v, 1) for k, v in steps.items()}}
     row["whole"] = sum(row[k] for k in ("before", "model", "after") if row[k] is not None) if row["model"] is not None else None
     return row
 
@@ -144,26 +98,11 @@ def installed_at(kit, version):
     """(when VERSION was installed, when the release after it was, each a datetime, a date when the record has no hour, or None)
     (1.9.10, X37). The hour was dropped, so a morning run before an evening install was counted as a morning of the new release;
     and the mornings of later releases stayed in its count."""
-    try:
-        v = json.loads((pathlib.Path(kit) / ".install" / "VERSION.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return None, None
-    seen = []
-    for e in [v] + list(v.get("history") or []) + ([v["previous"]] if isinstance(v.get("previous"), dict) else []):
-        if not isinstance(e, dict):
-            continue
-        text = str(e.get("installed") or "").strip()
-        try:
-            when = dt.datetime.fromisoformat(text.replace(" ", "T")) if len(text) > 10 else dt.date.fromisoformat(text)
-        except ValueError:
-            continue
-        seen.append((when, str(e.get("version") or "")))
-    at_start = lambda w: w if isinstance(w, dt.datetime) else dt.datetime.combine(w, dt.time(0))  # noqa: E731
-    mine = sorted((w for w, ver in seen if ver == version), key=at_start)
+    seen = kit_attempts.releases(kit)
+    mine = [w for w, ver in seen if ver == version]
     if not mine:
         return None, None
-    later = sorted((w for w, ver in seen if ver != version and at_start(w) > at_start(mine[0])), key=at_start)
-    return mine[0], (later[0] if later else None)
+    return mine[0], next((w for w, ver in seen if ver != version and kit_attempts.began(w) > kit_attempts.began(mine[0])), None)
 
 
 def _median(values):

@@ -20,7 +20,9 @@ names, numbered from the decisions folder's INDEX.md (**Next number**, never reu
 default: it prints the drafts and the numbers they would take. --write saves each draft in the
 decisions folder as ADR-<nnnn>-<slug>.md with status proposed, citing the minutes file, its date,
 and the decision row; it never marks anything accepted and never changes an existing ADR. A
-decision already drafted from the same minutes file and row is skipped. Local files only.
+decision already drafted from the same minutes file and row is skipped. An ADR that recorded only the
+file's name, or a file that has moved since, stands for the minutes of that name in its own project,
+or for the decision with its title. Local files only.
 """
 import argparse
 import json
@@ -251,7 +253,7 @@ def template_text():
 
 
 def recorded(ddir):
-    """{(minutes file name, row): ADR id} for decisions already drafted, plus the highest number used."""
+    """({(minutes file as recorded, row): [{"adr", "project", "title"}]} for decisions already drafted, the highest number used)."""
     seen, top = {}, 0
     if not ddir or not ddir.is_dir():
         return seen, top
@@ -261,12 +263,30 @@ def recorded(ddir):
             continue
         top = max(top, int(m.group(1)))
         t = kd.read(f)
-        for src, row in re.findall(re.escape(MARK) + r"(\S+?)#row(\d+)", t):
-            seen[(pathlib.Path(src).name, int(row))] = f"ADR-{m.group(1)}"
+        project = re.search(r"^\|\s*Project\s*\|([^|\n]*)\|", t, re.M | re.I)
+        title = re.search(r"^# (?:ADR-\d+:\s*)?(.+)$", t, re.M)
+        for src, row in re.findall(re.escape(MARK) + r"([^\n]+?)#row(\d+)", t):      # a folder's name may have a space in it
+            seen.setdefault((src.replace("\\", "/"), int(row)), []).append(
+                {"adr": f"ADR-{m.group(1)}", "project": project.group(1).strip() if project else "", "title": title.group(1).strip() if title else ""})
     idx = re.sub(r"^.*Next number.*$", "", kd.read(ddir / "INDEX.md"), flags=re.M | re.I)
     for n in re.findall(r"\bADR-(\d{3,})\b", idx):
         top = max(top, int(n))
     return seen, top
+
+
+def already(seen, d, path, root):
+    """The ADR that has decision D of the minutes at PATH, or "". By the file the ADR names (1.9.12: by its bare name, so two projects'
+    minutes with one name were one file, and the second's decisions were never drafted). An ADR that names no folder, or a file that
+    isn't there now, is matched by the name with its project, or by the name with its title."""
+    same = lambda a, b: " ".join(a.split()).casefold() == " ".join(b.split()).casefold()  # noqa: E731
+    if "/" in d["rel"] and (d["rel"], d["row"]) in seen:
+        return seen[(d["rel"], d["row"])][0]["adr"]
+    maybe = [x for (src, row), xs in seen.items() if row == d["row"] and pathlib.PurePosixPath(src).name == path.name
+             and ("/" not in src or not (root and (root / src).is_file())) for x in xs]
+    known = d["project"] != path.resolve().parent.name      # else it's only the folder the minutes were in
+    titled = [x for x in maybe if same(x["title"], title_of(d["text"])) and (not known or not x["project"] or same(x["project"], d["project"]))]
+    placed = [x for x in maybe if known and same(x["project"], d["project"])]
+    return next((x["adr"] for x in titled + placed), "")
 
 
 def next_number(ddir):
@@ -423,25 +443,26 @@ def main(argv):
     tmpl, tpath = template_text()
     seen, _ = recorded(ddir)
     num = next_number(ddir)
-    results = []
+    results, now = [], {}                    # now: drafted in this run, by the file itself
     for f in files:
         text = kd.read(f)
         try:
-            rel = str(f.resolve().relative_to(root.resolve())) if root else f.name
+            rel = f.resolve().relative_to(root.resolve()).as_posix() if root else f.name
         except ValueError:
             rel = f.name
         date, project = minutes_date(f, text), project_of(f, text)
         for d in decisions_in(text):
             arch, reason = classify(d["text"])
             d.update(file=str(f), rel=rel, date=date, project=project, architectural=arch, reason=reason)
-            key = (f.name, d["row"])
-            if key in seen:
-                d.update(verdict="already recorded", adr=seen[key])
+            key = (f.resolve(), d["row"])
+            had = now.get(key) or already(seen, d, f, root)
+            if had:
+                d.update(verdict="already recorded", adr=had)
             elif arch:
                 nid, title, body = draft(num, d, tmpl)
                 d.update(verdict="draft", adr=nid, title=title, draft=body,
                          path=str(ddir / f"{nid}-{kd.slug(title)}.md"))
-                seen[key] = nid
+                now[key] = nid
                 num += 1
             else:
                 d.update(verdict="not architectural")

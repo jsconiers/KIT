@@ -3,7 +3,9 @@
 
   kit-publish                      write new and changed records, then print a summary
   kit-publish --dry-run            list what it would write; change nothing
-  kit-publish --prune              also remove outbox records this run no longer produces
+  kit-publish --prune              also remove outbox records whose source this run read and no longer finds. A type it didn't
+                                   collect, a library source it couldn't reach, and a record under a legal hold are left (1.9.12)
+  kit-publish --prune --off        also remove the records of every type sharing.md's Publish line has turned off
   kit-publish --types lesson,decision   publish these types this run ("all" for every type)
   kit-publish --kit-dir DIR        read another Kit folder (for testing)
   kit-publish --outbox DIR         write somewhere other than the outbox in sharing.md
@@ -95,6 +97,14 @@ def read(p):
         return p.read_text(errors="ignore", encoding="utf-8")
     except OSError:
         return ""
+
+
+def readable(p):
+    try:
+        with open(p, "rb") as f:
+            return bool(f.read(1))
+    except OSError:
+        return False
 
 
 def split_tags(text):
@@ -524,23 +534,32 @@ def from_handoffs(lib):
 
 # ---------- assembling and writing ----------
 
-def collect(kit, cfg, types, notes):
+def collect(kit, cfg, types, notes, unread=None):
+    """UNREAD is given a name for each library source this run couldn't read, so --prune leaves what came from it."""
+    unread = set() if unread is None else unread
     lib = library_root(kit)
     if lib is None:
+        unread.add("library")
         notes.append("no library root set in library.md (or it isn't reachable): library records skipped")
     if "status-snapshot" in types:
         yield from from_status(kit, cfg)
         if lib:
+            if not (lib / "artifacts").is_dir():
+                unread.add("status-snapshot")
             yield from from_reports(lib)
     if "decision" in types:
         yield from from_decisions(kit)
         if lib:
             kdir, private = knowledge_dir(kit, lib)
+            if not private and not (kdir and readable(kdir / "decisions.md")):
+                unread.add("decision kb")
             if private and kdir and (kdir / "decisions.md").exists():
                 notes.append("knowledge base is private in knowledge.md: its decisions skipped")
             elif kdir and (kdir / "decisions.md").exists():
                 yield from from_knowledge(lib, kdir)
             adrs = adr_dir(kit, lib)
+            if not private and not adrs.is_dir():
+                unread.add("decision adr")
             if adrs.is_dir() and any(adrs.glob("ADR-*.md")):
                 if private:
                     notes.append("knowledge base is private in knowledge.md: decision records (ADRs) skipped")
@@ -548,12 +567,18 @@ def collect(kit, cfg, types, notes):
                     yield from from_adrs(lib, adrs)
     if "lesson" in types:
         yield from from_lessons(kit)
-    if lib and "artifact-pointer" in types and (lib / "CATALOG.md").exists():
+    if lib and "artifact-pointer" in types:
+        if not readable(lib / "CATALOG.md"):
+            unread.add("artifact-pointer")
         yield from from_catalog(lib)
     reg = register_path(kit, lib)
-    if lib and "demand-rollup" in types and reg and reg.exists():
+    if lib and "demand-rollup" in types and reg:
+        if not readable(reg):
+            unread.add("demand-rollup")
         yield from from_register(lib, reg)
     if lib and "handoff-pointer" in types:
+        if not (lib / "artifacts").is_dir():
+            unread.add("handoff-pointer")
         yield from from_handoffs(lib)
     if "expertise" in types:
         yield from from_expertise(kit, cfg)
@@ -607,6 +632,41 @@ def strings(o):
             yield from strings(v)
 
 
+def pruning(a, kit, cfg, types):
+    """(the types --prune may take from, the legal holds, a line for the notes or "")."""
+    import kit_holds
+    if getattr(a, "off", False):
+        if not a.prune or a.types:
+            sys.exit("kit-publish: --off goes with --prune, and without --types: it's for the types sharing.md has turned off")
+        if "publish" not in setting_lines(kit / "memory/context/sharing.md"):
+            sys.exit("kit-publish: sharing.md has no Publish line, so which types are turned off can't be told. Nothing was changed")
+    try:
+        holds, note = kit_holds.read(kit), ""
+    except kit_holds.Unreadable as e:
+        holds, note = {"all": {}}, f"{e}: every record is treated as held, so nothing is pruned"
+    return set(kr.TYPES) if getattr(a, "off", False) else set(types), holds, note
+
+
+def kept(typ, local, rec, types, unread, holds):
+    """Why a record this run didn't produce isn't one to prune, or "" when it is (1.9.12: every one was pruned, whatever its type)."""
+    import kit_holds
+    if typ not in types:
+        return f"{typ}: not a type this run collected"
+    rec = rec if isinstance(rec, dict) else {}
+    if holds and (not rec or kit_holds.on_record(rec, holds)):
+        return f"{typ}: under a legal hold"
+    if not str(rec.get("source") or "library:").startswith("library:"):
+        return ""
+    part = "decision " + ("kb" if local.startswith("kb-") else "adr") if typ == "decision" else typ
+    return f"{typ}: its source in the library couldn't be read" if unread & {"library", part} else ""
+
+
+def said_kept(whys):
+    for why in sorted(set(whys)):
+        n = whys.count(why)
+        print(f"  kept     {n} {why.split(': ')[0]} record{'s' if n != 1 else ''}: {why.split(': ', 1)[1]}")
+
+
 def core(rec):
     return {k: v for k, v in rec.items() if k not in ("created", "updated")}
 
@@ -615,6 +675,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="kit-publish", description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--prune", action="store_true")
+    ap.add_argument("--off", action="store_true")
     ap.add_argument("--types", help="comma-separated record types, or 'all'; overrides sharing.md")
     ap.add_argument("--kit-dir", default=str(pathlib.Path.home() / "Claude/Agents/kit"))
     ap.add_argument("--outbox")
@@ -630,6 +691,7 @@ def main(argv):
     bad = [t for t in types if t not in kr.TYPES]
     if bad:
         sys.exit(f"kit-publish: unknown record type {', '.join(bad)} (choose from {', '.join(kr.TYPES)})")
+    may_prune, holds, hold_note = pruning(a, kit, cfg, types)
     kid, role = cfg["kit_id"], cfg["owner_role"]
     if not a.dry_run and not (kid and role):
         sys.exit("kit-publish: set Kit id and Owner role in memory/context/sharing.md first")
@@ -645,16 +707,19 @@ def main(argv):
         sys.exit(f"kit-publish: {ex}")
     if getattr(transport, "kind", "folder") == "sql":
         return publish_sql(a, kit, cfg, types, kid, role, transport)
+    unread = set()
     outbox = transport.root
     home = transport.records_dir(kid)
     schemas = kr.load_schemas()
     notes = [] if cfg["found"] else ["no sharing.md: using defaults (publish nothing)"]
     if not types:
         notes.append("no record types turned on (Publish in sharing.md, or --types)")
+    if hold_note:
+        notes.append(hold_note)
 
     counts = {"new": 0, "changed": 0, "unchanged": 0, "blocked": 0, "invalid": 0, "skipped": 0}
     produced, withdrawn, stamp = set(), set(), kr.now_iso()
-    for typ, local, proj, source, body, tags in collect(kit, cfg, types, notes):
+    for typ, local, proj, source, body, tags in collect(kit, cfg, types, notes, unread):
         project = proj or cfg["default_project"]
         if not wanted(cfg, project):
             counts["skipped"] += 1
@@ -708,8 +773,12 @@ def main(argv):
 
     # Sent team messages aren't publishing's to prune (kit-team sent them, and they keep their own retention), as
     # the SQL transport's prune already skips them.
-    stale = sorted(p for p in transport.own_record_files() if p not in produced and p not in withdrawn
-                   and p.relative_to(home).parts[:1] != ("message",))
+    stale, whys = [], []
+    for p in sorted(p for p in transport.own_record_files() if p not in produced and p not in withdrawn
+                    and p.relative_to(home).parts[:1] != ("message",)):
+        why = kept(p.relative_to(home).parts[0], p.stem, transport.read_path(p), may_prune, unread, holds)
+        whys.append(why) if why else stale.append(p)
+    said_kept(whys)
     for p in stale:
         verb = "would prune" if a.dry_run and a.prune else "pruned" if a.prune else "stale"
         print(f"  {verb:<8} {p.relative_to(outbox)}")
@@ -734,11 +803,15 @@ def publish_sql(a, kit, cfg, types, kid, role, transport):
     notes = [] if cfg["found"] else ["no sharing.md: using defaults (publish nothing)"]
     counts = {"new": 0, "changed": 0, "unchanged": 0, "blocked": 0, "invalid": 0, "skipped": 0}
     produced, withdrawn, stamp = set(), set(), kr.now_iso()
+    may_prune, holds, hold_note = pruning(a, kit, cfg, types)
+    unread = set()
+    if hold_note:
+        notes.append(hold_note)
     try:
         existing = {}
         for rec, info in transport.scan(schemas, kit_id=kid)[0]:
             existing[info["ref"]] = rec
-        for typ, local, proj, source, body, tags in collect(kit, cfg, types, notes):
+        for typ, local, proj, source, body, tags in collect(kit, cfg, types, notes, unread):
             project = proj or cfg["default_project"]
             if not wanted(cfg, project):
                 counts["skipped"] += 1
@@ -783,8 +856,12 @@ def publish_sql(a, kit, cfg, types, kid, role, transport):
                 except kt.TransportError as ex:
                     counts["blocked"] += 1
                     print(f"  blocked  {rec['id']}: {ex}")
-        stale = sorted(r for r in transport.own_refs() if r not in produced and r not in withdrawn
-                       and "/message/" not in r)
+        stale, whys = [], []
+        for r in sorted(r for r in transport.own_refs() if r not in produced and r not in withdrawn
+                        and "/message/" not in r):
+            why = kept(r.split("/")[1], r.split("/", 2)[-1], existing.get(r), may_prune, unread, holds)
+            whys.append(why) if why else stale.append(r)
+        said_kept(whys)
         for r in stale:
             print(f"  {'pruned' if a.prune and not a.dry_run else 'stale':<8} {r}")
             if a.prune and not a.dry_run:

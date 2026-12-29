@@ -26,6 +26,16 @@ release, a volume threshold), and the weekly review lists the ones that fired un
                            scan DOCUMENT | due | drop N]
                                        what the plans rest on (1.9.2): an owner, the date of its evidence, when that runs out,
                                        and the sections that rest on it; scan finds the ones a document makes and nobody wrote down
+  kit-revisit wait [due | --all]       decisions to do nothing (1.9.12): who answers for each, what has to stay true, and what
+                                       reopens it, the ones to look at again first
+  kit-revisit wait add "WHAT ISN'T BEING DONE" --owner ROLE --while "WHAT HAS TO STAY TRUE" [--while ...]
+                   --until "WHAT REOPENS IT, OR A DATE" [--why TEXT]
+                                       all three are required. "orders per day < 50000", a date, and a vendor release are
+                                       checked by themselves; anything else is yours to mark
+  kit-revisit wait gone W1 ["CONDITION"] | wait happened W1 [--note TEXT]
+                                       a condition stopped holding, or the event came: it's due, here and in the weekly review
+  kit-revisit wait again W1 --until "EVENT OR DATE" [--while "CONDITION"] | wait end W1 --decided "WHAT"
+                                       you looked again: still waiting, or not. Kit never decides which
 
 Conditions, in the ADR under a "Revisit when" heading (one per bullet) or on a line "Revisit when: A; B; C":
   a date                 "2027-06-30" or "on 30-Jun-2027": fires on the day
@@ -37,7 +47,7 @@ Conditions, in the ADR under a "Revisit when" heading (one per bullet) or on a l
   anything else          listed for you to check; Kit never fires it
 
 The ledger is revisit-ledger.json in the decisions folder (memory/context/decisions.md's Folder line; default
-decisions/ in the library root). Work only. Read-only apart from add, drop, seen, measure, and ack.
+decisions/ in the library root). Work only. Read-only apart from add, drop, seen, measure, ack, and wait's own.
 """
 import argparse
 import datetime as dt
@@ -53,6 +63,7 @@ sys.path.insert(0, str(BIN.parent))
 import kit_logs  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_ledger  # noqa: E402
+import kit_waits  # noqa: E402
 
 PROG = "kit-revisit"
 HEADING = re.compile(r"^\s*#{1,6}\s*revisit\s+(when|if|triggers?)\b", re.I)
@@ -400,8 +411,11 @@ def cmd_ack(a):
 def cmd_brief(a):
     try:
         rows = [r for r in evaluate() if r["state"] == "fired"]
+        waits = kit_waits.due(sys.modules[__name__])
     except Fail:
         return 0
+    if waits:                                                   # 1.9.12
+        print("\n".join(["Decisions to wait, to look at again [work]"] + [f"- [work] {w['id']} {kd.clip(w['what'], 80)} ({kd.clip(w['owner'], 40)}): {kd.clip('; '.join(y), 160)}" for w, y in waits]) + ("\n" if rows else ""))
     if not rows:
         return 0
     adrs, dissents = sorted({r["adr"] for r in rows}), load().get("dissents") or {}
@@ -429,6 +443,8 @@ def main(argv):
         import kit_desk
         import kit_archextras
         return kit_desk.call(PROG, lambda a: kit_archextras.cmd_dissent(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] == "wait":              # 1.9.12
+        return kit_waits.desk.call(PROG, lambda a: kit_waits.cmd_wait(sys.modules[__name__], a), argv[1:])
     p = argparse.ArgumentParser(prog=PROG, description="ADR revisit triggers.")
     p.add_argument("--all", action="store_true")
     p.add_argument("--json", action="store_true")

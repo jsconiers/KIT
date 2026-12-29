@@ -17,7 +17,7 @@ arrives. Work content: its ledger is in the project's folder beside signoffs.md,
         a consent agenda by section (1.9.9): for each document ruled on by section, the sections every required role has approved
         as they are now go on the consent list, to approve together; the rest are for discussion, each with why (returned, and
         whether it has changed since; approved before and changed since; not ruled on by a role). The roles are the ledger's
-        Required line, else the roles that have ruled on the document
+        Required line, else the roles that have ruled on the document. A section any other role has returned is for discussion too
   kit-signoff part --returned [PROJECT ...] [--top 5] [--json]
         sections that keep coming back (1.9.9): across every sign-off by section, the sections returned most, in how many
         documents and projects, and the reasons given, as a change to propose to the template
@@ -185,6 +185,12 @@ def by_section(so, proj):
             continue
         roles = required or list(dict.fromkeys(r["role"] for r in mine))
         per = {role: stand(rows, secs, doc, role) for role in roles}
+        # 1.9.12 (F0949): a role that isn't on the Required line needn't approve, but what it returned isn't one to approve together.
+        others, had = {}, {r.lower() for r in roles}
+        for r in mine:
+            if r["role"].lower() not in had:
+                had.add(r["role"].lower())
+                others[r["role"]] = stand(rows, secs, doc, r["role"])
         consent, discuss = [], []
         for s in secs:
             why = []
@@ -194,6 +200,13 @@ def by_section(so, proj):
                 if kind != "approved":
                     why.append({"new": f"{role} hasn't ruled on it", "conflict": f"{role} ruled on these words under more than one heading, {' and '.join(x.get('then') or [])}, so which ruling it carries can't be told", "changed": f"{role} approved it as it was in v{x.get('version') or '?'}, and its words have changed since",
                                 "fixed": f"{role} returned it{need}; it has changed since, so look at it now", "unfixed": f"{role} returned it{need}; not a word has changed"}[kind])
+            for role, got in others.items():
+                kind, x = next(((k, x) for k in ("conflict", "unfixed", "fixed") for x in got[k] if x["section"] == s["title"]), ("", {}))
+                need = f" for: {x['why']}" if x.get("why") else ""
+                if kind == "conflict" and any(t.endswith("(returned)") for t in x["then"]):
+                    why.append(f"{role}, who isn't on the Required line, ruled on these words under more than one heading, {' and '.join(x['then'])}, so which ruling it carries can't be told")
+                elif kind in ("fixed", "unfixed"):
+                    why.append(f"{role}, who isn't on the Required line, returned it{need}; " + ("it has changed since, so look at it now" if kind == "fixed" else "not a word has changed"))
             if why:
                 discuss.append({"section": s["title"], "why": why})
             else:
@@ -215,7 +228,7 @@ def cmd_consent(so, a):
         print(json.dumps({"documents": docs, "consent": yes, "discuss": no}, indent=1))
         return 0
     out = [f"# Consent agenda by section, {kd.fmt(kd.today())}", "",
-           "From each project's sign-offs by section. A section is on the consent list when every required role has approved it, word for word as it is now; only the rest need the meeting.", "",
+           "From each project's sign-offs by section. A section is on the consent list when every required role has approved it, word for word as it is now, and no other role has returned it; only the rest need the meeting.", "",
            f"{yes} section{'s' if yes != 1 else ''} to approve together, {no} to discuss, in {len(docs)} document{'s' if len(docs) != 1 else ''}."]
     for d in docs:
         out += ["", f"## {d['project']}: {d['document']}" + (f" v{d['version']}" if d["version"] else "") + (f" ({d['file']})" if d["file"] else ""), ""]

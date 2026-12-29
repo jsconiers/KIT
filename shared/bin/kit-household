@@ -132,7 +132,7 @@ def cmd_top(argv):
     miss = [x for x in ("water", "gas", "power") if x not in have]
     print(f"Shutoffs: {', '.join(s['name'] for s in d['shutoffs']) or 'none'}" + (f"; not yet {', '.join(miss)}" if miss else ""))
     print(f"Parts: {desk.plural(len(d['parts']), 'part')}, {sum(1 for p in d['parts'] if not p['have'])} not on the shelf")
-    print(f"Inventory: {desk.plural(len(d['things']), 'thing')}, ${sum(t['value'] or 0 for t in d['things']):,.0f}")
+    print(f"Inventory: {desk.plural(len(d['things']), 'thing')}, {desk.usd(sum(t['value'] or 0 for t in d['things']))}")
     return 0
 
 
@@ -377,11 +377,11 @@ def cmd_inventory(argv):
                     [(n, f"{x['thing']}, photo {i}") for i, n in enumerate(x["photos"], 1)] + [(n, f"{x['thing']}, receipt {i}") for i, n in enumerate(x["receipts"], 1)]) + "</div>"
         return out("inventory.html", "Home inventory", body)
     for r, xs in rooms.items():
-        print(f"{r}, ${sum(x['value'] or 0 for x in xs):,.0f}")
+        print(f"{r}, {desk.usd(sum(x['value'] or 0 for x in xs))}")
         for x in xs:
             miss = [n for n, k in (("photo", "photos"), ("receipt", "receipts"), ("value", "value")) if not x[k]]
-            print(f"  {x['id']}. {x['thing']}" + (f", ${x['value']:,.0f}" if x["value"] else "") + (f" (no {' or '.join(miss)})" if miss else ""))
-    print(f"In all: ${total:,.0f}")
+            print(f"  {x['id']}. {x['thing']}" + (f", {desk.usd(x['value'])}" if x["value"] else "") + (f" (no {' or '.join(miss)})" if miss else ""))
+    print(f"In all: {desk.usd(total)}")
     return 0
 
 

@@ -5,6 +5,132 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+What two reviews of the code left open: the nine findings of the overnight review rated medium when checked, the 29 low ones of
+the review of 1.9.9, and a few small faults found since. Three guards: where a record goes, who reads a closed folder, and a session that can
+look and change nothing. And two additions. The overnight review's other low findings, and those nobody has checked, are still open.
+
+### Added
+- **`kit-privacy follow`: where one record goes.** It puts an invented person in a throwaway Kit, runs the commands, and looks for the name in
+  every file: the dashboard, the search index, the logs, the undo copies. Each place it turns up has to be one that's written down, with what
+  clears it. Your own Kit isn't touched.
+- **`kit-privacy readers`: who opens a closed folder.** The table of which command may read which closed folder, and `--run` checks it by
+  running the reading commands in a throwaway Kit and listening to what each one opens. The release round runs all of them.
+- **A read-only door.** With `KIT_READ_ONLY=1`, no Kit command writes, moves, or deletes one of its files, or starts a program that could. The
+  connector guard's audit log is still written.
+  `kit-permissions door` shows the settings for a Claude Code session that only looks; `--out FILE` saves them, and asks first.
+- **A diagram through its revisions.** `kit-diagram-diff revisions` takes every revision of a drawing, the oldest first (draw.io, Visio, or
+  a diagram's -spec.json), and says what each one changed: named boxes added, removed, or moved, arrows added, removed, or turned round,
+  and a box that went and came back. A whole drawing shifted by one amount isn't a move, and a box that may have been renamed is a
+  question for you.
+- **A decision to do nothing, recorded.** `kit-revisit wait add` keeps a deliberate wait with who answers for it, what has to stay true,
+  and what reopens it; it won't take one without all three. When a condition stops holding or the event comes, the weekly review lists it
+  with why. A measure, a date, or a vendor release is checked by itself; anything else you mark. What happens next is yours to say.
+- **`kit-author royalties import FILE --whole`** says a report is everything for its months, so every earlier total in them is replaced.
+- **`kit-publish --prune --off`** also removes the shared records of each type `sharing.md`'s Publish line has turned off.
+- **Whose address the PPM Express service logs.** `PPMX_TRUSTED_PROXIES` names the proxies in front of the standalone server (addresses or
+  networks). None is trusted unless you name it.
+
+### Changed
+- **`kit-dates remove`** says when gift ideas or gifts bought are still kept for that person; `--gifts` takes them out too.
+- **Amounts with cents show their cents** in `kit-lent`, `kit-expiry`, `kit-household inventory`, and the big purchases, so a list adds up to its
+  total. A whole-dollar amount looks as it did.
+- A list and its amounts (`kit-expiry`, `kit-lent`) are planned, written down, saved, and recovered as one operation, with every recovery
+  copy inside money/. If the list or its amounts changed in between, neither file is touched and you're told to run it again.
+- **`kit-publish --prune`** removes only records whose source it read this run and no longer found. A type left out by `--types` or turned off,
+  a library, catalog, or register that couldn't be read, and a record under a legal hold are left, and it says how many. To take out a type
+  you've turned off, add `--off`.
+- **One reader for every try at a run.** `shared/kit_attempts.py` lists each time a run began on a day: when it started and ended, how it came
+  out, which release it ran on, and its own steps. It writes nothing. The mornings' timing and the check for missed runs both use it.
+- **`kit-tasks missed`** names an entry of `RUN_USEFUL` it can't use, and so does the catch-up, once.
+- **`kit-update` and files of your own in the clone.** A file git doesn't have no longer stops an update: it's left as it is, and named. One
+  the update would write over still stops it, even one git ignores, and nothing is changed.
+- **The PPM Express service's audit log** records the address that connected, and believes `X-Forwarded-For` only from a proxy you named. On
+  OpenShift that means the router's address until `PPMX_TRUSTED_PROXIES` is set.
+- **`kit-mcp-env --help`** says what it does with a variable set to nothing: it counts as not set, and the stored secret is used.
+- **The release check tells the truth here.** `kit-release check` runs the code checker at the version GitHub's job names (a ruff on the PATH,
+  or the copy uv keeps; it downloads nothing), and its stand-in for Windows uses Windows' own code page, so four tests that pass there no
+  longer fail here.
+
+### Fixed
+- **A deleted document's words** stayed in the library's search file after `kit-library` dropped it. They're cleared now.
+- **`kit-feedback remove-person --forget`** left the prep, review, and 360 pages about the person, and dropped the undo copies even when you
+  answered no. The pages go with the notes, and a no changes nothing.
+- **Team feedback in Kit's history.** `kit-feedback`'s folder has a `.gitignore` of its own now. In a Kit folder with git history and no ignore
+  list, the daily commit took the notes in. Notes already committed stay in that history.
+- **`kit-facts source`** read closed folders when it was given a folder above Kit's, and stopped with an error when a Word file was beside
+  the document.
+- **`kit-exceptions normal`** says how many exceptions it left out as only proposed or revoked, so its count and the list's agree.
+- A `kit-expiry` or `kit-lent` command run at the moment another was saving could take that save for one that had been stopped, and put the
+  old amounts back under it: a new renewal kept its date and lost its cost. A read now waits for the save to finish.
+- A save stopped part way is settled only once its list can be read. A damaged list used to end the recovery, with the wrong amounts left
+  behind it when the list was put back.
+- `kit-expiry move --yes`, stopped part way, no longer leaves a copy of the costs outside the closed folder once the move is done.
+- **A second report for the same month.** `kit-author royalties import` replaces only the totals the new report has, and lists what it replaced
+  and what it kept. A report of page reads alone used to take the month's sales with it.
+- **Two projects' minutes with one name.** `kit-decisions` tells them apart by their folders, so the second project's decisions are drafted.
+  An older ADR that recorded only a file's name is matched by its project or its title. A project folder with a space in its name no longer
+  has its decisions drafted again on every run.
+- **The consent agenda by section** keeps a section for discussion when any role has returned it, one that isn't on the Required line included.
+- **The hour that comes twice.** Calendar times in that autumn hour were an hour late in London, Paris, Berlin, Sydney, and others. They're right
+  now, as is a time the clocks skip in spring.
+- **A damaged file isn't read as an empty one.** `kit-coverage` (its month-by-month history), `kit-wins` (what it has taken), and
+  `kit-imposter` (the ones caught) stop and leave the file as it was, and an imposter is still named. `kit-expiry` goes on without its
+  saved lookups when they can't be read, where the list, the brief, and the check all stopped.
+- **A stopped run and the one after it** are kept apart. A test run's end is no longer taken for the end of a run that stopped, an earlier
+  try's steps aren't shown as the later one's, and another run's time limit isn't put down to the morning.
+- **One bad time in `RUN_USEFUL`** (09:75, say) no longer stops the missed-run check for every run: that run keeps its usual time, and the
+  others keep theirs.
+- **A task ticked in Outlook** stays until the to-do is checked off here, on the Mac and on Windows, as in Apple Reminders since 1.9.11. A
+  separator character in a task's name no longer breaks the sync on the Mac.
+- **`kitmail read` on Windows** opens nothing when the account in the id isn't there any more, and never a message kept in an account you've
+  left out.
+- **A run that failed on Windows** is recorded as failed. Claude's exit code was lost inside its job, and the log said 0.
+- **A resend** from the delivery's own record alone leaves the usual copy of what went (`briefs/resent-...`).
+- **The budget and usage-limit notices** aren't sent again by the next skipped run when the first may have gone.
+- **Two runs that end together (Mac).** One that waits three minutes for the other leaves the alerts, the history, and the dashboard to the
+  next run, and says so in the log. It used to go on beside it.
+- **`BRIEF_PREP_LIMIT`**, mistyped, gives the weekly review its own 900 seconds and not the morning's 220.
+- **Texting Kit.** A reply waiting to go isn't dropped for the time Kit was paused, and one that's a day old says its date. A damaged list of
+  codes is said in the log and kept. `kit-textback once` beside the watcher does nothing and says so. A question Claude couldn't be started
+  for leaves no temporary file.
+- **`kitmail` with both apps** says when it couldn't tell which accounts are in both, since a message may be listed twice, and two listings at
+  once no longer share a temporary file (Outlook alone too).
+- **A replay cut short.** `kit-replay` names the steps it never got to and ends as a failure. With no brief that day, its note goes in
+  `briefs/DATE-replay-note.md`, not in a brief made of nothing else.
+- **`kit-replay --resend`** goes by the day the run wrote down for a text kept without a delivery job, so one you opened and saved since can
+  still be sent.
+- **`kit-backup restore`** that stops part-way says how many files are in, leaves them, and gives the commands to start again.
+- **`kit-backup rehearse`** says apart a record that was damaged before the backup and deleted since; it no longer fails the rehearsal.
+- **`kit-retention dispose`** keeps both copies when the same file is disposed of twice in a day: the second gets -2 on its name.
+- **`kit-undo forget`** counts only the copies that are gone, and says what couldn't be deleted. When details are forgotten, a program still
+  running keeps its copies however long it has run.
+- **Team messages.** One file in the inbox that can't be read is passed over with a warning, and the rest are read. A message to several
+  Kits checks every inbox before it's published, so a clash sends nothing.
+- **The connector guard** logs a call's result even when its settings broke after the call was let through. The next call is still blocked.
+- **`kit-permissions explain`** says which settings file isn't the right shape, where it stopped with an error.
+- **An old release that wouldn't all delete** is still known as Kit's, so `kit-update` tries again.
+- **Smaller ones.** An interrupted model call leaves no output file behind; `kit-delegate` records any failure of a provider as one; and
+  `kit-ppmx actions` picks the same due field every time when two are used equally often.
+- **PPM Express, a change answered 503** isn't sent again: a proxy may say 503 after the change was taken, and a second one would make the
+  record twice. Kit says it couldn't confirm it and to check there.
+
+### Tests
+- `test_1912_guards.py` and `test_1912_guards_desks.py`: the walk, the readers, the door, and the summaries of about two dozen commands made again from
+  the rows they sum. `kit_listen.py` runs a command in a throwaway Kit and says what it opened, wrote, and started.
+- The tests that copy part of `shared/` copy `kit_door.py` too, and `test_small_ideas_197_desks2.py` expects cents where there are some.
+- tests/test_1912_ideas.py: seven changes to a list and its amounts, each killed before and after every rename and removal and read back by
+  another program; a save raced by another command; conflicts; a damaged list; a diagram's revisions in three formats; waits.
+- tests/test_1912_ideas_desks.py: what a car costs to keep.
+- `tests/test_1912_fixes.py`, `tests/test_1912_fixes_desks.py` (private). Changed because what it checked changed: `test_author.py` (a report for part of a
+  month no longer replaces the rest without `--whole`).
+- `tests/test_1912_runs.py`: each of the above against the old behaviour, with both runners (run.ps1 under PowerShell 7) and stand-ins for
+  Outlook, Messages, and Claude.
+- `test_1912_lows.py`: a case or more for each of these, all in throwaway Kits. `test_replay.py`'s case of a text from another day now has the
+  later run's own record, since that's what the date is read from.
+- `tests/test_1912_release.py`.
+
 ## [1.9.11] - 2026-12-28
 
 Nine more additions from the list made from the two reviews of 1.9.9, and what an overnight review of the code found, each finding

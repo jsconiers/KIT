@@ -115,8 +115,9 @@ def main(argv):
     if argv[0] == "forget" and len(argv) == 2:
         if argv[1] == "all":
             n = ku.prune(KIT, days=-1)
-            print(f"Dropped {n}.")
-            return 0
+            left = len(ku.kept(KIT))
+            print(f"Dropped {n}." + (f" {left} couldn't be deleted and {'is' if left == 1 else 'are'} still in {ku.folder(KIT)}." if left else ""))
+            return 1 if left else 0
         e = find(rows, argv[1])
         if not e:
             print(f"kit-undo: no {argv[1]}", file=sys.stderr)
@@ -124,6 +125,10 @@ def main(argv):
         import shutil
         for p in e["parts"]:
             shutil.rmtree(os.path.join(ku.folder(KIT), p), ignore_errors=True)
+        left = [p for p in e["parts"] if os.path.exists(os.path.join(ku.folder(KIT), p))]
+        if left:
+            print(f"kit-undo: the copies from {e['what']} couldn't all be deleted; what's left is in {ku.folder(KIT)}: {', '.join(left)}", file=sys.stderr)
+            return 1
         print(f"Dropped the copies from {e['what']}.")
         return 0
     typed = " ".join(argv).lower()

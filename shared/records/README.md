@@ -128,14 +128,18 @@ square brackets: `- [payments-upgrade] Firewall change approved`.
 kit=~/Claude/Agents/kit/.install/shared
 python3 $kit/bin/kit-publish --dry-run           # list what would be written
 python3 $kit/bin/kit-publish                     # write new and changed records
-python3 $kit/bin/kit-publish --prune             # also remove records this run no longer produces
+python3 $kit/bin/kit-publish --prune             # also remove records whose source is gone
+python3 $kit/bin/kit-publish --prune --off       # also remove every record of a type you've turned off
 python3 $kit/bin/kit-publish --types all --dry-run   # preview every type, whatever sharing.md says
 python3 $kit/team_dashboard.py --source DIR --source DIR2 --open
 ```
 
 kit-publish is idempotent: a second run with the same input changes no file. Records that are no
-longer produced (the source is gone, the lesson was untagged, the type was turned off) are
-reported as stale, and removed with `--prune`. A blocked record's earlier clean copy is kept until
+longer produced (the source is gone, the lesson was untagged) are reported as stale, and removed
+with `--prune`. It takes only from what the run collected: records of a type left out by `--types`
+or turned off in `sharing.md`, records from a library or a register that couldn't be read, and
+records under a legal hold stay, and the run says how many. `--prune --off` also removes the types
+the Publish line has turned off. A blocked record's earlier clean copy is kept until
 you fix the source.
 
 ## Messages and trust between Kits

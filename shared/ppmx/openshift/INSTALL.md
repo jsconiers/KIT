@@ -147,6 +147,9 @@ All in `shared/ppmx/openshift/`. Nothing here holds a token.
   - `PPMX_WRITES`: `"on"` offers the create and update tools; `"off"` makes a read-only service.
   - `PPMX_ALLOWED_ORIGINS`: leave empty. Claude Code and other MCP clients don't send a browser origin;
     a browser page that should call the server needs its origin listed here.
+  - `PPMX_TRUSTED_PROXIES`: the network your cluster's routers connect from (ask the platform team). Every
+    call reaches the service through a router, so while this is empty the audit lines carry the router's
+    address and not the caller's. Name only the routers: any address here is believed about who called.
   - `PPMX_WORK_MAX_PROJECTS` and `PPMX_WORK_SECONDS` (25 and 30) bound `list_my_work`, which scans projects
     for the caller's tasks and deliverables: keep the seconds well under the route's and gunicorn's
     60-second timeouts, and the projects within what the rate allows (each costs one or two requests).

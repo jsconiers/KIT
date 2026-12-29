@@ -9,6 +9,7 @@ AppleScript instead. Same operations, same two-list model, same data:
     complete(list_name, ids)    -> marks those items complete, once Kit has filed them
     mirror(desired_items, list) -> creates missing, updates due dates, removes items no longer
                                    desired, and returns the titles completed in Outlook
+    clear_done(list_name)       -> deletes those completed ones, once Kit has checked them off
 
   - "Kit Inbox"    a pull list: anything you add there becomes one of your to-dos at the next
                    sync (start it with "Kit:" to give it to Kit).
@@ -52,6 +53,17 @@ on kitFolder(folderName, create)
     return missing value
 end kitFolder
 
+-- A title with a separator in it (characters 28 to 31) would break its record, and the sync with it (1.9.12).
+on clean(t)
+    set was to AppleScript's text item delimiters
+    set AppleScript's text item delimiters to {character id 28, character id 29, character id 30, character id 31}
+    set parts to text items of (t as text)
+    set AppleScript's text item delimiters to " "
+    set t to parts as text
+    set AppleScript's text item delimiters to was
+    return t
+end clean
+
 on mkDate(y, m, d, h)
     set t to current date
     set day of t to 1
@@ -81,7 +93,7 @@ on run argv
         repeat with t in (tasks of f)
             set isDone to "0"
             if todo flag of t is completed then set isDone to "1"
-            set out to out & (id of t) & us & (name of t) & us & isDone & us & my ymd(due date of t) & rs
+            set out to out & (id of t) & us & my clean(name of t) & us & isDone & us & my ymd(due date of t) & rs
         end repeat
     end tell
     return out
@@ -116,7 +128,7 @@ on run argv
 end run
 '''
 
-# argv: folder name, task id, action (complete | delete | due), y, m, d.
+# argv: folder name, task id, action (complete | delete | clear | due), y, m, d. "clear" deletes it only while it's still completed.
 AS_UPDATE = AS_COMMON + r'''
 on run argv
     if application "Microsoft Outlook" is not running then error "Outlook is not running" number 1001
@@ -127,12 +139,15 @@ on run argv
     tell application "Microsoft Outlook"
         -- Only ever act on a task inside Kit's own folder.
         set hits to (tasks of f whose id is wantId)
+        if act is "clear" and (count of hits) is 0 then return "ok"
         if (count of hits) is 0 then error "task not in Kit folder" number 1003
         set t to item 1 of hits
         if act is "complete" then
             set todo flag of t to completed
         else if act is "delete" then
             delete t
+        else if act is "clear" then
+            if todo flag of t is completed then delete t
         else if act is "due" then
             set dueAt to my mkDate((item 4 of argv) as integer, (item 5 of argv) as integer, (item 6 of argv) as integer, ''' + str(REMINDER_HOUR) + r''')
             set due date of t to dueAt
@@ -237,17 +252,14 @@ class OutlookTasksMacBackend:
 
     def mirror(self, desired_items, list_name):
         """Reconcile `list_name` to `desired_items` ([{"title", "due": ISO date or None}]) and
-        return the titles completed in Outlook. Completed tasks are deleted and reported; missing
-        ones are created; a changed due date is updated (a desired item with no due date leaves
+        return the titles completed in Outlook. Completed tasks are reported and stay until clear_done();
+        missing ones are created; a changed due date is updated (a desired item with no due date leaves
         an existing one alone); open tasks no longer desired are deleted."""
-        done, have = [], {}
+        done, have, self.ticked = [], {}, []
         for t in self.list_tasks(list_name):
             if t["done"]:
                 done.append(t["name"])
-                try:
-                    self.delete_task(list_name, t["id"])
-                except RuntimeError:
-                    pass
+                self.ticked.append(t["id"])
             else:
                 have[t["name"]] = t
         keep = set()
@@ -257,6 +269,8 @@ class OutlookTasksMacBackend:
             want = dt.date.fromisoformat(w["due"]) if w.get("due") else None
             t = have.get(title)
             try:
+                if t is None and title in done:
+                    continue                       # completed there: the sync checks it off, and it isn't made again
                 if t is None:
                     self.create_task(list_name, title, want)
                 elif want and t["due"] != want:
@@ -270,6 +284,21 @@ class OutlookTasksMacBackend:
                 except RuntimeError:
                     pass
         return done
+
+    def clear_done(self, list_name):
+        """Delete the completed tasks the last mirror() named, now that Kit has checked them off (1.9.12: the mirror
+        deleted them first, so a sync that stopped part-way lost the tick). Tries them all, then raises if any failed."""
+        ids, self.ticked = getattr(self, "ticked", []), []
+        gone, failed = [], []
+        for task_id in ids:
+            try:
+                self._update(list_name, task_id, "clear")
+                gone.append(task_id)
+            except RuntimeError as ex:
+                failed.append(str(ex))
+        if failed:
+            raise RuntimeError(f"{len(failed)} of {len(ids)} completed task(s) not cleared: {failed[0]}")
+        return gone
 
 
 if __name__ == "__main__":

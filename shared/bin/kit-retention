@@ -36,7 +36,7 @@ project "all" holds everything. Holds are kept in memory/context/legal-holds.jso
 brief and the dashboard list them.
 
 Disposal moves files to <holding_dir>/<date>/..., keeping their folders, so a mistake is undone by
-moving them back. Empty the holding folder yourself once the disposal is confirmed under your
+moving them back. A second file with the same name and path that day gets -2 on its name (1.9.12). Empty the holding folder yourself once the disposal is confirmed under your
 policy. Kit's history (.git), its install folder, and the retention files themselves are never
 eligible. Note that older versions stay in Kit's local git history; the policy owner should say
 whether that history needs the same treatment.
@@ -162,6 +162,15 @@ def cmd_report():
     return 0
 
 
+def free(dest):
+    """DEST, or with -2, -3 on its name when something is held there already (1.9.12, No. 25: the first copy was replaced)."""
+    out, n = dest, 1
+    while os.path.lexists(out):
+        n += 1
+        out = dest.with_name(f"{dest.stem}-{n}{dest.suffix}")
+    return out
+
+
 def cmd_dispose(yes):
     try:
         import kit_undo
@@ -189,7 +198,7 @@ def cmd_dispose(yes):
         tag = "kit" if pathlib.Path(item["root"]) == KIT else pathlib.Path(item["root"]).name
         dest = dest_root / tag / item["rel"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dest))
+        shutil.move(str(src), str(free(dest)))
         moved += 1
     log = holding_dir(cfg) / "LOG.md"
     log.parent.mkdir(parents=True, exist_ok=True)

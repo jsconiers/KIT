@@ -12,7 +12,8 @@ own token and PPM Express permissions allow. Answers are cached per caller, neve
 PPMX_WRITES=off makes the whole server read-only. The audit log (standard error, one JSON line per
 message) records who (a one-way hash of the token), which method and tool, the argument names (not their
 values), the outcome, rows returned, the time taken, and for a change, its kind, the record's ID, and the
-field names sent.
+field names sent. The address is the one that connected; X-Forwarded-For is believed only from a proxy named in
+PPMX_TRUSTED_PROXIES (none unless set), since any caller can send that header.
 
   POST /mcp     MCP messages (one, or a batch)
   GET  /healthz the process is up
@@ -20,6 +21,7 @@ field names sent.
   GET  /mcp     405: the server sends no messages of its own, so there's no stream to open
 """
 import datetime
+import ipaddress
 import json
 import sys
 import time
@@ -54,11 +56,35 @@ def caller_token(environ):
     return token, ""
 
 
+def caller_address(environ, proxies):
+    """The caller's address for the audit log: the one that connected, or when that's a proxy in PROXIES, the last address in
+    X-Forwarded-For that isn't one of them. What stands before it was written by the caller (1.9.12)."""
+    def address(text):
+        try:
+            a = ipaddress.ip_address(text.strip())
+        except ValueError:
+            return None
+        return getattr(a, "ipv4_mapped", None) or a
+    peer = (environ.get("REMOTE_ADDR") or "").strip()
+    at = address(peer)
+    known = at is not None and any(at in net for net in proxies)
+    for hop in reversed((environ.get("HTTP_X_FORWARDED_FOR") or "").split(",") if known else []):
+        got = address(hop)
+        if got is None:
+            break
+        at = got
+        if not any(got in net for net in proxies):
+            break
+    return str(at) if at is not None else peer
+
+
 def make_app(settings=None, client=None, log=None):
     settings = settings or Settings()
     client = client or Client(settings)
     tables = load_codes(settings.codes_file)          # a bad codes file stops the server at start
     log = log or stderr_log
+    if settings.bad_proxies:
+        print(f"ppmx: PPMX_TRUSTED_PROXIES: not an address or a network, so not trusted: {', '.join(settings.bad_proxies)}", file=sys.stderr, flush=True)
 
     def respond(start_response, status, body=None, extra=()):
         data = b"" if body is None else json.dumps(body, ensure_ascii=False, default=str).encode("utf-8")
@@ -117,7 +143,7 @@ def make_app(settings=None, client=None, log=None):
         dispatcher = Dispatcher(lambda t: Context(client, settings, tables, t, hint=hint), writes=settings.writes)
         who = f"u:{token_key(token)[:12]}" if token else "-"
         rid = (environ.get("HTTP_X_REQUEST_ID") or uuid.uuid4().hex[:12])[:64]
-        ip = (environ.get("HTTP_X_FORWARDED_FOR") or environ.get("REMOTE_ADDR") or "").split(",")[0].strip()
+        ip = caller_address(environ, settings.trusted_proxies)
         replies = []
         for m in (msg if isinstance(msg, list) else [msg]):
             facts, started = {}, time.monotonic()

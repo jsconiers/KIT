@@ -60,6 +60,9 @@ non-blocking error and let the call through. The other events just stop, unlogge
 Every record carries the call's tool_use_id when Claude Code supplies one, so kit-audit can pair a
 call with its result exactly.
 
+A call that was let through has its result logged even when the settings broke in between (1.9.12): in the
+audit_dir they still name, else the usual folder, with guard_error saying so.
+
 Each event becomes one line in <audit_dir>/connectors-YYYY-MM.jsonl. Inputs are logged with any
 field that looks like a credential redacted.
 
@@ -103,6 +106,26 @@ def load_config():
     cfg["deny_tools"] = list(cfg.get("deny_tools") or [])
     cfg["audit_dir"] = os.path.expanduser(cfg.get("audit_dir") or "~/Claude/Agents/kit/audit")
     return cfg
+
+
+def log_config(entry):
+    """The settings for logging what already happened (1.9.12, No. 9). Settings that broke since the call was let through stop the
+    next call, never the record of this one: it goes where they still say, else to the usual folder, and ENTRY says why."""
+    try:
+        return load_config()
+    except Exception as e:  # noqa: BLE001 - whatever is wrong with the settings, the result is logged
+        entry["guard_error"] = f"the guard's settings can't be used ({type(e).__name__})"
+        print(f"connector-guard: the settings can't be used ({e}); the {entry['event']} is logged without them", file=sys.stderr)
+    where = None
+    try:
+        with open(CONFIG, encoding="utf-8-sig", errors="replace") as f:
+            m = re.search(r'"audit_dir"\s*:\s*("(?:[^"\\]|\\.)*")', f.read())
+        where = json.loads(m.group(1)).strip() if m else None
+    except (OSError, ValueError):
+        pass
+    where = os.path.expanduser(where or "~/Claude/Agents/kit/audit")
+    return {"audit_dir": where if os.path.isabs(where) else os.path.expanduser("~/Claude/Agents/kit/audit"),
+            "allowed_servers": [], "allow_tools": [], "deny_tools": []}
 
 
 def redact(value):
@@ -414,7 +437,9 @@ def related(f1, f2):
 
 def run_of(rec):
     """The agent run a record belongs to: Claude Code's agent_id for a subagent (each run has its own), else the
-    session and the agent's name, a stop record ending that run."""
+    session and the agent's name, a stop record ending that run. A subagent that's resumed goes on with the same conversation, so a
+    stop doesn't end a run with an agent_id: if it comes back under the same id its earlier queries still count, and under a new one
+    it starts clean (1.9.12, No. 10: Claude Code's documents don't say which, and the check is right either way)."""
     if rec.get("agent_id"):
         return (rec.get("session"), rec.get("agent_id"), "")
     return (rec.get("session"), "", rec.get("agent") or "")
@@ -589,7 +614,7 @@ def main(event, agent, raw):
         whole = table_total(resp)
         if whole is not None:
             entry["table_total"] = whole
-        cfg = load_config()
+        cfg = log_config(entry)
         why = match = None
         if not entry["is_error"] and split(tool)[0]:
             rows = row_count(resp)
@@ -611,10 +636,10 @@ def main(event, agent, raw):
                      is_interrupt=bool(data.get("is_interrupt")))
         if data.get("duration_ms") is not None:
             entry["duration_ms"] = data.get("duration_ms")
-        write_log(load_config(), entry)
+        write_log(log_config(entry), entry)
     elif event == "stop":
         entry.pop("tool")
-        write_log(load_config(), entry)
+        write_log(log_config(entry), entry)
 
 
 if __name__ == "__main__":

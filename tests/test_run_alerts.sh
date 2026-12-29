@@ -274,7 +274,7 @@ if command -v zsh >/dev/null && command -v perl >/dev/null; then
   cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$M2/"
   python3 "$HERE/tests/kitbase.py" copy "$K2/.install" shared/morning/run_alerts.py shared/morning/connector_health.py      # each with what it loads (1.9.9)
   cp "$HERE/shared/bin/kit-reliability" "$HERE/shared/bin/kit-cost" "$HERE/shared/bin/todo" "$K2/.install/shared/bin/"
-  cp "$HERE/shared/kit_queue.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs,lock,shown,reliability}.py "$HERE/shared/kit_permissions.py" "$K2/.install/shared/"
+  cp "$HERE/shared/kit_queue.py" "$HERE"/shared/kit_{save,door,logs,day,mdtable,closed,runconfig,args,read,costs,lock,shown,reliability}.py "$HERE/shared/kit_permissions.py" "$K2/.install/shared/"
   printf 'OWNER_NAME="Alex"\nOUTLOOK_CHECK="off"\nCONNECTOR_CHECK="off"\nDEGRADED_MODE="off"\nRETRY_ON="off"\n' > "$M2/config"
   printf '# Queue\n\n## Alex\n\n## Kit\n\n## Waiting on others\n\n## Done\n' > "$K2/QUEUE.md"
   cat > "$S/h2/.local/bin/claude" <<EOF
@@ -304,7 +304,7 @@ if command -v pwsh >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
   mkdir -p "$M3" "$K3/.install/shared/bin" "$K3/.install/logs" "$K3/briefs" "$S/b3"
   cp "$M2/prompt.md" "$M2/prompt-worklist.md" "$M3/"
   python3 "$HERE/tests/kitbase.py" copy "$K3/.install" shared/morning/run_alerts.py shared/morning/connector_health.py
-  cp "$K2/.install/shared/bin/kit-reliability" "$K2/.install/shared/bin/kit-cost" "$K2/.install/shared/bin/todo" "$K3/.install/shared/bin/"; cp "$HERE/shared/kit_queue.py" "$HERE"/shared/kit_{save,logs,day,mdtable,closed,runconfig,args,read,costs,lock,shown,reliability}.py "$HERE/shared/kit_permissions.py" "$K3/.install/shared/"
+  cp "$K2/.install/shared/bin/kit-reliability" "$K2/.install/shared/bin/kit-cost" "$K2/.install/shared/bin/todo" "$K3/.install/shared/bin/"; cp "$HERE/shared/kit_queue.py" "$HERE"/shared/kit_{save,door,logs,day,mdtable,closed,runconfig,args,read,costs,lock,shown,reliability}.py "$HERE/shared/kit_permissions.py" "$K3/.install/shared/"
   # run.ps1 takes CONNECTION_CHECK from the config alone, so it's turned off there: no test asks a real address (1.9.9).
   printf 'OWNER_NAME="Alex"\nCONNECTOR_CHECK="off"\nCONNECTION_CHECK="off"\nDEGRADED_MODE="off"\nRETRY_ON="off"\nDELIVERY="local"\n' > "$M3/config"
   printf '# Queue\n\n## Alex\n\n## Kit\n\n## Waiting on others\n\n## Done\n' > "$K3/QUEUE.md"

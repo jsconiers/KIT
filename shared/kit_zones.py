@@ -33,13 +33,7 @@ def _ruled(name):
     spring, autumn = (("20070311", "3;BYDAY=2SU"), ("20071104", "11;BYDAY=1SU")) if rule == "us" else (("20070325", "3;BYDAY=-1SU"), ("20071028", "10;BYDAY=-1SU"))
     sign = lambda h: f"{'-' if h < 0 else '+'}{abs(h):02d}00"  # noqa: E731
     part = lambda kind, when, frm, to: {"_kind": kind, "DTSTART": f"{when[0]}T{at(frm)}", "RRULE": f"FREQ=YEARLY;BYMONTH={when[1]}", "TZOFFSETFROM": sign(frm), "TZOFFSETTO": sign(to)}  # noqa: E731
-
-    class Zone(kit_ics.RuleZone):
-        def fromutc(self, d):                              # by the last change before that moment, so the hour that comes twice is right near UTC too
-            u = d.replace(tzinfo=None)
-            past = [(t - p["from"], p["to"]) for y in (u.year - 1, u.year) for t, p in self.onsets(y) if t - p["from"] <= u]
-            return (u + (max(past, key=lambda x: x[0])[1] if past else self.std)).replace(tzinfo=self)
-    return Zone(name, [part("DAYLIGHT", spring, std, day), part("STANDARD", autumn, day, std)])
+    return kit_ics.RuleZone(name, [part("DAYLIGHT", spring, std, day), part("STANDARD", autumn, day, std)])
 
 
 def full(name):

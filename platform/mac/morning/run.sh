@@ -198,6 +198,9 @@ deliver() {
   rm -f "$LOGDIR/.sending-$MODE"
   return $drc
 }
+# A notice that's sent once: done when it went, and when it may have (exit 3: Messages didn't answer in time), so the next skipped
+# run doesn't text it again (1.9.12). One that didn't go is tried again.
+notice_once() { deliver "$1" nobrief >> "$LOG" 2>&1; local nrc=$?; [ $nrc -eq 0 ] || [ $nrc -eq 3 ]; }
 # A text that didn't go is kept for kit-replay --resend with its work and personal versions beside it (1.8.10:
 # briefs/unsent-MODE-work.txt and -personal.txt), so a resend gives each side its own text, as the run would have:
 # deliver.py finds them next to briefs/unsent-MODE.txt. A text that went clears all three.
@@ -362,7 +365,7 @@ if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
     step_rec budget failed "kit-cost gave no answer (exit $COST_RC)"
     if [ "$MODE" != "replay" ] && [ ! -f "$LOGDIR/$TODAY.cost-check-notice" ]; then
       echo "Kit · Budget: the budget check itself failed (kit-cost gave no answer, exit $COST_RC), so Kit can't tell whether this month's budget is used up. Runs go ahead meanwhile. See: kit-cost" > "$LOGDIR/cost-check-notice.txt"
-      deliver "$LOGDIR/cost-check-notice.txt" nobrief >> "$LOG" 2>&1 && touch "$LOGDIR/$TODAY.cost-check-notice"
+      notice_once "$LOGDIR/cost-check-notice.txt" && touch "$LOGDIR/$TODAY.cost-check-notice"
     fi
     COST_LEVEL="ok" ;;
   esac
@@ -372,7 +375,7 @@ if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
     step_rec "$SELF_STEP" skipped "$COST_PCT of the monthly budget used"
     if [ "$MODE" != "replay" ] && [ ! -f "$LOGDIR/$TODAY.cost-notice" ]; then
       echo "Kit · Budget: $COST_PCT of this month's budget is used, so Kit skipped its $MODE run. The morning brief still runs. See: kit-cost" > "$LOGDIR/cost-notice.txt"
-      deliver "$LOGDIR/cost-notice.txt" nobrief >> "$LOG" 2>&1 && touch "$LOGDIR/$TODAY.cost-notice"
+      notice_once "$LOGDIR/cost-notice.txt" && touch "$LOGDIR/$TODAY.cost-notice"
     fi
     run_alerts --only cost
     exit 0
@@ -386,7 +389,7 @@ limit_notice() {
   [ "$MODE" = "replay" ] && return 0   # kit-replay reports it in the session
   [ -f "$LOGDIR/usage-limit-notified" ] && return 0
   python3 "$LIMITS" notice > "$LOGDIR/usage-limit-notice.txt" 2>> "$LOG"
-  [ -s "$LOGDIR/usage-limit-notice.txt" ] && deliver "$LOGDIR/usage-limit-notice.txt" nobrief >> "$LOG" 2>&1 \
+  [ -s "$LOGDIR/usage-limit-notice.txt" ] && notice_once "$LOGDIR/usage-limit-notice.txt" \
     && date > "$LOGDIR/usage-limit-notified"
 }
 if [ -z "$RESEND" ] && [ "${USAGE_LIMIT_GUARD:-on}" != "off" ] && [ -f "$LIMITS" ]; then
@@ -541,8 +544,15 @@ finish() {
   fi
 
   # Two runs can end together (1.9.3): the alerts, the history, and the dashboard are one run's at a time.
+  # When the other is still at it after three minutes, this one leaves them to the next run and says so (1.9.12: it went on beside it).
   local endfd
-  [ -n "$LOCK_GUARD_OK" ] && : >> "$LOGDIR/.run.end.guard" 2>/dev/null && zsystem flock -t 180 -f endfd "$LOGDIR/.run.end.guard" 2>/dev/null
+  if [ -n "$LOCK_GUARD_OK" ]; then
+    : >> "$LOGDIR/.run.end.guard" 2>/dev/null
+    if ! zsystem flock -t "${KIT_TEST_END_WAIT:-180}" -f endfd "$LOGDIR/.run.end.guard" 2>/dev/null; then
+      echo "== $(date) $MODE: another run was still finishing, so the alerts, the history, and the dashboard are left to the next run" >> "$LOG"
+      exit 0
+    fi
+  fi
   # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
   run_alerts
 
@@ -715,7 +725,7 @@ if [ -n "$RESEND" ]; then
   else
     if [ -f "briefs/unsent-$RR.job.json" ]; then
       # The run's delivery job (1.8.41): its frozen texts, to the sides that never went, the same from every door.
-      dargs=(--mode "$RR" --resend "briefs/unsent-$RR.job.json")
+      dargs=(--mode "$RR" --resend "briefs/unsent-$RR.job.json" --keep-sent "briefs/resent-$RR-$RD")
       [ "${KIT_REPLAY_UNCERTAIN:-}" = "1" ] && dargs+=(--include-uncertain)
     else
       dargs=(--mode "$RR" --text "$U"); [ -f "$RB" ] && dargs+=(--brief "$RB")
@@ -889,7 +899,8 @@ if [[ "$MODE" = (morning|weekly) ]] && [ -f "$KIT/.install/shared/bin/kit-briefp
   BP_TEST=(); [ -n "$TEST" ] && BP_TEST=(--test)
   # Its own limit, and 30 seconds more before this one stops it (1.9.2: it was 240 for the weekly review too, whose
   # sections may take 10 minutes, and one that ran over took every later one with it).
-  BP_LIMIT=${BRIEF_PREP_LIMIT:-$([ "$MODE" = "weekly" ] && echo 900 || echo 220)}; [[ "$BP_LIMIT" == <30-7200> ]] || BP_LIMIT=220
+  BP_LIMIT=${BRIEF_PREP_LIMIT:-$([ "$MODE" = "weekly" ] && echo 900 || echo 220)}
+  [[ "$BP_LIMIT" == <30-7200> ]] || BP_LIMIT=$([ "$MODE" = "weekly" ] && echo 900 || echo 220)   # a mistyped one is the run's own (1.9.12)
   BP_LIMIT=$((BP_LIMIT + 60))
   perl -e 'alarm shift; exec @ARGV' "$BP_LIMIT" python3 "$KIT/.install/shared/bin/kit-briefprep" before "$MODE" "${BP_TEST[@]}" \
     >> "$LOG" 2>&1 || true

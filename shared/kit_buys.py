@@ -25,8 +25,7 @@ def setting(key, default):
     return kit_runconfig.at(kd.CONFIG, key, default)
 
 
-def usd(n):
-    return f"-${-n:,.0f}" if n < 0 else f"${n:,.0f}"
+usd = desk.usd
 
 
 # ------------------------------------------------------------------ a big purchase waits

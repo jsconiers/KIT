@@ -314,6 +314,10 @@ def watch():
     global _run
     if _run is not None or not hasattr(sys, "addaudithook"):
         return
+    if os.environ.get("KIT_READ_ONLY"):
+        import kit_door
+        if kit_door.on():                                  # read-only (1.9.12): there's nothing to keep a copy of
+            return
     kit = _kit()
     if not os.path.isdir(os.path.join(kit, ".install")) or _setting(kit, "UNDO", "on").lower() == "off":
         return
@@ -380,10 +384,17 @@ def forget(*prefixes, kit=None, holding=(), names=False):
     return stuck
 
 
-def _gone(pid):
+def _gone(pid, name, old):
+    """Whether the program that kept the copies in NAME has ended: its number isn't running, or belongs to one that started after
+    it (1.9.12, No. 19: it went by age, so one that ran past 6 hours lost its copies). When the computer won't say when that one
+    started, OLD decides."""
     try:
         import kit_runs
-        return not kit_runs.alive(pid)
+        if not kit_runs.alive(pid):
+            return True
+        began = dt.datetime.strptime(name.rpartition("-")[0], "%Y%m%d-%H%M%S%f").timestamp()
+        when = kit_runs._program(pid)[0]
+        return old if when is None else when > began + kit_runs.SLACK
     except Exception:  # noqa: BLE001 - quiet: when it can't be told, the copies are a stopped run's
         return True
 
@@ -399,10 +410,10 @@ def forget_orphans(holding, kit=None):
             continue
         pid = name.rpartition("-")[2]
         try:
-            fresh = time.time() - os.stat(d).st_mtime < 6 * 3600
+            old = time.time() - os.stat(d).st_mtime >= 6 * 3600
         except OSError:
             continue
-        if fresh and pid.isdigit() and int(pid) != os.getpid() and not _gone(pid):
+        if pid.isdigit() and int(pid) != os.getpid() and not _gone(pid, name, old):
             continue
         for f in os.listdir(d):
             if os.path.isfile(os.path.join(d, f)) and _has(os.path.join(d, f), words):
@@ -582,12 +593,19 @@ def _drop_local(top, names):
             continue
 
 
+def kept(kit=None):
+    """The folders of copies there are now."""
+    top = folder(kit)
+    return [n for n in os.listdir(top) if re.fullmatch(r"\d{8}-\d{12}-\d+", n)] if os.path.isdir(top) else []
+
+
 def prune(kit=None, days=None, keep=KEEP):
+    """Drop the copies past their days or their number. Returns how many are gone, not how many were tried (1.9.12, No. 21)."""
     top = folder(kit)
     if not os.path.isdir(top):
         return 0
     days = days if days is not None else int(_setting(str(kit or _kit()), "UNDO_DAYS", "14") or 14)
-    names = sorted((n for n in os.listdir(top) if re.fullmatch(r"\d{8}-\d{12}-\d+", n)), reverse=True)
+    names = sorted(kept(kit), reverse=True)
     floor = (dt.datetime.now() - dt.timedelta(days=days)).strftime("%Y%m%d-%H%M%S")
     n = 0
     _drop_local(top, names)
@@ -596,5 +614,5 @@ def prune(kit=None, days=None, keep=KEEP):
             and not os.path.exists(os.path.join(top, name, "entry.json"))
         if stale:
             shutil.rmtree(os.path.join(top, name), ignore_errors=True)
-            n += 1
+            n += not os.path.exists(os.path.join(top, name))
     return n

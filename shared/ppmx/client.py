@@ -66,7 +66,8 @@ UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 ENTITY = re.compile(r"^[A-Za-z]{1,40}$")
 TOKEN = re.compile(r"^[\x21-\x7e]{8,4096}$")        # printable, no spaces: nothing that could split a header
 RETRY_STATUS = {429, 502, 503, 504}
-WRITE_RETRY_STATUS = {429, 503}                      # PPM Express said it didn't take the request
+# 429 says the request wasn't taken. A 503 may come from a proxy after PPM Express took it, so a write isn't sent again (1.9.12).
+WRITE_RETRY_STATUS = {429}
 MAX_BODY = 262144                                    # the largest create or update this client sends
 MAX_REPLY = 16 * 1048576
 CACHE_ENTRIES = 1000

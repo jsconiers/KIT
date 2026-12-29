@@ -103,27 +103,29 @@ def ask_claude(prompt, mode, allowed=(), deny=None, model=None, timeout=600, cwd
     fd, out_path = tempfile.mkstemp(prefix=f"kit-{mode}-", suffix=".json")
     os.close(fd)
     started = time.time()
-    try:
-        with open(out_path, "w", encoding="utf-8") as f:
-            feed = {"input": prompt} if prompt_stdin else {"stdin": subprocess.DEVNULL}
-            r = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                               timeout=timeout, cwd=str(cwd or KIT), env=environment(), **feed)
-        rc = r.returncode
-        err = (r.stderr or "").strip()
-    except subprocess.TimeoutExpired:
-        rc, err = 142, "time limit"
-    except OSError as e:                                  # claude isn't installed, or isn't on the PATH
-        rc, err = 127, str(e)
-    raw = pathlib.Path(out_path).read_text(encoding="utf-8", errors="replace")
-    if COST.exists():
-        args = [sys.executable, str(COST), "record", "--mode", mode, "--rc", str(rc), "--json-file", out_path]
-        if log:
-            args += ["--log", str(log)]
+    try:                                                  # its output goes however this ends, Ctrl-C too (1.9.12, No. 92)
         try:
-            subprocess.run(args, capture_output=True, timeout=30)
-        except (OSError, subprocess.SubprocessError):
-            pass
-    os.unlink(out_path)
+            with open(out_path, "w", encoding="utf-8") as f:
+                feed = {"input": prompt} if prompt_stdin else {"stdin": subprocess.DEVNULL}
+                r = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                   timeout=timeout, cwd=str(cwd or KIT), env=environment(), **feed)
+            rc = r.returncode
+            err = (r.stderr or "").strip()
+        except subprocess.TimeoutExpired:
+            rc, err = 142, "time limit"
+        except OSError as e:                                  # claude isn't installed, or isn't on the PATH
+            rc, err = 127, str(e)
+        raw = pathlib.Path(out_path).read_text(encoding="utf-8", errors="replace")
+        if COST.exists():
+            args = [sys.executable, str(COST), "record", "--mode", mode, "--rc", str(rc), "--json-file", out_path]
+            if log:
+                args += ["--log", str(log)]
+            try:
+                subprocess.run(args, capture_output=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                pass
+    finally:
+        os.unlink(out_path)
     try:
         text = (json.loads(raw).get("result") or "").strip()
     except ValueError:

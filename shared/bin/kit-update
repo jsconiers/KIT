@@ -34,8 +34,9 @@
                                         run leaves it where it is, and this lists every one still waiting, with how to say yes
 
 It works on the repo clone (~/KIT, or KIT_REPO if set) and never pushes. It stops, changing
-nothing, when the clone has uncommitted changes, or has commits GitHub doesn't (send those first
-with kit-patch). The one exception is a patch GitHub has already applied: if one of GitHub's
+nothing, when the clone has uncommitted changes, has a file git doesn't know that the update would write
+over (any other such file is left alone and named; 1.9.12), or has commits GitHub doesn't (send those
+first with kit-patch). The one exception is a patch GitHub has already applied: if one of GitHub's
 commits has exactly the clone's files, or differs from them only in binary files (the Word and PDF
 documents rebuilt when a patch is published), the clone moves onto GitHub's main anyway, as
 `kit-patch --sync` would. The binary files that differ are named, and the clone's own versions stay
@@ -189,14 +190,57 @@ def install_state(ref="HEAD"):
     return "other", f"the install is from {have[:7]}, not the clone's {head[:7]}"
 
 
+def names(*args):
+    """The file names a git command prints with -z."""
+    r = subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, timeout=60)
+    if r.returncode != 0:
+        sys.exit(f"kit-update: git {' '.join(args)} failed: {r.stderr.decode('utf-8', 'replace').strip()}")
+    return [os.fsdecode(n) for n in r.stdout.split(b"\0") if n]
+
+
+def in_the_way():
+    """Files in the clone git doesn't have that moving to GitHub's main would write over: git's own reset does it without a word,
+    and its merge too when the file is an ignored one."""
+    new = names("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", "origin/main")
+    going = names("diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", "HEAD", "origin/main") if new else []
+    same = {}
+    for g in going:
+        same.setdefault(g.casefold(), []).append(REPO / g)
+    out = []
+    for n in new:
+        p = REPO / n
+        for q in [p] + [x for x in p.parents if REPO in x.parents]:
+            if not os.path.lexists(q) or q != p and q.is_dir() and not q.is_symlink():
+                continue
+            rel = q.relative_to(REPO).as_posix()
+            if q.is_dir() and not q.is_symlink():                 # a folder where a file is to go: only what git doesn't have in it
+                out += names("--literal-pathspecs", "ls-files", "--others", "-z", "--", rel)
+            elif not any(os.path.lexists(g) and os.path.samestat(os.lstat(g), os.lstat(q)) for g in same.get(rel.casefold(), [])):
+                out.append(rel)                                   # (one git has and is taking away, as when only a name's case changes, isn't)
+    return sorted(set(out))
+
+
+def said(files, most=5):
+    return ", ".join(files[:most]) + (f", and {len(files) - most} more" if len(files) > most else "")
+
+
 def plan():
     """Work out what an update would do. Returns (action, detail); action is one of
     'current', 'reinstall', 'fast-forward', 'landed', 'stop'."""
     if not (REPO / ".git").exists():
         return "stop", f"{REPO} isn't a git repo (set KIT_REPO to your clone)"
-    if git("status", "--porcelain"):
+    if git("status", "--porcelain", "--untracked-files=no"):      # a file git doesn't have is no change to one it has (1.9.12, No. 66)
         return "stop", f"{REPO} has uncommitted changes; commit or stash them first"
     git("fetch", "--quiet", "origin", timeout=120)
+    action, detail = _moving()
+    clash = in_the_way() if action in ("fast-forward", "landed") else []
+    if clash:
+        return "stop", f"{REPO} has files of its own that the update would write over: {said(clash)}. Move them somewhere else first; nothing was changed"
+    return action, detail
+
+
+def _moving():
+    """plan()'s answer from the commits alone, once GitHub's are fetched."""
     ahead = git("rev-list", "origin/main..HEAD").split()
     behind = git("rev-list", "--reverse", "HEAD..origin/main").split()
     if not ahead and not behind:
@@ -541,6 +585,16 @@ def remove_release(d):
     """Delete a release folder, only when it sits directly in RELEASES and isn't a link."""
     d = pathlib.Path(d)
     if d.is_symlink() or d.resolve().parent != RELEASES.resolve():
+        return False
+    try:                                       # its marker goes last (1.9.12, No. 63), so what's left of one is still known as Kit's, and tried again
+        for p in d.iterdir():
+            if p.is_dir() and not p.is_symlink():
+                shutil.rmtree(p, ignore_errors=True)
+            elif p.name != MARKER:
+                p.unlink()
+        if any(p.name != MARKER for p in d.iterdir()):
+            return False
+    except OSError:
         return False
     shutil.rmtree(d, ignore_errors=True)
     return not d.exists()
@@ -1200,6 +1254,10 @@ def main(argv):
         return 1
     if action == "current" and not args.reinstall:
         return 0
+    stray = names("ls-files", "--others", "--exclude-standard", "-z")
+    if stray:
+        print(f"kit-update: the clone has {len(stray)} file{'s' if len(stray) != 1 else ''} git doesn't have, left as {'they are' if len(stray) != 1 else 'it is'}: "
+              f"{said(stray)}. The installer copies whole folders, so one in a folder of Kit's code is copied with it")
     moving = action in ("fast-forward", "landed")
     hold = None
     if moving and not args.reinstall:

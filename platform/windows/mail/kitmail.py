@@ -324,13 +324,15 @@ def cmd_read(namespace, exclude, msg_id):
         if account_name(acc) == name:
             account = acc
             break
-    if account is not None:
-        if is_excluded(account_name(account), account_emails(account), exclude):
-            fail("That account is off-limits.")
+    if account is None:   # no account to check against the exclude list, so nothing is opened (1.9.12)
+        fail("No Outlook account matches that id, so the message wasn't opened. The account may have been renamed or "
+             "removed. Run kitmail inbox and use an id from that list.")
+    if is_excluded(account_name(account), account_emails(account), exclude):
+        fail("That account is off-limits.")
 
     item = None
     store_id = None
-    box = inbox_of(namespace, account) if account is not None else None
+    box = inbox_of(namespace, account)
     if box is not None:
         store_id = store_id_of(box)
     try:
@@ -340,6 +342,15 @@ def cmd_read(namespace, exclude, msg_id):
             item = namespace.GetItemFromID(entry_id)
     except Exception as exc:
         fail("Could not open that message: " + str(exc))
+    # An id that names an account kitmail reads can still open a message kept in one it doesn't.
+    found = store_id_of(getattr(item, "Parent", None))
+    if found and found != store_id:
+        for i in range(1, accounts.Count + 1):
+            acc = accounts.Item(i)
+            if is_excluded(account_name(acc), account_emails(acc), exclude):
+                theirs = inbox_of(namespace, acc)
+                if theirs is not None and store_id_of(theirs) == found:
+                    fail("That account is off-limits.")
 
     to_addrs = []
     try:

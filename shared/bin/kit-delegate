@@ -62,15 +62,13 @@ def delegate(profile, task, data_class="internal", system=None, kit=None):
     sys_prompt = system or ("You are a careful assistant doing one bounded task for an architect. "
                             "Answer the task directly and briefly. Don't ask questions back.")
     start = time.time()
-    rc = 0
+    rc = 1                                              # until there's an answer, whatever stops it (1.9.12, No. 93)
     res = None
     try:
         res = client.complete(choice["model"], sys_prompt, [{"role": "user", "content": task}],
                               tools=None, max_output=MAX_OUTPUT)
-        return res.text, choice
-    except kit_providers.ProviderError:
-        rc = 1
-        raise
+        text, rc = res.text, 0
+        return text, choice
     finally:
         kit_usage.record("delegate", choice, res.usage if res else {}, rc=rc,
                          duration_ms=int((time.time() - start) * 1000), kit=kit)

@@ -15,6 +15,12 @@
   kit-privacy amounts [--json] amounts kept anywhere else (1.9.11): every file outside money/ with an amount in it, the field,
                                and how many, so you can move each or leave it on purpose. It opens your files to count them,
                                shows no amount, and changes nothing
+  kit-privacy follow [--json]  follow a made-up name (1.9.12): it goes into a throwaway Kit, through the desks, the pages, the undo, the
+                               backup and the rest; every place it reaches is named, with whether it may be there and whether it's
+                               gone once the record is taken out and its keep period is over. About half a minute; your records aren't opened
+  kit-privacy readers [COMMAND | FOLDER | --run [--all]] [--json]
+                               who may read a closed folder (1.9.12), and why. --run asks every command in throwaway Kits and names
+                               any that read one it has no reason to: a couple of minutes, and more with --all, every way the tests know
   kit-privacy brief            for the weekly review: only what needs a look
   kit-privacy --json           the map as data
 
@@ -65,6 +71,14 @@ def main(argv):
         import kit_amountplaces
         import kit_desk
         return kit_desk.call("kit-privacy", lambda a: kit_amountplaces.cmd(KIT, a), argv[1:])
+    if cmd in ("follow", "readers"):          # 1.9.12: a made-up name followed, and who reads a closed folder
+        import importlib
+
+        import kit_desk
+        import kit_undo
+        kit_undo.none("it works in throwaway Kits")
+        part = importlib.import_module(f"kit_{cmd}")           # by name: the brief's section needs none of what they import
+        return kit_desk.call("kit-privacy", lambda a: part.cmd(a, pathlib.Path(__file__).resolve().parents[2]), argv[1:])
     if cmd == "declare":
         if len(argv) < 3 or argv[2] not in kit_audience.AUDIENCES:
             print(f"kit-privacy declare PLACE AUDIENCE [WHAT...] (an audience is one of {', '.join(kit_audience.AUDIENCES)})")
