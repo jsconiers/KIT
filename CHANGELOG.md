@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.9.11] - 2026-12-28
 
 Nine more additions from the list made from the two reviews of 1.9.9, and what an overnight review of the code found, each finding
 checked against the code before it was fixed.
