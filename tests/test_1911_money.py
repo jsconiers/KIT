@@ -5,7 +5,6 @@ data in throwaway Kits; the only model is a fake server on this computer.
 Run: python3 tests/test_1911_money.py
 """
 import atexit
-import datetime as dt
 import json
 import os
 import pathlib

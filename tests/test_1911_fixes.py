@@ -12,7 +12,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import types
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "shared"))

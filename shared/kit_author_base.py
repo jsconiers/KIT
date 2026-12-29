@@ -1,6 +1,5 @@
 """kit_author_base: what every part of the author's desk shares: its files, dates, and money (kit-author, in parts since 1.9.0). Its commands and files are kit-author's."""
 import datetime as dt
-import json
 import os
 import pathlib
 import re

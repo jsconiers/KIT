@@ -8,9 +8,6 @@ The records: proofreaders (proofs), readers' comments (concerns), the advance re
 (rights), places that said yes (outreach), complimentary copies (courtesy), and those you add. What people knew and lent isn't in any
 of them, so add is for that.
 """
-import json
-import re
-
 from kit_author_base import DIR, Fail, fmt, jload, opt, setting, slug, today, write
 from kit_author_books import books, find_book
 from kit_author_extras import desk, flag, keep
