@@ -502,7 +502,11 @@ if sys.platform == "darwin" and shutil.which("zsh"):
     s = (REPO / "platform/mac/mail/kitmail").read_text(encoding="utf-8")
     part = s[s.index('if [ "${1:-}" = "draft" ]; then\n  hasbody=0'):s.index("# inbox: the quick way first")]
     sh = put(TMP / "late.zsh", 'bodyf=""\n' + part + 'print -r -- "$@"\n')
-    late = subprocess.run(["zsh", "-c", f"(sleep 1.5; echo hello) | KITMAIL_STDIN_WAIT=0.3 zsh {sh} draft --to a@example.com --subject Hi"], capture_output=True, text=True, timeout=30)
+    # the words are held back until it has answered, so a slow computer can't have them arrive in time
+    p = subprocess.Popen(["zsh", str(sh), "draft", "--to", "a@example.com", "--subject", "Hi"], env=dict(os.environ, KITMAIL_STDIN_WAIT="0.3"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    late = subprocess.CompletedProcess(p.args, 0, p.stdout.read(), p.stderr.read())
+    p.stdin.close()
+    p.wait(30)
     fine = subprocess.run(["zsh", str(sh), "draft", "--to", "a@example.com", "--subject", "Hi"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     ok("has no body" in late.stderr and not fine.stderr, "kitmail: a draft that opens without the words piped to it says so", (late, fine))
 
