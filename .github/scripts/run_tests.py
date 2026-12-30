@@ -173,7 +173,9 @@ def unsigned(env):
         n = int(env.get("GIT_CONFIG_COUNT") or 0)
     except ValueError:
         n = 0
-    out = {"GIT_CONFIG_COUNT": str(n + 2)}
+    # With no email set anywhere, git looks up this computer's own name to make one up, whenever it clones, fetches or changes branch.
+    # Where the computer doesn't list its own name, that asks the network (some of GitHub's don't). A repository's own setting still wins.
+    out = {"GIT_CONFIG_COUNT": str(n + 2), "EMAIL": env.get("EMAIL") or "tests@example.com"}
     for i, key in enumerate(("commit.gpgsign", "tag.gpgsign")):
         out[f"GIT_CONFIG_KEY_{n + i}"], out[f"GIT_CONFIG_VALUE_{n + i}"] = key, "false"
     return out
