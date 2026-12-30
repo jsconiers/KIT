@@ -15,6 +15,7 @@ import io
 import json
 import os
 import pathlib
+import platform
 import random
 import re
 import secrets
@@ -200,6 +201,7 @@ NOT = ["hello", "kitchen sink", "Kit's run didn't finish", "Kit \u00b7 Mon 05-Oc
 
 @contextlib.contextmanager
 def stand_ins(world):
+    platform.processor()          # some Pythons start uname to answer this, once: that's Python's own program, and not one of Kit's
     real = subprocess.run, time.time, secrets.choice, dt.datetime, dt.date, time.sleep
     dice = random.Random(7)
     subprocess.run, time.time, secrets.choice = world.run, lambda: CLOCK[0], lambda s: s[dice.randrange(len(s))]

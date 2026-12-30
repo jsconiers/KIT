@@ -156,9 +156,9 @@ def run(repo, ref="HEAD", quick=False, only=(), say=print):
         n = len(re.findall(r"(?m)^ok\b", r.stdout))
         did(what, r, f"{n} files in {round((time.monotonic() - t0) / 60)} min")
     try:
-        r = subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(clone)], capture_output=True, text=True, env=clean_env(home))
+        r = subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(clone)], capture_output=True, text=True, env=clean_env(home, EMAIL="tests@example.com"))   # with no email git makes one up, and may ask the network this computer's name
         if r.returncode == 0:
-            r = subprocess.run(["git", "-C", str(clone), "checkout", "-q", commit], capture_output=True, text=True, env=clean_env(home))
+            r = subprocess.run(["git", "-C", str(clone), "checkout", "-q", commit], capture_output=True, text=True, env=clean_env(home, EMAIL="tests@example.com"))
         if r.returncode:
             raise ValueError(f"a clean copy couldn't be made: {r.stderr.strip()[:200]}")
         py = sys.executable

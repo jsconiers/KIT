@@ -187,6 +187,17 @@ time.sleep(60)
             ok(len(left(k)) == 1, "killed dead, it leaves a copy", left(k))
             plain(k, "kit-lent", "list")
             ok(not left(k), "which the next try takes away", left(k))
+    if os.name != "nt":                                   # the signal given to a helper's thread, as a system may: the main one still acts on it
+        code = ("import kit_try, os, signal, sys, threading, time\n"
+                "def late():\n    time.sleep(3)\n    signal.pthread_kill(threading.get_ident(), signal.SIGTERM)\n"
+                "threading.Thread(target=late, daemon=True).start()\nsys.exit(kit_try.main(['kit-slow'], sys.argv[1], sys.argv[2]))")
+        p = subprocess.Popen([sys.executable, "-c", code, str(k.kit / ".install"), str(k.kit)], env=dict(env, PYTHONPATH=str(REPO / "shared")), stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", start_new_session=True)
+        try:
+            p.communicate(timeout=45)                     # the command itself takes 60 s
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+        ok(p.returncode == 130 and not left(k), "a stop signal that lands on a helper's thread stops it too", (p.returncode, left(k)))
     ok(held(k) == was, "and none of that changed a record", differ(was, held(k)))
     # a Python that won't take the hold
     code = "import kit_try, sys\nkit_try.SITE = 'pass'\nsys.exit(kit_try.main(['todo', 'Unheld'], sys.argv[1], sys.argv[2]))"
@@ -305,7 +316,8 @@ with kit_listen.Kit(REPO, day="2026-12-29") as k:         # a Tuesday
         r = k.run(["kit-preview", "stop", "V2", "--forget"], on="2027-01-06")
         ok(r[0] == 0 and not (k.kit / ".install/state/trials/V2").exists(), "and stops when it's told", r[:3])
     now = {x: v for x, v in held(k).items() if x in installed}
-    ok(now == installed, "nothing was installed", differ(installed, now))
+    waits = "Claude/Agents/kit/.install/logs/lock-waits.jsonl"        # a slow computer's: which command waited for another
+    ok({**now, waits: ""} == {**installed, waits: ""}, "nothing was installed", differ(installed, now))
     ok(not left(k), "no copy is left", left(k))
 
 # ---- odd requests: one plain line, from the one place every command starts at

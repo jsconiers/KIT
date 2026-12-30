@@ -76,11 +76,13 @@ try:
     git("add", "-A")
     git("commit", "-qm", "one")
     for asleep, want in ((7200, True), (0, False)):
-        clock, real_run, said = Clock(), rc.subprocess.run, []
+        clock, real_run, said, copies = Clock(), rc.subprocess.run, [], []
 
-        def run(cmd, *x, _asleep=asleep, **k):
+        def run(cmd, *x, _asleep=asleep, _copies=copies, **k):
             if any("checks.py" in str(c) for c in cmd):
                 clock.go(30, _asleep)
+            if "clone" in cmd or "checkout" in cmd:
+                _copies.append((k.get("env") or {}).get("EMAIL"))
             return real_run(cmd, *x, **k)
         rc.time, rc.subprocess.run = clock, run
         try:
@@ -90,6 +92,7 @@ try:
         row = [d for w, s, d in out["rows"] if w == "checks" and s == "FAILED"]
         ok(len(row) == 1 and ("slept 120 min" in row[0] and "again before you believe it" in row[0]) == want and not out["ok"],
            "a part that failed in a sleep says to run it again, and still counts as failed" if want else "and one that failed awake says nothing of sleep", out["rows"])
+        ok(len(copies) == 2 and all(copies), "git is given an email, so it doesn't ask the network this computer's name to make one up", copies)
         ok(not any("slept" in d for w, _s, d in out["rows"] if w == "files"), "the part before it isn't blamed", out["rows"])
 
     # kit-release: the scan's range ends at the commit, whatever the tag says by then.

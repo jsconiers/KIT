@@ -387,7 +387,12 @@ def run(install, kit, words, out=None, err=None):
         readers = [threading.Thread(target=_through, args=(s, k, pairs), daemon=True) for s, k in ((child.stdout, out), (child.stderr, err))]
         for t in readers:
             t.start()
-        code = child.wait()
+        code = None
+        while code is None:                               # in short waits: a signal the system gives to one of the readers' threads is acted on
+            try:                                          # by this one only once it's back from waiting
+                code = child.wait(1)
+            except subprocess.TimeoutExpired:
+                pass
         for t in readers:
             t.join(10)
         rows, no, pages = compare(kit, box, was, live), [], root / "refused.pages"
