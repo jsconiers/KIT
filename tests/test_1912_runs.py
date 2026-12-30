@@ -350,7 +350,7 @@ def both_apps():
     other.write_text("another listing, half written")
     with contextlib.redirect_stdout(io.StringIO()):
         kb.show([{"app": "mail", "id": "a|1", "from": "Sam", "subject": "Hi", "received": "2026-12-28 09:00"}], True)
-    ok(other.exists() and json.loads(kb.LAST.read_text()) == {"1": ["mail", "a|1"]} and oct(kb.LAST.stat().st_mode & 0o777) == "0o600",
+    ok(other.exists() and json.loads(kb.LAST.read_text()) == {"1": ["mail", "a|1"]} and (os.name == "nt" or oct(kb.LAST.stat().st_mode & 0o777) == "0o600"),
        "two listings at once don't share a temporary file", list(kb.LAST.parent.iterdir()))
 
 
@@ -390,6 +390,8 @@ class Runner:
         self.bin.mkdir(parents=True)
         self.tool("claude", 'cat > /dev/null 2>&1 < /dev/null\n[ -n "$FAKE_FAIL" ] && { echo \'{"type":"result","is_error":true,"total_cost_usd":0.01,"usage":{}}\'; exit 3; }\necho "Kit test" > "$KIT_DIR/briefs/worklist-text.txt"\n'
                             'echo \'{"type":"result","result":"done","total_cost_usd":0.01,"usage":{}}\'\n')
+        if os.name == "nt":                                # a script PowerShell finds by its name, as npm's own claude is there
+            (self.bin / "claude.ps1").write_text('if ($env:FAKE_FAIL) { \'{"type":"result","is_error":true,"total_cost_usd":0.01,"usage":{}}\'; exit 3 }\n', encoding="utf-8")
         self.tool("python", f'exec "{sys.executable}" "$@"\n')
         self.plan, self.log = self.home / "plan.json", self.home / "sent.jsonl"
         self.sends(personal=True, work=True)
@@ -412,7 +414,7 @@ class Runner:
     def run(self, mode, timeout=240, **env):
         e = {x: v for x, v in os.environ.items() if not x.startswith("KIT_") and x.lower() not in ("https_proxy", "http_proxy")}
         e.update(HOME=str(self.home), USERPROFILE=str(self.home), KIT_DIR=str(self.kit), STUB_PLAN=str(self.plan), STUB_LOG=str(self.log), PYTHONDONTWRITEBYTECODE="1",
-                 PATH=f"{self.bin}:{os.environ['PATH']}", **env)
+                 PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", **env)
         cmd = ["zsh", str(REPO / "platform/mac/morning/run.sh"), mode] if self.kind == "run.sh" else ["pwsh", "-NoProfile", "-File", str(REPO / "platform/windows/morning/run.ps1"), mode]
         try:
             return subprocess.run(cmd, capture_output=True, text=True, env=e, cwd=str(self.kit), timeout=timeout, stdin=subprocess.DEVNULL).returncode
@@ -431,6 +433,9 @@ def runner(kind):
     rows = [json.loads(x) for x in (logs / "cost.jsonl").read_text().splitlines()] if (logs / "cost.jsonl").exists() else []
     ok("end worklist rc=3" in r.logtext() and [x.get("rc") for x in rows if x.get("mode") == "worklist"][-1:] == [3],
        f"{kind}: a claude that fails is recorded as failed, with its own code", (r.logtext()[-500:], rows))
+    if os.name == "nt":
+        print(f"ok   skipped on Windows: the rest of {kind}'s cases (their stand-ins are the Mac's; PowerShell runs them there)")
+        return r
     # A notice that may have gone: Messages didn't answer in time.
     r.conf(CONF + 'COST_BUDGET_MONTHLY="1"\n')
     (logs / "cost.jsonl").write_text(json.dumps({"date": f"{TODAY[:7]}-01T08:00:00", "mode": "morning", "cost_usd": 96}) + "\n")

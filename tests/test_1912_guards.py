@@ -150,7 +150,7 @@ with kit_listen.Kit(REPO) as k:
     k.run(["kit-library", "index"])
     was = held(k)
     for words in (["todo", "Call the plumber"], ["kit-dates", "add", "Quim Marsh", "1980-12-20"], ["kit-lent", "out", "Rake", "--to", "Sam"], ["kit-errands", "place", "add", "the shop", "--hours", "Mon-Fri 9:00-17:00"], ["kit-touch", "add", "Quim", "--every", "30d"], ["kit-backup"],
-                  ["kit-undo", "last", "--yes"], ["kit-library", "index"], ["kit-settings", "todos", "apple", "--force"], ["kit-feedback", "add-person", "Quim"], ["dashboard.py"]):
+                  ["kit-undo", "last", "--yes"], ["kit-library", "index"], ["kit-settings", "delivery", "outlook-drafts"], ["kit-feedback", "add-person", "Quim"], ["dashboard.py"]):
         r = k.run(words, KIT_READ_ONLY="1")
         now = held(k)
         ok(now == was and "nothing was changed" in r[2] and "Traceback" not in r[2], f"{words[0]} changes nothing, and says so", (r[:3], [x for x in set(now) | set(was) if now.get(x) != was.get(x)][:5]))
