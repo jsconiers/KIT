@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.9.13] - 2026-12-30
 
 Two ways to try something before it's done (any one command, and another version for a week), new checks and sheets for documents,
 projects, and books, the small faults the overnight review found that held up, and what the first real Windows computer to run Kit's schedule
