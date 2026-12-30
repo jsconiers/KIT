@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.9.12] - 2026-12-29
 
 What two reviews of the code left open: the nine findings of the overnight review rated medium when checked, the 29 low ones of
 the review of 1.9.9, and a few small faults found since. Three guards: where a record goes, who reads a closed folder, and a session that can
