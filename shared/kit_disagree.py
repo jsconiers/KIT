@@ -65,13 +65,17 @@ ASIDE = re.compile(r"\b(?:alternatives?|options?(?: considered| analysis)?|consi
 CLAUSE = re.compile(r"[;:()]|\bbut\b|\bwhile\b|\bwhereas\b")
 
 
+class Exact(float):
+    """A number that is only itself. A length of time close to another says the same thing; 99.9% and 99.99% are two answers (1.9.13)."""
+
+
 def _minutes(n, unit):
     u = unit.lower().rstrip("s") or "minute"
     return round(float(n) * UNIT_MIN.get(u, UNIT_MIN.get(u[:1], 1)), 4)
 
 
 def near(x, y):
-    return x == y or (isinstance(x, float) and isinstance(y, float) and abs(x - y) <= NEAR * max(abs(x), abs(y)))
+    return x == y or (isinstance(x, float) and isinstance(y, float) and not isinstance(x, Exact) and not isinstance(y, Exact) and abs(x - y) <= NEAR * max(abs(x), abs(y)))
 
 
 def snap(v, seen):
@@ -201,14 +205,14 @@ def _values(subj, plain):
             unit = re.sub(r"(?i)^(?:hrs?|h)$", "hours", re.sub(r"(?i)^mins?$", "minutes", re.sub(r"(?i)^secs?$", "seconds", m.group(2))))
             out.append((m.start(), _minutes(m.group(1), m.group(2)), f"{m.group(1)} {unit}"))
     elif kind == "pct":
-        out += [(m.start(), float(m.group(1)), f"{float(m.group(1)):g}%") for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)", plain, re.I)]
+        out += [(m.start(), Exact(m.group(1)), f"{float(m.group(1)):g}%") for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)", plain, re.I)]
     elif kind == "count":
         stem = re.escape(re.sub(r"s$", "", subj["unit"]))
         for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)\s*-?\s*" + stem + r"(?:s|es)?\b", plain, re.I):
-            n = float(m.group(1).replace(",", ""))
+            n = Exact(m.group(1).replace(",", ""))
             out.append((m.start(), n, f"{n:g} {subj['unit']}"))
     elif kind == "number":
-        out += [(m.start(), float(m.group(1).replace(",", "")), m.group(1)) for m in re.finditer(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?![\w%]|\.\d)", plain)]
+        out += [(m.start(), Exact(m.group(1).replace(",", "")), m.group(1)) for m in re.finditer(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?![\w%]|\.\d)", plain)]
     elif kind == "clock":
         m = ALWAYS.search(plain)
         if m:
@@ -295,9 +299,9 @@ def facts(blocks, own=()):
                     unit = re.sub(r"(?i)^(?:hrs?|h)$", "hours", re.sub(r"(?i)^mins?$", "minutes", re.sub(r"(?i)^secs?$", "seconds", g[1])))
                     add(name, _minutes(g[0], g[1]), f"{g[0]} {unit}", where, s)
                 elif kind == "pct":
-                    add(name, float(g[0]), f"{float(g[0]):g}%", where, s)
+                    add(name, Exact(g[0]), f"{float(g[0]):g}%", where, s)
                 else:
-                    add(name, float(g[0]), g[0], where, s)
+                    add(name, Exact(g[0]), g[0], where, s)
         for v, shown in hours_in(plain):
             add("support hours", v, shown, where, s)
         for m in list(REGION.finditer(plain)) + list(PLACE.finditer(plain)):

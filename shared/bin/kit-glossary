@@ -660,6 +660,19 @@ def refill_table(tbl, rows, w):
     return tbl[:trs[head_n - 1][1]] + "".join(built) + tbl[trs[-1][1]:], len(trs) - head_n
 
 
+def control_table(x, kid, w):
+    """The first table inside a content control (w:sdt), as children() gives one, or None."""
+    t, a, b = kid
+    body = re.search(r"<" + w + r":sdtContent\b[^>]*(?<!/)>", x[a:b]) if t == w + ":sdt" else None
+    if not body:
+        return None
+    for k in children(x, a + body.end(), a + x[a:b].rindex(f"</{w}:sdtContent>"), w):
+        got = k if k[0] == w + ":tbl" else control_table(x, k, w)
+        if got:
+            return got
+    return None
+
+
 def insert_docx(src, dest, rows, heading_text):
     with zipfile.ZipFile(src) as z:
         names = [n for n in z.namelist() if not n.endswith("/")]
@@ -696,6 +709,8 @@ def insert_docx(src, dest, rows, heading_text):
                     end_idx = j
                     break
         tbl = next((k for k in kids[head_idx + 1:end_idx] if k[0] == w + ":tbl"), None)
+        if not tbl:                      # one inside a content control, which Word puts around a table (1.9.13): a second one was added under it
+            tbl = next((k for k in map(lambda k: control_table(x, k, w), kids[head_idx + 1:end_idx]) if k), None)
         if tbl:
             new, was = refill_table(x[tbl[1]:tbl[2]], rows, w)
             x = x[:tbl[1]] + new + x[tbl[2]:]

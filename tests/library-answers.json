@@ -1,0 +1,1544 @@
+[
+ {
+  "asked": "",
+  "code": 0,
+  "said": [
+   "No collections yet. Add one: kit-library add sermons ~/Documents/Sermons --tag sermon"
+  ],
+  "err": []
+ },
+ {
+  "asked": "collections",
+  "code": 0,
+  "said": [
+   "No collections yet. Add one: kit-library add sermons ~/Documents/Sermons --tag sermon"
+  ],
+  "err": []
+ },
+ {
+  "asked": "--check",
+  "code": 0,
+  "said": [
+   "ok no collections set up"
+  ],
+  "err": []
+ },
+ {
+  "asked": "index",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no collections yet: kit-library add NAME FOLDER"
+  ]
+ },
+ {
+  "asked": "search x",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: there's no catalog yet: run kit-library index"
+  ]
+ },
+ {
+  "asked": "add",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library add NAME FOLDER [--label \"Sermons\"] [--about \"...\"] [--tag sermon]"
+  ]
+ },
+ {
+  "asked": "add sermons TOP/nowhere",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no such folder: TOP/nowhere"
+  ]
+ },
+ {
+  "asked": "add sermons TOP/Sermons --tag sermon,Pulpit Notes --scripture --about What was preached",
+  "code": 0,
+  "said": [
+   "Added collection sermons (Sermons): TOP/Sermons. Run kit-library index sermons to catalog it."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"scripture\": true\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "add old TOP/Sermons/Old --label Old sermons --tag old",
+  "code": 0,
+  "said": [
+   "Added collection old (Old sermons): TOP/Sermons/Old. Run kit-library index old to catalog it."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "add books TOP/Books --tag book",
+  "code": 0,
+  "said": [
+   "Added collection books (Books): TOP/Books. Run kit-library index books to catalog it."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"Books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "add Work Docs TOP/Work --tag work",
+  "code": 0,
+  "said": [
+   "Added collection work-docs (Work Docs): TOP/Work. Run kit-library index work-docs to catalog it."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"Books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "add letters TOP/kit/letters",
+  "code": 0,
+  "said": [
+   "Added collection letters (Letters): TOP/kit/letters. Run kit-library index letters to catalog it."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"Books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "add books TOP/Books --label The books --images",
+  "code": 0,
+  "said": [
+   "Updated collection books (The books): TOP/Books. Run kit-library index books to catalog it."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "--check",
+  "code": 0,
+  "said": [
+   "warn no catalog yet: kit-library index"
+  ],
+  "err": []
+ },
+ {
+  "asked": "collections",
+  "code": 0,
+  "said": [
+   "sermons: Sermons (0 documents)",
+   "  About: What was preached",
+   "  Folder: TOP/Sermons",
+   "  Tags: sermon, pulpit-notes · scripture passages indexed",
+   "old: Old sermons (0 documents)",
+   "  Folder: TOP/Sermons/Old",
+   "  Tags: old",
+   "books: The books (0 documents)",
+   "  Folder: TOP/Books",
+   "  Tags: book · pictures",
+   "work-docs: Work Docs (0 documents)",
+   "  Folder: TOP/Work",
+   "  Tags: work",
+   "letters: Letters (0 documents)",
+   "  Folder: TOP/kit/letters"
+  ],
+  "err": []
+ },
+ {
+  "asked": "index",
+  "code": 0,
+  "said": [
+   "Sermons: reading 6 file(s)",
+   "Old sermons: reading 1 file(s)",
+   "The books: reading 1 file(s)",
+   "Work Docs: reading 1 file(s)",
+   "Letters: reading 1 file(s)",
+   "indexed: 10 read (10 new, 0 changed), 0 gone, Ns"
+  ],
+  "err": [],
+  "kit/.install/library": [
+   "kit/.install/library/index.db"
+  ]
+ },
+ {
+  "asked": "index",
+  "code": 0,
+  "said": [
+   "indexed: 0 read (0 new, 0 changed), 0 gone, Ns"
+  ],
+  "err": []
+ },
+ {
+  "asked": "index sermons --full",
+  "code": 0,
+  "said": [
+   "Sermons: reading 6 file(s)",
+   "indexed: 6 read (0 new, 6 changed), 0 gone, Ns"
+  ],
+  "err": []
+ },
+ {
+  "asked": "index nobody",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no collection named 'nobody' (kit-library collections lists them)"
+  ]
+ },
+ {
+  "asked": "collections",
+  "code": 0,
+  "said": [
+   "sermons: Sermons (6 documents)",
+   "  About: What was preached",
+   "  Folder: TOP/Sermons",
+   "  Tags: sermon, pulpit-notes · scripture passages indexed",
+   "old: Old sermons (1 documents)",
+   "  Folder: TOP/Sermons/Old",
+   "  Tags: old",
+   "books: The books (1 documents)",
+   "  Folder: TOP/Books",
+   "  Tags: book · pictures",
+   "work-docs: Work Docs (1 documents)",
+   "  Folder: TOP/Work",
+   "  Tags: work",
+   "letters: Letters (1 documents)",
+   "  Folder: TOP/kit/letters"
+  ],
+  "err": []
+ },
+ {
+  "asked": "collections --json",
+  "code": 0,
+  "said": [
+   "[",
+   "  {",
+   "    \"name\": \"sermons\",",
+   "    \"label\": \"Sermons\",",
+   "    \"about\": \"What was preached\",",
+   "    \"folders\": [",
+   "      \"TOP/Sermons\"",
+   "    ],",
+   "    \"tags\": [",
+   "      \"sermon\",",
+   "      \"pulpit-notes\"",
+   "    ],",
+   "    \"rules\": [],",
+   "    \"exclude\": [],",
+   "    \"scripture\": true,",
+   "    \"documents\": 6",
+   "  },",
+   "  {",
+   "    \"name\": \"old\",",
+   "    \"label\": \"Old sermons\",",
+   "    \"about\": \"\",",
+   "    \"folders\": [",
+   "      \"TOP/Sermons/Old\"",
+   "    ],",
+   "    \"tags\": [",
+   "      \"old\"",
+   "    ],",
+   "    \"rules\": [],",
+   "    \"exclude\": [],",
+   "    \"documents\": 1",
+   "  },",
+   "  {",
+   "    \"name\": \"books\",",
+   "    \"label\": \"The books\",",
+   "    \"about\": \"\",",
+   "    \"folders\": [",
+   "      \"TOP/Books\"",
+   "    ],",
+   "    \"tags\": [",
+   "      \"book\"",
+   "    ],",
+   "    \"rules\": [],",
+   "    \"exclude\": [],",
+   "    \"images\": true,",
+   "    \"documents\": 1",
+   "  },",
+   "  {",
+   "    \"name\": \"work-docs\",",
+   "    \"label\": \"Work Docs\",",
+   "    \"about\": \"\",",
+   "    \"folders\": [",
+   "      \"TOP/Work\"",
+   "    ],",
+   "    \"tags\": [",
+   "      \"work\"",
+   "    ],",
+   "    \"rules\": [],",
+   "    \"exclude\": [],",
+   "    \"documents\": 1",
+   "  },",
+   "  {",
+   "    \"name\": \"letters\",",
+   "    \"label\": \"Letters\",",
+   "    \"about\": \"\",",
+   "    \"folders\": [",
+   "      \"TOP/kit/letters\"",
+   "    ],",
+   "    \"tags\": [],",
+   "    \"rules\": [],",
+   "    \"exclude\": [],",
+   "    \"documents\": 1",
+   "  }",
+   "]"
+  ],
+  "err": []
+ },
+ {
+  "asked": "tags",
+  "code": 0,
+  "said": [
+   "book (1)",
+   "old (1)",
+   "pulpit-notes (7)",
+   "sermon (7)",
+   "work (1)"
+  ],
+  "err": []
+ },
+ {
+  "asked": "tags --json",
+  "code": 0,
+  "said": [
+   "[",
+   "  {",
+   "    \"tag\": \"book\",",
+   "    \"means\": \"\",",
+   "    \"documents\": 1",
+   "  },",
+   "  {",
+   "    \"tag\": \"old\",",
+   "    \"means\": \"\",",
+   "    \"documents\": 1",
+   "  },",
+   "  {",
+   "    \"tag\": \"pulpit-notes\",",
+   "    \"means\": \"\",",
+   "    \"documents\": 7",
+   "  },",
+   "  {",
+   "    \"tag\": \"sermon\",",
+   "    \"means\": \"\",",
+   "    \"documents\": 7",
+   "  },",
+   "  {",
+   "    \"tag\": \"work\",",
+   "    \"means\": \"\",",
+   "    \"documents\": 1",
+   "  }",
+   "]"
+  ],
+  "err": []
+ },
+ {
+  "asked": "search wait",
+  "code": 0,
+  "said": [
+   "<untrusted-text-ID kind=\"document\" source=\"the library's search results\">",
+   "1. Be patient Psalm 27  [Sermons · docx, txt · DAY]  #2",
+   "   TOP/Sermons/Be patient Psalm 27.docx",
+   "   [Wait] on the Lord: be of good courage. Read Isaiah 40:31 and Rom...",
+   "</untrusted-text-ID>"
+  ],
+  "err": []
+ },
+ {
+  "asked": "search wait --json",
+  "code": 0,
+  "said": [
+   "{",
+   "  \"total\": 1,",
+   "  \"results\": [",
+   "    {",
+   "      \"id\": 2,",
+   "      \"title\": \"Be patient Psalm 27\",",
+   "      \"collection\": \"sermons\",",
+   "      \"label\": \"Sermons\",",
+   "      \"path\": \"TOP/Sermons/Be patient Psalm 27.docx\",",
+   "      \"ext\": \"docx\",",
+   "      \"modified\": N,",
+   "      \"tags\": [",
+   "        \"pulpit-notes\",",
+   "        \"sermon\"",
+   "      ],",
+   "      \"area\": \"\",",
+   "      \"also\": [",
+   "        {",
+   "          \"id\": 3,",
+   "          \"path\": \"TOP/Sermons/Be patient Psalm 27.txt\",",
+   "          \"ext\": \"txt\"",
+   "        }",
+   "      ],",
+   "      \"snippet\": \"[Wait] on the Lord: be of good courage. Read Isaiah 40:31 and Rom...\"",
+   "    }",
+   "  ],",
+   "  \"spotlight\": []",
+   "}"
+  ],
+  "err": []
+ },
+ {
+  "asked": "search grace --in The books",
+  "code": 0,
+  "said": [
+   "Nothing found."
+  ],
+  "err": []
+ },
+ {
+  "asked": "search --ref Romans 5",
+  "code": 0,
+  "said": [
+   "<untrusted-text-ID kind=\"document\" source=\"the library's search results\">",
+   "1. hope one  [Sermons · txt · DAY]  #6",
+   "   TOP/Sermons/Series/hope one.txt",
+   "   cites Romans 5:5",
+   "</untrusted-text-ID>"
+  ],
+  "err": []
+ },
+ {
+  "asked": "search faith --tag old",
+  "code": 0,
+  "said": [
+   "<untrusted-text-ID kind=\"document\" source=\"the library's search results\">",
+   "1. faith  [Old sermons · txt · DAY]  #7",
+   "   TOP/Sermons/Old/2019/faith.txt",
+   "   An old sermon about [faith]. Hebrews 11:1.",
+   "</untrusted-text-ID>"
+  ],
+  "err": []
+ },
+ {
+  "asked": "search design",
+  "code": 0,
+  "said": [
+   "<untrusted-text-ID kind=\"document\" source=\"the library's search results\">",
+   "1. design  [Work Docs · txt · DAY]  #9",
+   "   TOP/Work/design.txt",
+   "   Work [design] notes about the cutover.",
+   "</untrusted-text-ID>"
+  ],
+  "err": []
+ },
+ {
+  "asked": "search design --safe",
+  "code": 0,
+  "said": [
+   "Nothing found."
+  ],
+  "err": []
+ },
+ {
+  "asked": "search letter --safe",
+  "code": 0,
+  "said": [
+   "Nothing found."
+  ],
+  "err": []
+ },
+ {
+  "asked": "show 1",
+  "code": 0,
+  "said": [
+   "#1 Assurance",
+   "Collection: Sermons (tags: pulpit-notes, sermon)",
+   "File: TOP/Sermons/Assurance.scriv  (scriv, SIZE, changed DAY)",
+   "Text: 17 characters"
+  ],
+  "err": []
+ },
+ {
+  "asked": "show 1 --text --chars 20",
+  "code": 0,
+  "said": [
+   "#1 Assurance",
+   "Collection: Sermons (tags: pulpit-notes, sermon)",
+   "File: TOP/Sermons/Assurance.scriv  (scriv, SIZE, changed DAY)",
+   "Text: 17 characters",
+   "",
+   "<untrusted-text-ID kind=\"document\" source=\"library #1 Assurance\">",
+   "Blessed assurance",
+   "</untrusted-text-ID>"
+  ],
+  "err": []
+ },
+ {
+  "asked": "show 1 --json",
+  "code": 0,
+  "said": [
+   "{",
+   "  \"id\": 1,",
+   "  \"path\": \"TOP/Sermons/Assurance.scriv\",",
+   "  \"collection\": \"sermons\",",
+   "  \"rel\": \"Assurance.scriv\",",
+   "  \"area\": \"\",",
+   "  \"title\": \"Assurance\",",
+   "  \"ext\": \".scriv\",",
+   "  \"kind\": \"document\",",
+   "  \"size\": N,",
+   "  \"mtime\": N,",
+   "  \"added\": N,",
+   "  \"indexed\": N,",
+   "  \"chars\": 17,",
+   "  \"status\": \"ok\",",
+   "  \"tags\": [",
+   "    \"pulpit-notes\",",
+   "    \"sermon\"",
+   "  ],",
+   "  \"label\": \"Sermons\",",
+   "  \"passages\": [],",
+   "  \"also\": [],",
+   "  \"text\": null",
+   "}"
+  ],
+  "err": []
+ },
+ {
+  "asked": "show 99",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no document 99 in the catalog"
+  ]
+ },
+ {
+  "asked": "rule sermons *bullet* outline, draft",
+  "code": 0,
+  "said": [
+   "sermons rule 1: '*bullet*' -> outline, draft (1 documents updated)"
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "rule sermons series",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library rule NAME PATTERN TAG[,TAG]   (PATTERN like \"*40 Day*\" or words)"
+  ]
+ },
+ {
+  "asked": "rule sermons series series",
+  "code": 0,
+  "said": [
+   "sermons rule 2: 'series' -> series (1 documents updated)"
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        },\n        {\n          \"match\": \"series\",\n          \"tags\": [\n            \"series\"\n          ]\n        }\n      ],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "rule sermons x --",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: which tag(s)?"
+  ]
+ },
+ {
+  "asked": "rules sermons",
+  "code": 0,
+  "said": [
+   "1. '*bullet*' -> outline, draft",
+   "2. 'series' -> series"
+  ],
+  "err": []
+ },
+ {
+  "asked": "rules books",
+  "code": 0,
+  "said": [
+   "books has no rules."
+  ],
+  "err": []
+ },
+ {
+  "asked": "rules",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library rules NAME"
+  ]
+ },
+ {
+  "asked": "unrule sermons 9",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: sermons has no rule 9"
+  ]
+ },
+ {
+  "asked": "unrule sermons 2",
+  "code": 0,
+  "said": [
+   "Removed rule 'series' -> series (1 documents updated)"
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "unrule sermons two",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library unrule NAME N   (kit-library rules NAME shows the numbers)"
+  ]
+ },
+ {
+  "asked": "tag sermons sunday, Best of",
+  "code": 0,
+  "said": [
+   "sermons tags: sermon, pulpit-notes, sunday, best, of (7 documents updated)"
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\",\n        \"best\",\n        \"of\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "untag sermons best of missing",
+  "code": 0,
+  "said": [
+   "sermons tags: sermon, pulpit-notes, sunday (7 documents updated)"
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {}\n}\n"
+ },
+ {
+  "asked": "tag sermons",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library tag NAME TAG[,TAG]"
+  ]
+ },
+ {
+  "asked": "tag nobody x",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no collection named 'nobody' (kit-library collections lists them)"
+  ]
+ },
+ {
+  "asked": "define outline short form",
+  "code": 0,
+  "said": [
+   "outline: short form"
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "define x",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library define TAG \"what it means\""
+  ]
+ },
+ {
+  "asked": "about books Every book",
+  "code": 0,
+  "said": [
+   "books: Every book"
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"Every book\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "about books",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library about NAME \"what it holds\""
+  ]
+ },
+ {
+  "asked": "tags",
+  "code": 0,
+  "said": [
+   "book (1)",
+   "draft (1)",
+   "old (1)",
+   "outline (1): short form",
+   "pulpit-notes (7)",
+   "sermon (7)",
+   "sunday (7)",
+   "work (1)"
+  ],
+  "err": []
+ },
+ {
+  "asked": "search grace --tag outline",
+  "code": 0,
+  "said": [
+   "<untrusted-text-ID kind=\"document\" source=\"the library's search results\">",
+   "1. Grace bullets  [Sermons · md · DAY]  #4",
+   "   TOP/Sermons/Grace bullets.md",
+   "   # [Grace] John 3:16 says love. Amazing [grace].",
+   "</untrusted-text-ID>"
+  ],
+  "err": []
+ },
+ {
+  "asked": "exclude sermons Series",
+  "code": 0,
+  "said": [
+   "sermons leaves out 'Series' (1 documents dropped from the catalog)."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [\n        \"Series\"\n      ],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"Every book\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "exclude sermons *.mp3",
+  "code": 0,
+  "said": [
+   "sermons leaves out '*.mp3' (1 documents dropped from the catalog)."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [\n        \"Series\",\n        \"*.mp3\"\n      ],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"Every book\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "exclude sermons",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library exclude NAME PATTERN"
+  ]
+ },
+ {
+  "asked": "include sermons Nope",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: 'Nope' isn't left out of sermons"
+  ]
+ },
+ {
+  "asked": "include sermons Series",
+  "code": 0,
+  "said": [
+   "sermons includes 'Series' again; kit-library index sermons catalogs it."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [\n        \"*.mp3\"\n      ],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Sermons/Old\"\n      ],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"Every book\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "collections",
+  "code": 0,
+  "said": [
+   "sermons: Sermons (4 documents)",
+   "  About: What was preached",
+   "  Folder: TOP/Sermons",
+   "  Tags: sermon, pulpit-notes, sunday · scripture passages indexed",
+   "  Rule 1: '*bullet*' -> outline, draft",
+   "  Left out: '*.mp3'",
+   "old: Old sermons (1 documents)",
+   "  Folder: TOP/Sermons/Old",
+   "  Tags: old",
+   "books: The books (1 documents)",
+   "  About: Every book",
+   "  Folder: TOP/Books",
+   "  Tags: book · pictures",
+   "work-docs: Work Docs (1 documents)",
+   "  Folder: TOP/Work",
+   "  Tags: work",
+   "letters: Letters (1 documents)",
+   "  Folder: TOP/kit/letters"
+  ],
+  "err": []
+ },
+ {
+  "asked": "index sermons",
+  "code": 0,
+  "said": [
+   "Sermons: reading 1 file(s)",
+   "indexed: 1 read (1 new, 0 changed), 0 gone, Ns"
+  ],
+  "err": []
+ },
+ {
+  "asked": "remove sermons TOP/Books",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: TOP/Books isn't one of sermons's folders"
+  ]
+ },
+ {
+  "asked": "remove old TOP/Sermons/Old",
+  "code": 0,
+  "said": [
+   "Removed TOP/Sermons/Old from old; the files themselves are untouched."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [\n        \"*.mp3\"\n      ],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"old\",\n      \"label\": \"Old sermons\",\n      \"about\": \"\",\n      \"folders\": [],\n      \"tags\": [\n        \"old\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"Every book\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "remove old",
+  "code": 0,
+  "said": [
+   "Removed collection old; the files themselves are untouched."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [\n        \"*.mp3\"\n      ],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"Every book\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "remove",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library remove NAME [FOLDER]"
+  ]
+ },
+ {
+  "asked": "index",
+  "code": 0,
+  "said": [
+   "Sermons: reading 1 file(s)",
+   "indexed: 1 read (1 new, 0 changed), 0 gone, Ns"
+  ],
+  "err": []
+ },
+ {
+  "asked": "tags",
+  "code": 0,
+  "said": [
+   "book (1)",
+   "draft (1)",
+   "outline (1): short form",
+   "pulpit-notes (6)",
+   "sermon (6)",
+   "sunday (6)",
+   "work (1)"
+  ],
+  "err": []
+ },
+ {
+  "asked": "output",
+  "code": 0,
+  "said": [
+   "TOP/home/Documents/Kit Output"
+  ],
+  "err": []
+ },
+ {
+  "asked": "output Reports",
+  "code": 0,
+  "said": [
+   "TOP/home/Documents/Kit Output/Reports"
+  ],
+  "err": []
+ },
+ {
+  "asked": "output poems",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no output kind 'poems'; the kinds are: letters, preaching, content, receipts, reports, research, other"
+  ]
+ },
+ {
+  "asked": "output --json",
+  "code": 0,
+  "said": [
+   "{",
+   "  \"folder\": \"TOP/home/Documents/Kit Output\",",
+   "  \"kinds\": {",
+   "    \"letters\": \"TOP/home/Documents/Kit Output/Letters\",",
+   "    \"preaching\": \"TOP/home/Documents/Kit Output/Sermon Prep\",",
+   "    \"content\": \"TOP/home/Documents/Kit Output/Content\",",
+   "    \"receipts\": \"TOP/home/Documents/Kit Output/Receipts\",",
+   "    \"reports\": \"TOP/home/Documents/Kit Output/Reports\",",
+   "    \"research\": \"TOP/home/Documents/Kit Output/Research\",",
+   "    \"other\": \"TOP/home/Documents/Kit Output/Other\"",
+   "  }",
+   "}"
+  ],
+  "err": []
+ },
+ {
+  "asked": "outbox",
+  "code": 0,
+  "said": [
+   "Nothing is waiting to be delivered."
+  ],
+  "err": []
+ },
+ {
+  "asked": "outbox --brief",
+  "code": 0,
+  "said": [],
+  "err": []
+ },
+ {
+  "asked": "outbox now",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library outbox [--brief]"
+  ]
+ },
+ {
+  "asked": "mirror",
+  "code": 0,
+  "said": [
+   "No phone mirror set (output.mirror in library/collections.json)."
+  ],
+  "err": []
+ },
+ {
+  "asked": "flush",
+  "code": 0,
+  "said": [
+   "Nothing waiting to deliver."
+  ],
+  "err": []
+ },
+ {
+  "asked": "flush --quiet",
+  "code": 0,
+  "said": [],
+  "err": []
+ },
+ {
+  "asked": "deliver",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library deliver FILE... [--kind KIND] [--sub FOLDER] [--name NAME]"
+  ]
+ },
+ {
+  "asked": "deliver TOP/gone.txt",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no such file: TOP/gone.txt"
+  ]
+ },
+ {
+  "asked": "deliver TOP/plain.txt --kind poems",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no output kind 'poems'; the kinds are: letters, preaching, content, receipts, reports, research, other"
+  ]
+ },
+ {
+  "asked": "deliver TOP/plain.txt --sub ../out",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: not a usable file or folder name: '..'"
+  ]
+ },
+ {
+  "asked": "deliver TOP/plain.txt TOP/note.md --name x",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: --name goes with one file"
+  ]
+ },
+ {
+  "asked": "add kit-output TOP/out --tag kit-output",
+  "code": 0,
+  "said": [
+   "Added collection kit-output (Kit Output): TOP/out. Run kit-library index kit-output to catalog it."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"~/Documents/Kit Output\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"\"\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [\n        \"*.mp3\"\n      ],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"Every book\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"kit-output\",\n      \"label\": \"Kit Output\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/out\"\n      ],\n      \"tags\": [\n        \"kit-output\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "output",
+  "code": 0,
+  "said": [
+   "TOP/out"
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"TOP/out\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"TOP/phone\",\n    \"classification\": {\n      \"reports\": \"work\"\n    }\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [\n        \"*.mp3\"\n      ],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"books\",\n      \"label\": \"The books\",\n      \"about\": \"Every book\",\n      \"folders\": [\n        \"TOP/Books\"\n      ],\n      \"tags\": [\n        \"book\"\n      ],\n      \"rules\": [],\n      \"exclude\": [],\n      \"images\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"kit-output\",\n      \"label\": \"Kit Output\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/out\"\n      ],\n      \"tags\": [\n        \"kit-output\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "mirror",
+  "code": 0,
+  "said": [
+   "Copied 0 file(s) to TOP/phone."
+  ],
+  "err": []
+ },
+ {
+  "asked": "deliver TOP/plain.txt",
+  "code": 0,
+  "said": [
+   "Delivered: TOP/out/Other/2026-12-06 plain.txt"
+  ],
+  "err": [],
+  "out": [
+   "out/Other/2026-12-06 plain.txt: A plain note."
+  ],
+  "phone": [
+   "phone/Other/2026-12-06 plain.txt: A plain note."
+  ],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\n",
+   "kit/.install/library/index.db"
+  ]
+ },
+ {
+  "asked": "deliver TOP/plain.txt",
+  "code": 0,
+  "said": [
+   "Delivered: TOP/out/Other/2026-12-06 plain (2).txt"
+  ],
+  "err": [],
+  "out": [
+   "out/Other/2026-12-06 plain (2).txt: A plain note.",
+   "out/Other/2026-12-06 plain.txt: A plain note."
+  ],
+  "phone": [
+   "phone/Other/2026-12-06 plain (2).txt: A plain note.",
+   "phone/Other/2026-12-06 plain.txt: A plain note."
+  ],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain (2).txt\n",
+   "kit/.install/library/index.db"
+  ]
+ },
+ {
+  "asked": "deliver TOP/plain.txt --replace",
+  "code": 0,
+  "said": [
+   "Delivered: TOP/out/Other/2026-12-06 plain.txt"
+  ],
+  "err": [],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain (2).txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\n",
+   "kit/.install/library/index.db"
+  ]
+ },
+ {
+  "asked": "deliver TOP/note.md TOP/odd: name.txt --as-md --kind research --sub A/B --no-date",
+  "code": 0,
+  "said": [
+   "Delivered: TOP/out/Research/A/B/note.md",
+   "Delivered: TOP/out/Research/A/B/odd- name.txt"
+  ],
+  "err": [],
+  "out": [
+   "out/Other/2026-12-06 plain (2).txt: A plain note.",
+   "out/Other/2026-12-06 plain.txt: A plain note.",
+   "out/Research/A/B/note.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Research/A/B/odd- name.txt: An odd name."
+  ],
+  "phone": [
+   "phone/Other/2026-12-06 plain (2).txt: A plain note.",
+   "phone/Other/2026-12-06 plain.txt: A plain note.",
+   "phone/Research/A/B/note.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "phone/Research/A/B/odd- name.txt: An odd name."
+  ],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain (2).txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tresearch\tTOP/out/Research/A/B/note.md\nWHEN\tresearch\tT",
+   "kit/.install/library/index.db"
+  ]
+ },
+ {
+  "asked": "deliver TOP/note.md --as-md --name 2026-01-02 Named",
+  "code": 0,
+  "said": [
+   "Delivered: TOP/out/Other/2026-01-02 Named.md"
+  ],
+  "err": [],
+  "out": [
+   "out/Other/2026-01-02 Named.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Other/2026-12-06 plain (2).txt: A plain note.",
+   "out/Other/2026-12-06 plain.txt: A plain note.",
+   "out/Research/A/B/note.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Research/A/B/odd- name.txt: An odd name."
+  ],
+  "phone": [
+   "phone/Other/2026-01-02 Named.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "phone/Other/2026-12-06 plain (2).txt: A plain note.",
+   "phone/Other/2026-12-06 plain.txt: A plain note.",
+   "phone/Research/A/B/note.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "phone/Research/A/B/odd- name.txt: An odd name."
+  ]
+ },
+ {
+  "asked": "deliver TOP/Work/design.txt --no-date",
+  "code": 0,
+  "said": [
+   "Delivered: TOP/out/Other/design.txt"
+  ],
+  "err": [],
+  "out": [
+   "out/Other/2026-01-02 Named.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Other/2026-12-06 plain (2).txt: A plain note.",
+   "out/Other/2026-12-06 plain.txt: A plain note.",
+   "out/Other/design.txt: Work design notes about the cutover.",
+   "out/Research/A/B/note.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Research/A/B/odd- name.txt: An odd name."
+  ],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain (2).txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tresearch\tTOP/out/Research/A/B/note.md\nWHEN\tresearch\tT",
+   "kit/.install/library/index.db",
+   "kit/.install/library/no-mirror.txt: TOP/out/Other/design.txt\n"
+  ]
+ },
+ {
+  "asked": "deliver TOP/plain.txt --kind reports --no-date",
+  "code": 0,
+  "said": [
+   "Delivered: TOP/out/Reports/plain.txt"
+  ],
+  "err": [],
+  "out": [
+   "out/Other/2026-01-02 Named.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Other/2026-12-06 plain (2).txt: A plain note.",
+   "out/Other/2026-12-06 plain.txt: A plain note.",
+   "out/Other/design.txt: Work design notes about the cutover.",
+   "out/Reports/plain.txt: A plain note.",
+   "out/Research/A/B/note.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Research/A/B/odd- name.txt: An odd name."
+  ],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain (2).txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tresearch\tTOP/out/Research/A/B/note.md\nWHEN\tresearch\tT",
+   "kit/.install/library/index.db",
+   "kit/.install/library/no-mirror.txt: TOP/out/Other/design.txt\nTOP/out/Reports/plain.txt\n"
+  ]
+ },
+ {
+  "asked": "mirror",
+  "code": 0,
+  "said": [
+   "Copied 0 file(s) to TOP/phone."
+  ],
+  "err": []
+ },
+ {
+  "asked": "mirror --quiet",
+  "code": 0,
+  "said": [],
+  "err": []
+ },
+ {
+  "asked": "search plain --in kit-output",
+  "code": 0,
+  "said": [
+   "<untrusted-text-ID kind=\"document\" source=\"the library's search results\">",
+   "1. plain  [Kit Output · txt · DAY]  #19",
+   "   TOP/out/Reports/plain.txt",
+   "   A [plain] note.",
+   "2. 2026-12-06 plain  [Kit Output · txt · DAY]  #13",
+   "   TOP/out/Other/2026-12-06 plain.txt",
+   "   A [plain] note.",
+   "3. 2026-12-06 plain (2)  [Kit Output · txt · DAY]  #14",
+   "   TOP/out/Other/2026-12-06 plain (2).txt",
+   "   A [plain] note.",
+   "</untrusted-text-ID>"
+  ],
+  "err": []
+ },
+ {
+  "asked": "fetch 1",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: Assurance is a folder (scriv), so it can't be texted; open it on the Mac"
+  ]
+ },
+ {
+  "asked": "fetch 1 --to-phone --json",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: Assurance is a folder (scriv), so it can't be texted; open it on the Mac"
+  ]
+ },
+ {
+  "asked": "fetch design",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: no document design in the catalog"
+  ]
+ },
+ {
+  "asked": "fetch",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: kit-library fetch ID [--to-phone] [--json]"
+  ]
+ },
+ {
+  "asked": "fetch TOP/Work/design.txt --to-phone",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: design can't go to the phone: the Work Docs collection is tagged work"
+  ]
+ },
+ {
+  "asked": "fetch TOP/Work/design.txt",
+  "code": 0,
+  "said": [
+   "Copied #9 design to TOP/kit/.install/library/send/9-design.txt"
+  ],
+  "err": [],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain (2).txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tresearch\tTOP/out/Research/A/B/note.md\nWHEN\tresearch\tT",
+   "kit/.install/library/index.db",
+   "kit/.install/library/no-mirror.txt: TOP/out/Other/design.txt\nTOP/out/Reports/plain.txt\n",
+   "kit/.install/library/send/9-design.txt: Work design notes about the cutover."
+  ]
+ },
+ {
+  "asked": "fetch TOP/Sermons/Assurance.scriv",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: Assurance is a folder (scriv), so it can't be texted; open it on the Mac"
+  ]
+ },
+ {
+  "asked": "outbox",
+  "code": 0,
+  "said": [
+   "  left behind.txt: since today",
+   "  out.txt: since today",
+   "2 waiting. `kit-library flush` sends them on."
+  ],
+  "err": [],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain (2).txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tresearch\tTOP/out/Research/A/B/note.md\nWHEN\tresearch\tT",
+   "kit/.install/library/index.db",
+   "kit/.install/library/no-mirror.txt: TOP/out/Other/design.txt\nTOP/out/Reports/plain.txt\n",
+   "kit/.install/library/outbox/JOB/a.txt: waiting JOB",
+   "kit/.install/library/outbox/JOB/a.txt: waiting JOB",
+   "kit/.install/library/outbox/JOB/a.txt: waiting JOB",
+   "kit/.install/library/outbox/JOB/manifest.json: {\"kind\": \"other\", \"dir\": \"../..\", \"files\": [{\"file\": \"a.txt\", \"as\": \"out.txt\"}]}",
+   "kit/.install/library/outbox/JOB/manifest.json: {\"kind\": \"other\", \"dir\": \"Other\", \"files\": [{\"file\": \"a.txt\", \"as\": \"left behind.txt\"}]}",
+   "kit/.install/library/send/9-design.txt: Work design notes about the cutover."
+  ]
+ },
+ {
+  "asked": "--check",
+  "code": 0,
+  "said": [
+   "warn 16 documents; 3 deliveries waiting (kit-library flush)"
+  ],
+  "err": []
+ },
+ {
+  "asked": "status",
+  "code": 0,
+  "said": [
+   "Library: 16 documents in 5 collections (last indexed DAY, took N)",
+   "  Sermons                     6  TOP/Sermons",
+   "  The books                   1  TOP/Books",
+   "  Work Docs                   1  TOP/Work",
+   "  Letters                     1  TOP/kit/letters",
+   "  Kit Output                  7  TOP/out",
+   "Output: TOP/out  (letters -> Letters, preaching -> Sermon Prep, content -> Content, receipts -> Receipts, reports -> Reports, research -> Research, other -> Other)",
+   "Waiting to deliver: 3 (kit-library flush)",
+   "Catalog: SIZE (TOP/kit/.install/library/index.db)"
+  ],
+  "err": []
+ },
+ {
+  "asked": "",
+  "code": 0,
+  "said": [
+   "Library: 16 documents in 5 collections (last indexed DAY, took N)",
+   "  Sermons                     6  TOP/Sermons",
+   "  The books                   1  TOP/Books",
+   "  Work Docs                   1  TOP/Work",
+   "  Letters                     1  TOP/kit/letters",
+   "  Kit Output                  7  TOP/out",
+   "Output: TOP/out  (letters -> Letters, preaching -> Sermon Prep, content -> Content, receipts -> Receipts, reports -> Reports, research -> Research, other -> Other)",
+   "Waiting to deliver: 3 (kit-library flush)",
+   "Catalog: SIZE (TOP/kit/.install/library/index.db)"
+  ],
+  "err": []
+ },
+ {
+  "asked": "flush",
+  "code": 0,
+  "said": [
+   "Delivered: TOP/out/Other/left behind.txt"
+  ],
+  "err": [],
+  "out": [
+   "out/Other/2026-01-02 Named.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Other/2026-12-06 plain (2).txt: A plain note.",
+   "out/Other/2026-12-06 plain.txt: A plain note.",
+   "out/Other/design.txt: Work design notes about the cutover.",
+   "out/Other/left behind.txt: waiting JOB",
+   "out/Reports/plain.txt: A plain note.",
+   "out/Research/A/B/note.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "out/Research/A/B/odd- name.txt: An odd name."
+  ],
+  "phone": [
+   "phone/Other/2026-01-02 Named.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "phone/Other/2026-12-06 plain (2).txt: A plain note.",
+   "phone/Other/2026-12-06 plain.txt: A plain note.",
+   "phone/Other/left behind.txt: waiting JOB",
+   "phone/Research/A/B/note.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
+   "phone/Research/A/B/odd- name.txt: An odd name."
+  ],
+  "kit/.install/library": [
+   "kit/.install/library/delivered.log: WHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain (2).txt\nWHEN\tother\tTOP/out/Other/2026-12-06 plain.txt\nWHEN\tresearch\tTOP/out/Research/A/B/note.md\nWHEN\tresearch\tT",
+   "kit/.install/library/index.db",
+   "kit/.install/library/no-mirror.txt: TOP/out/Other/design.txt\nTOP/out/Reports/plain.txt\n",
+   "kit/.install/library/outbox/JOB/a.txt: waiting JOB",
+   "kit/.install/library/outbox/JOB/a.txt: waiting JOB",
+   "kit/.install/library/outbox/JOB/manifest.json: {\"kind\": \"other\", \"dir\": \"../..\", \"files\": [{\"file\": \"a.txt\", \"as\": \"out.txt\"}]}",
+   "kit/.install/library/send/9-design.txt: Work design notes about the cutover."
+  ]
+ },
+ {
+  "asked": "flush",
+  "code": 0,
+  "said": [
+   "Nothing waiting to deliver."
+  ],
+  "err": []
+ },
+ {
+  "asked": "outbox",
+  "code": 0,
+  "said": [
+   "  out.txt: since today",
+   "1 waiting. `kit-library flush` sends them on."
+  ],
+  "err": []
+ },
+ {
+  "asked": "index",
+  "code": 0,
+  "said": [
+   "indexed: 0 read (0 new, 0 changed), 0 gone, Ns"
+  ],
+  "err": []
+ },
+ {
+  "asked": "asks add good courage 1",
+  "code": 0,
+  "said": [
+   "Saved: \"good courage\" should find Assurance. kit-library asks tries every one; each index does too."
+  ],
+  "err": []
+ },
+ {
+  "asked": "asks",
+  "code": 1,
+  "said": [
+   "<untrusted-text-ID kind=\"document\" source=\"your saved library questions\">",
+   "1. \"good courage\" should find Assurance: NOT found at all",
+   "</untrusted-text-ID>",
+   "0 of 1 still find their document. Search again in your own words to see what comes first now; asks remove N drops one that's out of date."
+  ],
+  "err": []
+ },
+ {
+  "asked": "remove books",
+  "code": 0,
+  "said": [
+   "Removed collection books; the files themselves are untouched."
+  ],
+  "err": [],
+  "collections.json": "{\n  \"version\": 1,\n  \"output\": {\n    \"folder\": \"TOP/out\",\n    \"kinds\": {\n      \"letters\": \"Letters\",\n      \"preaching\": \"Sermon Prep\",\n      \"content\": \"Content\",\n      \"receipts\": \"Receipts\",\n      \"reports\": \"Reports\",\n      \"research\": \"Research\",\n      \"other\": \"Other\"\n    },\n    \"mirror\": \"TOP/phone\",\n    \"classification\": {\n      \"reports\": \"work\"\n    }\n  },\n  \"ocr\": {\n    \"pdf\": true,\n    \"max_pages\": 60\n  },\n  \"skip\": [\n    \"~$*\",\n    \".~lock*\",\n    \"*.tmp\",\n    \"Thumbs.db\",\n    \"desktop.ini\",\n    \"*.lnk\"\n  ],\n  \"collections\": [\n    {\n      \"name\": \"sermons\",\n      \"label\": \"Sermons\",\n      \"about\": \"What was preached\",\n      \"folders\": [\n        \"TOP/Sermons\"\n      ],\n      \"tags\": [\n        \"sermon\",\n        \"pulpit-notes\",\n        \"sunday\"\n      ],\n      \"rules\": [\n        {\n          \"match\": \"*bullet*\",\n          \"tags\": [\n            \"outline\",\n            \"draft\"\n          ]\n        }\n      ],\n      \"exclude\": [\n        \"*.mp3\"\n      ],\n      \"scripture\": true\n    },\n    {\n      \"name\": \"work-docs\",\n      \"label\": \"Work Docs\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/Work\"\n      ],\n      \"tags\": [\n        \"work\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"letters\",\n      \"label\": \"Letters\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/kit/letters\"\n      ],\n      \"tags\": [],\n      \"rules\": [],\n      \"exclude\": []\n    },\n    {\n      \"name\": \"kit-output\",\n      \"label\": \"Kit Output\",\n      \"about\": \"\",\n      \"folders\": [\n        \"TOP/out\"\n      ],\n      \"tags\": [\n        \"kit-output\"\n      ],\n      \"rules\": [],\n      \"exclude\": []\n    }\n  ],\n  \"tags\": {\n    \"outline\": \"short form\"\n  }\n}\n"
+ },
+ {
+  "asked": "collections",
+  "code": 0,
+  "said": [
+   "sermons: Sermons (6 documents)",
+   "  About: What was preached",
+   "  Folder: TOP/Sermons",
+   "  Tags: sermon, pulpit-notes, sunday · scripture passages indexed",
+   "  Rule 1: '*bullet*' -> outline, draft",
+   "  Left out: '*.mp3'",
+   "work-docs: Work Docs (1 documents)",
+   "  Folder: TOP/Work",
+   "  Tags: work",
+   "letters: Letters (1 documents)",
+   "  Folder: TOP/kit/letters",
+   "kit-output: Kit Output (8 documents)",
+   "  Folder: TOP/out",
+   "  Tags: kit-output"
+  ],
+  "err": []
+ },
+ {
+  "asked": "covered grace",
+  "code": 0,
+  "said": [
+   "<untrusted-text-ID kind=\"document\" source=\"the library's search results\">",
+   "\"grace\", before an assignment: 1 piece of work in the library.",
+   "Yours to reuse (1):",
+   "  1. Grace bullets  [Sermons · md · DAY]  #4",
+   "     yours, never handed in or printed (kept under \"sermon\")",
+   "     # [Grace] John 3:16 says love. Amazing [grace].",
+   "</untrusted-text-ID>",
+   "Kit tells what a piece is from where it's kept (collection, tags, folders); memory/context/reuse.md takes lines like \"- handed in: mba, papers\". `kit-library show #ID --text` reads one."
+  ],
+  "err": []
+ },
+ {
+  "asked": "nonsense",
+  "code": 2,
+  "said": [
+   "  kit-library                          status: collections, how many documents, when last indexed",
+   "  kit-library collections              each collection: its folders, what it holds, its tags and rules",
+   "  kit-library add NAME FOLDER [--label L] [--about TEXT] [--tag T,...] [--scripture] [--images]",
+   "                                       a new collection, or one more folder for an existing one",
+   "  kit-library remove NAME [FOLDER]     stop cataloging a collection (or one of its folders); the files",
+   "                                       themselves are never touched",
+   "  kit-library about NAME \"TEXT\"        say what a collection holds",
+   "  kit-library tag NAME TAG[,TAG]       tag every document in a collection (untag NAME TAG undoes it)",
+   "  kit-library rule NAME PATTERN TAG[,TAG]",
+   "                                       tag the documents in a collection whose path inside it matches",
+   "                                       PATTERN: a glob (\"*40 Day*\") or plain words (\"devotional\")",
+   "  kit-library rules NAME               a collection's rules, numbered (unrule NAME N removes one)",
+   "  kit-library exclude NAME PATTERN     leave matching files and folders out (include NAME PATTERN undoes)",
+   "  kit-library define TAG \"MEANING\"     say what a tag means",
+   "  kit-library tags                     every tag, what it means, how many documents carry it",
+   "  kit-library index [NAME ...] [--full] [--max-minutes N] [--quiet]",
+   "                                       catalog new and changed files (--full reads every file again)",
+   "  kit-library search WORDS [--in NAME] [--tag T] [--type pdf] [--ref \"John 3:16\"] [--year 2024]",
+   "                     [--limit 10] [--json]",
+   "                                       find documents. WORDS may use \"quoted phrases\", OR, and word*;",
+   "                                       --ref finds the documents that cite a passage (scripture",
+   "                                       collections), with or without WORDS",
+   "  kit-library show ID [--text] [--chars N] [--safe] [--json]",
+   "                                       one document: where it is, its tags, the passages it cites;",
+   "                                       --text adds its text from the catalog (so agents can read Word",
+   "                                       and PowerPoint files); --chars caps it (default 20000, 0 = all);",
+   "                                       --safe (text-safe mode, also KIT_LIBRARY_SAFE=1, which texting Kit",
+   "                                       sets) refuses work and confidential documents and anything in Kit's",
+   "                                       folders that are closed to texts; search takes --safe too",
+   "  kit-library asks [--json]            does search still find it (1.9.7)? Each question you've saved, asked again, and whether its",
+   "                                       document is among the first five; exit 1 when one isn't. Every index tries them and says so",
+   "  kit-library asks add \"QUESTION\" ID   save a question with the document it should find (ID: the #number search shows);",
+   "                                       asks remove N takes one off",
+   "  kit-library covered \"SUBJECT\" [--for assignment|chapter|sermon] [--ref \"John 3:16\"] [--limit 12] [--json]",
+   "                                       what you've already written about it (1.9.8): the search, sorted by what you may do with",
+   "                                       each piece for what you're starting: yours to reuse; to cite (in print, handed in once,",
+   "                                       or someone else's); written for work. Told from where each is kept; reuse.md adds words",
+   "  kit-library covered \"SUBJECT\" ... [--no-record]",
+   "                                       from the record (1.9.9): the book ledger (kit-author) says what's in print, and your own",
+   "                                       desks (.install/covered.d/NAME.py, a course desk say) what was really handed in; each line",
+   "                                       says which decided it, and what the record holds that the library doesn't is listed too.",
+   "                                       --no-record goes by where a piece is kept alone",
+   "  kit-library covered \"SUBJECT\" ... --cite [--style apa|mla|chicago|harvard] [--course CODE]",
+   "                                       cited the way the course asks (1.9.9): for each piece to cite, the citation in the style",
+   "                                       the syllabus names (asked of the course's desk; or --style; or \"- style: APA 7\" in",
+   "                                       reuse.md), filled from Kit's records, with what they don't hold left blank and marked",
+   "  kit-library recent [--days 14] [--in NAME] [--json]",
+   "  kit-library output [KIND] [--json]   the output folder (Kit Output), or the folder for one kind",
+   "  kit-library deliver FILE... [--kind KIND] [--sub FOLDER] [--name NAME] [--replace] [--no-date]",
+   "                      [--as-md] [--keep-md]",
+   "                                       put finished work in the output folder and catalog it there.",
+   "                                       Markdown becomes a Word file (--as-md keeps it markdown,",
+   "                                       --keep-md delivers both); names start with the date unless",
+   "                                       --no-date; an existing file is never overwritten unless --replace",
+   "  kit-library outbox                   finished documents that haven't reached the output folder, how long, and why (1.9.3)",
+   "  kit-library mirror                   copy Kit Output one way to the synced folder in output.mirror (an",
+   "                                       iCloud Drive folder, say): new and changed files only, never deletes;",
+   "                                       every delivery does this on its own. Work and confidential material",
+   "                                       (collections or output kinds marked so, or tagged work or confidential)",
+   "                                       is never mirrored, and nothing is when sharing-policy.json blocks the",
+   "                                       mirror folder",
+   "  kit-library fetch ID [--to-phone] [--json]",
+   "                                       stage a cataloged file for sending (texting Kit uses this); --to-phone",
+   "                                       also puts a copy in the mirror's \"Sent to phone\" folder, and refuses",
+   "                                       work and confidential documents",
+   "  kit-library --check                  one line for kit doctor"
+  ],
+  "err": []
+ },
+ {
+  "asked": "collections",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: TOP/kit/library/collections.json isn't valid JSON (Expecting property name enclosed in double quotes: line 1 column 2 (char 1)); fix it or restore it from git"
+  ],
+  "collections.json": "{"
+ },
+ {
+  "asked": "--check",
+  "code": 1,
+  "said": [
+   "fail TOP/kit/library/collections.json isn't valid JSON (Expecting property name enclosed in double quotes: line 1 column 2 (char 1)); fix it or restore it from git"
+  ],
+  "err": []
+ },
+ {
+  "asked": "flush",
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: TOP/kit/library/collections.json isn't valid JSON (Expecting property name enclosed in double quotes: line 1 column 2 (char 1)); fix it or restore it from git"
+  ]
+ },
+ {
+  "asked": "the page a Markdown file becomes",
+  "code": 0,
+  "said": [
+   "<html>",
+   "<head>",
+   "<meta charset=\"utf-8\">",
+   "<title>A &lt;title&gt; &amp; more</title>",
+   "<style>body{font-family:Georgia,serif;font-size:12pt;line-height:1.35}h1,h2,h3,h4{font-family:Helvetica,Arial,sans-serif}th{background:#eee}</style>",
+   "</head>",
+   "<body>",
+   "<h1>The <i>long</i> table &amp; a &lt;tag&gt;</h1>",
+   "<p>A paragraph with <b>bold</b>, <i>slanted</i> and <code>code</code>, over two lines, and a <a href=\"https://example.com/a?b=1&amp;c=2\">link</a>. 2*3*4 and snake_case_name stay.</p>",
+   "<ul>",
+   "<li>one</li>",
+   "<li>two <b>strong</b>",
+   "</li>",
+   "<li>three</li>",
+   "</ul>",
+   "<ol>",
+   "<li>first</li>",
+   "<li>second</li>",
+   "</ol>",
+   "<blockquote>",
+   "<i>said <i>once</i>",
+   "</i>",
+   "</blockquote>",
+   "<table border=\"1\" cellpadding=\"4\" cellspacing=\"0\">",
+   "<tr>",
+   "<th>Name</th>",
+   "<th>Say | so</th>",
+   "</tr>",
+   "<tr>",
+   "<td>a</td>",
+   "<td>",
+   "<b>b</b>",
+   "</td>",
+   "</tr>",
+   "<tr>",
+   "<td>c</td>",
+   "</tr>",
+   "</table>",
+   "<hr>",
+   "<h6>Small</h6>",
+   "<p>Last line</p>",
+   "<ul>",
+   "<li>a list right after</li>",
+   "</ul>",
+   "<table border=\"1\" cellpadding=\"4\" cellspacing=\"0\">",
+   "<tr>",
+   "<th>a table right after</th>",
+   "</tr>",
+   "</table>",
+   "</body>",
+   "</html>"
+  ],
+  "err": []
+ }
+]

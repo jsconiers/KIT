@@ -289,7 +289,7 @@ def outage(service, start, days, graph, raw_events, queue_lines, library_root, w
     for ev in raw_events if isinstance(raw_events, list) else []:
         if not isinstance(ev, dict) or str(ev.get("my_response") or "").lower() in ("declined", "decline"):
             continue
-        s = kit_roles._when(ev.get("start"))
+        s = kit_roles.when(ev.get("start"))
         if not s or not a <= s < b:
             continue
         title = str(ev.get("title") or ev.get("subject") or "").strip() or "(no title)"

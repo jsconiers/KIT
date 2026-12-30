@@ -281,44 +281,44 @@ def textback():
     finally:
         os.environ.pop("KIT_DIR")
     sent = []
-    tb.deliver = lambda reply, st, cfg: sent.append(reply) or reply
+    tb.textout.deliver = lambda reply, st, cfg: sent.append(reply) or reply
     now = time.time()
-    tb.PAUSED.parent.mkdir(parents=True, exist_ok=True)
-    tb.PAUSED.write_text("")
+    tb.base.PAUSED.parent.mkdir(parents=True, exist_ok=True)
+    tb.base.PAUSED.write_text("")
     st = {"unsent": [{"text": "kit today", "reply": "Kit: the day", "first": now - 3600, "asked": now - 3600, "last": 0, "tries": 1}]}
-    tb.resend_unsent(st, {})
+    tb.textout.resend_unsent(st, {})
     ok(not sent and st["unsent"], "textback: nothing goes while Kit is paused")
     # Paused for 30 hours; then it's on again.
     st["unsent"][0].update(first=now - 31 * 3600, asked=now - 31 * 3600)
     if "paused_look" in st:
         st["paused_look"] = now - 30 * 3600
-    tb.PAUSED.unlink()
-    tb.resend_unsent(st, {})
+    tb.base.PAUSED.unlink()
+    tb.textout.resend_unsent(st, {})
     day = dt.datetime.fromtimestamp(now - 31 * 3600).strftime("%d-%b %H:%M")
     ok(len(sent) == 1 and day in sent[0], "a reply held by a long pause still goes, and says the day it answers", (sent, day))
     sent.clear()
     st = {"unsent": [{"text": "x", "reply": "Kit: old", "first": now - 13 * 3600, "asked": now - 13 * 3600, "last": 0, "tries": 1}]}
-    tb.resend_unsent(st, {})
+    tb.textout.resend_unsent(st, {})
     ok(not sent and not st.get("unsent"), "one that failed for 12 hours with no pause is still given up")
     # The waiting codes, damaged.
-    tb.PENDING.parent.mkdir(parents=True, exist_ok=True)
-    tb.PENDING.write_text('{"ABCD": {"expires": 99')
+    tb.base.PENDING.parent.mkdir(parents=True, exist_ok=True)
+    tb.base.PENDING.write_text('{"ABCD": {"expires": 99')
     said = []
-    tb.log = lambda m: said.append(m)
-    ok(tb.pending_load() == {} and any("can't be read" in m for m in said), "a damaged list of codes is said", said)
-    ok(any("ABCD" in p.read_text(errors="replace") for p in tb.PENDING.parent.glob(tb.PENDING.name + "*")) and list(tb.PENDING.parent.glob(tb.PENDING.name + ".unreadable*")),
-       "and kept as it was", list(tb.PENDING.parent.iterdir()))
+    tb.base.log = lambda m: said.append(m)
+    ok(tb.textrules.pending_load() == {} and any("can't be read" in m for m in said), "a damaged list of codes is said", said)
+    ok(any("ABCD" in p.read_text(errors="replace") for p in tb.base.PENDING.parent.glob(tb.base.PENDING.name + "*")) and list(tb.base.PENDING.parent.glob(tb.base.PENDING.name + ".unreadable*")),
+       "and kept as it was", list(tb.base.PENDING.parent.iterdir()))
     # claude not starting leaves no file behind.
     td = TMP / "tb-tmp"
     td.mkdir()
     was, tempfile.tempdir = tempfile.tempdir, str(td)
-    real, tb.run = tb.run, lambda *a, **kw: (1, "", "")
-    tb.ask_command = lambda *a: [str(TMP / "no-such-claude")]
+    real, tb.base.run = tb.base.run, lambda *a, **kw: (1, "", "")
+    tb.textdo.ask_command = lambda *a: [str(TMP / "no-such-claude")]
     try:
         with contextlib.suppress(OSError):
-            tb.ask("what's next?", tb.context({"TEXTBACK": "on"}))
+            tb.textdo.ask("what's next?", tb.context({"TEXTBACK": "on"}))
     finally:
-        tempfile.tempdir, tb.run = was, real
+        tempfile.tempdir, tb.base.run = was, real
     ok(not list(td.glob("kit-textback-*")), "a question claude couldn't be started for leaves no temporary file", list(td.iterdir()))
     # `once` beside the watcher.
     import kit_lock
@@ -326,7 +326,7 @@ def textback():
     tb.check = lambda *a, **kw: looks.append(1) or True
     tb.read_config = lambda: {"TEXTBACK": "on"}
     err = io.StringIO()
-    with kit_lock.Job(tb.STATE_DIR / ".look.lock", "another look"), contextlib.redirect_stderr(err):
+    with kit_lock.Job(tb.base.STATE_DIR / ".look.lock", "another look"), contextlib.redirect_stderr(err):
         rc = tb.main(["once"])
     ok(rc == 1 and not looks and "did nothing" in err.getvalue(), "once beside the watcher does nothing and says so", (rc, looks, err.getvalue()))
     ok(tb.main(["once"]) == 0 and looks == [1], "and alone it looks")
@@ -472,6 +472,28 @@ def runner(kind):
     return r
 
 
+def trial(r):
+    """A trial week's comparison (1.9.13) comes last in a morning's run, once the brief went, with the run's lock let go."""
+    logs, seen, state = r.kit / ".install/logs", r.home / "trial-seen", r.kit / ".install/state"
+    (r.kit / ".install/shared/bin/kit-preview").write_text("#!/usr/bin/env python3\nimport pathlib, sys\n"
+        f"held = [p.name for p in pathlib.Path({str(logs)!r}).glob('.run.lock*') if p.is_dir()]\n"
+        f"open({str(seen)!r}, 'a').write(' '.join(sys.argv[1:]) + ' ' + str(held) + '\\n')\n", encoding="utf-8")
+    state.mkdir(exist_ok=True)
+
+    def go(trials):
+        for f in [seen, *logs.glob(f"{TODAY}*done*")]:
+            if f.exists():
+                f.unlink()
+        (state / "trials.json").write_text(json.dumps(trials), encoding="utf-8")
+        r.sends(personal=True, work=True)
+        r.run("morning", KIT_TEST_END_WAIT="5")
+        return [x for x in seen.read_text().splitlines() if x.startswith("version")] if seen.exists() else []
+    got = go({"trials": [{"id": 1, "version": "9.9.9"}]})
+    ok(got == ["version run []"], f"{r.kind}: a trial version is asked once, after the brief, with no lock held", (got, r.logtext()[-900:]))
+    got = go({"trials": [{"id": 1, "section": "dates"}]})
+    ok(got == [], f"{r.kind}: with no version on trial, nothing is asked", got)
+
+
 def run_sh():
     if not shutil.which("zsh"):
         return
@@ -486,6 +508,7 @@ def run_sh():
         rc = r.run("worklist", timeout=60, KIT_TEST_END_WAIT="1")
     ok(rc == 0 and "another run was still finishing" in r.logtext() and not dash.exists(), "run.sh: when the end-of-run lock can't be had, the shared parts are left to the next run, and it's said",
        (rc, dash.exists(), r.logtext()[-500:]))
+    trial(r)
     src = (REPO / "platform/mac/morning/run.sh").read_text(encoding="utf-8")
     take = "\n".join(x for x in src.splitlines() if re.match(r'\s*(BP_LIMIT=\$\{|\[\[ "\$BP_LIMIT" ==)', x))
     got = [subprocess.run(["zsh", "-c", f"MODE={m}\nBRIEF_PREP_LIMIT={v}\n{take}\necho $BP_LIMIT"], capture_output=True, text=True).stdout.strip()
@@ -497,7 +520,25 @@ def run_ps1():
     if not shutil.which("pwsh"):
         print("skip run.ps1: no pwsh here")
         return
-    runner("run.ps1")
+    r = runner("run.ps1")
+    # Two runs ending together (1.9.13): with the end-of-run file held by another, the shared parts are left to the next run.
+    dash, guard = r.kit / "dashboard.html", r.kit / ".install/logs/.run.end.guard"
+    if dash.exists():
+        dash.unlink()
+    hold = "$f = [System.IO.File]::Open($env:HOLD, 'OpenOrCreate', 'ReadWrite', 'None'); 'held'; [Console]::Out.Flush(); [void][Console]::In.ReadLine(); $f.Dispose()"
+    other = subprocess.Popen(["pwsh", "-NoProfile", "-Command", hold], env=dict(os.environ, HOLD=str(guard)), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    said = other.stdout.readline().strip()
+    rc = r.run("worklist", timeout=120, KIT_TEST_END_WAIT="1")
+    other.communicate("\n", timeout=60)
+    ok(said == "held" and rc == 0 and "another run was still finishing" in r.logtext() and not dash.exists() and not list((r.kit / ".install/logs").glob(".run.lock/*")),
+       "run.ps1: when the end-of-run file can't be had, the shared parts are left to the next run, and the run's own lock is let go", (said, rc, dash.exists(), r.logtext()[-500:]))
+    said = r.logtext().count("another run was still finishing")
+    for done in (r.kit / ".install/logs").glob("*worklist*done*"):          # or it says today's is done, and does nothing
+        done.unlink()
+    r.run("worklist", timeout=120, KIT_TEST_END_WAIT="1")
+    ok(r.logtext().count("another run was still finishing") == said and dash.exists(), "run.ps1: and once it's free, the next run does them", (dash.exists(), r.logtext()[-500:]))
+    if os.name != "nt":
+        trial(r)
     src = (REPO / "platform/windows/morning/run.ps1").read_text(encoding="utf-8-sig")
     take = "\n".join(x for x in src.splitlines() if re.match(r"\s*(\$bpOwn = |\$bpSaid = |\$bpLimit = 0|if \(-not \[int\]::TryParse\(\$bpSaid)", x))
     r = subprocess.run(["pwsh", "-NoProfile", "-Command", "function Cfg($k, $d) { 'lots' }\nforeach ($Mode in 'weekly', 'morning') {\n" + take + "\n$bpLimit }"], capture_output=True, text=True)

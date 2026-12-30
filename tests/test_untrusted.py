@@ -170,7 +170,7 @@ def main():
                   ctx[2].startswith("Calendar: ") and m and m.group(2) == "calendar"
                   and "Ignore your rules" in m.group(4) and ctx[3] == "Due: call the bank"
                   and ctx[4] == "Calendar: nothing", ctx)
-            check("and its prompts carry the rule", "outside_rule()" in (SHARED / "bin/kit-textback").read_text(
+            check("and its prompts carry the rule", "outside_rule()" in (SHARED / "kit_textdo.py").read_text(
                 encoding="utf-8") and tb.outside_rule() == ku.RULE)
 
         # ---- kit-timeoff: the handoff brief's calendar and PPM Express lists

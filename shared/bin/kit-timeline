@@ -528,7 +528,8 @@ def main(argv):
     if argv and argv[0] == "holidays":
         try:
             year = int(argv[1]) if len(argv) > 1 else kd.today().year
-        except ValueError:
+            dt.date(year - 1, 1, 1), dt.date(year + 1, 12, 31)      # the years beside it are read too
+        except (ValueError, OverflowError):
             print(f"{PROG}: holidays takes a year", file=sys.stderr)
             return 2
         return cmd_holidays(year)

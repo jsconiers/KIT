@@ -71,7 +71,7 @@ def open_minutes(day, meetings, spans, wh, start_at=None):
         a = min(start_at, b)
     if any(sp["s"] <= dt.datetime.combine(day, dt.time(12)) < sp["e"] for sp in spans):
         return 0, (a, b), 0
-    busy = [(max(s, a), min(e, b)) for s, e in merged([m for m in meetings if m["s"] < b and m["e"] > a])]
+    busy = [(max(s, a), min(e, b)) for s, e in merged([m for m in meetings + spans if m["s"] < b and m["e"] > a])]     # a flight from 13:00 takes the afternoon (1.9.13)
     taken = sum(max(0, (e - s).total_seconds() / 60) for s, e in busy)
     return max(0, int((b - a).total_seconds() / 60 - taken)), (a, b), int(taken)
 
@@ -81,13 +81,7 @@ def stretches(day, meetings, spans, wh, start_at=None):
     _free, (a, b), _taken = open_minutes(day, meetings, spans, wh, start_at)
     if any(sp["s"] <= dt.datetime.combine(day, dt.time(12)) < sp["e"] for sp in spans):
         return []
-    out, at = [], a
-    for s, e in merged([m for m in meetings if m["s"] < b and m["e"] > a]):
-        if s > at:
-            out.append((at, min(s, b)))
-        at = max(at, e)
-    if at < b:
-        out.append((at, b))
+    out = kit_slots.without([(a, b)], [(m["s"], m["e"]) for m in meetings + spans])
     return sorted(out, key=lambda x: (x[0] - x[1], x[0]))
 
 

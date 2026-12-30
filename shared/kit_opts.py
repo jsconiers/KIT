@@ -10,6 +10,9 @@ ready() also starts kit_stuck's watch (1.9.7): a command that passes its usual t
 And (1.9.8) it sees that a command whose reader has gone (`kit-x | head -1`) ends quietly, where each one printed a traceback.
 On Windows it asks the pipe itself (1.9.9), where it used to say one line because it couldn't tell which pipe had closed.
 And any other error is said once, by whatever said errors before (1.9.9): 1.9.8 put an error of its own in front of every one.
+And a request that can't be done as it was typed gets one line (1.9.13): a file that isn't there or can't be read, a word where a number
+or a date goes, a program this computer doesn't have. Each command still says its own; this is for what one didn't think of, where a
+traceback came out. Only for what was typed: an error over anything else is a fault of Kit's, and is said in full as before.
 
 Exit status, everywhere: 0 done (or nothing to say), 1 it found something wrong or couldn't do it, 2 it wasn't asked right.
 Standard library only.
@@ -112,11 +115,103 @@ def quiet_pipe(kind, err, tb, _said=sys.__excepthook__):
         print(f"{os.path.basename(sys.argv[0] or 'kit')}: stopped, since what it was printing to stopped reading ({type(err).__name__})", file=sys.stderr)
 
 
+def _typed(argv):
+    """What was typed after the command's name, an option's value (--file=X) by itself too."""
+    words = [str(x) for x in argv[1:]]
+    return words + [x.split("=", 1)[1] for x in words if x.startswith("--") and "=" in x]
+
+
+def _same_path(a, b):
+    return os.path.abspath(os.path.expanduser(a)) == os.path.abspath(os.path.expanduser(b))
+
+
+def _along(word, name):
+    """Whether NAME is a folder on the way to the path WORD, or would be under it. Only for a word that is a path, and not for a folder
+    that's there: what goes wrong inside one is Kit's to say in full."""
+    if not re.search(r"[\\/]", word) or os.path.isdir(os.path.expanduser(word)):
+        return False
+    a, b = os.path.abspath(os.path.expanduser(word)), os.path.abspath(os.path.expanduser(name))
+    try:
+        return os.path.commonpath([a, b]) in (a, b)
+    except ValueError:                                    # two drives
+        return False
+
+
+def _bad_date(word):
+    import datetime
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", word):
+        return False
+    try:
+        datetime.date(*map(int, word.split("-")))
+    except ValueError:
+        return True
+    return False
+
+
+def asked_wrong(err, argv):
+    """One plain line for an error that comes from what was typed, or "" when it doesn't, or that can't be told (1.9.13)."""
+    words = [w for w in _typed(argv) if w]
+    if isinstance(err, OSError):
+        name = err.filename
+        if isinstance(name, bytes):
+            name = os.fsdecode(name)
+        if not isinstance(name, str) or not name:
+            return ""
+        w = next((w for w in words if _same_path(w, name) or _along(w, name)), None)
+        if w is not None:
+            return f"can't use {w}: {(err.strerror or type(err).__name__).lower()}"
+        if isinstance(err, FileNotFoundError) and not re.search(r"[\\/]", name) and _starting(err):
+            import shutil
+            if not shutil.which(name):
+                return f"this needs {name}, and this computer doesn't have it, or not where Kit looks"
+        return ""
+    if isinstance(err, UnicodeDecodeError):
+        for w in words:
+            try:
+                with open(os.path.expanduser(w), "rb") as f:
+                    if err.object and f.read(256) == bytes(err.object[:256]):
+                        return f"can't read {w}: it isn't a text file"
+            except (OSError, ValueError):
+                continue
+        return ""
+    if type(err).__name__ == "Unreadable" and type(err).__module__ == "kit_doctext":      # it says its own, and only of a document it was given
+        return str(err) if any(_same_path(w, getattr(err, "path", "")) for w in words) else ""
+    if type(err) is ValueError:
+        said = str(err)
+        m = re.match(r"(invalid literal for int\(\) with base \d+: |could not convert string to float: |Invalid isoformat string: |time data )(['\"])(.*?)\2(?= does not match|$)", said)
+        if m and m.group(3).strip() and any(m.group(3) in w for w in words):
+            return f"{m.group(3)} isn't a " + ("number" if m.group(1)[:3] in ("inv", "cou") else "date Kit can read (write it 2026-12-30)")
+        if re.match(r"not a date: ", said) and any(repr(w)[1:-1] in said for w in words):
+            return said
+        if re.match(r"(month|day|year) .*(must be in|is out of range|out of range)", said):
+            w = next((w for w in words if _bad_date(w)), None)
+            if w:
+                return f"{w} isn't a day on the calendar"
+    return ""
+
+
+def _starting(err):
+    """Whether the error came from starting a program."""
+    tb = err.__traceback__
+    while tb is not None:
+        if os.path.basename(tb.tb_frame.f_code.co_filename) == "subprocess.py":
+            return True
+        tb = tb.tb_next
+    return False
+
+
 def ready(argv=None):
     a = sys.argv if argv is None else argv
     before = sys.excepthook
     if getattr(before, "kit_quiet_pipe", False) is False:   # once, in front of whatever says an error now (Python's own way, or a listener's)
         def hook(kind, err, tb, _before=before):          # held here, by value (1.9.9: 1.9.8 held it under a name this function uses again
+            try:
+                line = asked_wrong(err, a)
+            except Exception:  # noqa: BLE001 - quiet: what went wrong first is what's said
+                line = ""
+            if line:
+                print(f"{os.path.basename(a[0] or 'kit')}: {line}", file=sys.stderr)
+                return
             quiet_pipe(kind, err, tb, _before)            # below for a list, so an error of a command's own was said twice over, the first
         hook.kit_quiet_pipe = True                        # time as "'list' object is not callable", and a listener was never told of it)
         sys.excepthook = hook

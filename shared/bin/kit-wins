@@ -180,10 +180,10 @@ def collect(dry=False):
     have = {key(e["text"]) for e in existing()} | load_seen()
     new = []
     for e in gather():
-        k = key(e["text"])
-        if not k or k in have:
+        k, short = key(e["text"]), key(kd.clip(e["text"], 200))      # as the log will say it too (1.9.13): a long one cut to fit wasn't known by its line
+        if not k or k in have or short in have:
             continue
-        have.add(k)
+        have |= {k, short}
         e["theme"] = theme(e["text"])
         new.append(e)
     new.sort(key=lambda e: e["date"])

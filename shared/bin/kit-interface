@@ -9,6 +9,12 @@
                                             who reads or calls it, and the fields they use; compare names them when a change
                                             touches one (--of "INTERFACE" on compare says which interface it is)
   kit-interface consumers
+  kit-interface lost MAPPING SAMPLES [--sensitive "FIELD, FIELD"] [--json]
+                                            what a conversion throws away (1.9.13): MAPPING is a CSV, or a table in a Word or Markdown
+                                            document, of input field, output field, and rule or length; SAMPLES is a CSV or a JSON
+                                            list of records. The fields dropped, shortened, or merged, and which records can be
+                                            rebuilt from the output, with why not. A rule it can't run is said. Values aren't shown
+                                            for a field the mapping marks sensitive, one you name, or one called like a card number
 
 Breaking for one side isn't for the other: a new required field breaks whoever sends, a removed one breaks whoever reads. Both are
 said. The list is in the library's operations/ folder.
@@ -24,6 +30,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_archdocs as ad  # noqa: E402
 import kit_desk as desk  # noqa: E402
+import kit_lost  # noqa: E402
 
 PROG = "kit-interface"
 KEYS = ("type", "required", "enum", "min", "max", "minlen", "maxlen", "pattern", "format", "unit", "blank", "nullable", "about")
@@ -349,4 +356,4 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"compare": cmd_compare, "consumer": cmd_consumer, "consumers": cmd_consumers}, cmd_consumers, sys.argv[1:]))
+    sys.exit(desk.run(PROG, __doc__, {"compare": cmd_compare, "lost": kit_lost.cmd_lost, "consumer": cmd_consumer, "consumers": cmd_consumers}, cmd_consumers, sys.argv[1:]))

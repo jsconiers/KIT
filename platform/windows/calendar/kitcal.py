@@ -574,6 +574,15 @@ def guard_future_recurring(e, span):
              "re-run with --span this to change just this occurrence.")
 
 
+def guard_one_of_a_series(e):
+    """One date of a repeating event can't be put on another calendar (1.9.13): what Outlook's Move does with it (the date, a copy of
+    it, or the whole series) isn't settled, so it isn't tried, and nothing about the event is changed first."""
+    if recurrence_state(e) != OL_NOT_RECURRING or is_recurring(e):
+        fail("This is a repeating event, and one date of it can't be moved to another calendar on its own. "
+             "Nothing was changed. Move the series in Outlook, or add the date to the other calendar "
+             "as an event of its own and delete it here.")
+
+
 # ---------------------------------------------------------------------------
 # Command implementations.
 # ---------------------------------------------------------------------------
@@ -726,6 +735,8 @@ def cmd_update(ns, args, default_calendar, exclude_names):
     e = find_event(ns, args.opt("id"), exclude_names)
     span = args.opt("span") or "this"
     guard_future_recurring(e, span)
+    if args.opt("cal") is not None:
+        guard_one_of_a_series(e)
     t = args.opt("title")
     if t is not None:
         e.Subject = t

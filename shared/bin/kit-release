@@ -335,7 +335,7 @@ def outgoing(repo, remote, branch, version, commit=None):
     commit = commit or git(repo, "rev-parse", f"v{version}^{{commit}}")
     base = f"{remote}/{branch}"
     have = git(repo, "rev-parse", "--verify", "-q", base, check=False)
-    rng = f"{base}..v{version}" if have else f"v{version}"
+    rng = f"{base}..{commit}" if have else commit         # the commit looked at, as the push says it: a tag can move (1.9.13)
     out = []
     for c in git(repo, "rev-list", f"{base}..{commit}" if have else commit).split():
         msg = git(repo, "log", "-1", "--format=%B", c)

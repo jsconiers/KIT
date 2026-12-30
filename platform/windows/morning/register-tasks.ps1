@@ -133,7 +133,7 @@ $backupPy = Join-Path $KitHome ".install\shared\bin\kit-backup"
 Register-KitTask -Name "Kit Backup" `
     -Description "Kit's daily backup of its folder and history (port of com.USER.kit.backup)." `
     -Trigger (New-ScheduledTaskTrigger -Daily -At "12:30pm") `
-    -ActionArgs @("-NoProfile", "-WindowStyle", "Hidden", "-Command", "`"`$env:PYTHONUTF8='1'; python '$backupPy'`"")
+    -ActionArgs @("-NoProfile", "-WindowStyle", "Hidden", "-Command", "`"`$env:PYTHONUTF8='1'; if (Get-Command py -ErrorAction SilentlyContinue) { py -3 '$backupPy' } else { python '$backupPy' }`"")
 
 # --- Kit Self-Test: daily 02:30 (port of com.USER.kit.selftest, 1.8.33) -----------------------
 # Kit runs its own tests; the morning brief gives the result one line. Skipped while Kit is paused or with
@@ -142,14 +142,15 @@ $selftestPy = Join-Path $KitHome ".install\shared\bin\kit-selftest"
 Register-KitTask -Name "Kit Self-Test" `
     -Description "Kit runs its own tests overnight (port of com.USER.kit.selftest)." `
     -Trigger (New-ScheduledTaskTrigger -Daily -At "2:30am") `
-    -ActionArgs @("-NoProfile", "-WindowStyle", "Hidden", "-Command", "`"`$env:PYTHONUTF8='1'; python '$selftestPy' run --scheduled --quiet`"")
+    -ActionArgs @("-NoProfile", "-WindowStyle", "Hidden", "-Command", "`"`$env:PYTHONUTF8='1'; if (Get-Command py -ErrorAction SilentlyContinue) { py -3 '$selftestPy' run --scheduled --quiet } else { python '$selftestPy' run --scheduled --quiet }`"")
 
 # --- Kit Reminders Sync: every 15 minutes + at logon -----------------------------------------
 # Mirrors com.USER.kit.sync (StartInterval 900, RunAtLoad true). A repeating "Once" trigger gives
-# the 15-minute cadence; an "AtLogOn" trigger stands in for RunAtLoad.
+# the 15-minute cadence; an "AtLogOn" trigger stands in for RunAtLoad. Ten years, since Task Scheduler refuses
+# [TimeSpan]::MaxValue; and your own logon only, since every user's takes an administrator (1.9.13).
 $syncRepeat = New-ScheduledTaskTrigger -Once -At (Get-Date) `
-    -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration ([TimeSpan]::MaxValue)
-$syncAtLogon = New-ScheduledTaskTrigger -AtLogOn
+    -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+$syncAtLogon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 Register-KitTask -Name "Kit Reminders Sync" `
     -Description "Kit's to-do <-> reminders sync (port of com.USER.kit.sync)." `
     -Trigger @($syncRepeat, $syncAtLogon) `

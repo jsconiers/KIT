@@ -156,6 +156,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_mdtable  # noqa: E402
+import kit_occur  # noqa: E402
 import kit_calread  # noqa: E402
 from kit_calread import Fail, LONG, TRAVEL, from_ics, from_kitcal, normalize, parse_when  # noqa: E402, F401 - other commands use these from here
 import kit_daily as kd  # noqa: E402
@@ -189,17 +190,8 @@ def runs(rows, buffer_min):
 
 
 def gaps(day, busy, profile, wh, minimum):
-    a, b = day_bounds(day, profile, wh)
-    free, t = [], a
-    for s, e in busy:
-        if e <= a or s >= b:
-            continue
-        if s > t and (s - t) >= dt.timedelta(minutes=minimum):
-            free.append((t, s))
-        t = max(t, e)
-    if b > t and (b - t) >= dt.timedelta(minutes=minimum):
-        free.append((t, b))
-    return free
+    """The day's stretches of MINIMUM minutes or more with nothing in BUSY, what ran on from the evening before counted (1.9.13)."""
+    return [(s, e) for s, e in kit_slots.without([day_bounds(day, profile, wh)], [tuple(x) for x in busy]) if e - s >= dt.timedelta(minutes=minimum)]
 
 
 def doubles(rows, profile="work"):
@@ -225,28 +217,30 @@ def norm_title(t):
 def audit(meetings, blocks, start, end, profile, wh, spans=()):
     focus_min = int(setting("MEETLOAD_FOCUS_MIN", "90"))
     buffer_min = int(setting("MEETLOAD_BUFFER_MIN", "5"))
+    # each meeting cut at midnight (1.9.13): what ran past it is the next day's, and the next week's, and no one's focus time
+    parts = [{"s": s, "e": e} for m in meetings for s, e in kit_occur.by_day(m["s"], m["e"])]
+    taken = merged(parts + [{"s": s, "e": e} for b in blocks for s, e in kit_occur.by_day(b["s"], b["e"])])
     weeks, d = [], start
     while d < end:
         w_end = min(d + dt.timedelta(days=7), end)
         days = [d + dt.timedelta(days=i) for i in range((w_end - d).days)]
         ms = [m for m in meetings if d <= m["s"].date() < w_end]
-        busy_all = merged(ms + [b for b in blocks if d <= b["s"].date() < w_end])
+        mine = [p for p in parts if d <= p["s"].date() < w_end]
         in_hours, avail, focus, outside = [], 0.0, [], []
         for day in days:
             a, b = day_bounds(day, profile, wh)
             if work_day(day, profile):
                 avail += (b - a).total_seconds() / 3600
-                focus += gaps(day, [x for x in busy_all if x[0].date() == day], profile, wh, focus_min)
+                focus += gaps(day, taken, profile, wh, focus_min)
+            for p in mine:
+                if work_day(day, profile) and p["s"] < b and p["e"] > a:
+                    in_hours.append({"s": max(p["s"], a), "e": min(p["e"], b)})
             for m in ms:
                 if m["s"].date() != day:
                     continue
-                if work_day(day, profile):
-                    s, e = max(m["s"], a), min(m["e"], b)
-                    if e > s:
-                        in_hours.append({"s": s, "e": e})
                 if (not work_day(day, profile)) or m["s"] < a or m["e"] > b:
                     outside.append(m)
-        weeks.append({"start": d, "end": w_end, "meetings": ms, "hours": hours(merged(ms)),
+        weeks.append({"start": d, "end": w_end, "meetings": ms, "hours": hours(merged(mine)),
                       "in_hours": hours(merged(in_hours)), "available": avail,
                       "runs": runs(ms, buffer_min), "focus": focus, "outside": outside, "doubles": doubles(ms, profile),
                       "blocks": [b for b in blocks if d <= b["s"].date() < w_end]})
@@ -421,7 +415,7 @@ def propose_holds(meetings, blocks, profile, wh, focus_min):
     found = []
     for i in range(5):
         day = nxt + dt.timedelta(days=i)
-        for s, e in gaps(day, [x for x in busy if x[0].date() == day], profile, wh, max(120, focus_min)):
+        for s, e in gaps(day, busy, profile, wh, max(120, focus_min)):
             found.append((e - s, s))
     picks = sorted(found, key=lambda x: -x[0])[:4]
     if not picks:
@@ -485,7 +479,7 @@ def plan_focus(priorities, meetings, blocks, days, profile, wh, minutes):
             for d in days:
                 if any(t == pr and s.date() == d for s, _, t in plan):
                     continue
-                blocked = [tuple(x) for x in busy if x[0].date() == d] + avoid_windows(d) + taken + [
+                blocked = [tuple(x) for x in busy if x[0].date() <= d <= x[1].date()] + avoid_windows(d) + taken + [
                     (max(a, dt.datetime.combine(d, dt.time())), min(b, dt.datetime.combine(d + DAY, dt.time())))
                     for a, b in rest if a < dt.datetime.combine(d + DAY, dt.time()) and b > dt.datetime.combine(d, dt.time())]
                 spans = merged([{"s": a, "e": b} for a, b in blocked if b > a])

@@ -87,8 +87,8 @@ def prepare():
         gi.write_text("*\n", encoding="utf-8")
 
 
-def load():
-    d = kit_ledger.load(LAB, {"machines": []}, desk=PROG, for_update=True)   # held to the end (1.8.40)
+def load(change=True):
+    d = kit_ledger.load(LAB, {"machines": []}, desk=PROG, for_update=change)   # held to the end (1.8.40), unless it's only read (1.9.13)
     d.setdefault("machines", [])
     return d
 
@@ -332,7 +332,7 @@ def driver_updates(d):
 
 # ---------- commands ----------
 def cmd_list(a):
-    d = load()
+    d = load(change=False)
     if a.json:
         print(json.dumps(d, indent=1, ensure_ascii=False))
         return 0
@@ -452,11 +452,26 @@ def cmd_unserve(a):
     return 0
 
 
+def check_and_keep(name=None, timeout=5):
+    """(the lab, the services looked at). They're asked first and the list is held only to write down what they said (1.9.13): a slow one kept
+    every other change waiting. A service changed or taken off meanwhile keeps what it says now."""
+    d = load(change=False)
+    rows = check(d, find(d, name) if name else None, timeout)
+    if not rows:
+        return d, rows
+    now, said = load(), {(m["name"], s["name"], s["url"]): s for m, s in rows}
+    for m in now["machines"]:
+        for s in m.get("services") or []:
+            got = said.get((m["name"], s["name"], s["url"]))
+            if got:
+                s.pop("down_since", None)
+                s.update({k: got[k] for k in ("checked", "up", "why", "models", "down_since") if k in got})
+    save(now)
+    return now, rows
+
+
 def cmd_check(a):
-    d = load()
-    only = find(d, a.name) if a.name else None
-    rows = check(d, only, a.timeout)
-    save(d)
+    _d, rows = check_and_keep(a.name, a.timeout)
     if not rows:
         print("No services to check: kit-homelab serve NAME SERVICE --url URL")
         return 0
@@ -492,7 +507,7 @@ def cmd_drivers(a):
                                                    "source": data.get("html_url") or ROCM_RELEASES}
         print(f"Newest ROCm release: {m.group(1)} (from GitHub).")
         return 0
-    d = load()
+    d = load(change=False)
     latest = drivers_known()["latest"]
     if latest:
         print("Newest known: " + ", ".join(f"{k} {v.get('version')} (checked {v.get('checked', '?')})"
@@ -516,7 +531,7 @@ def backup_models():
 
 
 def cmd_kit_model(a):
-    d = load()
+    d = load(change=False)
     plan = address_plan(d)
     if not plan:
         print("models.json reaches no lab address (no provider's base_url is a lab machine's address or service).")
@@ -555,10 +570,7 @@ def cmd_kit_model(a):
 def cmd_brief(a):
     if a.run != "weekly" or not LAB.exists():
         return 0
-    d = load()
-    if a.check:
-        check(d, timeout=5)
-        save(d)
+    d = check_and_keep()[0] if a.check else load(change=False)
     lines = []
     down = [(m, s) for m, s in lab_services(d) if s.get("checked") and not s.get("up")
             and m.get("status") not in ("planned", "retired")]

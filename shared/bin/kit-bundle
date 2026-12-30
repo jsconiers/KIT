@@ -537,7 +537,9 @@ def publish(pl):
             r["result"] = f"FAILED: {e}"
     shutil.rmtree(work, ignore_errors=True)
     append_log(pl, rows)
-    return (1 if failed else 0), f"{len(rows) - failed} of {len(rows)} published"
+    at, not_at = [r["name"] for r in rows if r["ok"]], [r["name"] for r in rows if not r["ok"]]
+    apart = f". The copies differ now: {', '.join(at)} {'is' if len(at) == 1 else 'are'} at {pl['version']}, and {', '.join(not_at)} didn't get it" if failed and at else ""
+    return (1 if failed else 0), f"{len(rows) - failed} of {len(rows)} published{apart}"
 
 
 def append_log(pl, rows):

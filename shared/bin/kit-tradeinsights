@@ -17,6 +17,12 @@ and reports, from your own trades only:
   - what it couldn't read: days whose journal had no trade table or no figures
   - by setup (1.8.29), when your trades carry one: see the setup library below
 
+Why a journal day is missing (1.9.13), said before a month is summed: here, and at the top of the page above.
+
+  kit-tradeinsights missing [--month YYYY-MM | --from D --to D | --days 30] [--section] [--json]
+        each weekday with no journal: the market was closed, a day off by the saved calendar, a day you noted sitting out, a run
+        that failed, a file that's missing, or can't tell. From Kit's own journals, logs, and saved calendar; no broker is asked
+
 Days you sat out, and your exits against your rule's (1.9.1). Reviews only: Kit places no orders.
 
   kit-tradeinsights satout [--month YYYY-MM | --from D --to D]
@@ -213,6 +219,10 @@ def money(text):
     return -v if m.group(1) in ("-", "−", "–") else v
 
 
+def usd(n):
+    return f"{'-' if n < 0 else '+'}${abs(n):,.2f}"           # the sign before the dollar (1.9.13: $+28.48)
+
+
 def minutes(text):
     m = TIME.search(text or "")
     return int(m.group(1)) * 60 + int(m.group(2)) if m else None
@@ -331,7 +341,7 @@ def period(a):
             raise SystemExit(f"{PROG}: {a.month} isn't a month (--month takes YYYY-MM)")
         return start, end, a.month
     end = kd.parse_date(a.to) if a.to else kd.today()
-    start = kd.parse_date(a.start) if a.start else end - dt.timedelta(days=29)
+    start = kd.parse_date(a.start) if a.start else end and end - dt.timedelta(days=29)
     if not start or not end:
         raise SystemExit(f"{PROG}: dates are DD-Mmm-YYYY or YYYY-MM-DD")
     return start, end, f"{start.isoformat()}-to-{end.isoformat()}"
@@ -417,7 +427,7 @@ def leaks(r):
             and al["win_rate"] + 10 <= aw["win_rate"]:
         out.append((al["pnl"] if al["pnl"] < 0 else -0.01,
                     f"the trade after a loss: win rate {al['win_rate']:g}% against {aw['win_rate']:g}% after a win "
-                    f"({al['trades']} trades, ${al['pnl']:+,.2f}); a pause after a loss may help"))
+                    f"({al['trades']} trades, {usd(al['pnl'])}); a pause after a loss may help"))
     if rule_leak:
         out.append((r["after_1300"]["pnl"], f"the 13:00 hard stop, broken on {len(broken)} day(s): trades after 13:00 "
                                             f"lost ${-r['after_1300']['pnl']:,.2f} gross"))
@@ -433,7 +443,7 @@ def leaks(r):
 def fmt_stats(s):
     if not s["trades"]:
         return "none"
-    base = f"{s['trades']} trades, {s['win_rate']:g}% wins, ${s['pnl']:+,.2f} (avg ${s['avg']:+,.2f})"
+    base = f"{s['trades']} trades, {s['win_rate']:g}% wins, {usd(s['pnl'])} (avg {usd(s['avg'])})"
     return base + ("" if s["enough"] else ", too few to judge")
 
 
@@ -447,8 +457,8 @@ def render(r, label):
            f"- **{r['trading_days']} trading day(s)**, {r['no_trade_days']} with no trades, "
            f"{len(r['unreadable'])} the journal couldn't show",
            f"- **{o['trades']} round trips**, win rate {o['win_rate'] if o['win_rate'] is not None else '-'}%, "
-           f"**${o['pnl']:+,.2f} gross**"
-           + (f"; fee-inclusive ${r['net_fee_inclusive']:+,.2f} over the {r['net_days_known']} day(s) with that figure"
+           f"**{usd(o['pnl'])} gross**"
+           + (f"; fee-inclusive {usd(r['net_fee_inclusive'])} over the {r['net_days_known']} day(s) with that figure"
               if r["net_fee_inclusive"] is not None else ""), ""]
     out += ["## The leaks", ""]
     out += [f"- {x}" for x in r["leaks"]] or ["- Nothing stands out yet: no group with enough trades lost money."]
@@ -476,7 +486,7 @@ def render(r, label):
                    + f" | {len(st['n/a'])} | {len(st['unknown'])} |")
     a = r["after_1300"]
     out += ["", f"Trades closed after 13:00: {fmt_stats(a)}. Without them the period would have been "
-                f"${r['without_after_1300']:+,.2f} gross."]
+                f"{usd(r['without_after_1300'])} gross."]
     if r["unreadable"]:
         out += ["", "## Couldn't read", ""] + [f"- {u['date']}: {u['why']}" for u in r["unreadable"]]
         out += ["", "Rerun the journal for those days (kit-journal-backfill DATE, if you have it) and run this again."]
@@ -527,9 +537,9 @@ def cmd_setups(argv):
         lost = [(k, v) for k, v in tagged.items() if v["enough"] and v["pnl"] < 0]
         few = [k for k, v in tagged.items() if not v["enough"]]
         for k, v in paid[:3]:
-            print(f"- Paid: {k}, {v['trades']} trades, {v['win_rate']:g}% wins, ${v['pnl']:+,.2f}")
+            print(f"- Paid: {k}, {v['trades']} trades, {v['win_rate']:g}% wins, {usd(v['pnl'])}")
         for k, v in sorted(lost, key=lambda kv: kv[1]["pnl"])[:2]:
-            print(f"- Cost you: {k}, {v['trades']} trades, {v['win_rate']:g}% wins, ${v['pnl']:+,.2f}")
+            print(f"- Cost you: {k}, {v['trades']} trades, {v['win_rate']:g}% wins, {usd(v['pnl'])}")
         if few:
             print(f"- Too few to judge yet: {', '.join(few)}")
         return 0
@@ -604,6 +614,10 @@ def main(argv):
         import kit_desk
         import kit_tradeopens
         return kit_desk.call(PROG, lambda a: kit_tradeopens.cmd(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] == "missing":                     # 1.9.13: each market day with no journal, and why
+        import kit_desk
+        import kit_tradegaps
+        return kit_desk.call(PROG, lambda a: kit_tradegaps.cmd(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("fees", "meetings"):          # 1.9.11: what fees took, and trades opened during a meeting
         import kit_desk
         import kit_tradefees
@@ -636,10 +650,13 @@ def main(argv):
         print(f"{PROG}: no journal folder at {JOURNAL} (the trade journal run writes it)", file=sys.stderr)
         return 1
     r = analyse(start, end)
+    import kit_tradegaps                                  # 1.9.13: the days with no journal are said before anything is summed
+    no_journal = kit_tradegaps.gaps(sys.modules[__name__], start, end)
     if a.json:
+        r["no_journal"] = kit_tradegaps.plain(no_journal)
         print(json.dumps(r, indent=2, default=str))
         return 0
-    text = render(r, label)
+    text = kit_tradegaps.before(render(r, label), no_journal)
     if not a.write:
         print(text, end="")
         return 0

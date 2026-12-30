@@ -31,7 +31,9 @@ patterns relative to the root. A file is eligible when a dispose rule matches it
 older_than_days (by last change), and no hold covers it.
 
 A list of holds that can't be read holds everything. A hold covers a file when the project's name is a folder in the file's path (for example
-artifacts/<project>/...) or the file is a text file that tags the project as [<project>]. The
+artifacts/<project>/...) or the file's text tags the project as [<project>]: a text file, or a
+Word, PDF, or other document, whatever its size (1.9.13). While any hold is on, a document whose text can't be
+read (a scan, say, or one with a password) may be held, so it's kept and the report says why. The
 project "all" holds everything. Holds are kept in memory/context/legal-holds.json, and the morning
 brief and the dashboard list them.
 
@@ -153,8 +155,11 @@ def cmd_report():
         age = int((now().timestamp() - item["mtime"]) // 86400)
         print(f"eligible  {item['rel']}  ({item['rule']}, {age} days)")
     for item in held:
-        print(f"held      {item['rel']}  (legal hold: {item['hold']})")
-    print(f"kit-retention: {len(eligible)} eligible, {len(held)} kept by legal holds. Nothing was moved.")
+        doubt = isinstance(item["hold"], kit_holds.Doubt)
+        print(f"held      {item['rel']}  " + (f"(it may be under a legal hold: {item['hold']})" if doubt else f"(legal hold: {item['hold']})"))
+    unsure = sum(isinstance(i["hold"], kit_holds.Doubt) for i in held)
+    print(f"kit-retention: {len(eligible)} eligible, {len(held)} kept by legal holds" + (
+        f" ({unsure} of them because Kit couldn't look inside)" if unsure else "") + ". Nothing was moved.")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     kit_save.text(REPORT, json.dumps({"made": now().isoformat(timespec="seconds"), "eligible": eligible}, indent=1))      # in one step (1.9.8)
     if eligible:

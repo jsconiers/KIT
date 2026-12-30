@@ -21,7 +21,6 @@ Standard library only.
 import datetime as dt
 import hashlib
 import json
-import os
 import pathlib
 import uuid
 
@@ -110,12 +109,13 @@ def set_aside(path):
     """A new run is about to keep its job at PATH: an unfinished one there moves to unsent-MODE@WHEN (.job.json), texts,
     states, and attempts whole, so kit-unsent still lists it and it can be resent or confirmed (1.8.44, R05: the new
     run wrote over it, or removed it when it had nothing to send). One set aside over a week ago is dropped: the week
-    runs from the day it was set aside, kept in the job ("aside"; 1.8.47, it went by the file's date, which is older)."""
+    runs from the day it was set aside, kept in the job ("aside"; 1.8.47, it went by the file's date, which is older). One that can't be
+    read stays until you take it away (1.9.13)."""
     p = pathlib.Path(path)
     head = p.name[:-len(".job.json")]
     for old in p.parent.glob(f"{head}@*.job.json"):
         try:
-            was = load(old)
+            was = load(old, strict=True)
             if was is None:
                 if dt.datetime.now().timestamp() - old.stat().st_mtime > ASIDE_DAYS * 86400:
                     old.unlink()
@@ -123,6 +123,8 @@ def set_aside(path):
                 save(old, dict(was, aside=dt.datetime.now().isoformat(timespec="seconds")))
             elif dt.datetime.now() - dt.datetime.fromisoformat(was["aside"]) > dt.timedelta(days=ASIDE_DAYS):
                 old.unlink()
+        except Unreadable:                       # it may be the only copy of a message: kept, and kit-unsent lists it (1.9.13; it went after a week)
+            continue
         except (OSError, TypeError, ValueError):
             pass
     try:
@@ -144,7 +146,6 @@ def set_aside(path):
     # message when it stopped in between.
     if unread:
         p.replace(dest)
-        os.utime(dest)                       # its week starts now
         return dest
     save(p, dict(job, aside=dt.datetime.now().isoformat(timespec="seconds")))
     p.replace(dest)

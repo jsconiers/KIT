@@ -470,9 +470,12 @@ def cmd_apply(a):
         return 0
     done, projects = [], {}
     for p in ps:
-        r = subprocess.run([sys.executable, str(HERE / "kit-questions"), "answer", p["id"], p["answer"], "--source",
-                            p["source"], "--by", p["by"], "--project", p["folder"], "--write"],
-                           capture_output=True, text=True, timeout=120)
+        try:                             # the answer last, after "--" (1.9.13): one that starts with a dash was read as an option
+            r = subprocess.run([sys.executable, str(HERE / "kit-questions"), "answer", "--source", p["source"], "--by", p["by"], "--project", p["folder"],
+                                "--write", "--", p["id"], p["answer"]], capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired:       # it stopped the rest, and the ones already recorded stayed on the list
+            print(f"NOT recorded A{p['n']}: {p['project']} {p['id']}: kit-questions didn't finish in two minutes. Look at the tracker before you apply it again")
+            continue
         if r.returncode == 0:
             done.append(p)
             projects[p["folder"]] = p["project"]

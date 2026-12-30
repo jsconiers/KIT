@@ -58,7 +58,7 @@ def main():
     def send(text, cfg, dry=False):
         if not works["now"]:
             return None
-        msg = text if text.startswith(tb.PREFIX) else tb.PREFIX + text
+        msg = text if text.startswith(tb.base.PREFIX) else tb.base.PREFIX + text
         sent.append(msg)
         return msg
 
@@ -66,7 +66,7 @@ def main():
         rowid["n"] += 1
         inbox.append({"rowid": rowid["n"], "date": time.time() - age, "text": body, "service": "iMessage"})
 
-    tb.fetch, tb.handle, tb.send = fetch, handle, send
+    tb.fetch, tb.handle, tb.textout.send = fetch, handle, send
     tb.chat_ids = lambda cfg: ["me"]
     cfg = {"TEXTBACK": "on", "IMESSAGE_TO": "me@example.com", "TEXTBACK_MAX_PER_HOUR": "2"}
     ctx = tb.context(cfg)
@@ -79,20 +79,20 @@ def main():
     check("a reply that didn't send is kept, finished", len(st.get("unsent", [])) == 1
           and st["unsent"][0]["reply"] == "Answer to Kit today", st.get("unsent"))
     check("a failed send isn't counted toward the hour's limit", not st.get("answered"), st.get("answered"))
-    on_disk = json.loads(tb.STATE.read_text())
+    on_disk = json.loads(tb.base.STATE.read_text())
     check("the kept reply is saved at once (a run that stops still has it)", len(on_disk.get("unsent", [])) == 1)
-    check("and the state file is owner-only", (tb.STATE.stat().st_mode & 0o777) == 0o600,
-          oct(tb.STATE.stat().st_mode & 0o777))
+    check("and the state file is owner-only", (tb.base.STATE.stat().st_mode & 0o777) == 0o600,
+          oct(tb.base.STATE.stat().st_mode & 0o777))
     works["now"] = True
     tb.check(st, cfg, ctx, wait=0)
     check("too soon to try again: not sent yet", not sent and len(st["unsent"]) == 1, sent)
-    st["unsent"][0]["last"] -= tb.RESEND_EVERY + 1
+    st["unsent"][0]["last"] -= tb.textout.RESEND_EVERY + 1
     tb.check(st, cfg, ctx, wait=0)
-    check("the next poll sends it", sent == [tb.PREFIX + "Answer to Kit today"], sent)
+    check("the next poll sends it", sent == [tb.base.PREFIX + "Answer to Kit today"], sent)
     check("without running the command again", handled == ["Kit today"], handled)
     check("it's no longer waiting, and now it counts", not st["unsent"] and len(st.get("answered", [])) == 1,
           (st.get("unsent"), st.get("answered")))
-    check("the log says it was resent", "resent after 2 tries" in tb.LOG.read_text())
+    check("the log says it was resent", "resent after 2 tries" in tb.base.LOG.read_text())
     check("status shows the last answer as sent", st["last_answer"]["sent"] is True)
 
     # ---- failed sends don't use up the hour
@@ -109,28 +109,28 @@ def main():
     check("two failed replies don't stop a third text being answered (limit 2)",
           handled[-1] == "Kit three" and sent[-1].endswith("Answer to Kit three"), (handled, sent))
     for u in st["unsent"]:
-        u["last"] -= tb.RESEND_EVERY + 1
+        u["last"] -= tb.textout.RESEND_EVERY + 1
     tb.check(st, cfg, ctx, wait=0)
     check("the hour's limit still holds for what's delivered", len(st["answered"]) == 2 and len(st["unsent"]) == 1,
           (st.get("answered"), st.get("unsent")))
 
     # ---- a kept reply that's too old is dropped; a late one says which text it answers; paused
     st = {"last_rowid": rowid["n"], "since_time": 0, "unsent": [
-        {"reply": "Old answer", "text": "Kit old", "asked": time.time() - tb.RESEND_FOR - 60,
-         "first": time.time() - tb.RESEND_FOR - 60, "last": 0, "tries": 5},
+        {"reply": "Old answer", "text": "Kit old", "asked": time.time() - tb.textout.RESEND_FOR - 60,
+         "first": time.time() - tb.textout.RESEND_FOR - 60, "last": 0, "tries": 5},
         {"reply": "Late answer", "text": "Kit late", "asked": time.time() - 1800, "first": time.time() - 1700,
          "last": 0, "tries": 1}]}
-    tb.PAUSED.parent.mkdir(parents=True, exist_ok=True)
-    tb.PAUSED.write_text("paused\n")
+    tb.base.PAUSED.parent.mkdir(parents=True, exist_ok=True)
+    tb.base.PAUSED.write_text("paused\n")
     before = len(sent)
     tb.check(st, cfg, ctx, wait=0)
     check("paused: nothing is resent", len(sent) == before and any(u["text"] == "Kit late" for u in st["unsent"]),
           sent[before:])
     check("a reply kept past its time is dropped", not any(u["text"] == "Kit old" for u in st["unsent"])
-          and "gave up resending" in tb.LOG.read_text())
-    tb.PAUSED.unlink()
+          and "gave up resending" in tb.base.LOG.read_text())
+    tb.base.PAUSED.unlink()
     tb.check(st, cfg, ctx, wait=0)
-    check("a late reply says which text it answers", sent and sent[-1].startswith(tb.PREFIX + "(Your text from ")
+    check("a late reply says which text it answers", sent and sent[-1].startswith(tb.base.PREFIX + "(Your text from ")
           and sent[-1].endswith("Late answer"), sent[-1:])
 
     shutil.rmtree(tmp, ignore_errors=True)

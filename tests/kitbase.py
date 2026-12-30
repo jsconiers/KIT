@@ -25,8 +25,8 @@ import shutil
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent.parent / "shared"
-FOUNDATION = ("kit_save.py", "kit_logs.py", "kit_day.py", "kit_mdtable.py", "kit_closed.py", "kit_calread.py", "kit_recur.py", "kit_runconfig.py", "kit_shown.py",
-              "kit_call.py", "kit_lock.py", "kit_args.py", "kit_discreet.py", "kit_read.py", "kit_libtext.py", "kit_libsearch.py", "kit_ics.py", "kit_same.py", "kit_amounts.py", "kit_moves.py", "kit_ledger.py", "kit_door.py")
+FOUNDATION = ("kit_save.py", "kit_logs.py", "kit_day.py", "kit_mdtable.py", "kit_closed.py", "kit_calread.py", "kit_occur.py", "kit_slots.py", "kit_recur.py", "kit_runconfig.py", "kit_shown.py",
+              "kit_call.py", "kit_lock.py", "kit_args.py", "kit_discreet.py", "kit_read.py", "kit_libtext.py", "kit_libsearch.py", "kit_libbase.py", "kit_libconf.py", "kit_libcatalog.py", "kit_libtags.py", "kit_libword.py", "kit_libout.py", "kit_ics.py", "kit_same.py", "kit_amounts.py", "kit_moves.py", "kit_ledger.py", "kit_door.py")
 # The Outlook reader and the parts beside it (1.9.8): a test that puts it in a throwaway install copies them all.
 OUTLOOK = ("kitmail_outlook.py", "outlook_base.py", "outlook_script.py", "outlook_events.py")
 

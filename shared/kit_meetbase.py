@@ -5,7 +5,9 @@ import re
 import kit_daily as kd
 import kit_args
 import kit_logs
+import kit_slots
 from kit_calread import Fail
+from kit_occur import hours  # noqa: F401 - the parts count with it
 
 
 KIT = kd.KIT
@@ -32,17 +34,7 @@ def working_hours():
 # ------------------------------------------------------------------ the numbers
 def merged(rows):
     """Busy intervals with overlaps merged."""
-    out = []
-    for r in sorted(rows, key=lambda r: r["s"]):
-        if out and r["s"] <= out[-1][1]:
-            out[-1][1] = max(out[-1][1], r["e"])
-        else:
-            out.append([r["s"], r["e"]])
-    return out
-
-
-def hours(intervals):
-    return sum((b - a).total_seconds() for a, b in intervals) / 3600
+    return [list(x) for x in kit_slots.merged((r["s"], r["e"]) for r in rows)]
 
 
 def day_bounds(d, profile, wh):

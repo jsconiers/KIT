@@ -8,6 +8,7 @@ import sys
 from outlook_base import CAL_CONFIG, Fail, MONTHS, excluded, exclusions, parse_day, records, setting, split_acct, this_day, window, working_hours
 from outlook_script import osascript, script_calendar, script_series
 from kit_ics import Clock, UTC, ical_events, ical_one, ical_when, parse_rrule, series_clock, zone_label, zone_named
+import kit_slots
 from kit_recur import WD, dates as series_dates
 
 
@@ -498,19 +499,7 @@ def free_time(date_s, frm, to):
     off = (d - today).days
     blocks = [(max(s, ws), min(e, we)) for s, e, _ in busy_of(calendar_days(off, off + 1, today))
               if s < we and e > ws]
-    merged = []
-    for s, e in sorted(blocks):
-        if merged and s <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
-        else:
-            merged.append((s, e))
-    opens, cur = [], ws
-    for s, e in merged:
-        if s > cur:
-            opens.append((cur, s))
-        cur = max(cur, e)
-    if cur < we:
-        opens.append((cur, we))
+    merged, opens = kit_slots.merged(blocks), kit_slots.without([(ws, we)], blocks)
     fmt = lambda t: t.strftime("%Y-%m-%d %H:%M")  # noqa: E731
     return {"date": d.isoformat(), "busy": [{"from": fmt(s), "to": fmt(e)} for s, e in merged],
             "free": [{"from": fmt(s), "to": fmt(e)} for s, e in opens]}

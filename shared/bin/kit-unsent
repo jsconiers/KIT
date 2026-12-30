@@ -2,9 +2,10 @@
 """kit-unsent: every text Kit wrote but couldn't send, in one place (1.8.29), oldest first, each with its age and
 how it goes: a run's text whose delivery failed (briefs/unsent-MODE.txt), a text-back reply that didn't go (text-back
 sends it again by itself every few minutes for 12 hours), and texts held for the end of the rest day or quiet hours
-(pages waiting for "more" among them).
+(pages waiting for "more" among them). A run's delivery job that can't be read is listed too, and kept until you delete it.
 
-  kit-unsent [--json]                the list
+  kit-unsent [--json]                the list; a run's text that says "tomorrow", or a day that has passed since it was
+                                     written, says so (1.9.13), and so does resend before it sends
   kit-unsent brief                   one line for the brief when anything is waiting (nothing otherwise)
   kit-unsent resend MODE [--yes] [--include-uncertain]
                                      send a run's kept text again: the morning and weekly runs through kit-replay
@@ -20,6 +21,7 @@ sends it again by itself every few minutes for 12 hours), and texts held for the
 Each kept run text says how its sides stand: confirmed, never started, or needs checking. It only reads, except
 resend, which sends a text to you and never mail, and confirm, which records what you saw.
 """
+import datetime as dt
 import json
 import os
 import pathlib
@@ -29,6 +31,8 @@ import sys
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 SHARED = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SHARED))
+import kit_day  # noqa: E402
+import kit_stale  # noqa: E402
 import kit_texts  # noqa: E402
 try:
     import kit_job  # noqa: E402  the delivery job (1.8.41)
@@ -38,8 +42,17 @@ except ImportError:  # an install without it lists and resends the way it did be
 PROG = "kit-unsent"
 
 
+def stale(r):
+    """What a run's kept text says that was true on its own day and isn't now."""
+    try:
+        text = pathlib.Path(r["path"]).read_text(encoding="utf-8", errors="replace") if r["kind"] == "run" else ""
+        return kit_stale.notes(text, dt.date.fromisoformat(r["day"]), kit_day.today()) if text else []
+    except (OSError, KeyError, ValueError):
+        return []
+
+
 def cmd_list(as_json):
-    rows = kit_texts.unsent()
+    rows = [dict(r, stale=stale(r)) for r in kit_texts.unsent()]
     if as_json:
         print(json.dumps(rows, indent=1))
         return 0
@@ -48,6 +61,8 @@ def cmd_list(as_json):
         return 0
     for i, r in enumerate(rows, 1):
         print(f"{i}. {r['what']}, {r['age']} ago: {r['how']}")
+        for n in r["stale"]:
+            print(f"   went stale: {n}")
         job = kit_job.load(kit_job.path_for(KIT, r["mode"])) if kit_job and r["kind"] == "run" else None
         for side, word, tries in (kit_job.describe(job) if job else []):
             if word != "nothing to send":
@@ -67,6 +82,9 @@ def cmd_brief():
     if any(r["kind"] == "reply" for r in rows):
         n = sum(1 for r in rows if r["kind"] == "reply")
         bits.append(f"{n} text-back repl{'ies' if n != 1 else 'y'}")
+    unread = sum(1 for r in rows if r["kind"] == "unread")
+    if unread:
+        bits.append(f"{unread} delivery job{'s' if unread != 1 else ''} that can't be read")
     held = next((r for r in rows if r["kind"] == "held"), None)
     if held:
         bits.append(held["what"])
@@ -109,6 +127,8 @@ def cmd_resend(mode, yes, uncertain=False):
     if not yes:
         print(f"Would send the {mode} run's kept text ({r['age']} old) again: " + " ".join(cmd[1:]).replace(
             str(SHARED) + os.sep, "").replace(str(KIT) + os.sep, "") + ". Add --yes to send it.")
+        for n in stale(r):
+            print(f"It went stale while it waited: {n}")
         return 0
     rc = subprocess.run(cmd, cwd=str(KIT)).returncode
     if mode in ("morning", "weekly"):

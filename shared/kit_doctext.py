@@ -79,10 +79,19 @@ def _pstyle(p, styles):
     return styles.get(sid, sid) or ""
 
 
+STRICT = re.compile(rb"http://purl\.oclc\.org/ooxml/(wordprocessingml|presentationml|drawingml|officeDocument)/(\w+)")
+
+
+def _part(z, name):
+    """A part of an Office file, parsed. One saved as "Strict Open XML" names the same elements by other addresses; read as it is, every
+    check found an empty document and nothing wrong with it (1.9.13)."""
+    return ET.fromstring(STRICT.sub(rb"http://schemas.openxmlformats.org/\1/2006/\2", z.read(name)))
+
+
 def _styles(z):
     out = {}
     if "word/styles.xml" in z.namelist():
-        for s in ET.fromstring(z.read("word/styles.xml")).iter(W + "style"):
+        for s in _part(z, "word/styles.xml").iter(W + "style"):
             n = s.find(W + "name")
             out[s.get(W + "styleId")] = n.get(W + "val") if n is not None else s.get(W + "styleId")
     return out
@@ -101,7 +110,7 @@ def _heading_level(style, text):
 def _docx(path):
     z = zipfile.ZipFile(path)
     styles = _styles(z)
-    body = ET.fromstring(z.read("word/document.xml")).find(W + "body")
+    body = _part(z, "word/document.xml").find(W + "body")
     out, sec, n, tb = [], "", 0, 0
     for el in list(body) if body is not None else []:
         if el.tag == W + "p":
@@ -199,8 +208,8 @@ def slide_parts(z):
     names = z.namelist()
     found = []
     try:
-        pres = ET.fromstring(z.read("ppt/presentation.xml"))
-        rels = ET.fromstring(z.read("ppt/_rels/presentation.xml.rels"))
+        pres = _part(z, "ppt/presentation.xml")
+        rels = _part(z, "ppt/_rels/presentation.xml.rels")
         target = {r.get("Id"): r.get("Target") for r in rels.iter(PKG_REL + "Relationship")}
         for sid in pres.iter(PML + "sldId"):
             t = target.get(sid.get(REL + "id"), "")
@@ -231,10 +240,10 @@ def slide_notes(z, part):
     """The speaker notes' text for a slide part, or ""."""
     rels = part.replace("slides/", "slides/_rels/") + ".rels"
     try:
-        for r in ET.fromstring(z.read(rels)).iter(PKG_REL + "Relationship"):
+        for r in _part(z, rels).iter(PKG_REL + "Relationship"):
             if r.get("Type", "").endswith("/notesSlide"):
                 name = "ppt/" + r.get("Target", "").replace("../", "")
-                root = ET.fromstring(z.read(name))
+                root = _part(z, name)
                 texts = []
                 for sp in root.iter(PML + "sp"):
                     ph = sp.find(f"{PML}nvSpPr/{PML}nvPr/{PML}ph")
@@ -250,7 +259,7 @@ def _pptx(path):
     out = []
     with zipfile.ZipFile(path) as z:
         for n, part in enumerate(slide_parts(z), 1):
-            root = ET.fromstring(z.read(part))
+            root = _part(z, part)
             title, texts = "", []
             for sp in root.iter(PML + "sp"):
                 ph = sp.find(f"{PML}nvSpPr/{PML}nvPr/{PML}ph")

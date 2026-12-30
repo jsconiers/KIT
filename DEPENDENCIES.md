@@ -140,6 +140,8 @@ For installing and configuring, see INSTALL.md; for how the pieces fit, see DESI
 | `kit-why` | Python 3.8 (standard library only) | Same code | Read the pieces in `briefs/extra-*.txt` beside the brief |
 | `kit-home` | Python 3.8 (standard library only); a browser with JavaScript for the palette | Same code | `kit-home palette` prints the same actions; the dashboard |
 | `kit-preview` | Python 3.8 (standard library only); Claude Code for `prompt --yes` | Same code | Run the changed prompt by hand on copies of the day's files |
+| `kit-try` | Python 3.8 (standard library only); on a Mac, the disk's own quick copy when it has one | Same code | Copy Kit's folder by hand and run the command with `KIT_DIR` set to the copy |
+| `kit-try` | Python 3.8 (standard library only) | Same code; where folders can't be linked, nothing large is linked in | Copy Kit's folder and run the command with `KIT_DIR` set to the copy |
 | `kit-privacy` | Python 3.8 (standard library only); git, to say what's in Kit's history | Same code | GOVERNANCE.md, and the folder's own .gitignore |
 | `kit-power` | Python 3.8; `pmset` on a Mac (part of macOS) | Same code, through Windows' own power status | Set POWER_SAVER to off: everything runs on battery too |
 | `kit-storage` | Python 3.8 (standard library only) | Same code | Look at the disk's free space now and then |

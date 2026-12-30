@@ -246,6 +246,8 @@ def transcribe(audio, audience, kit=None, language=None):
     """An audio file's words through the transcribe lane (OpenAI-compatible /audio/transcriptions)."""
     import kit_providers
     import kit_secrets
+    if audience == "personal" and WORK_TAG.search(pathlib.Path(audio).name):      # as run() does (1.9.13); its name is all that can be read before it's heard
+        raise Refused("the audio file's name carries the [work] tag, so it isn't transcribed as personal")
     cfg = config(kit)
     ch = choose(cfg, audience, "transcribe")
     base = (ch["provider"].get("base_url") or "").rstrip("/")

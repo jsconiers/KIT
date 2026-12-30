@@ -5,8 +5,9 @@ import re
 
 import kit_daily as kd
 import kit_calread
+import kit_occur
 from kit_args import flag
-from kit_calread import Fail, LONG, parse_when
+from kit_calread import Fail, LONG
 from kit_meetbase import DAY, KIT, opt, setting, today
 
 
@@ -63,22 +64,8 @@ def drive_minutes(a, b, drives):
 def travel_events(raw, start, end):
     """Timed events that count (no all-day, declined, or free ones), sorted, each with its start, end, title, and
     location."""
-    out, seen = [], set()
-    for ev in raw if isinstance(raw, list) else []:
-        if ev.get("all_day") or str(ev.get("my_response") or "").lower() in ("declined", "decline"):
-            continue
-        if str(ev.get("show_as") or "").lower() == "free":
-            continue
-        s, e = parse_when(ev.get("start")), parse_when(ev.get("end") or ev.get("start"))
-        if not s or not e or e <= s or s >= end or e <= start or e - s >= LONG:
-            continue
-        key = ((ev.get("title") or ev.get("subject") or "").lower(), s, e)     # one that runs longer is another meeting (1.9.4)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append({"s": s, "e": e, "title": (ev.get("title") or ev.get("subject") or "").strip() or "(no title)",
-                    "location": ev.get("location") or "", "people": ev.get("attendees") or 0})
-    return sorted(out, key=lambda r: r["s"])
+    return [{"s": r["s"], "e": r["e"], "title": r["title"], "location": r["ev"].get("location") or "", "people": r["ev"].get("attendees") or 0}
+            for r in kit_occur.rows(raw, start, end) if r["e"] - r["s"] < LONG]
 
 
 def tight_hops(evs, where, drives, buffer_min):

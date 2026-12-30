@@ -87,6 +87,9 @@ def examples(root, bins=None, extra=()):
                 continue
             name, rest = m.group(1), re.sub(r'"[^"]*"|\'[^\']*\'', " X ", m.group(2) or "")
             row = {"file": str(f.relative_to(root)), "line": n, "text": text[:120]}
+            tried = re.match(r"\s*(kit-[a-z0-9-]+)(?=\s|$)(.*)", rest) if name == "kit-try" else None
+            if tried:                                     # what's tried is the command that's checked (1.9.13)
+                name, rest = tried.groups()
             if name not in where:
                 if name not in extra and (rest.strip() or name not in others):     # a login's or a folder's name, in the code too
                     out.append(dict(row, why=f"{name} isn't a command here"))

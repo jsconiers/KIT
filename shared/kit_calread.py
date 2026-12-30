@@ -7,6 +7,8 @@
   normalize(raw, start, end, profile)   (meetings, your own blocks, spans of 12 hours or more), as rows with s, e, title
   parse_when, from_kitcal, from_ics     the parts of it, for a command that needs one
 
+kit_recur and kit_ics say when a repeating event falls, kit_occur what each date is and takes, and kit_slots what's left (1.9.13).
+
 It reads; it never changes a calendar. Standard library only.
 """
 import datetime as dt
@@ -16,9 +18,12 @@ import re
 import sys
 
 import kit_daily as kd
-import kit_logs
+import kit_ics
+import kit_occur
 import kit_recur
 from kit_apps import calendar_command
+from kit_occur import when as parse_when
+from kit_same import events as one_event  # noqa: F401 - why two rows are one meeting (1.9.7's rule); kit_occur.one asks it
 
 KIT = kd.KIT
 DAY = dt.timedelta(days=1)
@@ -87,19 +92,6 @@ def incomplete():
             + ". What's counted here is short of them, so a gap may not be free.")
 
 
-def parse_when(s):
-    s = str(s or "").strip()
-    if not s:
-        return None
-    try:
-        t = dt.datetime.fromisoformat(s.replace("Z", "+00:00").replace(" ", "T") if len(s) > 10 else s)
-    except ValueError:
-        return None
-    if isinstance(t, dt.datetime) and t.tzinfo is not None:
-        t = t.astimezone().replace(tzinfo=None)
-    return t
-
-
 def kitcal_cmd():
     got = calendar_command(KIT)
     if not got:
@@ -117,45 +109,24 @@ def from_kitcal(start, end):
         raise Fail(str(e)) from None
 
 
-def unfold(text):
-    return re.sub(r"\r?\n[ \t]", "", text).splitlines()
+def ics_time(value, params, clock=None):
+    """(local time, all day, zone) for an ICS date or date-time. ZONE is what it's written in: UTC, the TZID's own, or None for a whole
+    day, a time with no zone, or one in a zone that can't be told, which is read as this computer's. A zone is known by the name
+    Windows gives it too, or by the rules the file carries (CLOCK, a kit_ics.Clock; 1.9.13): "Pacific Standard Time" was read as here."""
+    t, whole, zid = kit_ics.ical_when(params, value)
+    if t is None:
+        raise ValueError(value)
+    if whole or not zid:
+        return t, whole, None
+    if re.fullmatch(r"(?i)(?:etc/)?(?:utc|gmt|z|zulu)", zid):      # known without a zone list (Python 3.8 has none)
+        zone = dt.timezone.utc
+    else:
+        zone = next(iter((clock or kit_ics.Clock("")).candidates(zid)), None)
+    return (here(t, zone), False, zone) if zone else (t, False, None)
 
 
-def ics_time(value, params):
-    """(local time, all day) for an ICS date or date-time. A UTC time (…Z) or one with a TZID is turned into
-    this computer's local time; a time with neither is already local ("floating")."""
-    v = value.strip()
-    if "VALUE=DATE" in params.upper() and len(v) == 8:
-        return dt.datetime.strptime(v, "%Y%m%d"), True
-    utc = v.endswith("Z")
-    t = dt.datetime.strptime(v.rstrip("Z")[:15], "%Y%m%dT%H%M%S")
-    zone = re.search(r"TZID=\"?([^\";:]+)", params, re.I)
-    if utc or zone and re.fullmatch(r"(?i)(?:etc/)?(?:utc|gmt|z|zulu)", zone.group(1).strip()):      # known without a zone list (Python 3.8 has none)
-        t = t.replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
-    elif zone:
-        try:
-            from zoneinfo import ZoneInfo
-            t = t.replace(tzinfo=ZoneInfo(zone.group(1).strip())).astimezone().replace(tzinfo=None)
-        except Exception:  # noqa: BLE001 - an unknown zone name (a Windows one, say): read the time as local
-            kit_logs.note()
-            pass
-    return t, False
-
-
-def ics_zone(value, params):
-    """The zone an ICS date-time is written in, or None for one that's local, a whole day, or in a zone this Python can't name."""
-    if "VALUE=DATE" in params.upper() and len(value.strip()) == 8:
-        return None
-    zone = re.search(r"TZID=\"?([^\";:]+)", params, re.I)
-    if value.strip().endswith("Z") or zone and re.fullmatch(r"(?i)(?:etc/)?(?:utc|gmt|z|zulu)", zone.group(1).strip()):
-        return dt.timezone.utc
-    if zone:
-        try:
-            from zoneinfo import ZoneInfo
-            return ZoneInfo(zone.group(1).strip())
-        except Exception:  # noqa: BLE001 - quiet: an unknown zone is read as local, and ics_time has noted it
-            return None
-    return None
+def here(t, zone):
+    return t.replace(tzinfo=zone).astimezone().replace(tzinfo=None) if zone else t
 
 
 def ics_until(value):
@@ -164,88 +135,94 @@ def ics_until(value):
     v = value.strip()
     if len(v) == 8 and v.isdigit():
         return dt.datetime.strptime(v, "%Y%m%d") + dt.timedelta(days=1) - dt.timedelta(microseconds=1)
-    return ics_time(v, "")[0]
+    return ics_time(v, {})[0]
 
 
 UNKNOWN = []                 # the rules of repeating events this couldn't work out, for a command that wants to say so itself
 
 
 def expand(ev, rule, start, end):
-    """Occurrence starts of a repeating event inside [start, end), by Kit's one set of rules (kit_recur; 1.9.7): daily, weekly,
+    """[(start, end)] of a repeating event's dates that touch START to END, by Kit's one set of rules (kit_recur; 1.9.7): daily, weekly,
     monthly (a day of the month, the second Tuesday, the last Friday, the first weekday), and yearly, with INTERVAL, COUNT, UNTIL,
     and BYMONTH. Before, a monthly rule was read as the same date every month. A rule Kit doesn't know gives the first occurrence
     only, and that is said on standard error, never passed over."""
-    first, r = ev["start"], kit_recur.parse(rule)
+    r = kit_recur.parse(rule)
     until = ics_until(r["UNTIL"]) if r.get("UNTIL") else None
     # 1.9.10 (X19): a series written in another zone repeats by that zone's clock, and each date is turned to local time on its own.
     # The first start was turned to local time and that hour used for every date, so a 15:00 UTC meeting stayed at 10:00 here after
-    # the clocks went forward, an hour early.
+    # the clocks went forward, an hour early. Its end goes the same way (1.9.13).
     zone = ev.get("zone") if not ev.get("all_day") else None
-    there = first.astimezone().astimezone(zone) if zone else first
+    there = ev["start"].astimezone(zone).replace(tzinfo=None) if zone else ev["start"]
+    length = (ev["end"].astimezone(zone).replace(tzinfo=None) if zone else ev["end"]) - there
     days = kit_recur.dates(r, there.date(), (end + (dt.timedelta(days=1) if zone else -dt.timedelta(microseconds=1))).date())
     if days is None:
         UNKNOWN.append((ev.get("title", ""), rule))
         print(f"kit: \"{ev.get('title') or 'an event'}\" repeats by a rule Kit doesn't know ({rule[:80]}), so only its first date is counted", file=sys.stderr)
-        return [first] if start <= first < end else []
+        return [(ev["start"], ev["end"])] if start <= ev["start"] < end else []
     out = []
     for d in days:
         c = dt.datetime.combine(d, there.time())
-        if zone:
-            c = c.replace(tzinfo=zone).astimezone().replace(tzinfo=None)
-        if until and c > until or c >= end:
+        s, e = here(c, zone), here(c + length, zone)
+        if until and s > until or s >= end:
             break
-        if c >= start:
-            out.append(c)
+        if s >= start or e > start:                                      # one that began the evening before is still on (1.9.13)
+            out.append((s, e))
     return out
 
 
-def from_ics(path, start, end):
-    try:
-        lines = unfold(pathlib.Path(path).read_text(encoding="utf-8", errors="replace"))
-    except OSError as e:
-        raise Fail(f"can't read {path}: {e}")
-    events, cur = [], None
-    for line in lines:
-        if line == "BEGIN:VEVENT":
-            cur = {"exdates": []}
-        elif line == "END:VEVENT" and cur is not None:
-            events.append(cur)
-            cur = None
-        elif cur is not None and ":" in line:
-            head, value = line.split(":", 1)
-            name, _, params = head.partition(";")
-            name = name.upper()
+def ics_length(value):
+    """An event's DURATION (P1D, PT1H30M), or None."""
+    m = re.fullmatch(r"\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", value.strip().upper())
+    got = m and dt.timedelta(**{k: int(v) for k, v in zip(("weeks", "days", "hours", "minutes", "seconds"), m.groups()) if v})
+    return got or None
+
+
+def words(value):
+    return re.sub(r"\\([,;\\])", r"\1", re.sub(r"\\[nN]", " ", value)).strip()
+
+
+def ics_person(params):
+    return params.get("CN", "").strip()
+
+
+def ics_event(got, clock):
+    """A VEVENT's properties as the reader's own fields. A value that can't be read is left out."""
+    cur = {"exdates": set(), "exdays": set()}
+    for name, lines in got.items():
+        for params, value in lines:
             try:
                 if name == "DTSTART":
-                    cur["start"], cur["all_day"] = ics_time(value, params)
-                    cur["zone"] = ics_zone(value, params)
+                    cur["start"], cur["all_day"], cur["zone"] = ics_time(value, params, clock)
+                    cur["tz"] = params.get("TZID", "") or ("UTC" if cur["zone"] else "")
                 elif name == "DTEND":
-                    cur["end"] = ics_time(value, params)[0]
+                    cur["end"] = ics_time(value, params, clock)[0]
+                elif name == "DURATION":                                 # 1.9.13: an event with a length and no end was read as an hour
+                    cur["length"] = ics_length(value)
                 elif name == "SUMMARY":
-                    cur["title"] = value.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").strip()
+                    cur["title"] = words(value)
                 elif name == "LOCATION":                     # 1.9.11: a place in an .ics file was passed over, so only a title could name one
-                    cur["location"] = re.sub(r"\\([,;\\])", r"\1", re.sub(r"\\[nN]", " ", value)).strip()
+                    cur["location"] = words(value)
                 elif name == "RRULE":
                     cur["rrule"] = value
                 elif name == "EXDATE":
-                    cur["exdates"] += [ics_time(v, params)[0] for v in value.split(",")]
+                    for v in value.split(","):
+                        t, whole, _z = ics_time(v, params, clock)
+                        if whole:
+                            cur["exdays"].add(t.date())
+                        else:
+                            cur["exdates"].add(t)
                 elif name == "RECURRENCE-ID":
-                    cur["recurrence_id"] = ics_time(value, params)[0]
+                    cur["recurrence_id"] = ics_time(value, params, clock)[0]
                 elif name == "UID":
                     cur["uid"] = value.strip()
                 elif name == "ORGANIZER":
-                    cn = re.search(r'(?i)(?:^|;)CN=(?:"([^"]*)"|([^;]*))', params)
-                    cur["organizer"] = ((cn.group(1) or cn.group(2) or "") if cn else "").strip() or re.sub(r"(?i)^mailto:", "", value).strip()
+                    cur["organizer"] = ics_person(params) or re.sub(r"(?i)^mailto:", "", value).strip()
                     if "@" in value:                             # the address too (1.9.10, W10): two people can show one name
                         cur["organizer_email"] = re.sub(r"(?i)^mailto:", "", value).strip().lower()
                 elif name == "ATTENDEE":
                     cur["attendees"] = cur.get("attendees", 0) + 1
-                    cn = re.search(r'(?i)(?:^|;)CN=(?:"([^"]*)"|([^;]*))', params)
-                    answer = re.search(r"(?i)(?:^|;)PARTSTAT=([^;]*)", params)
-                    cur.setdefault("replies", []).append({
-                        "name": (cn.group(1) or cn.group(2) or "") if cn else "",
-                        "email": re.sub(r"(?i)^mailto:", "", value).strip(),
-                        "response": answer.group(1).lower() if answer else ""})
+                    cur.setdefault("replies", []).append({"name": ics_person(params), "email": re.sub(r"(?i)^mailto:", "", value).strip(),
+                                                          "response": params.get("PARTSTAT", "").lower()})
                 elif name == "TRANSP" and value.strip().upper() == "TRANSPARENT":
                     cur["show_as"] = "free"
                 elif name == "X-MICROSOFT-CDO-BUSYSTATUS" and value.strip().upper() in ("OOF", "BUSY"):
@@ -254,20 +231,33 @@ def from_ics(path, start, end):
                     cur["cancelled"] = True
             except ValueError:
                 continue
+    if "start" in cur:
+        cur.setdefault("end", cur["start"] + (cur.get("length") or dt.timedelta(hours=1)))
+    return cur
+
+
+def from_ics(path, start, end):
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        raise Fail(f"can't read {path}: {e}")
+    clock = kit_ics.Clock(text)
+    named = re.search(r"(?im)^X-WR-CALNAME[^:\n]*:(.*)$", text)
+    calendar = words(named.group(1)) if named else ""
+    events = [ics_event(got, clock) for got in kit_ics.ical_events(text)]
     moved = {(e.get("uid"), e["recurrence_id"]) for e in events if e.get("recurrence_id")}
     out = []
     for e in events:
         if "start" not in e or e.get("cancelled"):
             continue
-        length = (e.get("end") or e["start"] + dt.timedelta(hours=1)) - e["start"]
-        starts = expand(e, e["rrule"], start, end) if e.get("rrule") else [e["start"]]
-        for s in starts:
-            if s in e["exdates"] or (e.get("rrule") and (e.get("uid"), s) in moved):
+        for s, till in expand(e, e["rrule"], start, end) if e.get("rrule") else [(e["start"], e["end"])]:
+            if s in e["exdates"] or s.date() in e["exdays"] or (e.get("rrule") and (e.get("uid"), s) in moved):
                 continue
             out.append({"title": e.get("title", ""), "start": s.isoformat(sep=" ", timespec="minutes"),
-                        "end": (s + length).isoformat(sep=" ", timespec="minutes"), "all_day": e.get("all_day", False),
+                        "end": till.isoformat(sep=" ", timespec="minutes"), "all_day": e.get("all_day", False),
                         "recurring": bool(e.get("rrule") or e.get("recurrence_id")),
                         "attendees": e.get("attendees", 0), "show_as": e.get("show_as"),
+                        **({"calendar": calendar} if calendar else {}), **({"zone": e["tz"]} if e.get("tz") else {}),
                         **({"location": e["location"]} if e.get("location") else {}),
                         **({"id": f"{e['uid']}|{s.isoformat(timespec='minutes')}", "series": e["uid"]} if e.get("uid") else {}),
                         **({"organizer": e["organizer"]} if e.get("organizer") else {}),
@@ -282,71 +272,11 @@ LONG = dt.timedelta(hours=12)
 CAL_LIMIT = 300                     # seconds the calendar may take to answer
 
 
-def who_mails(ev):
-    """An event's organizer's address, "" when it gives none (1.9.10, W10): two people can show one name."""
-    o = ev.get("organizer")
-    at = re.search(r"[\w.+-]+@[\w.-]+\w", " ".join([str(ev.get("organizer_email") or ""), str(o.get("email") or "") if isinstance(o, dict) else str(o or "")]))
-    return at.group(0).lower() if at else ""
-
-
-def who_runs(ev):
-    """An event's organizer as a name to compare, "" when it doesn't say."""
-    o = ev.get("organizer")
-    o = o.get("name") or o.get("email") or "" if isinstance(o, dict) else str(o or "")
-    return re.sub(r"\s*<[^>]*>", "", o).strip().lower()
-
-
-from kit_same import events as one_event  # noqa: E402 - why two rows are one meeting (1.9.7's rule; with the other kinds since 1.9.8)
-
-
 def normalize(raw, start, end, profile):
-    """Events inside the window that count: (meetings, own blocks, long spans). Each is a dict with s, e, title,
-    and so on. A timed event of 12 hours or more (a trip, a conference) is a span, not a meeting, and the same
-    event on two calendars counts once: one_event() says when two are one, and a row's "joined" why its end was taken
-    from another."""
-    meetings, blocks, spans, seen, rows = [], [], [], {}, []
-    for ev in raw if isinstance(raw, list) else []:
-        if ev.get("all_day"):
-            continue
-        if str(ev.get("my_response") or "").lower() in ("declined", "decline"):
-            continue
-        if str(ev.get("show_as") or "").lower() == "free":
-            continue
-        s, e = parse_when(ev.get("start")), parse_when(ev.get("end") or ev.get("start"))
-        if not s or not e or e <= s or s >= end or e <= start:
-            continue
-        n = ev.get("attendees")
-        try:
-            people = len(n) if isinstance(n, list) else int(n or 0)
-        except (TypeError, ValueError):                              # a list that didn't come through read(): counted as nobody, not a crash
-            people = 0
-        row = {"s": s, "e": e, "title": (ev.get("title") or ev.get("subject") or "").strip() or "(no title)",
-               "recurring": bool(ev.get("recurring")), "people": people,
-               "mine": bool(ev.get("i_organize")) or str(ev.get("my_response") or "").lower() == "organizer",
-               "id": str(ev.get("id") or ev.get("uid") or ""), "organizer": who_runs(ev), "organizer_email": who_mails(ev), "calendar": str(ev.get("calendar") or ""), "joined": ""}
-        key, twin = (row["title"].lower(), s), None
-        for old in seen.get(key, []):
-            why = one_event(old, row)
-            if why:
-                twin = old
-                if row["e"] > old["e"]:                              # the longer stands, whichever came first, and its row says another was joined to it
-                    old["e"] = row["e"]
-                if "longer" in why:
-                    old["joined"] = why
-                old["people"], old["mine"] = max(old["people"], people), old["mine"] or row["mine"]
-                break
-        if twin is not None:
-            continue
-        seen.setdefault(key, []).append(row)
-        rows.append(row)
-    # What each is, once every copy has been read (1.9.10, X22): a copy with nobody on it, met first, made a meeting of five your own
-    # block, and the other way round it was a meeting.
-    for row in rows:
-        if row["e"] - row["s"] >= LONG:
-            spans.append(row)
-        elif profile == "work" and row["people"] == 0 and not row["mine"]:
-            blocks.append(row)
-        else:
-            meetings.append(row)
-    by = lambda r: r["s"]  # noqa: E731
-    return sorted(meetings, key=by), sorted(blocks, key=by), sorted(spans, key=by)
+    """Events inside the window that count: (meetings, own blocks, long spans), as kit_occur's rows. A timed event of 12 hours or more (a
+    trip, a conference) is a span, not a meeting. What each is comes once every copy has been read (1.9.10, X22): a copy with nobody on
+    it, met first, made a meeting of five your own block, and the other way round it was a meeting."""
+    meetings, blocks, spans = [], [], []
+    for r in kit_occur.rows(raw, start, end):
+        (spans if r["e"] - r["s"] >= LONG else blocks if profile == "work" and r["people"] == 0 and not r["mine"] else meetings).append(r)
+    return meetings, blocks, spans

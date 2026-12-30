@@ -9,7 +9,9 @@
 #   2. A reinstall over it (so the installer reads that settings.json too).
 #   3. Kit 1.4.0's broken permissions, made with that installer's exact icacls command. Kit's files
 #      must become unreadable (otherwise this test couldn't tell), and a reinstall must repair them.
-# After each: every file readable; the kit home allowing this account only, protected from the
+#   4. The scheduled tasks, registered in Task Scheduler, and one scheduled run under Windows PowerShell 5.1 with a
+#      stand-in for claude.exe: the whole prompt, the run's rules, and its cost (1.9.13).
+# After each install: every file readable; the kit home allowing this account only, protected from the
 # folder above; everything inside inheriting that and nothing else; KIT.md filled in.
 # Needs KIT_OWNER=Testy in the environment. Exits 1 if anything failed.
 $ErrorActionPreference = "Stop"
@@ -182,6 +184,65 @@ try {
 
 Invoke-Installer "reinstall over the broken install"
 Test-Kit "after the repair"
+
+# The schedule, for real (1.9.13): Task Scheduler takes every task, and a run started the way its task starts it, by Windows PowerShell 5.1,
+# hands Claude the whole prompt and records what it cost. A stand-in for claude.exe keeps what it was given; nothing asks the network.
+Write-Host ""
+Write-Host "== the scheduled tasks"
+$winps = (Get-Command powershell.exe).Source
+$prev = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$reg = (& $winps -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kitHome ".install\platform\windows\morning\register-tasks.ps1") 2>&1 | Out-String)
+$regCode = $LASTEXITCODE
+$ErrorActionPreference = $prev
+$reg -split "`r?`n" | ForEach-Object { "    $_" } | Out-Host
+$tasks = @(Get-ScheduledTask -TaskPath "\Kit\" -ErrorAction SilentlyContinue)
+$want = @("Kit Backup", "Kit Self-Test", "Kit Reminders Sync", "Kit Login Check")
+$lost = @($want | Where-Object { $tasks.TaskName -notcontains $_ })
+if ($regCode -eq 0 -and -not $lost.Count -and $reg -notmatch "out of range|Access is denied") { Pass "Task Scheduler took all $($tasks.Count) tasks" }
+else { Fail "register-tasks.ps1 (exit $regCode); not there: $($lost -join ', ')" }
+$sync = $tasks | Where-Object { $_.TaskName -eq "Kit Reminders Sync" }
+$logon = @($sync.Triggers | Where-Object { $_.CimClass.CimClassName -eq "MSFT_TaskLogonTrigger" })
+if ($logon.Count -eq 1 -and $logon[0].UserId) { Pass "the sync task's logon trigger is for one user" } else { Fail "the sync task's logon trigger is for everyone, or missing" }
+
+Write-Host ""
+Write-Host "== a scheduled run under Windows PowerShell 5.1"
+$fake = Join-Path $env:TEMP "kit-fake-claude"
+New-Item -ItemType Directory -Force -Path $fake | Out-Null
+$cs = @"
+using System; using System.IO; using System.Text;
+public class Fake { public static int Main(string[] a) {
+  string d = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
+  File.WriteAllLines(Path.Combine(d, "args.txt"), a);
+  using (var f = File.Create(Path.Combine(d, "stdin.txt"))) Console.OpenStandardInput().CopyTo(f);
+  byte[] o = new UTF8Encoding(false).GetBytes("{\"type\":\"result\",\"result\":\"caf\u00e9 done\",\"total_cost_usd\":0.02,\"usage\":{}}\n");
+  Console.OpenStandardOutput().Write(o, 0, o.Length); return 0; } }
+"@
+[System.IO.File]::WriteAllText((Join-Path $fake "fake.cs"), $cs)
+& $winps -NoProfile -Command "Add-Type -Path '$fake\fake.cs' -OutputAssembly '$fake\claude.exe' -OutputType ConsoleApplication" | Out-Host
+$config = Join-Path $kitHome ".install\shared\morning\config"
+$was = if (Test-Path -LiteralPath $config) { [System.IO.File]::ReadAllText($config) } else { "" }
+[System.IO.File]::WriteAllText($config, $was + "`nOUTLOOK_CHECK=`"off`"`nCONNECTION_CHECK=`"off`"`n", (New-Object System.Text.UTF8Encoding $false))
+$path = $env:PATH
+$env:PATH = "$fake;$path"
+$prev = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $winps -ExecutionPolicy Bypass -NoProfile -File (Join-Path $kitHome ".install\platform\windows\morning\run.ps1") worklist 2>&1 | ForEach-Object { "    $_" } | Out-Host
+$ErrorActionPreference = $prev
+$env:PATH = $path
+$logs = Join-Path $kitHome ".install\logs"
+$said = if (Test-Path -LiteralPath "$fake\stdin.txt") { [System.IO.File]::ReadAllText("$fake\stdin.txt") } else { "" }
+$given = if (Test-Path -LiteralPath "$fake\args.txt") { [System.IO.File]::ReadAllText("$fake\args.txt") } else { "" }
+if ($said.Contains('"') -and $said.Contains("Run commands with the Bash tool")) { Pass "the whole prompt arrived, $($said.Length) characters, quotes and all" }
+else { Fail "the prompt was cut: $($said.Length) characters arrived" }
+if ($given -match "Run id: kit-worklist-" -and $given -match "(?m)^PowerShell\(") { Pass "the run's id is on the command line, and its rules cover the PowerShell tool" }
+else { Fail "the run's arguments: $($given.Substring(0, [Math]::Min(300, $given.Length)))" }
+$ledger = Join-Path $logs "cost.jsonl"
+if ((Test-Path -LiteralPath $ledger) -and [System.IO.File]::ReadAllText($ledger) -match '"cost_usd":\s*0\.02') { Pass "its cost is in the ledger" }
+else {
+    Fail "no cost was recorded"
+    Get-ChildItem -LiteralPath $logs -Filter "20*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 25 } | ForEach-Object { "    $_" } | Out-Host
+}
 
 Write-Host ""
 if ($script:failures) { Write-Host "$($script:failures) check(s) failed"; exit 1 }

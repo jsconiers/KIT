@@ -24,6 +24,12 @@ with a prompt to reread them before Kit offers them as final; releasing one open
                               a weekday and a date that disagree ("Tuesday the 14th" when the 14th is a Monday), and a
                               date the draft looks ahead to that has passed (1.9.7), in the outgoing drafts or the files
                               you name; exit 1 when there are some. kitmail says the same before a draft opens
+  kit-cooloff stale [FILE FILE ...] [--written DATE] [--opened [--days N]]
+                              a draft that went stale while it waited (1.9.13): "tomorrow", "this morning", a weekday, or a
+                              day it proposes, true when it was written and not now. The outgoing drafts, or the files you
+                              name (written the day the file was last changed, or --written); --opened adds the ones kitmail
+                              opened in your mail app in the last 14 days, sent or not: Kit can't tell. list, show and release
+                              say it too. Exit 1 when there are some; it changes nothing
   kit-cooloff drop ID         let it go without opening it
   kit-cooloff buy "THING" --cost N --why "WHY YOU WANT IT" [--also "90 shipping; 40 a year insurance for 3 years"]
                   [--choices "A; B; do nothing"] [--days N]
@@ -50,6 +56,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit_apps import mail_command  # noqa: E402
 import kit_cooloff as kc  # noqa: E402  (shared/kit_cooloff.py)
+import kit_stale  # noqa: E402
 
 
 def find(cid):
@@ -83,8 +90,8 @@ def cmd_check(a):
 def cmd_list(a):
     items = kc.held()
     if a.json:
-        print(json.dumps([{k: d.get(k) for k in ("id", "held_at", "ready_at", "to", "subject", "score")}
-                          for d in items], indent=1))
+        print(json.dumps([dict({k: d.get(k) for k in ("id", "held_at", "ready_at", "to", "subject", "score")},
+                               stale=kit_stale.held_notes(d)) for d in items], indent=1))
         return 0
     if not items:
         print("kit-cooloff: no drafts cooling off")
@@ -95,6 +102,8 @@ def cmd_list(a):
         to = (d.get("to") or ["?"])[0] + (f" +{len(d['to']) - 1}" if len(d.get("to") or []) > 1 else "")
         print(f"{d['id']:<5} held {dt.datetime.fromisoformat(d['held_at']):%d-%b %H:%M}  {state:<24} {to[:28]:<28} "
               f"{(d.get('subject') or '')[:50]}")
+        for n in kit_stale.held_notes(d):
+            print(f"      went stale: {n}")
     return 0
 
 
@@ -109,6 +118,8 @@ def cmd_show(a):
     print("-" * 40)
     print(d.get("body") or "")
     print("-" * 40)
+    for n in kit_stale.held_notes(d, most=9):
+        print(f"Went stale: {n}")
     print("Read it as the person getting it will. Change what you'd change, then "
           f"`kit-cooloff release {d['id']}` opens it as a draft; you send it yourself.")
     return 0
@@ -157,6 +168,8 @@ def cmd_release(a):
         return 1
     path.unlink()
     kc.log("released", id=d["id"], early=bool(a.early and not ready(d)))
+    for n in kit_stale.held_notes(d, most=9):
+        print(f"kit-cooloff: change before it goes: {n}")
     print(f"kit-cooloff: {d['id']} is open as a draft in your mail app; send it from there when it reads right")
     return 0
 
@@ -213,12 +226,15 @@ def cmd_brief(a):
     if wait:
         nxt = min(dt.datetime.fromisoformat(d["ready_at"]) for d in wait)
         parts.append(f"{len(wait)} still cooling (next {nxt:%a %H:%M})")
+    old = [d["id"] for d in items if kit_stale.held_notes(d)]
+    if old:
+        parts.append(f"{', '.join(old)} {'says' if len(old) == 1 else 'say'} a day that has moved on")
     print("Drafts cooling off: " + "; ".join(parts) + ". kit-cooloff show ID, then release ID to open it as a draft.")
     return 0
 
 
 def main(argv):
-    new = {"promises": "kit_promises.cmd_promises", "dates": "kit_promises.cmd_dates"}
+    new = {"promises": "kit_promises.cmd_promises", "dates": "kit_promises.cmd_dates", "stale": "kit_stale.cmd_stale"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

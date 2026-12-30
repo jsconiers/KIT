@@ -208,7 +208,7 @@ ALLOW += [
     # kit-legibility: It only reads the document.
     "Bash(kit-legibility *)",
     # kit-comments: Listing only reads; strip writes a new copy, so Claude Code asks.
-    "Bash(kit-comments list *)", "Bash(kit-comments forecast *)",
+    "Bash(kit-comments list *)", "Bash(kit-comments forecast *)", "Bash(kit-comments opposed *)",
     # kit-diagtext: It reads documents and writes, only with --write, a report in the project's reviews/.
     "Bash(kit-diagtext *)",
     # kit-dedupe: It reads documents and writes, only with --write, a report in the project's reviews/.
@@ -479,7 +479,8 @@ ALLOW += [
     "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
     "Bash(kit-commands usage *)", "Bash(kit-commands cost *)", "Bash(kit-commands contracts)",
     "Bash(kit-commands retire)", "Bash(kit-commands retire *)", "Bash(kit-commands examples)",
-    "Bash(kit-commands slow)", "Bash(kit-commands slow *)", "Bash(kit-commands handbook)",
+    "Bash(kit-commands slow)", "Bash(kit-commands slow *)", "Bash(kit-commands handbook)", "Bash(kit-commands loops)",
+    "Bash(kit-commands loops *)",
     # kit-sign: verify and fingerprint only read; sign uses your key, so Claude Code asks.
     "Bash(kit-sign verify *)", "Bash(kit-sign fingerprint *)",
     # kit-printpatch: check only reads; print and rebuild write files, so Claude Code asks.
@@ -583,6 +584,9 @@ ASK += [
     # kit-replay: A replay reruns steps and a model run, at a cost, and a resend delivers a brief again: each
     # asks, every time, separately.
     "Bash(*kit-replay*--yes*)", "Bash(*kit-replay*--resend*)",
+    # kit-try: It runs any of Kit's commands, and shows what they show, so your rules for each command's own
+    # name don't see it.
+    "Bash(kit-try *)",
     # kit-expiry: move only shows what would move until it's told --yes; that takes what each renewal costs out
     # of the list and into the closed folder, and the yes is yours to give.
     "Bash(*kit-expiry move*--yes*)",

@@ -26,6 +26,12 @@
                                      being handed anything, from the arrows of the diagrams in your projects' diagrams/
                                      folders and from the CMDB's own links (CMDB_LINKS or --links: a relationships
                                      export; and the link columns of the newest snapshot). Read only
+  kit-recovery fallback DOCUMENT [DOCUMENT ...] [--json]
+                                     is the fallback big enough? (1.9.13) What a design or a recovery plan says its fallback
+                                     (a standby, a manual process) gets through, beside the least work it expects of it, in
+                                     one unit, and what was never measured or stated. Units that can't be reconciled (orders
+                                     and payments, a rate for each person with no number of people) are said, not guessed.
+                                     Exit 1 when it's too small or can't be told
   kit-recovery tabletop "SERVICE" [--from DAY] [--days 7] [--runbook FILE] [--design FILE] [--write]
                                      an outage rehearsed on paper (1.9.9): one service and one week as one packet for a
                                      tabletop: what counted on it, whether its runbook starts anywhere and who does each
@@ -405,6 +411,10 @@ def main(argv):
         import kit_dependsmore as more
         import kit_desk
         return kit_desk.call(PROG, {"order": more.cmd_order, "outage": more.cmd_outage, "tabletop": more.cmd_tabletop}[argv[0]], argv[1:])
+    if argv[:1] == ["fallback"]:              # 1.9.13: what the fallback gets through beside the least it has to
+        import kit_desk
+        import kit_fallback
+        return kit_desk.call(PROG, kit_fallback.cmd_fallback, argv[1:])
     if argv[:1] == ["card"]:                  # 1.9.7: the first hour of an outage, from the design's own text
         import kit_archmore
         import kit_desk

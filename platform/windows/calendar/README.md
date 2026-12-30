@@ -116,6 +116,8 @@ refused with the list of candidates.
   changes (it would require splitting the series into two masters). The code
   refuses with a clear message pointing the user to `--span this` or to Outlook.
   TODO: implement the series split once it can be tested on Windows.
+- `update --cal` on any date of a repeating event is refused (1.9.13): what Outlook's `Move` does with one
+  date of a series isn't settled. Move the series in Outlook.
 - **`delete --span future` on a recurring event truncates the series** by setting
   the master's `PatternEndDate` to the day before the occurrence (or deleting the
   master if it's the first occurrence). This is the closest COM equivalent of

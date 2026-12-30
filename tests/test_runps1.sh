@@ -58,6 +58,7 @@ fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/br
 cat > "$S/bin/claude" <<EOF
 #!/bin/bash
 printf "%s\\n" "\$@" > "$S/claude-args.txt"
+cat >> "$S/claude-args.txt"       # the prompt, which comes on stdin (1.9.13)
 [ -n "\${FAKE_EXEC:-}" ] && sh -c "\$FAKE_EXEC"
 sleep \${FAKE_SLEEP:-0} || exit 1   # a killed run stops here, as a real claude process would
 [ -n "\${FAKE_FAIL:-}" ] && exit 3
@@ -603,7 +604,7 @@ rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d"
 for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience kit-hooks; do
   cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
 for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
-         kit_ledger.py kit_job.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
+         kit_ledger.py kit_job.py kit_stale.py kit_saiddates.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
 printf 'import sys\nsys.exit(4)\n' > "$KIT/.install/brief.d/broken.py"
 printf 'An evening text that failed\n' > "$KIT/briefs/unsent-eod.txt"
 printf 'import sys\nsys.exit(0)\n' > "$KIT/.install/shared/deliver.py"

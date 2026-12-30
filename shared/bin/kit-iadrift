@@ -9,12 +9,18 @@
                                       two documents that disagree (1.9.8): any two documents, and the hours, regions,
                                       recovery targets, retention, backups and the like that both state, side by side,
                                       each with its passage. Exit 1 when they state one differently. (A project folder
-                                      named "two" is given as ./two.) It reads your own questions too (1.9.9): each a
+                                      named "two" or "changed" is given as ./two.) It reads your own questions too (1.9.9): each a
                                       line of memory/context/subjects.md, or one given here, such as
                                       "patch window: patch window, maintenance window: clock" or
                                       "password length: password, passphrase: characters". What marks the answer is a
                                       unit of time, %, a unit of your own, number, clock (a time of day or a window),
                                       place, or the choices with | between them (kit-precedent answers --subjects)
+  kit-iadrift changed OLD NEW [--subject "NAME: words: unit"]... [--json]
+                                      a target that changed with no decision found that says why (1.9.13): two versions of one
+                                      design, the targets above and throughput, each value with where it's stated, and the
+                                      nearest decision record that mentions it. 4 hours and 240 minutes is no change. A
+                                      decision settles one when it's in force, names the design, and states the new value.
+                                      Exit 1 when a change has none. What nobody wrote down can't be seen from here
 
 The IA is what was approved; the design should say the same, or better. Compared:
   targets      availability, RTO, RPO, TLS version, AES key length, and retention (the numbers kit-refarch conform
@@ -313,6 +319,10 @@ def main(argv):
         import kit_desk
         import kit_disagree
         return kit_desk.call(PROG, kit_disagree.cmd_two, argv[1:])
+    if argv[:1] == ["changed"]:               # 1.9.13: two versions of one design, and the decisions between them
+        import kit_changed
+        import kit_desk
+        return kit_desk.call(PROG, kit_changed.cmd_changed, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project", nargs="?")
     ap.add_argument("--ia")

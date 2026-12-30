@@ -87,640 +87,81 @@ with on-device OCR, up to ocr.max_pages pages each, when ocr.pdf is on), web pag
 plain text and markdown, and Scrivener projects. Pages, Keynote, audio, and video are cataloged by
 name, folder, and date. Pictures are left out unless a collection says --images.
 """
-import functools
 import datetime as dt
-import fnmatch
-import html
 import json
 import os
 import pathlib
-import re
-import shutil
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
-import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-import kit_logs  # noqa: E402
 import kit_closed  # noqa: E402
+import kit_day  # noqa: E402
 import kit_door  # noqa: E402
 import kit_libsearch  # noqa: E402
+# The parts, one below the other (1.9.13): each imports only the ones before it.
+import kit_libbase as base  # noqa: E402
+import kit_libconf as conf  # noqa: E402
+import kit_libcatalog as catalog  # noqa: E402
+import kit_libtags as tags  # noqa: E402
+import kit_libout as delivery  # noqa: E402
+from kit_args import flag  # noqa: E402 - Kit's one flag (1.9.7)
+# These names are kept here for the commands that load this one for them (kit_covered, the content desk, and others).
+from kit_libbase import CONFIG, Fail, KIT, SAFE, clean_title, tilde  # noqa: E402,F401
+from kit_libconf import hold_for_texts, load_config, text_closed, text_closed_reason, work_reason  # noqa: E402,F401
+from kit_libcatalog import connect, doc_row  # noqa: E402,F401
+from kit_libword import md_to_html  # noqa: E402,F401
 from kit_libsearch import BOOKS, CHAPTERS, find_refs, fts_query, ref_label  # noqa: E402,F401 - search and references live there (1.9.7)
 # Reading text out of files lives in kit_libtext (1.9.7): every name is still here, for the commands that load this one for them.
 from kit_libtext import (DOC_EXTS, EXTRACT_EXTS, HTML_EXTS, LEGACY_EXTS, MAX_CHARS, NAME_ONLY_EXTS, NUMBERS, ODF_EXTS, PDFTEXT, PPTX_EXTS,  # noqa: E402,F401
                          TEXT_EXTS, TEXTUTIL_EXTS, WORD_EXTS, NeedsApp, extract, pdf_texts, read_text, redact, rtf_to_text, text_docx, text_epub,
                          text_html, text_legacy, text_odf, text_pptx, text_scriv, text_textutil, text_xlsx, xml_strip)
-import kit_mdtable  # noqa: E402
-import kit_day  # noqa: E402
-import kit_save  # noqa: E402
 
-HOME = pathlib.Path.home()
-KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
-LIBRARY = KIT / "library"
-CONFIG = LIBRARY / "collections.json"
-STATE = KIT / ".install" / "library"
-DB = STATE / "index.db"
-OUTBOX = STATE / "outbox"
-LOCK = STATE / "index.lock"
-DELIVERED = STATE / "delivered.log"
-LOG = KIT / ".install" / "logs" / "library.log"
-MACLIB = pathlib.Path(__file__).resolve().parent.parent.parent / "platform" / "mac" / "library"
-APP = pathlib.Path(os.environ.get("KIT_LIBRARY_APP", MACLIB / "KitLibrary.app"))
-IN_APP = os.environ.get("KIT_LIBRARY_IN_APP") == "1"
 APP_COMMANDS = {"index", "flush", "mirror", "fetch", "--check"}
-# Work and confidential material never goes to the phone mirror: a collection marked
-# "classification": "work" (or "confidential"), or tagged work or confidential, and an output kind
-# marked so in output.classification ({"reports": "work"}). Text-safe mode (KIT_LIBRARY_SAFE=1, which
-# kit-textback sets, or --safe) also keeps these Kit folders and output kinds out of show and search;
-# kit-textback closes the same folders to its file tools.
-WORK_CLASSES = {"work", "confidential"}
 TEXT_CLOSED = kit_closed.FOLDERS
-TEXT_CLOSED_KINDS = ("letters", "receipts")
-SAFE = os.environ.get("KIT_LIBRARY_SAFE") == "1"
-NO_MIRROR = STATE / "no-mirror.txt"          # delivered files that came from work material
-SEND = OUTBOX.parent / "send"                 # copies made for "kit send" (cleared after a day)
-MAX_SEND = 30 * 1024 * 1024
-TOOL_PATH = f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-
-DEFAULT_KINDS = {"letters": "Letters", "preaching": "Sermon Prep", "content": "Content", "receipts": "Receipts",
-                 "reports": "Reports", "research": "Research", "other": "Other"}
-DEFAULT_CONFIG = {"version": 1,
-                  "output": {"folder": "~/Documents/Kit Output", "kinds": DEFAULT_KINDS, "mirror": ""},
-                  "ocr": {"pdf": True, "max_pages": 60},
-                  "skip": ["~$*", ".~lock*", "*.tmp", "Thumbs.db", "desktop.ini", "*.lnk"],
-                  "collections": [], "tags": {}}
-
-MEDIA_EXTS = {".mp3", ".m4a", ".wav", ".aac", ".aif", ".aiff", ".flac", ".mp4", ".m4v", ".mov", ".wmv", ".avi",
-              ".mkv", ".mpg", ".mpeg", ".3gp", ".webm"}
-IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".gif", ".tif", ".tiff", ".bmp", ".webp"}
-# Folders that are really one file. The ones in DOC_EXTS are cataloged; the rest are skipped whole.
-PACKAGES = {".scriv", ".rtfd", ".pages", ".key", ".numbers", ".vellum", ".app", ".photoslibrary", ".bundle",
-            ".band", ".logicx", ".imovielibrary", ".fcpbundle", ".musiclibrary", ".lrdata", ".sparsebundle",
-            ".framework", ".plugin", ".kext", ".xcodeproj", ".playground", ".dsym"}
-
-
-# ------------------------------------------------------------------ small helpers
-def log(msg):
-    try:
-        LOG.parent.mkdir(parents=True, exist_ok=True)
-        with open(LOG, "a", encoding="utf-8") as f:
-            f.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
-    except OSError:
-        pass
-
-
-class Fail(Exception):
-    pass
-
-
-import kit_args  # noqa: E402
-opt = kit_args.taking(Fail)          # Kit's one opt, with this command's own kind of error (1.9.7)
-
-
-from kit_args import flag  # noqa: E402 - Kit's one flag (1.9.7)
-
-
-def expand(p):
-    return pathlib.Path(os.path.expanduser(str(p)))
-
-
-def tilde(p):
-    s = str(p)
-    h = str(HOME)
-    return "~" + s[len(h):] if s == h or s.startswith(h + "/") else s
-
-
-def slug(s):
-    return re.sub(r"[^a-z0-9:]+", "-", (s or "").lower()).strip("-")
-
-
-def human_size(n):
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if n < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n} bytes"
-
-
-def day(ts):
-    return dt.datetime.fromtimestamp(ts).strftime("%d-%b-%Y") if ts else "?"
-
-
-def clean_title(stem):
-    t = re.sub(r"[_]+", " ", stem)
-    t = re.sub(r"\s+", " ", t).strip(" -")
-    return t or stem
-
-
-def matches(pattern, rel):
-    """A rule or exclusion pattern against a path inside a collection: a glob, or plain words."""
-    p, r = pattern.lower().strip(), rel.lower()
-    if not p:
-        return False
-    if any(c in p for c in "*?["):
-        return fnmatch.fnmatchcase(r, p) or fnmatch.fnmatchcase(os.path.basename(r), p)
-    return p in r
-
-
-# ------------------------------------------------------------------ configuration
-def load_config():
-    if not CONFIG.exists():
-        return json.loads(json.dumps(DEFAULT_CONFIG))
-    try:
-        cfg = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
-    except ValueError as e:
-        raise Fail(f"{tilde(CONFIG)} isn't valid JSON ({e}); fix it or restore it from git")
-    for k, v in DEFAULT_CONFIG.items():
-        cfg.setdefault(k, json.loads(json.dumps(v)))
-    cfg["output"].setdefault("folder", DEFAULT_CONFIG["output"]["folder"])
-    kinds = cfg["output"].setdefault("kinds", {})
-    for k, v in DEFAULT_KINDS.items():          # a kind added in a later version shows up on its own
-        kinds.setdefault(k, v)
-    for c in cfg["collections"]:
-        c.setdefault("label", c["name"].replace("-", " ").title())
-        c.setdefault("folders", [])
-        c.setdefault("tags", [])
-        c.setdefault("rules", [])
-        c.setdefault("exclude", [])
-    return cfg
-
-
-def save_config(cfg):
-    LIBRARY.mkdir(parents=True, exist_ok=True)
-    cfg.pop("_pairs", None)
-    tmp = CONFIG.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(CONFIG)
-
-
-def collection(cfg, name):
-    for c in cfg["collections"]:
-        if c["name"] == name or c.get("label", "").lower() == name.lower():
-            return c
-    raise Fail(f"no collection named {name!r} (kit-library collections lists them)")
-
-
-def folder_pairs(cfg):
-    """(folder path, collection), most specific folder first (worked out once per run)."""
-    if "_pairs" not in cfg:
-        pairs = [(expand(f).resolve(), c) for c in cfg["collections"] for f in c["folders"]]
-        cfg["_pairs"] = sorted(pairs, key=lambda p: len(str(p[0])), reverse=True)
-    return cfg["_pairs"]
-
-
-def owner(cfg, path):
-    """The collection a file belongs to (the most specific folder holding it), and its path inside."""
-    for folder, c in folder_pairs(cfg):
-        try:
-            rel = pathlib.Path(path).relative_to(folder)
-        except ValueError:
-            continue
-        return c, folder, str(rel)
-    return None, None, None
-
-
-def tags_for(cfg, path):
-    """A file's tags: every collection holding it (nested ones too) and every rule that matches."""
-    tags = set()
-    for folder, c in folder_pairs(cfg):
-        try:
-            rel = str(pathlib.Path(path).relative_to(folder))
-        except ValueError:
-            continue
-        tags.update(c.get("tags", []))
-        for rule in c.get("rules", []):
-            if matches(rule.get("match", ""), rel):
-                tags.update(rule.get("tags", []))
-    return sorted(slug(t) for t in tags if slug(t))
-
-
-def excluded(cfg, coll, rel):
-    name = os.path.basename(rel)
-    if any(fnmatch.fnmatch(name.lower(), p.lower()) for p in cfg.get("skip", [])):
-        return True
-    return any(matches(p, rel) for p in coll.get("exclude", []))
-
-
-def output_root(cfg):
-    return expand(cfg["output"]["folder"])
-
-
-def _under(path, root):
-    try:
-        pathlib.Path(path).resolve().relative_to(pathlib.Path(root).resolve())
-        return True
-    except (ValueError, OSError):
-        return False
-
-
-def output_kind(cfg, path):
-    """The output kind (letters, reports, ...) a file in Kit Output sits under, or None."""
-    root = output_root(cfg)
-    if not _under(path, root):
-        return None
-    first = pathlib.Path(path).resolve().relative_to(root.resolve()).parts[:1]
-    for k, v in cfg["output"]["kinds"].items():
-        if first and first[0].lower() == str(v).lower():
-            return k
-    return None
-
-
-def work_reason(cfg, path, coll_name=None, tags=()):
-    """Why a document (or a file in Kit Output) is work or confidential, or None."""
-    names = {coll_name} if coll_name else set()
-    names |= {c["name"] for folder, c in folder_pairs(cfg) if _under(path, folder)}
-    for c in cfg["collections"]:
-        if c["name"] not in names:
-            continue
-        cls = str(c.get("classification") or "").lower()
-        if cls in WORK_CLASSES:
-            return f"the {c.get('label', c['name'])} collection is marked {cls}"
-        hit = WORK_CLASSES & {slug(t) for t in c.get("tags", [])}
-        if hit:
-            return f"the {c.get('label', c['name'])} collection is tagged {sorted(hit)[0]}"
-    hit = WORK_CLASSES & {slug(t) for t in (tags.split() if isinstance(tags, str) else tags)}
-    if hit:
-        return f"it's tagged {sorted(hit)[0]}"
-    kind = output_kind(cfg, path)
-    cls = str((cfg["output"].get("classification") or {}).get(kind or "", "")).lower()
-    if cls in WORK_CLASSES:
-        return f"the {kind} output kind is marked {cls}"
-    return None
-
-
-def text_closed():
-    """TEXT_CLOSED, and the folders you've declared private or care (kit-privacy declare; 1.9.1)."""
-    return kit_closed.closed_for("text", KIT)
-
-
-def hold_for_texts():
-    """Answering a texted question (text-safe mode): from here on, any file opened under a folder closed to texts is refused where it's
-    opened, whichever line asks (1.9.7; kit_closed.hold). The catalog and this command's own files are in .install, which it may read."""
-    if "text" not in kit_closed.held():
-        kit_closed.hold("text", KIT)
-
-
-text_closed = functools.lru_cache(maxsize=None)(text_closed)     # read once a run
-
-
-def text_closed_reason(cfg, path, coll_name=None, tags=()):
-    """Why a document is closed to texted questions (text-safe mode), or None."""
-    why = work_reason(cfg, path, coll_name, tags)
-    if why:
-        return why
-    folder = kit_closed.folder_of(path, "text", KIT)             # links followed, and capitals don't open a door (1.9.7)
-    if folder:
-        return f"Kit's {folder}/ folder is closed to texts"
-    if output_kind(cfg, path) in TEXT_CLOSED_KINDS:
-        return f"{output_kind(cfg, path)} are closed to texts"
-    return None
-
-
-def mirror_refusal(cfg):
-    """Why the phone mirror (output.mirror) may not be used at all, or None: the organization's sharing
-    policy (memory/context/sharing-policy.json, read the way kit-team and kit doctor read it) blocks it."""
-    root = mirror_root(cfg)
-    if not root:
-        return None
-    try:
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-        import kit_transport as kt
-    except ImportError:
-        if (KIT / "memory/context/sharing-policy.json").exists():
-            return "the sharing policy can't be checked (kit_transport.py is missing), so nothing is mirrored"
-        return None
-    target = type("Mirror", (), {"kind": "folder", "layout": "shared", "root": str(root)})()
-    why = kt.root_verdict(target, kt.load_policy(KIT))
-    return f"the phone mirror isn't allowed: {why}" if why else None
-
-
-def no_mirror_paths():
-    try:
-        return {ln.strip() for ln in NO_MIRROR.read_text(encoding="utf-8").splitlines() if ln.strip()}
-    except OSError:
-        return set()
-
-
-# ------------------------------------------------------------------ the catalog
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS docs (
-  id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, collection TEXT NOT NULL, rel TEXT NOT NULL,
-  area TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, ext TEXT NOT NULL, kind TEXT NOT NULL,
-  size INTEGER, mtime REAL, added REAL, indexed REAL, chars INTEGER DEFAULT 0, status TEXT,
-  tags TEXT NOT NULL DEFAULT '');
-CREATE INDEX IF NOT EXISTS docs_collection ON docs(collection);
-CREATE TABLE IF NOT EXISTS refs (doc INTEGER NOT NULL, book TEXT NOT NULL, chapter INTEGER NOT NULL,
-  v1 INTEGER, v2 INTEGER);
-CREATE INDEX IF NOT EXISTS refs_passage ON refs(book, chapter);
-CREATE INDEX IF NOT EXISTS refs_doc ON refs(doc);
-CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(title, rel, tags, body,
-  tokenize = 'porter unicode61 remove_diacritics 2');
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
-"""
-
-
-def connect(create=True):
-    if (not create or kit_door.on()) and not DB.exists():
-        raise Fail("there's no catalog yet: run kit-library index")
-    if kit_door.on():                                    # read-only here (1.9.12)
-        at, uri = kit_door.database(DB)
-        return sqlite3.connect(at, timeout=60, uri=uri)
-    STATE.mkdir(parents=True, exist_ok=True)
-    os.chmod(STATE, 0o700)
-    db = sqlite3.connect(str(DB), timeout=60)
-    db.execute("PRAGMA busy_timeout=60000")
-    db.execute("PRAGMA journal_mode=WAL")
-    db.execute("PRAGMA secure_delete=ON")                # what's taken out is written over, not only marked free (1.9.12)
-    db.executescript(SCHEMA)
-    for p in (DB, pathlib.Path(str(DB) + "-wal"), pathlib.Path(str(DB) + "-shm")):
-        if p.exists():
-            os.chmod(p, 0o600)
-    return db
-
-
-def meta(db, key, value=None):
-    if value is None:
-        row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-        return row[0] if row else None
-    db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, str(value)))
-
-
-def tagstr(tags):
-    return (" " + " ".join(tags) + " ") if tags else ""
-
-
-def store(db, rec, text, status, refs):
-    """Add or replace one document: its row, its searchable text, and its passages."""
-    now = time.time()
-    row = db.execute("SELECT id, added FROM docs WHERE path=?", (rec["path"],)).fetchone()
-    vals = (rec["collection"], rec["rel"], rec["area"], rec["title"], rec["ext"], rec["kind"], rec["size"],
-            rec["mtime"], now, len(text), status, tagstr(rec["tags"]))
-    if row:
-        doc = row[0]
-        db.execute("UPDATE docs SET collection=?, rel=?, area=?, title=?, ext=?, kind=?, size=?, mtime=?, indexed=?, "
-                   "chars=?, status=?, tags=? WHERE id=?", vals + (doc,))
-        db.execute("DELETE FROM fts WHERE rowid=?", (doc,))
-        db.execute("DELETE FROM refs WHERE doc=?", (doc,))
-    else:
-        cur = db.execute("INSERT INTO docs(collection, rel, area, title, ext, kind, size, mtime, indexed, chars, "
-                         "status, tags, path, added) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                         vals + (rec["path"], now))
-        doc = cur.lastrowid
-    db.execute("INSERT INTO fts(rowid, title, rel, tags, body) VALUES (?,?,?,?,?)",
-               (doc, rec["title"], rec["rel"], " ".join(rec["tags"]), text))
-    db.executemany("INSERT INTO refs(doc, book, chapter, v1, v2) VALUES (?,?,?,?,?)", [(doc,) + r for r in refs])
-    return doc
-
-
-def forget(db, doc_ids):
-    for doc in doc_ids:
-        db.execute("DELETE FROM docs WHERE id=?", (doc,))
-        db.execute("DELETE FROM fts WHERE rowid=?", (doc,))
-        db.execute("DELETE FROM refs WHERE doc=?", (doc,))
-    if doc_ids:                                          # the word index keeps a removed document's words until its parts are put together (1.9.12)
-        db.execute("INSERT INTO fts(fts) VALUES('optimize')")
-
-
-def retag(db, cfg):
-    """Recompute every document's tags from the configuration (no file is read)."""
-    changed = 0
-    for doc, path, tags in db.execute("SELECT id, path, tags FROM docs").fetchall():
-        new = tagstr(tags_for(cfg, path))
-        if new != tags:
-            db.execute("UPDATE docs SET tags=? WHERE id=?", (new, doc))
-            db.execute("UPDATE fts SET tags=? WHERE rowid=?", (new.strip(), doc))
-            changed += 1
-    return changed
-
-
-# ------------------------------------------------------------------ walking the folders
-def kind_of(ext, coll):
-    if ext in DOC_EXTS:
-        return "document"
-    if ext in MEDIA_EXTS:
-        return "media"
-    if ext in IMAGE_EXTS and coll.get("images"):
-        return "image"
-    return None
-
-
-def package_stats(path):
-    size, newest = 0, os.stat(path).st_mtime
-    for dp, _, fns in os.walk(path):
-        for f in fns:
-            try:
-                st = os.stat(os.path.join(dp, f))
-            except OSError:
-                continue
-            size += st.st_size
-            newest = max(newest, st.st_mtime)
-    return size, newest
-
-
-def walk(cfg, coll, folder, other_folders):
-    """Each file to catalog in one folder of a collection: dicts with path, rel, area, ext, kind, size,
-    mtime. Skips hidden files, exclusions, folders that belong to a more specific collection, and the
-    insides of packages (a Scrivener project is one document)."""
-    try:
-        os.listdir(folder)
-    except PermissionError:
-        raise NeedsApp(str(folder))
-
-    def item(full, rel, ext, size, mtime):
-        parts = rel.split(os.sep)
-        return {"path": full, "rel": rel, "area": parts[0] if len(parts) > 1 else "", "ext": ext,
-                "kind": kind_of(ext, coll), "size": size, "mtime": mtime,
-                "title": clean_title(os.path.splitext(parts[-1])[0])}
-
-    for dp, dns, fns in os.walk(folder):
-        keep = []
-        for d in sorted(dns):
-            full = os.path.join(dp, d)
-            rel = os.path.relpath(full, folder)
-            if d.startswith(".") or full in other_folders or excluded(cfg, coll, rel):
-                continue
-            ext = os.path.splitext(d)[1].lower()
-            if ext in PACKAGES:
-                if ext in DOC_EXTS:
-                    try:
-                        size, mtime = package_stats(full)
-                    except OSError:
-                        continue
-                    yield item(full, rel, ext, size, mtime)
-                continue
-            keep.append(d)
-        dns[:] = keep
-        for f in sorted(fns):
-            if f.startswith("."):
-                continue
-            full = os.path.join(dp, f)
-            rel = os.path.relpath(full, folder)
-            ext = os.path.splitext(f)[1].lower()
-            if not kind_of(ext, coll) or excluded(cfg, coll, rel):
-                continue
-            try:
-                st = os.stat(full)
-            except OSError:
-                continue
-            yield item(full, rel, ext, st.st_size, st.st_mtime)
-
-
-def IndexLock():
-    """One index run at a time, by Kit's one lock (kit_lock; 1.9.7): a second one is told at once, and which program has it."""
-    import kit_lock
-    STATE.mkdir(parents=True, exist_ok=True)
-    return kit_lock.Job(LOCK, "another index run is going; try again when it finishes", Fail)
-
-
-def as_text(path):
-    """False for a name the catalog can't hold: one with bytes that aren't UTF-8, which a disk outside macOS and Windows will keep (a file
-    brought from an older system)."""
-    try:
-        str(path).encode("utf-8")
-        return True
-    except UnicodeEncodeError:
-        return False
-
-
-def index_items(db, cfg, items, started, deadline, say):
-    """Read the text of each item and store it. Returns how many were read; stops at the deadline."""
-    done = 0
-    odd = [it for it in items if not as_text(it["path"])]
-    if odd:                                     # one such name used to stop the whole index with a traceback (1.9.7)
-        items = [it for it in items if as_text(it["path"])]
-        line = (f"left out: {len(odd)} file{'s' if len(odd) != 1 else ''} whose name{'s have' if len(odd) != 1 else ' has'} bytes this computer can't read as text "
-                f"(the first: {ascii(os.path.basename(odd[0]['path']))}). Renamed, {'they are' if len(odd) != 1 else 'it is'} read like any other")
-        say("  " + line)
-        log("index: " + line)
-    pdfs = [it for it in items if it["ext"] == ".pdf"]
-    others = [it for it in items if it["ext"] != ".pdf"]
-
-    def keep(it, text, status):
-        nonlocal done
-        c, _, _ = owner(cfg, it["path"])
-        it = dict(it, collection=c["name"] if c else it.get("collection", "?"), tags=tags_for(cfg, it["path"]))
-        refs = []
-        if c and c.get("scripture"):
-            refs = find_refs(it["title"], strict=False) + [r for r in find_refs(text) if r]
-            refs = list(dict.fromkeys(refs))[:500]
-        store(db, it, text, status, refs)
-        done += 1
-        if done % 50 == 0:
-            db.commit()
-            say(f"  {done} read ({time.time() - started:.0f}s)")
-
-    for it in others:
-        if deadline and time.time() > deadline:
-            return done, True
-        if it["kind"] != "document" or it["ext"] in NAME_ONLY_EXTS:
-            keep(it, "", "name-only")
-            continue
-        text, status = extract(it["path"], it["ext"])
-        keep(it, text, status)
-    for i in range(0, len(pdfs), 10):
-        if deadline and time.time() > deadline:
-            return done, True
-        group = pdfs[i:i + 10]
-        got = pdf_texts([it["path"] for it in group], ocr=cfg.get("ocr"), deadline=deadline)
-        for it in group:
-            text, status = got.get(it["path"], ("", "error:no-output"))
-            keep(it, text, status)
-    db.commit()
-    return done, False
-
-
-def index_paths(db, cfg, paths):
-    """Catalog particular files now (a delivery, say), if they're inside a collection."""
-    items = []
-    for p in paths:
-        p = str(pathlib.Path(p).resolve())
-        c, folder, rel = owner(cfg, p)
-        if not c or not os.path.exists(p):
-            continue
-        ext = os.path.splitext(p)[1].lower()
-        if not kind_of(ext, c):
-            continue
-        st = os.stat(p)
-        parts = rel.split(os.sep)
-        items.append({"path": str(p), "rel": rel, "area": parts[0] if len(parts) > 1 else "", "ext": ext,
-                      "kind": kind_of(ext, c), "size": st.st_size, "mtime": st.st_mtime,
-                      "title": clean_title(os.path.splitext(parts[-1])[0])})
-    return index_items(db, cfg, items, time.time(), None, lambda m: None)[0]
-
-
-def run_in_app(argv):
-    """Run kit-library ARGS inside KitLibrary.app (which holds the folder permission); relay its output."""
-    if IN_APP:
-        raise Fail("KitLibrary.app can't read that folder either: open System Settings > Privacy & Security > "
-                   "Files and Folders and turn on Documents for KitLibrary")
-    if not APP.exists():
-        raise Fail(f"this needs folder permission, and KitLibrary.app isn't built ({tilde(APP.parent)}/build.sh)")
-    with tempfile.TemporaryDirectory(prefix="kit-library-") as tmp:
-        out, err = os.path.join(tmp, "out"), os.path.join(tmp, "err")
-        # Only an index takes long. A copy that isn't done in a few minutes is waiting on something nobody sees, usually a
-        # permission question on the Mac's screen, and it held a scheduled run up for its whole limit (1.9.2; it was 4 hours).
-        limit = 4 * 3600 if argv[:1] == ["index"] else 180
-        try:
-            r = subprocess.run(["/usr/bin/open", "-W", "-n", "-g", "--stdout", out, "--stderr", err, str(APP), "--args",
-                                *argv], capture_output=True, text=True, timeout=float(os.environ.get("KIT_APP_LIMIT") or limit))
-        except subprocess.TimeoutExpired:
-            log(f"{argv[0]}: KitLibrary.app didn't answer in {limit} s")
-            raise Fail(f"KitLibrary.app didn't finish the {argv[0]} in {limit // 60} minutes. Look for a question from macOS on this Mac's "
-                       "screen about KitLibrary and a folder. Nothing is lost: what's to deliver stays in Kit's outbox, and "
-                       "goes with the next delivery (kit-library flush)")
-        o = pathlib.Path(out).read_text(errors="replace", encoding="utf-8") if os.path.exists(out) else ""
-        e = pathlib.Path(err).read_text(errors="replace", encoding="utf-8") if os.path.exists(err) else ""
-    if o:
-        print(o, end="" if o.endswith("\n") else "\n")
-    if e:
-        print(e, end="" if e.endswith("\n") else "\n", file=sys.stderr)
-    if not o and not e and r.returncode:
-        raise Fail(f"KitLibrary.app didn't run ({(r.stderr or '').strip()[:120]})")
-    return 1 if e and not o else 0
 
 
 # ------------------------------------------------------------------ index
 def cmd_index(argv):
     full = flag(argv, "--full")
     quiet = flag(argv, "--quiet")
-    minutes = float(opt(argv, "--max-minutes", "0") or 0)
+    minutes = float(base.opt(argv, "--max-minutes", "0") or 0)
     names = [a for a in argv if not a.startswith("--")]
-    cfg = load_config()
-    colls = [collection(cfg, n) for n in names] if names else list(cfg["collections"])
+    cfg = conf.load_config()
+    colls = [conf.collection(cfg, n) for n in names] if names else list(cfg["collections"])
     if not colls:
-        raise Fail("no collections yet: kit-library add NAME FOLDER")
+        raise base.Fail("no collections yet: kit-library add NAME FOLDER")
     if quiet and not names and minutes:       # the nightly run, not one you asked for (1.8.48)
         import kit_power
-        if kit_power.wait(KIT, "library", ["kit-library", "index"] + argv + ["--quiet", "--max-minutes", str(minutes)]):
-            log("index: on battery, so it waits for power (kit-power)")
+        if kit_power.wait(base.KIT, "library", ["kit-library", "index"] + argv + ["--quiet", "--max-minutes", str(minutes)]):
+            base.log("index: on battery, so it waits for power (kit-power)")
             return 0
-        kit_power.done(KIT, "library")
+        kit_power.done(base.KIT, "library")
     say = (lambda m: None) if quiet else print
     started = time.time()
     deadline = started + minutes * 60 if minutes else None
-    all_folders = {str(expand(f).resolve()) for c in cfg["collections"] for f in c["folders"]}
+    all_folders = {str(base.expand(f).resolve()) for c in cfg["collections"] for f in c["folders"]}
     try:
-        with IndexLock():
-            db = connect()
-            totals = {"new": 0, "changed": 0, "gone": 0, "read": 0, "missing": []}
+        with catalog.IndexLock():
+            db = catalog.connect()
+            totals = {"new": 0, "changed": 0, "gone": 0, "read": 0, "missing": [], "unread": set()}
             stopped = False
             if not names:                       # collections taken out of the configuration
                 names_now = [c["name"] for c in cfg["collections"]]
                 stale = [i for (i,) in db.execute(
                     f"SELECT id FROM docs WHERE collection NOT IN ({','.join('?' * len(names_now))})", names_now)]
-                forget(db, stale)
+                catalog.forget(db, stale)
                 totals["gone"] += len(stale)
             for c in colls:
                 seen, todo = set(), []
                 known = {p: (i, s, m, st) for i, p, s, m, st in
                          db.execute("SELECT id, path, size, mtime, status FROM docs WHERE collection=?", (c["name"],))}
-                reachable = []
+                reachable, unread = [], set()
                 for f in c["folders"]:
-                    folder = expand(f).resolve()
-                    if not folder.exists() and folder == output_root(cfg).resolve():
+                    folder = base.expand(f).resolve()
+                    if not folder.exists() and folder == conf.output_root(cfg).resolve():
                         try:
                             folder.mkdir(parents=True, exist_ok=True)       # Kit Output, before its first delivery
                         except PermissionError:
@@ -728,11 +169,11 @@ def cmd_index(argv):
                         except OSError:
                             pass
                     if not folder.exists():
-                        totals["missing"].append(tilde(folder))
+                        totals["missing"].append(base.tilde(folder))
                         continue
                     reachable.append(str(folder))
                     others = {o for o in all_folders if o != str(folder) and o.startswith(str(folder) + os.sep)}
-                    for it in walk(cfg, c, str(folder), others):
+                    for it in catalog.walk(cfg, c, str(folder), others, unread):
                         it["collection"] = c["name"]
                         seen.add(it["path"])
                         old = known.get(it["path"])
@@ -745,49 +186,52 @@ def cmd_index(argv):
                         totals["changed" if old else "new"] += 1
                         todo.append(it)
                 gone = [i for p, (i, *_rest) in known.items() if p not in seen
-                        and any(p.startswith(r + os.sep) for r in reachable)]
-                gone += [i for p, (i, *_rest) in known.items() if p not in seen and not owner(cfg, p)[0]]
-                forget(db, set(gone))
+                        and any(p.startswith(r + os.sep) for r in reachable)
+                        and not any(p == u or p.startswith(u + os.sep) for u in unread)]
+                totals["unread"] |= unread
+                gone += [i for p, (i, *_rest) in known.items() if p not in seen and not conf.owner(cfg, p)[0]]
+                catalog.forget(db, set(gone))
                 totals["gone"] += len(set(gone))
                 if todo:
                     say(f"{c.get('label', c['name'])}: reading {len(todo)} file(s)")
-                n, stopped = index_items(db, cfg, todo, started, deadline, say)
+                n, stopped = catalog.index_items(db, cfg, todo, started, deadline, say)
                 totals["read"] += n
                 if stopped:
                     break
-            retag(db, cfg)
-            meta(db, "last_index", time.time())
-            meta(db, "last_index_seconds", round(time.time() - started))
+            catalog.retag(db, cfg)
+            catalog.meta(db, "last_index", time.time())
+            catalog.meta(db, "last_index_seconds", round(time.time() - started))
             db.commit()
             db.close()
-        if not names and mirror_root(cfg):
+        if not names and delivery.mirror_root(cfg):
             try:                                # the nightly run also brings the phone copy up to date
-                mirror_files(cfg)
+                delivery.mirror_files(cfg)
             except NeedsApp as e:
-                log(f"index: phone copy skipped ({e})")
+                base.log(f"index: phone copy skipped ({e})")
     except NeedsApp:
-        return run_in_app(["index"] + names + (["--full"] if full else []) + (["--quiet"] if quiet else [])
+        return catalog.run_in_app(["index"] + names + (["--full"] if full else []) + (["--quiet"] if quiet else [])
                           + (["--max-minutes", str(minutes)] if minutes else []))
     left = totals["new"] + totals["changed"] - totals["read"]
     line = (f"indexed: {totals['read']} read ({totals['new']} new, {totals['changed']} changed), "
             f"{totals['gone']} gone, {time.time() - started:.0f}s"
             + (f"; {left} left for the next run (time limit)" if stopped and left > 0 else "")
-            + (f"; missing folder(s): {', '.join(totals['missing'])}" if totals["missing"] else ""))
-    log(line)
-    if not quiet or totals["read"] or totals["gone"] or totals["missing"]:
+            + (f"; missing folder(s): {', '.join(totals['missing'])}" if totals["missing"] else "")
+            + (f"; can't be read, so what's cataloged from it is kept as it was: {', '.join(sorted(base.tilde(u) for u in totals['unread']))}" if totals["unread"] else ""))
+    base.log(line)
+    if not quiet or totals["read"] or totals["gone"] or totals["missing"] or totals["unread"]:
         print(line)
     try:                                      # does search still find it? Your saved questions, after every change to the index (1.9.7)
-        saved = kit_libsearch.asks(KIT)
+        saved = kit_libsearch.asks(base.KIT)
         if saved and (totals["read"] or totals["gone"] or full):
-            db = connect(create=False)
+            db = catalog.connect(create=False)
             missed = [g for g in asks_now(cfg, db) if not g["place"]]
             db.close()
             if missed:
                 said = f"{len(missed)} of your {len(saved)} saved question{'s' if len(saved) != 1 else ''} no longer find{'s' if len(missed) == 1 else ''} {'its' if len(missed) == 1 else 'their'} document: kit-library asks"
-                log(said)
+                base.log(said)
                 print(said)
-    except (Fail, sqlite3.Error, OSError) as e:
-        log(f"index: the saved questions weren't tried ({type(e).__name__})")
+    except (base.Fail, sqlite3.Error, OSError) as e:
+        base.log(f"index: the saved questions weren't tried ({type(e).__name__})")
     return 0
 
 
@@ -796,21 +240,21 @@ def parse_ref(text):
     try:
         return kit_libsearch.parse_ref(text)
     except kit_libsearch.NotARef as e:
-        raise Fail(str(e))
+        raise base.Fail(str(e))
 
 
 def search(cfg, db, words="", coll=None, tag=None, ext=None, ref=None, year=None, limit=10, offset=0, safe=False):
     """The search itself is kit_libsearch's (1.9.7); this says which collection and tag are meant, and who may see what."""
     try:
-        return kit_libsearch.search(cfg, db, words, collection(cfg, coll)["name"] if coll else None, slug(tag) if tag else None, ext, ref, year, limit, offset,
-                                    closed=(lambda r: text_closed_reason(cfg, r[1], r[2], r[6] or "")) if safe else None)
+        return kit_libsearch.search(cfg, db, words, conf.collection(cfg, coll)["name"] if coll else None, base.slug(tag) if tag else None, ext, ref, year, limit, offset,
+                                    closed=(lambda r: conf.text_closed_reason(cfg, r[1], r[2], r[6] or "")) if safe else None)
     except kit_libsearch.NotARef as e:
-        raise Fail(str(e))
+        raise base.Fail(str(e))
 
 
 def asks_now(cfg, db, top=5):
     """Your saved questions, asked of the catalog as it stands: kit_libsearch.try_asks, with this command's search."""
-    return kit_libsearch.try_asks(kit_libsearch.asks(KIT), lambda words, limit: search(cfg, db, words, limit=limit)[0], top,
+    return kit_libsearch.try_asks(kit_libsearch.asks(base.KIT), lambda words, limit: search(cfg, db, words, limit=limit)[0], top,
                                   lambda path: db.execute("SELECT 1 FROM docs WHERE path=?", (path,)).fetchone())
 
 
@@ -818,47 +262,47 @@ def cmd_asks(argv):
     """Does search still find it? Questions you ask often, each with the document it should find, tried after every index."""
     argv = list(argv)
     as_json = flag(argv, "--json")
-    rows = kit_libsearch.asks(KIT)
+    rows = kit_libsearch.asks(base.KIT)
     if argv[:1] == ["add"]:
         if len(argv) != 3:
-            raise Fail('kit-library asks add "QUESTION" ID (the #number search shows)')
-        d = doc_row(connect(create=False), argv[2])
+            raise base.Fail('kit-library asks add "QUESTION" ID (the #number search shows)')
+        d = catalog.doc_row(catalog.connect(create=False), argv[2])
         q = " ".join(argv[1].split())
         if not kit_libsearch.fts_query(q):
-            raise Fail("a question needs a word in it")
+            raise base.Fail("a question needs a word in it")
         new = {"q": q, "path": d["path"], "title": d["title"], "added": kit_day.today().isoformat()}
         same = [i for i, a in enumerate(rows) if a["q"].lower() == q.lower()]
         if same:                              # asked before: it keeps its place, with the document you name now
             rows[same[0]] = new
         else:
             rows.append(new)
-        kit_libsearch.keep_asks(KIT, rows)
+        kit_libsearch.keep_asks(base.KIT, rows)
         print(f'Saved: "{q}" should find {d["title"]}. kit-library asks tries every one; each index does too.')
         return 0
     if argv[:1] == ["remove"]:
         if len(argv) != 2 or not argv[1].isdigit() or not rows:
-            raise Fail("kit-library asks remove N (the number kit-library asks shows)")
+            raise base.Fail("kit-library asks remove N (the number kit-library asks shows)")
         import kit_shown
-        gone = rows.pop(kit_shown.number("library-asks", int(argv[1]), [a["q"] for a in rows], "kit-library asks", Fail, kit=KIT))
-        kit_libsearch.keep_asks(KIT, rows)
+        gone = rows.pop(kit_shown.number("library-asks", int(argv[1]), [a["q"] for a in rows], "kit-library asks", base.Fail, kit=base.KIT))
+        kit_libsearch.keep_asks(base.KIT, rows)
         print(f'Removed: "{gone["q"]}".')
         return 0
     if argv:
-        raise Fail('kit-library asks [--json] | asks add "QUESTION" ID | asks remove N')
+        raise base.Fail('kit-library asks [--json] | asks add "QUESTION" ID | asks remove N')
     if not rows:
         print('No questions saved. kit-library asks add "QUESTION" ID saves one with the document it should find; every index then tries it.')
         return 0
-    got = asks_now(load_config(), connect(create=False))
+    got = asks_now(conf.load_config(), catalog.connect(create=False))
     if as_json:
         print(json.dumps(got, indent=1))
         return 1 if any(not g["place"] for g in got) else 0
     import kit_shown
-    kit_shown.show("library-asks", [a["q"] for a in rows], KIT)
+    kit_shown.show("library-asks", [a["q"] for a in rows], base.KIT)
     out = []
     for n, g in enumerate(got, 1):
         said = (f"found, {kit_libsearch.nth(g['place'])}" if g["place"] else "its document isn't in the catalog any more (moved, renamed, or left out)" if not g["there"]
                 else f"NOT in the first 5 (it's {kit_libsearch.nth(g['seen_at'])})" if g["seen_at"] else "NOT found at all")
-        out.append(f'{n}. "{g["q"]}" should find {g["title"] or tilde(g["path"])}: {said}')
+        out.append(f'{n}. "{g["q"]}" should find {g["title"] or base.tilde(g["path"])}: {said}')
     print(outside(chr(10).join(out), "your saved library questions", "document"))
     bad = sum(1 for g in got if not g["place"])
     print(f"{len(got) - bad} of {len(got)} still find their document." + ("" if not bad else " Search again in your own words to see what comes first now; asks remove N drops one that's out of date."))
@@ -868,7 +312,7 @@ def cmd_asks(argv):
 def spotlight(cfg, words, limit=10):
     """Files Spotlight finds by their content in the collection folders (for formats the catalog can't read)."""
     found = []
-    for folder, _ in folder_pairs(cfg):
+    for folder, _ in conf.folder_pairs(cfg):
         try:
             r = subprocess.run(["/usr/bin/mdfind", "-onlyin", str(folder), words], capture_output=True, text=True,
                                timeout=30)
@@ -895,16 +339,16 @@ def outside(text, source, kind):
 
 def cmd_search(argv):
     as_json = flag(argv, "--json")
-    coll, tag, ext = opt(argv, "--in"), opt(argv, "--tag"), opt(argv, "--type")
-    ref, year = opt(argv, "--ref"), opt(argv, "--year")
-    limit = int(opt(argv, "--limit", "10"))
-    offset = int(opt(argv, "--offset", "0"))
-    safe = flag(argv, "--safe") or SAFE
+    coll, tag, ext = base.opt(argv, "--in"), base.opt(argv, "--tag"), base.opt(argv, "--type")
+    ref, year = base.opt(argv, "--ref"), base.opt(argv, "--year")
+    limit = int(base.opt(argv, "--limit", "10"))
+    offset = int(base.opt(argv, "--offset", "0"))
+    safe = flag(argv, "--safe") or base.SAFE
     if safe:
-        hold_for_texts()
+        conf.hold_for_texts()
     words = " ".join(argv).strip()
-    cfg = load_config()
-    db = connect(create=False)
+    cfg = conf.load_config()
+    db = catalog.connect(create=False)
     hits, total = search(cfg, db, words, coll, tag, ext, ref, year, limit, offset, safe)
     if not hits and words and not safe and not (coll or tag or ext or ref or year):
         extra = spotlight(cfg, words)
@@ -921,7 +365,7 @@ def cmd_search(argv):
         kinds = ", ".join([h["ext"]] + [a["ext"] for a in h["also"]])
         when = dt.date.fromisoformat(h["modified"]).strftime("%d-%b-%Y") if h["modified"] else "?"
         out.append(f"{n}. {h['title']}  [{h['label']} · {kinds} · {when}]  #{h['id']}")
-        out.append(f"   {tilde(h['path'])}")
+        out.append(f"   {base.tilde(h['path'])}")
         if h.get("cites"):
             out.append(f"   cites {', '.join(h['cites'])}")
         if h.get("snippet"):
@@ -934,36 +378,25 @@ def cmd_search(argv):
     if extra:
         print("Spotlight also found (not in the catalog's text):")
         for p in extra:
-            print(f"   {tilde(p)}")
+            print(f"   {base.tilde(p)}")
     return 0
-
-
-def doc_row(db, ident):
-    if str(ident).lstrip("#").isdigit():
-        row = db.execute("SELECT * FROM docs WHERE id=?", (int(str(ident).lstrip("#")),)).fetchone()
-    else:
-        row = db.execute("SELECT * FROM docs WHERE path=?", (str(expand(ident).resolve()),)).fetchone()
-    if not row:
-        raise Fail(f"no document {ident} in the catalog")
-    cols = [d[0] for d in db.execute("SELECT * FROM docs LIMIT 0").description]
-    return dict(zip(cols, row))
 
 
 def cmd_show(argv):
     as_json = flag(argv, "--json")
     with_text = flag(argv, "--text")
-    safe = flag(argv, "--safe") or SAFE
+    safe = flag(argv, "--safe") or base.SAFE
     if safe:
-        hold_for_texts()
-    chars = int(opt(argv, "--chars", "20000"))
+        conf.hold_for_texts()
+    chars = int(base.opt(argv, "--chars", "20000"))
     if not argv:
-        raise Fail("kit-library show ID (the #number search shows)")
-    cfg = load_config()
-    db = connect(create=False)
-    d = doc_row(db, argv[0])
-    why = text_closed_reason(cfg, d["path"], d["collection"], d["tags"] or "") if safe else None
+        raise base.Fail("kit-library show ID (the #number search shows)")
+    cfg = conf.load_config()
+    db = catalog.connect(create=False)
+    d = catalog.doc_row(db, argv[0])
+    why = conf.text_closed_reason(cfg, d["path"], d["collection"], d["tags"] or "") if safe else None
     if why:
-        raise Fail(f"#{d['id']} is closed to texts ({why}); open it in a session")
+        raise base.Fail(f"#{d['id']} is closed to texts ({why}); open it in a session")
     refs = [ref_label(*r) for r in db.execute("SELECT book, chapter, v1, v2 FROM refs WHERE doc=? ORDER BY rowid",
                                               (d["id"],))]
     siblings = db.execute("SELECT id, path FROM docs WHERE path LIKE ? AND id != ?",
@@ -984,10 +417,10 @@ def cmd_show(argv):
     print(f"#{d['id']} {d['title']}")
     print(f"Collection: {c.get('label')}" + (f" · {d['area']}" if d["area"] else "")
           + (f" (tags: {', '.join(d['tags'].split())})" if d["tags"].strip() else ""))
-    print(f"File: {tilde(d['path'])}  ({d['ext'].lstrip('.')}, {human_size(d['size'] or 0)}, "
-          f"changed {day(d['mtime'])})")
+    print(f"File: {base.tilde(d['path'])}  ({d['ext'].lstrip('.')}, {base.human_size(d['size'] or 0)}, "
+          f"changed {base.day(d['mtime'])})")
     for i, p in siblings:
-        print(f"Also: {tilde(p)}  #{i}")
+        print(f"Also: {base.tilde(p)}  #{i}")
     if refs:
         print(f"Passages: {', '.join(refs[:40])}" + (f" (+{len(refs) - 40} more)" if len(refs) > 40 else ""))
     status = d["status"] or ""
@@ -1005,16 +438,16 @@ def cmd_show(argv):
 
 def cmd_recent(argv):
     as_json = flag(argv, "--json")
-    days = int(opt(argv, "--days", "14"))
-    coll = opt(argv, "--in")
-    cfg = load_config()
-    db = connect(create=False)
+    days = int(base.opt(argv, "--days", "14"))
+    coll = base.opt(argv, "--in")
+    cfg = conf.load_config()
+    db = catalog.connect(create=False)
     since = time.time() - days * 86400
     sql = "SELECT id, title, collection, path, mtime, added FROM docs WHERE mtime >= ?"
     args = [since]
     if coll:
         sql += " AND collection = ?"
-        args.append(collection(cfg, coll)["name"])
+        args.append(conf.collection(cfg, coll)["name"])
     rows = db.execute(sql + " ORDER BY mtime DESC LIMIT 100", args).fetchall()
     if as_json:
         print(json.dumps([{"id": r[0], "title": r[1], "collection": r[2], "path": r[3],
@@ -1023,874 +456,61 @@ def cmd_recent(argv):
     if not rows:
         print(f"Nothing new or changed in the last {days} days.")
     for r in rows:
-        print(f"{day(r[4])}  {r[1]}  [{r[2]}]  #{r[0]}")
-    return 0
-
-
-# ------------------------------------------------------------------ collections and tags
-def maybe_retag(cfg):
-    if DB.exists():
-        db = connect()
-        n = retag(db, cfg)
-        db.commit()
-        db.close()
-        return n
-    return 0
-
-
-def cmd_collections(argv):
-    as_json = flag(argv, "--json")
-    cfg = load_config()
-    counts = {}
-    if DB.exists():
-        db = connect()
-        counts = dict(db.execute("SELECT collection, COUNT(*) FROM docs GROUP BY collection").fetchall())
-        db.close()
-    if as_json:
-        print(json.dumps([dict(c, documents=counts.get(c["name"], 0)) for c in cfg["collections"]], indent=2))
-        return 0
-    if not cfg["collections"]:
-        print("No collections yet. Add one: kit-library add sermons ~/Documents/Sermons --tag sermon")
-    for c in cfg["collections"]:
-        print(f"{c['name']}: {c.get('label')} ({counts.get(c['name'], 0):,} documents)")
-        if c.get("about"):
-            print(f"  About: {c['about']}")
-        for f in c["folders"]:
-            print(f"  Folder: {tilde(expand(f))}")
-        extras = (["scripture passages indexed"] if c.get("scripture") else []) + (["pictures"] if c.get("images") else [])
-        if c.get("tags") or extras:
-            print(f"  Tags: {', '.join(c.get('tags', [])) or 'none'}" + (f" · {', '.join(extras)}" if extras else ""))
-        for n, r in enumerate(c.get("rules", []), 1):
-            print(f"  Rule {n}: {r['match']!r} -> {', '.join(r['tags'])}")
-        if c.get("exclude"):
-            print(f"  Left out: {', '.join(repr(x) for x in c['exclude'])}")
-    return 0
-
-
-def cmd_add(argv):
-    label, about, tags = opt(argv, "--label"), opt(argv, "--about"), opt(argv, "--tag")
-    scripture, images = flag(argv, "--scripture"), flag(argv, "--images")
-    if len(argv) != 2:
-        raise Fail('kit-library add NAME FOLDER [--label "Sermons"] [--about "..."] [--tag sermon]')
-    name, folder = slug(argv[0]), expand(argv[1])
-    if not name:
-        raise Fail("NAME needs letters or digits")
-    try:
-        if not folder.is_dir():
-            raise Fail(f"no such folder: {argv[1]}")
-    except PermissionError:
-        pass                                     # macOS privacy: index will go through KitLibrary.app
-    cfg = load_config()
-    store_as = tilde(folder.resolve())
-    c = next((x for x in cfg["collections"] if x["name"] == name), None)
-    if c is None:
-        c = {"name": name, "label": label or argv[0].replace("-", " ").title(), "about": about or "",
-             "folders": [], "tags": [], "rules": [], "exclude": []}
-        cfg["collections"].append(c)
-        what = "Added collection"
-    else:
-        what = "Updated collection"
-        if label:
-            c["label"] = label
-        if about:
-            c["about"] = about
-    if store_as not in c["folders"]:
-        c["folders"].append(store_as)
-    for t in (tags or "").split(","):
-        if slug(t) and slug(t) not in c["tags"]:
-            c["tags"].append(slug(t))
-    if scripture:
-        c["scripture"] = True
-    if images:
-        c["images"] = True
-    save_config(cfg)
-    print(f"{what} {name} ({c['label']}): {', '.join(c['folders'])}. Run kit-library index {name} to catalog it.")
-    return 0
-
-
-def cmd_remove(argv):
-    if not argv:
-        raise Fail("kit-library remove NAME [FOLDER]")
-    cfg = load_config()
-    c = collection(cfg, argv[0])
-    if len(argv) > 1:
-        target = str(expand(argv[1]).resolve())
-        before = len(c["folders"])
-        c["folders"] = [f for f in c["folders"] if str(expand(f).resolve()) != target]
-        if len(c["folders"]) == before:
-            raise Fail(f"{argv[1]} isn't one of {c['name']}'s folders")
-        what = f"Removed {tilde(target)} from {c['name']}"
-    else:
-        cfg["collections"].remove(c)
-        what = f"Removed collection {c['name']}"
-    save_config(cfg)
-    if DB.exists():
-        db = connect()
-        stale = [i for i, p in db.execute("SELECT id, path FROM docs WHERE collection=?", (c["name"],))
-                 if owner(cfg, p)[0] is None or (len(argv) == 1)]
-        forget(db, stale)
-        db.commit()
-        db.close()
-    print(f"{what}; the files themselves are untouched.")
-    return 0
-
-
-def cmd_about(argv):
-    if len(argv) < 2:
-        raise Fail('kit-library about NAME "what it holds"')
-    cfg = load_config()
-    c = collection(cfg, argv[0])
-    c["about"] = " ".join(argv[1:])
-    save_config(cfg)
-    print(f"{c['name']}: {c['about']}")
-    return 0
-
-
-def split_tags(s):
-    return [slug(t) for t in re.split(r"[,\s]+", s or "") if slug(t)]
-
-
-def cmd_tag(argv, remove=False):
-    if len(argv) < 2:
-        raise Fail(f"kit-library {'untag' if remove else 'tag'} NAME TAG[,TAG]")
-    cfg = load_config()
-    c = collection(cfg, argv[0])
-    for t in split_tags(" ".join(argv[1:])):
-        if remove and t in c["tags"]:
-            c["tags"].remove(t)
-        elif not remove and t not in c["tags"]:
-            c["tags"].append(t)
-    save_config(cfg)
-    n = maybe_retag(cfg)
-    print(f"{c['name']} tags: {', '.join(c['tags']) or 'none'} ({n} documents updated)")
-    return 0
-
-
-def cmd_rule(argv):
-    if len(argv) < 3:
-        raise Fail('kit-library rule NAME PATTERN TAG[,TAG]   (PATTERN like "*40 Day*" or words)')
-    cfg = load_config()
-    c = collection(cfg, argv[0])
-    tags = split_tags(" ".join(argv[2:]))
-    if not tags:
-        raise Fail("which tag(s)?")
-    c["rules"].append({"match": argv[1], "tags": tags})
-    save_config(cfg)
-    n = maybe_retag(cfg)
-    print(f"{c['name']} rule {len(c['rules'])}: {argv[1]!r} -> {', '.join(tags)} ({n} documents updated)")
-    return 0
-
-
-def cmd_rules(argv):
-    if not argv:
-        raise Fail("kit-library rules NAME")
-    c = collection(load_config(), argv[0])
-    if not c["rules"]:
-        print(f"{c['name']} has no rules.")
-    for n, r in enumerate(c["rules"], 1):
-        print(f"{n}. {r['match']!r} -> {', '.join(r['tags'])}")
-    return 0
-
-
-def cmd_unrule(argv):
-    if len(argv) != 2 or not argv[1].isdigit():
-        raise Fail("kit-library unrule NAME N   (kit-library rules NAME shows the numbers)")
-    cfg = load_config()
-    c = collection(cfg, argv[0])
-    i = int(argv[1]) - 1
-    if not 0 <= i < len(c["rules"]):
-        raise Fail(f"{c['name']} has no rule {argv[1]}")
-    r = c["rules"].pop(i)
-    save_config(cfg)
-    n = maybe_retag(cfg)
-    print(f"Removed rule {r['match']!r} -> {', '.join(r['tags'])} ({n} documents updated)")
-    return 0
-
-
-def cmd_exclude(argv, include=False):
-    if len(argv) < 2:
-        raise Fail(f"kit-library {'include' if include else 'exclude'} NAME PATTERN")
-    cfg = load_config()
-    c = collection(cfg, argv[0])
-    pattern = " ".join(argv[1:])
-    if include:
-        if pattern not in c["exclude"]:
-            raise Fail(f"{pattern!r} isn't left out of {c['name']}")
-        c["exclude"].remove(pattern)
-        save_config(cfg)
-        print(f"{c['name']} includes {pattern!r} again; kit-library index {c['name']} catalogs it.")
-        return 0
-    c["exclude"].append(pattern)
-    save_config(cfg)
-    dropped = 0
-    if DB.exists():
-        db = connect()
-        stale = []
-        for i, p in db.execute("SELECT id, path FROM docs WHERE collection=?", (c["name"],)).fetchall():
-            _, folder, rel = owner(cfg, p)
-            if rel and any(matches(pattern, part) for part in [rel] + [os.path.join(*rel.split(os.sep)[:k])
-                                                                       for k in range(1, rel.count(os.sep) + 1)]):
-                stale.append(i)
-        forget(db, stale)
-        db.commit()
-        db.close()
-        dropped = len(stale)
-    print(f"{c['name']} leaves out {pattern!r} ({dropped} documents dropped from the catalog).")
-    return 0
-
-
-def cmd_define(argv):
-    if len(argv) < 2:
-        raise Fail('kit-library define TAG "what it means"')
-    cfg = load_config()
-    t = slug(argv[0])
-    cfg["tags"][t] = " ".join(argv[1:])
-    save_config(cfg)
-    print(f"{t}: {cfg['tags'][t]}")
-    return 0
-
-
-def cmd_tags(argv):
-    as_json = flag(argv, "--json")
-    cfg = load_config()
-    counts = {}
-    if DB.exists():
-        db = connect()
-        for (tags,) in db.execute("SELECT tags FROM docs"):
-            for t in tags.split():
-                counts[t] = counts.get(t, 0) + 1
-        db.close()
-    used = set(cfg["tags"]) | set(counts)
-    for c in cfg["collections"]:
-        used |= set(c.get("tags", []))
-        for r in c.get("rules", []):
-            used |= set(r.get("tags", []))
-    rows = sorted(used)
-    if as_json:
-        print(json.dumps([{"tag": t, "means": cfg["tags"].get(t, ""), "documents": counts.get(t, 0)} for t in rows],
-                         indent=2))
-        return 0
-    if not rows:
-        print("No tags yet.")
-    for t in rows:
-        print(f"{t} ({counts.get(t, 0):,})" + (f": {cfg['tags'][t]}" if cfg["tags"].get(t) else ""))
-    return 0
-
-
-# ------------------------------------------------------------------ the output folder
-SAFE_PART = re.compile(r"^(?!\.{1,2}$)[^/\\:\x00]{1,200}$")
-
-
-def check_part(p):
-    if not SAFE_PART.match(p or ""):
-        raise Fail(f"not a usable file or folder name: {p!r}")
-    return p
-
-
-def kind_folder(cfg, kind):
-    kinds = cfg["output"]["kinds"]
-    if kind in kinds:
-        return kinds[kind]
-    for k, v in kinds.items():
-        if v.lower() == (kind or "").lower():
-            return v
-    raise Fail(f"no output kind {kind!r}; the kinds are: {', '.join(kinds)}")
-
-
-def md_to_html(md, title):
-    """Markdown to simple HTML, enough for textutil to make a tidy Word file."""
-    out, para, table = [], [], []
-    state = {"list": None}
-
-    def inline(s):
-        s = html.escape(s, quote=False)
-        s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
-        s = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", s)
-        s = re.sub(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])", r"<i>\1</i>", s)
-        s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-        return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2">\1</a>', s)
-
-    def end_para():
-        if para:
-            out.append("<p>" + inline(" ".join(para)) + "</p>")
-            para.clear()
-
-    def end_list():
-        if state["list"]:
-            out.append(f"</{state['list']}>")
-            state["list"] = None
-
-    def end_table():
-        if not table:
-            return
-        rows = [kit_mdtable.cells(r) for r in table
-                if not re.match(r"^\s*\|?[\s:|-]+\|?\s*$", r)]
-        cells = []
-        for i, r in enumerate(rows):
-            tag = "th" if i == 0 else "td"
-            cells.append("<tr>" + "".join(f"<{tag}>{inline(c)}</{tag}>" for c in r) + "</tr>")
-        out.append('<table border="1" cellpadding="4" cellspacing="0">' + "".join(cells) + "</table>")
-        table.clear()
-
-    for raw in md.splitlines():
-        s = raw.rstrip()
-        if table and not s.lstrip().startswith("|"):
-            end_table()
-        if not s.strip():
-            end_para()
-            end_list()
-            continue
-        m = re.match(r"^(#{1,6})\s+(.*)$", s)
-        if m:
-            end_para()
-            end_list()
-            n = len(m.group(1))
-            out.append(f"<h{n}>{inline(m.group(2))}</h{n}>")
-            continue
-        if re.match(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$", s):
-            end_para()
-            end_list()
-            out.append("<hr>")
-            continue
-        m = re.match(r"^\s*([-*+]|\d+[.)])\s+(.*)$", s)
-        if m:
-            end_para()
-            kind = "ol" if m.group(1)[0].isdigit() else "ul"
-            if state["list"] != kind:
-                end_list()
-                out.append(f"<{kind}>")
-                state["list"] = kind
-            out.append(f"<li>{inline(m.group(2))}</li>")
-            continue
-        if s.lstrip().startswith(">"):
-            end_para()
-            end_list()
-            out.append(f"<blockquote><i>{inline(s.lstrip().lstrip('>').strip())}</i></blockquote>")
-            continue
-        if s.lstrip().startswith("|"):
-            end_para()
-            end_list()
-            table.append(s)
-            continue
-        end_list()
-        para.append(s.strip())
-    end_para()
-    end_list()
-    end_table()
-    style = ("body{font-family:Georgia,serif;font-size:12pt;line-height:1.35}"
-             "h1,h2,h3,h4{font-family:Helvetica,Arial,sans-serif}th{background:#eee}")
-    return (f"<html><head><meta charset=\"utf-8\"><title>{html.escape(title)}</title><style>{style}</style></head>"
-            f"<body>{''.join(out)}</body></html>")
-
-
-TEXTUTIL = "/usr/bin/textutil"
-# Word itself, over COM, saves an HTML page as a .docx (16 = wdFormatXMLDocument). The paths come in through
-# the environment, so no quoting is needed; Word is always quit, and nothing is shown.
-WORD_COM = ("$ErrorActionPreference = 'Stop'; $w = New-Object -ComObject Word.Application; $w.Visible = $false; "
-            "$w.DisplayAlerts = 0; try { $d = $w.Documents.Open($env:KIT_DOCX_IN, $false, $true); "
-            "$d.SaveAs2($env:KIT_DOCX_OUT, 16); $d.Close($false) } finally { $w.Quit() }")
-
-
-def html_to_docx(page, dest):
-    """md_to_html's page as a Word file, with python-docx (ImportError when it isn't installed)."""
-    import docx  # noqa: F401  (python-docx)
-    from docx.shared import Pt
-    from html.parser import HTMLParser
-
-    d = docx.Document()
-    d.styles["Normal"].font.name = "Georgia"
-    d.styles["Normal"].font.size = Pt(12)
-
-    def add_runs(par, runs):
-        for text, fmt in runs:
-            r = par.add_run(text)
-            r.bold = "b" in fmt or None
-            r.italic = "i" in fmt or None
-            r.underline = "a" in fmt or None
-            if "code" in fmt:
-                r.font.name = "Consolas"
-
-    class Page(HTMLParser):
-        def __init__(self):
-            super().__init__(convert_charrefs=True)
-            self.runs, self.block, self.fmt, self.lists = None, None, [], []
-            self.table = self.row = None
-            self.title, self.where = "", None
-
-        def start_block(self, kind):
-            self.block, self.runs = kind, []
-
-        def end_block(self):
-            if self.runs is None:
-                return
-            kind, runs = self.block, self.runs
-            self.block = self.runs = None
-            if kind.startswith("h"):
-                par = d.add_heading(level=int(kind[1]))
-            elif kind == "li":
-                par = d.add_paragraph(style="List Number" if self.lists and self.lists[-1] == "ol" else "List Bullet")
-            elif kind == "blockquote":
-                par = d.add_paragraph(style="Quote")
-            else:
-                par = d.add_paragraph()
-            add_runs(par, runs)
-
-        def handle_starttag(self, tag, attrs):
-            if tag in ("title", "style"):
-                self.where = tag
-            elif tag in ("h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote"):
-                self.end_block()
-                self.start_block(tag)
-            elif tag in ("ul", "ol"):
-                self.lists.append(tag)
-            elif tag == "hr":
-                d.add_paragraph("\u2014" * 3)
-            elif tag == "table":
-                self.table = []
-            elif tag == "tr" and self.table is not None:
-                self.row = []
-                self.table.append(self.row)
-            elif tag in ("td", "th") and self.row is not None:
-                self.runs = []
-                self.row.append((tag, self.runs))
-            elif tag in ("b", "strong", "i", "em", "code", "a"):
-                self.fmt.append({"strong": "b", "em": "i"}.get(tag, tag))
-
-        def handle_endtag(self, tag):
-            if tag in ("title", "style"):
-                self.where = None
-            elif tag in ("h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote"):
-                self.end_block()
-            elif tag in ("ul", "ol") and self.lists:
-                self.lists.pop()
-            elif tag in ("td", "th"):
-                self.runs = None
-            elif tag == "tr":
-                self.row = None
-            elif tag == "table" and self.table is not None:
-                rows, self.table = [r for r in self.table if r], None
-                if rows:
-                    t = d.add_table(rows=len(rows), cols=max(len(r) for r in rows))
-                    t.style = "Table Grid"
-                    for i, r in enumerate(rows):
-                        for j, (kind, runs) in enumerate(r):
-                            par = t.cell(i, j).paragraphs[0]
-                            add_runs(par, [(x, f | ({"b"} if kind == "th" else set())) for x, f in runs])
-            elif tag in ("b", "strong", "i", "em", "code", "a"):
-                want = {"strong": "b", "em": "i"}.get(tag, tag)
-                if want in self.fmt:
-                    del self.fmt[len(self.fmt) - 1 - self.fmt[::-1].index(want)]
-
-        def handle_data(self, data):
-            if self.where == "title":
-                self.title += data
-            elif self.where is None and self.runs is not None and data:
-                self.runs.append((data, set(self.fmt)))
-
-    parser = Page()
-    parser.feed(page)
-    parser.close()
-    parser.end_block()
-    d.core_properties.title = parser.title.strip()
-    tmp = dest.with_name(dest.name + ".part")
-    d.save(str(tmp))
-    tmp.replace(dest)
-
-
-def md_to_docx(md, title, dest):
-    """Markdown as a Word file at dest: textutil on macOS; elsewhere python-docx when it's installed, else Word
-    itself over COM (Windows). (True, "") once the file is there, else (False, why not)."""
-    page = md_to_html(md, title)
-    why = []
-    tmp = dest.with_name(".page.html")
-    if os.path.exists(TEXTUTIL):
-        tmp.write_text(page, encoding="utf-8")
-        try:
-            r = subprocess.run([TEXTUTIL, "-convert", "docx", "-output", str(dest), str(tmp)], capture_output=True,
-                               timeout=120)
-            if r.returncode == 0 and dest.exists():
-                return True, ""
-            why.append(f"textutil exit {r.returncode}")
-        except (OSError, subprocess.SubprocessError) as e:
-            why.append(f"textutil: {type(e).__name__}")
-        finally:
-            tmp.unlink(missing_ok=True)
-    try:
-        html_to_docx(page, dest)
-        return True, ""
-    except ImportError:
-        why.append("python-docx isn't installed")
-    except Exception as e:  # noqa: BLE001
-        why.append(f"python-docx: {type(e).__name__}: {str(e)[:80]}")
-    if os.name == "nt":
-        tmp.write_text(page, encoding="utf-8")
-        try:
-            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", WORD_COM],
-                               env=dict(os.environ, KIT_DOCX_IN=str(tmp), KIT_DOCX_OUT=str(dest)),
-                               capture_output=True, timeout=180)
-            if r.returncode == 0 and dest.exists():
-                return True, ""
-            why.append("Word didn't save it (is desktop Word installed?)")
-        except (OSError, subprocess.SubprocessError) as e:
-            why.append(f"Word: {type(e).__name__}")
-        finally:
-            tmp.unlink(missing_ok=True)
-    return False, "; ".join(why) or "no converter"
-
-
-def free_name(path):
-    if not path.exists():
-        return path
-    stem, ext = path.stem, path.suffix
-    n = 2
-    while True:
-        p = path.with_name(f"{stem} ({n}){ext}")
-        if not p.exists():
-            return p
-        n += 1
-
-
-def flush(cfg):
-    """Move every waiting delivery from the outbox into the output folder; catalog what arrived."""
-    root = output_root(cfg)
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        os.listdir(root)
-    except PermissionError:
-        raise NeedsApp(str(root))
-    delivered = []
-    jobs = sorted(p for p in OUTBOX.iterdir() if p.is_dir()) if OUTBOX.exists() else []
-    for job in jobs:
-        mf = job / "manifest.json"
-        if not mf.exists():
-            if time.time() - job.stat().st_mtime > 3600:
-                shutil.rmtree(job, ignore_errors=True)       # a delivery that never finished writing
-            continue
-        try:
-            m = json.loads(mf.read_text(encoding="utf-8-sig"))
-            parts = [check_part(p) for p in m["dir"].split("/") if p]
-            dest_dir = root.joinpath(*parts)
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            dest_dir.resolve().relative_to(root.resolve())
-            for e in m["files"]:
-                dest = dest_dir / check_part(e["as"])
-                if dest.exists() and not m.get("replace"):
-                    dest = free_name(dest)
-                if m.get("no_mirror"):          # recorded before the copy, so no mirror run can race it
-                    STATE.mkdir(parents=True, exist_ok=True)
-                    with open(NO_MIRROR, "a", encoding="utf-8") as f:
-                        f.write(f"{dest.resolve()}\n")
-                shutil.copyfile(job / check_part(e["file"]), dest)
-                delivered.append((m.get("kind", "other"), dest))
-        except (ValueError, KeyError, OSError, Fail) as e:
-            log(f"flush: {job.name} failed: {e}")
-            if isinstance(e, PermissionError):
-                raise NeedsApp(str(root))
-            continue
-        shutil.rmtree(job, ignore_errors=True)
-    if delivered:
-        STATE.mkdir(parents=True, exist_ok=True)
-        with open(DELIVERED, "a", encoding="utf-8") as f:
-            for kind, p in delivered:
-                f.write(f"{dt.datetime.now():%Y-%m-%d %H:%M}\t{kind}\t{p}\n")
-        db = connect()
-        index_paths(db, cfg, [str(p) for _, p in delivered])
-        db.commit()
-        db.close()
-    return [p for _, p in delivered]
-
-
-def mirror_root(cfg):
-    m = (cfg["output"].get("mirror") or "").strip()
-    return expand(m) if m else None
-
-
-def mirror_files(cfg, files=None):
-    """Copy Kit Output (or just `files` in it) to the phone mirror (output.mirror, a folder in iCloud
-    Drive): new and changed files only. Nothing is ever deleted on either side. Returns how many copied."""
-    dest_root = mirror_root(cfg)
-    if not dest_root:
-        return 0
-    root = output_root(cfg)
-    if files is None:
-        try:
-            os.listdir(root)
-        except FileNotFoundError:
-            return 0
-        except PermissionError:
-            raise NeedsApp(str(root))
-        files = []
-        for dp, dns, fns in os.walk(root):
-            dns[:] = [d for d in dns if not d.startswith(".")]
-            files += [pathlib.Path(dp) / f for f in fns if not f.startswith(".")]
-    why = mirror_refusal(cfg)
-    if why:
-        log(f"mirror: refused; {why}")
-        return 0
-    copied, held = 0, no_mirror_paths()
-    for src in files:
-        src = pathlib.Path(src)
-        try:
-            rel = src.resolve().relative_to(root.resolve())
-            st = src.stat()
-        except (ValueError, FileNotFoundError):
-            continue
-        except PermissionError:
-            raise NeedsApp(str(root))
-        if str(src.resolve()) in held or work_reason(cfg, src):
-            continue                      # work and confidential material stays off the phone
-        dest = dest_root / rel
-        try:
-            if dest.exists():
-                ds = dest.stat()
-                if ds.st_size == st.st_size and ds.st_mtime >= st.st_mtime - 1:
-                    continue
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
-            copied += 1
-        except PermissionError:
-            raise NeedsApp(str(dest_root))
-    if copied:
-        log(f"mirror: {copied} file(s) to {tilde(dest_root)}")
-    return copied
-
-
-def phone_name(path):
-    """Where a mirrored file shows up on the phone, in words."""
-    p = tilde(path)
-    marker = "~/Library/Mobile Documents/com~apple~CloudDocs/"
-    return "iCloud Drive > " + p[len(marker):].replace("/", " > ") if p.startswith(marker) else p
-
-
-def cmd_mirror(argv):
-    quiet = flag(argv, "--quiet")
-    cfg = load_config()
-    if not mirror_root(cfg):
-        print("No phone mirror set (output.mirror in library/collections.json).")
-        return 0
-    why = mirror_refusal(cfg)
-    if why:
-        raise Fail(f"nothing copied: {why}")
-    try:
-        n = mirror_files(cfg)
-    except NeedsApp:
-        return run_in_app(["mirror"] + (["--quiet"] if quiet else []))
-    if n or not quiet:
-        print(f"Copied {n} file(s) to {phone_name(mirror_root(cfg))}.")
-    return 0
-
-
-def cmd_flush(argv):
-    quiet = flag(argv, "--quiet")
-    cfg = load_config()
-    try:
-        done = flush(cfg)
-    except NeedsApp:
-        return run_in_app(["flush"] + (["--quiet"] if quiet else []))
-    for p in done:
-        print(f"Delivered: {tilde(p)}")
-    if not done and not quiet:
-        print("Nothing waiting to deliver.")
-    if done and mirror_root(cfg):
-        try:
-            mirror_files(cfg, done)
-        except NeedsApp:
-            if IN_APP:
-                print("(Not copied to the phone folder: KitLibrary needs permission for iCloud Drive.)")
-            else:
-                run_in_app(["mirror", "--quiet"])
-    return 0
-
-
-def cmd_fetch(argv):
-    """kit-library fetch ID [--to-phone] [--json]: a copy of one cataloged file, for texting it."""
-    as_json, phone = flag(argv, "--json"), flag(argv, "--to-phone")
-    if not argv:
-        raise Fail("kit-library fetch ID [--to-phone] [--json]")
-    ident = argv[0]
-    again = ["fetch", ident] + (["--to-phone"] if phone else []) + (["--json"] if as_json else [])
-    cfg = load_config()
-    db = connect(create=False)
-    d = doc_row(db, ident)
-    db.close()
-    src = pathlib.Path(d["path"])
-    why = (text_closed_reason if SAFE else work_reason)(cfg, src, d["collection"], d["tags"] or "")
-    if why and (phone or SAFE):
-        raise Fail(f"{d['title']} can't go to the phone: {why}")
-    if phone and mirror_refusal(cfg):
-        raise Fail(f"{d['title']} can't go to the phone: {mirror_refusal(cfg)}")
-    try:
-        if src.is_dir():
-            raise Fail(f"{d['title']} is a folder ({d['ext'].lstrip('.')}), so it can't be texted; open it on the Mac")
-        size = src.stat().st_size
-    except PermissionError:
-        return run_in_app(again)
-    except FileNotFoundError:
-        raise Fail(f"{d['title']} isn't where the catalog says anymore (kit-library index refreshes it)")
-    if size > MAX_SEND:
-        raise Fail(f"{d['title']} is {human_size(size)}, too big to text (30 MB at most)")
-    SEND.mkdir(parents=True, exist_ok=True)
-    os.chmod(SEND, 0o700)
-    for old in SEND.iterdir():
-        if time.time() - old.stat().st_mtime > 86400:
-            old.unlink()
-    dest = SEND / f"{d['id']}-{src.name}"
-    try:
-        shutil.copyfile(src, dest)
-    except PermissionError:
-        return run_in_app(again)
-    out = {"id": d["id"], "title": d["title"], "path": str(dest), "size": size}
-    if phone and mirror_root(cfg):
-        pdest = mirror_root(cfg) / "Sent to phone" / src.name
-        try:
-            pdest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, pdest)
-            out["phone"] = phone_name(pdest)
-        except PermissionError:
-            if not IN_APP:
-                return run_in_app(again)
-            out["phone_error"] = "KitLibrary needs permission for iCloud Drive"
-    if as_json:
-        print(json.dumps(out))
-    else:
-        print(f"Copied #{d['id']} {d['title']} to {tilde(dest)}" + (f"; on the phone: {out['phone']}" if out.get("phone") else ""))
-    return 0
-
-
-def cmd_deliver(argv):
-    kind = opt(argv, "--kind", "other")
-    sub, name = opt(argv, "--sub"), opt(argv, "--name")
-    replace, no_date = flag(argv, "--replace"), flag(argv, "--no-date")
-    as_md, keep_md = flag(argv, "--as-md"), flag(argv, "--keep-md")
-    if not argv:
-        raise Fail("kit-library deliver FILE... [--kind KIND] [--sub FOLDER] [--name NAME]")
-    if name and len(argv) > 1:
-        raise Fail("--name goes with one file")
-    cfg = load_config()
-    parts = [check_part(kind_folder(cfg, kind))] + [check_part(p) for p in (sub or "").split("/") if p.strip()]
-    # Work from a work or confidential collection, or a kind marked so, is delivered but never mirrored.
-    no_mirror = any(work_reason(cfg, expand(f).resolve(), tags=tags_for(cfg, expand(f).resolve())) for f in argv) \
-        or str((cfg["output"].get("classification") or {}).get(kind, "")).lower() in WORK_CLASSES
-    job = OUTBOX / f"{dt.datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
-    job.mkdir(parents=True)
-    entries, today = [], kit_day.today().isoformat()
-    try:
-        for f in argv:
-            src = expand(f)
-            if not src.is_file():
-                raise Fail(f"no such file: {f}")
-            stem, ext = os.path.splitext(name or src.name)
-            ext = ext if ext and len(ext) <= 6 else src.suffix
-            if not no_date and not re.match(r"^\d{4}-\d{2}-\d{2}", stem):
-                stem = f"{today} {stem}"
-            stem = check_part(re.sub(r"[/\\:]+", "-", stem).strip())
-            if src.suffix.lower() in (".md", ".markdown") and not as_md:
-                made, why = md_to_docx(src.read_text(errors="replace", encoding="utf-8"), stem, job / f"{stem}.docx")
-                if made:
-                    entries.append({"file": f"{stem}.docx", "as": f"{stem}.docx"})
-                else:
-                    print(f"kit-library: no Word file for {src.name} ({why}); delivering the Markdown instead",
-                          file=sys.stderr)
-                    keep_md = True
-                if keep_md:
-                    shutil.copyfile(src, job / f"{stem}.md")
-                    entries.append({"file": f"{stem}.md", "as": f"{stem}.md"})
-            else:
-                shutil.copyfile(src, job / f"{stem}{ext}")
-                entries.append({"file": f"{stem}{ext}", "as": f"{stem}{ext}"})
-        kit_save.text(job / "manifest.json", json.dumps({"kind": kind, "dir": "/".join(parts), "replace": replace,
-                                                       "files": entries, "created": time.time(),
-                                                       "no_mirror": no_mirror}, indent=2))
-    except BaseException:
-        shutil.rmtree(job, ignore_errors=True)
-        raise
-    return cmd_flush([])
-
-
-def cmd_output(argv):
-    as_json = flag(argv, "--json")
-    cfg = load_config()
-    root = output_root(cfg)
-    if as_json:
-        print(json.dumps({"folder": str(root), "kinds": {k: str(root / v) for k, v in cfg["output"]["kinds"].items()}},
-                         indent=2))
-        return 0
-    path = root / kind_folder(cfg, argv[0]) if argv else root
-    print(str(path))
+        print(f"{base.day(r[4])}  {r[1]}  [{r[2]}]  #{r[0]}")
     return 0
 
 
 # ------------------------------------------------------------------ status
-def cmd_outbox(argv):
-    """What's waiting, how long, and why it may be; --brief is one line for the brief once something is a day old (1.9.3)."""
-    brief = flag(argv, "--brief")
-    if argv:
-        raise Fail("kit-library outbox [--brief]")
-    old = kit_logs.stuck(KIT, 1 if brief else 0)
-    if brief and not old:
-        return 0
-    why = ""
-    if LOG.is_file():
-        last = [ln for ln in LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-200:] if "didn't answer" in ln]
-        why = " KitLibrary.app didn't answer the last time, which usually means a macOS question about a folder is waiting on this Mac's screen." if last else ""
-    if brief:
-        print(f"## Documents that never arrived\n- {len(old)} finished document{'' if len(old) == 1 else 's'} waiting for the library's folder, the oldest {old[0][1]} "
-              f"day{'' if old[0][1] == 1 else 's'} ({old[0][0]}).{why} `kit-library flush` sends {'it' if len(old) == 1 else 'them'} on.")
-        return 0
-    for name, days in old:
-        print(f"  {name}: {'since today' if not days else str(days) + ' day' + ('' if days == 1 else 's')}")
-    print(f"{len(old)} waiting.{why} `kit-library flush` sends them on." if old else "Nothing is waiting to be delivered.")
-    return 0
 
 
 def cmd_status(argv):
-    cfg = load_config()
+    cfg = conf.load_config()
     if not cfg["collections"]:
         print("No collections yet. Add one: kit-library add sermons ~/Documents/Sermons --tag sermon")
         return 0
     counts, last, took, total = {}, None, None, 0
-    if DB.exists():
-        db = connect()
+    if base.DB.exists():
+        db = catalog.connect()
         counts = dict(db.execute("SELECT collection, COUNT(*) FROM docs GROUP BY collection").fetchall())
         total = sum(counts.values())
-        last, took = meta(db, "last_index"), meta(db, "last_index_seconds")
+        last, took = catalog.meta(db, "last_index"), catalog.meta(db, "last_index_seconds")
         db.close()
     when = dt.datetime.fromtimestamp(float(last)).strftime("%d-%b-%Y %H:%M") if last else "never"
     print(f"Library: {total:,} documents in {len(cfg['collections'])} collections (last indexed {when}"
           + (f", took {int(float(took)) // 60}m {int(float(took)) % 60}s" if took else "") + ")")
     for c in cfg["collections"]:
         print(f"  {c.get('label', c['name']):22} {counts.get(c['name'], 0):>6,}  "
-              + "; ".join(tilde(expand(f)) for f in c["folders"]))
-    print(f"Output: {tilde(output_root(cfg))}  ("
+              + "; ".join(base.tilde(base.expand(f)) for f in c["folders"]))
+    print(f"Output: {base.tilde(conf.output_root(cfg))}  ("
           + ", ".join(f"{k} -> {v}" for k, v in cfg["output"]["kinds"].items()) + ")")
-    waiting = len([p for p in OUTBOX.iterdir() if p.is_dir()]) if OUTBOX.exists() else 0
+    waiting = len([p for p in base.OUTBOX.iterdir() if p.is_dir()]) if base.OUTBOX.exists() else 0
     if waiting:
         print(f"Waiting to deliver: {waiting} (kit-library flush)")
-    if DB.exists():
-        print(f"Catalog: {human_size(DB.stat().st_size)} ({tilde(DB)})")
+    if base.DB.exists():
+        print(f"Catalog: {base.human_size(base.DB.stat().st_size)} ({base.tilde(base.DB)})")
     return 0
 
 
 def cmd_check(argv):
     """One line for kit doctor: ok / warn / fail, then the detail."""
     try:
-        cfg = load_config()
-    except Fail as e:
+        cfg = conf.load_config()
+    except base.Fail as e:
         print(f"fail {e}")
         return 1
     if not cfg["collections"]:
         print("ok no collections set up")
         return 0
-    if not DB.exists():
+    if not base.DB.exists():
         print("warn no catalog yet: kit-library index")
         return 0
-    db = connect()
+    db = catalog.connect()
     total = db.execute("SELECT COUNT(*) FROM docs").fetchone()[0]
-    last = meta(db, "last_index")
+    last = catalog.meta(db, "last_index")
     helper = db.execute("SELECT COUNT(*) FROM docs WHERE status='error:no-pdf-helper'").fetchone()[0]
     db.close()
     age = (time.time() - float(last)) / 3600 if last else None
-    waiting = len([p for p in OUTBOX.iterdir() if p.is_dir()]) if OUTBOX.exists() else 0
+    waiting = len([p for p in base.OUTBOX.iterdir() if p.is_dir()]) if base.OUTBOX.exists() else 0
     problems = []
     if age is None or age > 50:
         problems.append(f"last indexed {'never' if age is None else f'{age / 24:.0f} days ago'}")
@@ -1904,18 +524,18 @@ def cmd_check(argv):
     return 0
 
 
-COMMANDS = {"collections": cmd_collections, "add": cmd_add, "remove": cmd_remove, "about": cmd_about,
-            "tag": cmd_tag, "untag": lambda a: cmd_tag(a, remove=True), "rule": cmd_rule, "rules": cmd_rules,
-            "unrule": cmd_unrule, "exclude": cmd_exclude, "include": lambda a: cmd_exclude(a, include=True),
-            "define": cmd_define, "tags": cmd_tags, "index": cmd_index, "search": cmd_search, "find": cmd_search,
-            "show": cmd_show, "recent": cmd_recent, "output": cmd_output, "deliver": cmd_deliver,
-            "flush": cmd_flush, "outbox": cmd_outbox, "mirror": cmd_mirror, "fetch": cmd_fetch, "status": cmd_status, "asks": cmd_asks,
+COMMANDS = {"collections": tags.cmd_collections, "add": tags.cmd_add, "remove": tags.cmd_remove, "about": tags.cmd_about,
+            "tag": tags.cmd_tag, "untag": lambda a: tags.cmd_tag(a, remove=True), "rule": tags.cmd_rule, "rules": tags.cmd_rules,
+            "unrule": tags.cmd_unrule, "exclude": tags.cmd_exclude, "include": lambda a: tags.cmd_exclude(a, include=True),
+            "define": tags.cmd_define, "tags": tags.cmd_tags, "index": cmd_index, "search": cmd_search, "find": cmd_search,
+            "show": cmd_show, "recent": cmd_recent, "output": delivery.cmd_output, "deliver": delivery.cmd_deliver,
+            "flush": delivery.cmd_flush, "outbox": delivery.cmd_outbox, "mirror": delivery.cmd_mirror, "fetch": delivery.cmd_fetch, "status": cmd_status, "asks": cmd_asks,
             "covered": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_covered").cmd(sys.modules[__name__], b), a)}      # 1.9.8
 
 
 def main(argv):
     argv = list(argv)
-    if IN_APP and (not argv or argv[0] not in APP_COMMANDS):
+    if base.IN_APP and (not argv or argv[0] not in APP_COMMANDS):
         print("KitLibrary.app runs only: index, flush, mirror, fetch, --check", file=sys.stderr)
         return 2
     try:
@@ -1931,7 +551,7 @@ def main(argv):
             print(__doc__.split("\n\n")[1])
             return 2
         return fn(argv[1:]) or 0
-    except Fail as e:
+    except base.Fail as e:
         print(f"kit-library: {e}", file=sys.stderr)
         return 1
     except sqlite3.OperationalError as e:
@@ -1944,6 +564,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    TO = catalog.exit_code_to(sys.argv)          # inside KitLibrary.app: where its caller reads the exit code (1.9.13)
     try:
         import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
         kit_opts.ready()
@@ -1951,4 +572,7 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(main(sys.argv[1:]))
+    code = main(sys.argv[1:])
+    if TO:
+        TO.write_text(f"{code}\n", encoding="utf-8")      # in place: a new file in the caller's own temporary folder, read once
+    sys.exit(code)

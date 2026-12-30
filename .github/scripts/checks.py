@@ -516,6 +516,14 @@ for name in sorted(loads):
         fails.append("shared modules that load each other: " + " -> ".join(way) + ". What they both need belongs in a third, below them")
 counts["shared modules looked at for which way their imports point"] = len(loads)
 
+# 5g. What the tests can skip (1.9.13): .github/skips.json says where each skip does run, and how many there may be.
+if (ROOT / ".github/skips.json").is_file():                 # a made-up repository in a test has none; tests/test_1913_release.py holds this one to having it
+    sys.path.insert(0, str(ROOT / ".github/scripts"))
+    import skips
+    can_skip = skips.in_tests(ROOT)
+    fails += skips.problems(can_skip, skips.load(ROOT / ".github/skips.json"))
+    counts["things a test can skip, each listed with where it runs"] = len(can_skip)
+
 # 6. Personal details
 # The fourth Gospel and its letters in Bible references, not a person: a chapter and verse after the name,
 # a numbered letter, or the name alone in quotes (the library's table of books). Spelled in two parts so

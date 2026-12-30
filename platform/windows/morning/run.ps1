@@ -796,6 +796,29 @@ function Complete-Run {
         [void](Invoke-KitPy $kitBriefprepDone @("delivered", $Mode) 60)
     }
 
+    # Two runs can end together: the alerts, the history, and the dashboard are one run's at a time, as in run.sh (1.9.13). The file is
+    # held open by this process alone, so a run that dies lets it go. When the other is still at it after three minutes, this one
+    # leaves them to the next run and says so.
+    $endGuard = $null
+    $endWait = 180
+    if ("$env:KIT_TEST_END_WAIT" -match '^\d+$') { $endWait = [int]$env:KIT_TEST_END_WAIT }
+    $endBy = [DateTime]::UtcNow.AddSeconds($endWait)
+    while ($null -eq $endGuard) {
+        try {
+            $endGuard = [System.IO.File]::Open((Join-Path $LogDir ".run.end.guard"), [System.IO.FileMode]::OpenOrCreate,
+                [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        } catch {
+            if ([DateTime]::UtcNow -ge $endBy) {
+                Write-Log "== $(Get-Date) ${Mode}: another run was still finishing, so the alerts, the history, and the dashboard are left to the next run"
+                return
+            }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    try { Complete-Shared } finally { $endGuard.Dispose() }
+}
+
+function Complete-Shared {   # the parts of a run's end that every run shares; only Complete-Run calls it, holding .run.end.guard
     # Recompute the run and cost alerts with this run's outcome (the dashboard is rebuilt just below).
     Invoke-RunAlerts
 
@@ -1426,10 +1449,11 @@ if ($allowed.Count -eq 0 -or $denied.Count -eq 0) {
 # A run id tags this run's claude process, so a run that hits its time limit can be found and
 # stopped (stopping the PowerShell job alone leaves the claude process running).
 $RunId = "kit-$Mode-" + [guid]::NewGuid().ToString("N")
-$promptText += "`n`n(Run id: $RunId. Ignore this line.)"
+$promptText += "`n`nRun commands with the Bash tool when you have it, not the PowerShell tool."
 # JSON output carries the text result plus the run's estimated cost; kit-cost writes the text to
 # the log and the cost to the ledger.
-$claudeArgs  = @("-p", $promptText, "--output-format", "json", "--allowedTools") + $allowed + @("--disallowedTools") + $denied
+# The id is on the command line, where the time limit looks for it; the prompt itself goes in on stdin (Invoke-ClaudeOnce).
+$claudeArgs  = @("-p", "--append-system-prompt", "Run id: $RunId. Ignore this line.", "--output-format", "json", "--allowedTools") + $allowed + @("--disallowedTools") + $denied
 # Model for this run: kit-models apply writes MODEL_<MODE> lines to models.env (for example
 # MODEL_WEEKLY=sonnet). Without it, the run uses Claude Code's default model.
 $ModelsEnv = Read-Config (Join-Path $ShareDir "models.env")
@@ -1443,11 +1467,20 @@ function Invoke-ClaudeOnce {
     # One claude attempt with the time limit; logs stderr and records the attempt's cost.
     Remove-Item -LiteralPath $RunOut, $RunErr -Force -ErrorAction SilentlyContinue
     $job = Start-Job -ScriptBlock {
-        param($claudeArgs, $workDir, $outFile, $errFile)
+        # The prompt goes in on stdin: Windows PowerShell 5.1 doesn't escape the double quotes in an argument, so claude got it only up to the
+        # first one. And 5.1's own "1> file" writes UTF-16, which kit-cost can't read as JSON, so the files are written as UTF-8 here (1.9.13).
+        param($claudeArgs, $workDir, $outFile, $errFile, $promptText)
         Set-Location -LiteralPath $workDir
-        & claude @claudeArgs 1> $outFile 2> $errFile
-        $LASTEXITCODE   # the job's only output: a job's own "exit N" never reaches the script that started it
-    } -ArgumentList $claudeArgs, $KitHome, $RunOut, $RunErr
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        $OutputEncoding = $utf8
+        try { [Console]::OutputEncoding = $utf8 } catch { }
+        [System.IO.File]::WriteAllText($outFile, "", $utf8)      # there from the start, so a run that's stopped is still recorded
+        $said = $promptText | & claude @claudeArgs 2> $errFile
+        $code = $LASTEXITCODE
+        [System.IO.File]::WriteAllText($outFile, ((@($said) -join "`n") + "`n"), $utf8)
+        if (Test-Path -LiteralPath $errFile) { [System.IO.File]::WriteAllText($errFile, "$(Get-Content -LiteralPath $errFile -Raw)", $utf8) }
+        $code   # the job's only output: a job's own "exit N" never reaches the script that started it
+    } -ArgumentList $claudeArgs, $KitHome, $RunOut, $RunErr, $promptText
     # Note: -ArgumentList unrolls one level, so the claudeArgs array arrives intact as param 1.
 
     if (Wait-Job $job -Timeout $Timeout) {
@@ -1596,6 +1629,15 @@ if ($null -ne $pyc -and (Test-Path -LiteralPath $kitLimits)) {
 Write-Log "== $(Get-Date) end $Mode rc=$rc"
 
 Complete-Run
+
+# A trial week (1.9.13; kit-preview version): the day's comparison, last of all, once the brief went. The run's lock is let go first, so
+# nothing waits on it: it writes only its own record, and each version works on a throwaway copy.
+$trials = Join-Path $KitHome ".install\state\trials.json"
+if ($Mode -eq "morning" -and $Test -eq "" -and (Test-Path -LiteralPath $Done) -and (Test-Path -LiteralPath $trials) -and
+    (Select-String -LiteralPath $trials -SimpleMatch '"version"' -Quiet)) {
+    if ($OwnLock) { $null = Invoke-LockGuarded { Exit-RunLock }; $OwnLock = $false }
+    [void](Invoke-KitPy (Join-Path $KitHome ".install\shared\bin\kit-preview") @("version", "run") 420)
+}
 } finally {
     # Release the lock only if this run took it, and only while it's still this run's.
     if ($OwnLock) { $null = Invoke-LockGuarded { Exit-RunLock } }

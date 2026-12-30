@@ -57,6 +57,9 @@ run without asking.
       How long each command takes to answer --help, and which of Kit's modules it loads first (1.9.5); then what's half as
       slow again as when these were last kept (--keep), and 60 ms more at least. The slowest twenty (--top), each with the
       three parts that cost it most to load (1.9.10).
+  kit-commands loops [MODULE ...] [--json] [--root DIR]
+      Kit's modules that load each other (1.9.13), your own with them: the smallest way round each loop, and the commands it reaches.
+      With a module's name, what it loads, what loads it, and the commands it reaches. Read from the code; nothing is run.
   kit-commands handbook [--yes] [--root DIR]
       KIT.md is read in every session (1.9.5): the parts that belong to one kind of work move to desks/PAGE.md, word for word, and
       KIT.md keeps an index of them. Without --yes, what would move and what it saves; with nothing to move, whether they agree.
@@ -531,6 +534,10 @@ def main():
         import kit_desk
         import kit_leftbehind
         return kit_desk.call("kit-commands", kit_leftbehind.cmd, sys.argv[2:])
+    if sys.argv[1:2] == ["loops"]:                             # 1.9.13
+        import kit_desk
+        import kit_loops
+        return kit_desk.call("kit-commands", kit_loops.cmd, sys.argv[2:])
     if sys.argv[1:2] in (["examples"], ["slow"]):
         import kit_desk
         return kit_desk.call("kit-commands", cmd_examples if sys.argv[1] == "examples" else cmd_slow, sys.argv[2:])

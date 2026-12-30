@@ -35,8 +35,10 @@ def shared_of(release, tmp):
         with zipfile.ZipFile(p) as z:
             for n in z.namelist():
                 parts = pathlib.PurePosixPath(n).parts
-                if len(parts) > 2 and parts[1] == "shared" and ".." not in parts and not n.endswith("/"):
-                    dest = pathlib.Path(tmp).joinpath(*parts[1:])
+                if len(parts) > 2 and parts[1] == "shared" and ".." not in parts and not n.endswith("/") and not any(":" in x for x in parts):
+                    dest = pathlib.Path(tmp).joinpath(*parts[1:])      # no colon (1.9.13): on Windows "C:evil" is another place altogether
+                    if pathlib.Path(tmp).resolve() not in dest.resolve().parents:
+                        continue
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_bytes(z.read(n))
         p = pathlib.Path(tmp)

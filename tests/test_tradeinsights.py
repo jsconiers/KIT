@@ -199,13 +199,13 @@ rc, out, err = run("setups", "--like", "trend", "--brief")
 ok(out == "Setups in conditions like today's (trend)\n- Too few to judge yet: breakout, reclaim, fade\n",
    "--brief for the morning checklist: three days of a setup is too few to call it paid", out)
 rc, out, err = run("setups", "--brief")
-ok("- Paid: breakout, 6 trades, 100% wins, $+180.00" in out and "- Cost you: fade, 6 trades, 0% wins, $-120.00" in out
+ok("- Paid: breakout, 6 trades, 100% wins, +$180.00" in out and "- Cost you: fade, 6 trades, 0% wins, -$120.00" in out
    and "- Too few to judge yet: reclaim" in out and "[work]" not in out, "--brief: paid, cost you, too few", out)
 rc, out, err = run("setups", "--like", "range")
 ok("4 journal day(s)" not in out and "3 journal day(s)" in out, "a day's conditions from the ledger when the journal "
    "has a line too: the journal wins", out)
 rc, out, err = run("--from", "2026-11-01", "--to", "2026-11-10")
-ok("## By setup" in out and "| breakout | 6 trades, 100% wins, $+180.00" in out, "the report's By setup table", out)
+ok("## By setup" in out and "| breakout | 6 trades, 100% wins, +$180.00" in out, "the report's By setup table", out)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nkit-tradeinsights tests: {P} passed, {F} failed")

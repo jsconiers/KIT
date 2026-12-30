@@ -382,7 +382,7 @@ def cmd_scan(argv):
         done = happened(start, today(), dt.datetime.now().strftime("%H:%M"), kit_day.made_up())
         for n in names:
             seen.setdefault(n, []).append((day, how, done))
-    updated, new = [], []
+    updated, new, coming = [], [], set()
     for raw, hits in seen.items():
         p = find(d, raw, required=False)
         past = sorted(h for h in hits if h[2])
@@ -406,6 +406,11 @@ def cmd_scan(argv):
             updated.append(p["name"])
         p["planned"] = future[0][0].isoformat() if future else None
         if not p["planned"]:
+            p.pop("planned")
+        else:
+            coming.add(p["name"])
+    for p in d["people"]:                # a call that came off the calendar isn't planned any more (1.9.13)
+        if p["name"] not in coming and today().isoformat() <= (p.get("planned") or "") <= (today() + dt.timedelta(days=21)).isoformat():
             p.pop("planned")
     save(d)
     if not quiet:

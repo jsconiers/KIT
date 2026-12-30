@@ -357,6 +357,10 @@ def main(argv):
         lines = out.strip().splitlines()
         shown = [ln for ln in lines if ln.startswith(("FAIL", "Traceback", "  File", "Error", "E ")) or "Error" in ln]
         print("\n".join((shown or lines)[-60:]))
+    skipped = [(name, " ".join(ln.split())) for name, _rc, out, _ in sorted(results) for ln in out.splitlines() if re.match(r"(?:skip\b|ok +skipped\b)", ln)]
+    print("\nWhat was skipped:" + ("" if skipped else " nothing"))              # skips.py seen reads these (1.9.13)
+    for name, said in skipped:
+        print(f"SKIPPED {name}: {said[:200]}")
     print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed, in {time.time() - started:.0f} s")
     return 1 if failed else 0
 

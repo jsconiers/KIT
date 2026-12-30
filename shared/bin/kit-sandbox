@@ -714,6 +714,15 @@ def cmd_remove(a):
     d = pathlib.Path(os.path.expanduser(a.dir)) if a.dir else default_dir()
     if not (d / MARK).is_file():
         raise Stop(f"{d} isn't a sandbox (no {MARK} in it): nothing removed")
+    d, home = d.resolve(), KIT.resolve()
+    if d == home or home in d.parents or d in home.parents:
+        raise Stop(f"{d} is Kit's own folder, or holds it or is in it: nothing removed")
+    try:
+        made = json.loads((d / MARK).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        made = None
+    if not isinstance(made, dict) or not made.get("made"):      # an empty mark, or a stray one, was enough (1.9.13)
+        raise Stop(f"{d} has a {MARK} that kit-sandbox didn't write: nothing removed. If it is a sandbox, delete the folder yourself")
     if not a.yes:
         raise Stop(f"remove {d}? add --yes")
     shutil.rmtree(d)

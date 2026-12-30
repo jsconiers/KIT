@@ -36,7 +36,7 @@ def cmd_speed(hl, argv):
 def cmd_best(hl, argv):
     as_json = desk.flag(argv, "--json")
     want = " ".join(argv).strip().lower()
-    d = hl.load()
+    d = hl.load(change=False)
     rows = [dict(r, machine=m["name"], status=m.get("status", "running"), drivers=m.get("drivers") or {}, machine_=m) for m in d["machines"] for r in m.get("speeds", [])]
     if not rows:
         raise desk.Fail("no speeds measured yet: kit-homelab speed MACHINE MODEL TOKENS_A_SECOND")

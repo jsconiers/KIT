@@ -5,6 +5,10 @@
   kit-formats up [--yes]          do the ones that aren't: shown first, done with --yes. kit-update does this after an update
   kit-formats down N [--yes]      undo every step past N (0 undoes them all), newest first, before going back to an older Kit. What a
                                   step can't carry back is listed
+  kit-formats files [FORMAT] [--check] [--json]
+                                  the outside file formats (docx, pdf, ics, ...): which commands read and make each, and the versions the
+                                  tests read from a kept sample (1.9.13). --check: a format in Kit's code that isn't listed; exit 1
+
 A step changes all its files or none, and a copy of each is kept in .install/backups/formats/. Your own private steps go in
 .install/formats.d/, numbered from 1000.
 """
@@ -13,6 +17,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_desk as desk  # noqa: E402
+import kit_filetypes  # noqa: E402
 import kit_formats as kf  # noqa: E402
 
 PROG = "kit-formats"
@@ -68,4 +73,4 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"up": lambda a: go(a, None), "down": cmd_down}, cmd_show, sys.argv[1:]))
+    sys.exit(desk.run(PROG, __doc__, {"up": lambda a: go(a, None), "down": cmd_down, "files": kit_filetypes.cmd_files}, cmd_show, sys.argv[1:]))

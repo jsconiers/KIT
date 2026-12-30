@@ -311,6 +311,7 @@ if command -v pwsh >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
   cat > "$S/b3/claude" <<EOF
 #!/bin/bash
 printf "%s\\n" "\$@" > "$S/claude-args3.txt"
+cat >> "$S/claude-args3.txt"      # the prompt, which run.ps1 sends on stdin (1.9.13)
 [ -n "\${FAKE_FAIL:-}" ] && exit 3
 echo "Kit test" > "$K3/briefs/latest-text.txt"
 echo '{"type":"result","result":"done","total_cost_usd":0.01,"usage":{}}'

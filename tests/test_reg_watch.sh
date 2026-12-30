@@ -134,6 +134,7 @@ P1="$HERE/platform/windows/morning/run.ps1"
 grep -q '"REG_WATCH" "off"' "$P1" && grep -q 'reg_watch.py' "$P1" && ok "run.ps1: calls reg_watch.py, off by default" || bad "run.ps1 wiring"
 if command -v pwsh >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
   mkdir -p "$S/bin"; cp "$H/.local/bin/claude" "$S/bin/claude"
+  echo "cat >> \"$ARGS\"" >> "$S/bin/claude"       # the prompt, which run.ps1 sends on stdin (1.9.13)
   runps() { rm -f "$KIT/.install/logs/"*.done "$ARGS"; USERPROFILE="$H" KIT_DIR="$KIT" PATH="$S/bin:$PATH" pwsh -NoProfile -File "$P1" weekly >/dev/null 2>&1; }
   # run.ps1 takes CONNECTION_CHECK from the config alone, so it's turned off there: no test asks a real address (1.9.9).
   printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\n' > "$M/config"

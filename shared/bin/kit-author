@@ -80,6 +80,17 @@ check over the manuscripts, and the royalties from KDP and IngramSpark.
                                       size KDP's template will ask for; --cover checks the cover PDF against that
                                       size; --write saves the report in author/print/. Exits 1 when something must be
                                       fixed. Needs Poppler (pdfinfo, pdffonts, pdfimages, pdftotext)
+  kit-author pages "TITLE" [add "WHERE IT SAYS SO" PAGE "WORDS FROM THAT PAGE" | drop N | check NEW-LAYOUT [--page-one N]
+                  [--write]]          page references after a new layout (1.9.13): each kept with a few words from the
+                                      page it points to; check finds the page they're on now in the new layout (a PDF,
+                                      or text with a page break between pages) and lists the ones that moved, that are
+                                      found twice, or that aren't there (exit 1). It never changes your manuscript
+  kit-author figures "TITLE" [add "Figure 3" --caption "..." [--file PICTURE] [--size "4 x 3 in"] [--dpi 300] [--credit TEXT] |
+                  captions MANUSCRIPT | drop N] [--write]
+                                      an illustration sheet for the designer (1.9.13): each figure's source file,
+                                      caption, and wanted size, the pixels and dpi its file says it has (PNG and JPEG),
+                                      and the ones missing or too small. --write drafts the sheet: captions and file
+                                      names, and nothing else of the book
   kit-author audiocheck FILE...|FOLDER [--json] [--write]
                                       the audiobook's files checked against ACX's audio requirements before you
                                       upload (1.8.42): RMS -23 to -18 dB, peaks under -3 dB, the noise floor under
@@ -344,6 +355,10 @@ def main(argv):
         if argv[0] == "concerns":
             return kit_desk.call("kit-author", kit_authormore.cmd_concerns_rank, [argv[1]])
         return kit_desk.call("kit-author", getattr(kit_authormore, more[argv[0]]), argv[1:])
+    if argv and argv[0] in ("pages", "figures"):          # 1.9.13: page references after a new layout, and the designer's illustration sheet
+        import kit_author_layout
+        import kit_desk
+        return kit_desk.call("kit-author", kit_author_layout.cmd_pages if argv[0] == "pages" else kit_author_layout.cmd_figures, argv[1:])
     cmds = {"book": cmd_book, "books": cmd_books, "launch": launch, "bible": cmd_bible, "royalties": cmd_royalties,
             "dashboard": cmd_dashboard, "brief": cmd_brief, "readers": cmd_readers, "printcheck": cmd_printcheck,
             "audiocheck": cmd_audiocheck,

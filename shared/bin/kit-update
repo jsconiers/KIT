@@ -920,6 +920,9 @@ def losing(version, quiet=False):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_goback
     version = version.lstrip("v")
+    if not re.fullmatch(r"\d[\w.+-]*", version):
+        print(f"kit-update: --losing takes a version, as in 1.9.12, not {version}")
+        return 1
     found = kit_goback.main(KIT, REPO, version)
     if found is None:
         print(f"kit-update: there's no copy of Kit {version} to compare with: neither the clone at {REPO} nor "

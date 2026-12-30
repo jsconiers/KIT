@@ -116,6 +116,17 @@ rc, out, err = run(doc, "--out", TMP / "mac3", env=mac)
 ok(rc == 1 and "didn't let Kit control Microsoft Word" in err and "Privacy & Security > Automation" in err,
    "when macOS says no, it says where to allow it", err)
 
+# from a throwaway home the real Word is never asked: it can't read a copy there, and shows "Grant Access" to whoever's at the screen (1.9.13)
+if sys.platform == "darwin":
+    (TMP / "apps/Microsoft Word.app").mkdir(parents=True)
+    (fakebin / "osascript").write_text(f"#!/bin/sh\necho asked >> '{TMP}/word-asked'\nexit 1\n")
+    plain = {k: v for k, v in mac.items() if k != "KIT_RENDER_ENGINE"}
+    plain["KIT_RENDER_APPS"] = str(TMP / "apps")
+    run(doc, "--out", TMP / "throwaway", "--pdf-only", env=plain)
+    ok(not (TMP / "word-asked").exists(), "Word isn't asked to open a file from a throwaway home")
+    rc, out, err = run(doc, "--out", TMP / "throwaway2", "--pdf-only", env=dict(plain, KIT_RENDER_ENGINE="office"))
+    ok(rc == 1 and "throwaway home" in err and not (TMP / "word-asked").exists(), "asked for Office there, it says why not", err)
+
 # LibreOffice, when it's here
 if shutil.which("soffice") or shutil.which("libreoffice"):
     rc, out, err = run(doc, "--out", TMP / "lo", "--pdf-only", env=dict(BASE, KIT_RENDER_ENGINE="libreoffice"))

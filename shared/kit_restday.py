@@ -19,6 +19,8 @@ Settings, in Kit's config (shared/morning/config):
 Sunset is NOAA's general solar position method (refraction included, 90.833 degrees from the zenith), good to a
 minute or two away from the poles; no network. Times are the computer's own local time.
 """
+import collections
+import contextlib
 import datetime as dt
 import json
 import math
@@ -26,6 +28,7 @@ import os
 import pathlib
 import re
 import kit_day
+import kit_ledger
 import kit_save
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -228,6 +231,15 @@ def brief_decision(cfg=None, at=None):
     return "hold", w[1]
 
 
+@contextlib.contextmanager
+def _one_at_a_time():
+    """A text being held and the held ones being cleared take turns (1.9.13). Ten seconds at most: a text is never lost for want of a turn."""
+    with contextlib.ExitStack() as turn:
+        with contextlib.suppress(kit_ledger.LedgerBusy):
+            turn.enter_context(kit_ledger.locked(HELD, kit=KIT, desk="kit-restday", wait=10))
+        yield
+
+
 def hold(text, source="", cfg=None, at=None):
     """Keep TEXT for the end of the rest day or of quiet hours. True when held, False when neither is holding texts
     (send it now)."""
@@ -236,12 +248,13 @@ def hold(text, source="", cfg=None, at=None):
     if not w:
         return False
     HELD.parent.mkdir(parents=True, exist_ok=True)
-    new = not HELD.exists()
-    with open(HELD, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"held": (at or now()).isoformat(timespec="seconds"), "until": w[1].isoformat(
-            timespec="seconds"), "kind": w[2], "source": source, "text": text}) + "\n")
-    if new and os.name != "nt":
-        os.chmod(HELD, 0o600)
+    with _one_at_a_time():
+        new = not HELD.exists()
+        with open(HELD, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"held": (at or now()).isoformat(timespec="seconds"), "until": w[1].isoformat(
+                timespec="seconds"), "kind": w[2], "source": source, "text": text}) + "\n")
+        if new and os.name != "nt":
+            os.chmod(HELD, 0o600)
     return True
 
 
@@ -360,17 +373,24 @@ def combined(recs, limit=1500):
 
 def clear(recs):
     """Move what was sent to the released log, keeping anything held since."""
-    sent = {json.dumps(r, sort_keys=True) for r in recs}
-    keep = [r for r in held() if json.dumps(r, sort_keys=True) not in sent]
     RELEASED.parent.mkdir(parents=True, exist_ok=True)
     with open(RELEASED, "a", encoding="utf-8") as f:
         for r in recs:
             f.write(json.dumps({"released": now().isoformat(timespec="seconds"), "held": r.get("held"),
                                 "source": r.get("source")}) + "\n")
-    if keep:
-        kit_save.text(HELD, "".join(json.dumps(r) + "\n" for r in keep))
-    else:
-        try:
-            HELD.unlink()
-        except OSError:
-            pass
+    sent = collections.Counter(json.dumps(r, sort_keys=True) for r in recs)
+    with _one_at_a_time():
+        keep = []
+        for r in held():
+            k = json.dumps(r, sort_keys=True)
+            if sent[k]:                      # one held line for each one sent (1.9.13): its twin on the next page still goes
+                sent[k] -= 1
+            else:
+                keep.append(r)
+        if keep:
+            kit_save.text(HELD, "".join(json.dumps(r) + "\n" for r in keep))
+        else:
+            try:
+                HELD.unlink()
+            except OSError:
+                pass

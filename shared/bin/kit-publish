@@ -751,7 +751,8 @@ def main(argv):
         problems = kr.validate(rec, schemas)
         if problems:
             counts["invalid"] += 1
-            print(f"  invalid  {rec['id']}: {'; '.join(problems[:3])}")
+            produced.add(path)          # the last good copy stays shared until the source is fixed (1.9.13: --prune took it back)
+            print(f"  invalid  {rec['id']}: {'; '.join(problems[:3])}" + (". The copy shared before stays as it was" if path.exists() else ""))
             continue
         produced.add(path)
         old = transport.read_path(path) if path.exists() else None
@@ -839,7 +840,8 @@ def publish_sql(a, kit, cfg, types, kid, role, transport):
             problems = kr.validate(rec, schemas)
             if problems:
                 counts["invalid"] += 1
-                print(f"  invalid  {rec['id']}: {'; '.join(problems[:3])}")
+                produced.add(ref)
+                print(f"  invalid  {rec['id']}: {'; '.join(problems[:3])}" + (". The copy shared before stays as it was" if ref in existing else ""))
                 continue
             produced.add(ref)
             old = existing.get(ref)

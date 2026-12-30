@@ -122,6 +122,7 @@ def cmd_stands(argv):
 
 def cmd_hours(argv):
     import kit_calread
+    import kit_occur
     js, ics = desk.opt(argv, "--json"), desk.opt(argv, "--ics")
     first = monday(desk.day_of(" ".join(argv), past=True)) if argv else monday(kd.today()) - 7 * DAY
     d = load(True)
@@ -129,15 +130,10 @@ def cmd_hours(argv):
         raise desk.Fail(f'no parts yet: {PROG} part "Work" --words "standup; review"')
     raw = kit_calread.read(first, first + 7 * DAY, js, ics)
     got, none = {}, 0.0
-    lo, hi = dt.datetime.combine(first, dt.time()), dt.datetime.combine(first + 7 * DAY, dt.time())
-    for ev in raw if isinstance(raw, list) else raw.get("events", []):
-        if ev.get("all_day"):
-            continue
-        a, z = kit_calread.parse_when(str(ev.get("start", ""))), kit_calread.parse_when(str(ev.get("end", "")))
-        if not a or not z or z <= lo or a >= hi or z <= a:
-            continue
-        n = (min(z, hi) - max(a, lo)).total_seconds() / 3600
-        title = str(ev.get("title") or ev.get("summary") or "").lower() + " | " + str(ev.get("calendar") or "").lower()
+    lo, hi = kit_calread.whole_days(first, first + 7 * DAY)
+    for r in kit_occur.rows(raw, lo, hi):                    # each once, and none you declined or marked free (1.9.13)
+        n = kit_occur.hours([(max(r["s"], lo), min(r["e"], hi))])
+        title = r["title"].lower() + " | " + r["calendar"].lower()
         p = max(((len(w), p["name"]) for p in d["parts"] for w in p["words"] if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", title)), default=None)
         if p:
             got[p[1]] = got.get(p[1], 0) + n

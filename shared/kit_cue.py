@@ -5,7 +5,8 @@ promised, and the exact question, on one page that clears itself.
                             next look (any kit-touch, and the morning brief runs one)
   sweep(kit, now)           the pages whose time is up, deleted; how many
 
-A reference number is fine. An account, card, or Social Security number isn't: ten digits or more in the reference are refused.
+A reference number is fine. An account, card, or Social Security number isn't: ten digits or more in the reference are refused, and so is a
+number shaped like a card's or a Social Security number anywhere but in --number, which is the phone's (1.9.13).
 Standard library only.
 """
 import datetime as dt
@@ -14,6 +15,7 @@ import re
 
 import kit_desk as desk
 
+CARD_OR_SSN = re.compile(r"(?<!\d)(?:\d(?:[ -]?\d){12,18}|\d{3}([ -])\d{2}\1\d{4})(?!\d)")
 MARK = re.compile(r'<meta name="kit-gone-after" content="([^"]+)">')
 
 
@@ -69,6 +71,8 @@ def cmd(sheet, argv):
         raise desk.Fail('kit-touch cue NAME --ask "THE EXACT QUESTION" [--ref REFERENCE] [--number PHONE] [--said "WHAT THEY SAID LAST TIME"]')
     if len(re.sub(r"\D", "", got["ref"])) >= 10:
         raise desk.Fail("that reference looks like an account or a card number. Kit doesn't keep those: leave it off, and read it from the card")
+    if any(CARD_OR_SSN.search(v) for v in [name] + [v for k, v in got.items() if k != "number"]):
+        raise desk.Fail("that has a card or a Social Security number in it. Kit doesn't keep those: leave it off, and read it from the card")
     desk.no_secret(*got.values())
     kit_undo.none("a page that clears itself keeps no copy")
     old = sheet(name)

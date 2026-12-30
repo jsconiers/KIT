@@ -2,6 +2,7 @@
 """Tests kit-release's one-step publishing (--publish, --publish-only): the scan of the commits going out, then the
 branch, then the tag, then the GitHub release, each only after the one before succeeded. A throwaway repository, a
 bare one as its remote, and a stand-in gh that records what it was asked. python3 tests/test_release_publish.py"""
+import re
 import os
 import pathlib
 import shutil
@@ -83,7 +84,7 @@ def run(*args, env=None):
 # a release cut and published in one step
 r = run("1.0.1", "--date", "2026-12-11", "--publish")
 ok(r.returncode == 0, "cut and published", r.stdout + r.stderr)
-ok("scan: 1 commit(s) scanned (origin/main..v1.0.1), nothing found" in r.stdout, "the scan covers what goes out", r.stdout)
+ok(re.search(r"scan: 1 commit\(s\) scanned \(origin/main\.\.[0-9a-f]{7,40}\), nothing found", r.stdout), "the scan covers what goes out", r.stdout)
 ok(remote_has("refs/heads/main") and remote_has("refs/tags/v1.0.1")
    and sh("git", "--git-dir", REMOTE, "rev-parse", "main", cwd=TMP).stdout == sh("git", "rev-parse", "main").stdout,
    "the branch and the tag are on the remote")

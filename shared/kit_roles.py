@@ -31,6 +31,9 @@ Read only. Standard library and Kit's calendar reader only.
 import datetime as dt
 import re
 
+import kit_occur
+from kit_occur import by_day, hours, when  # noqa: F401 - a desk of your own counts with them from here
+
 LONG = dt.timedelta(hours=16)
 LINE = re.compile(r"^\s*[-*]\s*\**([^:*]+?)\**\s*:\s*(?:(\d+(?:\.\d+)?)\s*(?:h|hours?)?\s*a\s*week\s*:)?\s*(.*)$", re.I)
 
@@ -56,19 +59,6 @@ def rules(text):
     return out, bad
 
 
-def _when(s):
-    s = str(s or "").strip()
-    if not s:
-        return None
-    try:
-        t = dt.datetime.fromisoformat(s.replace("Z", "+00:00").replace(" ", "T") if len(s) > 10 else s)
-    except ValueError:
-        return None
-    if t.tzinfo is not None:
-        t = t.astimezone().replace(tzinfo=None)
-    return t
-
-
 def _holds(title, word):
     return re.search(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", title) is not None
 
@@ -82,66 +72,14 @@ def place(ev, rule_list):
     return ""
 
 
-def _one(a, b):
-    """Two rows with one title, start and end are one event unless something says they're two (1.9.10, X28): two places, two people
-    who called them, or two numbers on one calendar. The title and the times alone were looked at, so of two visits at one hour to
-    two churches the second was dropped, and which church showed no visit depended on the order they came in."""
-    said = lambda ev, *names: next((str(ev.get(n)).strip().lower() for n in names if ev.get(n) and not isinstance(ev.get(n), dict)),  # noqa: E731
-                                   str((ev.get(names[0]) or {}).get("email") or (ev.get(names[0]) or {}).get("name") or "").strip().lower() if isinstance(ev.get(names[0]), dict) else "")
-    ia, ib = said(a, "id", "uid"), said(b, "id", "uid")
-    if ia and ia == ib:
-        return True
-    for names in (("location",), ("organizer_email",), ("organizer",)):
-        x, y = said(a, *names), said(b, *names)
-        if x and y and x != y:
-            return False
-    return not (ia and ib and said(a, "calendar") == said(b, "calendar"))
-
-
 def timed(raw, start, end, long=False):
     """The events that count, each once: [{"s", "e", "title", "calendar", "series"}] between START and END (days, END not included).
     LONG keeps the ones that run sixteen hours or more (1.9.10, X17): they're left out of the hours, as a day blocked off rather
     than a meeting, and they still fill the time they cover."""
     a, b = dt.datetime.combine(start, dt.time(0)), dt.datetime.combine(end, dt.time(0))
-    out, seen = [], {}
-    for ev in raw if isinstance(raw, list) else []:
-        if not isinstance(ev, dict) or ev.get("all_day") or str(ev.get("my_response") or "").lower() in ("declined", "decline") or str(ev.get("show_as") or "").lower() == "free":
-            continue
-        s, e = _when(ev.get("start")), _when(ev.get("end") or ev.get("start"))
-        if not s or not e or e <= s or s >= b or e <= a or e - s >= LONG and not long:
-            continue
-        title = str(ev.get("title") or ev.get("subject") or "").strip() or "(no title)"
-        key = (title.lower(), s, e)
-        if any(_one(ev, other) for other in seen.get(key, [])):
-            continue
-        seen.setdefault(key, []).append(ev)
-        out.append({"s": max(s, a), "e": min(e, b), "title": title, "calendar": str(ev.get("calendar") or ""), "series": bool(ev.get("recurring") or ev.get("series_id") or ev.get("recurrence")), "ev": ev})
+    out = [{"s": max(r["s"], a), "e": min(r["e"], b), "title": r["title"], "calendar": r["calendar"], "series": bool(r["recurring"] or r["ev"].get("series_id") or r["ev"].get("recurrence")), "ev": r["ev"]}
+           for r in kit_occur.rows(raw, a, b) if long or r["e"] - r["s"] < LONG]
     return sorted(out, key=lambda x: (x["s"], x["e"], x["title"]))
-
-
-def by_day(s, e):
-    """A span cut at each midnight (1.9.10, X29), so the part of a late visit that falls on Monday, or on the first of the month,
-    is counted there. It was all counted where it started."""
-    out = []
-    while s.date() < e.date():
-        cut = dt.datetime.combine(s.date() + dt.timedelta(days=1), dt.time(0))
-        out.append((s, cut))
-        s = cut
-    if e > s:
-        out.append((s, e))
-    return out
-
-
-def _hours(spans):
-    total, last = 0.0, None
-    for s, e in sorted(spans):
-        if last is None or s >= last:
-            total += (e - s).total_seconds()
-            last = e
-        elif e > last:
-            total += (e - last).total_seconds()
-            last = e
-    return total / 3600.0
 
 
 def count(raw, rule_list, start, end):
@@ -156,12 +94,12 @@ def count(raw, rule_list, start, end):
         t["times"] += 1
     out = {"from": start.isoformat(), "to": (end - dt.timedelta(days=1)).isoformat(), "weeks": round(weeks, 2), "roles": {}, "unplaced": None}
     for r in rule_list:
-        h = _hours(spans.get(r["role"], []))
+        h = hours(spans.get(r["role"], []))
         big = max(titles.get(r["role"], {}).values(), key=lambda t: (t["hours"], t["title"]), default=None)
         out["roles"][r["role"]] = {"hours": round(h, 2), "a_week": round(h / weeks, 2), "target": r["target"], "events": events.get(r["role"], 0),
                                    "biggest": {"title": big["title"], "a_week": round(big["hours"] / weeks, 2), "times": big["times"]} if big else None}
     if "" in spans:
-        h = _hours(spans[""])
+        h = hours(spans[""])
         most = sorted(titles[""].values(), key=lambda t: (-t["hours"], t["title"]))[:5]
         out["unplaced"] = {"hours": round(h, 2), "a_week": round(h / weeks, 2), "events": events[""], "most": [{"title": t["title"], "hours": round(t["hours"], 2)} for t in most]}
     return out
@@ -192,7 +130,7 @@ def by_month(raw, groups, start, end):
             spans.setdefault((f"{s.year:04d}-{s.month:02d}", role), []).append((s, e))
     out = {}
     for (month, role), sp in sorted(spans.items()):
-        out.setdefault(month, {})[role] = round(_hours(sp), 2)
+        out.setdefault(month, {})[role] = round(hours(sp), 2)
     return out
 
 

@@ -6,7 +6,8 @@
   kit-pause resume             undo the pause
   kit-pause REASON... --hard   also unload Kit's launchd jobs; shows the launchctl commands and
                                runs nothing unless you add --yes
-  kit-pause resume --hard      also load those jobs again (with --yes to run the commands)
+  kit-pause resume --hard      load those jobs again and undo the pause (it shows the commands, and changes
+                               nothing unless you add --yes)
 
 The pause is one file, ~/Claude/Agents/kit/.install/PAUSED, holding the reason and the time. While
 it exists, run.sh skips every scheduled run (morning brief, weekly review, work list, and the
@@ -53,12 +54,17 @@ def run_or_show(cmds, yes):
         print("  " + " ".join(c))
     if not yes:
         return 0
+    bad = 0
     for c in cmds:
         r = subprocess.run(c, capture_output=True, text=True)
         if r.returncode != 0:
             # bootout of a job that isn't loaded, or bootstrap of one that is, isn't a problem
             print(f"  note: {' '.join(c[:2])} {c[-1].rsplit('/', 1)[-1]}: {r.stderr.strip() or r.returncode}")
-    return 0
+            if c[1] == "bootstrap" and subprocess.run(["launchctl", "print", f"{c[2]}/{pathlib.Path(c[-1]).stem}"], capture_output=True).returncode != 0:
+                bad += 1                     # it isn't loaded, so it won't run (1.9.13)
+    if bad:
+        print(f"kit-pause: {bad} job{'s' if bad != 1 else ''} above didn't load, so {'they' if bad != 1 else 'it'} won't run: kit-pause resume --hard --yes tries again")
+    return 1 if bad else 0
 
 
 def status():
@@ -97,6 +103,10 @@ def pause(reason, hard, yes):
 
 
 def resume(hard, yes):
+    if hard and IS_MAC and not yes and jobs():      # nothing is loaded yet, so it isn't resumed yet either (1.9.13)
+        run_or_show(launchctl("bootstrap", jobs()), yes)
+        print("kit-pause: nothing changed yet" + ("; Kit is still paused" if MARKER.exists() else ""))
+        return 0
     if MARKER.exists():
         MARKER.unlink()
         print("kit-pause: resumed; scheduled runs and connector calls work again")

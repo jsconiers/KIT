@@ -46,7 +46,9 @@ the rest of the staff only through Kit.
 Keep `demands/REGISTER.md` in the library root, unless `demands.md` names another place: one row
 per demand or ticket, with its number, title, status, {{OWNER}}'s role, next or due date, project,
 related documents (accession numbers, from the librarian through Kit), when you last checked it,
-source, and a one-line note. Add a dated line to `demands/LOG.md` for every change. Create both the
+source, and a one-line note. Two more columns carry dates: **Received**, the day the request came in,
+and **First review**, the day someone first reviewed it. Take both from the record; leave First review
+blank until it has happened, and never guess either (`kit-wsjf intake` reads them). Add a dated line to `demands/LOG.md` for every change. Create both the
 first time you need them.
 
 ## What you do

@@ -46,7 +46,7 @@ PERM_LISTS = ("allow", "ask", "deny")
 DEFAULT_KEEP = 30
 OMIT = "#kit-config-omitted "
 # A free-text line (a comment, prose) that looks credential-shaped is left out on its own, not the whole file;
-# a restore takes the current file's line at the same place back if it still looks that way, else drops it.
+# a restore takes the current file's lines that look that way back, in their order, and says when there's one it can't place.
 OMIT_LINE = "#kit-config-omitted-line"
 SECRET_FILE = re.compile(r"(^\.env($|\.)|\.env$|\.pem$|\.key$|\.p12$|\.pfx$|credential|secret|id_rsa|id_ed25519)", re.I)
 
@@ -208,20 +208,31 @@ def sanitize_text(text):
     return "".join(out), omitted, ""
 
 
-def _merge_lines(snap_text, cur_text):
-    """Put back each left-out line from the current file's same line, when that one still looks credential-shaped."""
-    if OMIT_LINE not in snap_text:
+def _left_out(text, shell=False):
+    """The lines sanitize_text (or, in a run config, sanitize_shell) leaves out whole."""
+    return [ln for ln in text.splitlines() if ks.looks_secret(ln) and not (shell and ks.CONFIG_LINE.match(ln))]
+
+
+def _merge_lines(snap_text, cur_text, shell=False):
+    """Put back the left-out lines from the current file's credential-shaped ones, in their order (1.9.13: by line number, one line added above
+    dropped the credential). More of them now than the snapshot left out: the rest go in at its last place, never dropped."""
+    lines = snap_text.splitlines(keepends=True)
+    at = [i for i, line in enumerate(lines) if line.rstrip("\r\n") == OMIT_LINE]
+    if not at:
         return snap_text
-    cur = cur_text.splitlines()
-    out = []
-    for i, line in enumerate(snap_text.splitlines(keepends=True)):
-        body = line.rstrip("\r\n")
-        if body == OMIT_LINE:
-            if i < len(cur) and ks.looks_secret(cur[i]):
-                out.append(cur[i] + line[len(body):])
-            continue
-        out.append(line)
-    return "".join(out)
+    cur = _left_out(cur_text, shell)
+    for n, i in enumerate(at):
+        end = lines[i][len(OMIT_LINE):]
+        mine = cur[n:] if i == at[-1] else cur[n:n + 1]
+        lines[i] = (end or "\n").join(mine) + (end if mine else "")
+    return "".join(lines)
+
+
+def _not_placed(snap_text, cur_text, new_text, shell=False):
+    """How many credential-shaped lines the restored file goes without."""
+    have = set(new_text.splitlines())
+    short = snap_text.splitlines().count(OMIT_LINE) - len(_left_out(cur_text, shell))
+    return max(short, 0) + sum(1 for ln in _left_out(cur_text, shell) if ln not in have)
 
 
 def sha(text):
@@ -485,12 +496,12 @@ def plan_restore(kit, sid, include_permissions=False):
     "unchanged": n, "left": [rels now covered but not in the snapshot]}."""
     kit = kit_dir(kit)
     snap = load(kit, check_id(kit, sid))
-    changes, unchanged, parts = [], 0, []
+    changes, unchanged, parts, unplaced = [], 0, [], []
     for rel, f in sorted(snap["files"].items()):
         path = kit / pathlib.PurePosixPath(rel)
         cur = _read(path)
         if f["kind"] == "shell":
-            new = _merge_lines(_merge_shell(f["text"], cur or ""), cur or "")
+            new = _merge_lines(_merge_shell(f["text"], cur or ""), cur or "", shell=True)  # noqa: S604  (merges text; runs nothing)
         elif f["kind"] == "json":
             new = _merge_json(f["text"], f["omitted"], cur or "")
         else:
@@ -500,6 +511,11 @@ def plan_restore(kit, sid, include_permissions=False):
             continue
         changes.append((rel, path, cur, new))
         parts.append(_udiff(cur or "", new, f"current/{rel}", f"{sid}/{rel}") or f"--- {rel}\n(line endings only)\n")
+        gone = _not_placed(f["text"], cur or "", new, f["kind"] == "shell") if f["kind"] != "json" else 0
+        if gone:
+            unplaced.append(f"{rel} ({gone})")
+    if unplaced:
+        parts.append(f"(credential-shaped lines that can't be put back, so add them yourself: {', '.join(unplaced)})\n")
     left = sorted(r for r, _ in covered(kit) if r not in snap["files"])
     perm = None
     if include_permissions and snap["permissions"] is not None:
@@ -527,7 +543,7 @@ def plan_restore(kit, sid, include_permissions=False):
     elif snap["permissions"] is not None and _perm_text(snap["permissions"]) != _perm_text(current_permissions(kit)):
         parts.append(f"(Kit's permission rules in ~/.claude/settings.json differ from {sid}; they are restored only "
                      "with --include-permissions)\n")
-    return {"changes": changes, "permissions": perm, "diff": "".join(parts), "unchanged": unchanged, "left": left}
+    return {"changes": changes, "permissions": perm, "diff": "".join(parts), "unchanged": unchanged, "left": left, "unplaced": unplaced}
 
 
 def _log(kit, line):
@@ -566,4 +582,5 @@ def restore(kit, sid, include_permissions=False, commit=True):
     return {"ok": True, "before": before["id"], "written": written, "diff": plan["diff"],
             "message": (f"Restored {len(written)} file(s) from {sid}. The state before is snapshot {before['id']}: "
                         f"kit-config restore {before['id']} undoes this."
+                        + (f" Credential-shaped lines that couldn't be put back, so add them yourself: {', '.join(plan['unplaced'])}." if plan["unplaced"] else "")
                         + (f" {commits} committed to Kit's private repo." if commits else ""))}

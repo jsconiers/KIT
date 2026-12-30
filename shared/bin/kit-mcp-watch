@@ -85,6 +85,34 @@ def scrub(text, n=140):
     return s if len(s) <= n else s[:n - 1] + "…"
 
 
+ERROR_LINE = re.compile(r"^\W*(?:(?:mcp|http|api|tool|server|transport|connection|request|authentication|authorization|oauth|internal|unexpected|streamable|\d+)\W+){0,3}"
+                        r"(?:(?:error|failed|failure|unauthori[sz]ed)\b|session (?:not found|expired|terminated|closed)|not connected|needs auth|connection (?:closed|reset|refused|lost)|"
+                        r"token (?:has )?expired|login required)", re.I)
+SAYS_ERROR = {"error", "errors", "error_description", "message", "msg", "code", "status", "statuscode", "detail", "details", "type", "name", "ok", "success", "jsonrpc", "id"}
+
+
+def bare_error(resp):
+    """Whether a result is an error message and nothing else (1.9.13): a short ticket called "Fix login error: users get 401" was read as a lapsed sign-in,
+    and Claude was told to stop using a connector that worked."""
+    if isinstance(resp, dict) and isinstance(resp.get("content"), list):
+        resp = resp["content"]
+    if isinstance(resp, list):
+        if not all(isinstance(x, dict) and isinstance(x.get("text"), str) for x in resp):
+            return False
+        resp = "\n".join(x["text"] for x in resp)
+    if isinstance(resp, str):
+        s = resp.strip()
+        if len(s) >= 600:
+            return False
+        try:
+            resp = json.loads(s)
+        except ValueError:
+            return bool(ERROR_LINE.search(s))
+    if not isinstance(resp, dict) or len(flatten(resp)) >= 600:
+        return False
+    return bool(resp.get("error") or resp.get("errors")) and all(str(k).lower() in SAYS_ERROR for k in resp)
+
+
 def flatten(v, limit=4000):
     if isinstance(v, str):
         return v[:limit]
@@ -102,7 +130,7 @@ def classify(event, payload):
         resp = payload.get("tool_response")
         is_err = isinstance(resp, dict) and (resp.get("isError") or resp.get("is_error"))
         text = flatten(resp)
-        if not is_err and not (len(text) < 600 and re.search(r"\berror\b|\bfailed\b", text, re.I)):
+        if not is_err and not bare_error(resp):
             return None, None              # a normal result: its contents are never inspected further
     if AUTH.search(text):
         return "sign-in", scrub(text)

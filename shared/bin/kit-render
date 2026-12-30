@@ -120,6 +120,18 @@ def mac_app(kind):
     return sys.platform == "darwin" and (apps / f"{name}.app").exists()
 
 
+def own_home():
+    """Is HOME this user's real home? Word reads only its own sandbox folder there: a copy put in a throwaway home (Kit's checks and tests run
+    in one) makes the real Word ask the person at the screen to "Grant Access" to it, every time (1.9.13)."""
+    if os.name == "nt":
+        return True
+    import pwd
+    try:
+        return os.path.realpath(pathlib.Path.home()) == os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+    except (KeyError, OSError):
+        return True
+
+
 def windows_office():
     if os.name != "nt":
         return False
@@ -242,6 +254,8 @@ def make_pdf(src, dest, kind):
     if want in ("", "office"):
         try:
             if mac_app(kind):
+                if not own_home():
+                    raise RenderError(f"{MAC_APPS[kind][0]} isn't asked from a throwaway home, where it can't open the copy")
                 return via_mac_office(src, dest, kind)
             if windows_office():
                 return via_windows_office(src, dest, kind)

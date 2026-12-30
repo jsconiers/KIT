@@ -210,7 +210,7 @@ def search(cfg, db, words="", coll=None, tag=None, ext=None, ref=None, year=None
     if ref and not words:
         order = "(SELECT COUNT(*) FROM refs r WHERE r.doc = d.id) DESC, d.mtime DESC"
     rows = db.execute(f"SELECT d.id, d.path, d.collection, d.title, d.ext, d.mtime, d.tags, d.area, d.rel, d.status "
-                      f"FROM docs d{joins}{sql_where} ORDER BY {order} LIMIT 400", args).fetchall()
+                      f"FROM docs d{joins}{sql_where} ORDER BY {order}", args).fetchall()     # all of them (1.9.13): stopped at 400, the count was wrong and the later pages empty
     if closed:
         rows = [r for r in rows if not closed(r)]
     # One result per piece of work: "Sermon.docx" and "Sermon.pdf" side by side are one hit.

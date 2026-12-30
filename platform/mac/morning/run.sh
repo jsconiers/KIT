@@ -570,6 +570,14 @@ finish() {
     git -C "$KIT" commit -qm "auto: $MODE run $TODAY" >/dev/null 2>&1
   fi
   [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
+
+  # A trial week (1.9.13; kit-preview version): the day's comparison, last of all, once the brief went. Both locks are let go first, so
+  # nothing waits on it: it writes only its own record, and each version works on a throwaway copy.
+  if [ "$MODE" = "morning" ] && [ -z "$TEST" ] && [ -f "$DONE" ] && grep -q '"version"' "$KIT/.install/state/trials.json" 2>/dev/null; then
+    [ -n "$endfd" ] && zsystem flock -u "$endfd" 2>/dev/null
+    [ -n "$OWN_LOCK" ] && guarded lock_release
+    perl -e 'alarm shift; exec @ARGV' 420 python3 "$KIT/.install/shared/bin/kit-preview" version run >> "$LOG" 2>&1 || true
+  fi
   exit 0
 }
 

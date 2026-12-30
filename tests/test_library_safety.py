@@ -129,14 +129,14 @@ loader = importlib.machinery.SourceFileLoader("kit_textback", str(REPO / "shared
 spec = importlib.util.spec_from_loader("kit_textback", loader)
 tb = importlib.util.module_from_spec(spec)
 loader.exec_module(tb)
-tb.CONFIG.parent.mkdir(parents=True, exist_ok=True)
-tb.CONFIG.write_text('export TEXTBACK="on"   # answer texts\nTEXTBACK_MODEL=haiku # cheap\n'
+tb.base.CONFIG.parent.mkdir(parents=True, exist_ok=True)
+tb.base.CONFIG.write_text('export TEXTBACK="on"   # answer texts\nTEXTBACK_MODEL=haiku # cheap\n'
                      'TEXTBACK_MAX_PER_HOUR=lots\nIMESSAGE_TO="me@example.com"\n')
 c = tb.read_config()
 ok(c.get("TEXTBACK") == "on" and c.get("TEXTBACK_MODEL") == "haiku", "config: export and # comments", str(c))
-ok(tb.max_per_hour(c) == 30, "a rate limit that isn't a number falls back to 30")
+ok(tb.base.max_per_hour(c) == 30, "a rate limit that isn't a number falls back to 30")
 
-cmd = tb.ask_command("q", "sonnet")
+cmd = tb.textdo.ask_command("q", "sonnet")
 allowed = cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")]
 ok("Glob" not in allowed and "Grep" not in allowed, "no bare Glob or Grep for texted questions", str(allowed))
 ok(all(f"Read(~/Claude/Agents/kit/{d}/**)" in cmd for d in tb.TEXT_CLOSED), "every closed folder denied")
@@ -148,33 +148,33 @@ ok(set(tb.TEXT_CLOSED) == set(json.loads(subprocess.run(
 
 # kit send proposes; nothing leaves until "kit yes CODE"
 sent = []
-tb.send_file = lambda path, cfg: sent.append(path) or True
-tb.library = lambda args: ({"title": "Grace"}, None) if args[0] == "show" else (None, "no")
+tb.textout.send_file = lambda path, cfg: sent.append(path) or True
+tb.textdo.library = lambda args: ({"title": "Grace"}, None) if args[0] == "show" else (None, "no")
 ctx = tb.context(c)
 ctx["state"] = {"last_ids": {"1": int(ids["sermon"])}}
-reply = tb.cmd_send(["1"], ctx)
+reply = tb.textdo.cmd_send(["1"], ctx)
 ok("kit yes" in reply and not sent, "kit send asks for a code first", reply)
 code = reply.split("kit yes ")[1].split()[0]
-ok("library-send" in json.loads(tb.PENDING.read_text())[code]["kind"], "the send waits as a pending change")
+ok("library-send" in json.loads(tb.base.PENDING.read_text())[code]["kind"], "the send waits as a pending change")
 
 # the dry run: no change, no send, no pending action run
-tb.DRY = True
-r = tb.run(tb.tool("todo") + ["call", "the", "bank"])
+tb.base.DRY = True
+r = tb.base.run(tb.base.tool("todo") + ["call", "the", "bank"])
 ok(r[0] == 0 and "would run: todo call the bank" in r[1], "dry run describes a to-do instead of adding it", str(r))
-ok(not tb.changes(tb.tool("kit-dates") + ["--json", "--days", "1"]), "dry run still reads")
-reply = tb.cmd_yes([code], ctx)
+ok(not tb.base.changes(tb.base.tool("kit-dates") + ["--json", "--days", "1"]), "dry run still reads")
+reply = tb.textrules.cmd_yes([code], ctx)
 ok("test: would confirm" in reply and not sent, "dry run doesn't carry out a waiting code", reply)
-ok(code in json.loads(tb.PENDING.read_text()), "dry run leaves the code waiting")
-ok("nothing was" in tb.propose("x", {}, "Do a thing.") and len(json.loads(tb.PENDING.read_text())) == 1,
+ok(code in json.loads(tb.base.PENDING.read_text()), "dry run leaves the code waiting")
+ok("nothing was" in tb.textrules.propose("x", {}, "Do a thing.") and len(json.loads(tb.base.PENDING.read_text())) == 1,
    "dry run saves no new code")
-ok(tb.send("hello", c) == "Kit · hello", "dry run sends nothing")
-tb.DRY = False
-reply = tb.cmd_yes([code], ctx)
+ok(tb.textout.send("hello", c) == "Kit · hello", "dry run sends nothing")
+tb.base.DRY = False
+reply = tb.textrules.cmd_yes([code], ctx)
 ok(bool(sent) and "Sent" in reply, "kit yes CODE sends it", reply)
 
 # state is saved before a text is answered
 saved = []
-tb.APP = tmp                                  # "built"
+tb.base.APP = tmp                                  # "built"
 tb.fetch = lambda since, chats, wait: (11, [{"rowid": 11, "date": __import__("time").time(), "text": "kit help",
                                              "service": "iMessage"}], None)
 tb.save_state = lambda st: saved.append(dict(st))

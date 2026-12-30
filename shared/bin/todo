@@ -243,7 +243,8 @@ def done(section, number, took=None):
     at = h["Done"] + 1
     lines[at:at] = [first] + block[1:]
     also = []                                 # one chore, two reminders (1.9.7): what you said was the same thing is finished with it
-    for other in [m.group(1) for ln in block[1:] for m in [SAME.match(ln)] if m]:
+    links = [m.group(1) for ln in block[1:] for m in [SAME.match(ln)] if m]
+    for other in links:                       # it grows: what a finished twin says it's the same as is finished too (1.9.13)
         for a, b in items(lines, section):
             if kq.split_item(lines[a])[0].strip().lower() == other.strip().lower():
                 twin = lines[a:b]
@@ -251,6 +252,7 @@ def done(section, number, took=None):
                 at = heads(lines)["Done"] + 1
                 lines[at:at] = [f"- [x] **{kq.split_item(twin[0])[0]}**{' [work]' if '[work]' in twin[0] else ''}: {section}, done {fmt(TODAY)} (with: {title})"] + twin[1:]
                 also.append(kq.split_item(twin[0])[0])
+                links += [m.group(1) for ln in twin[1:] for m in [SAME.match(ln)] if m]
                 break
     save(lines)
     if SEEN != "off":                         # that number is used up (1.9.10, W29): `done 1` twice finished whatever else had its title

@@ -94,9 +94,9 @@ def adr(n):
     return f"ADR-{int(n):04d}"
 
 
-def decisions():
+def decisions(d=None):
     """{"ADR-0012": {"title", "file", "by": the one that replaced it or "", "replaces": [...], "status"}}."""
-    d = root() / "decisions"
+    d = pathlib.Path(d) if d else root() / "decisions"
     out = {}
     for f in sorted(d.rglob("ADR-*.md")) if d.is_dir() else []:
         m = re.match(r"(?i)ADR-?(\d{1,5})", f.name)

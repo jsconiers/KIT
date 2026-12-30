@@ -736,6 +736,16 @@ def sync_stops(f):
     return [r for lvl, r in kit_spid.ready({"sync": kit_spid.sync_identity(f)}) if lvl == "stop"]
 
 
+def fill(f, data):
+    """DATA over what F holds: the same file, never a new one."""
+    with open(str(f), "r+b") as out:
+        out.seek(0)
+        out.write(data)
+        out.truncate()
+        out.flush()
+        os.fsync(out.fileno())
+
+
 def cmd_write(args):
     f, s = pathlib.Path(args.file), pathlib.Path(args.src)
     if not f.is_file():
@@ -782,12 +792,16 @@ def cmd_write(args):
     sd.mkdir(parents=True, exist_ok=True)
     backup = sd / (key_for(f) + ".before-write" + f.suffix)
     shutil.copyfile(str(f), str(backup))
-    with open(str(f), "r+b") as out:
-        out.seek(0)
-        out.write(data)
-        out.truncate()
-        out.flush()
-        os.fsync(out.fileno())
+    try:
+        fill(f, data)
+    except BaseException as e:           # half of it may be there: what it held goes back into the same file (1.9.13)
+        try:
+            fill(f, backup.read_bytes())
+        except OSError as again:
+            raise Refused(f"{f.name} couldn't be written ({e}), nor put back ({again}): it may be damaged. Its content before is in {backup}") from e
+        if not isinstance(e, OSError):
+            raise
+        raise Refused(f"{f.name} couldn't be written ({e}), so it was put back as it was (that content is also in {backup})") from e
     verdict, detail, _ = item_check(f, rec)
     if verdict != "same":
         raise Refused(f"{f.name} changed identity during the write ({detail}); check the file (its content before "

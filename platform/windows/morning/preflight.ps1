@@ -89,8 +89,14 @@ $errFile = Join-Path $LogDir ".preflight-$PID.err"
 $job = Start-Job -ScriptBlock {
     param($a, $o, $e)
     Set-Location ([System.IO.Path]::GetTempPath())
-    & claude @a 1> $o 2> $e
-    $LASTEXITCODE
+    # Written as UTF-8 here: Windows PowerShell 5.1's own "1> file" writes UTF-16, which kit-cost can't read as JSON (1.9.13).
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    try { [Console]::OutputEncoding = $utf8 } catch { }
+    $said = & claude @a 2> $e
+    $code = $LASTEXITCODE
+    [System.IO.File]::WriteAllText($o, ((@($said) -join "`n") + "`n"), $utf8)
+    if (Test-Path -LiteralPath $e) { [System.IO.File]::WriteAllText($e, "$(Get-Content -LiteralPath $e -Raw)", $utf8) }
+    $code
 } -ArgumentList @("-p", "Reply with the single word OK.", "--model", "haiku", "--max-turns", "1",
                   "--output-format", "json"), $outFile, $errFile
 $rc = 124
@@ -124,7 +130,7 @@ if ($limitHit -ne "") {
     Write-Line "Claude usage limit reached ($limitHit): scheduled runs stand down until it resets"
     $msg = "" + (& $pyl.Exe @($pyl.Args + @($kitLimits, "notice")) 2>$null | Select-Object -First 1)
     if ($msg.Trim() -ne "") { Send-Notice $limitMark $msg }
-} elseif ($out -match "RC=0" -and $out -match "\bOK\b") {
+} elseif ($rc -eq 0 -and $out -match "\bOK\b") {
     Write-Line "login ok"
     if ($null -ne $pyl -and (Test-Path -LiteralPath $kitLimits) -and (Test-Path -LiteralPath (Join-Path $LogDir "usage-limit.json"))) {
         & $pyl.Exe @($pyl.Args + @($kitLimits, "success", "--source", "preflight")) 2>$null | Out-Null

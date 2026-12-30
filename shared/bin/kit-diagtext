@@ -8,6 +8,11 @@
   ... --json                               the findings as JSON
   ... --write                              also save the report in the project's reviews/ folder
   ... --min low|medium|high                leave out findings below this level (default low)
+  kit-diagtext manual DOC [DIAGRAM ...] [--json]
+                                           the manual work nobody draws (1.9.13): each retyping, spreadsheet carried over, file
+                                           sent by e-mail, and check by phone the text describes between systems, counted for one
+                                           transaction, with its sentence; and, given the diagrams, whether it's drawn. What only
+                                           happens in some cases, or once for a batch, is counted apart. Exit 1 when there is any
 
 Findings, most serious first, each with where it is in the text and in the diagram (file, page, element id):
   high    version   a figure caption names a version of the diagram ("Figure 2 ... v0.2") other than the diagram
@@ -413,6 +418,11 @@ def project_diagrams(project):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["manual"]:                     # 1.9.13: the work by hand between systems
+        import kit_byhand
+        import kit_desk
+        return kit_desk.call(PROG, lambda rest: kit_byhand.cmd_manual(rest, read_diagram), argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description="Where a diagram and the document text disagree.")
     ap.add_argument("target", help="a document, or a project")
     ap.add_argument("diagrams", nargs="*", help="diagram files (with a document)")

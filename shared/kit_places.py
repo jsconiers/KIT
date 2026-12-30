@@ -88,7 +88,7 @@ def ok(url, kit=None):
     if own_network(h):
         return "your own computer or network"
     for r in allowed(kit):
-        if h == r["host"] or h.endswith("." + r["host"]):
+        if h == r["host"]:                                   # that address and no other (1.9.13): its subdomains were let through unsaid
             return f"you allowed it {r.get('on', '')}: {r.get('why', '')}".rstrip(": ")
     where = declared(kit).get(h)
     return f"your setting in {where}" if where else ""

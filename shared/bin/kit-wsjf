@@ -10,6 +10,10 @@ with the reasoning for every number shown so you can adjust it (1.8.33). It neve
                     [--blocks TEXT] [--because "WHERE THE FIGURES COME FROM"] | waiting settled N
                     blocked decisions (1.9.1): what each costs a week it waits, as a range, how sure you are, and the
                     effort to settle it, the most worth settling first
+  kit-wsjf intake [--register FILE] [--under N] [--json]
+                    a fairness check (1.9.13): days from a request to its first review, by team and by kind, with counts,
+                    median, and range. A group of fewer than N (5) is listed and not ranked; one still waiting counts as
+                    waiting so far. Needs a Received and a First review column. No person or title is printed
   kit-wsjf brief    for the weekly review: the top five, and the demands the order moves furthest from the
                     register's own priority (WSJF_BRIEF, on; nothing without a register)
 
@@ -261,6 +265,10 @@ def main(argv):
         import kit_desk
         import kit_archextras
         return kit_desk.call("kit-wsjf", kit_archextras.cmd_waiting, argv[1:])
+    if argv and argv[0] == "intake":            # 1.9.13
+        import kit_desk
+        import kit_intake
+        return kit_desk.call("kit-wsjf", lambda rest: kit_intake.cmd_intake(rest, register_path), argv[1:])
     ap = argparse.ArgumentParser(prog="kit-wsjf", description="A cost-of-delay order for the demand register.")
     ap.add_argument("cmd", nargs="?", default="order", choices=["order", "explain", "brief"])
     ap.add_argument("number", nargs="?")

@@ -63,6 +63,8 @@ if [ "${1:-}" = "draft" ]; then
     elif [ ! -t 0 ] && /usr/bin/python3 -c 'import select, sys; sys.exit(0 if select.select([sys.stdin], [], [], float(sys.argv[1]))[0] else 1)' "${KITMAIL_STDIN_WAIT:-2}"; then
       cat > "$bodyf"
       [ -s "$bodyf" ] && set -- "$@" --body-file "$bodyf"
+    elif [ ! -t 0 ]; then
+      print -u2 "kitmail: nothing came on standard input in ${KITMAIL_STDIN_WAIT:-2} seconds, so this draft has no body (--body-file - waits for all of it)"
     fi
   fi
 fi

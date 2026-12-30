@@ -465,14 +465,14 @@ def _():
     out.append(("Done: Call the bank" in a[1] and "Done: Pay the deposit" in b[1] and openers(k) == ["Order chairs", "Book the hall"] and again[0] != 0 and "isn't on it any more" in again[2], "by command", a, b, again))
     k = Kit()                                             # the same by text: the list that was texted is the one "done 3" means, hours on
     k.put("QUEUE.md", QUEUE4)
-    r = k.code("tb = cmd('kit-textback')\nprint(tb.cmd_todos([], {}))\nprint(tb.cmd_done(['1'], {}))\nprint(tb.cmd_today([], {})[:0], end='')\nprint(tb.cmd_done(['3'], {}))\nprint(tb.cmd_done(['3'], {}))")
+    r = k.code("tb = cmd('kit-textback')\nprint(tb.textdo.cmd_todos([], {}))\nprint(tb.textdo.cmd_done(['1'], {}))\nprint(tb.textdo.cmd_today([], {})[:0], end='')\nprint(tb.textdo.cmd_done(['3'], {}))\nprint(tb.textdo.cmd_done(['3'], {}))")
     out.append(("Done: Call the bank" in r[1] and "Done: Pay the deposit" in r[1] and openers(k) == ["Order chairs", "Book the hall"] and "Nothing was checked off" in r[1], "by text", r))
     k = Kit()                                             # a list read at the keyboard meanwhile doesn't move the text's numbers, nor the other way
     k.put("QUEUE.md", QUEUE4)
-    k.code("tb = cmd('kit-textback')\nprint(tb.cmd_todos([], {}))")
+    k.code("tb = cmd('kit-textback')\nprint(tb.textdo.cmd_todos([], {}))")
     k.run("todo", "done", "1")                            # no list was shown at the keyboard: a place, as before
     k.run("todo")
-    r = k.code("tb = cmd('kit-textback')\nprint(tb.cmd_done(['3'], {}))")
+    r = k.code("tb = cmd('kit-textback')\nprint(tb.textdo.cmd_done(['3'], {}))")
     out.append(("Done: Pay the deposit" in r[1] and openers(k) == ["Order chairs", "Book the hall"], "the keyboard and the phone each have their own", r))
     k = Kit()                                             # reworded, dated, and added to since: the numbers still find them
     k.put("QUEUE.md", QUEUE4)

@@ -9,7 +9,8 @@ use they saved is counted.
         The audience is personal unless you say work (or the text is tagged [work]). Exit 2 refused (nothing left
         this computer), 3 the model failed
   kit-lane transcribe AUDIO [--audience personal|work] [--language en] [--out FILE]
-        an audio file's words through the transcribe lane (a Whisper server's /audio/transcriptions)
+        an audio file's words through the transcribe lane (a Whisper server's /audio/transcriptions). A file named
+        with [work] is a work recording, whoever asks
   kit-lane sent [--days 7] [--all] [--json]
         what went to the home model (1.9.7): for each job on your own server (the personal lane; --all for every lane), the
         files that were in it, how many characters went, how much was cut to fit (run --fit cuts a text that's too long to
@@ -128,7 +129,7 @@ def cmd_transcribe(a):
         print(f"{PROG}: refused: {why}", file=sys.stderr)
         return 2
     try:
-        r = kl.transcribe(a.audio, a.audience or "personal", language=a.language)
+        r = kl.transcribe(a.audio, audience_of("", a.audience, source=pathlib.Path(a.audio).name), language=a.language)
     except kl.Refused as e:
         print(f"{PROG}: refused: {e}", file=sys.stderr)
         return 2

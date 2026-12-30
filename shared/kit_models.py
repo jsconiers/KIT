@@ -354,7 +354,7 @@ def resolve_dispatch(cfg, profile=None, agent=None, data_class="internal"):
             prov = cfg["providers"][prof["provider"]]
             if name != start:
                 source += f" -> fallback '{name}'"
-            return {"profile": name, "provider_name": prof["provider"], "provider": prov,
+            return {"profile": name, "start": start, "provider_name": prof["provider"], "provider": prov,
                     "kind": prov.get("kind"), "model": prof["model"], "data_class": data_class,
                     "prices": prof.get("usd_per_mtok"),
                     "source": source, "notes": notes + tried}

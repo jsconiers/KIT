@@ -95,6 +95,27 @@ def check_import():
           "import line present", "import line missing from ~/.claude/CLAUDE.md; re-run the installer")
 
 
+def configured_servers():
+    """The names of the MCP servers set up in ~/.claude.json, for you or for one project; None when that can't be told."""
+    try:
+        d = json.loads((HOME / ".claude.json").read_text(encoding="utf-8-sig"))
+        return {n for part in [d, *(d.get("projects") or {}).values()] for n in (part.get("mcpServers") or {})}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def order_tools_open(perm, servers):
+    """The order tools with nothing to stop them (1.9.13): the server is set up here, and neither the tool nor its whole server is on ask or
+    deny, which is stronger still. With the servers unknown (None), every one counts."""
+    held = set(perm.get("ask") or []) | set(perm.get("deny") or [])
+    out = []
+    for t in ORDER_TOOLS:
+        server = t.split("__")[1]
+        if (servers is None or server in servers) and not held & {t, f"mcp__{server}", f"mcp__{server}__*"}:
+            out.append(t)
+    return out
+
+
 def check_settings():
     p = HOME / ".claude/settings.json"
     try:
@@ -103,7 +124,7 @@ def check_settings():
         add("FAIL", "Claude Code settings", f"can't read {p}: {e}")
         return
     perm = s.get("permissions", {})
-    allow, ask = perm.get("allow", []), perm.get("ask", [])
+    allow = perm.get("allow", [])
     check(any(r.startswith("Read(") and "Claude/Agents/kit" in r for r in allow),
           "Kit can read its notes", "allowed", "no Read rule for Kit's folder")
     check(any(r.startswith("Edit(") and "Claude/Agents/kit/memory" in r for r in allow),
@@ -111,7 +132,7 @@ def check_settings():
     loose = [t for t in ORDER_TOOLS if t in allow]
     check(not loose, "Order tools ask first", "none pre-approved",
           "pre-approved without asking: " + ", ".join(loose))
-    missing = [t for t in ORDER_TOOLS if t not in ask]
+    missing = order_tools_open(perm, configured_servers())
     if missing:
         add("warn", "Order tools on ask", "no explicit ask rule for: " + ", ".join(missing))
 
@@ -235,7 +256,7 @@ def check_runs():
     if now.weekday() < 5 and now.hour * 60 + now.minute > 8 * 60 + 15:
         today = LOGS / f"{now:%Y-%m-%d}.log"
         ran = today.exists() and re.search(r"start (morning|\s)", today.read_text(errors="ignore", encoding="utf-8"))
-        check(bool(ran), "Today's morning run", "ran", "hasn't run yet; was the Mac asleep?", "warn")
+        check(bool(ran), "Today's morning run", "ran", "hasn't run yet; was the computer asleep?", "warn")
 
 
 def check_tokens():

@@ -81,7 +81,7 @@ def main():
         tb = importlib.util.module_from_spec(importlib.util.spec_from_loader("kit_textback_t", ld))
         ld.exec_module(tb)
         texts, going = [], [False]
-        tb.send = lambda text, cfg: (texts.append(text) or text) if going[0] else None
+        tb.textout.send = lambda text, cfg: (texts.append(text) or text) if going[0] else None
         st = {}
 
         def more():
@@ -91,14 +91,14 @@ def main():
         check("a page that didn't send leaves its alerts held", held.read_text().count("Alert") == 2 and st["unsent"], st)
         for u in st["unsent"]:
             u["first"] = u["last"] = 0
-        tb.resend_unsent(st, {})
+        tb.textout.resend_unsent(st, {})
         check("and so does giving up on it hours later", held.read_text().count("Alert") == 2 and not st["unsent"], st)
         more()
         more()
         check("asking again keeps one page waiting, not two", len(st["unsent"]) == 1, st)
         going[0] = True
         st["unsent"][0]["last"] = 0
-        tb.resend_unsent(st, {})
+        tb.textout.resend_unsent(st, {})
         check("once it goes, each alert was sent once and leaves the hold", len(texts) == 1 and not held.exists()
               and "Alert 1" in texts[0] and "Alert 2" in texts[0], (texts, st))
     finally:

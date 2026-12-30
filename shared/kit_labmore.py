@@ -22,7 +22,7 @@ LEAST = 3
 def cmd_draw(hl, argv):
     watts, idle, db = desk.opt(argv, "--watts"), desk.opt(argv, "--idle"), desk.opt(argv, "--db")
     amps, volts, cooling = desk.number(desk.opt(argv, "--circuit", "15"), "--circuit", 5, 100), desk.number(desk.opt(argv, "--volts", "120"), "--volts", 100, 250), desk.opt(argv, "--cooling")
-    d = hl.load()
+    d = hl.load(change=bool(argv))
     if argv:
         if len(argv) != 1 or not watts:
             raise desk.Fail("kit-homelab draw [MACHINE --watts AT-FULL-LOAD [--idle N] [--db N]] [--circuit 15] [--volts 120] [--cooling BTU-AN-HOUR]")
@@ -78,7 +78,7 @@ def cmd_trial(hl, argv):
 
 def cmd_trials(hl, argv):
     want = " ".join(argv).strip().lower()
-    rows = [r for r in hl.load().get("trials", []) if not want or r["job"] == want or want in r["model"].lower()]
+    rows = [r for r in hl.load(change=False).get("trials", []) if not want or r["job"] == want or want in r["model"].lower()]
     if not rows:
         print("No trials kept" + (f" for {want!r}" if want else "") + ": after you try one, kit-homelab trial MODEL JOB good|ok|poor --note \"what it got wrong\"")
         return 0

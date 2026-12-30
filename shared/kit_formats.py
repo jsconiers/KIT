@@ -155,8 +155,11 @@ def _one(kit, step, way, record):
             wrote.append((p, old, new))
         if moved is None:
             record(len(plan))
-    except BaseException:
-        recover(kit)
+    except BaseException as e:
+        try:
+            recover(kit)
+        except Fail as f:                                       # both are said (1.9.13): the second hid why it stopped in the first place
+            raise Fail(f"step {step.number} stopped ({type(e).__name__}: {e}), and putting it back stopped too: {f}") from e
         raise
     if moved is not None:                                       # its change is kept; the ones already written go back, unless they've changed too
         kept = [p for p, _old, new in wrote if p.read_text(encoding="utf-8") != new]

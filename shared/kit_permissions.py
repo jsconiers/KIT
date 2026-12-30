@@ -161,8 +161,9 @@ RECORD_COMMANDS = [
     ("kit-replay", "the day's brief, the run's step record, and a failed delivery (it reruns the run's steps or resends)"),
     ("kit-undo forget", "the copies kept for undoing"), ("kit-home pin", "your pinned actions"),
     ("kit-home unpin", "your pinned actions"), ("kit-preview week", "which settings are on trial"),
-    ("kit-preview stop", "which settings are on trial"), ("kit-privacy declare", "who a folder is for"),
-    ("kit-expiry", "the renewals list"), ("kit-toolwatch scan", "the tool watch's record and the tools it holds"),
+    ("kit-preview version", "which version is on trial"), ("kit-preview stop", "which settings are on trial"),
+    ("kit-privacy declare", "who a folder is for"), ("kit-expiry", "the renewals list"),
+    ("kit-toolwatch scan", "the tool watch's record and the tools it holds"),
     ("kit-toolwatch approve", "the tools the tool watch holds"),
     ("kit-toolwatch hold", "the tools the tool watch holds"),
     ("kit-formats up", "with --yes, the records whose shape is old"),
@@ -356,6 +357,7 @@ def base_rules(mode, platform="mac"):
         qt = f"{fwd}/.install/shared/bin/kit-queue"
         rules += [(f"Bash(python {qt} hygiene:*)", "the runner: the queue hygiene report (it only reads the queue)"),
                   (f"Bash(py -3 {qt} hygiene:*)", "the runner: the queue hygiene report (it only reads the queue)"),
+                  ("PowerShell(Get-Date:*)", "the runner: the date"),
                   # As run.ps1 spelled them before 1.8.4; kept so nothing that worked stops working.
                   (f"Edit({fwd}/briefs/**)", "the runner: briefs/, as earlier versions spelled it"),
                   (f"Edit({fwd}/journal/**)", "the runner: journal/, as earlier versions spelled it")]
@@ -765,6 +767,17 @@ def inherited(kit=None):
     return out
 
 
+def powershell_twins(rules):
+    """The rules, with each Bash rule's PowerShell twin after it (1.9.13). Claude Code on Windows can run a command with its PowerShell
+    tool, which no Bash rule covers: without a twin, a run was refused what it declares, and a denied command wasn't denied there."""
+    out = []
+    for r in rules:
+        out.append(r)
+        if r == "Bash" or r.startswith("Bash("):
+            out.append("PowerShell" + r[len("Bash"):])
+    return list(dict.fromkeys(out))
+
+
 # ---- the runner's entry point --------------------------------------------------------------------------------------
 def runner(argv):
     import argparse
@@ -800,6 +813,8 @@ def runner(argv):
     for e in overridden(report):
         print(f"kit_permissions: {a.mode}: {', '.join(e['declared_by'])} can't be given to an unattended run "
               f"({e['why']}), so {e['rule']} stays denied", file=sys.stderr)
+    if a.platform == "windows":
+        allowed, deny = powershell_twins(allowed), powershell_twins(deny)
     lines = [f"allow\t{r}" for r in allowed] + [f"deny\t{r}" for r in deny]
     if any("\n" in ln or "\r" in ln for ln in lines):
         print("kit_permissions: a rule has a line break in it", file=sys.stderr)

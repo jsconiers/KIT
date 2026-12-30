@@ -44,6 +44,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
+import kit_occur  # noqa: E402
 import kit_save  # noqa: E402
 from kit_apps import command_words  # noqa: E402
 import kit_daily as kd  # noqa: E402
@@ -96,7 +97,7 @@ def working_hours():
 def busy_events(path):
     raw = ""
     if path:
-        raw = kd.read(path)
+        raw = kd.read(path) or "none"
     else:
         m = re.search(r'^CALENDAR_JSON_CMD="([^"]*)"', kd.read(kd.CONFIG), re.M)
         if m and m.group(1).strip():
@@ -106,18 +107,21 @@ def busy_events(path):
                                      timeout=120).stdout
             except (OSError, ValueError, subprocess.TimeoutExpired):
                 raw = ""
+            if not raw.strip():
+                raw = "none"
     try:
         events = json.loads(raw or "[]")
     except ValueError:
+        events = None
+    if not isinstance(events, list):                 # it was passed over, and holds were drafted across meetings as if the days were clear (1.9.13)
+        print("kit-holds: the calendar couldn't be read, so these don't keep clear of your meetings: check each before you save it", file=sys.stderr)
         events = []
     out = []
-    for e in events if isinstance(events, list) else []:
-        if e.get("all_day") or str(e.get("my_response") or "").lower() in ("declined", "decline"):
+    for e in events:
+        if not isinstance(e, dict) or not kit_occur.answers(e):
             continue
-        try:
-            s = dt.datetime.fromisoformat(str(e.get("start"))).replace(tzinfo=None)
-            f = dt.datetime.fromisoformat(str(e.get("end") or e.get("start"))).replace(tzinfo=None)
-        except ValueError:
+        s, f = kit_occur.when(e.get("start")), kit_occur.when(e.get("end") or e.get("start"))
+        if s is None or f is None:
             continue
         out.append({"start": s, "end": f, "title": e.get("title") or e.get("subject") or "",
                     "has_attendees": bool(e.get("has_attendees"))})

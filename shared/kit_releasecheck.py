@@ -103,6 +103,31 @@ def last(r):
     return "; ".join(bad[:4])[:400] or (lines[-1].strip()[:200] if lines else "it said nothing")
 
 
+class Awake:
+    """Keeps this computer from going to sleep by itself while the check runs, and counts how long it slept anyway: a closed lid still
+    puts it to sleep (1.9.13). A test that watches the clock fails after a sleep for that alone, once 14,000 s into a check that takes
+    minutes. The count is the wall clock less a clock that stops in a sleep, which Windows hasn't got: there it's always 0."""
+
+    def __init__(self):
+        self.t, self.keeper = (time.time(), time.monotonic()), None
+        tool = shutil.which("caffeinate") if sys.platform == "darwin" else None
+        if tool:
+            try:
+                self.keeper = subprocess.Popen([tool, "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
+
+    def slept(self, since=None):
+        a = since or self.t
+        gap = (time.time() - a[0]) - (time.monotonic() - a[1])
+        return round(gap) if gap >= 60 else 0                       # a small step is the clock being set right
+
+    def done(self):
+        if self.keeper:
+            self.keeper.terminate()
+            self.keeper.wait()
+
+
 def run(repo, ref="HEAD", quick=False, only=(), say=print):
     repo = pathlib.Path(repo).resolve()
     git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True)  # noqa: E731
@@ -113,8 +138,12 @@ def run(repo, ref="HEAD", quick=False, only=(), say=print):
     top, rows = pathlib.Path(tempfile.mkdtemp(prefix="kit-release-check-")).resolve(), []
     clone, home = top / "KIT", top / "home"
     home.mkdir()
+    awake, mark = Awake(), [(time.time(), time.monotonic())]
 
     def row(what, state, detail=""):
+        nap, mark[0] = awake.slept(mark[0]), (time.time(), time.monotonic())
+        if nap:
+            detail = f"{detail}; " * bool(detail) + f"this computer slept {max(1, round(nap / 60))} min of it (or its clock was changed)" + (": run this one again before you believe it" if state == "FAILED" else "")
         rows.append((what, state, detail))
         say(f"  {what:<11} {state}" + (f": {detail}" if detail else ""))
 
@@ -175,6 +204,7 @@ def run(repo, ref="HEAD", quick=False, only=(), say=print):
                 for name, state, detail in other_ways(clone, home, top, py, since(git, commit)):
                     row(name, state, detail)
     finally:
+        awake.done()
         shutil.rmtree(top, ignore_errors=True)
     return {"commit": commit, "rows": rows, "ok": not any(s == "FAILED" for _w, s, _d in rows), "whole": set(todo) == set(ALL) and all(s == "ok" for _w, s, _d in rows)}
 

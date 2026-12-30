@@ -1,22 +1,28 @@
 """kit_author_pace: the writing pace toward a date (kit-author pace; out of kit_author_rights in 1.9.7). Its commands and files are kit-author's."""
 import datetime as dt
-import json
 import os
 import pathlib
 import re
 import sys
 
 from kit_author_base import (
-    CHAPTER, CONFIG, Fail, MS_SUFFIXES, PACE, SHARED, fmt, jload, opt, parse_day, today, write,
+    CHAPTER, CONFIG, Fail, MS_SUFFIXES, PACE, SHARED, fmt, opt, parse_day, today,
 )
 from kit_author_books import books, find_book
+import kit_ledger
 import kit_logs
+import kit_save
 
 
-def pace_data():
-    d = jload(PACE, {"goals": {}})
+def pace_data(change=False):
+    """The goals. CHANGE holds the file until the command is done, so a goal set meanwhile isn't saved over (1.9.13)."""
+    d = kit_ledger.load(PACE, {"goals": {}}, desk="kit-author", for_update=change)
     d.setdefault("goals", {})
     return d
+
+
+def keep_pace(d):
+    kit_ledger.save(PACE, d, mode=kit_save.mode_of(PACE, 0o644), desk="kit-author")
 
 
 def count_manuscript(path):
@@ -153,7 +159,7 @@ def cmd_pace(argv):
         opt(argv, "--chapters")
     words, clear = opt(argv, "--words"), "--clear" in argv
     argv = [a for a in argv if a != "--clear"]
-    d = pace_data()
+    d = pace_data(change=True)
     title = " ".join(argv).strip()
     if target or deadline or path or chapters:
         if not title:
@@ -182,7 +188,7 @@ def cmd_pace(argv):
             raise Fail("a writing goal needs --target and --deadline")
         d["goals"][title] = g
         r = pace_report(title, g, int(words.replace(",", "")) if words else None) if (g.get("file") or words) else None
-        write(PACE, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+        keep_pace(d)
         print(f"Writing goal for {title}: {g['target']:,} words by {fmt(g['deadline'])}"
               + (f", {g['chapters']} chapters" if g.get("chapters") else "") + ".")
         if r:
@@ -202,7 +208,7 @@ def cmd_pace(argv):
         if not title:
             raise Fail('pace "TITLE" --clear')
         goals.pop(picked[0])
-        write(PACE, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+        keep_pace(d)
         print(f"Removed the writing goal for {picked[0]}.")
         return 0
     if words and len(picked) != 1:
@@ -210,7 +216,7 @@ def cmd_pace(argv):
     for t in picked:
         r = pace_report(t, goals[t], int(words.replace(",", "")) if words else None)
         print(f"{t}: {pace_text(r)}")
-    write(PACE, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+    keep_pace(d)
     return 0
 
 
@@ -220,7 +226,7 @@ def pace_brief(mode):
     if not PACE.exists():
         return []
     d = pace_data()
-    lines = []
+    lines, counted = [], {}
     t = today()
     for title, g in d["goals"].items():
         try:
@@ -235,7 +241,16 @@ def pace_brief(mode):
             if mode == "weekly":
                 lines.append(f"Writing pace for {title}: {e}")
             continue
+        if g.get("file"):
+            counted[title] = r["words"]
         if mode == "weekly":
             lines.append(f"Writing pace for {title}: {pace_text(r, short=True)} (kit-author pace)")
-    write(PACE, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+    if counted:                          # counting takes a while: the day's counts go into the goals as they are now (1.9.13)
+        try:
+            with kit_ledger.edit(PACE, {"goals": {}}, desk="kit-author", mode=kit_save.mode_of(PACE, 0o644)) as now:
+                for title, words in counted.items():
+                    if title in now.get("goals", {}):
+                        pace_log(now["goals"][title], words)
+        except kit_ledger.LedgerBusy:    # someone is setting a goal: that comes first, and tomorrow's count is kept instead
+            kit_logs.note()
     return lines

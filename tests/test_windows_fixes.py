@@ -166,7 +166,7 @@ lib = load("kit_library", SHARED / "bin/kit-library")
 cfgdir = tmp / "kitbom/library"
 cfgdir.mkdir(parents=True)
 (cfgdir / "collections.json").write_text(bom + json.dumps({"version": 1, "collections": [], "tags": {}}), encoding="utf-8")
-lib.CONFIG = cfgdir / "collections.json"
+lib.base.CONFIG = cfgdir / "collections.json"        # where the library's parts read it (1.9.13)
 try:
     cfg = lib.load_config()
     got = isinstance(cfg.get("collections"), list)
@@ -177,9 +177,12 @@ ok(got is True, "kit-library reads a collections.json with a BOM", str(got))
 # ---- 5. kit-library deliver: markdown to Word without macOS's textutil
 MD = "# Pre-read\n\nSome **bold** and *italic* text.\n\n- one\n- two\n\n| A | B |\n|---|---|\n| 1 | 2 |\n"
 os.environ["KIT_DIR"] = str(tmp / "libkit")
+for name in [n for n in sys.modules if n.startswith("kit_lib")]:
+    del sys.modules[name]                              # its parts again, for this KIT_DIR (1.9.13)
 lib2 = load("kit_library_deliver", SHARED / "bin/kit-library")
+word = sys.modules["kit_libword"]
 del os.environ["KIT_DIR"]
-lib2.TEXTUTIL = str(tmp / "no-textutil")
+word.TEXTUTIL = str(tmp / "no-textutil")
 out_dir = tmp / "libout"
 out_dir.mkdir()
 try:
@@ -188,7 +191,7 @@ try:
 except ImportError:
     have_docx = False
 if have_docx:
-    made, why = lib2.md_to_docx(MD, "Pre-read", out_dir / "a.docx")
+    made, why = word.md_to_docx(MD, "Pre-read", out_dir / "a.docx")
     with zipfile.ZipFile(out_dir / "a.docx") as z:
         body = z.read("word/document.xml").decode("utf-8")
     ok(made and "Pre-read" in body and "bold" in body and "<w:tbl>" in body and not (out_dir / ".page.html").exists(),
@@ -201,7 +204,7 @@ def no_docx(page, dest):
     raise ImportError("no python-docx")
 
 
-lib2.html_to_docx = no_docx
+word.html_to_docx = no_docx
 calls = []
 
 
@@ -211,22 +214,22 @@ def fake_word(cmd, env=None, **kw):
     return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
 
-real_run, real_os = lib2.subprocess.run, lib2.os
-lib2.os = FakeOS("nt")
-lib2.subprocess.run = fake_word
-made, why = lib2.md_to_docx(MD, "Pre-read", out_dir / "b.docx")
+real_run, real_os = word.subprocess.run, word.os
+word.os = FakeOS("nt")
+word.subprocess.run = fake_word
+made, why = word.md_to_docx(MD, "Pre-read", out_dir / "b.docx")
 cmd, env, page = calls[-1] if calls else ([], {}, "")
 ok(made and cmd[:1] == ["powershell"] and "Word.Application" in cmd[-1] and "SaveAs2" in cmd[-1]
    and env.get("KIT_DOCX_OUT") == str(out_dir / "b.docx") and "<h1>Pre-read</h1>" in page
    and not (out_dir / ".page.html").exists(),
    "kit-library: on Windows without python-docx, Word itself (COM) saves the page", why)
-lib2.subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b"no Word")
-made, why = lib2.md_to_docx(MD, "Pre-read", out_dir / "c.docx")
+word.subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b"no Word")
+made, why = word.md_to_docx(MD, "Pre-read", out_dir / "c.docx")
 ok(not made and "python-docx isn't installed" in why and "Word" in why, "kit-library: no converter says why", why)
-lib2.os = FakeOS("posix")
-made, why = lib2.md_to_docx(MD, "Pre-read", out_dir / "d.docx")
+word.os = FakeOS("posix")
+made, why = word.md_to_docx(MD, "Pre-read", out_dir / "d.docx")
 ok(not made and "Word" not in why, "kit-library: Word is tried only on Windows", why)
-lib2.subprocess.run, lib2.os = real_run, FakeOS("posix")   # not Windows, so no Word either, on any runner
+word.subprocess.run, word.os = real_run, FakeOS("posix")   # not Windows, so no Word either, on any runner
 # The whole deliver, with no converter: the Markdown is delivered, and it says so.
 lib2.CONFIG.parent.mkdir(parents=True, exist_ok=True)
 lib2.CONFIG.write_text(json.dumps({"version": 1, "collections": [], "tags": {},
@@ -237,7 +240,7 @@ import contextlib  # noqa: E402
 import io  # noqa: E402
 err = io.StringIO()
 with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-    rc = lib2.cmd_deliver([str(src), "--kind", "reports", "--no-date"])
+    rc = lib2.delivery.cmd_deliver([str(src), "--kind", "reports", "--no-date"])
 got = sorted(p.name for p in (tmp / "Kit Output").rglob("*") if p.is_file())
 ok(rc == 0 and got == ["preread.md"] and "delivering the Markdown instead" in err.getvalue(),
    "kit-library deliver: with no converter, the Markdown arrives and it says why", f"{got} {err.getvalue()!r}")

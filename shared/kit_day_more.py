@@ -26,7 +26,9 @@ import sys
 import kit_calread
 import kit_daily as kd
 import kit_desk as desk
+import kit_occur
 import kit_recur
+import kit_slots
 
 DAY3 = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 WD = {"mon": "MO", "tue": "TU", "wed": "WE", "thu": "TH", "fri": "FR", "sat": "SA", "sun": "SU"}
@@ -50,24 +52,9 @@ def _clock(text, what="a time"):
     return dt.time(h, int(m.group(2) or 0))
 
 
-def _merged(spans):
-    out = []
-    for s, e in sorted(spans):
-        if out and s <= out[-1][1]:
-            out[-1][1] = max(out[-1][1], e)
-        else:
-            out.append([s, e])
-    return out
-
-
 def _free(a, b, busy, minutes):
     """The first time between A and B with MINUTES clear of the busy spans, or None."""
-    at = a
-    for s, e in _merged([(max(s, a), min(e, b)) for s, e in busy if e > a and s < b]):
-        if (s - at).total_seconds() >= minutes * 60:
-            return at
-        at = max(at, e)
-    return at if (b - at).total_seconds() >= minutes * 60 else None
+    return next((s for s, e in kit_slots.without([(a, b)], busy) if (e - s).total_seconds() >= minutes * 60), None)
 
 
 # ------------------------------------------------------------------ two hours back (o12)
@@ -84,7 +71,7 @@ def cmd_back(ml, argv):
     nxt = day + dt.timedelta(days=3 if day.weekday() == 4 else 1)
     raw = kit_calread.read(day, nxt + dt.timedelta(days=1), js, ics)
     evs = ml.travel_events(raw, a, b)
-    busy = _merged([(max(e["s"], a), min(e["e"], b)) for e in evs])
+    busy = kit_slots.merged((max(e["s"], a), min(e["e"], b)) for e in evs)
     left = int((b - a).total_seconds() // 60 - sum((e - s).total_seconds() for s, e in busy) // 60)
     if left >= margin:
         print(f"{_day(day)}: {ml.hm(left)} of the working day is still clear, so nothing needs to move.")
@@ -312,9 +299,8 @@ def cmd_where(argv):
     for ev in raw:
         if ev.get("all_day") or str(ev.get("my_response") or "").lower().startswith("declin"):
             continue
-        try:
-            start = dt.datetime.fromisoformat(str(ev.get("start"))[:19])
-        except ValueError:
+        start = kit_occur.when(ev.get("start"))                         # one written in UTC was read as here (1.9.13)
+        if start is None:
             continue
         key = str(ev.get("id") or "") or f"{(ev.get('title') or ev.get('subject') or '').lower()}|{start.isoformat()}"
         place, was = place_of(ev), seen.get(key) or {}
@@ -415,9 +401,8 @@ def cmd_twice(argv):
     for ev in raw:
         if ev.get("all_day") or str(ev.get("my_response") or "").lower().startswith("declin"):
             continue
-        try:
-            s, e = dt.datetime.fromisoformat(str(ev.get("start"))[:19]), dt.datetime.fromisoformat(str(ev.get("end") or ev.get("start"))[:19])
-        except ValueError:
+        s, e = kit_occur.when(ev.get("start")), kit_occur.when(ev.get("end") or ev.get("start"))
+        if s is None or e is None:
             continue
         for who in _people(ev, me):
             by.setdefault(who.split()[0].lower(), [who.split()[0], []])[1].append((s, e, (ev.get("title") or ev.get("subject") or "(no title)").strip()))

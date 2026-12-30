@@ -13,12 +13,19 @@
         before a review (1.9.2): what reviewers asked about documents like this one, by the section that would draw it, and
         whether the section seems to answer it. From the harvested comments
 
+  kit-comments opposed FILE [--role "INITIALS=ROLE"]... [--all] [--json]
+        two reviewers who may be asking for opposite things (1.9.13): add it and cut it, longer and shorter, two different
+        numbers or names for one thing, on the same text or near it. Side by side, by role, with where; the role is the one
+        you give, or the author's own when the document holds one ("Security lead"), else initials. By the words, for you to
+        judge: they may agree. Resolved comments are left out (--all reads them too). Exit 1 when there are some
+
   kit-comments harvest PROJECT [FILE ...] [--write] [--json]
         every comment thread in the project's documents gathered into one tracked list (1.8.17), PROJECT/comments.md:
         a row per thread with the document, who raised it (by initials), the date, the text it's on, the comment,
         its replies, and its state: new (first seen this harvest), open, replied (the thread has a reply), resolved
         (Resolve in Word or PowerPoint), or gone (no longer in the document). Your Decision and Reply columns are
-        kept from one harvest to the next; fill them in by hand. FILE limits it to those documents; otherwise the
+        kept from one harvest to the next, a reworded comment's too (the same person, on the same text, in much the
+        same words; 1.9.13); fill them in by hand. FILE limits it to those documents; otherwise the
         latest version of each Word document and deck in the project (archive and reviews folders left out). A
         document on SharePoint carries its comments in the file, so harvest the synced copy. Shows the list and
         what changed; --write saves it
@@ -165,6 +172,8 @@ def strip_word(src, dest, remove_all=False):
         elif name == "word/comments.xml":
             w = prefix_of(x, NS["w"]) or "w"
             for i in ids:
+                # an empty one closes itself; it goes first, or the match would run on to the end of the next comment (1.9.13)
+                x = re.sub(rf'<{w}:comment\b[^>]*\b{w}:id="{re.escape(i)}"[^>]*/>', "", x)
                 x = re.sub(rf'<{w}:comment\b[^>]*\b{w}:id="{re.escape(i)}"[^>]*>.*?</{w}:comment>', "", x, flags=re.S)
         elif name == "word/commentsExtended.xml":
             p15 = prefix_of(x, NS["w15"]) or "w15"
@@ -357,10 +366,32 @@ def write_tracker(path, project, rows, order):
     kit_save.text(path, "\n".join(out) + "\n")
 
 
+def reworded(rows, seen, name, base):
+    """The tracked thread this new one is, in other words (1.9.13): the same document, person, and text it's on, and at least half the
+    words. A resolved one was settled, so what comes after it is new."""
+    mine, best = set(dtx.words(base["Comment"])) - dtx.STOP, (0, None)
+    for k, r in rows.items():
+        if k in seen or r.get("State") == "resolved" or not base["On"] or \
+                (r.get("Document", "").lower(), r.get("By"), r.get("On")) != (name.lower(), base["By"], cellv(base["On"])):
+            continue
+        was = set(dtx.words(r.get("Comment", ""))) - dtx.STOP
+        share = len(mine & was) / max(1, min(len(mine), len(was)))
+        if share >= .5 and share > best[0]:
+            best = (share, k)
+    return best[1]
+
+
 def harvest(project, files, today):
     docs = files or latest_documents(project)
     rows, order = read_tracker(project / TRACKER)
-    seen, docs_read, changes = set(), set(), {"new": [], "state": [], "gone": []}
+    seen, docs_read, changes = set(), set(), {"new": [], "state": [], "gone": [], "reworded": []}
+    # every thread that's still there word for word, so a reworded one is never taken for one of them
+    still = set()
+    for f in docs:
+        try:
+            still |= {thread_key(family(f)[0], c) for c in comments_of(f)}
+        except Stop:
+            continue
     for f in docs:
         name, _ver = family(f)
         try:
@@ -383,6 +414,12 @@ def harvest(project, files, today):
             base = {"ID": k, "Document": name, "By": initials(top["author"]), "Date": top["date"],
                     "On": "a slide" if on.endswith(".xml") else clip(on, 80),
                     "Comment": clip(top["text"], 300), "Replies": reply_text}
+            was = reworded(rows, still, name, base) if rec is None else None
+            if was:
+                rec = rows[k] = dict(rows.pop(was), ID=k)
+                order[order.index(was)] = k
+                changes["reworded"].append((k, was, rec.get("Comment", "")))
+                rec["Updated"] = today
             if rec is None:
                 first = "new" if state in ("open", "replied") else state
                 rows[k] = dict(base, State=first, Decision="", Reply="", Updated=today)
@@ -435,6 +472,11 @@ def cmd_harvest(a):
             print(f"  new      {k} {r['Document']}, {r['By']}: {clip(r['Comment'], 110)}")
         for k, old, new in ch["state"]:
             print(f"  {new:<8} {k} (was {old}) {rows[k]['Document']}: {clip(rows[k]['Comment'], 90)}")
+        for k, was, old in ch["reworded"]:
+            r = rows[k]
+            print(f"  reworded {k} (was {was}) {r['Document']}, {r['By']}: {clip(r['Comment'], 90)}")
+            if r.get("Decision") or r.get("Reply"):
+                print(f"           its Decision and Reply were kept; it said: {clip(old, 90)}")
         for k, old in ch["gone"]:
             print(f"  gone     {k} (was {old}) {rows[k]['Document']}: {clip(rows[k]['Comment'], 90)}")
         waiting = [k for k in order if rows[k].get("State") in ("new", "open") and not rows[k].get("Decision")]
@@ -449,6 +491,49 @@ def cmd_harvest(a):
     return 0
 
 
+def cmd_opposed(argv):
+    import kit_desk as desk
+    import kit_opposed as op
+    import kit_undo
+    kit_undo.none("it only reads")
+    as_json, every, given = desk.flag(argv, "--json"), desk.flag(argv, "--all"), {}
+    for pair in desk.many(argv, "--role"):
+        who, eq, role = pair.partition("=")
+        if not (eq and who.strip() and role.strip()):
+            raise Stop(f'--role is "INITIALS=ROLE", not {pair!r}')
+        given[" ".join(who.lower().split())] = " ".join(role.split())
+    if len(argv) != 1 or argv[0].startswith("--"):
+        raise Stop('kit-comments opposed FILE [--role "INITIALS=ROLE"]... [--all] [--json]')
+    src = pathlib.Path(os.path.expanduser(argv[0]))
+    if not src.is_file():
+        raise Stop(f"no such file: {src}")
+    total = op.threads(src, comments_of(src))
+    rows = [c for c in total if every or not c["done"]]
+    left, found, shown = len(total) - len(rows), op.pairs(rows), op.roles(total, given, initials)
+
+    def side(c):
+        return {"by": shown[c["author"]], "date": c["date"], "where": c["place"], "on": c["words"], "comment": c["text"]}
+    if as_json:
+        print(json.dumps({"file": src.name, "comments": len(rows), "resolved_left_out": left,
+                          "pairs": [{"may_disagree_on": w, "near": how, "first": side(a), "second": side(b)} for w, how, a, b in found]}, indent=2, ensure_ascii=False))
+        return 1 if found else 0
+    people = len({c["author"] for c in rows if c["author"]})
+    print(f"{PROG}: {src.name}: {desk.plural(len(rows), 'comment')} by {desk.plural(people, 'reviewer')}; "
+          + (f"{desk.plural(len(found), 'pair')} may disagree" if found else "none that seem to ask for opposite things")
+          + (f" ({left} resolved left out; --all reads them)" if left else ""))
+    for n, (what, how, a, b) in enumerate(found, 1):
+        print(f"{n}. {what} ({how})")
+        for c in (a, b):
+            s = side(c)
+            print(f"     {s['by']}" + (f", {s['date']}" if s["date"] else "") + f", {s['where']}" + (f", on \"{clip(s['on'], 80)}\"" if s["on"] else "") + f": {clip(s['comment'], 200)}")
+    if found:
+        print("Matched by wording: they may agree. Ask them, or decide and say so in a reply to both.")
+    lost = sum(1 for c in rows if not c["at"])
+    if lost:
+        print(f"{desk.plural(lost, 'comment')} couldn't be placed in the text, so " + ("it wasn't" if lost == 1 else "they weren't") + " compared.")
+    return 1 if found else 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     new = {"forecast": "kit_archdocs.cmd_forecast"}
@@ -457,6 +542,13 @@ def main(argv=None):
         import kit_desk
         mod, _, fn = new[argv[0]].partition(".")
         return kit_desk.call("kit-comments", getattr(importlib.import_module(mod), fn), argv[1:])
+    if argv and argv[0] == "opposed":
+        try:
+            import kit_desk
+            return cmd_opposed(list(argv[1:]))
+        except (Stop, kit_desk.Fail) as e:
+            print(f"{PROG}: {e}", file=sys.stderr)
+            return getattr(e, "code", 2)
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     hv = sub.add_parser("harvest")

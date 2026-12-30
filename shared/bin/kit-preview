@@ -8,13 +8,21 @@
   kit-preview week KEY=VALUE... [--days 7]
                          try a scheduling rule for a week: each morning's run asks the desks that read it twice, as you have it
                          and as it would be. Your setting doesn't change
+  kit-preview version FOLDER|FILE.zip [--days 7] [--sha256 HEX] [--sig FILE]
+                         another version of Kit beside this one for a week (1.9.13): a clone or an unpacked release, or a release zip,
+                         checked as kit-update checks one. Its code is copied where only this trial uses it; it's never installed.
+                         Each morning after the brief both versions are asked for its sections, from throwaway copies of the same
+                         records, with no model and nothing sent, and where they differ is kept. It ends by itself
+  kit-preview version run [--seconds 300]
+                         that day's comparison: the morning run does it once the brief is out, and you can. Once a day
   kit-preview status     the trials that are on, and what's differed so far
   kit-preview show [ID]  every day side by side (briefs/preview-week.html)
   kit-preview stop ID [--forget]
                          end a trial early; --forget drops its notes too
   kit-preview brief      the morning run's part: runs today's comparison, and speaks up only when a trial has just ended
 
-A preview never sends, saves a draft, or changes a to-do. The model gets Read and nothing else, on the copies only; Kit's
+A version's trial can't show a section from a confidential folder, one that needs the network, mail or a calendar, your own brief
+hooks, or what a model would have written. A preview never sends, saves a draft, or changes a to-do. The model gets Read and nothing else, on the copies only; Kit's
 confidential folders aren't copied. The pages and notes are readable only by you. KIT_DIR sets Kit's folder.
 """
 import argparse
@@ -32,6 +40,7 @@ sys.path.insert(0, str(SHARED))
 import kit_ledger  # noqa: E402
 import kit_preview as kp  # noqa: E402
 import kit_producers  # noqa: E402
+import kit_trialweek as kw  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 PROMPTS = {"morning": "prompt.md", "weekly": "prompt-weekly.md", "eod": "prompt-eod.md", "worklist": "prompt-worklist.md"}
@@ -133,6 +142,112 @@ def cmd_week(a):
     return 0
 
 
+def installed():
+    return kw.version_of(SHARED.parent) or "installed"
+
+
+def from_zip(a, to):
+    """The release in a zip, unpacked in TO, or None with why already said: the checks are kit-update's."""
+    import importlib.machinery
+    import importlib.util
+    ld = importlib.machinery.SourceFileLoader("kit_update_cmd", str(SHARED / "bin" / "kit-update"))
+    ku = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(ku)
+    z = pathlib.Path(a.what).expanduser()
+    try:
+        if ku._vouched(z, a) is None:
+            return None
+        return ku.extract(z, ku.inspect_zip(z), to)
+    except ku.Refused as e:
+        print(f"kit-preview: that zip is refused: {e}. Nothing was started")
+        return None
+
+
+def cmd_version(a):
+    if a.what == "run":
+        return version_run(a.seconds)
+    if not 1 <= a.days <= 31:
+        print("kit-preview: --days is 1 to 31")
+        return 2
+    d = load()
+    on = next((t for t in d["trials"] if t.get("version") and not t.get("done")), None)
+    if on:
+        print(f"kit-preview: {on['id']} already has Kit {on['version']} on trial until {on['until']}. End it first: kit-preview stop {on['id']}")
+        return 1
+    with tempfile.TemporaryDirectory(prefix="kit-preview-") as tmp:
+        folder = pathlib.Path(a.what).expanduser()
+        if folder.is_file():
+            folder = from_zip(a, tmp)
+            if folder is None:
+                return 1
+        why = kw.check(folder)
+        if why:
+            print(f"kit-preview: {why}. Nothing was started")
+            return 1
+        n = 1 + max([int(t["id"][1:]) for t in d["trials"]] or [0])
+        t = {"id": f"V{n}", "version": kw.version_of(folder), "changes": {}, "desks": [], "from": today().isoformat(), "until": (today() + dt.timedelta(days=a.days)).isoformat()}
+        code = NOTES / t["id"] / "code"
+        shutil.rmtree(code, ignore_errors=True)           # left by a start that didn't finish
+        code.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            kw.hold(folder, code)
+        except (OSError, shutil.Error) as e:
+            shutil.rmtree(code, ignore_errors=True)
+            print(f"kit-preview: its code couldn't be copied ({getattr(e, 'strerror', None) or type(e).__name__}). Nothing was started")
+            return 1
+    d["trials"].append(t)
+    save(d)
+    print(f"{t['id']} is on until {t['until']}: Kit {t['version']} beside {installed()}. Nothing was installed: its code is in {code}, and goes when the trial ends."
+          + (" That's the version you have, so expect no difference." if t["version"] == installed() else ""))
+    print("Each morning after the brief, both are asked for its sections. kit-preview version run does today's now.")
+    return 0
+
+
+def version_run(seconds):
+    """Today's comparison, for the morning run once the brief is out. The list of trials isn't held while it goes on."""
+    if not 20 <= seconds <= 3600:
+        print("kit-preview: --seconds is 20 to 3600")
+        return 2
+    d = kit_ledger.load(TRIALS, {"trials": []}, desk="kit-preview")
+    t = next((t for t in d["trials"] if t.get("version") and not t.get("done")), None)
+    if not t:
+        print("No other version is on trial. kit-preview version FOLDER starts one.")
+        return 0
+    if kp.days_left(t, today()) <= 0:
+        end(t["id"])
+        print(f"{t['id']} is over: {said(t)}. kit-preview show {t['id']}")
+        return 0
+    note, code = NOTES / t["id"] / f"{today().isoformat()}.json", NOTES / t["id"] / "code"
+    if note.exists():
+        print(f"{t['id']}: today's comparison is done already. {said(t)}.")
+        return 0
+    import kit_try
+    why = kw.check(code)
+    try:
+        got = {"differ": {}, "same": [], "not": {"(all of it)": why}} if why else kw.day(KIT, SHARED.parent, t, code, seconds, today())
+    except (kit_try.CantTry, OSError, shutil.Error, ValueError) as e:
+        got = {"differ": {}, "same": [], "not": {"(all of it)": str(e)[:200]}}
+    now = pick(kit_ledger.load(TRIALS, {"trials": []}, desk="kit-preview"), t["id"])
+    if not now or now.get("done"):                        # stopped, or forgotten, while this went on: its notes stay gone
+        return 0
+    owner_only(note, json.dumps(got, indent=1))
+    print(f"{t['id']}, today: Kit {t['version']} beside {installed()}: " + (
+        f"it couldn't be compared: {got['not']['(all of it)']}" if "(all of it)" in got["not"] else
+        f"{len(got['differ'])} of {len(got['differ']) + len(got['same'])} sections differ" + (f" ({', '.join(got['about'].get(n, n) for n in got['differ'])})" if got["differ"] else "")
+        + (f"; {len(got['not'])} couldn't be compared" if got["not"] else "")) + ".")
+    return 0
+
+
+def end(tid):
+    """A version's trial is over: marked so, and its code taken away. The notes stay."""
+    d = load()
+    t = pick(d, tid)
+    if t:
+        t.setdefault("done", today().isoformat())
+        save(d)
+    shutil.rmtree(NOTES / tid / "code", ignore_errors=True)
+
+
 def compare(t):
     """Today's two answers from each desk, kept; {desk: True when they differ}."""
     with tempfile.TemporaryDirectory(prefix="kit-preview-") as tmp:
@@ -151,7 +266,24 @@ def tally(t):
     return days, {k: v for k, v in differ.items() if v}
 
 
+def said_version(t):
+    got = kw.days(NOTES / t["id"])
+    differ, no, about = kw.tally(got)
+    whole = no.pop("(all of it)", 0)
+    n = len(got) - whole
+    out = f"{t['id']} (Kit {t['version']} beside what's installed): {n} day{'s' if n != 1 else ''} compared"
+    if whole:
+        out += f", {whole} that couldn't be"
+    if n:
+        out += "; " + ("; ".join(f"{about.get(k, k)}: differed on {v}" for k, v in sorted(differ.items(), key=lambda x: (-x[1], x[0]))) if differ else "no section differed")
+    if no:
+        out += "; not always compared: " + ", ".join(about.get(k, k) for k in sorted(no))
+    return out
+
+
 def said(t):
+    if t.get("version"):
+        return said_version(t)
     days, differ = tally(t)
     return (f"{t['id']} ({', '.join(f'{k}={v}' for k, v in t['changes'].items())}): {len(days)} day{'s' if len(days) != 1 else ''} compared; "
             + ("; ".join(f"{kit_producers.BY_NAME[k].about.lower()} differed on {v}" for k, v in differ.items()) if differ else "no difference on any of them"))
@@ -165,15 +297,19 @@ def cmd_brief(_a):
         if t.get("done"):
             continue
         if kp.days_left(t, today()) > 0:
-            compare(t)
+            if not t.get("version"):                      # a version's own part comes after the brief (kit-preview version run)
+                compare(t)
         else:
             t["done"] = today().isoformat()
             over.append(t)
     if over:
         save(d)
+        for t in over:
+            if t.get("version"):
+                shutil.rmtree(NOTES / t["id"] / "code", ignore_errors=True)
         print("A trial that's over")
         for t in over:
-            print(f"- {said(t)}. kit-preview show {t['id']}; to keep it, change " + ", ".join(t["changes"]) + " in kit-settings ui")
+            print(f"- {said(t)}. kit-preview show {t['id']}; " + ("to have that version, kit-update" if t.get("version") else "to keep it, change " + ", ".join(t["changes"]) + " in kit-settings ui"))
     return 0
 
 
@@ -195,13 +331,18 @@ def cmd_show(a):
     if not t:
         print("kit-preview: there's no such trial")
         return 1
-    days, _ = tally(t)
+    days, _ = ([], {}) if t.get("version") else tally(t)
     pairs = []
+    for day, got in kw.days(NOTES / t["id"]) if t.get("version") else []:
+        if got["differ"]:
+            pairs.append((day, *("\n".join(f"# {got.get('about', {}).get(n, n)}\n" + re.sub(r"(?m)^#+ ", "", v[i]) for n, v in got["differ"].items()) for i in (0, 1))))
+        if got["not"]:
+            pairs.append((f"{day}, not compared", "\n".join(f"{got.get('about', {}).get(n, n)}: {why}" for n, why in got["not"].items()), ""))
     for day, got in days:
         texts = ["\n".join(f"# {kit_producers.BY_NAME[k].about}\n{v[i]}" for k, v in got.items()) for i in (0, 1)]
         pairs.append((day, *texts))
     out = KIT / "briefs/preview-week.html"
-    owner_only(out, kp.page(f"{t['id']}: " + ", ".join(f"{k}={v}" for k, v in t["changes"].items()), said(t) + ".", pairs))
+    owner_only(out, kp.page(f"{t['id']}: " + (f"Kit {t['version']} beside what's installed" if t.get("version") else ", ".join(f"{k}={v}" for k, v in t["changes"].items())), said(t) + ".", pairs))
     print(said(t))
     print(f"Side by side: {out}")
     return 0
@@ -220,6 +361,8 @@ def cmd_stop(a):
     else:
         t.setdefault("done", today().isoformat())
     save(d)
+    if t.get("version"):
+        shutil.rmtree(NOTES / t["id"] / "code", ignore_errors=True)
     print(f"{t['id']} is {'forgotten' if a.forget else 'over'}.")
     return 0
 
@@ -241,6 +384,12 @@ def main(argv):
     w = sub.add_parser("week")
     w.add_argument("change", nargs="+", metavar="KEY=VALUE")
     w.add_argument("--days", type=int, default=7)
+    v = sub.add_parser("version")
+    v.add_argument("what", metavar="FOLDER|FILE.zip|run")
+    v.add_argument("--days", type=int, default=7)
+    v.add_argument("--sha256")
+    v.add_argument("--sig")
+    v.add_argument("--seconds", type=int, default=300)
     sub.add_parser("status")
     s = sub.add_parser("show")
     s.add_argument("id", nargs="?")
@@ -249,7 +398,7 @@ def main(argv):
     s.add_argument("--forget", action="store_true")
     sub.add_parser("brief")
     a = ap.parse_args(argv)
-    return {"prompt": cmd_prompt, "week": cmd_week, "show": cmd_show, "stop": cmd_stop, "brief": cmd_brief}.get(a.cmd, cmd_status)(a)
+    return {"prompt": cmd_prompt, "week": cmd_week, "version": cmd_version, "show": cmd_show, "stop": cmd_stop, "brief": cmd_brief}.get(a.cmd, cmd_status)(a)
 
 
 if __name__ == "__main__":

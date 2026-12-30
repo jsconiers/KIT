@@ -628,15 +628,15 @@ def run_agent(agent, task, profile=None, data_class="internal", max_turns=20, ye
         choice = kit_models.resolve_dispatch(mcfg, profile=profile, agent=agent, data_class=data_class)
     except (kit_models.ConfigError, kit_models.PolicyError) as e:
         raise Refused(str(e)) from None
-    if no_fallback and profile and choice["profile"] != profile:
-        raise Refused("; ".join(choice["notes"]) or f"profile '{profile}' was refused")
+    if no_fallback and choice["start"] and choice["profile"] != choice["start"]:      # from models.json or the command line alike (1.9.13)
+        raise Refused("; ".join(choice["notes"]) or f"profile '{choice['start']}' was refused")
     run_id = uuid.uuid4().hex[:12]
     audit = Audit(kit, run_id, agent, choice, parent)
     approver = Approver(agent, audit, yes_ask, interactive, input_fn, err)
 
     def runner(callee, subtask, d):
         try:
-            return run_agent(callee, subtask, None, data_class, max_turns, yes_ask, no_fallback=False, kit=kit,
+            return run_agent(callee, subtask, profile if no_fallback else None, data_class, max_turns, yes_ask, no_fallback=no_fallback, kit=kit,
                              err=err, depth=d, parent=run_id, interactive=interactive, input_fn=input_fn)
         except Refused as e:
             return 2, f"[refused: {e}]"

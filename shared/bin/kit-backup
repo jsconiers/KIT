@@ -418,6 +418,36 @@ def extract(archive, dest):
             tar.extractall(dest, members=members)
 
 
+WHOLE = 64 * 1024 * 1024       # a file up to this size is read once, whole, before it's put in
+
+
+class _Hashed:
+    """A file that hashes what's read from it."""
+    def __init__(self, f):
+        self.f, self.h = f, hashlib.sha256()
+
+    def read(self, n=-1):
+        data = self.f.read(n)
+        self.h.update(data)
+        return data
+
+
+def put_in(tar, path, arcname):
+    """Put one file in the archive, and return the SHA-256 of the bytes that went in (1.9.13). Hashed first and copied later, a file Kit
+    rewrote in between failed the whole backup, as the text desk's state did until it was left out (SKIP_FILES)."""
+    with open(path, "rb") as f:
+        info = tar.gettarinfo(arcname=arcname, fileobj=f)
+        info.type, info.linkname, info.size = tarfile.REGTYPE, "", os.fstat(f.fileno()).st_size      # a second name for a file is a file here
+        if info.size <= WHOLE:
+            data = f.read()
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+            return hashlib.sha256(data).hexdigest()
+        src = _Hashed(f)
+        tar.addfile(info, src)
+        return src.h.hexdigest()
+
+
 def make(encrypt=None, allow_plain=False):
     if not KIT.is_dir():
         sys.exit(f"kit-backup: {KIT} doesn't exist")
@@ -448,7 +478,7 @@ def make(encrypt=None, allow_plain=False):
     try:
         files = walk(KIT, skip_under=dest.resolve())
         manifest = {"made": stamp.astimezone().isoformat(timespec="seconds"), "kit": str(KIT),
-                    "files": {f: sha256(KIT / f) for f in files}, "git": None}
+                    "files": {}, "git": None}
     except (Unreadable, OSError) as e:
         sys.exit(f"kit-backup: part of Kit's folder couldn't be read ({e}), so this backup would be missing it. "
                  "Nothing was written, and the older backups were kept.")
@@ -465,14 +495,21 @@ def make(encrypt=None, allow_plain=False):
         old = os.umask(0o077)
         try:
             with tarfile.open(part, "w:gz") as tar:
-                data = json.dumps(manifest, indent=1).encode()
-                info = tarfile.TarInfo("MANIFEST.json")
-                info.size, info.mode, info.mtime = len(data), 0o600, int(stamp.timestamp())
-                tar.addfile(info, io.BytesIO(data))
                 if manifest["git"]:
                     tar.add(bundle, arcname="repo.bundle")
                 for f in files:
-                    tar.add(KIT / f, arcname=f"files/{f}", recursive=False)
+                    try:
+                        manifest["files"][f] = put_in(tar, KIT / f, f"files/{f}")
+                    except FileNotFoundError:
+                        continue                       # removed since the folder was listed, so it's no longer Kit's
+                data = json.dumps(manifest, indent=1).encode()          # last, since it says what went in
+                info = tarfile.TarInfo("MANIFEST.json")
+                info.size, info.mode, info.mtime = len(data), 0o600, int(stamp.timestamp())
+                tar.addfile(info, io.BytesIO(data))
+        except OSError as e:
+            part.unlink(missing_ok=True)               # half made, by this run
+            sys.exit(f"kit-backup: a file of Kit's couldn't be read or the backup couldn't be written ({e}), so it was given up. "
+                     "Nothing was kept of it, and the older backups were kept.")
         finally:
             os.umask(old)
         archive = dest / name

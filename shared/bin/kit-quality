@@ -243,6 +243,8 @@ def main(argv):
     minimum = a.min or cfg.get("min", 3)
     days = a.days or cfg.get("days", 90)
     today = kr.parse_date(a.today) if a.today else kit_day.today()
+    if today is None:
+        raise SystemExit(f"kit-quality: --today takes YYYY-MM-DD, not {a.today}")
     root = kr.expand(a.root) if a.root else kr.library_root()
     if not root or not root.exists():
         print("kit-quality: no library root (set it in memory/context/library.md, or use --root)", file=sys.stderr)

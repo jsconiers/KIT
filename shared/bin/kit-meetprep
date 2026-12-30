@@ -96,6 +96,7 @@ sys.path.insert(0, str(BIN.parent))
 import kit_mdtable  # noqa: E402
 from kit_apps import calendar_command, command_words  # noqa: E402
 import kit_calread  # noqa: E402
+import kit_occur  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 OUT = kd.BRIEFS / "meetprep"
@@ -136,12 +137,11 @@ def load_events(args, strict=False):
         raise NoCalendar("the calendar's answer isn't a list of events")
     out = []
     for e in events if isinstance(events, list) else []:
-        try:
-            start = dt.datetime.fromisoformat(str(e.get("start")))
-            end = dt.datetime.fromisoformat(str(e.get("end"))) if e.get("end") else start
-        except ValueError:
+        start = kit_occur.when(e.get("start"))                          # one written in UTC was read as here (1.9.13)
+        end = kit_occur.when(e.get("end")) if e.get("end") else start
+        if start is None or end is None:
             continue
-        out.append(dict(e, start=start.replace(tzinfo=None), end=end.replace(tzinfo=None)))
+        out.append(dict(e, start=start, end=end))
     return out
 
 
@@ -179,13 +179,12 @@ def calendar_events(days):
         return [], "the calendar's answer isn't a list of events, so it wasn't read"
     out, odd = [], 0
     for e in evs:
-        try:
-            start = dt.datetime.fromisoformat(str(e.get("start")))
-            end = dt.datetime.fromisoformat(str(e.get("end"))) if e.get("end") else start
-        except (ValueError, AttributeError):
+        start = kit_occur.when(e.get("start")) if isinstance(e, dict) else None
+        end = kit_occur.when(e.get("end")) if start and e.get("end") else start
+        if start is None or end is None:
             odd += 1
             continue
-        out.append(dict(e, start=start.replace(tzinfo=None), end=end.replace(tzinfo=None)))
+        out.append(dict(e, start=start, end=end))
     return out, (f"{odd} of the calendar's {len(evs)} entries couldn't be read, so a meeting may be missing here" if odd else
                  "from your calendar (kitcal), read only")
 

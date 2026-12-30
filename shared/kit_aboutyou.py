@@ -107,9 +107,12 @@ def cmd(argv):
     about = desk.opt(argv, "--about")
     rows = notes(kit, personal or bool(argv))
     if argv:
-        r = next((x for x in rows if x["id"] == argv[0]), None)
-        if not r:
+        hits = [x for x in rows if x["id"] == argv[0]]
+        if not hits:
             raise desk.Fail(f"no note {argv[0]!r} (its file may have changed; list them again)")
+        if len(hits) > 1:                # rare, and the first one was taken without a word (1.9.13)
+            raise desk.Fail(f"{len(hits)} notes have the number {argv[0]} ({', '.join(x['file'] for x in hits)}); nothing was changed. Change that line in its file")
+        r = hits[0]
         new = " ".join(" ".join(argv[1:]).split())
         if bool(new) == out:
             raise desk.Fail('kit-facts mine ID "WHAT IT SHOULD SAY", or mine ID --cross-out')

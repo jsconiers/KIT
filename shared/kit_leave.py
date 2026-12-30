@@ -14,6 +14,7 @@ import re
 
 import kit_call
 import kit_daily as kd
+import kit_occur
 from kit_apps import calendar_command
 
 
@@ -37,19 +38,10 @@ def leave_rx():
     return re.compile(r"(?i)\b(?:" + LEAVE_WORDS + ("|" + "|".join(extra) if extra else "") + r")\b")
 
 
-def _when(v):
-    v = str(v or "")
-    try:
-        return dt.datetime.fromisoformat(v.replace("Z", "+00:00").replace(" ", "T")) if "T" in v or " " in v.strip() \
-            else dt.datetime.combine(dt.date.fromisoformat(v[:10]), dt.time())
-    except ValueError:
-        return None
-
-
 def ev_span(e):
     """(first day, last day) of an event, both inclusive, or None. Outlook gives an all-day event's end as the next
     day (kitcal on Windows, which also gives show_as); the Mac gives the last day itself."""
-    a, b = _when(e.get("start")), _when(e.get("end")) or _when(e.get("start"))
+    a, b = kit_occur.when(e.get("start")), kit_occur.when(e.get("end")) or kit_occur.when(e.get("start"))
     if not a:
         return None
     first, last = a.date(), (b or a).date()
@@ -74,7 +66,7 @@ def is_leave(e, rx):
         return False
     if e.get("all_day"):
         return True
-    a, b = _when(e.get("start")), _when(e.get("end"))
+    a, b = kit_occur.when(e.get("start")), kit_occur.when(e.get("end"))
     return bool(a and b and (b - a) >= dt.timedelta(hours=4))
 
 

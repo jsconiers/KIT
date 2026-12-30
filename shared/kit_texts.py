@@ -99,13 +99,19 @@ def _waiting(path):
 def _rewrite_held(path, add):
     tmp = None
     try:
-        waited = _waiting(path)
+        waited, held = [], []                # one that can't be read stays where it is for the next time, and the rest go in (1.9.13)
+        for w in _waiting(path):
+            try:
+                held += _must_read(w)
+                waited.append(w)
+            except OSError:
+                kit_logs.note()
         if add is None and not path.exists() and not waited:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
         cutoff = time.time() - keep_days() * 86400
         once = {}                            # one that couldn't be taken away last time is here twice: it's the same text
-        for r in _must_read(path) + [r for w in waited for r in _must_read(w)]:
+        for r in _must_read(path) + held:
             once.setdefault(r.get("id") or (r.get("t"), r.get("source"), r["text"]), r)
         rows = sorted(once.values(), key=lambda r: r.get("t", 0))
         keep = [r for r in rows if r.get("t", 0) >= cutoff]
@@ -192,7 +198,7 @@ def unsent(now=None):
     # A mode like morning@2026-12-21-070112 is an earlier run's, set aside when a later one started (1.8.44).
     for mode in sorted(m for m in modes if not m.endswith(("-work", "-personal"))):
         p = briefs / f"unsent-{mode}.txt"
-        job = _job(briefs / f"unsent-{mode}.job.json")
+        job, unread = _job(briefs / f"unsent-{mode}.job.json")
         try:
             text = p.read_text(encoding="utf-8", errors="replace").strip()
             since = p.stat().st_mtime
@@ -203,6 +209,14 @@ def unsent(now=None):
                 continue
             since = since or _epoch(job.get("made")) or now
         elif not text:
+            if unread:                           # it may hold a message that never went, so it's said, not skipped (1.9.13)
+                p = briefs / f"unsent-{mode}.job.json"
+                try:
+                    since = p.stat().st_mtime
+                except OSError:
+                    continue
+                out.append({"kind": "unread", "what": f"the {mode.split('@')[0]} run's delivery job, which can't be read", "since": since, "mode": mode, "path": str(p),
+                            "how": f"look in briefs/{p.name} for a message that never went, then delete the file"})
             continue
         day = (job or {}).get("date") or dt.date.fromtimestamp(since).isoformat()
         sides, check = "", []
@@ -248,11 +262,15 @@ def unsent(now=None):
 
 
 def _job(path):
+    """(the job or None, whether there's one that can't be read)"""
     try:
         import kit_job
     except ImportError:
-        return None
-    return kit_job.load(path)
+        return None, False
+    try:
+        return kit_job.load(path, strict=True), False
+    except kit_job.Unreadable:
+        return None, True
 
 
 def _job_left(job):

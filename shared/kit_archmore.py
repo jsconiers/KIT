@@ -477,6 +477,15 @@ def cmd_card(argv):
 RESULT = re.compile(r"(?i)\b(pass(?:ed)?|fail(?:ed)?|blocked|not run|not executed|pending|skipped)\b")
 
 
+DAY = re.compile(r"\d{1,2}-[A-Z][a-z]{2}-\d{4}|\d{4}-\d{2}-\d{2}")
+
+
+def result_day(text, m):
+    """The day of a result: the one after its verdict, else the last one before it (1.9.13: the first in the whole case was often the day it was planned)."""
+    before = [d for d in map(kd.parse_date, DAY.findall(text[:m.start()])) if d]
+    return kd.parse_date(text[m.end():m.end() + 60]) or (before[-1] if before else kd.parse_date(text))
+
+
 def untested(tr, res, a):
     """tr is kit-trace itself, res the matrix it built. Requirements a test case names, whose result is missing or older than the design."""
     plan = res["sources"].get("test_plan")
@@ -509,7 +518,7 @@ def untested(tr, res, a):
             text = cases.get(ref, "")
             m = RESULT.search(text)
             verdict = m.group(1).lower() if m else ""
-            day = kd.parse_date(text[m.end():m.end() + 60]) or kd.parse_date(text) if m else None
+            day = result_day(text, m) if m else None
             if verdict.startswith(("pass", "fail")):
                 runs.append((ref, verdict, day))
         if not runs:

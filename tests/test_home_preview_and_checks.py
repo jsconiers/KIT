@@ -183,11 +183,11 @@ for d in ("hospital", "hobby"):
     (kit / d / "n.md").write_text("x", encoding="utf-8")
 run("kit-privacy", "declare", "hobby", "personal")
 tb = load("kit-textback")
-tb.KIT = kit
+tb.base.at(kit)
 RULE = "Read(~/Claude/Agents/kit/{}/**)"
-check(RULE.format("hospital") not in tb.ask_command("q", "m"), "open before it's declared")
+check(RULE.format("hospital") not in tb.textdo.ask_command("q", "m"), "open before it's declared")
 run("kit-privacy", "declare", "hospital", "private")
-ask = tb.ask_command("q", "m")
+ask = tb.textdo.ask_command("q", "m")
 check(RULE.format("hospital") in ask and RULE.format("hobby") not in ask, "a texted question can't read a folder declared private; a personal one it can", ask[-8:])
 check(all(RULE.format(d) in ask for d in ("binder", "credit")), "nor the binder or the credit desk, declared or not", ask[-12:])
 deny = kpm.chat_lists({}, kit)[2]

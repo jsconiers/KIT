@@ -183,7 +183,7 @@ def cmd_release(a, s):
         for to in targets:
             rc, _, err = deliver.run(["/usr/bin/osascript", "-", to, text], timeout=60, stdin=deliver.MAC_IMESSAGE)
             if rc == 0:
-                deliver.record_sent(text, "held")
+                deliver.record_sent(text, "held")      # a stop right here sends it again: a repeat is better than a lost text
                 kr.clear(batch)
                 released += len(batch)
                 break

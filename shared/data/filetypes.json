@@ -1,0 +1,962 @@
+{
+ "about": "The outside file formats Kit makes and reads (1.9.13; shared/kit_filetypes.py, kit-formats files). read and make are the files of Kit's code that do; named only goes by the ending and never opens the file. samples are in tests/fixtures/formats, oldest first, each with the version it says of itself, the module the test reads it by, and whether that works. not_outside are endings in the code that aren't an outside format. A file of code that names a format it isn't listed for fails tests/test_1913_arch.py. Your own desks' part is in .install/guards.d/*.json, under \"filetypes\".",
+ "formats": {
+  "word": {
+   "what": "Word documents",
+   "endings": [
+    "docx",
+    "docm",
+    "dotx",
+    "dotm"
+   ],
+   "read": [
+    "shared/bin/kit-acronyms",
+    "shared/bin/kit-closure",
+    "shared/bin/kit-comments",
+    "shared/bin/kit-cover",
+    "shared/bin/kit-depradar",
+    "shared/bin/kit-derive",
+    "shared/bin/kit-docs",
+    "shared/bin/kit-drift",
+    "shared/bin/kit-glossary",
+    "shared/bin/kit-grammar",
+    "shared/bin/kit-inplace",
+    "shared/bin/kit-lane",
+    "shared/bin/kit-legibility",
+    "shared/bin/kit-links",
+    "shared/bin/kit-meetprep",
+    "shared/bin/kit-offline",
+    "shared/bin/kit-onepager",
+    "shared/bin/kit-patterns",
+    "shared/bin/kit-precedent",
+    "shared/bin/kit-precheck",
+    "shared/bin/kit-questions",
+    "shared/bin/kit-render",
+    "shared/bin/kit-tables",
+    "shared/bin/kit-templatecheck",
+    "shared/bin/kit-trace",
+    "shared/bin/kit-vendors",
+    "shared/bin/kit-viewpoints",
+    "shared/kit_archdocs.py",
+    "shared/kit_archextras.py",
+    "shared/kit_author_after.py",
+    "shared/kit_author_base.py",
+    "shared/kit_author_bible.py",
+    "shared/kit_author_cited.py",
+    "shared/kit_author_extras.py",
+    "shared/kit_author_freeze.py",
+    "shared/kit_author_pace.py",
+    "shared/kit_author_rights.py",
+    "shared/kit_dependsmore.py",
+    "shared/kit_docextras.py",
+    "shared/kit_doctext.py",
+    "shared/kit_figures.py",
+    "shared/kit_kitself.py",
+    "shared/kit_libtext.py",
+    "shared/kit_pages.py",
+    "shared/kit_second_opinion.py",
+    "shared/kit_vendor_claims.py",
+    "shared/kit_vendor_import.py"
+   ],
+   "make": [
+    "shared/bin/kit-comments",
+    "shared/bin/kit-derive",
+    "shared/bin/kit-docs",
+    "shared/bin/kit-glossary",
+    "shared/bin/kit-inplace",
+    "shared/bin/kit-letter",
+    "shared/bin/kit-library",
+    "shared/bin/kit-onepager",
+    "shared/bin/kit-vendors",
+    "shared/kit_libout.py"
+   ],
+   "named": [
+    "shared/bin/kit-cost",
+    "shared/bin/kit-evals",
+    "shared/bin/kit-release",
+    "shared/bin/kit-wrap",
+    "shared/kit_boardasks.py",
+    "shared/kit_canary.py",
+    "shared/kit_goback.py",
+    "shared/kit_libsearch.py",
+    "shared/kit_meetgap.py",
+    "shared/kit_settings_ui.py"
+   ],
+   "samples": [
+    {
+     "file": "word.docx",
+     "version": "Office Open XML, transitional",
+     "by": "kit_doctext",
+     "read": true
+    },
+    {
+     "file": "word-strict.docx",
+     "version": "Office Open XML, strict",
+     "by": "kit_libtext",
+     "read": true
+    },
+    {
+     "file": "word-strict.docx",
+     "version": "Office Open XML, strict",
+     "by": "kit_doctext",
+     "read": true
+    }
+   ]
+  },
+  "excel": {
+   "what": "Excel workbooks",
+   "endings": [
+    "xlsx",
+    "xlsm",
+    "xltx",
+    "xlsb"
+   ],
+   "read": [
+    "shared/bin/kit-inplace",
+    "shared/bin/kit-offline",
+    "shared/bin/kit-vendors",
+    "shared/kit_author_royalties.py",
+    "shared/kit_docextras.py",
+    "shared/kit_figures.py",
+    "shared/kit_holds.py",
+    "shared/kit_libtext.py",
+    "shared/kit_vendor_import.py"
+   ],
+   "make": [
+    "shared/bin/kit-trace",
+    "shared/bin/kit-vendors",
+    "shared/kit_xlsx.py"
+   ],
+   "named": [
+    "shared/bin/kit-cost",
+    "shared/bin/kit-drift",
+    "shared/bin/kit-links",
+    "shared/kit_setupq.py"
+   ],
+   "samples": [
+    {
+     "file": "sheet.xlsx",
+     "version": "Office Open XML, transitional, words kept in one list",
+     "by": "kit_libtext",
+     "read": true
+    },
+    {
+     "file": "sheet-inline.xlsx",
+     "version": "Office Open XML, transitional, words kept in the cells",
+     "by": "kit_vendor_import",
+     "read": true
+    },
+    {
+     "file": "sheet-inline.xlsx",
+     "version": "Office Open XML, transitional, words kept in the cells",
+     "by": "kit_libtext",
+     "read": false
+    }
+   ]
+  },
+  "powerpoint": {
+   "what": "PowerPoint decks",
+   "endings": [
+    "pptx",
+    "pptm",
+    "potx",
+    "potm",
+    "ppsx"
+   ],
+   "read": [
+    "shared/bin/kit-closure",
+    "shared/bin/kit-comments",
+    "shared/bin/kit-cover",
+    "shared/bin/kit-docs",
+    "shared/bin/kit-drawio",
+    "shared/bin/kit-drift",
+    "shared/bin/kit-grammar",
+    "shared/bin/kit-inplace",
+    "shared/bin/kit-lane",
+    "shared/bin/kit-meetprep",
+    "shared/bin/kit-notecoach",
+    "shared/bin/kit-offline",
+    "shared/bin/kit-precheck",
+    "shared/bin/kit-render",
+    "shared/bin/kit-tables",
+    "shared/bin/kit-templatecheck",
+    "shared/kit_archdocs.py",
+    "shared/kit_archextras.py",
+    "shared/kit_docextras.py",
+    "shared/kit_doctext.py",
+    "shared/kit_figures.py",
+    "shared/kit_kitself.py",
+    "shared/kit_libtext.py"
+   ],
+   "make": [
+    "shared/bin/kit-docs",
+    "shared/bin/kit-inplace",
+    "shared/bin/kit-pdfdiff",
+    "shared/kit_pptx.py"
+   ],
+   "named": [
+    "shared/bin/kit-cost",
+    "shared/bin/kit-links",
+    "shared/kit_docdiff.py",
+    "shared/kit_libsearch.py"
+   ],
+   "samples": [
+    {
+     "file": "deck.pptx",
+     "version": "Office Open XML, transitional",
+     "by": "kit_doctext",
+     "read": true
+    }
+   ]
+  },
+  "old-office": {
+   "what": "Office files from before 2007",
+   "endings": [
+    "doc",
+    "dot",
+    "xls",
+    "ppt",
+    "pps",
+    "pot"
+   ],
+   "read": [
+    "shared/bin/kit-render",
+    "shared/kit_holds.py",
+    "shared/kit_libtext.py"
+   ],
+   "make": [],
+   "named": [
+    "shared/bin/kit-cost",
+    "shared/bin/kit-cover",
+    "shared/bin/kit-drift",
+    "shared/bin/kit-templatecheck",
+    "shared/kit_libsearch.py"
+   ],
+   "samples": [
+    {
+     "file": "letter.doc",
+     "version": "Office 97-2003",
+     "by": "kit_libtext",
+     "read": true
+    }
+   ]
+  },
+  "rtf": {
+   "what": "rich text",
+   "endings": [
+    "rtf",
+    "rtfd"
+   ],
+   "read": [
+    "shared/bin/kit-render",
+    "shared/kit_holds.py",
+    "shared/kit_libtext.py"
+   ],
+   "make": [],
+   "named": [
+    "shared/bin/kit-drift",
+    "shared/bin/kit-library",
+    "shared/bin/kit-offline",
+    "shared/kit_libcatalog.py",
+    "shared/kit_libsearch.py"
+   ],
+   "samples": [
+    {
+     "file": "rich.rtf",
+     "version": "RTF 1",
+     "by": "kit_libtext",
+     "read": true
+    }
+   ]
+  },
+  "opendocument": {
+   "what": "OpenDocument text, sheets, and slides",
+   "endings": [
+    "odt",
+    "ott",
+    "ods",
+    "odp"
+   ],
+   "read": [
+    "shared/bin/kit-render",
+    "shared/kit_libtext.py"
+   ],
+   "make": [],
+   "named": [
+    "shared/bin/kit-drift",
+    "shared/kit_libsearch.py"
+   ],
+   "samples": [
+    {
+     "file": "text-1.0.odt",
+     "version": "OpenDocument 1.0",
+     "by": "kit_libtext",
+     "read": true
+    },
+    {
+     "file": "text-1.3.odt",
+     "version": "OpenDocument 1.3",
+     "by": "kit_libtext",
+     "read": true
+    }
+   ]
+  },
+  "pdf": {
+   "what": "PDF",
+   "endings": [
+    "pdf"
+   ],
+   "read": [
+    "shared/bin/kit-closure",
+    "shared/bin/kit-depradar",
+    "shared/bin/kit-docs",
+    "shared/bin/kit-grammar",
+    "shared/bin/kit-lane",
+    "shared/bin/kit-library",
+    "shared/bin/kit-links",
+    "shared/bin/kit-offline",
+    "shared/bin/kit-onepager",
+    "shared/bin/kit-pdfdiff",
+    "shared/bin/kit-preread",
+    "shared/bin/kit-render",
+    "shared/bin/kit-viewpoints",
+    "shared/kit_archdocs.py",
+    "shared/kit_archextras.py",
+    "shared/kit_author_after.py",
+    "shared/kit_author_cited.py",
+    "shared/kit_author_proofs.py",
+    "shared/kit_docdiff.py",
+    "shared/kit_docextras.py",
+    "shared/kit_doctext.py",
+    "shared/kit_figures.py",
+    "shared/kit_holds.py",
+    "shared/kit_kitself.py",
+    "shared/kit_libcatalog.py",
+    "shared/kit_libtext.py",
+    "shared/kit_pages.py",
+    "shared/kit_second_opinion.py",
+    "shared/kit_vendor_claims.py"
+   ],
+   "make": [
+    "shared/bin/kit-docs",
+    "shared/bin/kit-render"
+   ],
+   "named": [
+    "shared/bin/kit-bundle",
+    "shared/bin/kit-cost",
+    "shared/bin/kit-drift",
+    "shared/bin/kit-evals",
+    "shared/bin/kit-sandbox",
+    "shared/kit_author_layout.py",
+    "shared/kit_inboxzero.py",
+    "shared/kit_libsearch.py"
+   ],
+   "samples": [
+    {
+     "file": "page-1.0.pdf",
+     "version": "PDF 1.0",
+     "by": "kit_doctext",
+     "read": true,
+     "needs": "pdftotext or the Mac's PDF helper"
+    },
+    {
+     "file": "page.pdf",
+     "version": "PDF 1.4",
+     "by": "kit_doctext",
+     "read": true,
+     "needs": "pdftotext or the Mac's PDF helper"
+    }
+   ]
+  },
+  "visio": {
+   "what": "Visio drawings",
+   "endings": [
+    "vsdx"
+   ],
+   "read": [
+    "shared/bin/kit-diaglint",
+    "shared/bin/kit-diagram-diff",
+    "shared/bin/kit-diagtext",
+    "shared/bin/kit-inplace",
+    "shared/kit_dependsmore.py",
+    "shared/kit_diagram.py",
+    "shared/kit_revisions.py"
+   ],
+   "make": [
+    "shared/bin/vsdx-finish"
+   ],
+   "named": [
+    "shared/bin/kit-cost",
+    "shared/bin/kit-drift",
+    "shared/bin/kit-links"
+   ],
+   "samples": [
+    {
+     "file": "drawing.vsdx",
+     "version": "Visio 2013 file format",
+     "by": "kit_revisions",
+     "read": true
+    }
+   ]
+  },
+  "drawio": {
+   "what": "draw.io diagrams",
+   "endings": [
+    "drawio"
+   ],
+   "read": [
+    "shared/bin/kit-diaglint",
+    "shared/bin/kit-diagtext",
+    "shared/bin/kit-legibility",
+    "shared/kit_dependsmore.py",
+    "shared/kit_diagram.py",
+    "shared/kit_revisions.py"
+   ],
+   "make": [
+    "shared/bin/kit-drawio",
+    "shared/bin/kit-viewpoints"
+   ],
+   "named": [
+    "shared/bin/kit-cost",
+    "shared/bin/kit-drift",
+    "shared/bin/kit-links"
+   ],
+   "samples": [
+    {
+     "file": "diagram.drawio",
+     "version": "draw.io, plain",
+     "by": "kit_revisions",
+     "read": true
+    },
+    {
+     "file": "diagram-packed.drawio",
+     "version": "draw.io, packed",
+     "by": "kit_revisions",
+     "read": true
+    }
+   ]
+  },
+  "csv": {
+   "what": "tables as text",
+   "endings": [
+    "csv",
+    "tsv"
+   ],
+   "read": [
+    "shared/bin/kit-cmdb",
+    "shared/bin/kit-incidents",
+    "shared/bin/kit-interface",
+    "shared/bin/kit-lifecycle",
+    "shared/bin/kit-precedent",
+    "shared/bin/kit-sysprofile",
+    "shared/bin/kit-tables",
+    "shared/bin/kit-vendors",
+    "shared/kit_amountplaces.py",
+    "shared/kit_authormore.py",
+    "shared/kit_dependsmore.py",
+    "shared/kit_figures.py",
+    "shared/kit_firstrun.py",
+    "shared/kit_holds.py",
+    "shared/kit_kitself.py",
+    "shared/kit_leftovers.py",
+    "shared/kit_libtext.py",
+    "shared/kit_lost.py",
+    "shared/kit_producers.py",
+    "shared/kit_sections.py",
+    "shared/kit_tables.py",
+    "shared/kit_vendor_import.py"
+   ],
+   "make": [
+    "shared/bin/kit-cmdb",
+    "shared/bin/kit-hooks",
+    "shared/bin/kit-household",
+    "shared/bin/kit-vendors",
+    "shared/kit_kitself.py"
+   ],
+   "named": [
+    "shared/bin/kit-links",
+    "shared/bin/kit-offline",
+    "shared/bin/kit-sections",
+    "shared/kit_arch.py",
+    "shared/kit_invent.py",
+    "shared/kit_support.py"
+   ],
+   "samples": [
+    {
+     "file": "table.csv",
+     "version": "no version of its own",
+     "by": "kit_vendor_import",
+     "read": true
+    },
+    {
+     "file": "table-windows.csv",
+     "version": "no version of its own, as Excel saves it on Windows",
+     "by": "kit_vendor_import",
+     "read": true
+    }
+   ]
+  },
+  "calendar": {
+   "what": "calendar files",
+   "endings": [
+    "ics"
+   ],
+   "read": [
+    "shared/kit_calread.py",
+    "shared/kit_trademeets.py"
+   ],
+   "make": [
+    "shared/bin/kit-holds",
+    "shared/kit_meettravel.py"
+   ],
+   "named": [
+    "shared/bin/kit-offline",
+    "shared/kit_amountplaces.py"
+   ],
+   "samples": [
+    {
+     "file": "calendar-1.0.ics",
+     "version": "vCalendar 1.0",
+     "by": "kit_calread",
+     "read": true
+    },
+    {
+     "file": "calendar.ics",
+     "version": "iCalendar 2.0",
+     "by": "kit_calread",
+     "read": true
+    }
+   ]
+  },
+  "contacts": {
+   "what": "contact cards",
+   "endings": [
+    "vcf"
+   ],
+   "read": [],
+   "make": [],
+   "named": [],
+   "samples": []
+  },
+  "web": {
+   "what": "web pages",
+   "endings": [
+    "html",
+    "htm",
+    "xhtml"
+   ],
+   "read": [
+    "shared/bin/kit-a11y",
+    "shared/kit_amountplaces.py",
+    "shared/kit_holds.py",
+    "shared/kit_kitself.py",
+    "shared/kit_leftovers.py",
+    "shared/kit_libtext.py"
+   ],
+   "make": [
+    "shared/bin/kit-audio-brief",
+    "shared/bin/kit-coverage",
+    "shared/bin/kit-golive",
+    "shared/bin/kit-home",
+    "shared/bin/kit-household",
+    "shared/bin/kit-incidents",
+    "shared/bin/kit-library",
+    "shared/bin/kit-meals",
+    "shared/bin/kit-metrics",
+    "shared/bin/kit-offline",
+    "shared/bin/kit-peers",
+    "shared/bin/kit-preview",
+    "shared/bin/kit-printpatch",
+    "shared/bin/kit-quarter",
+    "shared/bin/kit-render",
+    "shared/bin/kit-touch",
+    "shared/bin/kit-wins",
+    "shared/dashboard.py",
+    "shared/deliver.py",
+    "shared/kit_aboutyou.py",
+    "shared/kit_archlists.py",
+    "shared/kit_author_dashboard.py",
+    "shared/kit_author_extras.py",
+    "shared/kit_author_royalties.py",
+    "shared/kit_author_signing.py",
+    "shared/kit_author_stock.py",
+    "shared/kit_buys.py",
+    "shared/kit_cue.py",
+    "shared/kit_docextras.py",
+    "shared/kit_housemore.py",
+    "shared/kit_inbox.py",
+    "shared/kit_libword.py",
+    "shared/kit_lostcard.py",
+    "shared/life_dashboard.py",
+    "shared/team_dashboard.py"
+   ],
+   "named": [
+    "shared/bin/kit-cost",
+    "shared/bin/kit-docsite",
+    "shared/kit_home.py",
+    "shared/kit_leftbehind.py",
+    "shared/kit_retire.py"
+   ],
+   "samples": [
+    {
+     "file": "page-3.2.html",
+     "version": "HTML 3.2",
+     "by": "kit_libtext",
+     "read": true
+    },
+    {
+     "file": "page.html",
+     "version": "HTML 5",
+     "by": "kit_libtext",
+     "read": true
+    }
+   ]
+  },
+  "mail": {
+   "what": "saved mail",
+   "endings": [
+    "eml",
+    "msg"
+   ],
+   "read": [
+    "shared/kit_imposter.py"
+   ],
+   "make": [],
+   "named": [
+    "shared/kit_holds.py"
+   ],
+   "samples": [
+    {
+     "file": "message.eml",
+     "version": "MIME 1.0",
+     "by": "kit_imposter",
+     "read": true
+    }
+   ]
+  },
+  "zip": {
+   "what": "zip archives",
+   "endings": [
+    "zip"
+   ],
+   "read": [
+    "shared/bin/kit-preview"
+   ],
+   "make": [
+    "shared/bin/kit-audit-export",
+    "shared/bin/kit-release",
+    "shared/bin/kit-sandbox",
+    "shared/kit_kitself.py"
+   ],
+   "named": [
+    "shared/bin/kit-links",
+    "shared/kit_holds.py",
+    "shared/kit_settings_changed.py"
+   ],
+   "samples": []
+  },
+  "ebook": {
+   "what": "e-books and manuscripts in progress",
+   "endings": [
+    "epub",
+    "mobi",
+    "azw3",
+    "vellum",
+    "scriv"
+   ],
+   "read": [
+    "shared/kit_holds.py",
+    "shared/kit_libtext.py"
+   ],
+   "make": [],
+   "named": [
+    "shared/bin/kit-library",
+    "shared/kit_libcatalog.py",
+    "shared/kit_libsearch.py"
+   ],
+   "samples": [
+    {
+     "file": "book-2.0.epub",
+     "version": "EPUB 2.0",
+     "by": "kit_libtext",
+     "read": true
+    },
+    {
+     "file": "book-3.0.epub",
+     "version": "EPUB 3.0",
+     "by": "kit_libtext",
+     "read": true
+    }
+   ]
+  },
+  "apple": {
+   "what": "Pages, Numbers, and Keynote",
+   "endings": [
+    "pages",
+    "numbers",
+    "key"
+   ],
+   "read": [],
+   "make": [],
+   "named": [
+    "shared/bin/kit-library",
+    "shared/bin/kit-run",
+    "shared/bin/kit-sandbox",
+    "shared/kit_config.py",
+    "shared/kit_libcatalog.py",
+    "shared/kit_libsearch.py",
+    "shared/kit_libtext.py",
+    "shared/kit_try.py"
+   ],
+   "samples": []
+  },
+  "picture": {
+   "what": "pictures",
+   "endings": [
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "heic",
+    "heif",
+    "tif",
+    "tiff",
+    "bmp"
+   ],
+   "read": [
+    "shared/kit_author_stock.py"
+   ],
+   "make": [
+    "shared/bin/kit-render"
+   ],
+   "named": [
+    "shared/bin/kit-household",
+    "shared/bin/kit-letter",
+    "shared/bin/kit-library",
+    "shared/bin/kit-links",
+    "shared/kit_author_extras.py",
+    "shared/kit_goback.py",
+    "shared/kit_libcatalog.py",
+    "shared/kit_retire.py",
+    "shared/kit_settings_changed.py"
+   ],
+   "samples": []
+  },
+  "drawing": {
+   "what": "drawings as pictures",
+   "endings": [
+    "svg",
+    "emf",
+    "wmf",
+    "emz",
+    "wmz",
+    "vml"
+   ],
+   "read": [
+    "shared/bin/kit-legibility"
+   ],
+   "make": [],
+   "named": [
+    "shared/bin/kit-links",
+    "shared/bin/kit-vendors",
+    "shared/kit_goback.py",
+    "shared/kit_retire.py"
+   ],
+   "samples": []
+  },
+  "sound": {
+   "what": "sound",
+   "endings": [
+    "wav",
+    "wave",
+    "m4a",
+    "m4b",
+    "mp3",
+    "aac",
+    "aiff",
+    "aif",
+    "flac",
+    "caf",
+    "qta"
+   ],
+   "read": [
+    "shared/bin/kit-library",
+    "shared/bin/kit-memo",
+    "shared/kit_audiocheck.py",
+    "shared/kit_author_proofs.py",
+    "shared/kit_libcatalog.py"
+   ],
+   "make": [
+    "shared/bin/kit-audio-brief"
+   ],
+   "named": [],
+   "samples": []
+  },
+  "film": {
+   "what": "film",
+   "endings": [
+    "mp4",
+    "m4v",
+    "mov",
+    "mkv",
+    "webm",
+    "wmv",
+    "avi",
+    "mpg",
+    "mpeg"
+   ],
+   "read": [],
+   "make": [],
+   "named": [
+    "shared/bin/kit-library",
+    "shared/kit_libcatalog.py"
+   ],
+   "samples": []
+  },
+  "captions": {
+   "what": "captions",
+   "endings": [
+    "vtt",
+    "srt"
+   ],
+   "read": [
+    "shared/kit_author_proofs.py"
+   ],
+   "make": [],
+   "named": [],
+   "samples": []
+  },
+  "schema": {
+   "what": "interface descriptions",
+   "endings": [
+    "xsd",
+    "yaml",
+    "yml"
+   ],
+   "read": [
+    "shared/bin/kit-interface"
+   ],
+   "make": [],
+   "named": [
+    "shared/bin/kit-docsite",
+    "shared/kit_needs.py",
+    "shared/kit_releasecheck.py"
+   ],
+   "samples": []
+  },
+  "xml": {
+   "what": "XML on its own",
+   "endings": [
+    "xml"
+   ],
+   "read": [
+    "shared/bin/kit-diaglint",
+    "shared/bin/kit-diagtext",
+    "shared/bin/kit-interface",
+    "shared/kit_dependsmore.py",
+    "shared/kit_holds.py"
+   ],
+   "make": [],
+   "named": [
+    "shared/bin/kit-comments",
+    "shared/bin/kit-derive",
+    "shared/bin/kit-vendors",
+    "shared/kit_diagram.py",
+    "shared/kit_opposed.py",
+    "shared/kit_pptx.py",
+    "shared/kit_xlsx.py"
+   ],
+   "samples": []
+  }
+ },
+ "not_outside": [
+  "app",
+  "band",
+  "bash",
+  "bashrc",
+  "bat",
+  "bundle",
+  "bz2",
+  "catchup",
+  "claude",
+  "cmd",
+  "command",
+  "css",
+  "db",
+  "done",
+  "dsym",
+  "edit",
+  "enc",
+  "env",
+  "err",
+  "example",
+  "exe",
+  "failed",
+  "fcpbundle",
+  "framework",
+  "git",
+  "github",
+  "gitignore",
+  "gz",
+  "icns",
+  "install",
+  "internal",
+  "js",
+  "json",
+  "jsonl",
+  "kext",
+  "kit",
+  "lan",
+  "lnk",
+  "local",
+  "localhost",
+  "lock",
+  "log",
+  "logicx",
+  "lrdata",
+  "markdown",
+  "md",
+  "mjs",
+  "new",
+  "old",
+  "one",
+  "opf",
+  "out",
+  "part",
+  "partial",
+  "pem",
+  "plist",
+  "plugin",
+  "prev",
+  "profile",
+  "ps1",
+  "py",
+  "pyc",
+  "pyo",
+  "rar",
+  "rels",
+  "report",
+  "sh",
+  "sha256",
+  "sig",
+  "sql",
+  "swift",
+  "tar",
+  "template",
+  "text",
+  "tgz",
+  "tmp",
+  "txt",
+  "venv",
+  "waiting",
+  "woff2",
+  "wordml",
+  "xcodeproj",
+  "xz",
+  "zprofile",
+  "zsh",
+  "zshenv",
+  "zshrc"
+ ]
+}

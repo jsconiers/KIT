@@ -63,6 +63,7 @@ import kit_radar as kr  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 
 PROG = "kit-techdebt"
 WORK = "[work]"
@@ -447,8 +448,16 @@ def finish(a, reg, new, rec, action, **extra):
     done, does = VERBS[action]
     print(line)
     if a.write:
+        was = reg.read_bytes() if reg.exists() else None
         kc.write(reg, stamp(new))
-        log(reg, action, rec, **extra)
+        try:
+            log(reg, action, rec, **extra)
+        except OSError as e:             # the month's report counts from the log, so the two go together (1.9.13)
+            if was is None:
+                reg.unlink()
+            else:
+                kit_save.data(reg, was)
+            raise Fail(f"the change couldn't be logged ({log_path(reg).name}: {e.strerror or e}), so {reg.name} was put back as it was")
         print(f"{PROG}: {done} {rec['id']} in {reg}" + (f" ({extra['changes']})" if extra.get("changes") else ""))
     else:
         print(f"{PROG}: read-only; --write {does} {rec['id']} in {reg}")

@@ -165,6 +165,8 @@ def cmd_dashboard(argv):
                                 "--sub", "Author", "--name", "Book launch dashboard", "--replace"], capture_output=True,
                                text=True, timeout=900)
             out = (r.stdout or r.stderr).strip()
+            if r.returncode:                 # said as done until 1.9.13
+                raise Fail("the dashboard wasn't delivered: " + (((r.stderr or r.stdout).strip().splitlines() or [f"kit-library stopped with {r.returncode}"])[-1]))
             print(out.splitlines()[-1] if out else "Delivered.")
     return 0
 

@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""kit-try: what any command would change, without doing it: put it in front (1.9.13).
+
+  kit-try COMMAND [ARGS ...]     the command runs on a private copy of Kit's records, every step of it, and then: what it said, each file
+                                 it would change with the lines that come and go, and the copy is gone. Your records are only read
+  kit-try --full COMMAND ...     every line that changes (else the first 12 of each file, cut at 160 characters)
+  kit-try --closed COMMAND ...   the lines of a closed folder's files too (care, letters, money, and the rest: else only how many)
+  kit-try --quiet COMMAND ...    only what would change, not what the command says
+
+An example: kit-try kit-lent out "Folding table" --to Sam
+
+What it can't show: anything that leaves the copy. A text, mail, the calendar, the network, another program, and a file outside Kit's
+folder (your library, Kit Output) are refused and named, and the report says that what came after may differ for real. A command
+that isn't on Python (a shell script or an app) can't be held, so it isn't run at all, nor is one an install's own list says never to try.
+
+Exit status: 0 all of it was shown, 1 the command wasn't run, was refused something, or failed, 2 it wasn't asked right.
+Standard library only. KIT_DIR sets Kit's folder.
+"""
+import os
+import pathlib
+import sys
+
+SHARED = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SHARED))
+import kit_try  # noqa: E402
+
+KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
+
+if __name__ == "__main__":
+    # The words after the command are the command's, its --help too, so kit_opts, which reads every word, is given only what comes first.
+    try:
+        import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
+        n = next((i for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("-")), len(sys.argv))
+        theirs = sys.argv[n:] if sys.argv[n:] != ["help"] else []
+        sys.argv = sys.argv[:n] if theirs else sys.argv
+        kit_opts.ready()
+        sys.argv += theirs
+    except ImportError:
+        pass
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    if not sys.argv[1:] or sys.argv[1] in ("--help", "-h"):
+        print(__doc__)
+        sys.exit(0 if sys.argv[1:] else 2)
+    sys.exit(kit_try.main(sys.argv[1:], SHARED.parent, KIT))
