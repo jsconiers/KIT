@@ -25,14 +25,15 @@ def _cost(usage, prices):
         return None
 
 
-def record(source, choice, usage, rc=0, turns=1, duration_ms=None, kit=None):
-    """source: "delegate", "kit-run:<agent>", or "second-opinion"; choice: a resolve_dispatch() result."""
+def record(source, choice, usage, rc=0, turns=1, duration_ms=None, kit=None, cost=None):
+    """source: "delegate", "kit-run:<agent>", or "second-opinion"; choice: a resolve_dispatch() result; cost: what the provider
+    itself said it cost, which is kept rather than worked out (1.10)."""
     kit = pathlib.Path(kit or KIT)
     prof = choice.get("profile")
     prices = (choice.get("prices") or {})
     rec = {"date": dt.datetime.now().isoformat(timespec="seconds"), "mode": source.split(":")[0],
            "source": source, "rc": rc, "provider": choice.get("provider_name"), "profile": prof,
-           "model": choice.get("model"), "cost_usd": _cost(usage or {}, prices) if prices else None,
+           "model": choice.get("model"), "cost_usd": cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else _cost(usage or {}, prices) if prices else None,
            "input_tokens": (usage or {}).get("input_tokens"), "output_tokens": (usage or {}).get("output_tokens"),
            "cache_read_tokens": (usage or {}).get("cache_read_tokens"),
            "cache_write_tokens": (usage or {}).get("cache_write_tokens"),

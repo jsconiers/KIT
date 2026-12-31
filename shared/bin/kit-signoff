@@ -38,8 +38,9 @@ the approved version?" has one answer.
                                                  below: in each document ruled on that way, the sections every required
                                                  role has approved as they are now go on the consent list, and only
                                                  the rest are discussed, each with why: returned (and whether it has
-                                                 changed since), approved before and changed since, or not ruled on by
-                                                 a role. --write saves consent-agenda-sections-YYYY-MM-DD.md
+                                                 changed since), approved before and changed since, or "unresolved":
+                                                 a role hasn't ruled on it, or which ruling is its own can't be told
+                                                 (1.10). --write saves consent-agenda-sections-YYYY-MM-DD.md
 
   kit-signoff part PROJECT [FILE] [--by ROLE] [--approve "SECTION"]... [--return "SECTION"]... [--approve-rest | --return-rest]
                    [--why TEXT] [--carry] [--write] [--json]
@@ -175,7 +176,7 @@ def read_ledger(proj):
 
 
 def write_ledger(proj, required, rows):
-    rows = sorted(rows, key=lambda r: (kd.parse_date(r["date"]) or dt.date.min, r["document"], r["version"]))
+    rows = sorted(rows, key=lambda r: (kd.parse_date(r["date"]) or dt.date.min, r["document"], vkey(r["version"])))
     out = [f"# Sign-offs: {proj.name}", "",
            "Who approved which version of each document, by role. Written by `kit-signoff`; you can edit it by hand.",
            "The SHA-256 is the approved file's, so `kit-signoff check` can tell an edited copy from the approved one.",
@@ -237,7 +238,7 @@ def doc_files(proj, doc, rows=()):
     out = {}
     for base in (proj, proj / "drafts"):
         if base.is_dir():
-            for p in base.iterdir():
+            for p in sorted(base.iterdir()):
                 if p.is_file() and not p.name.startswith(".") and p.name != LEDGER:
                     d, v = doc_and_version(p)
                     if d.lower() == doc.lower() and v:
@@ -493,7 +494,7 @@ def packet(proj, adr):
     status = fields.get("status", "")
     if status and status.lower().split()[0] not in ("accepted", "approved"):
         gaps.append(f"the ADR's status is {status}, not accepted")
-    return {"adr": rel_to_project(adr, proj) if str(adr).startswith(str(proj)) else str(adr), "title": title,
+    return {"adr": rel_to_project(adr, proj) if proj in adr.parents else str(adr), "title": title,
             "adr_sha256": sha256(adr), "status": status, "decided": fields.get("date decided", ""),
             "decided_by": fields.get("decided by", ""), "decision": sections.get("decision", ""),
             "cited": cited, "verdicts": rv, "disagreements": dis[-1].name if dis else "",

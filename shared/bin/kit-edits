@@ -18,6 +18,19 @@ sent, and proposes style lessons for your yes.
   kit-edits drop L3 [--write]                take a proposal off the list
   kit-edits list                             the lessons in your mail style, and the ones waiting
 
+For any desk, not only mail (1.10):
+  kit-edits saw DESK --draft FILE --yours FILE
+  kit-edits saw DESK --was "WORDS" --now "WORDS" --in "THE PIECE"
+        note what you changed in one piece: from the two files, the words you swapped, cut or added, the greeting and the sign-off; or
+        the change as you say it. Only the few words are kept (as long as the copies above), never the document, and never one with a
+        name or a number in it. A file in a closed folder isn't opened. DESK is a page of Kit's handbook (desks/), or mail
+  kit-edits offers                           a change you've made in three different pieces for one desk, with an example
+  kit-edits keep ID [--why "WHY"] [--yes MARK]     the preference it would become, whole; kept only with the mark it was shown with
+  kit-edits no ID                            not that one, and don't offer it again
+  kit-edits rule "THE RULE" [--why "WHY"] [--desks a,b | all] [--example "ONE"] [--lesson] [--yes MARK]
+        say a rule once: the desks its words belong to, what's kept already that's close to it, and the one page that would hold
+        for them all, in preferences/ (or lessons/ with --lesson). Kept only with the mark it was shown with
+
 --sent is the same file kit-awaiting reads: messages you saved yourself (headers, a dashed line, the body; several
 separated by "=== message" lines), or `kitmail sent-dump` output once kitmail has it. Only your own text is compared: quoted replies and
 what follows a signature line are left out. Nothing is sent, and no mail is read here: the file you give is the only
@@ -67,18 +80,24 @@ def recording():
 
 
 # ---------------------------------------------------------------- the kept drafts
-def record(to, subject, body, kind="mail"):
-    now = kd.now()
-    day = STATE / f"{now:%Y-%m}"
+def kept_folder(*parts):
+    """The state folder the copies are in (or one inside it), readable only by you and out of Kit's history."""
+    day = STATE.joinpath(*parts)
     day.mkdir(parents=True, exist_ok=True)
     if os.name != "nt":
-        for d in (STATE, day):
+        for d in {STATE, day}:
             os.chmod(d, 0o700)
     gi = STATE / ".gitignore"
     if not gi.exists():
         # Keeps the copies out of Kit's folder history, whatever the folder's own .gitignore says, so a pruned copy
         # is really gone.
         gi.write_text("*\n", encoding="utf-8")
+    return day
+
+
+def record(to, subject, body, kind="mail"):
+    now = kd.now()
+    day = kept_folder(f"{now:%Y-%m}")
     digest = hashlib.sha256(f"{to}|{subject}|{body}".encode()).hexdigest()[:10]
     path = day / f"{now:%Y%m%d-%H%M%S}-{kd.slug(subject, 40)}-{digest}.json"
     kd.write(path, json.dumps({"made": now.isoformat(timespec="seconds"), "kind": kind, "to": to,
@@ -95,7 +114,10 @@ def prune():
         except (OSError, ValueError, KeyError):
             continue
         if made < cutoff:
-            f.unlink()
+            try:
+                f.unlink()
+            except OSError:                                # one that can't go now goes another day; the draft just kept is kept
+                continue
 
 
 def drafts():
@@ -477,6 +499,9 @@ def cmd_list(a):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] and argv[0] in ("saw", "offers", "keep", "no", "rule") and not {"-h", "--help"} & set(argv):      # 1.10: a correction that becomes a preference
+        import kit_habits
+        return kit_habits.main(sys.modules[__name__], argv)
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record")

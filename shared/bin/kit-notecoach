@@ -150,9 +150,10 @@ def coach(path, minutes=None, wpm=130):
         for n, part in enumerate(parts, 1):
             try:
                 title, body = slide_texts(z, part)
+                bad = False
             except (KeyError, ET.ParseError):
-                title, body = "", []
-            slides.append({"n": n, "title": title, "body": body, "notes": dtx.slide_notes(z, part)})
+                title, body, bad = "", [], True
+            slides.append({"n": n, "title": title, "body": body, "notes": dtx.slide_notes(z, part), "bad": bad})
     said = ""          # everything spoken or shown so far, for acronyms spelled out earlier
     total_words = 0
     for s in slides:
@@ -165,6 +166,8 @@ def coach(path, minutes=None, wpm=130):
 
         def add(kind, msg):
             s["findings"].append({"kind": kind, "text": msg})
+        if s.pop("bad"):                      # not the same as an empty slide (1.10.0)
+            add("unreadable", "this slide's text couldn't be read, so nothing on it was checked")
         has_content = bool(s["body"])
         if not notes.strip():
             if has_content:
@@ -218,7 +221,7 @@ def coach(path, minutes=None, wpm=130):
     no_notes = not any(s["notes"].strip() for s in slides)
     return {"deck": str(path), "slides": slides, "timing": timing, "flagged": flagged, "no_notes": no_notes,
             "counts": {k: sum(1 for s in slides for f in s["findings"] if f["kind"] == k) for k in
-                       ("missing", "thin", "reads", "long", "acronym", "figure", "filler")}}
+                       ("missing", "thin", "reads", "long", "acronym", "figure", "filler", "unreadable")}}
 
 
 def mmss(sec):

@@ -58,6 +58,18 @@ Small additions (1.9.7):
                                            where the photo came from: a scan with its album, page, and caption, and two names
                                            for one face until someone settles it
 
+Small additions (1.10):
+  kit-household use "ELECTRIC" 412 kWh --from DAY --to DAY [--away "DAY to DAY"]...
+  kit-household use [ELECTRIC] | use away ["DAY to DAY"] | use drop N | use away drop N
+                                           what the house uses by the day (electric, gas, water): each bill over its days and over the
+                                           days somebody was home, so a long trip isn't taken for a saving
+  kit-household bills OLD NEW [--is "half-day=4 hours"]...
+                                           two bills: a line that changed its unit (hours to half-days, each to a box), said before
+                                           the prices are compared. --is: how many of one are in the other. Nothing is kept
+  kit-household renamed "HOME OFFICE" --was "NURSERY" [--on 2025-06] | renamed ["ROOM"] | renamed drop N
+                                           a room's earlier names: inventory and finishes find it by any of them, and it says which
+                                           names to look for on an old invoice
+
 Photos and receipts are copied into household/ in Kit's folder. No codes or passwords: a door code or an alarm code is refused
 (tell the sitter yourself). Everything here is private: readable only by you, never in Kit's history, a brief, a text, or a chat.
 Keep a printed copy, or one off this computer: an inventory that burns with the house is no use (kit-backup offsite).
@@ -348,7 +360,9 @@ def cmd_own(argv):
 def cmd_inventory(argv):
     pr, as_csv = desk.flag(argv, "--print"), desk.flag(argv, "--csv")
     want = " ".join(argv).lower()
-    rows = sorted((x for x in load()["things"] if want in x["room"].lower()), key=lambda x: (x["room"].lower(), x["thing"].lower()))
+    import kit_houserooms                     # a room by any name it has had (1.10)
+    d = load()
+    rows = sorted((x for x in d["things"] if kit_houserooms.fits(d, want, x["room"])), key=lambda x: (x["room"].lower(), x["thing"].lower()))
     if not rows:
         print(f'Nothing yet: {PROG} own "THING" --room ROOM --value 450 --photo FILE')
         return 0
@@ -404,4 +418,10 @@ if __name__ == "__main__":
         import kit_warranty
         return kit_warranty.cmd_claims(sys.modules[__name__], argv)
     cmds["claims"] = claims
+    def later(module, name):                  # 1.10
+        def go(argv):
+            import importlib
+            return getattr(importlib.import_module(module), "cmd_" + name)(sys.modules[__name__], argv)
+        return go
+    cmds.update(use=later("kit_housebills", "use"), bills=later("kit_housebills", "bills"), renamed=later("kit_houserooms", "renamed"))
     sys.exit(desk.run(PROG, __doc__, cmds, cmd_top, sys.argv[1:]))

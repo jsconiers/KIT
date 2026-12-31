@@ -30,14 +30,14 @@ def money(v):
 
 def spark(vals):
     top = max(vals) if vals else 0
-    return "".join(SPARK[min(7, int(v / top * 7.999))] if top > 0 else SPARK[0] for v in vals)
+    return "".join(SPARK[max(0, min(7, int(v / top * 7.999)))] if top > 0 else SPARK[0] for v in vals)
 
 
 def milestones(b):
     """What the dashboard says about one book's launch: (launch date or None, done, total, overdue items, next item)."""
     cl = checklist(b)
     done = sum(1 for x in cl if x[4])
-    late = [(x[3], x[2]) for x in cl if not x[4] and x[3] and x[3] < today()]
+    late = sorted(((x[3], x[2]) for x in cl if not x[4] and x[3] and x[3] < today()), key=lambda x: x[0])
     nxt = next(((x[3], x[2]) for x in cl if not x[4] and x[3] and x[3] >= today()), None)
     launch = dt.date.fromisoformat(b["launch"]) if b.get("launch") else None
     return launch, done, len(cl), late, nxt

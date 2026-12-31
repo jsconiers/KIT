@@ -3,8 +3,9 @@
   on()               whether the door is shut: KIT_READ_ONLY is set to anything but 0, off, no, or false
   check(path)        what the save helpers call first (kit_save, kit_ledger, kit_lock): raises ReadOnly when it's shut
   shut()             called as a command starts (kit_opts.ready): from here on, whatever this program tries to write, rename, delete, or
-                     make is refused, and so is a request that sends something, a message, a signal to another program, and starting
-                     any program but Kit's own (which are held the same way) and the few in LOOKS, which only look
+                     make is refused, and so is a request that sends something, a message, a signal to another program (one it started
+                     itself may be stopped; 1.10), and starting any program but Kit's own (which are held the same way) and the few in
+                     LOOKS, which only look
   database(path)     how to open one of Kit's databases: as usual, or to read only
   hold(root, to)     kit-try's door (1.9.13; kit_try): this program may write inside ROOT, a throwaway copy of Kit's records, and nowhere
                      else. What it's refused is written down in TO, and so is everything it would have sent, reached or started
@@ -156,6 +157,24 @@ def _program(args):
     return False
 
 
+def _started(pid):
+    """Whether PID is a program this one started and hasn't been told the end of: the system says so, not the program (1.10)."""
+    if os.name == "nt" or not isinstance(pid, int) or pid <= 1:      # 0 and below are whole groups
+        return False
+    if hasattr(os, "waitid"):
+        try:
+            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)      # only looks: its end is still there to be told
+            return True
+        except OSError:
+            return False
+    import subprocess
+    try:
+        r = subprocess.run(["/bin/ps", "-o", "ppid=", "-p", str(pid)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        return r.stdout.strip() == str(os.getpid()).encode()
+    except (OSError, ValueError):
+        return False
+
+
 def _hook(event, args):
     if event == "open":
         path, mode, flags = (list(args) + [None, None, None])[:3]
@@ -181,7 +200,7 @@ def _hook(event, args):
         if os.path.basename(sys._getframe(1).f_code.co_filename) != "subprocess.py":
             _refuse(f"start {args[0]}")
     elif event in ("os.kill", "os.killpg"):
-        if args[1] != 0:
+        if args[1] != 0 and not (event == "os.kill" and _started(args[0])):
             _refuse("stop a program")
     elif event == "urllib.Request":
         if args[1] is not None or (len(args) > 3 and str(args[3] or "GET").upper() not in ("GET", "HEAD")):

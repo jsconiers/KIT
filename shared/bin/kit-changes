@@ -255,8 +255,7 @@ def main(argv):
             out = kd.BRIEFS / "extra-changes.txt"
             text = block(rows)
             if text:
-                kd.BRIEFS.mkdir(parents=True, exist_ok=True)
-                out.write_text(text, encoding="utf-8")
+                kd.write(out, text)
             else:
                 try:
                     out.unlink()

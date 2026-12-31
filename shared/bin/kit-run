@@ -511,12 +511,14 @@ class Tools:
         return "\n".join(hits) or "no matches"
 
     def t_write_file(self, path, content):
-        p = self._path(path, self.write_roots or [self.kit / "briefs"])
+        if not self.write_roots:                           # its own places need a library folder, and none is set: not somewhere it was never given
+            raise Refused("this agent's write folders aren't set up (memory/context/library.md has no library root)")
+        p = self._path(path, self.write_roots)
         state = "changes an existing file" if p.exists() else "a new file"
         self.approver.ask("write_file", f"write {p} ({len(content)} characters, {state})", write_diff(p, content))
         p.parent.mkdir(parents=True, exist_ok=True)
         if p.exists():
-            bak = self.kit / ".install/backups/kit-run" / f"{dt.datetime.now():%Y%m%d-%H%M%S}-{p.name}"
+            bak = self.kit / ".install/backups/kit-run" / f"{dt.datetime.now():%Y%m%d-%H%M%S-%f}-{p.name}"
             bak.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, bak)
         kit_save.text(p, content)
@@ -589,6 +591,7 @@ class Audit:
                      "data_class": choice.get("data_class")}
         if parent:
             self.base["parent_run"] = parent
+        self.said = False
 
     def __call__(self, event, **kw):
         rec = {"ts": dt.datetime.now().isoformat(timespec="seconds"), "event": event, **self.base, **kw}
@@ -602,8 +605,10 @@ class Audit:
                 f.write(json.dumps(rec, default=str) + "\n")
             if new and os.name != "nt":
                 os.chmod(self.path, 0o600)
-        except OSError:
-            pass
+        except OSError as e:
+            if not self.said:
+                self.said = True
+                print(f"kit-run: the audit log {self.path} can't be written ({e.strerror or e}), so this run isn't on the record", file=sys.stderr)
 
 
 def wrap(name, text):
@@ -691,8 +696,9 @@ def run_agent(agent, task, profile=None, data_class="internal", max_turns=20, ye
                 messages.append({"role": "assistant", "content": res.text, "tool_calls": res.tool_calls})
                 for c in res.tool_calls:
                     messages.append(handle_call(c, tools, hooks, approver, audit))
-        except kit_providers.ProviderError:
+        except kit_providers.ProviderError as e:
             rc = 3
+            audit("stop", reason=f"provider: {str(e)[:300]}")
             raise
         finally:
             audit("end", rc=rc, turns=turns)

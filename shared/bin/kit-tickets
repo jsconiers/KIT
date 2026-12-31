@@ -345,6 +345,10 @@ def cmd_diff(a):
         print(f"Your tickets\n[work] Not checked today: the tickets file isn't valid ({str(ex)[:80]}).")
         return 1
     old, _ = load_snapshot()
+    if old is None and SNAP.exists():         # there and unreadable isn't a first check: saving over it would lose each ticket's history (1.10.0)
+        print(f"Your tickets\n[work] Not compared today: the last check's record can't be read, and it was left as it is ({SNAP}). "
+              "Put back an earlier copy, or move it away to start over.")
+        return 1
     lines, counts = section(old or {}, new, old is None)
     history = update_history(load_history(), old or {}, new, kd.now().date())
     found = find_routing(new, history)

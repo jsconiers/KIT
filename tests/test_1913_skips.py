@@ -45,6 +45,27 @@ doc = {"budget": 3, "skips": json.loads(json.dumps(rows))}
 ok(S.seen("1.2.3", ["ok   test_a.py  1.2s\n"], doc) == 0, "a log that doesn't list its skips proves nothing", doc)
 doc = {"budget": 1, "skips": [dict(rows[1], on="windows")]}
 ok(S.seen("1.2.3", [log], doc) == 0, "a skip only Windows can come to isn't proved by another computer", doc)
-got = S.problems(S.in_tests(), S.load())
+# 1.10 (R49, R51): only a test that ran to its end and passed counts, and a skip is a line that says so first
+three = lambda: {"budget": 3, "skips": json.loads(json.dumps(rows))}  # noqa: E731
+none = "\nWhat was skipped: nothing\n"
+ok(S.seen("1.2.3", [f"FAIL test_a.py  900.0s  ran out of time\nFAIL test_b.sh  0.1s{none}"], three()) == 0, "a test that failed or ran out of time proves nothing")
+ok(S.seen("1.2.3", [f"ok   test_a.py  1.2s\nok   test_b.sh  0.1s{none}"], three()) == 3, "and one that passed and skipped nothing proves all of its own")
+step = "##[group]Run python3 tests/test_a.py\nshell: bash\n##[endgroup]\nok   the sound\n"
+ok(S.seen("1.2.3", [step], three()) == 0, "nor does a step whose log just stops")
+ok(S.seen("1.2.3", [step + "##[error]Process completed with exit code 137.\n##[group]Run echo\n"], three()) == 0, "nor one that died")
+ok(S.seen("1.2.3", [step + "##[group]Run echo\n"], three()) == 2, "a step that ended before the next began does")
+ok(S.seen("1.2.3", [step.replace("ok   the sound", f"{WORD} needs the repository") + "Post job cleanup.\n"], three()) == 0, "a step that skipped the whole of itself proves nothing")
+ok(S.seen("1.2.3", [f"ok   test_a.py  1.2s\n\nWhat was skipped:\nSKIPPED test_a.py (all of it): {WORD} needs the repository\n"], three()) == 0, "nor does a whole test skipped among the rest")
+with tempfile.TemporaryDirectory(prefix="kit-skips-") as t:
+    t = pathlib.Path(t)
+    (t / "tests").mkdir()
+    (t / "tests/test_a.py").write_text(f'print("ok   {WORD}ped: no zsh")\nok(True, "{WORD}ped jobs are listed")\n', encoding="utf-8")
+    ok(S.in_tests(t) == {} and len(S.said_as_ok(t)) == 1, "a skip printed as a pass is a fault, and a check about skipping isn't", (S.in_tests(t), S.said_as_ok(t)))
+spec = importlib.util.spec_from_file_location("run_tests", str(TOOL.with_name("run_tests.py")))
+T = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(T)
+ok(T.skips_in(f"ok   {WORD}ped jobs are listed\n{WORD} the sound: no player\n1 passed\n") == [("", f"{WORD} the sound: no player")], "run_tests.py lists a skip and not a check about one")
+ok(T.skips_in(f"{WORD} needs the repository\n") == [(" (all of it)", f"{WORD} needs the repository")], "and says when it was the whole test")
+got = S.said_as_ok() + S.problems(S.in_tests(), S.load())
 ok(not got, "this repository's own skips are all listed, inside the budget", got)
 sys.exit(1 if fails else 0)

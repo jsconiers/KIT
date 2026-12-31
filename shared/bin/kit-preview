@@ -72,7 +72,10 @@ def cmd_prompt(a):
     if old_text == new_text:
         print("The two prompts are the same.")
         return 0
-    files = kp.inputs(KIT, old_text, new_text)
+    big = []
+    files = kp.inputs(KIT, old_text, new_text, skipped=big)
+    if big:
+        print(kp.left_out(big) + ".")
     size = sum((KIT / f).stat().st_size for f in files)
     if not a.yes:
         print(f"This asks {a.model or 'your usual model'} twice, once with each prompt. It could read {len(files)} files of today's, copied "
@@ -234,7 +237,7 @@ def version_run(seconds):
     print(f"{t['id']}, today: Kit {t['version']} beside {installed()}: " + (
         f"it couldn't be compared: {got['not']['(all of it)']}" if "(all of it)" in got["not"] else
         f"{len(got['differ'])} of {len(got['differ']) + len(got['same'])} sections differ" + (f" ({', '.join(got['about'].get(n, n) for n in got['differ'])})" if got["differ"] else "")
-        + (f"; {len(got['not'])} couldn't be compared" if got["not"] else "")) + ".")
+        + (f"; {len(got['not'])} couldn't be compared" if got["not"] else "")) + "." + (f" {got['left_out']}." if got.get("left_out") else ""))
     return 0
 
 
@@ -249,21 +252,29 @@ def end(tid):
 
 
 def compare(t):
-    """Today's two answers from each desk, kept; {desk: True when they differ}."""
+    """Today's two answers from each desk, kept. The records are copied once, and the other side's copy is made from that one (1.10), so a
+    record that changes meanwhile isn't a difference. Gives what was left out of the copies for its size."""
+    big = []
     with tempfile.TemporaryDirectory(prefix="kit-preview-") as tmp:
         root = pathlib.Path(tmp).resolve()
-        now = kp.ask_desks(t["desks"], kp.mirror(KIT, root / "now/kit"), shared=SHARED)
-        new = kp.ask_desks(t["desks"], kp.mirror(KIT, root / "new/kit", t["changes"]), shared=SHARED)
+        one = kp.mirror(KIT, root / "now/kit", skipped=big)
+        other = kp.mirror(one, root / "new/kit", t["changes"])
+        now, new = (kp.ask_desks(t["desks"], box, shared=SHARED) for box in (one, other))
     owner_only(NOTES / t["id"] / f"{today().isoformat()}.json", json.dumps({x: [now[x], new[x]] for x in t["desks"]}, indent=1))
+    return kp.left_out(big)
 
 
 def tally(t):
+    """(the days kept, {desk: on how many it differed}, {desk: on how many it stopped on both sides, so nothing was compared})"""
     days = kp.load_days(NOTES / t["id"])
-    differ = {}
+    differ, no = {}, {}
     for _day, got in days:
         for desk, (a, b) in got.items():
-            differ[desk] = differ.get(desk, 0) + (a != b)
-    return days, {k: v for k, v in differ.items() if v}
+            if kp.both_stopped(a, b):
+                no[desk] = no.get(desk, 0) + 1
+            elif a != b:
+                differ[desk] = differ.get(desk, 0) + 1
+    return days, differ, no
 
 
 def said_version(t):
@@ -278,32 +289,39 @@ def said_version(t):
         out += "; " + ("; ".join(f"{about.get(k, k)}: differed on {v}" for k, v in sorted(differ.items(), key=lambda x: (-x[1], x[0]))) if differ else "no section differed")
     if no:
         out += "; not always compared: " + ", ".join(about.get(k, k) for k in sorted(no))
+    if got and got[-1][1].get("left_out"):
+        out += "; " + got[-1][1]["left_out"]
     return out
 
 
 def said(t):
     if t.get("version"):
         return said_version(t)
-    days, differ = tally(t)
+    days, differ, no = tally(t)
     return (f"{t['id']} ({', '.join(f'{k}={v}' for k, v in t['changes'].items())}): {len(days)} day{'s' if len(days) != 1 else ''} compared; "
-            + ("; ".join(f"{kit_producers.BY_NAME[k].about.lower()} differed on {v}" for k, v in differ.items()) if differ else "no difference on any of them"))
+            + ("; ".join(f"{kit_producers.BY_NAME[k].about.lower()} differed on {v}" for k, v in differ.items()) if differ else "no difference on any of them" if not no else "no other difference")
+            + "".join(f"; {kit_producers.BY_NAME[k].about.lower()} stopped on both sides on {v}, so it wasn't compared" for k, v in no.items())
+            + (f"; {t['left_out']}" if t.get("left_out") else ""))
 
 
 def cmd_brief(_a):
     if not TRIALS.exists():
         return 0
-    d, over = load(), []
+    d, over, said_new = load(), [], False
     for t in d["trials"]:
         if t.get("done"):
             continue
         if kp.days_left(t, today()) > 0:
             if not t.get("version"):                      # a version's own part comes after the brief (kit-preview version run)
-                compare(t)
+                big = compare(t)
+                said_new = said_new or big != t.get("left_out", "")
+                t["left_out"] = big
         else:
             t["done"] = today().isoformat()
             over.append(t)
-    if over:
+    if over or said_new:
         save(d)
+    if over:
         for t in over:
             if t.get("version"):
                 shutil.rmtree(NOTES / t["id"] / "code", ignore_errors=True)
@@ -331,7 +349,7 @@ def cmd_show(a):
     if not t:
         print("kit-preview: there's no such trial")
         return 1
-    days, _ = ([], {}) if t.get("version") else tally(t)
+    days = [] if t.get("version") else tally(t)[0]
     pairs = []
     for day, got in kw.days(NOTES / t["id"]) if t.get("version") else []:
         if got["differ"]:

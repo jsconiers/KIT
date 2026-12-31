@@ -256,8 +256,7 @@ def main(argv):
         os.chmod(path, 0o600)
         txt = kd.BRIEFS / "quiet-day.txt"
         if quiet:
-            txt.write_text(instruction(since, max_lines, max_meetings, meeting_count) + "\n", encoding="utf-8")
-            os.chmod(txt, 0o600)
+            kit_save.text(txt, instruction(since, max_lines, max_meetings, meeting_count) + "\n", 0o600)
         else:
             txt.unlink(missing_ok=True)
         if a.save:   # a candidate until the brief goes (promote); the state compared with is unchanged until then

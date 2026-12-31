@@ -24,6 +24,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_order  # noqa: E402
 from kit_diagram import (VNS, clean, drawio_pages, shape_kind, vsdx_page_root,  # noqa: E402
                          vsdx_pages)                                           # (shared/kit_diagram.py)
 
@@ -36,6 +37,12 @@ def read_drawio(path):
         if model is None:
             pages[name] = (comps, edges)
             continue
+        # a shape or line wrapped in <object label=...><mxCell .../></object> has its ID and label on the wrapper (both kinds: 1.10.0)
+        for o in list(model.iter("object")) + list(model.iter("UserObject")):
+            c = o.find("mxCell")
+            if c is not None:
+                c.set("id", o.get("id") or "")
+                c.set("value", o.get("label") or "")
         cell_list = list(model.iter("mxCell"))
         for c in cell_list:
             if c.get("vertex") == "1":
@@ -43,11 +50,7 @@ def read_drawio(path):
         for c in cell_list:
             if c.get("edge") == "1":
                 edges.append((c.get("source"), c.get("target"), clean(c.get("value"))))
-        # labels on objects wrapped in <object label=...><mxCell .../></object>
-        for o in model.iter("object"):
-            c = o.find("mxCell")
-            if c is not None and c.get("vertex") == "1":
-                comps[o.get("id")] = {"label": clean(o.get("label")), "kind": shape_kind(c.get("style"))}
+
         pages[name] = (comps, edges)
     return pages
 
@@ -119,8 +122,8 @@ def compare_page(old, new):
         return lab(nc, back.get(i, i)) if back.get(i, i) in nc else lab(oc, i)
     return {"added": [{"id": k, "label": v["label"], "kind": v["kind"]} for k, v in sorted(added.items())],
             "removed": [{"id": k, "label": v["label"], "kind": v["kind"]} for k, v in sorted(removed.items())],
-            "renamed": sorted(renamed, key=lambda r: r["id"]),
-            "restyled": sorted(restyled, key=lambda r: r["id"]),
+            "renamed": sorted(renamed, key=lambda r: kit_order.natural(r["id"])),
+            "restyled": sorted(restyled, key=lambda r: kit_order.natural(r["id"])),
             "same_label_new_id": len(to_old),
             "connections_added": sorted(({"from": lab_new(s_), "to": lab_new(t_), "label": l} for s_, t_, l in nes - oes),
                                         key=lambda e: (e["from"], e["to"], e["label"])),

@@ -62,8 +62,9 @@ def emit(rows, a, title, project=None):
     else:
         text = render_report(title, rows)
         print(text, end="")
-        if getattr(a, "write", False) and project:
-            print(f"\nSaved: {dtx.save_report(project, title, 'pages', text)}")
+    if getattr(a, "write", False) and project:
+        saved = dtx.save_report(project, title, "pages", render_report(title, rows))
+        print(f"{PROG}: saved {saved}" if a.json else f"\nSaved: {saved}", file=sys.stderr if a.json else sys.stdout)
     return 1 if any(r["status"] == "over" for r in rows) else 0
 
 

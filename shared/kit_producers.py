@@ -115,6 +115,7 @@ PRODUCERS = [
     P("cmdb", "Documents' counts that drifted", ["kit-cmdb", "brief"], WEEK, timeout=600, steady=True),
     P("lane", "Last month's model lane", ["kit-lane", "brief"], WEEK, ("LANE_BRIEF", "on")),
     P("sync-doctor", "To-do sync failures", ["kit-sync-doctor", "brief"], WEEK),
+    P("gone-page", "The page for the day this computer is gone, twice a year", ["kit-backup", "gone", "--brief"], WEEK, when="first-week"),   # 1.10
     P("rehearsal", "The restore rehearsal", ["kit-backup", "rehearse", "--brief"], WEEK, timeout=120),
     P("hook-times", "Slow brief hooks", ["kit-hooks", "brief"], WEEK),
     P("canaries", "Planted orders that got past Kit's label", ["kit-selftest", "canaries", "--brief"], WEEK, ("CANARIES", "on"), timeout=180),

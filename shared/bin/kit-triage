@@ -57,7 +57,10 @@ def classify(m, me, priority, delegates):
     text = f"{subj} {first}"
     sender = (m["sender"] or "").lower()
     head = m.get("head", {})
-    on_cc = bool(me) and me in head.get("cc", "").lower() and me not in head.get("to", "").lower()
+
+    def on(line):                                          # the whole address: sam@example.com isn't in notsam@example.com
+        return bool(me) and re.search(rf"(?<![\w.+-]){re.escape(me)}(?![\w-]|\.\w)", head.get(line, "").lower()) is not None
+    on_cc = on("cc") and not on("to")
     if AUTOMATED.search(sender) or AUTOMATED.search(subj):
         return "ignore", "automated or bulk sender"
     if SYSTEM.search(sender) or (SYSTEM.search(subj) and not kd.is_reply(subj)):

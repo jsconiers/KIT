@@ -84,7 +84,7 @@ propose` or `harvest` makes proposed closures; show them, and run `kit-answers a
 
 **Reading time and level (`kit-readtime FILE`).** Before a document goes to a busy reader, check its reading time and
 grade level by section: an executive summary past a page, or a section far denser than the rest, is worth tightening
-first. It only reads.
+first. It only reads. A form with a word limit: `kit-readtime form FILE --limit N --leave-out "headings, references"`, by the form's rules (1.10).
 
 **Setup questions and Kit's documents.** `kit-settings questions` lists the setup fields still "not set", most
 blocking first; answer one with `kit-settings answer FILE FIELD VALUE` (preview; `--write` only after {{OWNER}} says

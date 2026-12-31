@@ -304,7 +304,11 @@ def compare(kit, to, was, live):
             at = os.lstat(os.path.dirname(os.path.join(to, *r.split("/")))).st_mtime_ns
         except OSError:
             at = time.time_ns()
-        out.append({"path": r, "how": "gone", "before": raw(os.path.join(kit, *r.split("/"))), "after": None, "moved": False, "at": at})
+        try:                                              # 1.10: it may have been written again, or gone already, while the try ran
+            moved = _mark(os.path.join(kit, *r.split("/"))) != live[r]
+        except OSError:
+            moved = True
+        out.append({"path": r, "how": "gone", "before": raw(os.path.join(kit, *r.split("/"))), "after": None, "moved": moved, "at": at})
     return sorted(out, key=lambda x: x["path"])
 
 

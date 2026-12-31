@@ -1263,11 +1263,13 @@
  },
  {
   "asked": "flush",
-  "code": 0,
+  "code": 1,
   "said": [
    "Delivered: TOP/out/Other/left behind.txt"
   ],
-  "err": [],
+  "err": [
+   "kit-library: not delivered: out.txt (not a usable file or folder name: '..'). It's still waiting: kit-library outbox"
+  ],
   "out": [
    "out/Other/2026-01-02 Named.md: # The *long* table & a <tag>\n\nA paragraph with **bold**, _slanted_ and `code`, over\ntwo lines, and a [link](https://example.com/a?b=1&c=2). 2*3*4 and snake_case_name stay.\n\n- one\n* two **strong**\n+ th",
    "out/Other/2026-12-06 plain (2).txt: A plain note.",
@@ -1298,11 +1300,11 @@
  },
  {
   "asked": "flush",
-  "code": 0,
-  "said": [
-   "Nothing waiting to deliver."
-  ],
-  "err": []
+  "code": 1,
+  "said": [],
+  "err": [
+   "kit-library: not delivered: out.txt (not a usable file or folder name: '..'). It's still waiting: kit-library outbox"
+  ]
  },
  {
   "asked": "outbox",
@@ -1411,6 +1413,11 @@
    "                                       find documents. WORDS may use \"quoted phrases\", OR, and word*;",
    "                                       --ref finds the documents that cite a passage (scripture",
    "                                       collections), with or without WORDS",
+   "  kit-library everywhere WORDS [--limit 8] [--json]",
+   "                                       one search over every open desk (1.10): Kit's records, its drafts, and your documents. Every word",
+   "                                       must be there; \"quoted phrases\" and word* work. The closed desks (care, money, letters, the ones you",
+   "                                       declared private) are never opened, and the answer says some were left out. Only in a session of",
+   "                                       yours: a scheduled run, a texted question, and a folder protected for work are refused",
    "  kit-library show ID [--text] [--chars N] [--safe] [--json]",
    "                                       one document: where it is, its tags, the passages it cites;",
    "                                       --text adds its text from the catalog (so agents can read Word",

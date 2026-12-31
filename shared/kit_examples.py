@@ -2,11 +2,14 @@
 
   examples(root)            [{"file", "line", "text", "why"}]: a command in a manual that isn't Kit's, a subcommand its code never names,
                             or an option it doesn't have. Each command's own code is read; nothing is run
+  spoken(bins, files)       the same for what the code itself says (1.10): a help, an error or a question that sends you to a command, or to
+                            a word of one, that it doesn't have any more, so a renamed command isn't still called by its old name
   timings(names, tries)     {command: {"ms", "loads"}}: its --help, the quickest of a few tries, and Kit's own modules it loads first
   slower(now, before)       [(command, was, is)]: half as slow again as before, and 60 ms more at least
 
 Standard library only.
 """
+import ast
 import os
 import pathlib
 import re
@@ -104,6 +107,42 @@ def examples(root, bins=None, extra=()):
             first = first.strip("[]()").split("|")[0]
             if WORD.fullmatch(first) and "." not in first and first not in quoted(p) and "/" not in first:
                 out.append(dict(row, why=f"{name} never names {first!r}"))
+    return out
+
+
+SENT = re.compile(r"(?:(?<=[`(])|(?<=: )|(?<=, )|^[ ]*)(kit-[a-z0-9]+(?:-[a-z0-9]+)*|todo)(?![\w.-])(?: ([a-z][a-z0-9-]*)(?=[\s`)\]|]|$))?", re.M)
+PROSE = {"against", "and", "catalog", "ended", "exited", "failed", "flag", "is", "or", "stopped", "took"}       # a sentence that starts with a command, not a call of it
+
+
+def _texts(tree, name):
+    """[(line, text)] of every text in the code, one made of parts whole, with the command's own name put where it's filled in."""
+    inner = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.JoinedStr):
+            yield n.lineno, "".join(str(v.value) if isinstance(v, ast.Constant) else name if isinstance(getattr(v, "value", None), ast.Name) and v.value.id == "PROG" else "\0" for v in n.values)
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in inner:
+            yield n.lineno, n.value
+
+
+def spoken(bins, files):
+    """[{"file", "line", "text", "why"}] for the FILES of code. A word that ends in s after a command is read as a sentence about it
+    ("kit-lent lists them"), so a wrong one of those isn't seen; nor is a word put together as the command runs, nor a command named by itself."""
+    where = {p.name: p for d in bins if pathlib.Path(d).is_dir() for p in pathlib.Path(d).iterdir() if p.is_file() and re.fullmatch(r"kit-[a-z0-9-]+|todo", p.name)}
+    out = []
+    for f in map(pathlib.Path, files):
+        try:
+            tree = ast.parse(kit_opts._read(f))
+        except (SyntaxError, ValueError):
+            continue
+        for line, text in _texts(tree, f.name):
+            for m in SENT.finditer(text):
+                name, word = m.groups()
+                if not word or word.endswith("s") or word in PROSE or word.startswith("kit-"):
+                    continue
+                why = f"{name} isn't a command here" if name not in where else f"{name} never names {word!r}" if (
+                    word not in quoted(where[name]) and not re.search(rf"\b{re.escape(word)}=", kit_opts._read(where[name]))) else ""
+                if why:
+                    out.append({"file": f.name, "line": line, "text": text[max(0, m.start() - 30):m.end() + 40], "why": why})
     return out
 
 

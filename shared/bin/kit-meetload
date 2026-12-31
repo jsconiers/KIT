@@ -48,6 +48,27 @@
         a role that got no hours (1.9.9): each role with nothing on the calendar three weeks running (this week counted),
         and the one evening in the next two weeks that could take it: clear from 18:00 for three hours, not one you've
         set aside (kit-meetload evening), and not inside the rest day. Kit adds nothing to the calendar
+  kit-meetload crowded [--week this|next|DAY]
+        what's behind a crowded week (1.10.0): the optional meetings, your own blocks, and the to-dos whose date isn't firm, each
+        with the decision or promise on record that put it there, or that there's none
+  kit-meetload three set "A; B; C" | three [--week last|DAY]
+        the week you said you'd have (1.10.0): Monday's three beside the calendar, the hours each got, and what took the rest.
+        Kept in quarter/weeks.json
+  kit-meetload before "REQUEST" --takes 3h [--by DAY] [--role ROLE]
+        before you say yes (1.10.0): the open time left by that day, what the request would push out, and the role it draws from
+        (exit 1 when it doesn't fit)
+  kit-meetload went [DAY] [--keep]
+        where the day went (1.10.0): the blocks on the morning's copy of the calendar beside what it says now, and the block given
+        away most this month. --keep notes the day in quarter/given.json
+  kit-meetload stop
+        three things you could stop (1.10.0): a recurring meeting, a part of the brief, and a standing task, by your own answers,
+        hours, and use over the last quarter, with what each costs to keep
+  kit-meetload moving "TITLE" --to "wed 14:00" [--to "thu 9:30"]
+        the price of moving a meeting (1.10.0): for each slot, the preparation, the room, the drive, and whatever is there already
+  kit-meetload zones --away "America/Chicago from DAY HH:MM to DAY HH:MM" [--away ...] [--home ZONE] [--week DAY]
+        a week across time zones (1.10.0): each hour at home and where you'll be, and the moment the clock changes. The trip's
+        times are by the clock there
+        (each of these reads --json FILE or --ics FILE in place of the calendar, and changes nothing on it)
   kit-meetload lighter [DAY] [--simple 20]
         a lighter day, when you ask for one (1.9.1): what has to stay (other people, somewhere to be, a firm date),
         what could move, the short simple work grouped by kind, and what to leave for another day. It only
@@ -145,6 +166,12 @@ Declined meetings, events marked free, and all-day events never count. Meeting t
 computer: the report is a local file, and the brief lines give counts, not titles. Settings in
 memory/context/calendar.md; MEETLOAD_FOCUS_MIN (default 90) and MEETLOAD_BUFFER_MIN (default 5, the gap
 that still counts as back to back) in Kit's config.
+
+  kit-meetload window --by "DAY HH:MM" --theirs FILE [--their-zone ZONE] [--their-hours 09:00-17:00] [--json FILE | --ics FILE]
+        the first real reply window (1.10): the working hours someone has open before a deadline, and the ones you both do. FILE is
+        their calendar, as JSON or .ics; no title in it is printed
+  kit-meetload sittings "TASK" --need 4 --each 45m --by DAY [--a-day N] [--profile work|personal] [--json FILE | --ics FILE]
+        enough sittings, not just hours (1.10): whether that many separate openings are left, each long enough
 """
 import datetime as dt
 import json
@@ -240,7 +267,7 @@ def audit(meetings, blocks, start, end, profile, wh, spans=()):
                     continue
                 if (not work_day(day, profile)) or m["s"] < a or m["e"] > b:
                     outside.append(m)
-        weeks.append({"start": d, "end": w_end, "meetings": ms, "hours": hours(merged(mine)),
+        weeks.append({"start": d, "end": w_end, "meetings": ms, "hours": hours([(p["s"], p["e"]) for p in mine]),
                       "in_hours": hours(merged(in_hours)), "available": avail,
                       "runs": runs(ms, buffer_min), "focus": focus, "outside": outside, "doubles": doubles(ms, profile),
                       "blocks": [b for b in blocks if d <= b["s"].date() < w_end]})
@@ -252,7 +279,7 @@ def audit(meetings, blocks, start, end, profile, wh, spans=()):
     n_weeks = max(1, (end - start).days / 7)
     recurring = []
     for key, ms in groups.items():
-        mins = sum((m["e"] - m["s"]).total_seconds() / 60 for m in ms)
+        mins = sum(hours([(m["s"], m["e"])]) * 60 for m in ms)          # the minutes that pass, as the week's hours are (1.10)
         recurring.append({"title": ms[0]["title"], "count": len(ms), "minutes": round(mins / len(ms)),
                           "weekly_hours": mins / 60 / n_weeks, "mine": any(m["mine"] for m in ms),
                           "people": max(m["people"] for m in ms)})
@@ -525,6 +552,8 @@ def cmd_focus(argv):
     print(f"Focus blocks for the week's priorities ({', '.join(prios)}):")
     for s, m, title in plan:
         print(f"  {s:%a %d-%b %H:%M} for {m // 60}h{m % 60:02d}: {title}")
+    if kit_calread.incomplete():                          # 1.10: a block may sit on a meeting whose end isn't known
+        print("  " + kit_calread.incomplete())
     missing = [p_ for p_ in prios if all(t_ != p_ for _, _, t_ in plan)]
     if missing:
         print("  No room left for: " + "; ".join(missing))
@@ -990,7 +1019,8 @@ def cmd_start(argv):
         raise Fail("that deadline has passed")
     pct = number_setting("DAYFIT_USABLE_PCT", 75, 10, 100) / 100
     need = sum(s[1] for s in steps) / pct + sum(s[2] * 24 * 60 if not isinstance(s[2], dt.timedelta) else 0 for s in steps)
-    first = min(now.date(), day - dt.timedelta(days=int(need / 120) + 21))      # far enough back to say how late it is
+    timed = sum((s[2] for s in steps if isinstance(s[2], dt.timedelta)), dt.timedelta())
+    first = min(now.date(), day - timed - dt.timedelta(days=int(need / 120) + 21))      # far enough back to say how late it is
     s_dt, e_dt = dt.datetime.combine(first, dt.time()), dt.datetime.combine(day + DAY, dt.time())
     raw = kit_calread.read(first, day + DAY, js, ics)
     meetings, _blocks, spans = normalize(raw, s_dt, e_dt, profile)
@@ -1054,6 +1084,10 @@ def main(argv):
         if argv and argv[0] == "versions":
             import kit_weekversions
             return kit_weekversions.cmd_versions(sys.modules[__name__], argv[1:])
+        if argv and argv[0] in ("window", "sittings"):     # 1.10
+            import kit_desk
+            import kit_replywords
+            return kit_desk.call("kit-meetload", kit_replywords.cmd_window if argv[0] == "window" else kit_replywords.cmd_sittings, argv[1:])
         if argv and argv[0] == "fit":
             return cmd_fit(argv[1:])
         if argv and argv[0] == "projects":                 # 1.9.3
@@ -1068,6 +1102,12 @@ def main(argv):
             import kit_desk
             import kit_roles
             return kit_desk.call("kit-meetload", lambda a: kit_roles.cmd(sys.modules[__name__], a), argv[1:])
+        if argv and argv[0] in ("crowded", "three", "before", "went", "stop", "moving", "zones"):       # 1.10.0
+            import kit_desk
+            import kit_weekmore
+            import kit_wherewhen
+            fn = getattr(kit_wherewhen if argv[0] in ("moving", "zones") else kit_weekmore, "cmd_" + argv[0])
+            return kit_desk.call("kit-meetload", lambda a: fn(sys.modules[__name__], a), argv[1:])
         if argv and argv[0] in ("lighter", "worth"):       # 1.9.1
             import kit_desk
             import kit_lighter

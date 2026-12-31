@@ -27,7 +27,7 @@ WAYS = [re.compile(p) for p in (
     r"(?P<n>\d{1,2})/(?P<d>\d{1,2})(?:/(?P<y>\d{4}|\d{2}))?",
     r"(?P<d>\d{1,2})(?:st|nd|rd|th)?" + SEP + r"(?:of\s+)?" + MON + r"(?:" + SEP + r"(?P<y>\d{4}))?",
     MON + SEP + r"(?P<d>\d{1,2})(?:st|nd|rd|th)?(?:" + SEP + r"(?P<y>\d{4}))?")]
-ISO, WRITTEN = re.compile(r"(\d{4})-(\d{2})-(\d{2})"), re.compile(r"\b(\d{1,2})-([A-Z][a-z]{2})-(\d{4})\b")
+ISO, WRITTEN = re.compile(r"(\d{4})-(\d{2})-(\d{2})"), re.compile(r"\b(\d{1,2})-([A-Za-z]{3})-(\d{4})\b")
 HOW = "like 14-Jan-2027, 2027-01-14, 1/14, Friday, or tomorrow"
 
 
@@ -91,7 +91,7 @@ def whole(text):
 def within(text):
     s, names = str(text or ""), [x[:3].title() for x in MONTHS]
     found = [(m.start(), int(m[1]), int(m[2]), int(m[3])) for m in ISO.finditer(s)]
-    found += [(m.start(), int(m[3]), names.index(m[2]) + 1, int(m[1])) for m in WRITTEN.finditer(s) if m[2] in names]
+    found += [(m.start(), int(m[3]), names.index(m[2].title()) + 1, int(m[1])) for m in WRITTEN.finditer(s) if m[2].title() in names]
     for _at, y, mo, d in sorted(found):                          # the first in the text, whichever way it's written (1.9.4)
         try:
             return dt.date(y, mo, d)

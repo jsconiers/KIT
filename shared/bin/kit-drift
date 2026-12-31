@@ -115,8 +115,8 @@ def walk(roots, since):
         if not root.is_dir():
             continue
         for dirpath, dirs, names in os.walk(root):
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
-            for n in names:
+            dirs[:] = [d for d in sorted(dirs) if not d.startswith(".")]
+            for n in sorted(names):
                 if n.startswith(("~$", ".")) or os.path.splitext(n)[1].lower() not in DOC_EXTS:
                     continue
                 p = pathlib.Path(dirpath) / n

@@ -98,6 +98,33 @@ def month_days(y, m, rule, default_day):
     return picked
 
 
+def year_days(y, rule, bymonth, first):
+    """The dates of one year a yearly rule picks. With no BYMONTH, a weekday or a day of the month is looked for in every month, and a
+    weekday's number counts through the year: 20MO is the year's 20th Monday, -1FR its last Friday (1.10: only the first date's own month
+    was looked at). BYSETPOS picks from the whole year's, last."""
+    if not (rule.get("BYDAY") or rule.get("BYMONTHDAY")):
+        return sorted(dt.date(y, mo, d) for mo in set(bymonth or [first.month]) if 1 <= mo <= 12 for d in month_days(y, mo, {}, first.day))
+    whole = not bymonth and re.search(r"\d", rule.get("BYDAY") or "")
+    part = {k: v for k, v in rule.items() if k == "BYMONTHDAY" or k == "BYDAY" and not whole}
+    out = sorted(dt.date(y, mo, d) for mo in set(bymonth or range(1, 13)) if 1 <= mo <= 12 for d in month_days(y, mo, part, first.day)) \
+        if part else [dt.date(y, 1, 1) + dt.timedelta(days=n) for n in range((dt.date(y + 1, 1, 1) - dt.date(y, 1, 1)).days)]
+    if whole:
+        want = set()
+        for tok in rule["BYDAY"].split(","):
+            m = re.fullmatch(r"([+-]?\d{1,2})?([A-Z]{2})", tok.strip())
+            if not m or m.group(2) not in WD:
+                continue
+            day = dt.date(y, 1, 1) + dt.timedelta(days=(WD.index(m.group(2)) - dt.date(y, 1, 1).weekday()) % 7)
+            every = [day + dt.timedelta(days=7 * n) for n in range(53) if (day + dt.timedelta(days=7 * n)).year == y]
+            k = int(m.group(1) or 0)
+            want.update(every if not m.group(1) else every[k - 1:k] if k > 0 else every[k:][:1] if 0 < -k <= len(every) else [])
+        out = [d for d in out if d in want]
+    if rule.get("BYSETPOS"):
+        at = {int(x) for x in rule["BYSETPOS"].split(",") if re.fullmatch(r"[+-]?\d{1,3}", x.strip())}
+        out = [d for n, d in enumerate(out) if n + 1 in at or n - len(out) in at]
+    return out
+
+
 def dates(rule, first, stop):
     """The dates a rule gives from the series' first day FIRST up to STOP (a date), in order, honoring COUNT and UNTIL;
     None for a rule this doesn't know."""
@@ -120,13 +147,20 @@ def dates(rule, first, stop):
         return None
     if any(rule.get(x) for x in ("BYWEEKNO", "BYYEARDAY", "BYHOUR", "BYMINUTE", "BYSECOND")) or rule.get("BYSETPOS") and freq in ("DAILY", "WEEKLY"):
         return None                                   # parts this doesn't work out (1.9.10): said as not known, never read as if they weren't there
+    for part, form in (("BYDAY", r"(?:[+-]?\d{1,2})?(?:" + "|".join(WD) + r")"), ("BYMONTH", r"0?[1-9]|1[0-2]"), ("BYMONTHDAY", r"[+-]?\d{1,2}"), ("BYSETPOS", r"[+-]?\d{1,3}")):
+        if any(x.strip() and not re.fullmatch(form, x.strip()) for x in (rule.get(part) or "").split(",")):
+            return None                               # a part written wrong was left out, and the rest gave other dates (1.10)
     if freq == "WEEKLY" and any(re.match(r"[+-]?\d", x) for x in (rule.get("BYDAY") or "").split(",") if x):
         return None
+    if freq == "WEEKLY" and rule.get("BYMONTHDAY"):
+        return None                                   # the standard doesn't allow the two together, so what's meant can't be told (1.10)
     week0 = first - dt.timedelta(days=(first.weekday() - wkst) % 7)
     while k < MAX_STEPS:
         if freq == "DAILY":
             d = first + dt.timedelta(days=k * interval)
             cands = [d] if (not byday or d.weekday() in byday) and (not bymonth or d.month in bymonth) else []
+            if cands and rule.get("BYMONTHDAY"):          # every day that's the 13th, and COUNT counts those (1.10, X20)
+                cands = [d] if d.day in month_days(d.year, d.month, {"BYMONTHDAY": rule["BYMONTHDAY"]}, 0) else []
             period_start = d
         elif freq == "WEEKLY":
             ws = week0 + dt.timedelta(days=7 * k * interval)
@@ -142,12 +176,7 @@ def dates(rule, first, stop):
             period_start = dt.date(y, mo, 1)
         else:
             y = first.year + k * interval
-            cands = []
-            for mo in (bymonth or [first.month]):
-                cands += [dt.date(y, mo, d) for d in month_days(y, mo, rule if (rule.get("BYDAY") or
-                                                                                rule.get("BYMONTHDAY")) else {},
-                                                                first.day)]
-            cands.sort()
+            cands = year_days(y, rule, bymonth, first)
             period_start = dt.date(y, 1, 1)
         if period_start > stop:
             break

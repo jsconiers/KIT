@@ -11,7 +11,8 @@ The words after the second colon are what a meeting's title holds when it belong
 counts every event on that calendar). An event goes to the first role one of whose words it holds; the rest are "not placed".
 
   rules(text)                        [{"role", "target" (hours a week, or None), "words": [...], "calendars": [...]}], and the lines it couldn't read
-  place(event, rules)                the role an event belongs to, or ""
+  place(event, rules)                the role an event belongs to, or "". One found on two calendars is on both, whichever was read first:
+                                     the first line of roles.md that names either, or a word of its title, has it (1.10)
   count(raw, rules, start, end)      {"weeks": n, "roles": {role: {"hours", "a_week", "target", "events": n, "biggest": {...}}}, "unplaced": {...}}
                                      from the calendar's events between two days: timed ones only, not declined, not marked free
   could_move(report)                 the one thing that could move: in the role furthest over its target, the meeting that costs the
@@ -19,7 +20,8 @@ counts every event on that calendar). An event goes to the first role one of who
   by_month(raw, groups, start, end)  {"YYYY-MM": {group: hours}} for another view of the same count (a desk's own groups of words)
   quiet(raw, rules, monday, n=3)     the roles with nothing on the calendar in each of the N weeks that end with this one (1.9.9)
   free_evening(raw, first, days, at, hours, skip, rest)
-                                     the first evening from FIRST on that has nothing timed on it, isn't one you've set aside, and
+                                     the first evening from FIRST on that has nothing timed on it (nor anything that began that day
+                                     with no end to go by), isn't one you've set aside, and
                                      isn't inside the rest day
 
 `kit-meetload roles --quiet` (1.9.9) is a role that got no hours: each role with nothing three weeks running, and the one evening in
@@ -65,9 +67,9 @@ def _holds(title, word):
 
 def place(ev, rule_list):
     title = str(ev.get("title") or ev.get("subject") or "").lower()
-    cal = str(ev.get("calendar") or "").strip().lower()
+    cals = {str(c or "").strip().lower() for c in ev.get("calendars") or [ev.get("calendar")]} - {""}
     for r in rule_list:
-        if (cal and cal in r["calendars"]) or any(_holds(title, w) for w in r["words"]):
+        if cals & set(r["calendars"]) or any(_holds(title, w) for w in r["words"]):
             return r["role"]
     return ""
 
@@ -77,7 +79,8 @@ def timed(raw, start, end, long=False):
     LONG keeps the ones that run sixteen hours or more (1.9.10, X17): they're left out of the hours, as a day blocked off rather
     than a meeting, and they still fill the time they cover."""
     a, b = dt.datetime.combine(start, dt.time(0)), dt.datetime.combine(end, dt.time(0))
-    out = [{"s": max(r["s"], a), "e": min(r["e"], b), "title": r["title"], "calendar": r["calendar"], "series": bool(r["recurring"] or r["ev"].get("series_id") or r["ev"].get("recurrence")), "ev": r["ev"]}
+    out = [{"s": max(r["s"], a), "e": min(r["e"], b), "title": r["title"], "calendar": r["calendar"], "series": bool(r["recurring"] or r["ev"].get("series_id") or r["ev"].get("recurrence")), "guess": r["guess"],
+            "ev": dict(r["ev"], calendars=r["calendars"]) if len(r["calendars"]) > 1 else r["ev"]}
            for r in kit_occur.rows(raw, a, b) if long or r["e"] - r["s"] < LONG]
     return sorted(out, key=lambda x: (x["s"], x["e"], x["title"]))
 
@@ -89,9 +92,11 @@ def count(raw, rule_list, start, end):
         role = place(x["ev"], rule_list)
         spans.setdefault(role, []).append((x["s"], x["e"]))
         events[role] = events.get(role, 0) + 1
-        t = titles.setdefault(role, {}).setdefault(x["title"].lower(), {"title": x["title"], "hours": 0.0, "times": 0})
-        t["hours"] += (x["e"] - x["s"]).total_seconds() / 3600.0
+        t = titles.setdefault(role, {}).setdefault(x["title"].lower(), {"title": x["title"], "spans": [], "times": 0})
+        t["spans"].append((x["s"], x["e"]))
         t["times"] += 1
+    for t in (t for ts in titles.values() for t in ts.values()):
+        t["hours"] = hours(t.pop("spans"))                # in the hours that pass, as the role's own total is (1.10, R46)
     out = {"from": start.isoformat(), "to": (end - dt.timedelta(days=1)).isoformat(), "weeks": round(weeks, 2), "roles": {}, "unplaced": None}
     for r in rule_list:
         h = hours(spans.get(r["role"], []))
@@ -158,7 +163,7 @@ def free_evening(raw, first, days=14, at=(18, 0), hours=3, skip=(), rest=None):
         day = first + dt.timedelta(days=i)
         a = dt.datetime.combine(day, dt.time(*at))
         b = a + dt.timedelta(hours=hours)
-        if day.isoformat() in skip or any(x["s"] < b and x["e"] > a for x in evs):
+        if day.isoformat() in skip or any(x["s"] < b and (x["e"] > a or x["guess"] and x["s"].date() == day) for x in evs):
             continue
         if rest and (rest(a) or rest(b - dt.timedelta(minutes=1))):
             continue
@@ -241,9 +246,9 @@ def cmd(ml, argv):
         raise desk.Fail(str(e))
     report = count(raw, rule_list, start, end)
     if as_json:
-        print(json.dumps({**report, "could_move": could_move(report), "unread": bad}, indent=1))
+        print(json.dumps({**report, "could_move": could_move(report), "unread": bad, "incomplete": kit_calread.incomplete()}, indent=1))
         return 0
-    print("\n".join(lines(report, bad)))
+    print("\n".join(lines(report, bad) + [x for x in (kit_calread.incomplete(),) if x]))
     return 0
 
 
@@ -253,6 +258,7 @@ def _quiet(rule_list, bad, monday, today, weeks, frm, js, ics, as_json):
     import kit_calread
     import kit_daily as kd
     import kit_desk as desk
+    import kit_ledger
     m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*", frm or "18:00")
     if not m or int(m.group(1)) > 23 or int(m.group(2) or 0) > 59:
         raise desk.Fail("--from is the hour an evening starts, like 18:00")
@@ -262,19 +268,22 @@ def _quiet(rule_list, bad, monday, today, weeks, frm, js, ics, as_json):
     except kit_calread.Fail as e:
         raise desk.Fail(str(e))
     rows = quiet(raw, rule_list, monday, weeks)
-    kept = set()
+    kept, unsure = set(), []                              # what an evening couldn't be held against is said (1.10): it was passed over
     try:
         kept = {r["day"] for r in desk.load(desk.kit() / "evenings.json", "kit-meetload", {"rows": []})["rows"]}
-    except (desk.Fail, KeyError, TypeError):
-        pass
+    except (desk.Fail, kit_ledger.LedgerError, KeyError, TypeError):
+        unsure.append("the evenings you've set aside (evenings.json can't be read)")
     rest = None
     try:
         import kit_restday
         st = kit_restday.Settings()
         if st.day and not st.problem():
             rest = lambda t: st.current(t.astimezone()) is not None  # noqa: E731
-    except Exception:                                     # noqa: BLE001 - quiet: no rest day set, or one that can't be worked out, rules no evening out
+        elif st.day:
+            unsure.append(f"your rest day ({st.problem()})")
+    except Exception as ex:                               # noqa: BLE001 - said below: an evening may fall in the rest day
         rest = None
+        unsure.append(f"your rest day (its settings can't be read: {type(ex).__name__})")
     taken = set(kept)
     for r in sorted(rows, key=lambda r: -(r["target"] or 0)):      # the role owed the most gets the first clear evening
         got = free_evening(raw, today + dt.timedelta(days=1), 14, at, 3, taken, rest)
@@ -283,7 +292,7 @@ def _quiet(rule_list, bad, monday, today, weeks, frm, js, ics, as_json):
             taken.add(got[0].isoformat())
     since = monday - dt.timedelta(weeks=weeks - 1)
     if as_json:
-        print(json.dumps({"weeks": weeks, "from": since.isoformat(), "to": (monday + dt.timedelta(days=6)).isoformat(), "quiet": rows, "unread": list(bad)}, indent=1))
+        print(json.dumps({"weeks": weeks, "from": since.isoformat(), "to": (monday + dt.timedelta(days=6)).isoformat(), "quiet": rows, "unread": list(bad), "not_checked": unsure, "incomplete": kit_calread.incomplete()}, indent=1))
         return 0
     n = {1: "a week", 2: "two weeks running", 3: "three weeks running", 4: "four weeks running"}.get(weeks, f"{weeks} weeks running")
     if not rows:
@@ -299,6 +308,10 @@ def _quiet(rule_list, bad, monday, today, weeks, frm, js, ics, as_json):
             print(f"  No evening in the next two weeks is clear from {at[0]:02d}:{at[1]:02d}" + (", outside the rest day and the evenings you've set aside" if rest or kept else "") + ".")
     for b in bad:
         print(f"A line in roles.md Kit couldn't read: {b}")
+    if rows and unsure:
+        print("Not checked, so look before you keep an evening: " + "; ".join(unsure) + ".")
     if rows:
         print("An evening is clear when nothing timed is on the calendar then. Kit adds nothing to the calendar.")
+    if kit_calread.incomplete():                          # 1.10 (X21): said here too, since an evening may not be free
+        print(kit_calread.incomplete())
     return 0

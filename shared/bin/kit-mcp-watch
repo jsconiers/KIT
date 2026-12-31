@@ -144,10 +144,23 @@ def split_tool(name):
     return (m.group(1), m.group(2)) if m else (None, None)
 
 
+def time_of(text):
+    """The time written in TEXT, or None; one with a zone comes as this computer's."""
+    try:
+        t = dt.datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return t.astimezone().replace(tzinfo=None) if t.tzinfo else t
+
+
 def load_state():
     try:
         st = json.loads(STATE.read_text(encoding="utf-8-sig"))
-        return st if isinstance(st, dict) else {}
+        if not isinstance(st, dict):
+            return {}
+        for k in ("sessions", "said"):                     # 1.10: one time that couldn't be read silenced the watchdog and the outside-text label
+            st[k] = {a: b for a, b in st[k].items() if time_of(b)} if isinstance(st.get(k), dict) else {}
+        return st
     except (OSError, ValueError):
         return {}
 
@@ -280,8 +293,15 @@ def prune():
         lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return
-    cutoff = (now() - dt.timedelta(days=KEEP_DAYS)).isoformat()
-    keep = [ln for ln in lines if (re.search(r'"time": "([^"]+)"', ln) or [None, ""])[1] >= cutoff]
+    cutoff = now() - dt.timedelta(days=KEEP_DAYS)
+
+    def old(ln):
+        try:
+            t = time_of(json.loads(ln).get("time"))
+        except (ValueError, AttributeError):
+            return False                                   # a line that can't be read is kept, not taken for an old one
+        return t is not None and t < cutoff
+    keep = [ln for ln in lines if not old(ln)]
     if len(keep) != len(lines):
         kit_save.text(LOG, "\n".join(keep) + ("\n" if keep else ""))
 

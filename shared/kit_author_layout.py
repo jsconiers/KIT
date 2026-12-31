@@ -41,14 +41,18 @@ def _joined(pages):
 
 
 def _found(text, starts, words):
-    """The sheets the words begin on, one for each time they're there."""
-    key, out, at = " " + norm(words) + " ", [], 0
+    """The sheets the words begin on, one for each time they're there. Looked for again from the next word on (1.10): "again and again and again"
+    can begin once at the end of one page and once more, inside that, on the next. Two on one page that run into each other are one."""
+    key, out, at, last = " " + norm(words) + " ", [], 0, None
     while True:
         at = text.find(key, at)
         if at < 0:
             return out
-        out.append(max(i for i, s in enumerate(starts, 1) if s <= at + 1))
-        at += len(key) - 1
+        sheet = max(i for i, s in enumerate(starts, 1) if s <= at + 1)
+        if last is None or at - last >= len(key) - 1 or sheet != out[-1]:
+            out.append(sheet)
+            last = at
+        at += 1
 
 
 def _ref(r):
@@ -153,12 +157,16 @@ def image(path):
     return {}
 
 
+PER = {"in": 1, "cm": 2.54, "mm": 25.4}
+
+
 def _size(text):
-    """(wide, high, "in", "cm" or "mm") from "4 x 3 in"."""
-    m = re.fullmatch(r"(?i)\s*(\d+(?:\.\d+)?)\s*(?:in|cm|mm|\")?\s*(?:x|\u00d7|by)\s*(\d+(?:\.\d+)?)\s*(in|inch|inches|\"|cm|mm)\s*", text or "")
-    if not m or not float(m.group(1)) or not float(m.group(2)):
+    """(wide, high, "in", "cm" or "mm") from "4 x 3 in". "4 in x 3 cm" is each side in its own unit, said in the second's (1.10)."""
+    m = re.fullmatch(r"(?i)\s*(\d+(?:\.\d+)?)\s*(in|inch|inches|\"|cm|mm)?\s*(?:x|\u00d7|by)\s*(\d+(?:\.\d+)?)\s*(in|inch|inches|\"|cm|mm)\s*", text or "")
+    if not m or not float(m.group(1)) or not float(m.group(3)):
         raise desk.Fail(f"--size is the printed size, like \"4 x 3 in\" or \"10 x 8 cm\", not {text!r}")
-    return float(m.group(1)), float(m.group(2)), {"cm": "cm", "mm": "mm"}.get(m.group(3).lower(), "in")
+    a, b = ({"cm": "cm", "mm": "mm"}.get(u.lower(), "in") for u in (m.group(2) or m.group(4), m.group(4)))
+    return float(m.group(1)) * (1 if a == b else PER[b] / PER[a]), float(m.group(3)), b
 
 
 def _look(r):
@@ -175,7 +183,7 @@ def _look(r):
     said.append(f"{got['w']} x {got['h']} pixels" + (f", {got['dpi']} dpi by its own tag" if got["dpi"] else ", and the file doesn't say its dpi"))
     if r["size"]:
         w, h, unit = _size(r["size"])
-        per = {"in": 1, "cm": 2.54, "mm": 25.4}[unit]
+        per = PER[unit]
         real = round(min(got["w"] * per / w, got["h"] * per / h))
         said.append(f"{real} dpi at {r['size']}")
         if real < r["dpi"]:

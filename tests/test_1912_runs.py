@@ -434,7 +434,7 @@ def runner(kind):
     ok("end worklist rc=3" in r.logtext() and [x.get("rc") for x in rows if x.get("mode") == "worklist"][-1:] == [3],
        f"{kind}: a claude that fails is recorded as failed, with its own code", (r.logtext()[-500:], rows))
     if os.name == "nt":
-        print(f"ok   skipped on Windows: the rest of {kind}'s cases (their stand-ins are the Mac's; PowerShell runs them there)")
+        print(f"skip the runner on Windows: the rest of {kind}'s cases (their stand-ins are the Mac's; PowerShell runs them there)")
         return r
     # A notice that may have gone: Messages didn't answer in time.
     r.conf(CONF + 'COST_BUDGET_MONTHLY="1"\n')

@@ -228,6 +228,10 @@ def main(argv):
     path = OUT / f"{kd.today().isoformat()}-{kd.slug(src.stem)}.md"
     if path.exists() and not args.force:
         print(f"kit-rehearse: today's rehearsal of {src.name} is already in {path} (--force makes it again)")
+        if args.deliver:                      # asked for, so the one that's there goes (1.10.0)
+            got, why = deliver(path)
+            print(f"kit-rehearse: delivered to {got}" if got else f"kit-rehearse: not delivered: {why}")
+            return 0 if got else 1
         return 0
     rc, answer = rehearse(pr, prompt, pdf)
     if rc == 75:

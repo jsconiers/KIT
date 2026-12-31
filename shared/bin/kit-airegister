@@ -31,6 +31,7 @@ isn't retired; and a review within 6 months for a high tier and 12 for the rest,
 rules are Kit's starting point; your AI governance policy wins. Local files only; nothing is sent.
 """
 import argparse
+import contextlib
 import json
 import os
 import pathlib
@@ -41,6 +42,7 @@ BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_airmf as rmf  # noqa: E402
 import kit_compliance as kc  # noqa: E402
+import kit_ledger  # noqa: E402
 
 PROG = "kit-airegister"
 COLUMNS = [("id", r"^id$|\bid\b"), ("use_case", r"use case|system|application"), ("model", r"model"),
@@ -212,10 +214,11 @@ def cmd_list(a):
     if a.tier:
         recs = [r for r in recs if tier_of(r["tier"]) == tier_of(a.tier)]
     if a.status:
-        recs = [r for r in recs if r["status"].strip().lower() == a.status.lower()]
-    if not found and not a.json:
-        print(f"No register yet at {path} (kit-airegister add ... --write starts one).")
-        return 0
+        recs = [r for r in recs if r["status"].strip().lower() == a.status.strip().lower()]
+    if not found:
+        print(f"No register yet at {path} (kit-airegister add ... --write starts one).", file=sys.stderr if a.json else sys.stdout)
+        if not a.json:
+            return 0
     show(recs, a.json)
     return 0
 
@@ -239,9 +242,9 @@ def record(a, rec):
         add = [c for c in rmf.parse(norm_controls(a.add_controls))[0] if c not in known]
         rec["controls"] = ", ".join(known + add)
     if a.status is not None:
-        if a.status.lower() not in STATUSES:
+        if a.status.strip().lower() not in STATUSES:
             raise Stop(f"--status is one of {', '.join(STATUSES)}")
-        rec["status"] = a.status.lower()
+        rec["status"] = a.status.strip().lower()
     if a.reviewed is not None:
         d = kc.parse_date(a.reviewed)
         if not d:
@@ -415,8 +418,11 @@ def main(argv):
         argv = ["list"] + argv
     a = ap.parse_args(argv)
     try:
-        return {"list": cmd_list, "add": cmd_add, "set": cmd_set, "check": cmd_check, "suggest": cmd_suggest,
-                "controls": cmd_controls}[a.cmd](a)
+        # one change at a time, from the read to the save: two adds at once took one ID
+        turn = kit_ledger.locked(register(a), desk=PROG) if getattr(a, "write", False) else contextlib.nullcontext()
+        with turn:
+            return {"list": cmd_list, "add": cmd_add, "set": cmd_set, "check": cmd_check, "suggest": cmd_suggest,
+                    "controls": cmd_controls}[a.cmd](a)
     except Stop as e:
         print(f"{PROG}: {e}", file=sys.stderr)
         return 2

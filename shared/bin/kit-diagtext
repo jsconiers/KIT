@@ -90,9 +90,9 @@ def read_drawio(path):
         comps, edges, raw_labels = {}, [], []
         if model is not None:
             cells = list(model.iter("mxCell"))
-            for o in model.iter("object"):
+            for o in list(model.iter("object")) + list(model.iter("UserObject")):      # a shape or a line, and both kinds of wrapper (1.10.0)
                 c = o.find("mxCell")
-                if c is not None and c.get("vertex") == "1":
+                if c is not None:
                     c.set("value", o.get("label") or "")
                     c.set("id", o.get("id"))
             for c in cells:
@@ -454,7 +454,7 @@ def main(argv=None):
         try:
             diagrams = [read_diagram(p) for p in paths]
             findings = [f for f in check(doc, diagrams) if LEVELS[f["level"]] >= LEVELS[a.min]]
-        except (RuntimeError, zipfile.BadZipFile, KeyError) as e:
+        except (RuntimeError, zipfile.BadZipFile, KeyError, OSError, ValueError, SyntaxError) as e:      # SyntaxError: XML that doesn't parse
             raise dtx.Stop(f"can't read {doc.name}: {e}")
         report = render(doc, diagrams, findings)
         saved = None

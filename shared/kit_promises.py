@@ -13,6 +13,7 @@ import re
 
 import kit_commitments as kc
 import kit_daily as kd
+import kit_day
 import kit_desk as desk
 
 MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -68,7 +69,7 @@ def facts(text, base=None):
                    "quarter": (base.replace(month=(base.month - 1) // 3 * 3 + 3, day=28) + dt.timedelta(days=4)).replace(day=1) - dt.timedelta(days=1),
                    "year": base.replace(month=12, day=31)}[w.split()[-1]]
         else:
-            nxt = desk.day_of(w)
+            nxt = kit_day.read(w, base)                           # from the day it was said, whenever it's read (1.10)
         if nxt not in out["dates"]:
             out["dates"].append(nxt)
     for m in MONEY.finditer(t):
@@ -392,7 +393,7 @@ def cmd_goal(argv):
             raise desk.Fail('no target role yet: kit-wins goal new "ROLE"')
         g = desk.find(d["goals"], role, "role") if role else d["goals"][-1]
         if sub == "drop":
-            d["goals"].remove(desk.find(d["goals"], " ".join(argv), "role"))
+            d["goals"].remove(desk.find(d["goals"], " ".join(argv) or role, "role"))
         elif sub == "need":
             if not argv:
                 raise desk.Fail('kit-wins goal need "REQUIREMENT"')

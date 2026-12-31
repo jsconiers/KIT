@@ -67,22 +67,34 @@ def _save(kit, d):
     kit_save.text(p, json.dumps({"waiting": d}, indent=1) + "\n")
 
 
+def _change(kit, change):
+    """The list read, changed, and saved, one program at a time (1.10): two jobs due in the same minute each saved the list without
+    the other. A lock that can't be had in a few seconds doesn't stop the job."""
+    import kit_ledger
+    path = pathlib.Path(kit) / STATE
+    held = kit_ledger.locked(path, kit=pathlib.Path(kit), desk="power", wait=5)
+    try:
+        held.__enter__()
+    except (OSError, kit_ledger.LedgerError):
+        held = None
+    try:
+        d = waiting(kit)
+        if change(d):
+            _save(kit, d)
+    except OSError:
+        pass
+    finally:
+        if held is not None:
+            held.__exit__(None, None, None)
+
+
 def wait(kit, name, cmd):
     if not saver(kit) or not on_battery():
         return False
-    d = waiting(kit)
-    d.setdefault(name, {"since": dt.datetime.now().isoformat(timespec="seconds"), "cmd": cmd})
-    try:
-        _save(kit, d)
-    except OSError:
-        pass
+    _change(kit, lambda d: d.setdefault(name, {"since": dt.datetime.now().isoformat(timespec="seconds"), "cmd": cmd}) and True)
     return True
 
 
 def done(kit, name):
-    d = waiting(kit)
-    if d.pop(name, None) is not None:
-        try:
-            _save(kit, d)
-        except OSError:
-            pass
+    if name in waiting(kit):
+        _change(kit, lambda d: d.pop(name, None) is not None)

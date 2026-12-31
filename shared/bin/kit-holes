@@ -258,13 +258,14 @@ def main(argv):
     if not files:
         print(f"{PROG}: no documents to read", file=sys.stderr)
         return 2
-    results = {}
+    results, names = {}, [f.name for f in files]
     for f in files:
+        name = f.name if names.count(f.name) == 1 else str(f)      # two documents with one name are two
         if f.suffix.lower() not in dtx.READABLE:
             print(f"{PROG}: {f.name}: not a document it reads (.docx, .md, .txt, .pdf, .pptx)", file=sys.stderr)
             return 2
         try:
-            results[f.name] = scan(f)
+            results[name] = scan(f)
         except Exception as e:  # noqa: BLE001 - one unreadable file is a usage problem, not a crash
             print(f"{PROG}: {f.name} can't be read: {type(e).__name__}: {e}", file=sys.stderr)
             return 2

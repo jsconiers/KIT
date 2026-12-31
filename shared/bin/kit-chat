@@ -258,8 +258,11 @@ def cmd_run(a):
     if not playbook:
         say(f"the agent {a.agent} has no playbook (its file is empty); not run")
         return 2
+    if len(playbook) > MAX_PLAYBOOK:                    # 1.10: it was cut there, and the agent ran without its last rules
+        say(f"the agent {a.agent}'s playbook is {len(playbook):,} characters, over the {MAX_PLAYBOOK:,} a chat job takes; not run")
+        return 2
     prompt = FRAME.format(agent=a.agent, owner=who, can_use=can_use(own, deny, who), rule=untrusted_rule(),
-                          playbook=playbook[:MAX_PLAYBOOK], brief=brief)
+                          playbook=playbook, brief=brief)
     started = time.time()
     rc, answer = ask_claude(prompt, mode=kp.CHAT, allowed=[r for r, _ in own], deny=deny, model=model,
                             timeout=a.timeout, cwd=kp.KIT, mcp=False,

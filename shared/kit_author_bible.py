@@ -329,7 +329,7 @@ def bible_check(series, d, argv):
                 lines.append(f"- {name} in {fname}: the text gives {', '.join(str(v) for v in sorted(vals))}")
                 any_age = True
             elif book_age is not None and book_age not in vals:
-                lines.append(f"- {name} in {fname}: the text says {vals.pop()}; the bible says {book_age}")
+                lines.append(f"- {name} in {fname}: the text says {min(vals)}; the bible says {book_age}")
                 any_age = True
         seq = [min(by_file[f.name]) for f in files if f.name in by_file]
         if len(seq) > 1 and any(b < a for a, b in zip(seq, seq[1:])):

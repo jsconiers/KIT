@@ -258,7 +258,8 @@ def sandbox(a_dir):
 
 
 def env_for(d, meta, changes=None):
-    e = dict(os.environ, KIT_DIR=str(d), KIT_TODAY=meta["day"], PYTHONDONTWRITEBYTECODE="1")
+    e = {k: v for k, v in os.environ.items() if not k.startswith("KIT_")}      # nor this shell's other Kit folders (1.10.0)
+    e.update(KIT_DIR=str(d), KIT_TODAY=meta["day"], PYTHONDONTWRITEBYTECODE="1")
     for k in SHARING:              # the sandbox's config decides, not this shell's environment
         e.pop(k, None)
     e.update(changes or {})
@@ -269,6 +270,8 @@ def places(d, meta, changes):
     """({(channel, item)}, [flags]) from kit-audience preview of the sandbox's morning brief."""
     r = subprocess.run([sys.executable, str(BIN / "kit-audience"), "preview", "--run", "morning"], capture_output=True,
                        text=True, env=env_for(d, meta, changes), timeout=120)
+    if r.returncode or "## " not in r.stdout:      # one that didn't run isn't "no difference" (1.10.0)
+        raise Stop("kit-audience couldn't preview the sandbox's brief, so nothing was compared: " + (r.stderr.strip().splitlines() or ["no answer"])[-1][:200])
     return kit_lookahead.read_preview(r.stdout)
 
 

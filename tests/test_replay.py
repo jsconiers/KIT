@@ -35,7 +35,7 @@ def check(name, cond, detail=""):
 
 def main():
     if not shutil.which("zsh"):
-        print("ok   skipped: no zsh here (run.sh needs it)")
+        print("skip run.sh's replay: no zsh here")
         return 0
     tmp = pathlib.Path(tempfile.mkdtemp())
     try:

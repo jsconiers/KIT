@@ -23,6 +23,11 @@
                                        find documents. WORDS may use "quoted phrases", OR, and word*;
                                        --ref finds the documents that cite a passage (scripture
                                        collections), with or without WORDS
+  kit-library everywhere WORDS [--limit 8] [--json]
+                                       one search over every open desk (1.10): Kit's records, its drafts, and your documents. Every word
+                                       must be there; "quoted phrases" and word* work. The closed desks (care, money, letters, the ones you
+                                       declared private) are never opened, and the answer says some were left out. Only in a session of
+                                       yours: a scheduled run, a texted question, and a folder protected for work are refused
   kit-library show ID [--text] [--chars N] [--safe] [--json]
                                        one document: where it is, its tags, the passages it cites;
                                        --text adds its text from the catalog (so agents can read Word
@@ -148,6 +153,9 @@ def cmd_index(argv):
             db = catalog.connect()
             totals = {"new": 0, "changed": 0, "gone": 0, "read": 0, "missing": [], "unread": set()}
             stopped = False
+            # 1.10: a workbook cataloged before the words in its cells were read is read again, once, though the file hasn't changed
+            since = float(catalog.meta(db, "cells_since") or 0) or started
+            catalog.meta(db, "cells_since", since)
             if not names:                       # collections taken out of the configuration
                 names_now = [c["name"] for c in cfg["collections"]]
                 stale = [i for (i,) in db.execute(
@@ -156,8 +164,8 @@ def cmd_index(argv):
                 totals["gone"] += len(stale)
             for c in colls:
                 seen, todo = set(), []
-                known = {p: (i, s, m, st) for i, p, s, m, st in
-                         db.execute("SELECT id, path, size, mtime, status FROM docs WHERE collection=?", (c["name"],))}
+                known = {p: (i, s, m, st, at) for i, p, s, m, st, at in
+                         db.execute("SELECT id, path, size, mtime, status, indexed FROM docs WHERE collection=?", (c["name"],))}
                 reachable, unread = [], set()
                 for f in c["folders"]:
                     folder = base.expand(f).resolve()
@@ -179,7 +187,8 @@ def cmd_index(argv):
                         old = known.get(it["path"])
                         status = str(old[3] or "") if old else ""
                         retry = bool(old) and ((status == "error:no-pdf-helper" and PDFTEXT.exists()) or (
-                            status == "no-text" and it["ext"] == ".pdf" and (cfg.get("ocr") or {}).get("pdf", True)))
+                            status == "no-text" and it["ext"] == ".pdf" and (cfg.get("ocr") or {}).get("pdf", True)) or (
+                            it["ext"] in (".xlsx", ".xlsm") and (old[4] or 0) < since))
                         if old and not full and not retry and old[1] == it["size"] \
                                 and abs((old[2] or 0) - it["mtime"]) < 1:
                             continue
@@ -401,17 +410,16 @@ def cmd_show(argv):
                                               (d["id"],))]
     siblings = db.execute("SELECT id, path FROM docs WHERE path LIKE ? AND id != ?",
                           (os.path.splitext(d["path"])[0] + ".%", d["id"])).fetchall()
-    text = ""
+    text = changed = ""
     if with_text:
-        row = db.execute("SELECT body FROM fts WHERE rowid=?", (d["id"],)).fetchone()
-        text = (row[0] if row else "") or ""
+        text, changed = catalog.text_now(db, d["id"])
         if chars and len(text) > chars:
             text = text[:chars] + f"\n[... {len(text) - chars:,} more characters: --chars 0 for all]"
     c = next((x for x in cfg["collections"] if x["name"] == d["collection"]), {"label": d["collection"]})
     if as_json:
         extra = {"untrusted": {"kind": "document", "source": f"library #{d['id']} {d['title']}"}} if with_text else {}
         print(json.dumps(dict(d, label=c.get("label"), tags=d["tags"].split(), passages=refs,
-                              also=[{"id": i, "path": p} for i, p in siblings], text=text if with_text else None,
+                              also=[{"id": i, "path": p} for i, p in siblings], text=text if with_text else None, **({"changed": changed} if changed else {}),
                               **extra), indent=2))
         return 0
     print(f"#{d['id']} {d['title']}")
@@ -430,6 +438,8 @@ def cmd_show(argv):
         print(f"Text: {d['chars']:,} characters, read from the scan (text recognition can misread a word)")
     else:
         print(f"Text: none ({status})")
+    if changed:
+        print(f"Note: {changed}")
     if with_text:
         # The document's own words: marked untrusted for a model reading this output (a terminal shows it plain).
         print("\n" + outside(text, f"library #{d['id']} {d['title']}", "document"))
@@ -530,7 +540,8 @@ COMMANDS = {"collections": tags.cmd_collections, "add": tags.cmd_add, "remove": 
             "define": tags.cmd_define, "tags": tags.cmd_tags, "index": cmd_index, "search": cmd_search, "find": cmd_search,
             "show": cmd_show, "recent": cmd_recent, "output": delivery.cmd_output, "deliver": delivery.cmd_deliver,
             "flush": delivery.cmd_flush, "outbox": delivery.cmd_outbox, "mirror": delivery.cmd_mirror, "fetch": delivery.cmd_fetch, "status": cmd_status, "asks": cmd_asks,
-            "covered": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_covered").cmd(sys.modules[__name__], b), a)}      # 1.9.8
+            "covered": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_covered").cmd(sys.modules[__name__], b), a),      # 1.9.8
+            "everywhere": lambda a: __import__("kit_desk").call("kit-library", __import__("kit_everywhere").cmd, a)}      # 1.10
 
 
 def main(argv):

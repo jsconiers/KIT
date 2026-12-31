@@ -94,6 +94,8 @@ def lifecycle(root, today=None):
     if r.returncode != 0:
         raise Stop((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip()
                    else "kit-lifecycle failed")
+    if r.stderr.strip():                      # it answered, and had something to say about its sources (1.10.0)
+        print(r.stderr.strip(), file=sys.stderr)
     return json.loads(r.stdout)
 
 
@@ -181,7 +183,7 @@ def blocks(path):
     """[(section, text)] of a document."""
     try:
         if path.stat().st_size > MAX_READ:
-            return []
+            return None                       # listed with the ones that couldn't be read (1.10.0)
         if path.suffix.lower() in (".docx", ".pdf"):
             import kit_doctext as kdt
             return [(b.section or "", b.text) for b in kdt.blocks(path)]
@@ -290,6 +292,8 @@ def brief(res, path=None):
     unv = sum(len(p["unversioned"]) for p in res["platforms"])
     if unv:
         lines.append(f"{WORK} {unv} more name a flagged product without its version. (kit-depradar)")
+    if res["unread"]:
+        lines.append(f"{WORK} {len(res['unread'])} document(s) couldn't be read, so they aren't counted. (kit-depradar)")
     if path:
         lines.append(f"{WORK} The list: {path}")
     return "\n".join(lines)

@@ -47,16 +47,23 @@
     "shared/kit_author_freeze.py",
     "shared/kit_author_pace.py",
     "shared/kit_author_rights.py",
+    "shared/kit_callmore.py",
     "shared/kit_dependsmore.py",
+    "shared/kit_designtrail.py",
     "shared/kit_docextras.py",
     "shared/kit_doctext.py",
     "shared/kit_figures.py",
+    "shared/kit_habits.py",
+    "shared/kit_housebills.py",
     "shared/kit_kitself.py",
     "shared/kit_libtext.py",
     "shared/kit_pages.py",
+    "shared/kit_readwait.py",
+    "shared/kit_replywords.py",
     "shared/kit_second_opinion.py",
     "shared/kit_vendor_claims.py",
-    "shared/kit_vendor_import.py"
+    "shared/kit_vendor_import.py",
+    "shared/kit_wordcount.py"
    ],
    "make": [
     "shared/bin/kit-comments",
@@ -113,9 +120,11 @@
    ],
    "read": [
     "shared/bin/kit-inplace",
+    "shared/bin/kit-library",
     "shared/bin/kit-offline",
     "shared/bin/kit-vendors",
     "shared/kit_author_royalties.py",
+    "shared/kit_designtrail.py",
     "shared/kit_docextras.py",
     "shared/kit_figures.py",
     "shared/kit_holds.py",
@@ -150,7 +159,7 @@
      "file": "sheet-inline.xlsx",
      "version": "Office Open XML, transitional, words kept in the cells",
      "by": "kit_libtext",
-     "read": false
+     "read": true
     }
    ]
   },
@@ -185,8 +194,10 @@
     "shared/kit_docextras.py",
     "shared/kit_doctext.py",
     "shared/kit_figures.py",
+    "shared/kit_habits.py",
     "shared/kit_kitself.py",
-    "shared/kit_libtext.py"
+    "shared/kit_libtext.py",
+    "shared/kit_readwait.py"
    ],
    "make": [
     "shared/bin/kit-docs",
@@ -329,11 +340,14 @@
     "shared/kit_docextras.py",
     "shared/kit_doctext.py",
     "shared/kit_figures.py",
+    "shared/kit_habits.py",
     "shared/kit_holds.py",
+    "shared/kit_housebills.py",
     "shared/kit_kitself.py",
     "shared/kit_libcatalog.py",
     "shared/kit_libtext.py",
     "shared/kit_pages.py",
+    "shared/kit_readwait.py",
     "shared/kit_second_opinion.py",
     "shared/kit_vendor_claims.py"
    ],
@@ -454,9 +468,11 @@
     "shared/kit_amountplaces.py",
     "shared/kit_authormore.py",
     "shared/kit_dependsmore.py",
+    "shared/kit_designtrail.py",
     "shared/kit_figures.py",
     "shared/kit_firstrun.py",
     "shared/kit_holds.py",
+    "shared/kit_housebills.py",
     "shared/kit_kitself.py",
     "shared/kit_leftovers.py",
     "shared/kit_libtext.py",
@@ -503,6 +519,7 @@
    ],
    "read": [
     "shared/kit_calread.py",
+    "shared/kit_replywords.py",
     "shared/kit_trademeets.py"
    ],
    "make": [
@@ -511,7 +528,8 @@
    ],
    "named": [
     "shared/bin/kit-offline",
-    "shared/kit_amountplaces.py"
+    "shared/kit_amountplaces.py",
+    "shared/kit_wherewhen.py"
    ],
    "samples": [
     {
@@ -583,6 +601,7 @@
     "shared/kit_buys.py",
     "shared/kit_cue.py",
     "shared/kit_docextras.py",
+    "shared/kit_gone.py",
     "shared/kit_housemore.py",
     "shared/kit_inbox.py",
     "shared/kit_libword.py",
@@ -650,6 +669,7 @@
    ],
    "named": [
     "shared/bin/kit-links",
+    "shared/kit_closedown.py",
     "shared/kit_holds.py",
     "shared/kit_settings_changed.py"
    ],
@@ -840,6 +860,7 @@
    "make": [],
    "named": [
     "shared/bin/kit-docsite",
+    "shared/bin/kit-release",
     "shared/kit_needs.py",
     "shared/kit_releasecheck.py"
    ],
@@ -899,6 +920,7 @@
   "github",
   "gitignore",
   "gz",
+  "icloud",
   "icns",
   "install",
   "internal",

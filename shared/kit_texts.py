@@ -6,6 +6,9 @@
                            the weekly audit. It never leaves this computer: backups leave it out, and it's trimmed
                            every day, not only when a text is written (1.8.40).
   sent(days)               the texts sent in the last `days` days: [{"t", "source", "text"}]
+  receipt(ledger, text)    a mark for a text that went, in LEDGER (.install/textback/sent.jsonl), so text-back never takes it for a
+                           command. receipts(ledger, days) the marks of the last DAYS days; older ones are trimmed. The two take
+                           turns (1.10.0): a mark added while the list was being trimmed was lost
   unsent()                 every text Kit wrote but couldn't send, oldest first, each with its age and the command
                            that sends it: a run's text (briefs/unsent-MODE.txt), a text-back reply that didn't go
                            (text-back sends it again by itself every few minutes for 12 hours), and texts held for
@@ -16,6 +19,7 @@
                            text masked (digits, the surname), so the audit never repeats what slipped.
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
@@ -26,7 +30,9 @@ import time
 import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import kit_lock  # noqa: E402
 import kit_logs  # noqa: E402
+import kit_save  # noqa: E402
 
 DAYS_DEFAULT = 14
 
@@ -37,6 +43,58 @@ def kit_dir():
 
 def sent_log():
     return kit_dir() / ".install/textback/sent-texts.jsonl"
+
+
+def mark(text):
+    return hashlib.sha256(" ".join((text or "").split()).encode()).hexdigest()
+
+
+def _receipts_turn(ledger, wait):
+    return kit_lock.held(pathlib.Path(ledger).parent.parent / "tmp/locks/textback-sent.lock", kit_lock.limit(wait), "Kit's record of its texts")
+
+
+def receipt(ledger, text):
+    """OSError when it can't be written; the caller has sent the text by then, and says so its own way."""
+    ledger = pathlib.Path(ledger)
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+
+    def add():
+        with open(ledger, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": int(time.time()), "h": mark(text)}) + "\n")
+    try:
+        with _receipts_turn(ledger, 10):
+            add()
+    except kit_lock.Busy:                     # its turn didn't come: added all the same, since without it the text might be answered
+        add()
+
+
+def receipts(ledger, days=3):
+    ledger = pathlib.Path(ledger)
+    if not ledger.exists():
+        return set()
+    cutoff = time.time() - days * 86400
+
+    def look():
+        lines, keep, marks = ledger.read_text(encoding="utf-8", errors="replace").splitlines(), [], set()
+        for line in lines:
+            try:
+                row = json.loads(line)
+                if row.get("t", 0) >= cutoff:
+                    keep.append(line)
+                    marks.add(row.get("h"))
+            except (ValueError, AttributeError, TypeError):
+                continue
+        return lines, keep, marks
+    lines, keep, marks = look()
+    if len(keep) == len(lines):
+        return marks
+    try:
+        with _receipts_turn(ledger, 5):       # read again now it's ours: one may have been added meanwhile
+            lines, keep, marks = look()
+            kit_save.text(ledger, "\n".join(keep) + ("\n" if keep else ""))     # in one step (1.9.8): a stop halfway used to leave half the list of texts already answered
+    except OSError:                           # busy, or it can't be written: trimmed another time
+        kit_logs.note()
+    return marks
 
 
 def setting(key, default=""):
@@ -81,9 +139,13 @@ def _rewrite(add):
         except (kit_ledger.LedgerBusy, OSError):             # busy, or it couldn't be read just now: nothing in it is touched
             if add is not None:
                 fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".sent-texts-", suffix=".part")
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(json.dumps(add) + "\n")
-                os.replace(tmp, tmp[:-len(".part")] + WAITING)      # whole before a reader can see it
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        f.write(json.dumps(add) + "\n")
+                    os.replace(tmp, tmp[:-len(".part")] + WAITING)      # whole before a reader can see it
+                except OSError:
+                    os.unlink(tmp)                  # nothing reads or trims a .part, and it holds the text (1.10)
+                    raise
     except Exception:  # noqa: BLE001 - keeping a copy never stops a text
         kit_logs.note()
         pass
@@ -110,10 +172,7 @@ def _rewrite_held(path, add):
             return
         path.parent.mkdir(parents=True, exist_ok=True)
         cutoff = time.time() - keep_days() * 86400
-        once = {}                            # one that couldn't be taken away last time is here twice: it's the same text
-        for r in _must_read(path) + held:
-            once.setdefault(r.get("id") or (r.get("t"), r.get("source"), r["text"]), r)
-        rows = sorted(once.values(), key=lambda r: r.get("t", 0))
+        rows = sorted(_once(_must_read(path) + held), key=lambda r: r.get("t", 0))
         keep = [r for r in rows if r.get("t", 0) >= cutoff]
         if add is None and len(keep) == len(rows) and not waited:
             return
@@ -134,6 +193,14 @@ def _rewrite_held(path, add):
     finally:
         if tmp and os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def _once(rows):
+    """Each text once: one whose waiting file couldn't be taken away is in the log too, and it's the same text."""
+    once = {}
+    for r in rows:
+        once.setdefault(r.get("id") or (r.get("t"), r.get("source"), r["text"]), r)
+    return list(once.values())
 
 
 def _must_read(path):
@@ -172,7 +239,7 @@ def _read(path):
 def sent(days=7):
     expire()
     cutoff = time.time() - days * 86400
-    rows = _read(sent_log()) + [r for w in _waiting(sent_log()) for r in _read(w)]
+    rows = _once(_read(sent_log()) + [r for w in _waiting(sent_log()) for r in _read(w)])
     return [r for r in sorted(rows, key=lambda r: r.get("t", 0)) if r.get("t", 0) >= cutoff]
 
 

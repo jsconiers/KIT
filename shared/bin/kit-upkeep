@@ -294,6 +294,8 @@ def cmd_due(args):
                                 if r["due"] and r["due"] >= today() else f"{today():%d-%b-%Y}"],
                                capture_output=True, text=True, timeout=60, env=dict(os.environ, KIT_DIR=str(KIT)))
             added += p.returncode == 0
+            if p.returncode:
+                print(f"{PROG}: {r['task']} couldn't go on the to-do list: {(p.stderr or p.stdout).strip()[:200]}", file=sys.stderr)
     if args.brief:
         if rows:
             names = ", ".join(r["task"] for r in rows[:4]) + (f", and {len(rows) - 4} more" if len(rows) > 4 else "")

@@ -87,6 +87,7 @@ import sys
 import tempfile
 import zipfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where the one-step save is (1.9.9)
+import kit_args  # noqa: E402
 import kit_save  # noqa: E402
 
 HOME = pathlib.Path.home()
@@ -801,7 +802,7 @@ def _stops_here(args, zpath, info, state):
             return 1
         if not answer:
             print("Nothing changed.")
-            return 0
+            return kit_args.NO
     return None
 
 
@@ -843,6 +844,7 @@ def _installed(final, zpath, digest, info, have_v):
         print(f"\nkit-update: the installer failed (exit {rc}). The release stays in {final}; fix the "
               "problem it names, then run kit-update --zip again.")
         return rc
+    settled()
     record_zip(zpath, digest, info)
     show_kit_md()
     removed = prune(final)
@@ -953,40 +955,39 @@ def shapes(do):
 
 
 def cut_off():
-    """A line about an update whose files were being written when everything stopped (a power cut: any other stop puts them back
+    """A line about an update that was cut off, or whose files were being put back (a power cut: any other stop puts them back
     itself, 1.9.7), or ""."""
+    return unfinished()["said"]
+
+
+def unfinished():
+    """kit_updating's answer about an update that stopped part-way. Quiet: a question asked on the way to something else never stops it."""
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     try:
+        import kit_updating
+        return kit_updating.state(KIT)
+    except Exception:           # noqa: BLE001 - quiet: as above
+        return {"step": "", "name": "", "said": ""}
+
+
+def settled():
+    """The whole installer has just put every file of a version in, so a targeted update that was cut off before it isn't half done any more."""
+    try:
         import kit_targeted as kt
-        got = kt.cut_off(KIT)
-    except Exception:           # noqa: BLE001 - quiet: a question asked on the way to something else never stops it
-        return ""
-    if not got:
-        try:
-            name = kt.back_cut_off(KIT)
-        except Exception:       # noqa: BLE001 - quiet: the question is only which update; the message goes without its name
-            name = ""
-        return (f"Putting an update's files back was stopped part-way, so some are the older version's and some the newer's. To finish putting them back: kit-update --files-back {name}"
-                if name else "")
-    name, new, old = got
-    if new and not old:                       # 1.9.10 (W23): stopped after the last file and before the version record
-        return (f"An update was stopped after its files were written and before it was recorded: every file is the new version's, and Kit's record still names the old one. "
-                f"To finish it: kit-update --files --apply. To put the files back instead: kit-update --files-back {name}")
-    if new is None:
-        return f"An update was stopped while its files were being written, and its own list ({name}) can't be read. Run the update again: kit-update --files --apply"
-    if not new:
-        return "An update was stopped as it began writing its files; none of them is in place, and Kit is whole. Run it again when you're ready: kit-update --files --apply"
-    return (f"An update was stopped while its files were being written: {new} {'is' if new == 1 else 'are'} the new version's and {old} {'is' if old == 1 else 'are'} still the "
-            f"old one's, so Kit is two versions side by side. To put {'it' if new == 1 else 'them'} back: kit-update --files-back {name}. To finish it instead: kit-update --files --apply")
+        kt.unmark(KIT)
+        kt.back_unmark(KIT)
+    except ImportError:
+        pass
 
 
 def targeted(args):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_targeted as kt
+    import kit_updating
     import kit_runs
-    busy = kit_runs.going(INSTALL.parent)
-    if cut_off() and args.files_back is None:
-        print("kit-update: " + cut_off() + "\n")
+    busy, cut = kit_runs.going(INSTALL.parent), unfinished()
+    if cut["said"] and args.files_back is None:
+        print("kit-update: " + cut["said"] + "\n")
     settings, manifest = HOME / ".claude/settings.json", INSTALL / "manifest.json"
 
     def say_rules(shared):
@@ -1001,36 +1002,7 @@ def targeted(args):
             print("Once you've read them: kit-update --files --rules --yes")
         return got
     if args.files_back is not None:
-        import kit_formats
-        try:                                    # the update asked for, whole, before a record is touched (1.9.3)
-            root, kept, _todo, _left = kt.look_back(KIT, args.files_back or None)
-            n = kit_formats.before(KIT, kt.version_in(KIT, root, kept))
-        except (kt.Stop, kit_formats.Fail) as e:
-            print(f"kit-update: {e}. Nothing was put back.")
-            return 1
-        try:                                    # then the records, by the Kit that knows how
-            for s, _way, files, gone in kit_formats.move(KIT, n, True):
-                print(f"Records: step {s.number} undone ({s.about}, {len(files)} files)" + (f"; couldn't be carried back: {', '.join(gone)}" if gone else ""))
-        except (OSError, ValueError, kit_formats.Fail) as e:
-            print(f"kit-update: the records' shapes: {e}. No file was put back.")
-            return 1
-        try:
-            name, left = kt.put_back(KIT, root.name)
-        except (kt.Stop, OSError) as e:
-            print(f"kit-update: {e}")
-            try:
-                kit_formats.move(KIT, None, True)
-            except (OSError, ValueError, kit_formats.Fail) as e2:
-                print(f"kit-update: and the records are still in the older shape ({e2}): kit-formats up --yes")
-            return 1
-        kt.unmark(KIT)                          # an update that was cut off is whole again, the old way round
-        if left:                                # 1.9.10 (X10): not "back as they were" when a file you changed since was kept
-            print(f"kit-update: {name} was put back except for {len(left)} file{'s' if len(left) != 1 else ''} changed since it, which {'were' if len(left) != 1 else 'was'} kept as "
-                  f"{'they are' if len(left) != 1 else 'it is'}: {', '.join(left)}. Kit may be two versions side by side; look at {'each' if len(left) != 1 else 'it'} before relying on it.")
-            return 4
-        print(f"kit-update: {name}'s files are back as they were.")
-        print("The version record went back with them.")
-        return 0
+        return kit_updating.back(KIT, args.files_back)
     if args.rules:
         got = say_rules(INSTALL / "shared")
         if not got or not (got["added"] or got["retired"]):
@@ -1052,6 +1024,20 @@ def targeted(args):
     print(f"kit-update: {detail}")
     if action == "stop":
         return 1
+    if args.apply and cut["name"]:              # one that was cut off is started again whole, never finished from where it stopped (1.10)
+        if busy:
+            print("kit-update: one of Kit's runs is going; try again when it's done")
+            return 1
+        if not args.yes:
+            answer = ask("Put back what the update that was cut off had written, and start it again?")
+            if not answer:
+                print("kit-update: no one at the keyboard to confirm; use --yes" if answer is None else "Nothing changed.")
+                return 1 if answer is None else kit_args.NO
+        rc = kit_updating.back(KIT, cut["name"])
+        if rc not in (0, 4):
+            return rc
+        action, detail = _moving()
+        print(f"kit-update: starting it again. {detail[:1].upper()}{detail[1:]}")
     ref = "origin/main" if action in ("fast-forward", "landed") else "HEAD"
     v = installed_version()
     base = (v.get("commit") or "").strip()
@@ -1060,7 +1046,14 @@ def targeted(args):
               "release's. Use kit-update --apply this once")
         return 1
     if git("rev-parse", ref) == base:
+        if cut["name"]:
+            print("kit-update: the version record couldn't be put back, so the update can't be started again. The whole installer mends it: kit-update --reinstall" if args.apply else "Nothing changed.")
+            return 1 if args.apply else 0
         print("kit-update: nothing to copy")
+        import kit_firstrun
+        kept = kit_firstrun.stay(KIT) if args.apply else ""
+        if kept:
+            print(f"kit-update: Kit {kept} stays; it isn't going back any more")
         return shapes(args.apply)
     if install_state(ref)[0] == "newer":
         print("kit-update: the install is newer than the clone. kit-update --losing VERSION says what going back would lose")
@@ -1096,10 +1089,8 @@ def targeted(args):
         answer = ask("Copy these files?")
         if not answer:
             print("kit-update: no one at the keyboard to confirm; use --yes" if answer is None else "Nothing changed.")
-            return 1 if answer is None else 0
+            return 1 if answer is None else kit_args.NO
     pre_snapshot()
-    import kit_version
-    before = kit_version.inventory(INSTALL)
     where = git("rev-parse", "HEAD")
     if ref != "HEAD":
         if action == "landed":
@@ -1111,27 +1102,18 @@ def targeted(args):
         kit_undo.none()                 # the update keeps its own copies, all of them together (--files-back)
     except ImportError:
         pass
-    record = INSTALL / "VERSION.json"
-    rows.append({"path": "", "to": str(record), "kind": "record", "had": kt.sha(kt.read(record)), "new": kt.read(record),
-                 "exec": False, "what": "copy", "why": ""})
     try:
-        done = kt.apply(rows, KIT, hold=True)
+        done = kit_updating.install(KIT, HOME, REPO, rows, IS_WIN)
     except kt.Stop as e:
         git("reset", "--quiet", "--hard", where)
         print(f"kit-update: {e}")
         return 1
-    prev, cur = kit_version.record(REPO, INSTALL)
-    kt.settle(KIT, done["backup"], record)
-    notes = kit_version.write_release_notes(KIT, REPO, prev, cur, before, kit_version.inventory(INSTALL))
-    new = [n for n in kit_version.inventory(INSTALL)["commands"] if n not in before["commands"]]
-    made, other = kt.links(KIT, HOME, new, done["backup"]) if not IS_WIN else ([], [])
-    kt.prune(KIT)
-    import kit_firstrun
-    kit_firstrun.note(KIT, cur["version"], prev.get("version"), done["backup"])      # its first morning or weekly run is looked at
-    kt.unmark(KIT)                              # 1.9.10 (W23): the note that an update is under way stays until it's recorded, not only until its files are written
-    print(f"\nkit-update: Kit {prev.get('version')} -> {cur['version']} ({cur['commit'][:7]}): {done['done'] - 1} files"
+    prev, cur, made, other = done["prev"], done["cur"], done["made"], done["other"]
+    print(f"\nkit-update: Kit {prev.get('version')} -> {cur['version']} ({cur['commit'][:7]}): {done['done']} files"
           + (f"; new commands: {', '.join(made)}" if made else "") + (f"; not linked, since something else has the name: {', '.join(other)}" if other else ""))
-    if notes:
+    if done["failed"]:
+        print("kit-update: couldn't be linked into ~/.local/bin, so they run only by their full path until kit-update --reinstall: " + ", ".join(done["failed"]))
+    if done["notes"]:
         print("The next morning brief lists what changed (briefs/kit-release-notes.md).")
     rc = shapes(True)                           # numbered data changes (1.9.3)
     say_rules(INSTALL / "shared")
@@ -1160,7 +1142,9 @@ def first_run(mode):
         return 0
 
     def back(name):
-        r = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--files-back", name], capture_output=True, encoding="utf-8", errors="replace")
+        import kit_updating
+        r = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--files-back", name], capture_output=True, encoding="utf-8", errors="replace",
+                           env=dict(os.environ, **{kit_updating.UNDOING: "1"}))
         return r.returncode == 0, " ".join((r.stdout + r.stderr).split())[-400:]
 
     def lost(was):
@@ -1251,6 +1235,8 @@ def main(argv):
     if args.reinstall:
         args.apply = True
 
+    if cut_off():
+        print("kit-update: " + cut_off() + "\n")
     action, detail = plan()
     print(f"kit-update: {detail}")
     if action == "stop":
@@ -1284,7 +1270,7 @@ def main(argv):
             return 1
         if not answer:
             print("Nothing changed.")
-            return 0
+            return kit_args.NO
 
     pre_snapshot()
     backup = None
@@ -1314,6 +1300,7 @@ def main(argv):
             print(f"\nkit-update: the installer failed (exit {rc}). The clone didn't move; fix the problem "
                   f"it names, then run kit-update --apply again.")
         return rc
+    settled()
     show_kit_md()
     v = installed_version()
     prev = v.get("previous") or {}

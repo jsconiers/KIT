@@ -6,7 +6,8 @@
               have it and as it would be, and both answers are kept. Nothing you see, get by text, or have saved changes
 
   inputs(kit, *prompts)            the files a prompt names, and the pieces of the brief Kit wrote for it
-  mirror(kit, to, changes)         Kit's records without its confidential folders, for the desks to run in, with CHANGES in the config
+  mirror(kit, to, changes, skipped)   Kit's records without its confidential folders, for the desks to run in, with CHANGES in the config;
+                                   SKIPPED is given each file left out for its size, and why
   readers(key, shared)             the brief's desks that read a setting
   diff(old, new)                   {"only_now", "only_new", "sections", "words"}
 
@@ -40,7 +41,18 @@ connector, even where the steps above say to. Where a step needs one of those, u
 the brief itself, whole, as your answer and nothing else."""
 
 
-def inputs(kit, *prompts):
+def _mb(n):
+    return f"{n / 1_000_000:,.0f} MB"
+
+
+def left_out(skipped):
+    """A line for the files a copy went without, or ""."""
+    if not skipped:
+        return ""
+    return (f"{len(skipped)} file{'s' if len(skipped) != 1 else ''} left out of the copies for size: " + ", ".join(f"{f} ({why})" for f, why in skipped[:3]) + (f", and {len(skipped) - 3} more" if len(skipped) > 3 else ""))
+
+
+def inputs(kit, *prompts, skipped=None):
     kit = pathlib.Path(kit)
     found = {"KIT.md", "QUEUE.md", "STATUS.md"}
     for t in prompts:
@@ -51,9 +63,11 @@ def inputs(kit, *prompts):
     out = []
     for rel in sorted(found):
         p = kit / rel
-        if p.is_file() and not p.is_symlink() and p.stat().st_size <= MAX_FILE and \
-                not any(rel == d or rel.startswith(d + "/") for d in kit_audience.closed_to(CLOSED, kit) if d != ".install"):
-            out.append(rel)
+        if p.is_file() and not p.is_symlink() and not any(rel == d or rel.startswith(d + "/") for d in kit_audience.closed_to(CLOSED, kit) if d != ".install"):
+            if p.stat().st_size <= MAX_FILE:
+                out.append(rel)
+            elif skipped is not None:
+                skipped.append((rel, f"{_mb(p.stat().st_size)}, and {_mb(MAX_FILE)} is the most for one"))
     return out
 
 
@@ -146,7 +160,8 @@ def set_config(text, changes):
     return text
 
 
-def mirror(kit, to, changes=None):
+def mirror(kit, to, changes=None, skipped=None):
+    skipped = [] if skipped is None else skipped
     kit, to = pathlib.Path(kit), pathlib.Path(to)
     size, shut = 0, kit_audience.closed_to(CLOSED, kit)
     for base, dirs, files in os.walk(kit):
@@ -158,12 +173,16 @@ def mirror(kit, to, changes=None):
             p = pathlib.Path(base) / f
             if p.is_symlink() or f == ".DS_Store":
                 continue
-            n = p.stat().st_size
-            size += n
-            if n > MAX_FILE or size > MAX_ALL:
-                continue
-            (to / rel).mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, to / rel / f)
+            try:
+                n = p.stat().st_size
+                if n > MAX_FILE or size + n > MAX_ALL:    # 1.10: only what's copied counts toward the whole
+                    skipped.append(((rel / f).as_posix(), f"{_mb(n)}, and {_mb(MAX_FILE)} is the most for one" if n > MAX_FILE else f"the copy already holds {_mb(size)}"))
+                    continue
+                (to / rel).mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, to / rel / f)
+                size += n
+            except FileNotFoundError:
+                continue                                  # another command took it away meanwhile
     for sub in ("cache", "state", "actions"):
         if (kit / ".install" / sub).is_dir():
             shutil.copytree(kit / ".install" / sub, to / ".install" / sub, dirs_exist_ok=True,
@@ -187,6 +206,14 @@ def readers(key, shared=None):
     return out
 
 
+STOPPED = re.compile(r"\(it (?:stopped: exit -?\d+|didn't run: \w+)\)")
+
+
+def both_stopped(a, b):
+    """Whether two answers are only that the desk failed, both times: nothing was compared (1.10)."""
+    return bool(STOPPED.fullmatch(a or "") and STOPPED.fullmatch(b or ""))
+
+
 def ask_desks(names, box, mode="morning", shared=None):
     """{desk: what it says} in a mirror, for the desks named."""
     value, out = kit_producers.reader(box), {}
@@ -201,7 +228,7 @@ def ask_desks(names, box, mode="morning", shared=None):
         try:
             r = subprocess.run([sys.executable, str(pathlib.Path(shared or SHARED) / "bin" / run[0]), *run[1:]], capture_output=True,
                                text=True, encoding="utf-8", errors="replace", timeout=kit_producers.seconds(p, value), env=env, cwd=str(box))
-            out[n] = r.stdout.strip().replace(str(box), "~/Claude/Agents/kit") if r.returncode == 0 or p.keep else f"(it stopped: exit {r.returncode})"
+            out[n] = r.stdout.strip().replace(str(box), "~/Claude/Agents/kit") if r.returncode == 0 or p.keep and r.stdout.strip() else f"(it stopped: exit {r.returncode})"
         except (OSError, subprocess.SubprocessError) as e:
             out[n] = f"(it didn't run: {type(e).__name__})"
     return out

@@ -262,7 +262,7 @@ try {
     }
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not $userPath) { $userPath = "" }
-    if ($userPath -notlike "*$binDir*") {
+    if (($userPath -split ";" | ForEach-Object { $_.Trim().TrimEnd("\") }) -notcontains $binDir.TrimEnd("\")) {   # a whole entry, not part of a longer one (1.10)
         [Environment]::SetEnvironmentVariable("Path", ($userPath.TrimEnd(";") + ";" + $binDir).TrimStart(";"), "User")
         Write-Host "install: added $binDir to your user PATH (open a new shell to pick it up)."
     }
@@ -283,7 +283,8 @@ if (-not (Test-Path "Registry::HKEY_CLASSES_ROOT\Outlook.Application")) {
 # reporting success. One more repair pass if anything's wrong, then stop with the details.
 $check = Test-KitAccess $kitHome
 if ($check.Problems.Count -gt 0) {
-    $null = Protect-KitFolder $kitHome
+    $problem = Protect-KitFolder $kitHome
+    if ($problem) { Write-Host "install: $problem" }
     $check = Test-KitAccess $kitHome
 }
 if ($check.Problems.Count -gt 0) {

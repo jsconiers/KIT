@@ -109,12 +109,12 @@ def mail_owed(inbox, sent, me, owner, base):
         if k in sent_after and sent_after[k] > m["when"]:
             continue                                         # you replied after it
         age = (base - m["when"].date()).days
-        out.append({"who": name_of(frm), "kind": "mail", "subject": kd.clip(m["subject"] or "(no subject)", 70),
-                    "ask": kd.clip(ask, 90), "when": m["when"].date().isoformat(), "age": max(age, 0)})
+        out.append((k, {"who": name_of(frm), "kind": "mail", "subject": kd.clip(m["subject"] or "(no subject)", 70),
+                    "ask": kd.clip(ask, 90), "when": m["when"].date().isoformat(), "age": max(age, 0)}))
     # one entry per thread: the newest unanswered message in it, aged from the oldest
     threads = {}
-    for r in sorted(out, key=lambda r: r["when"]):
-        key = (r["who"].lower(), kd.norm_subject(r["subject"]))
+    for subj, r in sorted(out, key=lambda x: x[1]["when"]):
+        key = (r["who"].lower(), subj)        # the whole subject: cut to 70, "Re: ..." and its first message differed (1.10.0)
         if key in threads:
             threads[key].update({"ask": r["ask"], "subject": r["subject"]})
         else:

@@ -116,8 +116,7 @@ def analyse(path, funcs, cats):
             st = STATUS.get(r["status_raw"].strip("*` ").lower())
             if st is None:
                 bad.append({"id": r["id"], "line": r["line"], "status": r["status_raw"]})
-                st = "blank"
-                blanks.append(r["id"])
+                st = "blank"                               # not counted as coverage; listed with its own problem, not as left blank
         per[fn][st] += 1
         cat_status[r["id"]] = st
         if st in ("no", "partial"):

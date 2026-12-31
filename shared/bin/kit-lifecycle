@@ -55,6 +55,11 @@ production records whose names look like dev, QA, test, UAT, or staging (inferre
 It never reaches outside this computer: no EOL website or API is called, so the inventory never
 leaves. It writes no verdicts: the planner recommends invest, maintain, migrate, or retire with the
 lifecycle review template, and the roles in future-tech.md decide.
+
+The cost of keeping both (1.10):
+  kit-lifecycle overlap "OLD" --with "NEW" --from DAY --cost "licences 1200 a month" [--cost "support 18000 a year"]...
+        keeps it beside the old service on the retire list
+  kit-lifecycle overlap ["OLD"] [--json]    month by month, what the overlap costs, and what's in the way of its end
 """
 import argparse
 import csv
@@ -184,7 +189,10 @@ def os_aliases(radar):
     m = dict(OS_ALIASES)
     f = radar / "os-aliases.json" if radar else None
     if f and f.exists():
-        m.update({kr.norm(k): v for k, v in json.loads(f.read_text(encoding="utf-8-sig")).items()})
+        try:
+            m.update({kr.norm(k): str(v) for k, v in json.loads(f.read_text(encoding="utf-8-sig")).items()})
+        except (ValueError, AttributeError, OSError) as e:
+            raise ValueError(f"{f} should be a list of names and what they stand for, in JSON ({e})") from None
     return m
 
 
@@ -379,7 +387,7 @@ def find_inventory(radar):
 
 
 def main(argv):
-    new = {"standards": "kit_archdocs.cmd_standards", "retire": "kit_archsys.cmd_retire", "used": "kit_archlists.cmd_used", "unused": "kit_archlists.cmd_unused",
+    new = {"standards": "kit_archdocs.cmd_standards", "retire": "kit_archsys.cmd_retire", "overlap": "kit_closedown.cmd_overlap", "used": "kit_archlists.cmd_used", "unused": "kit_archlists.cmd_unused",
            "reports": "kit_archrecords.cmd_reports"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
@@ -447,7 +455,12 @@ def do_import(a, radar, today):
               file=sys.stderr)
         return 1
     try:
-        doc = import_export(src, os_aliases(radar), a.source, today)
+        known = os_aliases(radar)
+    except ValueError as e:
+        print(f"kit-lifecycle: {e}", file=sys.stderr)
+        return 2
+    try:
+        doc = import_export(src, known, a.source, today)
     except (ValueError, OSError, csv.Error, AttributeError, TypeError) as e:
         print(f"kit-lifecycle: couldn't read the export: {e}", file=sys.stderr)
         return 2

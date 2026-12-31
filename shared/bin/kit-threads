@@ -15,6 +15,14 @@ the answers side by side, says where they conflict and who decides, and keeps th
   kit-threads no "THE REQUEST" --why "THE REASON YOU GAVE" [--to WHO] [--on DAY] | no | no like "IT, IN NEW WORDS" | no N drop
                                             what you said no to (1.9.7), with the reason you gave. When it comes back in new words
                                             (no like, and every `new`), you see what you told them last time
+  kit-threads joined FILE|-                 who came on late and who dropped off, and the decisions a new person may have missed (1.10.0)
+  kit-threads woke FILE|- [--days 30] [--draft]
+                                            a quiet thread that's back (1.10.0): the last thing asked, the document still owed, and a
+                                            reply to start from; --draft saves that
+  kit-threads copy FILE|- [--write]         a forwarded chain as a reading copy (1.10.0): each paragraph once, with who wrote it and when
+  kit-threads told ["A" "B"] --sent FILE|- [--about "WORDS"]
+                                            two people you told different dates or owners, in your sent mail (kitmail sent-dump), side by
+                                            side (1.10.0). Exit 1 when there are any
   kit-threads brief                         the brief's lines: counts only
   kit-threads drop N
 
@@ -122,7 +130,8 @@ def cmd_settle(argv):
     close(r)
     desk.save(DATA, d, PROG)
     tell, left = off(r), [x["where"] for x in r["record"] if not x["done"]]
-    print("Settled." + (f" To tell: {', '.join(c['with'] for c in tell)} ({PROG} tell {r['id']} drafts it)." if tell else "") + (f" To record: {'; '.join(left)}." if left else ""))
+    print("Settled." + (f" To tell: {', '.join(c['with'] for c in tell)} ({PROG} tell {r['id']} drafts it)." if tell else "") + (f" To record: {'; '.join(left)}." if left else "")
+          + (" Nobody to tell and nothing to record, so it's closed." if r["closed"] else ""))
     return 0
 
 
@@ -188,6 +197,14 @@ def cmd_unanswered(argv):
     return kit_unanswered.cmd(argv)
 
 
+def more(name):
+    """1.10.0: four looks at a thread, or at what you sent (kit_threadmore)."""
+    def go(argv):
+        import kit_threadmore
+        return getattr(kit_threadmore, "cmd_" + name)(argv)
+    return go
+
+
 def cmd_no(argv):
     import kit_day_more
     return kit_day_more.cmd_no(argv)
@@ -217,4 +234,5 @@ if __name__ == "__main__":
     if args and args[0].isdigit():
         args = ["show"] + args
     sys.exit(desk.run(PROG, __doc__, {"new": cmd_new, "link": cmd_link, "show": cmd_show, "settle": cmd_settle, "recorded": cmd_recorded, "tell": cmd_tell,
-                                      "brief": cmd_brief, "drop": cmd_drop, "unanswered": cmd_unanswered, "no": cmd_no}, cmd_list, args))
+                                      "brief": cmd_brief, "drop": cmd_drop, "unanswered": cmd_unanswered, "no": cmd_no,
+                                      "joined": more("joined"), "woke": more("woke"), "copy": more("copy"), "told": more("told")}, cmd_list, args))

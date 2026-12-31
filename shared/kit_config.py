@@ -565,14 +565,20 @@ def restore(kit, sid, include_permissions=False, commit=True):
         return {"ok": True, "message": f"Nothing to restore: the configuration already matches {sid}.",
                 "before": None, "written": [], "diff": plan["diff"]}
     before = snapshot(kit, note=f"before restoring {sid}", prune_after=False)
-    written = []
-    for rel, path, old, new in plan["changes"]:
-        kit_save.text(path, new, kit_save.mode_of(path))
-        written.append(rel)
-    if plan["permissions"]:
-        p = claude_settings_path()
-        kit_save.text(p, json.dumps(plan["permissions"][1], indent=2, ensure_ascii=False) + "\n", kit_save.mode_of(p))
-        written.append(PERMS)
+    written, at = [], ""
+    try:
+        for rel, path, old, new in plan["changes"]:
+            at = rel
+            kit_save.text(path, new, kit_save.mode_of(path))
+            written.append(rel)
+        if plan["permissions"]:
+            p, at = claude_settings_path(), PERMS
+            kit_save.text(p, json.dumps(plan["permissions"][1], indent=2, ensure_ascii=False) + "\n", kit_save.mode_of(p))
+            written.append(PERMS)
+    except OSError as e:                                  # half restored: say which half, and the way back (1.10)
+        _log(kit, f"stopped restoring {sid} at {at} ({e.strerror or type(e).__name__}): {', '.join(written) or 'nothing'} written (undo: kit-config restore {before['id']})")
+        raise Error(f"{at} couldn't be written ({e.strerror or type(e).__name__}), so restoring {sid} stopped there. "
+                    + (f"Written already: {', '.join(written)}. kit-config restore {before['id']} puts back what was there before." if written else "Nothing was changed."))
     commits = 0
     if commit:
         for rel in written:

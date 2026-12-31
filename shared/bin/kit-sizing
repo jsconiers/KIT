@@ -12,6 +12,12 @@ headroom. Every per-unit assumption (requests one vCPU handles, memory per vCPU,
 replicas per tier) is listed in the output and can be overridden by name. Results come as low,
 likely, and high. This is rough-order sizing for early design and the cost estimator, not capacity
 planning; test with real load before committing to numbers.
+
+A capacity review's own figures (1.10); each only reads:
+  kit-sizing units DOCUMENT [DOCUMENT ...] [--in second|minute|hour|day] [--json]
+        every quantity by the second, minute, hour, or day, in one unit beside the original words
+  kit-sizing loads DOCUMENT [DOCUMENT ...] [--json]
+        which load figures are a peak and which an average, over what window, and where one is set against the other (exit 1)
 """
 import argparse
 import json
@@ -63,6 +69,12 @@ def parse(pairs, file):
     for k, v in given.items():
         if k not in INPUTS:
             raise SystemExit(f"kit-sizing: unknown input {k!r} (see --keys)")
+        try:
+            whole = not isinstance(INPUTS[k][0], int) or float(v) == int(float(v))
+        except (TypeError, ValueError, OverflowError):
+            raise SystemExit(f"kit-sizing: {k} takes a number, not {v!r}") from None
+        if not whole:
+            raise SystemExit(f"kit-sizing: {k} takes a whole number, not {v}")
         vals[k] = type(INPUTS[k][0])(float(v)) if isinstance(INPUTS[k][0], int) else float(v)
     if int(vals["tier"]) not in TIERS:
         raise SystemExit("kit-sizing: tier must be 1, 2, or 3")
@@ -139,6 +151,11 @@ ROWS = [("Compute", [("Average load now (rps)", "avg_rps_now"), ("Average load a
 
 
 def main(argv):
+    if argv[:1] in (["units"], ["loads"]):    # 1.10: a capacity review's own figures
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_loadwords
+        return kit_desk.call("kit-sizing", kit_loadwords.cmd_units if argv[0] == "units" else kit_loadwords.cmd_loads, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-sizing", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pairs", nargs="*", help="key=value inputs")

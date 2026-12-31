@@ -267,8 +267,8 @@ def main(argv):
             words = sys.stdin.read() if argv[1:] == ["-"] else " ".join(argv[1:])
             if not words.strip():
                 raise Fail('kit-memo said "WHAT YOU SAID YOU\'D DO"')
-            _private(DIR / "said" / f"{kd.today().isoformat()}-{hashlib.sha256(words.encode()).hexdigest()[:6]}.txt", words.strip() + "\n")
-            f = max((DIR / "said").glob("*.txt"), key=lambda p: p.stat().st_mtime_ns)
+            f = DIR / "said" / f"{kd.today().isoformat()}-{hashlib.sha256(words.encode()).hexdigest()[:6]}.txt"
+            _private(f, words.strip() + "\n")
             d, added, trouble = read_new([str(f)])
             show_new(d, added)
             return 1 if trouble else 0

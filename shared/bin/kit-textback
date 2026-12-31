@@ -49,10 +49,12 @@ import pathlib
 import subprocess
 import sys
 import time
+import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_closed  # noqa: E402
 import kit_lock  # noqa: E402
+import kit_shown  # noqa: E402
 # Its parts (1.9.13): reading texts in, what one asks and whether it may, doing it, and sending the reply.
 import kit_textbase as base  # noqa: E402
 import kit_textdo as textdo  # noqa: E402
@@ -121,22 +123,27 @@ def answer(text, m, st, cfg, ctx):
         return
     late = time.time() - m.get("date", time.time())
     ctx.pop("held", None)
+    base.LISTED, base.SHOWING = {}, uuid.uuid4().hex          # what this answer lists counts as shown once it has gone (1.10.0)
     try:
         reply = handle(text, ctx)
     except Exception as e:  # noqa: BLE001
         reply = f"Something went wrong ({type(e).__name__}). Ask me in a session."
         base.log(f"error on {text[:60]!r}: {type(e).__name__}: {str(e)[:160]}")
+    word, listed, base.SHOWING, base.LISTED = base.SHOWING, base.LISTED, "", None
     if reply is None:
+        kit_shown.drop(word, base.KIT)
         return
+    kept = {**({"shown": word} if kit_shown.holds(word, base.KIT) else {}), **({"listed": listed} if listed else {})}
     if late > 600:
         reply = f"(Your text from {dt.datetime.fromtimestamp(m['date']):%H:%M}) " + reply
     sent = textout.deliver(reply, st, cfg)
     if sent:
+        textout.settle(st, kept)
         textout.clear_held(ctx.get("held"))
     if not sent:   # kept, finished, for the next polls to send; its command isn't run again
         st.setdefault("unsent", []).append({"reply": reply, "text": text[:80], "asked": m.get("date", time.time()),
                                             "first": time.time(), "last": time.time(), "tries": 1,
-                                            **({"held": ctx["held"]} if ctx.get("held") else {})})
+                                            **({"held": ctx["held"]} if ctx.get("held") else {}), **kept, **({"maybe": True} if textout.UNSURE[0] else {})})
     st["last_answer"] = {"time": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "text": text[:80],
                          "reply": (sent or reply)[:120], "sent": bool(sent)}
     if not sent:
@@ -234,7 +241,11 @@ def main(argv):
         except ValueError:
             print("kit-textback propose: the arguments aren't JSON", file=sys.stderr)
             return 2
-        print(textrules.propose(argv[1], payload, argv[3]))
+        try:
+            print(textrules.propose(argv[1], payload, argv[3]))
+        except OSError as e:                  # its turn never came, or it couldn't be saved: no code goes out that won't work (1.10.0)
+            print(f"kit-textback propose: the request couldn't be kept, so there's no code for it: {e}", file=sys.stderr)
+            return 1
         return 0
     if cmd == "log":
         n = int(argv[1]) if len(argv) > 1 and argv[1].isdigit() else 20

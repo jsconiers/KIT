@@ -34,7 +34,7 @@ def find(name, explicit=None, env=None):
 def render(text, values, label="template"):
     """Fill $placeholders from values. Unknown placeholders stay as they are, and the ones the
     template leaves out are reported, so a customized template can't fail silently."""
-    used = set(re.findall(r"\$(?:\{)?([A-Za-z_][A-Za-z0-9_]*)", text))
+    used = set(re.findall(r"\$(?:\{)?([A-Za-z_][A-Za-z0-9_]*)", text.replace("$$", "")))      # $$ is a plain dollar sign (1.10)
     missing = sorted(k for k in values if k not in used)
     unknown = sorted(k for k in used if k not in values)
     if missing:

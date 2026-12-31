@@ -279,6 +279,14 @@ def last_line(out):
     return lines[-1][:110] if lines else ""
 
 
+def skips_in(out):
+    """[("" or " (all of it)", the skip)] of what a test printed. A skip starts with "skip"; "ok   skipped jobs are listed" is a check that
+    passed (1.10, R51). One that's the last thing a test printed, with no check before it, is the whole test's."""
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    whole = bool(lines) and re.match(r"skip\b", lines[-1]) and not any(re.match(r"(?:ok|FAIL)\b", ln) for ln in lines)
+    return [(" (all of it)" if whole else "", " ".join(ln.split())) for ln in lines if re.match(r"skip\b", ln)]
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--jobs", type=int, default=max(2, min(6, (os.cpu_count() or 2))))
@@ -357,7 +365,7 @@ def main(argv):
         lines = out.strip().splitlines()
         shown = [ln for ln in lines if ln.startswith(("FAIL", "Traceback", "  File", "Error", "E ")) or "Error" in ln]
         print("\n".join((shown or lines)[-60:]))
-    skipped = [(name, " ".join(ln.split())) for name, _rc, out, _ in sorted(results) for ln in out.splitlines() if re.match(r"(?:skip\b|ok +skipped\b)", ln)]
+    skipped = [(name + mark, said) for name, _rc, out, _ in sorted(results) for mark, said in skips_in(out)]
     print("\nWhat was skipped:" + ("" if skipped else " nothing"))              # skips.py seen reads these (1.9.13)
     for name, said in skipped:
         print(f"SKIPPED {name}: {said[:200]}")

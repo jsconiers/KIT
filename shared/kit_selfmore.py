@@ -146,7 +146,7 @@ def cmd_firstmonth(argv):
             continue
         age = (t - dt.date.fromisoformat(first)).days
         rows.append({"name": n, "since": first, "days": age, "used": _used(dt.date.fromisoformat(first), t).get(n, 0),
-                     "errors": sum(r.get("n", 1) for r in noted if n in str(r.get("where", ""))), "put_back": sum(1 for w in undone if w == n), "ready": age >= 30})
+                     "errors": sum(r.get("n", 1) for r in noted if re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", str(r.get("where", "")))), "put_back": sum(1 for w in undone if w == n), "ready": age >= 30})
     ready = [r for r in rows if r["ready"]]
     if as_json:
         print(json.dumps(rows, indent=1))
@@ -323,7 +323,7 @@ def cmd_moved(argv):
             return False
 
     def under(p):
-        return any(os.path.normcase(str(p)).startswith(os.path.normcase(o)) for o in olds)
+        return any((os.path.normcase(str(p)) + os.sep).startswith(os.path.normcase(o).rstrip(os.sep) + os.sep) for o in olds)      # /Users/al isn't /Users/alex (1.10)
 
     def stale(s):
         """The paths in S that point at a Kit folder that isn't this one and isn't there (with --from: at the folder named). A path may
@@ -338,7 +338,7 @@ def cmd_moved(argv):
                 got += [b + rest for b, p in zip(begins, paths) if under(p)][:1]
             elif begins and not any(same(p) or there(p) for p in paths):
                 got.append(begins[-1] + rest)
-        return got + [o for o in olds if o in s and not any(o in g for g in got)]
+        return got + [o for o in olds if re.search(re.escape(o) + r"(?![A-Za-z0-9_.-])", s) and not any(o in g for g in got)]
 
     def shown(f):
         try:

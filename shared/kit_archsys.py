@@ -585,7 +585,9 @@ def cmd_duties(argv):
             raise desk.Fail(f"{prog} duties from FILE.csv (columns: service, duty, owner, backup)")
         p = pathlib.Path(argv[0]).expanduser()
         cols, rows = tool("kit-cmdb").read_csv(p.read_text(encoding="utf-8-sig", errors="replace"))
-        g = lambda r, *ks: next((r[k].strip() for x in ks for k in cols if x in k and r.get(k, "").strip()), "")  # noqa: E731
+        # A heading that is the word itself, then one that holds it (1.10): "service owner" isn't the service, nor "backup owner" the owner.
+        heads = lambda ks: [k for x in ks for k in cols if k == x] or [k for x in ks for k in cols if x in k]  # noqa: E731
+        g = lambda r, *ks: next((r[k].strip() for k in heads(ks) if r.get(k, "").strip()), "")  # noqa: E731
         d, n = desk.load(path, prog, {"rows": []}, True), 0
         for r in rows:
             s, t = g(r, "service", "system"), g(r, "duty", "task", "activity", "responsib")

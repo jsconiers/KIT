@@ -159,7 +159,7 @@ def locate(cand, root):
         if base and (base / name).is_file():
             return base / name
     if root and root.is_dir():
-        for hit in root.rglob(pathlib.Path(name).name):
+        for hit in sorted(root.rglob(pathlib.Path(name).name)):
             if hit.is_file():
                 return hit
     return None
@@ -247,7 +247,10 @@ def main(argv):
     ap.add_argument("--today", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.file:
-        demand = pathlib.Path(a.file).read_text(errors="ignore", encoding="utf-8")
+        try:
+            demand = pathlib.Path(a.file).read_text(errors="ignore", encoding="utf-8")
+        except OSError as e:
+            ap.error(f"can't read {a.file} ({e.strerror or e})")
     elif a.text:
         demand = " ".join(a.text)
     elif not sys.stdin.isatty():

@@ -526,7 +526,7 @@ def cmd_brief(argv):
     # The last day (a week for the weekly review), not counting the day a week ago: a Saturday's scan is in that
     # Saturday's review and not the next one's.
     since = (today() - dt.timedelta(days=7 if mode == "weekly" else 1)).isoformat()
-    ev = [e for e in d["events"] if e["date"] > since and e["what"] in ("new", "changed", "gone")]
+    ev = [e for e in d["events"] if e["date"] > since and e["what"] in ("new", "changed", "gone", "back")]
     lines = []
     by = {}
     for e in ev:
@@ -550,6 +550,9 @@ def cmd_brief(argv):
         gone = [e["tool"] for e in es if e["what"] == "gone"]
         if gone:
             lines.append(f"{server}: no longer offers {', '.join(gone[:6])}{', ...' if len(gone) > 6 else ''}")
+        back = [e["tool"] + (" (held)" if e.get("state") == "held" else "") for e in es if e["what"] == "back"]
+        if back:                              # 1.10.0
+            lines.append(f"{server}: offers {', '.join(back[:6])}{', ...' if len(back) > 6 else ''} again")
     skills = " or skills" if any(h.startswith("Skill(") for h in d["held"]) else ""
     if d["held"]:
         lines.append(f"{len(d['held'])} tool{'s' if len(d['held']) != 1 else ''}{skills} held from every unattended run: "

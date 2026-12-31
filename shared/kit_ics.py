@@ -313,7 +313,9 @@ class RuleZone(dt.tzinfo):
     def changes(self, year):
         """[(the wall time a part starts, by the clock before it, the part)] that may bear on a time in YEAR."""
         once = [(t, p) for p in self.parts for t in ([] if p["rule"].get("FREQ") else [p["start"]]) + p["rdates"]]
-        return once + [x for y in (year - 1, year, year + 1) for x in self.onsets(y)]
+        # A rule that ended before then still says where the clocks were left (1.10): its last two years are looked at as well.
+        ended = {p["until"].year - n for p in self.parts for n in (0, 1) if p["until"] is not None and p["until"].year < year}
+        return once + [x for y in sorted(ended | {year - 1, year, year + 1}) for x in self.onsets(y)]
 
     def part_at(self, wall, fold=0):
         """(offset, daylight) at a wall time. The clocks move by TO less FROM as a part starts: fold 0 is the time by the clock

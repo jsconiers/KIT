@@ -278,7 +278,8 @@ def check_expiry():
     if not tool.exists() or not (KIT / "expiry.json").exists():
         return
     try:
-        out = subprocess.run([_sys.executable, str(tool), "--check", "--health"], capture_output=True, text=True, timeout=180).stdout
+        r = subprocess.run([_sys.executable, str(tool), "--check", "--health"], capture_output=True, text=True, timeout=180)
+        out = r.stdout
     except subprocess.TimeoutExpired:
         add("warn", "Expiry list", "lookups timed out")
         return
@@ -290,7 +291,9 @@ def check_expiry():
         add("FAIL", "Expired", "; ".join(expired[:3]) + " (see: kit-expiry)")
     if soon:
         add("warn", "Expiring soon", "; ".join(soon[:3]) + " (see: kit-expiry)")
-    if not rows:
+    if not rows and r.returncode:                          # a list it couldn't read isn't one with nothing due (1.10)
+        add("warn", "Expiry list", "couldn't be checked (see: kit-expiry --check)")
+    elif not rows:
         add("ok", "Expiry list", "nothing expiring soon")
 
 
@@ -309,7 +312,10 @@ def check_textback():
     if st.get("access_problem"):
         add("warn", "Texting Kit", "KitMessages needs Full Disk Access (System Settings > Privacy & Security)")
         return
-    age = dt.datetime.now().timestamp() - st.get("last_check", 0)
+    if not isinstance(st.get("last_check"), (int, float)) or not st["last_check"]:      # it was said as millions of minutes ago (1.10)
+        add("warn", "Texting Kit", "hasn't run yet (see: kit-textback status)")
+        return
+    age = dt.datetime.now().timestamp() - st["last_check"]
     check(age < 900, "Texting Kit", "listening", f"no check for {int(age // 60)} min (see: kit-textback status)", "warn")
 
 
@@ -482,7 +488,7 @@ def check_offsite():
 
 def check_secrets():
     hits = []
-    targets = list(MEM.rglob("*.md")) + [KIT / "QUEUE.md", KIT / "STATUS.md"]
+    targets = sorted(MEM.rglob("*.md")) + [KIT / "QUEUE.md", KIT / "STATUS.md"]
     for f in targets:
         if not f.exists():
             continue

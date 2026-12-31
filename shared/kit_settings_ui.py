@@ -127,14 +127,14 @@ def review_projects(st):
     base = root / "artifacts" if root else None
     if not base or not base.is_dir():
         return {}
-    return {p.name: p for p in sorted(base.iterdir(), key=lambda x: x.name.lower())
+    return {p.name: p for p in sorted(base.iterdir(), key=lambda x: (x.name.lower(), x.name))
             if p.is_dir() and ((p / "drafts").is_dir() or (p / "reviews").is_dir())}
 
 
 def review_drafts(proj):
     d = proj / "drafts"
     files = [f for f in d.iterdir() if f.is_file() and f.suffix.lower() in DRAFT_EXT] if d.is_dir() else []
-    return sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)
+    return sorted(files, key=lambda f: (f.stat().st_mtime, f.name), reverse=True)
 
 
 def job_state(st):
@@ -193,7 +193,7 @@ def review_section(st):
                 links.append(("decisions", sc["decisions"]))
         except Exception as ex:  # noqa: BLE001
             head, cls, links = f"couldn't read the notes: {ex}", "bad", []
-        fb = sorted(proj.glob("feedback-v*.md"), key=lambda f: f.stat().st_mtime)
+        fb = sorted(proj.glob("feedback-v*.md"), key=lambda f: (f.stat().st_mtime, f.name))
         if fb:
             links.append((fb[-1].stem, str(fb[-1])))
         alink = " ".join(f'<a href="{e(note_link(st, proj, path))}" target="_blank" rel="noopener">{e(lbl)}</a>'

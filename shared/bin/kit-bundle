@@ -240,6 +240,10 @@ def for_copy(content, target, out):
     had = "docProps/custom.xml" in parts
     merged = merge_custom(parts.get("docProps/custom.xml"), ip.zip_read(target, "docProps/custom.xml"))
     if merged is not None:
+        theirs = ip.zip_read(target, "docProps/custom.xml") or b""      # 1.10: one file's properties under the other's addresses is a part Word can't read
+        if any(map(ip.kit_doctext.is_strict, parts.values())) != ip.kit_doctext.is_strict(theirs or merged) or not had and ip.kit_doctext.is_strict(theirs):
+            raise Blocked('SOURCE or this copy is saved as "Strict Open XML Document", so the copy\'s Document ID can\'t be carried over. In Word, save it as Word Document '
+                          "(.docx), then try again")
         parts["docProps/custom.xml"] = merged
         if not had:
             add_custom_part(parts)
@@ -536,10 +540,14 @@ def publish(pl):
             r["ok"] = False
             r["result"] = f"FAILED: {e}"
     shutil.rmtree(work, ignore_errors=True)
-    append_log(pl, rows)
+    unlogged = ""
+    try:
+        append_log(pl, rows)
+    except OSError as e:                      # the copies are written: say what's true of them, and that the log isn't (1.10.0)
+        unlogged = f". The publish log couldn't be written ({e.strerror or type(e).__name__}), so kit-bundle log won't show this one"
     at, not_at = [r["name"] for r in rows if r["ok"]], [r["name"] for r in rows if not r["ok"]]
     apart = f". The copies differ now: {', '.join(at)} {'is' if len(at) == 1 else 'are'} at {pl['version']}, and {', '.join(not_at)} didn't get it" if failed and at else ""
-    return (1 if failed else 0), f"{len(rows) - failed} of {len(rows)} published{apart}"
+    return (1 if failed or unlogged else 0), f"{len(rows) - failed} of {len(rows)} published{apart}{unlogged}"
 
 
 def append_log(pl, rows):
@@ -597,15 +605,29 @@ def cmd_check(a):
 
 
 def cmd_log(a):
+    recs, bad = [], 0
     try:
-        recs = [json.loads(ln) for ln in LOG.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    except (OSError, ValueError):
-        recs = []
+        lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        lines = []
+    except OSError as e:
+        print(f"{PROG}: the publish log can't be read ({e.strerror or type(e).__name__}): {LOG}", file=sys.stderr)
+        return 1
+    for ln in lines:
+        if ln.strip():
+            try:
+                rec = json.loads(ln)
+                rec["at"], rec["copies"], rec["source"], rec["version"]
+                recs.append(rec)
+            except (ValueError, KeyError, TypeError):      # one line cut short doesn't hide the rest (1.10.0)
+                bad += 1
+    if bad:
+        print(f"{PROG}: {bad} line{'s' if bad != 1 else ''} of the publish log can't be read and {'are' if bad != 1 else 'is'} left out: {LOG}", file=sys.stderr)
     recs = recs[-a.limit:]
     if a.json:
         print(json.dumps(recs, indent=2))
         return 0
-    if not recs:
+    if not recs and not bad:
         print("Nothing published yet.")
     for r in recs:
         good = sum(1 for c in r["copies"] if c["ok"])

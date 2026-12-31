@@ -1,10 +1,11 @@
 """kit_runs: the scheduled runs going now, from the locks they hold (1.9.3).
 
   state(run, limit)   ("going" | "ended" | "can't tell", why): the one answer to whether a run is going (1.9.7). It ended when its
-                  program is gone, when its lock is older than the runner's own limit (RUN_LOCK_STALE), or when the program with its
-                  number started after the run did. Each caller used to look at the number alone, so an old lock whose number had
+                  program is gone, when the program with its number started after the run did, or when its lock is older than the
+                  runner's own limit (RUN_LOCK_STALE) and that program isn't plainly the run: a clock put forward makes a run that has
+                  just begun look hours old, and a second one started beside it (1.10). Each caller used to look at the number alone, so an old lock whose number had
                   been given out again counted as a run going, and a missed run waited on nothing. The runners ask the same
-                  question (`kit_runs.py reused LOCK`), so what's called ended here is cleared by the next run
+                  question (`kit_runs.py reused LOCK`, and `held LOCK` of an old one), so what's called ended here is cleared by the next run
   going(kit)      [Run] going, or that can't be told, the one that started first first: .mode, .pid, .since (seconds), .shares,
                   .folder, .state, .why
   whose(run)      "" when the program with the run's number is the run (or something it's known to be), else why not: a number is given
@@ -90,6 +91,18 @@ def whose(run):
     return ""
 
 
+def _same(run, when, what):
+    """Whether the program with the run's number is plainly the run itself: one of Kit's runners, begun before the lock was taken."""
+    return when is not None and when <= run.since + SLACK and bool(re.search(r"\brun\.(?:sh|ps1)\b", what))
+
+
+def held(folder):
+    """True when the run that took a lock is plainly still going, however old the clock makes the lock (1.10): the runner asks it of one past
+    its limit. With any doubt it's False, and the old lock is cleared as it always was."""
+    run = Run(pathlib.Path(folder))
+    return bool(run.pid) and alive(run.pid) and _same(run, *_program(run.pid))
+
+
 def _locks(kit):
     logs = pathlib.Path(kit) / ".install/logs"
     return sorted((Run(p) for p in logs.glob(".run.lock*") if p.is_dir()), key=lambda r: r.since)
@@ -116,9 +129,9 @@ def state(run, limit=STALE):
         return ("going", "it hasn't written its number yet") if age <= 120 else ("ended", "it never wrote its number")
     if not alive(run.pid):
         return "ended", "its program is gone"
-    if age > limit:
-        return "ended", f"its lock is older than the runner's limit of {span(limit)}, so its number is another program's now"
     when, what = _program(run.pid)
+    if age > limit and not _same(run, when, what):
+        return "ended", f"its lock is older than the runner's limit of {span(limit)}, so its number is another program's now"
     if when is None:
         return "can't tell", "the computer won't say what the program with its number is"
     if when > run.since + SLACK:
@@ -174,4 +187,5 @@ def in_the_way(kit, mode):
 
 if __name__ == "__main__":
     import sys
-    sys.exit(0 if sys.argv[1:2] == ["reused"] and len(sys.argv) == 3 and reused(sys.argv[2]) else 1)
+    ask = {"reused": reused, "held": held}.get(sys.argv[1]) if len(sys.argv) == 3 else None
+    sys.exit(0 if ask and ask(sys.argv[2]) else 1)

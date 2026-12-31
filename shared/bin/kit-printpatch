@@ -489,6 +489,8 @@ def check(text):
     verdict = None
     if patch is not None and t["sha256"]:
         verdict = hashlib.sha256(patch).hexdigest() == t["sha256"]
+        if not verdict and t["ends"] is None and hashlib.sha256(patch[:-1]).hexdigest() == t["sha256"]:
+            patch, verdict = patch[:-1], True      # the cover's "Ends with a newline" line wasn't read, and it doesn't (1.10.0)
     return {"lines": total, "missing": missing, "rows": report, "pages": pages, "failed": len(failed),
             "bad_pages": len(bad_pages), "sha256": t["sha256"], "sha256_ok": verdict, "patch": patch}
 

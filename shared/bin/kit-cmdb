@@ -186,7 +186,10 @@ def export_text(file=None):
     if src:
         p = pathlib.Path(os.path.expanduser(src))
         if p.is_dir():
-            cands = sorted(p.glob("*.csv"), key=lambda f: f.stat().st_mtime)
+            try:
+                cands = sorted(p.glob("*.csv"), key=lambda f: (f.stat().st_mtime, f.name))
+            except OSError as e:
+                raise Stop(f"the files in {p} changed while they were read ({e.strerror or e}); run it again")
             if not cands:
                 raise Stop(f"no CSV in {p}")
             p = cands[-1]
@@ -480,8 +483,9 @@ def cmd_brief(a):
     try:
         if setting("CMDB_EXPORT") or setting("CMDB_EXPORT_CMD"):
             take_snapshot(None, write=True)
-    except Stop:
-        pass
+    except Stop as e:
+        have = snapshots()
+        print(f"CMDB export [work]: {e}; " + (f"the counts are from {have[-1].stem}." if have else "there's no snapshot to count from."))
     snaps = snapshots()
     flagged = [(p.name, r) for p in projs for r in check(p, snaps) if r["flag"] or r["missing"]]
     if flagged:

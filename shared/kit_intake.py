@@ -6,7 +6,8 @@
 The days from the date a request came in to its first review, by team and by kind. One still waiting counts as waiting so far, so its
 number can only grow; where that could move a median, the median says "at least". One closed with no review, or whose dates can't be
 read, is counted apart. It reads only the team, the kind, the status, the number, and the two dates: never a requester, an owner, or a
-title. A difference isn't proof of unfairness: it doesn't know how hard a request was or what was asked back. Read only.
+title. A number is shown only when it reads as one ("DMND0001234"): a column called Request may hold the title, and then it's the row's place in the
+table (1.10). A difference isn't proof of unfairness: it doesn't know how hard a request was or what was asked back. Read only.
 """
 import json
 import re
@@ -24,6 +25,7 @@ HEADS = {
     "status": re.compile(r"(?i)^(?:status|state)$"),
     "number": re.compile(r"(?i)^(?:#|no\.?|number|id|demand|ticket|request)(?: (?:#|no\.?|number|id))?$"),
 }
+NUMBER = re.compile(r"\[?((?:[A-Za-z]{1,10}[-_#]?|#)?\d[\d.-]*[A-Za-z]?)\]?(?:\([^)]*\))?")          # an identifier, or a link to one; never words
 CLOSED = re.compile(r"(?i)^(?:closed|resolved|cancell?ed|completed?|done|rejected|withdrawn|declined)\b")
 NONE = re.compile(r"(?i)^(?:|-+|–|—|n/?a|none|no|not yet|pending|waiting|tbd|to come|open)$")
 
@@ -38,12 +40,15 @@ def items(text, day):
         if at["came"] is None or at["seen"] is None:
             continue
         seen = True
+        named = [i for i, h in enumerate(t.head) if HEADS["number"].search(h.strip(" *`")) and i not in [n for k, n in at.items() if k != "number"]]
+        at["number"] = next((i for i in named if any(NUMBER.fullmatch(cells[i].strip(" *`")) for cells in t.rows)), None)
         for i, cells in enumerate(t.rows, 1):
             if not any(c.strip() for c in cells):
                 continue
             c = {k: cells[n].strip(" *`[]") if n is not None else "" for k, n in at.items()}
+            number = NUMBER.fullmatch(cells[at["number"]].strip(" *`")) if at["number"] is not None else None
             came, first = kd.parse_date(c["came"]), kd.parse_date(c["seen"])
-            r = {"number": c["number"] or f"row {i}", "team": c["team"] or "no team given", "kind": c["kind"] or "no kind given", "days": None, "waiting": False, "why_not": ""}
+            r = {"number": number.group(1) if number else f"row {i}", "team": c["team"] or "no team given", "kind": c["kind"] or "no kind given", "days": None, "waiting": False, "why_not": ""}
             if not came:
                 r["why_not"] = "no date it came in that Kit can read"
             elif came > day:

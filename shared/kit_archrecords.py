@@ -419,7 +419,8 @@ def cmd_unreviewed(argv):
         pid = kdate.get("project") or k.split("/")[0]
         name = (projects.get(pid) or {}).get("name") or pid
         words = [w for w in re.findall(r"[a-z0-9]{4,}", name.lower()) if w not in ("project", "program", "programme", "phase", "release")]
-        if not any(day <= d.isoformat() and any(w in title for w in words) for day, title in booked):
+        short = [] if words else re.findall(r"[a-z0-9]+", name.lower())          # "HR" or "CRM 2" has no longer word to look for (1.10)
+        if not any(day <= d.isoformat() and (any(w in title for w in words) or short and set(short) <= set(re.findall(r"[a-z0-9]+", title))) for day, title in booked):
             out.append((d, name, kdate.get("name") or ""))
     out.sort()
     if brief:

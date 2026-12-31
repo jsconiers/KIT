@@ -24,6 +24,11 @@ the place closes, with a warning when one will have to wait for the next opening
   kit-errands around --window 12:00-16:00 [--date DATE] [--from 08:00] [--to 20:00] [--came HH:MM]
                                       around a delivery (1.9.7): a window when someone has to be home, and the errands
                                       that fit before it opens, after it closes, and once it has come
+  kit-errands parcel "WHAT" --due DAY --for "JOB; JOB" [--meanwhile "JOB; JOB"] | parcel
+  kit-errands parcel N slips DAY | parcel N came|drop
+                                      waiting on something in the mail (1.10.0): the jobs that need it, which of their to-dos
+                                      come due before it does, and what can go on if it slips. The days are yours: Kit
+                                      tracks no parcel
   kit-errands plan [--date DATE] [--from HH:MM] [--to HH:MM]
                                       one trip: the errands that can be done in that time, area by area and earliest
                                       closing first, with the time each place closes; then the ones that can't, with
@@ -149,6 +154,7 @@ def rest_windows(start, end):
         return out
     except Exception:  # noqa: BLE001 - the errands still list without the rest day
         kit_logs.note()
+        print(f"{PROG}: the rest day couldn't be worked out (kit-restday), so its hours aren't left out here", file=sys.stderr)
         return []
 
 
@@ -504,7 +510,11 @@ def main(argv):
         import kit_desk
         import kit_homemore
         return kit_desk.call(PROG, lambda b: kit_homemore.cmd_around(sys.modules[__name__], b), a)
-    cmds = {"place": cmd_place, "places": cmd_places, "add": cmd_add, "plan": cmd_plan, "brief": cmd_brief, "carry": carry, "around": around,
+    def parcel(a):                            # 1.10.0
+        import kit_desk
+        import kit_readwait
+        return kit_desk.call(PROG, lambda x: kit_readwait.cmd_parcel(load, save, x), a)
+    cmds = {"parcel": parcel, "place": cmd_place, "places": cmd_places, "add": cmd_add, "plan": cmd_plan, "brief": cmd_brief, "carry": carry, "around": around,
             "bring": cmd_bring, "list": cmd_list, "done": lambda a: cmd_end(a, "Done"), "drop": lambda a: cmd_end(a, "Dropped")}
     try:
         if not argv:

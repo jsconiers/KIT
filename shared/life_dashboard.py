@@ -156,6 +156,8 @@ def panels():
         if lines:
             found.append({"title": title, "lines": lines[:14], "note": " ".join(args) +
                           (f" ({len(lines) - 14} more)" if len(lines) > 14 else "")})
+        elif rc != 0:                                    # as a hook's failure is (1.10): it read as nothing to show
+            found.append({"title": title, "lines": [], "note": f"{args[0]} didn't work (exit {rc})"})
         else:
             empty.append(title)
     for p in hook_panels():

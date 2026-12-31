@@ -257,7 +257,7 @@ def check(c, data, today, rel):
               for m in vals]
         if not ms:
             return False, "no measure recorded yet (kit-revisit measure)"
-        last = max(ms, key=lambda m: m.get("on", ""))
+        last = sorted(ms, key=lambda m: m.get("on", ""))[-1]      # two on one day: the later one written, a correction (1.10.0)
         v = float(last["value"])
         hit = {">": v > c["value"], ">=": v >= c["value"], "<": v < c["value"], "<=": v <= c["value"]}[c["op"]]
         shown = f"{v:,.0f}" if v == int(v) else f"{v:,}"

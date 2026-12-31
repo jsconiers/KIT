@@ -3,8 +3,8 @@
   kit-tradeinsights missing [--month YYYY-MM | --from D --to D | --days 30] [--section] [--json]
         each market day with no journal, and why, before those days are left out of a total without a word
 
-  gaps(ti, a, b)   {"journals", "first", "from", "to", "days": [{"date", "kind", "why"}], "notes", "calendar"}, with "first" None when there are
-                   no journals at all. KIND is one of
+  gaps(ti, a, b)   {"journals", "first", "from", "to", "days": [{"date", "kind", "why"}], "notes", "calendar", "none"}, with "first" None when
+                   there are no journals at all, and "none" why no day of the period could be checked (1.10.0). KIND is one of
       closed   a market holiday, by the New York exchange's own rules (a one-time closing isn't in them)
       away     a day off by the saved calendar, which goes back about two weeks; the entry's name is never said
       quiet    you noted sitting it out (kit-tradeinsights satout), and no trade is on record
@@ -105,6 +105,29 @@ def _noted(path, key):
         return {}, f"journal/{path.name} can't be read, so what it says of these days isn't counted"
 
 
+def _no_good(p):
+    """What's wrong with a journal that's there by name (1.10.0: a file of blank lines, a folder and a link to nothing all counted as one)."""
+    try:
+        if p.is_dir():
+            return "a folder has the journal's name"
+        return "" if p.read_text(encoding="utf-8-sig", errors="replace").strip() else "the file is there and empty"
+    except FileNotFoundError:
+        return "the journal is a link to a file that isn't there"
+    except OSError as e:
+        return f"the file is there and can't be read ({e.strerror or type(e).__name__})"
+
+
+def _none(first, a, b):
+    """Why no day from A to B can be checked."""
+    if a > b:
+        return f"{kd.fmt(a)} is after {kd.fmt(b)}"
+    if b < first:
+        return f"your first journal is {kd.fmt(first)}, after that"
+    if a >= kd.today():
+        return "those days aren't over yet"
+    return "there's no weekday in it that's over"
+
+
 def gaps(ti, a, b):
     have = {}
     for p in ti.JOURNAL.glob("????-??-??.md"):
@@ -113,7 +136,7 @@ def gaps(ti, a, b):
         except ValueError:
             continue
     first = min(have, default=None)
-    out = {"first": first, "from": a, "to": b, "journals": 0, "days": [], "notes": [], "calendar": False}
+    out = {"first": first, "from": a, "to": b, "journals": 0, "days": [], "notes": [], "calendar": False, "none": ""}
     if first is None:
         return out
     sat, bad = _noted(ti.JOURNAL / "reviews.json", "satout")
@@ -124,15 +147,10 @@ def gaps(ti, a, b):
     while d <= end:
         day, iso = d, d.isoformat()
         d += DAY
-        empty = False
-        if day in have:
-            try:
-                empty = not have[day].stat().st_size
-            except OSError:
-                pass
-            if not empty:
-                out["journals"] += 1
-                continue
+        bad = _no_good(have[day]) if day in have else ""
+        if day in have and not bad:
+            out["journals"] += 1
+            continue
         if day.weekday() > 4:
             continue
         shut = holidays(day.year).get(day)
@@ -149,8 +167,10 @@ def gaps(ti, a, b):
             kind, why = "quiet", "you noted sitting it out"
         elif day in off:
             kind, why = "away", "the calendar has it as time away" + ("" if kind == "missing" else f"; {why}")
-        out["days"].append({"date": day, "kind": kind, "why": ("the file is there and empty; " if empty else "") + why})
+        out["days"].append({"date": day, "kind": kind, "why": (bad + "; " if bad else "") + why})
         out["calendar"] = out["calendar"] or day not in covered
+    if not out["days"] and not out["journals"]:
+        out["none"] = _none(first, a, b)
     return out
 
 
@@ -165,6 +185,8 @@ def lines(g):
 
 def tally(g):
     lost = [x for x in g["days"] if x["kind"] in LOST]
+    if g["none"]:
+        return f"No market day to check: {g['none']}."
     if not g["days"]:
         return "Every market day has its journal."
     return (f"{desk.plural(len(g['days']), 'weekday')} with no journal, beside {desk.plural(g['journals'], 'journal')}. "
@@ -196,13 +218,16 @@ def cmd(ti, argv):
     desk.done(argv, USAGE)
     g = gaps(ti, a, b)
     if as_json:
-        print(json.dumps({"from": a.isoformat(), "to": b.isoformat(), "first_journal": g["first"].isoformat() if g["first"] else None, "journals": g["journals"], "days": plain(g), "notes": g["notes"]}, indent=1))
+        print(json.dumps({"from": a.isoformat(), "to": b.isoformat(), "first_journal": g["first"].isoformat() if g["first"] else None, "journals": g["journals"], "nothing_to_check": g["none"], "days": plain(g), "notes": g["notes"]}, indent=1))
         return 0
     if as_section:
         print(section(g), end="")
         return 0
     if not g["first"]:
         print("No journals yet, so no day is missing one.")
+        return 0
+    if g["none"]:
+        print(f"{kd.fmt(a)} to {kd.fmt(b)}: {tally(g)}")
         return 0
     print(f"{kd.fmt(max(a, g['first']))} to {kd.fmt(min(b, kd.today() - DAY))}: {tally(g)}")
     for x in lines(g):

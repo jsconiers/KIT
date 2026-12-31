@@ -40,10 +40,12 @@ def propose(kind, args, summary):
     import secrets
     if base.DRY:
         return f"{summary}\n(test: a code would be saved here; nothing was.)"
-    p = pending_load()
-    code = "".join(secrets.choice(CODE_CHARS) for _ in range(4))
-    p[code] = {"kind": kind, "args": args, "summary": summary, "expires": time.time() + PENDING_MINUTES * 60}
-    pending_save(p)
+    with base.turn("codes"):                  # from the read to the save: a job's proposal while another was confirmed was lost (1.10.0)
+        p, code = pending_load(), ""
+        while not code or code in p:
+            code = "".join(secrets.choice(CODE_CHARS) for _ in range(4))
+        p[code] = {"kind": kind, "args": args, "summary": summary, "expires": time.time() + PENDING_MINUTES * 60}
+        pending_save(p)
     return f"{summary}\nTo go ahead, text: kit yes {code} (good for {PENDING_MINUTES} minutes)."
 
 
@@ -58,12 +60,13 @@ def cmd_yes(args, ctx):
         code += re.sub(r"[^A-Za-z0-9]", "", a).upper()
         used += 1
     code = code[:4]
-    p = pending_load()
     if base.DRY:
-        item = p.get(code)
+        item = pending_load().get(code)
         return f"(test: would confirm: {item['summary']})" if item else "(test: no such code; nothing was confirmed)"
-    item = p.pop(code, None)
-    pending_save(p)
+    with base.turn("codes"):                  # let go before the change itself, which may take a while and propose another
+        p = pending_load()
+        item = p.pop(code, None)
+        pending_save(p)
     if not item:
         return "I don't have that code: codes work once and last 15 minutes. Text the request again."
     fn = ctx.get("actions", {}).get(item["kind"])
@@ -76,11 +79,12 @@ def cmd_yes(args, ctx):
 def cmd_no(args, ctx):
     if base.DRY:
         return "(test: would drop the waiting codes; nothing was dropped)"
-    p = pending_load()
-    gone = [c for c in [a.upper().strip(".,!?") for a in args] if p.pop(c, None)] if args else list(p)
-    if not args:
-        p = {}
-    pending_save(p)
+    with base.turn("codes"):
+        p = pending_load()
+        gone = [c for c in [a.upper().strip(".,!?") for a in args] if p.pop(c, None)] if args else list(p)
+        if not args:
+            p = {}
+        pending_save(p)
     return "Dropped." if gone else "Nothing to drop."
 
 

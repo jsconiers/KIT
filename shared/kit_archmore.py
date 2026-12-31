@@ -22,6 +22,7 @@ import datetime as dt
 import json
 import pathlib
 import re
+import sys
 
 import kit_daily as kd
 import kit_desk as desk
@@ -190,7 +191,7 @@ def cmd_env(argv):
     for f in argv:
         for pg in kit_archsys.pages(f):
             boxes = [dict(c, name=" ".join(str(c.get("label") or c["name"]).split())) for c in pg["comps"].values() if c.get("name")]
-            boxes = [c for c in boxes if not any(x.lower() in c["name"].lower() for x in cleared)]      # the whole label: the environment is often in brackets
+            boxes = [c for c in boxes if not any(re.search(r"(?<![a-z0-9])" + re.escape(x.lower()) + r"(?![a-z0-9])", c["name"].lower()) for x in cleared)]      # the whole label: the environment is often in brackets
             named = [(c, _envs(c["name"])) for c in boxes]
             own = (_envs(said) or [said.lower()]) if said else _envs(f"{pg['page']} {pathlib.Path(pg['file']).stem.replace('_', ' ').replace('-', ' ')}")
             n += len(boxes)
@@ -233,9 +234,11 @@ def _suppliers(extra):
         p = kd.library_root()
         more = json.loads((pathlib.Path(p) / "radar" / "suppliers.json").read_text(encoding="utf-8-sig")) if p else {}
         for k, v in (more or {}).items():
-            out.setdefault(str(k), []).extend(str(x) for x in v if str(x).strip())
-    except (OSError, ValueError, AttributeError, TypeError):
-        pass                                  # quiet: the built-in list still stands when there's no list of your own, or it can't be read
+            out.setdefault(str(k), []).extend(str(x).strip() for x in (v.split(";") if isinstance(v, str) else v) if str(x).strip())
+    except FileNotFoundError:
+        pass                                  # quiet: the built-in list still stands when there's no list of your own
+    except (OSError, ValueError, AttributeError, TypeError) as ex:      # your own list was passed over without a word before 1.10
+        print(f"kit-vendors: your own suppliers list, radar/suppliers.json, can't be read ({str(ex)[:120]}), so this goes by Kit's list alone", file=sys.stderr)
     for part in (extra or "").split(";"):
         name, _, prods = part.partition(":")
         if name.strip():

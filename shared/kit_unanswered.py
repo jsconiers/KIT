@@ -4,7 +4,7 @@
   look(thread, mine)    [{"ask", "state", "said", "who", "when"}] for your last message in it that asked for something:
       answered      a later reply takes it up by its number in a line that's about the same thing (it shares a word with it, or gives the
                     kind of thing asked for), quotes it and writes under it, or uses its words beside a figure, a date, a yes, or a no
-      maybe         a later reply uses some of its words, with nothing that settles it
+      maybe         a later reply uses some of its words, with nothing that settles it, or answers with a pointer ("see page 3") or a question
       open          nothing in a later reply touches it
 
 It goes by words, so "maybe" and "open" are for you to read. A thread is read from kitmail's text and nothing is kept. Standard
@@ -41,7 +41,7 @@ def asks(text):
 
 
 NOT_NAMES = set("the a an i we it this that these those there here my our your his her their you he she they yes no not please sorry thanks thank ok okay "
-                "and but or so if when what which who how why as at in on for to of from with by also just still all some any each every both "
+                "see check refer look and but or so if when what which who how why as at in on for to of from with by also just still all some any each every both "
                 "monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december "
                 "mon tue tues wed thu thur thurs fri sat sun jan feb mar apr jun jul aug sep sept oct nov dec today tomorrow".split())
 
@@ -86,6 +86,24 @@ def _sentences(text):
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
 
 
+REF = (r"(?:(?:pages?|pp?\.|sections?|sec\.|slides?|tabs?|sheets?|lines?|rows?|items?|tables?|figures?|fig\.|chapters?|paragraphs?|attachments?|exhibits?|questions?)\s*#?\d+(?:\.\d+)*(?:\s*(?:-|\u2013|to|and|,)\s*\d+)*"
+       r"|(?:appendix|exhibit|attachment)\s+\w\b)")
+POINT = re.compile(r"(?i)\b(?:(?:please\s+)?(?:see|check|refer to|look (?:at|on|in))\s+(?:above|below|(?:on\s+|in\s+)?(?:my|the|your|our|his|her|their)\s+(?:\w+\s+){0,3}?(?:e-?mail|note|message|thread)\b"
+                   r"|(?:on\s+|in\s+)?(?:the\s+)?" + REF + r")|(?:(?:on|in|at|under|per)\s+)?(?:the\s+)?" + REF + ")")
+WORDS = re.compile(SETTLES.pattern.replace(r"|\d", ""))
+
+
+def _beside(ask, said):
+    """1.10.0 (W12): "See page 3" says where to look, and "How many are coming?" asks back; neither is the answer, though both sit where one
+    would. None when SAID does neither, and the rules as they were hold. Otherwise whether what's left without them settles it."""
+    parts = _sentences(said)
+    own = " ".join(x for x in parts if not x.endswith("?"))
+    rest = " ".join(POINT.sub(" ", own).split())
+    if len(own) == len(" ".join(parts)) and rest == own:
+        return None
+    return bool(gives(ask["text"], rest) or WORDS.search(rest) or re.search(r"\d", rest) and not MONEY_ASK.search(ask["text"]))
+
+
 def _reply_to(ask, body):
     """(state, the words that say so) in one reply."""
     want = tc.significant(ask["text"])
@@ -104,7 +122,7 @@ def _reply_to(ask, body):
                     break
             if after:
                 said = " ".join(after)
-                return ("maybe" if DEFER.search(said) else "answered"), said
+                return ("maybe" if DEFER.search(said) or _beside(ask, said) is False else "answered"), said
     own = tc.own_words(body)
     best = ("open", "")
     if ask["n"]:
@@ -117,7 +135,7 @@ def _reply_to(ask, body):
             about = tc.significant(line) & want
             if MONEY_ASK.search(ask["text"]) and re.search(r"\d", line) and not _figure(line, ask["text"]) and len(about) * 2 < len(want):
                 about = set()
-            if (about or gives(ask["text"], line)) and not DEFER.search(line) and not line.rstrip().endswith("?"):
+            if (about or gives(ask["text"], line)) and not DEFER.search(line) and not line.rstrip().endswith("?") and _beside(ask, line) is not False:
                 return "answered", line
             best = ("maybe", line)
     parts = _sentences(own)
@@ -128,7 +146,7 @@ def _reply_to(ask, body):
         near = " ".join(parts[i:i + 2]) if len(s.split()) < 4 else s
         kind = gives(ask["text"], near)                       # it shares a word and holds the kind of thing asked for: a name, a day, a figure
         if len(hit) * 2 >= len(want) or len(hit) >= 2 or kind:
-            if (SETTLES.search(near) or kind) and not DEFER.search(near):
+            if (SETTLES.search(near) or kind) and not DEFER.search(near) and _beside(ask, near) is not False:
                 return "answered", near
             best = ("maybe", near)
         elif best[0] == "open" and len(want) <= 3:

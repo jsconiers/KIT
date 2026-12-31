@@ -213,11 +213,19 @@ def cmd_pace(argv):
         return 0
     if words and len(picked) != 1:
         raise Fail('--words goes with one goal: pace "TITLE" --words N')
+    missed = 0
     for t in picked:
-        r = pace_report(t, goals[t], int(words.replace(",", "")) if words else None)
+        try:
+            r = pace_report(t, goals[t], int(words.replace(",", "")) if words else None)
+        except Fail as e:                                 # one manuscript it can't read doesn't stop the others (1.10)
+            if len(picked) == 1:
+                raise
+            print(f"{t}: {e}")
+            missed += 1
+            continue
         print(f"{t}: {pace_text(r)}")
     keep_pace(d)
-    return 0
+    return 1 if missed else 0
 
 
 def pace_brief(mode):

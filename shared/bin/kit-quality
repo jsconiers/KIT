@@ -240,8 +240,8 @@ def main(argv):
     ap.add_argument("--today")
     a = ap.parse_args(argv)
     cfg = settings()
-    minimum = a.min or cfg.get("min", 3)
-    days = a.days or cfg.get("days", 90)
+    minimum = a.min if a.min is not None else cfg.get("min", 3)
+    days = a.days if a.days is not None else cfg.get("days", 90)
     today = kr.parse_date(a.today) if a.today else kit_day.today()
     if today is None:
         raise SystemExit(f"kit-quality: --today takes YYYY-MM-DD, not {a.today}")

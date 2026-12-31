@@ -4,6 +4,9 @@ pick beside it, and a list of the links in them that would still need one.
 
   kit-offline make [DAY] [--file FILE]... [--for "WHERE YOU'LL BE"]   DAY is today, tomorrow, a weekday, or a date
   kit-offline [list]                 the day folders on this computer, and when each was made
+  kit-offline queue FILE... | queue --in FOLDER --for 90m [--kind KIND]
+                                     a reading queue for a train or a flight (1.10.0): what a decision rests on first, how long
+                                     each takes at your own pace, and which won't open with no connection
   kit-offline remove DAY|old         take one away, or every one whose day has passed
 
 The folder is offline/DATE in Kit's folder: open day.html there, or copy the whole folder to your phone or a drive before you
@@ -236,6 +239,9 @@ def folders():
 
 def cmd_list(argv):
     desk.done(argv, f"{PROG} list")
+    for old in sorted(TOP.glob(".old-????-??-??")) if TOP.is_dir() else []:
+        if not (TOP / old.name[5:]).exists():
+            mend(TOP / old.name[5:])                       # a run that stopped halfway: the day's folder is back (1.10)
     for p in folders():
         n = len(list((p / "files").glob("*"))) if (p / "files").is_dir() else 0
         print(f"  {kd.fmt(dt.date.fromisoformat(p.name))}: {desk.plural(n, 'file')}, made {dt.datetime.fromtimestamp(p.stat().st_mtime):%d-%b-%Y %H:%M}")
@@ -268,6 +274,11 @@ def cmd_remove(argv):
     return 0
 
 
+def cmd_queue(argv):
+    import kit_readwait
+    return kit_readwait.cmd_queue(links_in, argv)
+
+
 if __name__ == "__main__":
     try:
         import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
@@ -276,4 +287,4 @@ if __name__ == "__main__":
         kit_undo.none("copies of files that are still where they came from")
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"make": cmd_make, "list": cmd_list, "remove": cmd_remove}, cmd_list, sys.argv[1:]))
+    sys.exit(desk.run(PROG, __doc__, {"make": cmd_make, "list": cmd_list, "queue": cmd_queue, "remove": cmd_remove}, cmd_list, sys.argv[1:]))

@@ -85,6 +85,8 @@ def main(argv):
         return 3 if any(lvl == "stop" for lvl, _ in blocks) else 0
     try:
         rec = json.loads(rp.read_text(encoding="utf-8"))
+        if not isinstance(rec, dict) or not isinstance(rec.get("identity"), dict):
+            raise ValueError
     except (OSError, ValueError):
         print(f"{PROG}: no record for {f.name}; run `{PROG} before \"{f}\"` first", file=sys.stderr)
         return 2

@@ -68,7 +68,7 @@ def cmd_sample(argv):
                 if m.group(1).lower() not in chapters and m.group(1).lower() not in ("one", "the", "this", "that", "a"):
                     out.append((b.where, f"points to chapter {m.group(1)}, which isn't in the sample", s))
             for m in re.finditer(r"(?i)\b(figure|fig\.|table)\s+(\d+)", s):
-                if m.group(2) not in figures and not re.match(r"(?i)\s*(?:figure|fig\.|table)\s+\d+", s):
+                if m.group(2) not in figures:
                     out.append((b.where, f"points to {m.group(1).lower().rstrip('.')} {m.group(2)}, which isn't in the sample", s))
             for m in re.finditer(r"\[\^(\w+)\]", s):
                 if m.group(1) not in notes:

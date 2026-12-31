@@ -222,7 +222,7 @@ def read_register(root, project, m):
         ncol = next((i for i, c in enumerate(hl) if c in ("#", "number", "demand", "ticket", "id", "demand or ticket")), 0)
         for row in rows:
             cand = [row[pcol]] if pcol is not None else row
-            if not any(want and want == kd.slug(c) or (want in kd.slug(c) and len(want) > 3) for c in cand):
+            if not any(want and want == kd.slug(c) or (f"-{want}-" in f"-{kd.slug(c)}-" and len(want) > 3) for c in cand):      # whole words: "payments" isn't "repayments" (1.10.0)
                 continue
             src = f"{path.name} {kd.clip(row[ncol], 20)}".strip()
             for i, head in enumerate(h):
@@ -629,6 +629,8 @@ def recorded_raci(pdir):
         own = RACI_MARK in text
         drafted = drafted_cells(text) if own else None
         if own and drafted is None:                 # no record of what Kit wrote: read none of it back
+            if "kit-stakeholders drafted" in text:      # there, and damaged: what you confirmed there isn't read, so it's said (1.10.0)
+                print(f"kit-stakeholders: {f.name}'s record of what Kit drafted can't be read, so cells you confirmed there aren't counted", file=sys.stderr)
             continue
         lines = text.splitlines()
         for h, rows, start in tables(lines):

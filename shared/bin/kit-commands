@@ -278,6 +278,9 @@ def cmd_usage(reg, args):
         since, until, label = today - dt.timedelta(days=args.days - 1), today, f"the last {args.days} days"
     else:
         since, until, label = today.replace(day=1), today, f"{today.strftime('%B %Y')} so far"
+    if args.retire_days < 1 or args.days is not None and args.days < 1:
+        print("kit-commands: --days and --retire-days are 1 or more", file=sys.stderr)
+        return 2
     names = [c["name"] for c in kc.commands(reg) if c.get("name")]
     areas = {c["name"]: c.get("area", "") for c in kc.commands(reg) if c.get("name")}
     kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -415,6 +418,9 @@ def cmd_retire(reg, root, args):
     import datetime as dt
     import kit_cmdusage as cu
     import kit_retire as kr
+    if args.days < 1:
+        print("kit-commands: --days is 1 or more", file=sys.stderr)
+        return 2
     today = kit_day.today()
     kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
     entries = [c for c in kc.commands(reg) if c.get("name")]

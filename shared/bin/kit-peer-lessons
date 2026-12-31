@@ -179,7 +179,9 @@ def cmd_accept(a, state):
     name = slug(a.name) if a.name else slug(f"peer-{x['rec']['kit_id']}-{x['rec']['body'].get('title', '')}")
     path = LESSONS / f"{name}.md"
     text = lesson_text(x)
-    if path.exists() and path.read_text(encoding="utf-8") != text:
+    def less_day(t):                                       # the day it was accepted is all that differs when a stop came before the index
+        return re.sub(r"; accepted [^)\n]*\._", "; accepted ._", t)
+    if path.exists() and less_day(path.read_text(encoding="utf-8", errors="replace")) != less_day(text):
         raise Stop(f"lessons/{path.name} already exists; choose another --name")
     if not a.yes:
         show(x)

@@ -107,19 +107,44 @@ def read_sheet(project):
     return rows
 
 
+def hand_kept(old, fields):
+    """(extra headings, {key: extra cells}, the text below) of a table edited by hand: columns after Kit's own, and what's under it."""
+    head, extra, below, begun = [], {}, [], False
+    for line in old.splitlines():
+        s = line.strip()
+        if s.startswith("|") and s.endswith("|"):
+            cells = kit_mdtable.cells(s, raw=True)
+            if cells[0].lower() == "key":
+                head = head or cells[len(fields):]
+            elif not all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+                extra[cells[0].lower()] = cells[len(fields):]
+            begun = True
+        elif begun:
+            below.append(line)
+    return head, extra, "\n".join(below).strip("\n")
+
+
+def table(rows, names, fields, old):
+    """The table in Markdown, with any columns and text of the person's own kept."""
+    head, extra, below = hand_kept(old, fields)
+    names = names + head
+    lines = ["| " + " | ".join(names) + " |", "|" + "|".join("---" for _ in names) + "|"]
+    for r in rows:
+        own = (extra.get(r["key"].lower(), []) + [""] * len(head))[:len(head)]
+        lines.append("| " + " | ".join([r.get(f, "").replace("|", "/") for f in fields] + own) + " |")
+    return "\n".join(lines) + "\n" + (f"\n{below}\n" if below else "")
+
+
 def write_sheet(project, rows):
     p = sheet_path(project)
     intro = (f"# Fact sheet: {project.name}\n\nThe agreed numbers and names for this project, one row each. Every draft is "
              "checked against it (`kit-facts check`). Edit by hand or with `kit-facts set`; aliases are separated by "
              "semicolons, and Superseded keeps earlier values so a draft still using one is caught.\n\n")
-    if p.is_file():
-        old = p.read_text(encoding="utf-8")
+    old = p.read_text(encoding="utf-8") if p.is_file() else ""
+    if old:
         m = re.search(r"^\|", old, re.M)
         intro = old[:m.start()] if m else old.rstrip() + "\n\n"
-    lines = ["| " + " | ".join(HEAD) + " |", "|" + "|".join("---" for _ in HEAD) + "|"]
-    for r in rows:
-        lines.append("| " + " | ".join(r.get(f, "").replace("|", "/") for f in FIELDS) + " |")
-    kit_save.text(p, intro + "\n".join(lines) + "\n")
+    kit_save.text(p, intro + table(rows, HEAD, FIELDS, old))
 
 
 def find_row(rows, key):
@@ -169,14 +194,11 @@ def write_lib(rows):
     intro = ("# Reference facts\n\nVerified facts reused across projects, one row each, with where each was verified and "
              "when it must be verified again (Expires). Kept with `kit-facts library`; every project's drafts are "
              "checked against them too.\n\n")
-    if p.is_file():
-        old = p.read_text(encoding="utf-8")
+    old = p.read_text(encoding="utf-8") if p.is_file() else ""
+    if old:
         m = re.search(r"^\|", old, re.M)
         intro = old[:m.start()] if m else old.rstrip() + "\n\n"
-    lines = ["| " + " | ".join(LIB_HEAD) + " |", "|" + "|".join("---" for _ in LIB_HEAD) + "|"]
-    for r in rows:
-        lines.append("| " + " | ".join(r.get(f, "").replace("|", "/") for f in LIB_FIELDS) + " |")
-    kit_save.text(p, intro + "\n".join(lines) + "\n")
+    kit_save.text(p, intro + table(rows, LIB_HEAD, LIB_FIELDS, old))
     return p
 
 

@@ -116,6 +116,8 @@ def cmd_run(a):
         print(f"{PROG}: {e}", file=sys.stderr)
         return 3
     if a.json:
+        if a.out:
+            kit_save.text(pathlib.Path(a.out).expanduser(), r["text"] + "\n")
         print(json.dumps(r))
         return 0
     emit(r["text"], a.out)

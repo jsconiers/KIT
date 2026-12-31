@@ -222,7 +222,12 @@ def build(root, only=None):
             m = re.match(r"ADR-(\d+)", f.name)
             if not m:
                 continue
-            t = f.read_text(encoding="utf-8", errors="replace")
+            try:
+                t = f.read_text(encoding="utf-8", errors="replace")
+            except OSError:                   # one that can't be opened doesn't stop the rest (1.10.0)
+                kit_logs.note()
+                print(f"kit-links: {f.name} can't be read, so it's left out", file=sys.stderr)
+                continue
             num = norm_id("ADR", m.group(1))
             head = re.search(r"^#\s+ADR-\d+\s*[:.-]?\s*(.+?)\s*$", t, re.M)
             fl = adr_fields(t)
@@ -294,10 +299,14 @@ def build(root, only=None):
         src = re.search(r"kit-decisions: source=(\S+?)#row(\d+)", a["text"])
         if src:
             target = src.group(1)
-            for nid, n in g.nodes.items():
-                if n["kind"] == "minutes" and (n["path"].endswith(target) or n["label"] == target
-                                               or pathlib.Path(n["path"]).name == pathlib.Path(target).name):
-                    g.link(num, nid, "decided in")
+            mins = [(nid, n, pathlib.Path(n["path"]).as_posix()) for nid, n in g.nodes.items() if n["kind"] == "minutes"]
+            name = pathlib.PurePosixPath(target.replace("\\", "/"))
+            hit = [nid for nid, n, p in mins if p == name.as_posix() or p.endswith("/" + name.as_posix()) or n["label"] == target]
+            hit = hit or [nid for nid, _n, p in mins if p.rsplit("/", 1)[-1] == name.name]
+            home = f"project:{g.nodes[num].get('project')}"      # two projects can each have minutes of one name: this ADR's own (1.10.0)
+            own = [nid for nid in hit if f"project:{g.nodes[nid].get('project')}" == home]
+            for nid in own or hit:
+                g.link(num, nid, "decided in")
     # a [work] queue item that is a meeting's action tracks it
     actions = [n for n in g.nodes.values() if n["kind"] == "task" and n.get("source") == "minutes"]
     g.queue_titles = []

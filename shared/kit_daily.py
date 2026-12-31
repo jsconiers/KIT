@@ -174,11 +174,14 @@ def parse_listing(text, base=None):
             d, t = m["when"].split()
             day, mon = d.split("-")
             if mon in MONTHS:
-                year = base.year
-                cand = dt.datetime(year, MONTHS.index(mon) + 1, int(day), *map(int, t.split(":")))
-                if cand.date() > base + dt.timedelta(days=1):
-                    cand = cand.replace(year=year - 1)
-                when = cand
+                for year in (base.year, base.year - 1):          # a day that isn't one gives no time, and the line is kept (1.10)
+                    try:
+                        cand = dt.datetime(year, MONTHS.index(mon) + 1, int(day), *map(int, t.split(":")))
+                    except (ValueError, TypeError):
+                        continue
+                    if cand.date() <= base + dt.timedelta(days=1):
+                        when = cand
+                        break
         out.append({"unread": m["flag"] == "*", "n": int(m["n"]), "when": when,
                     "sender": m["sender"].strip(), "subject": m["subject"].strip(), "body": "", "head": {}})
     return out
@@ -203,8 +206,11 @@ def parse_messages(text):
         when = None
         dm = re.search(r"(\d{1,2})-([A-Z][a-z]{2})-(\d{4})(?:\s+(\d{2}):(\d{2}))?", head.get("date", ""))
         if dm and dm[2] in MONTHS:
-            when = dt.datetime(int(dm[3]), MONTHS.index(dm[2]) + 1, int(dm[1]),
-                               int(dm[4] or 0), int(dm[5] or 0))
+            try:
+                when = dt.datetime(int(dm[3]), MONTHS.index(dm[2]) + 1, int(dm[1]),
+                                   int(dm[4] or 0), int(dm[5] or 0))
+            except ValueError:                   # 31-Feb: the message is kept without a time (1.10)
+                pass
         sender = re.sub(r"\s*<[^>]*>", "", head.get("from", "")).strip()
         out.append({"unread": False, "n": len(out) + 1, "when": when, "sender": sender,
                     "subject": head.get("subject", ""), "body": c[m.end():], "head": head})

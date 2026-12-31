@@ -57,7 +57,7 @@ def keep(kit, mode, brief, day):
     run = os.environ.get("KIT_RUN_ID", "")
     row = {"date": day, "mode": mode, "run": run, "wrote": parts(pathlib.Path(brief).read_text(encoding="utf-8", errors="replace")), "given": given}
     p = kit / LOG
-    old = p.read_text(encoding="utf-8").splitlines()[-800:] if p.is_file() else []
+    old = p.read_text(encoding="utf-8", errors="replace").splitlines()[-800:] if p.is_file() else []
     old = [ln for ln in old if not (f'"date": "{day}"' in ln and f'"mode": "{mode}"' in ln and f'"run": "{run}"' in ln)]
     kit_save.text(p, "\n".join(old + [json.dumps(row, ensure_ascii=False)]) + "\n", 0o600)
 
@@ -65,11 +65,15 @@ def keep(kit, mode, brief, day):
 def rows(kit):
     out = {}
     try:
-        for ln in (pathlib.Path(kit) / LOG).read_text(encoding="utf-8").splitlines():
+        lines = (pathlib.Path(kit) / LOG).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        try:                                              # one damaged line costs that line (1.10), not every day after it
             r = json.loads(ln)
             out.setdefault((r["date"], r["mode"]), []).append(r)
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+        except (ValueError, KeyError, TypeError):
+            continue
     return out
 
 

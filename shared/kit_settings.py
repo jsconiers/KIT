@@ -68,6 +68,13 @@ def looks_secret(text):
     return any(re.search(p, t) for p, what in kit_records.SECRET_PATTERNS if what != "account or card number")
 
 
+def holds_secret(value):
+    """True when a JSON value has a credential's own key anywhere inside it with something written there (1.10: a key two levels down was shown)."""
+    if isinstance(value, dict):
+        return any(secret_key(k) and isinstance(v, (str, int, float)) and not isinstance(v, bool) and v != "" or holds_secret(v) for k, v in value.items())
+    return isinstance(value, list) and any(holds_secret(v) for v in value)
+
+
 def mask_text(text):
     """The text with anything credential-shaped replaced by the mask."""
     out = str(text or "")
@@ -574,7 +581,7 @@ def json_settings(kit):
 
         def add(keypath, value, desc):
             last = keypath.split(".")[-1]
-            secret = secret_key(last) or looks_secret(json.dumps(value))
+            secret = secret_key(last) or looks_secret(json.dumps(value)) or holds_secret(value)
             shown = value if isinstance(value, str) else json.dumps(value)
             status = "not set" if (value in ("", None, [], {}) or str(value).lower().startswith("not set")) else "set"
             out.append(_setting(id=f"json|{rel}|{keypath}", kind="json", area=area, name=f"{path.name}: {keypath}",

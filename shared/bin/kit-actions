@@ -35,6 +35,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_ledger  # noqa: E402
 import kit_save  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_queue as kq  # noqa: E402
@@ -80,14 +81,11 @@ def read_utf8(path):
 
 
 def load_state():
-    try:
-        s = json.loads(STATE.read_text(encoding="utf-8"))
-        if isinstance(s, dict) and isinstance(s.get("items"), dict):
-            s.setdefault("next", 1)
-            return s
-    except (OSError, ValueError):
-        pass
-    return {"next": 1, "items": {}}
+    """Where each proposal came from, and the next number. A damaged file stops the command and is kept (1.10)."""
+    s = kit_ledger.load(STATE, {"next": 1, "items": {}}, desk="kit-actions")
+    if not isinstance(s.setdefault("items", {}), dict) or not isinstance(s.setdefault("next", 1), int):
+        raise SystemExit(f"kit-actions: {STATE} isn't in the form this command keeps. Nothing was changed.")
+    return s
 
 
 def save_state(s):
@@ -554,12 +552,18 @@ def cmd_drop(ids):
 
 
 def cmd_log():
-    rows = []
+    rows, bad = [], 0
     for ln in read_utf8(LOG).splitlines():
         try:
-            rows.append(json.loads(ln))
+            r = json.loads(ln)
         except ValueError:
-            continue
+            r = None
+        if isinstance(r, dict):
+            rows.append(r)
+        elif ln.strip():
+            bad += 1
+    if bad:
+        print(f"kit-actions: {bad} line{'s' if bad != 1 else ''} of {LOG} can't be read and {'are' if bad != 1 else 'is'} left out", file=sys.stderr)
     if not rows:
         print("kit-actions: nothing approved or dropped yet")
         return 0
@@ -605,7 +609,8 @@ def main(argv):
     if a.cmd == "propose":
         if not a.args:
             sys.exit("Usage: kit-actions propose FILE... [--project SLUG]")
-        return cmd_propose(a.args, a.project)
+        with kq.locked():   # pending-actions.md is read and written as one step, as approve does
+            return cmd_propose(a.args, a.project)
     if a.cmd == "list":
         return cmd_list(a.all)
     if a.cmd == "show":
@@ -621,7 +626,8 @@ def main(argv):
     if a.cmd == "drop":
         if not a.args:
             sys.exit("Usage: kit-actions drop A3 [A4...]")
-        return cmd_drop(a.args)
+        with kq.locked():
+            return cmd_drop(a.args)
     if a.cmd == "log":
         return cmd_log()
     return cmd_brief()

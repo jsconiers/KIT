@@ -164,8 +164,7 @@ def cmd_runbooks(argv):
         have, n = {(c["ref"], c["system"], c["what"]) for c in d["changes"]}, 0
         for r in rows:
             s, w, o, ref = g(r, "configurationitem", "system", "service", "cmdbci"), g(r, "shortdescription", "description", "summary", "what"), g(r, "closed", "end", "date"), g(r, "number", "id", "ticket")
-            m = re.search(r"\d{4}-\d{2}-\d{2}", o)
-            got = dt.date.fromisoformat(m.group(0)) if m else kd.parse_date(o.split(" ")[0]) if o else None
+            got = kd.parse_date(o)            # a date no calendar has is a row without one, not the end of the file (1.10.0)
             if s and got and (ref[:40], s[:80], w[:200]) not in have:
                 d["changes"].append({"system": s[:80], "what": w[:200], "on": got.isoformat(), "ref": ref[:40]})
                 n += 1

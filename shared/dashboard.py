@@ -245,8 +245,11 @@ def schedule():
         if ev.get("all_day"):
             when = "All day"
         else:
-            a, b = when_of(ev["start"]), when_of(ev["end"])
-            when = f"{a.strftime(HOUR + ':%M')}–{b.strftime(HOUR + ':%M %p')}"
+            try:
+                a, b = when_of(ev["start"]), when_of(ev["end"])
+                when = f"{a.strftime(HOUR + ':%M')}–{b.strftime(HOUR + ':%M %p')}"
+            except (KeyError, ValueError, AttributeError, TypeError):      # one odd time doesn't stop the page (1.10): it's shown as it came
+                when = str(ev.get("start") or "time not given")
         cal = ev.get("calendar", "").split("|")[0]
         rows.append(f'<li><time>{e(when)}</time> {e(ev.get("title") or ev.get("subject", ""))} <span class="cal">{e(cal)}</span></li>')
     note = f'<p class="empty">The calendar didn\'t answer: {e(label)}.</p>' if label else ""
@@ -256,7 +259,11 @@ def schedule():
 def staff():
     rows = []
     for f in sorted((KIT / "agents").glob("*.md")):
-        t = f.read_text(encoding="utf-8")
+        try:
+            t = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:                       # one file that can't be read doesn't stop the page (1.10)
+            kit_logs.note()
+            continue
         m = re.search(r"description:\s*>-?\s*\n((?:\s+.+\n)+)", t)
         desc = " ".join(m.group(1).split()) if m else ""
         first = desc.split(". ")[0].rstrip(".") + "." if desc else ""
@@ -634,7 +641,13 @@ def sprint_panel():
     hist_file = KIT / ".install/cache/sprint-history.json"
     try:
         hist_all = json.loads(hist_file.read_text(encoding="utf-8-sig"))
+        kept = isinstance(hist_all, dict)
+    except FileNotFoundError:
+        hist_all, kept = {}, True
     except (OSError, ValueError):
+        hist_all, kept = {}, False
+    if not kept:                              # a damaged history is left as it is, not started over with one day in it (1.10)
+        print(f"dashboard: {hist_file.name} can't be read, so today's points weren't added to it", file=sys.stderr)
         hist_all = {}
     key = f'{sp["name"]}|{sp["start"]:%Y-%m-%d}'
     hist = hist_all.setdefault(key, {})
@@ -642,7 +655,8 @@ def sprint_panel():
         hist[f"{TODAY:%Y-%m-%d}"] = total - done_pts
         try:
             hist_file.parent.mkdir(parents=True, exist_ok=True)
-            kit_save.text(hist_file, json.dumps(hist_all, indent=1))       # read above and saved again: one step (1.9.9)
+            if kept:
+                kit_save.text(hist_file, json.dumps(hist_all, indent=1))       # read above and saved again: one step (1.9.9)
         except OSError:
             pass
     left = (sp["end"] - TODAY).days
@@ -806,9 +820,12 @@ def home_page():
     if os.environ.get("KIT_SCHEDULED") != "1" or off or not tool.is_file():
         return
     try:
-        subprocess.run([sys.executable, str(tool), "--quiet"], stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
-    except (OSError, subprocess.SubprocessError):
-        pass
+        r = subprocess.run([sys.executable, str(tool), "--quiet"], stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        why = (r.stderr or r.stdout or b"").decode("utf-8", "replace").strip().splitlines()[-1:] if r.returncode else None
+    except (OSError, subprocess.SubprocessError) as ex:
+        why = [type(ex).__name__]
+    if why is not None:                       # said in the run's log (1.10): the old page stayed up as if it were today's
+        print("dashboard: the home page wasn't rebuilt" + (f" ({why[0][:200]})" if why else ""), file=sys.stderr)
 
 
 def main(argv):
@@ -879,7 +896,7 @@ def main(argv):
         page = add_panel(page, "desks", "Desks", late["desks"])
     if "recovery" in late:
         page = add_panel(page, "recovery", "Recovery points", late["recovery"])
-    OUT.write_text(page, encoding="utf-8")
+    kit_save.text(OUT, page)
     home_page()
     if "--open" in argv:
         if os.name == "nt":

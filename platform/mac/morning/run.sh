@@ -73,7 +73,8 @@ KIT="$HOME/Claude/Agents/kit"
 MACDIR="$KIT/.install/platform/mac/morning"   # mac runner assets (test-run marker)
 SHAREDIR="$KIT/.install/shared/morning"        # shared prompts + config
 LOGDIR="$KIT/.install/logs"                    # OS-neutral run logs
-TODAY=$(date +%Y-%m-%d)
+NOW=$(date +%Y-%m-%dT%H:%M:%S)                 # one look at the clock for the day, the weekday, and the hour (1.10)
+TODAY="${NOW%%T*}"
 LOG="$LOGDIR/$TODAY.log"
 export KIT_SCHEDULED=1          # what these runs change is listed apart (kit-undo list --all)
 export KIT_RUN_ID="$MODE-$(date +%Y%m%d-%H%M%S)"   # one name for all of this run's changes (kit-undo session --run; 1.9.3)
@@ -84,6 +85,55 @@ mkdir -p "$LOGDIR" "$KIT/briefs" "$KIT/journal"
 # history already holds isn't taken out of it here.
 [ -d "$KIT/.install/cache" ] && [ ! -e "$KIT/.install/cache/.gitignore" ] && { print -r -- '*' > "$KIT/.install/cache/.gitignore"; } 2>/dev/null
 [ -f "$SHAREDIR/config" ] && source "$SHAREDIR/config"
+# What a run decides is decided in one place for this runner and Windows's (1.10; shared/kit_runner.py): the settings it goes by, whether it
+# begins, what the budget means for it, and whether a failed try is made again. decide NAME ARG... asks, and leaves the answer in ANSWER.
+# When that part is missing, breaks, takes over 20 seconds, or says something that isn't an answer, the log says so, and this run goes by
+# the rules in own_start, own_budget, and own_retry below, which are 1.9.13's, for that and for everything after it.
+RUNNER_PY="$KIT/.install/shared/kit_runner.py"; OWN_RULES=""
+typeset -A ANSWER; NOTES=()
+own_rules() {   # own_rules WHICH WHY: this run stops asking
+  OWN_RULES=1; ANSWER=()
+  echo "== $(date) kit_runner.py gave no answer this run can use ($1: $2), so the $MODE run goes by its own rules, as before 1.10" >> "$LOG"
+  return 1
+}
+decide() {
+  local out drc l told="$LOGDIR/.decide.$$"; local -a got
+  ANSWER=(); NOTES=()
+  [ -z "$OWN_RULES" ] || return 1
+  if [ ! -f "$RUNNER_PY" ]; then own_rules "$1" "it isn't there"; return 1; fi
+  out=$(perl -e 'alarm shift; exec @ARGV' "${KIT_TEST_DECIDE_LIMIT:-20}" python3 "$RUNNER_PY" "$@" 2> "$told"); drc=$?
+  got=("${(@f)out}")
+  if [ "$drc" -eq 0 ] && [ "${got[1]}" = "kit-runner 1 $1" ] && [ "${got[-1]}" = "end $(( ${#got} - 2 ))" ]; then
+    for l in "${(@)got[2,-2]}"; do
+      case "$l" in note$'\t'*) NOTES+=("${l#*$'\t'}") ;; *$'\t'*) ANSWER[${l%%$'\t'*}]="${l#*$'\t'}" ;; *) drc=bad ;; esac
+    done
+    if [ "$drc" = 0 ]; then rm -f "$told"; return 0; fi
+  fi
+  case "$drc" in 142) l="it took too long" ;; 0|bad) l="that isn't an answer" ;; *) l="exit $drc" ;; esac
+  out=$(tail -n 1 "$told" 2>/dev/null | cut -c1-160); rm -f "$told"
+  own_rules "$1" "$l${out:+, $out}"
+}
+SET_NUMBERS=(RUN_TIMEOUT RUN_TIMEOUT_WEEKLY RUN_TIMEOUT_WORKLIST RUN_TIMEOUT_EOD RUN_LOCK_WAIT RUN_LOCK_STALE RETRY_DELAY CONNECTION_WAIT
+             CONNECTOR_CHECK_TIMEOUT CONNECTOR_FAIL_STREAK RUN_ALERTS_TIMEOUT CALENDAR_CACHE_TIMEOUT HOOK_TIMEOUT BRIEF_PREP_LIMIT)
+SET_SWITCHES=(EOD RUN_TOGETHER RETRY_ON CONNECTION_CHECK DEGRADED_MODE USAGE_LIMIT_GUARD RUN_ALERTS OUTLOOK_CHECK CALENDAR_CACHE CONNECTOR_CHECK
+              RUN_AWAKE EOD_MODEL QUIET_DAY AUDIO_BRIEF DEMAND_REFRESH TICKET_WATCH REG_WATCH)
+settings_known() {   # every line of the answer is a setting this runner has, with a value it can have
+  local k
+  [ "${#ANSWER}" -gt 0 ] || return 1
+  for k in "${(@k)ANSWER}"; do
+    if (( ${SET_NUMBERS[(Ie)$k]} )); then [[ "${ANSWER[$k]}" == <-> ]] || return 1
+    elif (( ${SET_SWITCHES[(Ie)$k]} )); then [[ "${ANSWER[$k]}" == (on|off) ]] || return 1
+    else return 1; fi
+  done
+}
+if decide settings --file "$SHAREDIR/config" --mode "$MODE"; then
+  if settings_known; then
+    for k in "${(@k)ANSWER}"; do typeset -g "$k=${ANSWER[$k]}"; done
+    for k in "${NOTES[@]}"; do echo "== $(date) settings: $k" >> "$LOG"; done
+  else own_rules settings "a setting it doesn't know"; fi
+fi
+# By its own rules a wait that isn't a number of seconds is the usual one: it never came to an end, so the run waited for good (1.10).
+[[ -z "${RUN_LOCK_WAIT:-}" || "$RUN_LOCK_WAIT" == (|-)<-> ]] || RUN_LOCK_WAIT=1800
 # Long-lived login (optional): a token from `claude setup-token`, stored in the login Keychain as
 # "kit-claude-token" (security add-generic-password -U -s kit-claude-token -a "$USER" -w), keeps
 # scheduled runs working when the interactive login lapses. preflight.sh uses it too.
@@ -93,24 +143,14 @@ if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
   unset KIT_TOKEN
 fi
 
-# Kill switch: while kit-pause is on, no scheduled run starts (the test-run marker is left alone).
-if [ -f "$KIT/.install/PAUSED" ]; then
-  echo "== $(date) $MODE run skipped: Kit is paused ($(head -1 "$KIT/.install/PAUSED")); kit-pause resume to restart" >> "$LOG"
-  exit 0
-fi
-
 case "$MODE" in
   open)   PROMPT="$SHAREDIR/prompt-open.md";   TEXT="briefs/open-text.txt" ;;
   weekly) PROMPT="$SHAREDIR/prompt-weekly.md"; TEXT="briefs/weekly-text.txt" ;;
   journal) PROMPT="$SHAREDIR/prompt-journal.md"; TEXT="briefs/journal-text.txt" ;;
   worklist) PROMPT="$SHAREDIR/prompt-worklist.md"; TEXT="briefs/worklist-text.txt" ;;
-  eod)    [ "${EOD:-on}" = "off" ] && exit 0; PROMPT="$SHAREDIR/prompt-eod.md"; TEXT="briefs/eod-text.txt" ;;
+  eod)    PROMPT="$SHAREDIR/prompt-eod.md"; TEXT="briefs/eod-text.txt" ;;
   replay) # kit-replay: rerun only what failed in a morning or weekly run; never delivers, never waits for the lock
           RR="${KIT_REPLAY_RUN:-}"; RD="${KIT_REPLAY_DATE:-}"
-          if [[ "$RR" != (morning|weekly) ]] || [[ "$RD" != [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] ]]; then
-            echo "== $(date) replay run refused: KIT_REPLAY_RUN and KIT_REPLAY_DATE must be set (kit-replay sets them)" >> "$LOG"
-            exit 2
-          fi
           PROMPT="$SHAREDIR/prompt-replay.md"; TEXT="briefs/replay-text.txt"; RUN_LOCK_WAIT=0 ;;
   *)      if [[ "$MODE" =~ ^[a-z][a-z0-9-]*$ ]] && [ -f "$KIT/.install/prompts/prompt-$MODE.md" ]; then
             PROMPT="$KIT/.install/prompts/prompt-$MODE.md"; TEXT="briefs/$MODE-text.txt"
@@ -134,30 +174,63 @@ step_rec() {
   python3 "$STEPS_PY" add --kit "$KIT" --mode "$REC_MODE" --date "$REC_DATE" --step "$1" --status "$2" \
     --detail "${3:-}" "${REC_FLAG[@]}" >/dev/null 2>> "$LOG" || true
 }
-# The journal scores a finished session, so it never runs before the close, not even as a test.
-if [ "$MODE" = "journal" ] && [ $(date +%k) -lt 16 ]; then
-  echo "== $(date) journal run skipped: before the close" >> "$LOG"
-  exit 0
-fi
-
-TEST=""
-if [ "$MODE" = "replay" ]; then
-  :   # a replay is asked for in a session: no test marker, skip days, or once-a-day marker
-elif [ -f "$MACDIR/test-run" ]; then
-  TEST="[Test] "
-  rm -f "$MACDIR/test-run"
-else
-  # Skip the days in SKIP_DAYS (date +%u: 1 = Monday ... 7 = Sunday); the weekly review keeps
-  # its own schedule. One run of each kind a day, and no post-open read once it's stale.
-  if [ "$MODE" != "weekly" ]; then
-    for d in ${=SKIP_DAYS:-}; do [ "$(date +%u)" = "$d" ] && exit 0; done
-  fi
-  [ -f "$DONE" ] && exit 0
-  if [ "$MODE" = "open" ] && [ $(date +%k) -ge 12 ]; then
-    echo "== $(date) open run skipped: too late in the day" >> "$LOG"
+# Whether this run begins (kit_runner.py start): Kit is paused, the run is switched off, a replay that wasn't asked for properly, the journal
+# before the close, a test, a day in SKIP_DAYS, one of its kind done already today, a post-open read once it's stale.
+TEST=""; START=""
+own_start() {   # 1.9.13's rules
+  # Kill switch: while kit-pause is on, no scheduled run starts (the test-run marker is left alone).
+  if [ -f "$KIT/.install/PAUSED" ]; then
+    echo "== $(date) $MODE run skipped: Kit is paused ($(head -1 "$KIT/.install/PAUSED")); kit-pause resume to restart" >> "$LOG"
     exit 0
   fi
+  [ "$MODE" = "eod" ] && [ "${EOD:-on}" = "off" ] && exit 0
+  if [ "$MODE" = "replay" ] && { [[ "$RR" != (morning|weekly) ]] || [[ "$RD" != [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] ]]; }; then
+    echo "== $(date) replay run refused: KIT_REPLAY_RUN and KIT_REPLAY_DATE must be set (kit-replay sets them)" >> "$LOG"
+    exit 2
+  fi
+  # The journal scores a finished session, so it never runs before the close, not even as a test.
+  if [ "$MODE" = "journal" ] && [ $(date +%k) -lt 16 ]; then
+    echo "== $(date) journal run skipped: before the close" >> "$LOG"
+    exit 0
+  fi
+  if [ "$MODE" = "replay" ]; then
+    :   # a replay is asked for in a session: no test marker, skip days, or once-a-day marker
+  elif [ -f "$MACDIR/test-run" ]; then
+    TEST="[Test] "
+  else
+    # Skip the days in SKIP_DAYS (date +%u: 1 = Monday ... 7 = Sunday); the weekly review keeps
+    # its own schedule. One run of each kind a day, and no post-open read once it's stale.
+    local d
+    if [ "$MODE" != "weekly" ]; then
+      for d in ${=SKIP_DAYS:-}; do [ "$(date +%u)" = "$d" ] && exit 0; done
+    fi
+    [ -f "$DONE" ] && exit 0
+    if [ "$MODE" = "open" ] && [ $(date +%k) -ge 12 ]; then
+      echo "== $(date) open run skipped: too late in the day" >> "$LOG"
+      exit 0
+    fi
+  fi
+}
+start_known() {   # an answer that can be true: a skip says why, a test has its marker, and what's done today isn't begun again
+  case "${ANSWER[do]:-}" in
+    skip) [ -n "${ANSWER[say]:-}" ] ;;
+    refuse) [ "$MODE" = "replay" ] && [ -n "${ANSWER[say]:-}" ] ;;
+    run) if [ "$MODE" = "replay" ]; then [ "${ANSWER[test]:-}" = "no" ]
+         elif [ -f "$MACDIR/test-run" ]; then [ "${ANSWER[test]:-}" = "yes" ]
+         else [ "${ANSWER[test]:-}" = "no" ] && [ ! -f "$DONE" ]; fi ;;
+    *) return 1 ;;
+  esac
+}
+if decide start --kit "$KIT" --file "$SHAREDIR/config" --mode "$MODE" --now "$NOW"; then
+  if start_known; then START="${ANSWER[do]}"; else own_rules start "it says ${ANSWER[do]:-nothing}, which can't be right"; fi
 fi
+case "$START" in
+  skip)   echo "== $(date) ${ANSWER[say]}" >> "$LOG"; exit 0 ;;
+  refuse) echo "== $(date) ${ANSWER[say]}" >> "$LOG"; exit 2 ;;
+  run)    [ "${ANSWER[test]}" = "yes" ] && TEST="[Test] " ;;
+  *)      own_start ;;
+esac
+[ -n "$TEST" ] && rm -f "$MACDIR/test-run"
 
 # The rest day (REST_DAY, 1.8.18; kit-restday): a weekly review that starts during it waits for it to end, before
 # taking the run lock (WEEKLY_AFTER_REST, on by default; a test run doesn't wait), and every run sends what was held
@@ -169,6 +242,23 @@ if { [ -n "${REST_DAY:-}" ] || [ -n "${QUIET_HOURS:-}" ]; } && [ -f "$KIT/.insta
   fi
   perl -e 'alarm shift; exec @ARGV' 120 python3 "$KIT/.install/shared/bin/kit-restday" release >> "$LOG" 2>&1 || true
 fi
+
+# The Mac stays awake while this run is going (1.10; RUN_AWAKE, on by default): caffeinate holds off sleep and ends when this run does, or after
+# four hours. It can't hold a laptop whose lid is closed, or one running on its battery that is put to sleep by hand. What the Mac slept all
+# the same is said in the log apart from the run's own time (slept, below), so a slow run isn't taken for one that waited on a sleeping Mac.
+if [ "${RUN_AWAKE:-on}" != "off" ] && command -v caffeinate >/dev/null 2>&1; then
+  caffeinate -i -s -t 14400 -w $$ >/dev/null 2>&1 &!
+fi
+MARK=""   # the Mac's two clocks as last read: one goes on while it sleeps, and one doesn't
+slept() {
+  if decide clock --since "$MARK"; then
+    MARK="${ANSWER[mark]:-}"
+    if [[ "${ANSWER[asleep]:-}" == <60-> ]]; then
+      echo "== $(date) $MODE: asleep for $(( ANSWER[asleep] / 60 )) min while this run was going (${ANSWER[asleep]} s), which isn't counted as its work" >> "$LOG"
+    fi
+  else MARK=""; fi
+}
+slept
 
 # Delivery is shared/deliver.py; the channels come from DELIVERY in the config (default local:
 # a notification plus a dashboard rebuild). It never sends mail.
@@ -251,6 +341,17 @@ run_alerts() {
                    *) step_rec alerts failed "exit $arc" ;; esac
   fi
   return 0
+}
+
+# Kit's private local history (never pushed). One that can't be saved is said in the log (1.10): a lock git left behind stopped it for good.
+save_history() {
+  [ -d "$KIT/.git" ] || return 0
+  local why
+  if why=$(git -C "$KIT" add -A 2>&1 >/dev/null); then
+    git -C "$KIT" diff --cached --quiet >/dev/null 2>&1 && return 0          # nothing new
+    why=$(git -C "$KIT" commit -qm "$1" 2>&1) && return 0
+  fi
+  echo "== $(date) the day's changes weren't saved to Kit's history: $(print -r -- "$why" | tr '\n' ' ' | cut -c1-200)" >> "$LOG"
 }
 
 # The runner's own steps for the morning brief and the weekly review, each recording its outcome (step_rec). A
@@ -342,24 +443,49 @@ if [ "$MODE" = "eod" ] && [ "${EOD_MODEL:-off}" != "on" ] && [ -f "$KIT/.install
   fi
   echo "== $(date) end eod rc=$rc" >> "$LOG"
   run_alerts
-  if [ -d "$KIT/.git" ]; then
-    git -C "$KIT" add -A >/dev/null 2>&1
-    git -C "$KIT" commit -qm "auto: $MODE run $TODAY" >/dev/null 2>&1
-  fi
+  save_history "auto: $MODE run $TODAY"
   [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
   exit 0
 fi
 
 # Budget guard (kit-cost): at the stop level only the essential runs go ahead; the others skip, with
 # one notice a day. Without a budget, or without kit-cost, every run goes ahead.
-COST_LEVEL="ok"; COST_PCT=""
-if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
-  COST_LINE=$(python3 "$KIT/.install/shared/bin/kit-cost" check --mode "$MODE" 2>"$LOGDIR/.cost-check.$$"); COST_RC=$?
+COST_LEVEL="ok"; COST_PCT=""; COST_KNOWN="yes"; BUDGET_DO="run"; BUDGET_SAY=""; BUDGET_WHY=""; BUDGET_DEGRADE=""
+own_budget() {   # 1.9.13's rules
   COST_LEVEL=${COST_LINE%% *}
   COST_PCT=$(print -r -- "$COST_LINE" | cut -d' ' -f2 | tr -d ';')
+  case "$COST_LEVEL" in ok|warn|stop) ;; *) COST_KNOWN="no"; COST_LEVEL="ok" ;; esac
+  if [ -z "$RESEND" ] && [ "$COST_LEVEL" = "stop" ] && [[ " ${COST_ESSENTIAL_MODES:-morning} " != *" $ESS_MODE "* ]]; then
+    BUDGET_DO="skip"; BUDGET_WHY="$COST_PCT of the monthly budget used"
+    BUDGET_SAY="$MODE run skipped: $BUDGET_WHY (stop at ${COST_STOP_PCT:-95}%)"
+  elif [ "$ESS_MODE" = "morning" ] && [ "$COST_LEVEL" = "stop" ] && [ "${DEGRADED_MODE:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
+    BUDGET_DEGRADE="$COST_PCT of this month's budget is used (stop at ${COST_STOP_PCT:-95}%)"
+  fi
+}
+budget_known() {   # an answer that can be true: only the stop level skips a run or takes the model from it, and a skip says why
+  case "${COST_LINE%% *}" in
+    ok|warn|stop) [ "${ANSWER[level]:-}" = "${COST_LINE%% *}" ] && [ "${ANSWER[known]:-}" = "yes" ] || return 1 ;;
+    *) [ "${ANSWER[level]:-}" = "ok" ] && [ "${ANSWER[known]:-}" = "no" ] || return 1 ;;
+  esac
+  case "${ANSWER[do]:-}" in
+    run)  [ -z "${ANSWER[degrade]:-}" ] || [ "${ANSWER[level]}" = "stop" ] ;;
+    skip) [ "${ANSWER[level]}" = "stop" ] && [ -z "$RESEND" ] && [ -n "${ANSWER[say]:-}" ] && [ -n "${ANSWER[why]:-}" ] ;;
+    *) return 1 ;;
+  esac
+}
+if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
+  COST_LINE=$(python3 "$KIT/.install/shared/bin/kit-cost" check --mode "$MODE" 2>"$LOGDIR/.cost-check.$$"); COST_RC=$?
+  BUDGET_ASKED=""; RESEND_FLAG=(); [ -n "$RESEND" ] && RESEND_FLAG=(--resend)
+  if decide budget --kit "$KIT" --file "$SHAREDIR/config" --mode "$MODE" --for "$ESS_MODE" --line="$COST_LINE" --code "$COST_RC" "${RESEND_FLAG[@]}"; then
+    if budget_known; then
+      BUDGET_ASKED=1; COST_LEVEL="${ANSWER[level]}"; COST_PCT="${ANSWER[pct]:-}"; COST_KNOWN="${ANSWER[known]}"
+      BUDGET_DO="${ANSWER[do]}"; BUDGET_SAY="${ANSWER[say]:-}"; BUDGET_WHY="${ANSWER[why]:-}"; BUDGET_DEGRADE="${ANSWER[degrade]:-}"
+    else own_rules budget "it says ${ANSWER[level]:-nothing} and ${ANSWER[do]:-nothing}, which can't be right"; fi
+  fi
+  [ -n "$BUDGET_ASKED" ] || own_budget
   # 1.9.10 (review of 27-Dec-2026, No. 41): a budget check that gives no answer isn't a budget that's fine. It counted as "ok" and
   # nothing was written down. The run still goes ahead (a broken check mustn't stop the morning), and it's logged and said once a day.
-  case "$COST_LEVEL" in ok|warn|stop) ;; *)
+  if [ "$COST_KNOWN" = "no" ]; then
     COST_WHY=$(head -c 160 "$LOGDIR/.cost-check.$$" 2>/dev/null | tr '\n' ' ')
     echo "== $(date) budget check: kit-cost gave no answer (exit $COST_RC${COST_WHY:+: $COST_WHY}); the $MODE run goes ahead unchecked" >> "$LOG"
     step_rec budget failed "kit-cost gave no answer (exit $COST_RC)"
@@ -367,12 +493,11 @@ if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
       echo "Kit · Budget: the budget check itself failed (kit-cost gave no answer, exit $COST_RC), so Kit can't tell whether this month's budget is used up. Runs go ahead meanwhile. See: kit-cost" > "$LOGDIR/cost-check-notice.txt"
       notice_once "$LOGDIR/cost-check-notice.txt" && touch "$LOGDIR/$TODAY.cost-check-notice"
     fi
-    COST_LEVEL="ok" ;;
-  esac
+  fi
   rm -f "$LOGDIR/.cost-check.$$"
-  if [ -z "$RESEND" ] && [ "$COST_LEVEL" = "stop" ] && [[ " ${COST_ESSENTIAL_MODES:-morning} " != *" $ESS_MODE "* ]]; then
-    echo "== $(date) $MODE run skipped: $COST_PCT of the monthly budget used (stop at ${COST_STOP_PCT:-95}%)" >> "$LOG"
-    step_rec "$SELF_STEP" skipped "$COST_PCT of the monthly budget used"
+  if [ "$BUDGET_DO" = "skip" ]; then
+    echo "== $(date) $BUDGET_SAY" >> "$LOG"
+    step_rec "$SELF_STEP" skipped "$BUDGET_WHY"
     if [ "$MODE" != "replay" ] && [ ! -f "$LOGDIR/$TODAY.cost-notice" ]; then
       echo "Kit · Budget: $COST_PCT of this month's budget is used, so Kit skipped its $MODE run. The morning brief still runs. See: kit-cost" > "$LOGDIR/cost-notice.txt"
       notice_once "$LOGDIR/cost-notice.txt" && touch "$LOGDIR/$TODAY.cost-notice"
@@ -407,11 +532,7 @@ if [ -z "$RESEND" ] && [ "${USAGE_LIMIT_GUARD:-on}" != "off" ] && [ -f "$LIMITS"
   fi
 fi
 # Degraded mode: at the stop level the morning brief is written from Kit's files, with no model call.
-DEGRADED_REASON="$LIMIT_REASON"
-if [ -z "$DEGRADED_REASON" ] && [ "$ESS_MODE" = "morning" ] && [ "$COST_LEVEL" = "stop" ] && [ "${DEGRADED_MODE:-on}" != "off" ] \
-   && [ -f "$KIT/.install/shared/bin/kit-degraded" ]; then
-  DEGRADED_REASON="$COST_PCT of this month's budget is used (stop at ${COST_STOP_PCT:-95}%)"
-fi
+DEGRADED_REASON="${LIMIT_REASON:-$BUDGET_DEGRADE}"
 # The end of every model run (and of a morning run the lock skipped): the degraded brief if no text was
 # written, delivery or a failure notice, the alerts, Kit's private history, and the dashboard.
 # A replay's end: what the model sections did, into the record of the run it replays. No delivery of any kind.
@@ -435,10 +556,7 @@ finish_replay() {
   rm -f "$TEXT"   # a replay never delivers a text, even one the model wrote by mistake
   echo "== $(date) replay of the $RR run of $RD finished" >> "$LOG"
   run_alerts
-  if [ -d "$KIT/.git" ]; then
-    git -C "$KIT" add -A >/dev/null 2>&1
-    git -C "$KIT" commit -qm "auto: replay of the $RR run $RD" >/dev/null 2>&1
-  fi
+  save_history "auto: replay of the $RR run $RD"
   [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
   exit 0
 }
@@ -565,10 +683,7 @@ finish() {
   fi
 
   # Save the day's changes to Kit's private local history (never pushed), then refresh the dashboard.
-  if [ -d "$KIT/.git" ]; then
-    git -C "$KIT" add -A >/dev/null 2>&1
-    git -C "$KIT" commit -qm "auto: $MODE run $TODAY" >/dev/null 2>&1
-  fi
+  save_history "auto: $MODE run $TODAY"
   [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
 
   # A trial week (1.9.13; kit-preview version): the day's comparison, last of all, once the brief went. Both locks are let go first, so
@@ -617,7 +732,10 @@ lock_stale() {
     [ $(( now - started )) -gt 120 ]; return      # it died between taking the lock and writing its pid
   fi
   kill -0 "$pid" 2>/dev/null || return 0           # the run that held it is gone
-  [ $(( now - started )) -gt "${RUN_LOCK_STALE:-10800}" ] && return 0
+  if [ $(( now - started )) -gt "${RUN_LOCK_STALE:-10800}" ]; then      # old by the clock, which may have been put forward (1.10): kept while the run itself is plainly going
+    perl -e 'alarm shift; exec @ARGV' 20 python3 "$KIT/.install/shared/kit_runs.py" held "$LOCKDIR" 2>/dev/null && return 1
+    return 0
+  fi
   # Its number is another program's now (1.9.7): one that started after the run took the lock, by kit_runs' count, which kit-tasks
   # and the missed-run check use too. Any doubt, a slow answer, or no python, and the lock stays.
   perl -e 'alarm shift; exec @ARGV' 20 python3 "$KIT/.install/shared/kit_runs.py" reused "$LOCKDIR" 2>/dev/null
@@ -652,6 +770,9 @@ lock_take() {   # under the guard: take a lock if no run going shares anything w
   print -r -- "$SHARES" > "$LOCKDIR/shares"
   print -r -- "$LOCKTOKEN" > "$LOCKDIR/token"; echo $$ > "$LOCKDIR/pid"; print -r -- "$MODE" > "$LOCKDIR/mode"
   date +%s > "$LOCKDIR/started"; print -r -- "$KIT_RUN_ID" > "$LOCKDIR/run"
+  # One with no number or token in it (a full disk) would be cleared under this run, or never let go (1.10).
+  [ "$(cat "$LOCKDIR/token" 2>/dev/null)" = "$LOCKTOKEN" ] && [ -s "$LOCKDIR/pid" ] && [ -s "$LOCKDIR/started" ] && return 0
+  rm -rf "$LOCKDIR"; return 1
 }
 lock_release() {   # under the guard: remove the lock only while it's this run's
   [ "$(cat "$LOCKDIR/token" 2>/dev/null)" = "$LOCKTOKEN" ] && rm -rf "$LOCKDIR"
@@ -893,7 +1014,12 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
   esac
   # Records retention: show active legal holds at the top of the brief.
   if [ -f "$KIT/.install/shared/bin/kit-retention" ]; then
-    HOLDS=$(python3 "$KIT/.install/shared/bin/kit-retention" holds --brief 2>/dev/null)
+    HOLDS=$(python3 "$KIT/.install/shared/bin/kit-retention" holds --brief 2>/dev/null); HRC=$?
+    if [ "$HRC" -ne 0 ]; then      # it read as none in force (1.10)
+      echo "== $(date) $MODE: the legal holds couldn't be read (kit-retention holds, exit $HRC); the brief says so" >> "$LOG"
+      PROMPT_TEXT+=$'\n\n'"Legal holds: they couldn't be read before this run. Put this line, as written, near the top of the brief: \"Legal holds: couldn't be checked today; run kit-retention holds.\" Don't say there are none."
+      HOLDS=""
+    fi
     [ -n "$HOLDS" ] && PROMPT_TEXT+=$'\n\n'"Active legal holds (nothing in these projects may be deleted, moved, or rewritten; list them in a \"Legal holds\" section near the top of the brief, by project name only): $HOLDS"
   fi
   [ -n "$ALERT_LINES" ] && PROMPT_TEXT+=$'\n\n'"Open alerts (kit-alerts): put each of these lines, as written, near the top of the brief (below the connector line, if there is one), and add \"Alerts: \" plus the number open to the health problems at the top of the text:"$'\n'"$ALERT_LINES"
@@ -1071,6 +1197,7 @@ args=(-p "$PROMPT_TEXT" --output-format json --allowedTools "${ALLOWED[@]}" --di
 RUN_MODEL_VAR="MODEL_${(U)PERM_MODE}"
 [ -n "${(P)RUN_MODEL_VAR:-}" ] && args+=(--model "${(P)RUN_MODEL_VAR}")
 
+slept
 echo "== $(date) start $MODE ${TEST}" >> "$LOG"
 # JSON output carries the text result plus the run's estimated cost and token counts. kit-cost
 # writes the text to the log and the cost to the ledger; if the output isn't JSON it logs it as is.
@@ -1099,9 +1226,25 @@ run_claude() {
     cat "$RUNOUT" >> "$LOG"
   fi
 }
-# Auto-retry (RETRY_ON, default on): retry once, after RETRY_DELAY seconds (default 120), when the
+# Auto-retry (RETRY_ON, default on; kit_runner.py retry): retry once, after RETRY_DELAY seconds (default 120), when the
 # run failed in a way that looks transient (overload, rate limit, network, a 5xx or 529 from the
 # API) and wrote no text. Never after a timeout, or a refusal over permissions or policy.
+may_retry() { [ "$rc" -ne 0 ] && [ -z "$TIMED_OUT" ] && [ ! -s "$TEXT" ]; }   # whatever is said, nothing else is ever run twice
+own_retry() {   # 1.9.13's rules: WHY is the reason to try again, or empty
+  WHY=""
+  if may_retry && [ "${RETRY_ON:-on}" != "off" ]; then WHY=$(transient_reason); fi
+}
+try_again() {   # sets WHY
+  local a=(); [ -n "$TIMED_OUT" ] && a+=(--timed-out); [ -s "$TEXT" ] && a+=(--text); [ -n "$LIMIT_REASON" ] && a+=(--limited)
+  if decide retry --file "$SHAREDIR/config" --code "$rc" "${a[@]}" "$RUNERR" "$RUNOUT"; then
+    case "${ANSWER[do]:-}" in
+      no) WHY=""; return ;;
+      retry) if may_retry && [ -n "${ANSWER[why]:-}" ]; then WHY="${ANSWER[why]}"; return; fi ;;
+    esac
+    own_rules retry "it says ${ANSWER[do]:-nothing}, which can't be right"
+  fi
+  own_retry
+}
 transient_reason() {
   local blob p hit; blob="$(cat "$RUNERR" "$RUNOUT" 2>/dev/null)"
   [ -n "$LIMIT_REASON" ] && return 1   # a usage limit doesn't lift in two minutes
@@ -1139,13 +1282,11 @@ if [ -n "$DEGRADED_REASON" ]; then
   : > "$RUNOUT"
 else
   run_claude
-  if [ "$rc" -ne 0 ] && [ -z "$TIMED_OUT" ] && [ ! -s "$TEXT" ] && [ "${RETRY_ON:-on}" != "off" ]; then
-    WHY=$(transient_reason)
-    if [ -n "$WHY" ]; then
-      echo "== $(date) retrying $MODE after transient failure ($WHY)" >> "$LOG"
-      sleep "${RETRY_DELAY:-120}"
-      run_claude
-    fi
+  try_again
+  if [ -n "$WHY" ]; then
+    echo "== $(date) retrying $MODE after transient failure ($WHY)" >> "$LOG"
+    sleep "${RETRY_DELAY:-120}"
+    run_claude
   fi
 fi
 rm -f "$RUNOUT" "$RUNERR"
@@ -1157,6 +1298,7 @@ if [ -f "$LIMITS" ]; then
     limit_notice
   fi
 fi
+slept
 echo "== $(date) end $MODE rc=$rc" >> "$LOG"
 
 finish

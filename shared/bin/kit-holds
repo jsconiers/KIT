@@ -43,6 +43,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_ledger  # noqa: E402
 import kit_logs  # noqa: E402
 import kit_occur  # noqa: E402
 import kit_save  # noqa: E402
@@ -120,9 +121,10 @@ def busy_events(path):
     for e in events:
         if not isinstance(e, dict) or not kit_occur.answers(e):
             continue
-        s, f = kit_occur.when(e.get("start")), kit_occur.when(e.get("end") or e.get("start"))
-        if s is None or f is None:
+        got = kit_occur.ends(e)                      # one with no end to go by is an hour, as everywhere (1.10): it took no time, and a hold was drafted over it
+        if got is None:
             continue
+        s, f, _sure = got
         out.append({"start": s, "end": f, "title": e.get("title") or e.get("subject") or "",
                     "has_attendees": bool(e.get("has_attendees"))})
     return out
@@ -329,6 +331,11 @@ def latest_dir():
     return dirs[-1] if dirs else None
 
 
+def part(rx, text):
+    m = re.search(rx, text)
+    return m.group(1) if m else ""
+
+
 def cmd_propose(args):
     hours_start, hours_end, zone, note = working_hours()
     hours = (hours_start, hours_end)
@@ -338,8 +345,8 @@ def cmd_propose(args):
     out_dir.mkdir(parents=True, exist_ok=True)
     existing = sorted(out_dir.glob("*.ics"))
     n0 = len(existing)
-    known = {re.search(r"UID:(\S+)", p.read_text(encoding="utf-8")).group(1): p for p in existing
-             if re.search(r"UID:(\S+)", p.read_text(encoding="utf-8"))}
+    known = {part(r"UID:(\S+)", p.read_text(encoding="utf-8", errors="replace")): p for p in existing}
+    known.pop("", None)
     rows = []
     for h in sorted(holds, key=lambda x: x["start"]):
         body = ics(h, zone, args.transp, args.alarm)
@@ -361,10 +368,13 @@ def cmd_propose(args):
     idx += [f"Time zone: {zone or 'floating local time (no zone set)'}", "",
             "| # | File | When | Hold | Why |", "|---|---|---|---|---|"]
     for i, p in enumerate(sorted(out_dir.glob("*.ics")), 1):
-        t = p.read_text(encoding="utf-8")
-        when = re.search(r"DTSTART[^:]*:(\d{8}T\d{4})", t).group(1)
-        summ = re.search(r"SUMMARY:(.*)", t).group(1).replace("\\,", ",").replace("\\;", ";")
-        why = re.search(r"DESCRIPTION:(.*)", t.replace("\r\n ", "")).group(1).split(" Drafted by Kit")[0]
+        t = p.read_text(encoding="utf-8", errors="replace")
+        when = part(r"DTSTART[^:]*:(\d{8}T\d{4})", t)
+        if not when:                                       # cut short, or not one of Kit's: named, and the rest still listed
+            idx.append(f"| {i} | {p.name} | (no time in it) | | |")
+            continue
+        summ = part(r"SUMMARY:(.*)", t).replace("\\,", ",").replace("\\;", ";")
+        why = part(r"DESCRIPTION:(.*)", t.replace("\r\n ", "")).split(" Drafted by Kit")[0]
         idx.append(f"| {i} | {p.name} | {when[:4]}-{when[4:6]}-{when[6:8]} {when[9:11]}:{when[11:13]} | "
                    f"{summ} | {why.replace(chr(92), '')} |")
     if skipped:
@@ -384,11 +394,7 @@ PAIRS = HOLDS / "pairs.json"
 
 
 def load_pairs():
-    try:
-        d = json.loads(PAIRS.read_text(encoding="utf-8"))
-        return d if isinstance(d, list) else []
-    except (OSError, ValueError):
-        return []
+    return kit_ledger.load(PAIRS, [], expect=list, desk="kit-holds")      # 1.10: a damaged one was read as no pairs, and saved over
 
 
 def save_pairs(rows):

@@ -67,6 +67,7 @@ from xml.etree import ElementTree as ET
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_save  # noqa: E402
 import kit_day  # noqa: E402
+import kit_doctext  # noqa: E402
 try:
     import kit_spid  # noqa: E402  (shared/kit_spid.py: the same item, by the sync client's ID first; 1.8.32)
 except ImportError:  # an install without it: the file ID alone, as before
@@ -127,7 +128,12 @@ def load_record(path):
     p = record_path(path)
     if not p.exists():
         return None
-    return json.loads(p.read_text(encoding="utf-8"))
+    try:
+        rec = json.loads(p.read_text(encoding="utf-8"))
+        rec["file"], rec["version"], rec["archive"]
+        return rec
+    except (OSError, ValueError, KeyError, TypeError):      # said, not a stack of code; begin writes it again (1.10.0)
+        raise Refused(f"{pathlib.Path(path).name}'s record can't be read ({p}); run `{PROG} begin` again") from None
 
 
 def save_record(path, rec):
@@ -191,7 +197,7 @@ def parse(raw):
     if not raw:
         return None
     try:
-        return ET.fromstring(raw)
+        return ET.fromstring(kit_doctext.usual(raw))
     except ET.ParseError:
         return None
 
@@ -512,12 +518,14 @@ def text_parts(path):
         paras = [atext(p) for p in r.iter(A + "p")] if i == 0 else slide_footer(r)
         if paras:
             parts.append(("the first slide" if i == 0 else "a slide's footer", paras))
-    if "xl/sharedStrings.xml" in names:
-        ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-        r = parse(zip_read(path, "xl/sharedStrings.xml"))
+    ns, cells = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}", []
+    sheets = sorted((n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)), key=lambda n: int(re.search(r"\d+", n).group(0)))
+    for n in [x for x in ("xl/sharedStrings.xml",) if x in names] + sheets:           # 1.10: a workbook may keep its words in the cells
+        r = parse(zip_read(path, n))
         if r is not None:
-            parts.append(("the workbook's text",
-                          ["".join(t.text or "" for t in si.iter(ns + "t")) for si in r.iter(ns + "si")]))
+            cells += ["".join(t.text or "" for t in si.iter(ns + "t")) for si in r.iter() if si.tag in (ns + "si", ns + "is")]
+    if cells:
+        parts.append(("the workbook's text", cells))
     return parts
 
 
@@ -886,7 +894,14 @@ def cmd_status(args):
         recs = [rec] if rec else []
     else:
         d = state_dir()
-        recs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(d.glob("*.json"))] if d.is_dir() else []
+        recs = []
+        for p in sorted(d.glob("*.json")) if d.is_dir() else []:
+            try:
+                r = json.loads(p.read_text(encoding="utf-8"))
+                r["file"], r["version"], r["archive"], r["begun"]
+                recs.append(r)
+            except (OSError, ValueError, KeyError, TypeError):      # one that can't be read doesn't hide the others (1.10.0)
+                print(f"{PROG}: a record can't be read and is left out: {p}", file=sys.stderr)
     for r in recs:
         rows.append({"file": r["file"], "version": r["version"], "archive": r["archive"], "begun": r["begun"],
                      "last_write": r["writes"][-1]["at"] if r.get("writes") else None,
@@ -911,8 +926,6 @@ DATE_FORMATS = ((r"\d{1,2}-[A-Z][a-z]{2}-\d{4}", "%d-%b-%Y"), (r"\d{4}-\d{2}-\d{
 
 def sections(path):
     """{section: [block texts]} for a document, the cover (before the first heading) under ""."""
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-    import kit_doctext
     out = {}
     for b in kit_doctext.blocks(path):
         if b.kind == "heading":

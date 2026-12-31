@@ -59,6 +59,7 @@ sys.path.insert(0, str(HERE.parent))
 import kit_arch as ka  # noqa: E402
 import kit_day  # noqa: E402
 import kit_ledger  # noqa: E402
+import kit_save  # noqa: E402
 
 
 def _load(name, path):
@@ -151,7 +152,7 @@ def proj_files(proj, pattern, sub=None):
     base = proj / sub if sub else proj
     if not base.is_dir():
         return []
-    return [p for p in base.rglob(pattern) if not (set(p.relative_to(proj).parts[:-1]) & SKIP_DIRS)]
+    return [p for p in sorted(base.rglob(pattern)) if not (set(p.relative_to(proj).parts[:-1]) & SKIP_DIRS)]
 
 
 def rel(p, root):
@@ -365,7 +366,7 @@ def waiver_registers(root):
     for sub in ("waivers", "exceptions", "registers", "."):
         d = root / sub
         if d.is_dir():
-            for p in d.glob("*.md"):
+            for p in sorted(d.glob("*.md")):
                 if re.search(r"waiver|exception", p.name, re.I) and p not in found:
                     found.append(p)
     return found
@@ -860,6 +861,8 @@ def trend(root, only, months, hist):
             if not c:
                 continue
             d = note_date(p)
+            if d > today():                                # a slip in its name's date: it would stand over the month's real reviews
+                continue
             mo = d.strftime("%Y-%m")
             if mo not in points or points[mo][2] == "history" or d >= points[mo][0]:
                 points[mo] = (d, {k: c[k] for k in ("yes", "partial", "no")}, rel(p, root))
@@ -911,9 +914,7 @@ def render_trend(t):
 
 
 def write_atomic(path, text):
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    kit_save.text(path, text)                              # a name of its own while it's written, so two runs at once don't share one
 
 
 def main(argv):
@@ -943,7 +944,7 @@ def main(argv):
     res = build(root, a.project)
     if a.trend:
         hp = history_path(a.out)
-        if not a.project:
+        if not a.project and (a.out or not a.root or root == ka.library_root()):      # another library's scores aren't this one's history
             record_history(hp, res)
         t = trend(root, a.project, max(1, min(a.months, 36)), load_history(hp))
         print(json.dumps(t, indent=2) if a.json else render_trend(t), end="\n" if a.json else "")

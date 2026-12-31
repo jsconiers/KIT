@@ -48,6 +48,9 @@ def notes_shown(argv):
     import kit_version
     kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR") or str(KIT)))
     day = None
+    if argv and argv[-1] in ("--date", "--brief"):
+        print(f"kit-version: {argv[-1]} needs a value", file=sys.stderr)
+        return 2
     if "--date" in argv:
         day = argv[argv.index("--date") + 1]
     day = day or kit_day.today().isoformat()

@@ -2,7 +2,7 @@
 
   read(start, end, js=None, ics=None)   the events from START up to END (days): from a file you name, or kitcal. A list, always: a
                                         calendar that can't be read, or a file that isn't a list of events, is a Fail that says so,
-                                        and never an empty day
+                                        and never an empty day. Only what's on in those days is given, whatever a file holds (1.10)
   whole_days(start, end)                the same two days as date-times, midnight to midnight
   normalize(raw, start, end, profile)   (meetings, your own blocks, spans of 12 hours or more), as rows with s, e, title
   parse_when, from_kitcal, from_ics     the parts of it, for a command that needs one
@@ -38,6 +38,7 @@ def whole_days(start, end):
 
 
 def read(start, end, js=None, ics=None):
+    del UNREAD[:]
     if js:
         try:
             raw = json.loads(pathlib.Path(js).read_text(encoding="utf-8-sig"))
@@ -49,7 +50,10 @@ def read(start, end, js=None, ics=None):
         raw = from_kitcal(start, end)
     if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
         raise Fail("the calendar's answer isn't a list of events, so it can't be told what's on it")
-    return checked(raw)
+    a, b = whole_days(start, end)
+    raw = checked([ev for ev in raw if kit_occur.touches(ev, a, b)])      # a file kept for years gave last year's invitations as next week's (1.10, R20)
+    INCOMPLETE.extend(UNREAD)
+    return raw
 
 
 INCOMPLETE = []              # the events of the last read() that couldn't be read in full: (title, what couldn't be)
@@ -59,7 +63,8 @@ def checked(raw):
     """Each event's own fields, looked at once, here (1.9.10, X21). An error handed back inside the list was read as an event with
     no time, and passed over, so a calendar that failed looked like a free week; and a word where the number of people goes
     stopped the command that met it. An error stops the read. An event with a field that can't be read stays, without that field,
-    and is listed in INCOMPLETE so a command can say its count is short. An empty list is still an empty calendar."""
+    and is listed in INCOMPLETE so a command can say its count is short. So is one with no end that can be used (1.10): it took no
+    time at all, and its evening looked free. An empty list is still an empty calendar."""
     del INCOMPLETE[:]
     for ev in raw:
         title = str(ev.get("title") or ev.get("subject") or "").strip() or "(no title)"
@@ -68,7 +73,7 @@ def checked(raw):
             raise Fail(f"the calendar answered with an error, so it can't be told what's on it: {' '.join(said.split())[:160]}")
         if not ev.get("start") or parse_when(ev.get("start")) is None:
             INCOMPLETE.append((title, "when it starts"))
-        elif ev.get("end") and parse_when(ev.get("end")) is None:
+        elif ev.get("end") and parse_when(ev.get("end")) is None or kit_occur.answers(ev) and not kit_occur.ends(ev)[2]:
             INCOMPLETE.append((title, "when it ends"))
         n = ev.get("attendees")
         if n is not None and not isinstance(n, list):
@@ -89,7 +94,7 @@ def incomplete():
     what = sorted({w for _t, w in INCOMPLETE})
     return (f"{len(INCOMPLETE)} event{'s' if len(INCOMPLETE) != 1 else ''} on the calendar couldn't be read in full ({', '.join(what)}): "
             + "; ".join(t for t, _w in INCOMPLETE[:3]) + (f" and {len(INCOMPLETE) - 3} more" if len(INCOMPLETE) > 3 else "")
-            + ". What's counted here is short of them, so a gap may not be free.")
+            + (". One with no end to go by is counted as an hour" if "when it ends" in what else "") + ". What's counted here is short of them, so a gap may not be free.")
 
 
 def kitcal_cmd():
@@ -126,7 +131,7 @@ def ics_time(value, params, clock=None):
 
 
 def here(t, zone):
-    return t.replace(tzinfo=zone).astimezone().replace(tzinfo=None) if zone else t
+    return kit_occur.local(t.replace(tzinfo=zone)) if zone else t
 
 
 def ics_until(value):
@@ -138,16 +143,19 @@ def ics_until(value):
     return ics_time(v, {})[0]
 
 
-UNKNOWN = []                 # the rules of repeating events this couldn't work out, for a command that wants to say so itself
+UNREAD = []                  # what a file's events held that couldn't be worked out: (title, what). read() adds it to INCOMPLETE
 
 
 def expand(ev, rule, start, end):
     """[(start, end)] of a repeating event's dates that touch START to END, by Kit's one set of rules (kit_recur; 1.9.7): daily, weekly,
     monthly (a day of the month, the second Tuesday, the last Friday, the first weekday), and yearly, with INTERVAL, COUNT, UNTIL,
     and BYMONTH. Before, a monthly rule was read as the same date every month. A rule Kit doesn't know gives the first occurrence
-    only, and that is said on standard error, never passed over."""
+    only, and that is said on standard error, never passed over. So does one whose UNTIL isn't a date (1.10, X39): it stopped the report."""
     r = kit_recur.parse(rule)
-    until = ics_until(r["UNTIL"]) if r.get("UNTIL") else None
+    try:
+        until = ics_until(r["UNTIL"]) if r.get("UNTIL") else None
+    except ValueError:
+        r, until = {}, None                                              # no rule at all is one kit_recur doesn't know
     # 1.9.10 (X19): a series written in another zone repeats by that zone's clock, and each date is turned to local time on its own.
     # The first start was turned to local time and that hour used for every date, so a 15:00 UTC meeting stayed at 10:00 here after
     # the clocks went forward, an hour early. Its end goes the same way (1.9.13).
@@ -156,7 +164,8 @@ def expand(ev, rule, start, end):
     length = (ev["end"].astimezone(zone).replace(tzinfo=None) if zone else ev["end"]) - there
     days = kit_recur.dates(r, there.date(), (end + (dt.timedelta(days=1) if zone else -dt.timedelta(microseconds=1))).date())
     if days is None:
-        UNKNOWN.append((ev.get("title", ""), rule))
+        if ev["start"] < end:
+            UNREAD.append((ev.get("title") or "(no title)", "how it repeats"))
         print(f"kit: \"{ev.get('title') or 'an event'}\" repeats by a rule Kit doesn't know ({rule[:80]}), so only its first date is counted", file=sys.stderr)
         return [(ev["start"], ev["end"])] if start <= ev["start"] < end else []
     out = []
@@ -222,7 +231,8 @@ def ics_event(got, clock):
                 elif name == "ATTENDEE":
                     cur["attendees"] = cur.get("attendees", 0) + 1
                     cur.setdefault("replies", []).append({"name": ics_person(params), "email": re.sub(r"(?i)^mailto:", "", value).strip(),
-                                                          "response": params.get("PARTSTAT", "").lower()})
+                                                          "response": params.get("PARTSTAT", "").lower(),
+                                                          **({"optional": True} if params.get("ROLE", "").upper() == "OPT-PARTICIPANT" else {})})
                 elif name == "TRANSP" and value.strip().upper() == "TRANSPARENT":
                     cur["show_as"] = "free"
                 elif name == "X-MICROSOFT-CDO-BUSYSTATUS" and value.strip().upper() in ("OOF", "BUSY"):
@@ -230,7 +240,8 @@ def ics_event(got, clock):
                 elif name == "STATUS" and value.strip().upper() == "CANCELLED":
                     cur["cancelled"] = True
             except ValueError:
-                continue
+                if name in ("DTSTART", "DTEND"):
+                    cur["odd"] = name
     if "start" in cur:
         cur.setdefault("end", cur["start"] + (cur.get("length") or dt.timedelta(hours=1)))
     return cur
@@ -241,6 +252,8 @@ def from_ics(path, start, end):
         text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         raise Fail(f"can't read {path}: {e}")
+    if not isinstance(start, dt.datetime):
+        start, end = whole_days(start, end)
     clock = kit_ics.Clock(text)
     named = re.search(r"(?im)^X-WR-CALNAME[^:\n]*:(.*)$", text)
     calendar = words(named.group(1)) if named else ""
@@ -249,14 +262,18 @@ def from_ics(path, start, end):
     out = []
     for e in events:
         if "start" not in e or e.get("cancelled"):
+            if e.get("odd") == "DTSTART" and not e.get("cancelled"):     # one whose start can't be read was passed over without a word (1.10)
+                UNREAD.append((e.get("title") or "(no title)", "when it starts"))
             continue
-        for s, till in expand(e, e["rrule"], start, end) if e.get("rrule") else [(e["start"], e["end"])]:
+        once = [(e["start"], e["end"])] if e["start"] < end and (e["start"] >= start or e["end"] > start) else []
+        for s, till in expand(e, e["rrule"], start, end) if e.get("rrule") else once:
             if s in e["exdates"] or s.date() in e["exdays"] or (e.get("rrule") and (e.get("uid"), s) in moved):
                 continue
             out.append({"title": e.get("title", ""), "start": s.isoformat(sep=" ", timespec="minutes"),
                         "end": till.isoformat(sep=" ", timespec="minutes"), "all_day": e.get("all_day", False),
                         "recurring": bool(e.get("rrule") or e.get("recurrence_id")),
                         "attendees": e.get("attendees", 0), "show_as": e.get("show_as"),
+                        **({"no_end": True} if e.get("odd") else {}), **({"fold": [s.fold, till.fold]} if s.fold or till.fold else {}),
                         **({"calendar": calendar} if calendar else {}), **({"zone": e["tz"]} if e.get("tz") else {}),
                         **({"location": e["location"]} if e.get("location") else {}),
                         **({"id": f"{e['uid']}|{s.isoformat(timespec='minutes')}", "series": e["uid"]} if e.get("uid") else {}),

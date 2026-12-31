@@ -115,7 +115,9 @@ def run(shared, when, box=None, steps=None):
         cal = kit / "bin" / "kitcal"
         cal.unlink(missing_ok=True) if sys.version_info >= (3, 8) and cal.exists() else None
         for step in _setup(when.year - 1 if when.month == 1 else when.year)[1]:
-            subprocess.run(box.argv_for(step, scratch), cwd=str(kit), env=env, capture_output=True, timeout=120)
+            r = subprocess.run(box.argv_for(step, scratch), cwd=str(kit), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+            if r.returncode != 0:                             # a record that wasn't made is said (1.10): what reads it would be blamed instead
+                out.append(("setting up: " + " ".join(step[:3]), (r.stderr or r.stdout).strip()[-200:] or f"exit {r.returncode}"))
         for name, cmd in steps or STEPS:
             r = subprocess.run(box.argv_for(cmd, scratch), cwd=str(kit), env=env, capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=300, stdin=subprocess.DEVNULL)

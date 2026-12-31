@@ -172,7 +172,7 @@ def os_identity(path):
 def identity(path):
     """All three parts for PATH, and its real path."""
     return {"path": os.path.realpath(str(path)), "os": os_identity(path), "file": file_ids(path),
-            "sync": sync_identity(path)}
+            "sync": sync_identity(path), "whole": zipfile.is_zipfile(str(path))}
 
 
 def compare(before, after):
@@ -200,6 +200,9 @@ def compare(before, after):
         if bf.get(key) and af.get(key) and bf[key] != af[key]:
             return {"verdict": "different", "by": label,
                     "detail": f"a different document: its {label} was {bf[key]}, now {af[key]}", "notes": notes}
+        if bf.get(key) and not af.get(key) and after.get("whole") is False:      # half written, or still syncing: its IDs can't be looked for (1.10)
+            return {"verdict": "unknown", "by": label,
+                    "detail": f"it can't be opened as an Office file just now, so its {label} couldn't be looked for. Try again when it has finished saving or syncing", "notes": notes}
         if bf.get(key) and not af.get(key):
             return {"verdict": "different", "by": label,
                     "detail": f"its {label} ({bf[key]}) is gone from the file", "notes": notes}

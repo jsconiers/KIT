@@ -31,6 +31,11 @@ TIMEOUT = 600
 JAR = "languagetool-commandline.jar"
 
 
+def _newest(pattern):
+    """The folders PATTERN fits, newest version first: LanguageTool-6.10 before LanguageTool-6.9 (1.10)."""
+    return sorted(glob.glob(pattern), key=lambda p: ([int(n) for n in re.findall(r"\d+", os.path.basename(p))], p), reverse=True)
+
+
 def lt_candidates(explicit):
     if explicit:
         yield explicit
@@ -38,12 +43,11 @@ def lt_candidates(explicit):
         yield os.environ["KIT_LANGUAGETOOL"]
     for prefix in ("/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew"):
         yield os.path.join(prefix, "opt", "languagetool", "libexec")
-    yield from sorted(glob.glob(os.path.join(HOME, "Claude", "Agents", "kit", "tools", "LanguageTool*")),
-                      reverse=True)
+    yield from _newest(os.path.join(HOME, "Claude", "Agents", "kit", "tools", "LanguageTool*"))
     if os.name == "nt":
         for base in (os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")):
             if base:
-                yield from sorted(glob.glob(os.path.join(base, "LanguageTool*")), reverse=True)
+                yield from _newest(os.path.join(base, "LanguageTool*"))
         yield os.path.join(HOME, "scoop", "apps", "languagetool", "current")
 
 
@@ -178,6 +182,8 @@ def main(argv):
                            capture_output=True, text=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
         return skipped(f"LanguageTool didn't finish within {TIMEOUT} seconds", as_json)
+    except OSError as e:
+        return skipped(f"Java couldn't be started ({e.strerror or type(e).__name__})", as_json)
     finally:
         os.unlink(tmp)
     start = r.stdout.find("{")

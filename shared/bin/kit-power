@@ -24,13 +24,21 @@ KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents
 RUNS = {"kit-library": "the library's index", "kit-backup": "the restore rehearsal"}
 
 
+def since(v):
+    """When a job began to wait, or None when its line doesn't say."""
+    try:
+        return dt.datetime.fromisoformat(v["since"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def main(argv):
     if argv[:1] in (["-h"], ["--help"], ["help"]):
         print(__doc__)
         return 0
     held, batt = kp.waiting(KIT), kp.on_battery()
     if argv[:1] == ["brief"]:
-        old = [v for v in held.values() if (dt.datetime.now() - dt.datetime.fromisoformat(v["since"])).total_seconds() > 86400]
+        old = [v for v in held.values() if since(v) is None or (dt.datetime.now() - since(v)).total_seconds() > 86400]
         if old:
             print("Waiting for power")
             print(f"- {len(old)} of Kit's own jobs {'have' if len(old) > 1 else 'has'} waited a day or more for the charger "
@@ -59,7 +67,7 @@ def main(argv):
     print({True: "On battery", False: "Plugged in", None: "Can't tell whether this computer is on battery"}[batt]
           + ("; the saver is on." if kp.saver(KIT) else "; the saver is off (POWER_SAVER), so nothing waits."))
     for v in held.values():
-        print(f"  waiting since {dt.datetime.fromisoformat(v['since']):%a %d-%b %H:%M}: {RUNS.get(v['cmd'][0], v['cmd'][0])}")
+        print(f"  waiting since {format(since(v), '%a %d-%b %H:%M') if since(v) else '(no time kept)'}: {RUNS.get(v['cmd'][0], v['cmd'][0])}")
     if not held:
         print("  Nothing is waiting.")
     return 0

@@ -295,6 +295,8 @@ def pdf_fonts(pdf):
     if not exe:
         return None
     r = run([exe, str(pdf)], 60)
+    if r.returncode != 0:
+        raise RenderError(f"pdffonts couldn't read it: {r.stderr.strip()[:200]}")
     lines = r.stdout.splitlines()
     if len(lines) < 2:
         return []
@@ -359,7 +361,7 @@ def blank_pages(pdf):
     with tempfile.TemporaryDirectory(prefix="kit-render-blank-") as tmp:
         r = run([exe, "-gray", "-r", "12", str(pdf), str(pathlib.Path(tmp, "g"))], 300)
         if r.returncode != 0:
-            return []
+            return None
         out = []
         for f in sorted(pathlib.Path(tmp).glob("g-*.pgm"), key=lambda p: int(re.search(r"(\d+)$", p.stem).group(1))):
             data = f.read_bytes()
@@ -411,8 +413,13 @@ def render_one(src, out_root, dpi, pdf_only):
     res = {"file": str(src), "pdf": str(pdf), "engine": engine, "pages": pdf_pages(pdf), "images": [],
            "sheet": None, "checks": {"notes": [], "blank": []}}
     notes = res["checks"]["notes"]
-    fonts = pdf_fonts(pdf)
-    if fonts is None:
+    try:
+        fonts, why = pdf_fonts(pdf), ""
+    except RenderError as e:
+        fonts, why = [], str(e)
+    if why:
+        notes.append(f"fonts not checked: {why}")
+    elif fonts is None:
         notes.append("fonts not checked: pdffonts (poppler) isn't installed")
     else:
         loose = sorted({n for n, emb in fonts if not emb})
@@ -432,8 +439,10 @@ def render_one(src, out_root, dpi, pdf_only):
         else:
             res["images"] = [str(p) for p in imgs]
             blank = blank_pages(pdf)
-            res["checks"]["blank"] = blank
-            if blank:
+            res["checks"]["blank"] = blank or []
+            if blank is None:
+                notes.append("blank pages not checked: pdftoppm couldn't read the PDF for it")
+            elif blank:
                 notes.append("pages that look blank: " + ", ".join(map(str, blank)))
             res["sheet"] = str(contact_sheet(folder / "contact.html", src, pdf, imgs, res["checks"], engine))
     if res["pages"] and kind == "powerpoint":
@@ -474,20 +483,25 @@ def main(argv=None):
     if not a.files:
         ap.print_usage(sys.stderr)
         return 2
-    results, failed = [], 0
-    for f in a.files:
-        src = pathlib.Path(os.path.expanduser(f))
+    results, failed, srcs, used = [], 0, [pathlib.Path(os.path.expanduser(f)) for f in a.files], set()
+    for src in srcs:                                       # every name is looked at before the first file is drawn (1.10)
         if not src.is_file():
             print(f"{PROG}: no such file: {src}", file=sys.stderr)
             return 2
         if kind_of(src) is None:
             print(f"{PROG}: can't render {src.suffix} files; give Word, PowerPoint, or PDF", file=sys.stderr)
             return 2
+    for src in srcs:
         if a.out:
             base = pathlib.Path(os.path.expanduser(a.out))
             out = base / re.sub(r"[^a-z0-9]+", "-", src.stem.lower()).strip("-") if len(a.files) > 1 else base
         else:
             out = default_out(src)
+        k, first = 1, out
+        while out in used:                                 # two files with one name each get a folder
+            k += 1
+            out = first.with_name(f"{first.name}-{k}")
+        used.add(out)
         try:
             res = render_one(src, out, max(20, min(a.dpi, 300)), a.pdf_only)
         except RenderError as e:

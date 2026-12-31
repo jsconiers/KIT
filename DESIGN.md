@@ -196,9 +196,11 @@ the page runs, which is why it's per run and useless once the server stops.
 
 ```
 launchd/Task Scheduler -> run.sh <mode>
-  paused?  -> skip and log
-  test-run marker or not done today? -> continue
-  budget guard (kit-cost check): stop -> skip non-essential modes
+  kit_runner.py settings -> the switches and numbers this run goes by, each one usable
+  kit_runner.py start -> paused, switched off, a skip day, done today, too early or late: skip, and log why;
+     a test-run marker, or none of these -> continue
+  caffeinate (a Mac; RUN_AWAKE) until the run ends
+  budget guard (kit-cost check, then kit_runner.py budget): stop -> skip non-essential modes
   usage-limit guard (kit_limits): a recorded limit before its reset -> skip; morning -> kit-degraded
   lock (one run at a time, taken before anything below writes the brief's shared files): wait up to
      RUN_LOCK_WAIT, then skip and report, never run alongside (morning -> kit-degraded; others a notice and
@@ -219,13 +221,18 @@ launchd/Task Scheduler -> run.sh <mode>
   claude -p ... --output-format json   under a per-mode time limit
      (morning at the budget's stop level with DEGRADED_MODE on: no model call)
   kit-cost record -> cost ledger; text result -> log
-  transient failure and no text? -> one retry after RETRY_DELAY (RETRY_ON); never after a
+  transient failure and no text (kit_runner.py retry)? -> one retry after RETRY_DELAY (RETRY_ON); never after a
      time-out (rc 142/124) or a permission or policy refusal; the retry's cost is recorded
   morning only: no short text, a time-out, or a stop-level budget -> kit-degraded writes the
      brief and short texts from Kit's files (same privacy rules; never overwrites a model brief)
   deliver.py -> local notification / Outlook draft (never sent); optional OneDrive publish
   auto-commit Kit's folder; rebuild the dashboard
 ```
+
+**One part decides for both runners (1.10).** `shared/kit_runner.py` holds the decisions above that aren't the computer's own; `run.sh` and
+`run.ps1` keep starting programs, the lock, the time limits, and sending. Each runner checks the answer before it takes it: it has to be whole,
+known, and possible (a run already done today isn't begun, and only a failed try with no text is made again). When the part is missing, breaks,
+takes over 20 seconds, or gives anything else, the runner logs it and goes by its own copy of 1.9.13's rules for the rest of that run.
 
 | Mode | Prompt | Default limit |
 |---|---|---|

@@ -5,6 +5,405 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+One log of what Kit did, and one search over what it knows. New checks for mail threads, meetings, designs, projects, and books. A morning run that
+keeps the Mac awake, and is started again if it's cut off. The Mac's runner and Windows' go by one set of rules, and updates, promises, open times, and
+to-dos each have one place in the code that owns them. The rest is what two reviews of 1.9.13 found that held up when it was tried.
+
+**To know before you update.** `kit-storage leftovers --clear --yes` with nothing named removes nothing now. `kit-library deliver` and `flush` end with an
+error when a document didn't arrive. `kit-derive build --out` needs `--force` to replace a file. Open times kept wrong before (01:05 for 1:05 pm) aren't
+mended for you: `kit-tradeinsights opens` lists them, and `opens set` puts one right. Answering no to a
+question ends with exit status 5, for a script of yours that looks.
+
+### Added
+- **The evening wrap says where the day went,** from the same count as `kit-meetload went`. It isn't in the text it sends, and `--no-calendar` leaves it out.
+- **One log.** `kit-logs one` puts what ran, what it touched, what it sent or asked an outside system, and what failed in one list, in the order it
+  happened, each line with where its record is. It reads the records Kit already keeps; nothing that writes them moved. A text's, a record's, or a
+  request's words are never shown, nor the name of a file in a folder. A damaged line is said, and it exits 1.
+- **Find it anywhere.** `kit-library everywhere WORDS` searches Kit's records, its drafts, and your documents at once. The closed desks are held shut
+  where a file is opened, and the answer always says that some were left out, in the same words whether or not they'd have matched. A draft from a closed
+  desk, or one Kit has no note of the maker of, stays out too. A scheduled run, a job one starts, a texted question, and a folder protected for work are
+  refused and keep the searches they had.
+- **A correction becomes a preference.** `kit-edits saw DESK` notes the few words you changed in one piece, from two files or as you say them. The third
+  piece with the same change brings an offer, with an example. `kit-edits keep ID` shows the whole page; it's kept only with the mark it was shown with,
+  and `kit-edits no ID` ends it. A change with a last name, a long number, or a password in it isn't noted.
+- **Say it once.** `kit-edits rule "THE RULE"` shows the desks its words belong to, what's kept already that's close to it, and the one page that would
+  hold for them all. Kept only with its mark, as a preference, or a lesson with `--lesson`. `kit-undo last` takes it back.
+- **If this computer were gone.** `kit-backup gone` says what's backed up where, when each copy was last checked, where each password is kept, never the
+  password, and the first hour on a new computer. A date Kit has no note of is "not known". `--write` saves the dated page to print, and the weekly
+  review asks for a new one after six months.
+- **Who joined a thread late.** `kit-threads joined FILE` says who came on and who dropped off, and the decisions made before each one came that the
+  message bringing them in didn't carry.
+- **A quiet thread that's back.** `kit-threads woke FILE` gives the last thing asked before the break, the document still owed, and a reply to start from.
+- **A forwarded chain as a reading copy.** `kit-threads copy FILE` has each paragraph once, under who wrote it and when. One that's only in a later quote
+  of a message is marked, since somebody may have changed it.
+- **What you told one person and not the other.** `kit-threads told --sent FILE` sets two dates or owners for one thing side by side. Someone who has had the
+  newer one since isn't listed.
+- **Texts that should have been a call.** `kit-touch shouldcall` finds many texts each way in an hour with a question still open, and the last two nobody
+  answered, on your screen only.
+- **When you'll both be there.** `kit-touch both NAME --theirs FILE` finds the next time two calendars put you in one named place, both free. Without their
+  calendar it says where you'll meet, and that it can't tell whether they're free.
+- **What's behind a crowded week.** `kit-meetload crowded` lists the optional meetings, your own blocks, and the loose dates, each with the decision or
+  promise on record that put it there, or that there's none.
+- **The week you said you'd have.** `kit-meetload three set "A; B; C"` on Monday; `kit-meetload three` shows the hours each got and what took the rest.
+- **Before you say yes.** `kit-meetload before "REQUEST" --takes 3h` weighs it against the open time, names the to-dos it would push out, and the role it
+  draws from.
+- **Where the day went.** `kit-meetload went` sets the blocks on the morning's copy of the calendar beside what it says now, with the one given away most
+  this month.
+- **Three things to stop.** `kit-meetload stop` names a meeting, a part of the brief, and a standing task, by your own answers, hours, and use, with what
+  each costs to keep. A safety check is never one of them.
+- **The price of moving a meeting.** `kit-meetload moving "TITLE" --to "wed 14:00"`: the preparation, the room, the drive, and what's there already.
+- **A week across time zones.** `kit-meetload zones --away "America/Chicago from DAY HH:MM to DAY HH:MM"` gives each hour at home and there, and the moment the
+  clock changes.
+- **Decisions before someone goes on leave.** `kit-timeoff before` lists what only they can settle, each with the request it came from.
+- **Office hours.** `kit-meetprep office` gathers topics and minutes, like ones together and private ones apart. On `--sheet`, the one to share, a private
+  topic is only its minutes.
+- **The same topic, a third time.** `kit-meetprep third` finds what was on three meetings' minutes with no decision, and what each said was missing.
+- **Where you were when the phone rang.** `kit-touch rang FILE` gives the document, the section, and what came next, from the place Word saved.
+- **A call that was cut off.** `kit-touch cut NAME --agenda FILE --at N` keeps the last point reached and the next open question; `resume` starts there.
+- **How a name sounds.** `kit-touch say NAME "SPELLING"` keeps it as the person gave it, and shows it before an introduction, on a cue sheet, and when a call
+  resumes. Kit never guesses one.
+- **A brief by listening time.** `kit-audio-brief --minutes 2` (or 5, or 10) says the decisions first and lists what didn't fit.
+- **A reading queue for a poor connection.** `kit-offline queue --in FOLDER --for 90m` orders documents by the decision each is for, at your own pace, and says
+  which won't open.
+- **Waiting on something in the mail.** `kit-errands parcel` ties a delivery to the jobs that need it: what's late if it slips, and what can go on.
+- **A startup that can't start.** `kit-recovery circle` finds the smallest group of services that each wait on another, from your runbooks, diagrams,
+  the CMDB's links, and the lines of depends.md, with the longer circles after it.
+- **Two runbooks, one first hour.** `kit-recovery together RUNBOOK RUNBOOK` lists the backup, link, role, or system both need in their first hour, for
+  the night both have to be run, and what both rest on further down.
+- **Where to start reading.** `kit-sysprofile reading "SERVICE"` puts the documents about a service in order, each after the ones it cites, and marks
+  the ones that cite each other and what's cited but isn't in the library.
+- **One unit for a capacity review.** `kit-sizing units DOCUMENT` sets every quantity by the second, minute, hour, or day to one unit beside its own words.
+- **Peak or average.** `kit-sizing loads DOCUMENT` says what each load figure measures and over what window, and where a peak is set against an average.
+- **When a backlog clears.** `kit-recovery backlog` works out from arrivals, an outage's length, and the catch-up rate when work is normal again, or
+  that it never is.
+- **Does maintenance count?** `kit-recovery maintenance DOCUMENT` finds what the wording says, and works the target out both ways when it says nothing.
+- **The last file that makes the cutoff.** `kit-timeline cutoff` gives the latest arrival that still reaches each batch, for certain and with luck.
+- **Two retention clocks.** `kit-iadrift clocks A B` finds records kept from creation in one document and from closing in the other, and the days between.
+- **A design's promises, dated.** `kit-timeline promises DOCUMENT` lists every "by the second quarter", "before go-live", and "within thirty days" with
+  its owner, the ones already past first. A year or an event's day the design doesn't give is said, not guessed.
+- **Handoffs between teams.** `kit-timeline handoffs` shows what one team promises another as windows, and the ones that land when the receiver is away.
+- **The same specialist, twice.** `kit-teammap weeks` finds the weeks when several projects have dated work for one role, beside how many people hold it.
+- **The cost of keeping both.** `kit-lifecycle overlap` shows, month by month, what running an old service beside its replacement costs, and what's in the
+  way of its end.
+- **Access left behind.** `kit-project left` lists what a closed project asked for with no record that it was removed or returned: accounts, test systems,
+  shared folders, vendor logins, samples, borrowed devices, and paper approvals.
+- **Work lent, with a day back.** `kit-handoffs ID lent --back DAY --choices "THIS; THAT"` keeps when work is yours again and what you'll decide then.
+  `kit-handoffs back` lists it, and the brief says so the day before.
+- **One example through a design.** `kit-trace example` keeps a made-up input, the answer expected, and the rules it rests on, and says which of those
+  rules a later version changed. The new answer is yours to give.
+- **A retiring field's last user.** `kit-interface field NAME PATH` follows a field through saved mappings, under each new name, into queries, reports,
+  documents, and sample payloads.
+- **Whose five o'clock?** `kit-cooloff clock DRAFT --to ZONE` gives a time of day on both clocks when the draft doesn't say whose it is.
+- **The version you promised.** `kit-cooloff version DRAFT --attach FILE` catches a draft that promises version four and attaches three.
+- **The first real reply window.** `kit-meetload window` gives the working hours someone has open before a deadline, and the ones you both do. No title
+  from their calendar is shown.
+- **Enough sittings, not just hours.** `kit-meetload sittings` says whether a task that needs four sittings has four openings left.
+- **Large print, estimated.** `kit-author large SAMPLE` takes one chapter and says about how many pages it needs at 14, 16, 18, and 20 point (`--sizes`), and which tables need another layout at which size. `--book-words N` carries it to the whole book. An estimate, from an average book face and margins; pictures aren't counted.
+- **A citation that fits two works.** `kit-author cited FILE --short` finds a shortened reference that could be either of two works in the file's own list, where the text uses it, and the fewest words that tell them apart. Footnotes and "ibid." aren't read, and no file is changed.
+- **Permissions before a reprint.** `kit-author rights "TITLE" reprint --on DATE --territory "US, Canada"` lists each permission that ends before the next printing, or doesn't cover where it will be sold. An end date or a territory nobody noted is said to be missing, never taken to be none.
+- **The form's own word count.** `kit-readtime form FILE --limit N --leave-out "headings, references"` counts by the form's rules, says what it still counted in, and with `--section "Need=500"` puts the section nearest its limit first.
+- **Utilities by the day at home.** `kit-household use "Electric" 412 kWh --from DAY --to DAY`, with `--away "DAY to DAY"`, gives the use for each day somebody was home, so a long trip isn't taken for a saving. It doesn't know the weather.
+- **A bill that changed its unit.** `kit-household bills OLD NEW` says which lines went from hours to half-days, or from each to a box, before it compares a price. How many of one are in the other is yours to give (`--is "box=12 each"`); it's never guessed.
+- **A room's old names.** `kit-household renamed "Home office" --was "Nursery"` keeps a room's earlier names beside the new one. The inventory and the finishes find it by any of them, and it says which names to look for on an old invoice.
+- **`kit-release check` puts a release in four ways and holds them to match.** Fresh, twice over, as an upgrade from the release before with `kit-update --files`, and with the installer over it. Every file is compared, and a difference no line explains fails the check. It takes under a minute, on a Mac.
+- **Choosing what to clean, apart from removing it.** `kit-storage leftovers --clear` on its own now removes nothing: it sorts what's there into what
+  looks spare, what holds something the real file doesn't, and what couldn't be opened, and gives the command with the spare ones named.
+  Only the ones you name are removed, and only with `--yes`. `--clear --yes` with none named removes nothing and says so.
+- **A promises store of its own.** `kit_promisestore` is now the only code that writes `briefs/pending-commitments.md` and the log of what you decided. It keeps every line it wasn't asked to change byte for byte: your notes, a damaged row, and the file's own line ends, Windows' included. Finding promises stays in `kit_commitments`, which writes nothing.
+- **`kit-tradeinsights opens from FILE --write --plan ID`** keeps exactly the open times you looked at. The list prints the ID; if the journals or the kept times have changed since, nothing is kept. `--write` alone works as before.
+- **Fills nobody used are said.** `opens from FILE` names the opening fills no journal trade took, and counts the trades the record fits in more than one way. `--json` has them as `unused_fills`, `unsure`, and `plan`.
+- **One identity for a to-do, wherever it was listed.** Kit keeps an id for each open to-do beside the list, never in `QUEUE.md`, and with none of its words. Reword or date
+  one with `todo` and its number still finds it, in the list on the screen and in the one texted to you; finish it in one place and its number in
+  the other says it's finished. One you reword or date by hand is a new to-do to Kit: its old number is refused, and `todo` shows its new one.
+- **A decision table for sign-off.** `kit-signoff consent --by-section` brings each section to approved, discuss, or unresolved, each with its reason.
+  Unresolved is a section a required role hasn't ruled on, or one where it can't be told which ruling is its own. The rule is one table in the code, apart
+  from how a ruling follows its words to a new heading.
+- **One part decides for both runners.** Which settings a run goes by, whether it begins, what the budget means for it, and whether a failed try is
+  made again are decided in one place (`shared/kit_runner.py`) for the Mac and Windows. When that part is missing, breaks, takes over 20 seconds, or
+  gives an answer that can't be right, the runner says so in the day's log and goes by its own copy of the old rules for the rest of that run.
+- **A run keeps the Mac awake** until it ends (`RUN_AWAKE`, on by default). It can't hold a laptop whose lid is closed. What the Mac slept all the
+  same is said in the log, and `kit-tasks life` and the morning times count it apart from the run's own work.
+- **A run that was cut off is started again**, as a missed one is: once a day, ten minutes after it's noticed, while it's still of use, and within
+  the budget. One you stopped, one whose text had begun to go, and the end-of-day wrap aren't. `kit-tasks missed` lists it.
+- **What Kit may use again.** `kit-storage kept` lists every answer Kit keeps (the calendar's copy, the library's words, looked-up dates), how long each
+  may be used, and what's read afresh every time.
+- **A refusal has a code.** Twenty-two kinds of refusal have a lasting code (K01 to K22) and a one-line way out. On a screen of your own both come under the
+  message; `kit-logs refusal` lists them, or finds one by its code or its words. The messages themselves are as they were, and most have no code because
+  they say what to do.
+
+### Changed
+- Claude Code asks before `kit-edits saw`, `keep`, `no`, and `rule`, and before `kit-backup gone --write`. `kit-library everywhere` is allowed in a session
+  and denied to a run nobody watches.
+- Kit notes which command made each draft, by the draft's name, and a small job Kit starts carries KIT_UNATTENDED.
+- An `.ics` file's optional guests are read as optional.
+- **One part of Kit owns an update from its first file to its check.** Each file is read again once it's written, and each of Kit's programs has to still be a program; if not, everything goes back. A note stands until the last step is done.
+- **An update that was cut off is started again whole.** `kit-update --files --apply` puts back what it had written and begins anew, so going back later goes all the way.
+- **`kit-library deliver` and `flush` say when a document didn't arrive.** Each one still waiting is named with why, and the command ends with an error;
+  `deliver` goes by its own document, not an older one that's stuck. Two files that would arrive under one name with `--replace` are refused.
+- **A promise's number is counted before its row is read.** A number that two rows share is refused even when one of them is damaged, and a damaged row's number is never given to a new promise.
+- **The open times are three modules.** `kit_tradefills` reads the broker's record, `kit_tradematch` says which fill is whose and touches no file, and `kit_tradekept` is the only writer of `journal/opens.json`.
+- **An event with no end to go by is counted as an hour.** One with no end, a word for one, or an end before its start took no time at all, so a meeting
+  went uncounted and its evening looked free. The reports name it and say their count is short: `kit-meetload` and its `roles`, `roles --quiet`,
+  `fit`, and `focus`. `roles --quiet` offers no evening on a day when something began and gave no end.
+- A weekly repeat rule that also names a day of the month is one Kit doesn't know, since the standard doesn't allow the two together: its first date
+  is counted, and that's said.
+- `kit today` and `kit tomorrow` by text say an event once when two calendars have it, as `kit week` did, and show one that began earlier and is
+  still going ("until 06:00"). `kit week` does too.
+- `todo edit` on an item tied to another with `todo same` gives the other its new title too.
+- `kit-threads unanswered`: a reply that only points somewhere ("See page 3") or only asks back is "maybe", for you to read.
+- `kit-interface lost` compares values as text and says so. Where the samples hold a value both as a number and as text, or both blank and null, those
+  records "can't be told" instead of safe. It exits 1 when an entry in the file wasn't tried.
+- `kit-recovery fallback` calls a least of 0 "can't be told": it asks nothing of the fallback.
+- `kit-formats files --check` takes no format, since it always looked at every one.
+- A run with nothing to do (a skip day, done already, the wrap switched off) says so in the day's log. It used to end without a word.
+- `off` in capitals is off on the Mac too, as it was on Windows, and so are the names in `COST_ESSENTIAL_MODES`.
+- On Windows a model run that ended well and wrote no text isn't run again because its output mentions an overload. The Mac never did.
+- `RUN_TIMEOUT="0"` is the usual limit, and the log says so. On the Mac it meant no limit at all.
+- Answering no to a question ends with exit status 5, in every command that asks. It was 0, 1, or 3, depending on the command. Ctrl-D and an empty line
+  are a no too.
+- Ctrl-C ends a command with one line in place of a traceback.
+- `kit-holds` and `kit-meetprep` give an event with no end, a word for one, or an end before its start an hour, as the other calendar commands do. A hold
+  could be drafted over it, and `kit-meetprep` passed over one whose end was a word. A prep pack says when the calendar gives no end.
+- **A mail listing keeps a message whose date is impossible.** One line dated 31-Feb stopped the whole listing. The message is kept, with no time. A `Date:` header that can't be
+  a date is taken the same way.
+- `kit-meetload worth N --on DATE` with a number off the list is refused. `--on` was passed over without a word.
+- A code you text or type after it ran out is told that it expired. After a day or so it was told there was no such code.
+- **A setting with a credential deep inside it is masked.** `kit-settings` looked at the first two levels of a JSON setting, so a password a level further down was
+  shown on the page, the dashboard, and the list. The whole setting is masked now.
+- A repeating event whose rule has a part written wrong (`BYDAY=MO,XX`, month 13) is one Kit can't read, and that's said. The bad part was left out and
+  the rest gave other dates.
+
+### Fixed
+- `kit-threads conflicts` counts a day such as "Friday" from the day it was written, not from today, so a thread read a week later isn't a week out.
+- A church's or a place's short name kept off shared pages comes from your own list of places. The list had been written into the code.
+- **An update stopped after its version was recorded said the old version was still on record,** and running it again found nothing to copy. It says what's true, and both ways on work. Going back from it takes the version number back too.
+- **`kit-update --files-back` left Kit waiting for the first run of the version it had just taken off,** and the next brief announced it. Both go with it.
+- **Files were put back, or an update begun, with nowhere to note it.** Kit stops before the first file and says so.
+- **One command that couldn't be linked stopped an update and left broken links.** It's named, and the update finishes.
+- **The tenth update in one second counted as older than the ninth,** so the wrong one was put back or cleared away.
+- **Going back that was cut off finished without asking again what the older version can't read.** It asks, and waits for you when something would be lost.
+- **After an update, one failed part and three with no record was "Everything else ran".** Kit names both and keeps watching, for up to three runs, until it has seen every part.
+- **An update gave an ordinary install the tests that had changed,** without the rest it needs to run them.
+- **A test run in the morning hid that the real one was missed.** Only the run itself counts.
+- **A damaged time in the list of missed runs stopped the catching up,** for every run when it was a number. It's counted from now, and said once.
+- **The Windows runner took `skip_days` for `SKIP_DAYS`.** A setting's name counts letter for letter, as everywhere else.
+- **The slowest sections of the morning counted a failed first try and test runs.** Each section's time names its run, and only the good morning's count.
+- **A release passed when GitHub had skipped its checks, or had run only some other workflow.** The Checks workflow itself has to have succeeded on that commit.
+- **The list of what tests skip counted a failed test, one out of time, and a step that died as having run.** Only a test that ended and passed counts, and a check about skipping isn't taken for a skip.
+- **A clock put forward made a run that had just begun look hours old, so a second could start beside it.** An old lock is kept while its own run is plainly going, on both computers.
+- **A clock put back held up the next try at a missed run,** and a run that waited over the hour in November waited -50 minutes.
+- **A retried delivery could take your old file for the new one.** With `--replace`, a delivery that stopped partway could be called done, and its waiting
+  copy dropped, while the old file was still there. A waiting document now goes only when the bytes in the folder are the bytes that were sent. After a change
+  of folder, no hidden half copy is left in the old one, and a name that was taken but couldn't be filled is given back.
+- **One damaged job no longer holds up the rest of the outbox.**
+- **Two backups at once.** They take turns. A file renamed or added while the backup runs is picked up, the archive just made is never the one retention
+  removes, and the status shows the backup just made even when the clock went back.
+- **Leftovers in another encoding.** A half-made file is read in the encoding it was saved in. One that can't be read is listed as that, never called half
+  written, and never removed. Two kept in the same second no longer land on one name.
+- **"Strict Open XML" files in the commands with readers of their own.** `kit-comments`, `kit-templatecheck`, `kit-legibility`, `kit-inplace`, a deck's
+  handout, and the check for a classification before a second opinion read a Word file or deck saved that way the same as any other; before, they found
+  nothing in it. `kit-derive` now refuses one and says how to save it: when the file's heading styles had other IDs (Word in another
+  language, say), a section it was told to leave out stayed in the copy.
+- **Searching workbooks that keep their words in the cells**, as Kit's own do. `kit-library search` finds them; the workbooks already cataloged are read once
+  more at the next index. `kit-inplace` finds a version line there too.
+- **A promise typed in an editor while Kit was saving was lost without a word.** Kit now looks again just before it saves. When another program changed the table meanwhile, nothing is saved or logged, and it says to run the command again.
+- **The promises log was made with default permissions and closed afterwards.** It's readable only by you from the moment it's made. It's opened before the table is touched, and a disk that fills halfway leaves the table and the log as they were.
+- **A promises table that isn't UTF-8, or one in use,** is one line from `kit-commitments`, not a traceback.
+- **A renewal's cost stayed readable beside the list after it was moved to the closed folder.** The copy from the save before is cleaned too, a move that was stopped is finished by the next read, and a second row of the same name no longer takes the first one's cost. A list or an amounts file of the wrong shape stops the command and is kept.
+- **Two open times set at once lost one of them.** A writer holds the ledger from its read to its save.
+- **"1:05 pm" was kept as 01:05, 09:75 as 10:15, and a 10:60 close matched 11:00.** One strict reader takes every time of day: typed, in the broker's record, in the ledger, and in the journal's own table. A time that isn't one is refused.
+- **SPY and XSP at one strike swapped times on import.** A time goes by symbol and expiration too, from the broker's JSON as well. When the record has two that fit and the journal's row doesn't say which, neither is guessed.
+- **A fill already used for one trade was given to another.** A trade of two uses both its fills, a minute apart or not.
+- **Two trades of one contract that closed in the same minute swapped times when their rows were turned round.** Each kept time carries a mark of its trade's size and result.
+- **A failed import said it was written.** `--json` says `"written": true` only once it was saved.
+- **A damaged row in the list of open times** is named and stops a change; it was a traceback, or was saved over.
+- **A month before your first journal got "Every market day has its journal."** It now says there's no day to check, and why. A blank journal, a folder with a journal's name, and a link to nothing count as missing.
+- **Calendar sums that don't depend on order.** An event on two calendars went to the role whose calendar was read first. Now the first line of
+  roles.md that names either calendar has it, whichever came first. Copies of a meeting are joined the same way in any order.
+- **Old invitations in a file.** With `--json` or `--ics`, only what's on in the days asked for is read. `kit-meetprep purpose` listed last year's
+  invitations as next week's.
+- **A repeat rule with an end date that isn't one** (`UNTIL=oops`, 31 February) stopped the report with a programmer's error. The event's first date is counted,
+  and the report names it. An event in an .ics file whose start or end can't be read is named too.
+- "Every day that's the 13th" gave every day.
+- **The nights the clocks change.** A role's largest meeting is counted in the hours that really pass, as its total is, so it can't be more than the
+  total. In November, an event in the hour that comes twice keeps its length.
+- `kit-tradeinsights meetings` and the Windows free-time search read a day by the same rules as every other calendar command.
+- **A number by text means the list that reached you.** "Kit done 2" went by the last list Kit made, even one from `kit-textback test` or one that
+  never sent, and could finish the wrong to-do. A list counts once it has gone, on a later try too. After one that may have gone, Kit asks for a new
+  list. The same for "kit send 2" and the library's lists.
+- `kit-textback test` added a real to-do when its title began with a word like "check" or "find", or was only a number.
+- **Two to-dos with one title.** Finishing a to-do tied to another finished the first with that title; now it's the one you tied. When an old tie fits
+  two, Kit names them and changes nothing. A number whose to-do has gone no longer finishes another with its title and a different date, or none.
+- **Each text once.** When a text went and couldn't be noted (a full disk), the same reply could go again and again; it goes once. A reply that Kit
+  stopped just after sending is tried one more time and no more. A text noted while the list of sent texts was being trimmed is kept, those of the
+  brief among them.
+- A confirmation code made while you confirmed another one vanished. A code already waiting isn't given out twice.
+- The week and the day by text: a calendar that answers with an error is said to be unreadable, not free (the day showed an empty line). Two events
+  with one title and time in two places, or from two people, both show, with which is which. A time in another zone goes under the right day.
+- **Only a decision in force settles a change.** `kit-iadrift changed` took a decision marked declined, deferred, "not approved", or with no status as
+  the reason a target changed. Now the status has to say accepted, approved, decided, or the like, with nothing that takes it back; any other decision is
+  shown as the nearest, and the change stays on the list. A blank Status cell was read as the next row's label.
+- **The worst peak decides.** `kit-recovery fallback` judged a standby sized as a share of peak load by whichever peak was written last. With two peaks on
+  either side of the line it says it depends, shows both figures, and exits 1. A fallback of 0 an hour ended in an error.
+- **What a conversion really keeps.** `kit-interface lost` took two fields as one when their names differed only by punctuation, or weren't in Latin letters;
+  counted trimmed spaces, and capitals lost to lower case, as nothing lost; and skipped entries that aren't records without a word. Two columns with one
+  name are refused.
+- **A fair trial of two versions.** `kit-preview version` hid Monday's weekly results behind the morning's, and counted two sections that both failed as a
+  match. A record that changed during the trial looked like a difference in the code: now the records are copied once for both sides, for a trial of a setting
+  too. One large file could empty the copy; now it takes no room, and what's left out for its size is said.
+- **A slow section can be stopped.** Behind the read-only door and in `kit-try`, a program couldn't stop even one it had started itself, so a time limit
+  did nothing. It may now stop its own, and still no other program or group.
+- `kit-author pages` finds a repeated phrase that begins again inside itself on the next page, so it no longer moves that reference as certain.
+- `kit-author figures` reads "4 in x 3 cm" with each side in its own unit.
+- `kit-try` says when a record a command would delete was changed by something else meanwhile.
+- `kit-wsjf intake` names a request by its number or its row, never by a title kept in a column called Request.
+- `kit-formats files --check --json` prints JSON.
+- `kit-signoff part` said every section was approved when one had two rulings that disagreed.
+- **Last names in capitals** ("Ruth BAKER", "LI WU") are caught on a page other people read. ER, ICU, and the like still pass.
+- `kit-letter sign` uses the signature in the Kit it's run for. With a second Kit under the same account (KIT_DIR), it had signed that person's letter with the first's.
+- `vsdx-finish` reads its settings from the Kit it's run for, not always from the usual folder.
+- **A setting that isn't a number.** `RUN_LOCK_WAIT="abc"` made a Mac run wait for good, and on Windows a mistyped `RUN_TIMEOUT` or `RETRY_DELAY`
+  ended the run with nothing sent. Each is now the usual number, and the log names it. The same for the weekly review's `BRIEF_PREP_LIMIT`.
+- Windows: a fault in the runner itself ended the run with nothing said. It's logged, and you get the brief from Kit's files or a notice, once.
+- Legal holds that couldn't be read were taken as none. The log and the brief say they couldn't be checked.
+- A day's changes that can't be saved to Kit's history are said in the log.
+- A run lock that couldn't be filled in (a full disk) isn't taken, and isn't left in the way of the next run.
+- Windows: a text sent again by `kit-replay --resend` that can't be moved out of the way keeps its record, and the log says it went.
+- `kit-briefprep`'s last steps get only the time that's left. A settings file saved twice in the same moment is read again.
+- A command whose long answer was closed early (`| head -3`) could end with nothing saved, or half of it. It now finishes what it was doing. One that
+  goes on by itself (`kit-tasks follow`, `kit-logs quiet`) stops.
+- `kit-library show --text` read a document's old words after the file had changed. It reads the file again and says so; a PDF, or a file that's gone,
+  is shown with the date its words are from.
+- `kit-expiry`: an item pointed at another site or domain went on showing the old one's date until the next lookup.
+- Lists that took a folder's files in whatever order the disk gave them now come in one order, in any language.
+- Numbered labels go by their value: G9 before G10, v1.9 before v1.10, and LanguageTool 6.10 is newer than 6.9.
+- Sign-offs from one day are listed by version in number order.
+- **Files saved as "Strict Open XML".** `kit-onepager`, `kit-trace`, `kit-questions`, and `kit-author royalties` read them as they read any other.
+  `kit-glossary` writes its table into one whatever name the file gives Word's terms. `kit-bundle` stops, and says what to do, when the content and the copy aren't in the
+  same format: it built a file with one format's properties in the other.
+- **Yearly repeat rules with no month.** "The 20th Monday of the year" and "every Friday the 13th" looked only at the first date's own month.
+- **A backup dated ahead of today**, made while the clock was wrong, stayed "the newest" by its name, and kept the real newest ones off the other copy
+  (`kit-backup offsite`).
+- `kit-wrap` counts a promise typed into the table with no spaces round its bars, and says when the list can't be read.
+- `kit-signoff`'s help says a section can come out "unresolved" in `consent --by-section`.
+- `todo sprint start` and `close` keep the lines you wrote in the section, and a carried item keeps the roadmap it came from. A second sprint of one name no
+  longer writes over the first one's summary. `todo --anywhere` shows no piece of a path with spaces, a Windows path, or a bare file name.
+- `kit-signoff part`: a blank line in the ledger's table made the next ruling the headings, and the rulings after it were lost at the next save. The later
+  ruling is the one with the later date, wherever it's written.
+- `kit-precedent assume` doesn't take another target's figure for the one you asked about ("the RTO is agreed later, and the RPO is 4 hours").
+  `kit-lifecycle standards moved` doesn't count "5" to "Rev. 5" as a move. `kit-techdebt interest` names the latest cost by its date.
+- `kit-iadrift` quotes both places when an IA says two things. `kit-wsjf` says a size under 0.5 counts as 0.5, and `WSJF_BRIEF` off counts in any capitals.
+- **The installer.** What it adds to Claude Code's settings is on record before it's added. A skill whose copy stopped halfway isn't lost or taken for yours. A
+  starter file you saved in another encoding is kept as yours, where it stopped the install.
+- `kit-release`: an earlier publish's record that can't be read stops the next one with nothing pushed. A documents build that fails leaves none of its new
+  files behind, which had blocked the next try. `claim` and `claims` say when the remote's tags couldn't be read.
+- A sent text is listed once while its waiting copy is still there, and one that couldn't be set aside leaves no copy behind.
+- A record that can't be read is said and left alone, not read as empty and written over: the principles ledger (`kit-principles tag`), your own setup tags
+  (`kit-tradeinsights tag` and `conditions`), the tickets' last check (`kit-tickets diff`), a project's question tracker (`kit-questions`, a row typed in with no Q-ID too),
+  the decision journal, and lines of the feedback log and of `kit-bundle log`. `kit-inplace status` leaves out one bad record instead of stopping.
+- What didn't happen is said: a sandbox preview that didn't run (`kit-sandbox try` had said nothing would get out), an exception register with no table, folders `kit-templatecheck scan`
+  couldn't find, a lifecycle summary `kit-roadmap` couldn't read, package checks answered only in part (`kit-upgrades`), a domain lookup the network stopped (`kit-expiry`), slides
+  `kit-notecoach` couldn't read, documents `kit-depradar` couldn't, and a threshold in audit.md that isn't a number.
+- `kit-restday wait` goes by the clock, so a Mac that slept doesn't hold the weekly review past the end of the rest day.
+- `kit-derive build --out FILE` no longer replaces a file that's there without `--force`, and `push` leaves no scratch copy of the document behind.
+- `kit-lent brief` asks about a refund that hasn't come for a few days every week, not for three days only.
+- `kit-revisit`: of two measures on one day, the later one counts. `kit-oneonone --done` changes the day and keeps what you wrote after it.
+- Names match whole: `kit-stakeholders` doesn't take "repayments" for "payments", `kit-awaiting` doesn't take ann@ for joann@, `kit-heatmap` keeps one thread under a long subject, and
+  `kit-oncall` keeps a service's support when it's entered again in other capitals.
+- `kit-incidents add` keeps the marks you made when a source is added again. `kit-links` links an ADR to its own project's minutes.
+- `kit-diagram-diff` and `kit-diagtext` read shapes and lines in either of draw.io's wrappers, and `kit-drawio` names a place that isn't a number.
+- `kit-readtime --write` gives two files of one name a page each. `kit-rehearse --deliver` delivers today's rehearsal when it's already made.
+- `kit-printpatch` rebuilds a patch with no last newline when that line of the cover wasn't read. `kit-toolwatch brief` names a tool that came back.
+- `kit-docsite build` clears only the pages it made from its folder.
+- When a model provider reports its own cost for a call, Kit records that figure, not its estimate.
+- A link with a quotation mark in its address no longer breaks the web page or the Word file made from it.
+- A delivered document's folder is checked to be inside Kit Output before any folder is made for it, and tidying the send folder no longer stops at a folder or a file it can't remove.
+- A damaged file stops the command and stays as it is: kit-actions' list, kit-holds' pairs, kit-timeline's saved report, and a kit-ppmx proposals file. The first three were read as empty and saved over.
+- `kit-facts` keeps the columns and words you added to a fact sheet by hand; it rewrote the table without them.
+- `kit-run`: an agent whose write folders came to nothing is refused, two saves in one second keep two copies, and an audit log that can't be written is said (kit-ppmx says so too).
+- `kit-ppmx`: a sent record with a part missing still counts as sent, so the same change isn't offered as new.
+- `kit-interface compare` matches a consumer's fields by whole names ("id" isn't in "customer_id") and sees a field go when what held it goes; `consumer` without `--uses` keeps the fields it had.
+- `kit-recovery`: "no second region" isn't a second region. `kit-trace`: v1.10 comes after v1.9. `kit-triage`: your address isn't found inside someone else's. `kit-touch`: UTC-0:30 is behind UTC, and UTC+99 is refused.
+- `kit-render`, `kit-holes`: two files with one name are two. `kit-render` checks every name first, and a font or blank-page check that failed isn't a clean one.
+- `--write` and `--out` save with `--json` too (kit-pages, kit-precheck, kit-lane).
+- What failed is said, and the exit shows it: a page that didn't open (kit-metrics), a delivery that failed (kit-selfeval), a hook that failed (kit-wrap, kit-hooks), a to-do that didn't get on the list (kit-upkeep), a CMDB export that couldn't be read (kit-cmdb), a vendor sheet that couldn't (kit-vendors), and an eval with no answer (kit-evals).
+- `kit-audio-brief` keeps the day's audio until there's a new one, and a long brief ends at a sentence. `kit-chat` refuses a playbook over its limit; it ran without the last rules.
+- `kit-review-loop`: a second red-team or threat note the same day takes the place of the first one's copy. `kit-peer-lessons accept` that stopped halfway can be finished another day.
+- `kit-touch call --promised ""` and `--by ""`, and `kit-glossary add --also ""`, take the value off. `kit-quality --min 0` is taken as given. `kit-sizing` refuses a fraction of a day; it cut it.
+- `kit-memo said` reads what you just said, `kit-offline list` puts back a day left half moved, and `kit-meetload start` leaves room before a long wait given in hours.
+- A damaged file or a job with no time gets a message, not a traceback (kit-legibility, kit-lifecycle, kit-letter, kit-spcheck, kit-power, kit-pbc). A calendar kit-timeline can't read stops the check, which said nothing was found. `kit-privacy page --out` with no file, `kit-cost tasks` for a month to come, and a bad address in `kit-settings email` are refused in words.
+- **Two meetings with one title and one start, ending at different times, lost one of them** in the Outlook calendar read. Both are kept now, and a true copy is still dropped.
+- **One approval code could be accepted twice** when two replies carrying it were read in the same instant. The code is checked and marked used under a lock.
+- **Heavy jobs that stood down together on battery lost one another.** Two that wrote the list of waiting jobs at once kept only one, so the other never ran when power came back.
+- **A calendar's own zone was wrong for dates after its rule ended.** The zone stays where the last change left it.
+- **The dashboard isn't stopped by one bad file.** An event with an odd time, a staff file that isn't UTF-8, or a desk with an audience it doesn't know is shown as it is, and the rest
+  still comes. A damaged sprint history is left as it is and said, not started over.
+- **`kit-tradeinsights rule`: two trades alike in one minute were counted as one,** so a rule could keep or drop both when it should have judged each.
+- **`kit-cost`: a limit written with a sign after it, such as `50$`, is read,** and a limit that isn't a number is said. It was taken for no limit.
+- **`kit-refarch conform` hid a second figure that disagrees** behind a first that matched. The one that differs is reported.
+- `kit-iadrift` says when a subjects file is there but can't be read. It was passed over.
+- `kit-diaglint env clear NAME` passes over that name only. Clearing DNS also hid a box called ADNS. A suppliers list that can't be read is said, and one written as a line is read as
+  a list.
+- `kit-household repair` no longer takes a word inside another for a shutoff, and `kit-household turn` asks when a short name fits two people.
+- `kit-meetload roles quiet` says when your rest day or the evenings you've set aside couldn't be checked. It offered the evening as clear.
+- A thread that says "back on 14 December", read the week after, means this December and not next.
+- `kit-author`: a dashboard that wasn't delivered isn't reported as delivered; an item already on a launch checklist isn't added twice; the audiobook check says when a file's length
+  or a decoded copy's levels are why it can't be sure, and takes a decoder's path as it's written.
+- `kit-boardasks` counts one design as one, whatever capitals its name is typed in.
+- `kit-permissions prune` leaves no copy of your settings behind when it's stopped part way.
+- `kit-commands` doesn't suggest retiring a hook that only fails. `kit-toolwatch` lists a plugin command it can't open, and goes on to the rest.
+- `kit-second-opinion` keeps the rest of its record when one line is damaged, and says when a line couldn't be written.
+- `kit-ppmx`: a token added after the server started is found without a restart, and a scan that the rate limit stopped on the last project says it isn't complete.
+- The home page and the settings page: a tool that fails is shown as failed, an odd byte in the settings file doesn't stop the page, and a button that failed can be pressed again.
+- The connector health check looks at every hook the guard needs. One that couldn't run was hidden by another that could.
+- Windows: the installer adds Kit's command folder to the PATH when only a longer folder with the same beginning is there, and prints what went wrong when it can't lock Kit's folder.
+- **Files that can't be read aren't empty ones.** A locked or damaged PDF read as a document with nothing in it. `kit-recovery outage` took a to-do list it couldn't
+  read for one with nothing due, and said nothing of a CMDB export with no links it knows. A published folder Kit isn't let into cleared the open library alert. The
+  health check passed over a setup file it couldn't read, and said nothing was expiring when the expiry list couldn't be checked. Each is said now.
+- **An exclusions file that's a link to nothing** stops the mail and calendar commands. It was taken for no exclusions.
+- A saved state file that holds the wrong kind of JSON is kept beside the new one, as other damaged ones are, and the line that keeps such copies out of Kit's history
+  no longer runs into the one before it.
+- **A restore of Kit's settings that stops part way** names what was written, and the snapshot that puts it back.
+- `kit-author`: a book sold at a table with no price given isn't put down as sold for $0; a shipped order can't be cancelled, nor a cancelled one shipped;
+  one manuscript that can't be read doesn't stop `pace` for the others; a second `freeze ... changes --write` on the same day doesn't write over the first, with its
+  boxes ticked; a reader who says "don't cut it, I loved it" counts as loving it; `bible ... check` no longer crashes on an age that
+  disagrees; `sample` catches a sentence that begins with a figure the sample doesn't have.
+- `kit-expiry benefits used --amount` on a benefit with no worth noted leaves it open and says how much is used. What ran out last year isn't counted with this year's.
+- `kit-spcheck` and `kit-inplace` say they can't tell when a file is caught half saved. They called it a different document.
+- `kit-meetprep unreviewed` finds the review of a project with a short name, such as HR. `kit-meetload routine` compares all forty of the old meetings.
+- `kit-tradeinsights hours` no longer calls Sunday Saturday, or stops when a weekend half hour is the one that cost the most.
+- On Windows, `kitcal` leaves an event alone when Outlook won't say whether it has attendees, refuses a move that ends before it starts, and says so when `--alert` isn't
+  a number of minutes.
+- Smaller ones: `kit-wins goal drop --role`; a wait settled on `kit-wsjf` is never less than none; `kit-touch intro 1 yes Ann` with a Joann beside; `kit-selftest moved --from`
+  with a folder whose name only begins the same; `kit-commands firstmonth` counting another command's errors; field names in the PPM Express codes file in any case;
+  dates such as 14-jan-2027; `kit-research status` on a ticker with a dash.
+- `kit-release check` holds an upgraded Kit to a fresh install: rules in any order, your own settings kept, and scripts an update marks as programs aren't differences.
+
+### Tests
+- `test_1110_feat_kit.py`: the five on made-up records, with a word planted in every closed place that must never appear, and each refusal: a scheduled
+  run, a job, a texted question, a work folder, a wrong mark, a damaged ledger, and a passphrase given in place of where it's kept.
+- `tests/test_1110_feat-people.py`: each of the twenty-two, with the ordinary case, nothing to show, and the one most likely to mislead.
+- `tests/test_1110_feat_work.py` covers each of these with an ordinary case, nothing to show, and the case most likely to mislead.
+- `tests/test_1110_updates.py`: updates cut off after three different steps, both ways on; first runs, missed runs, section times, release checks, and made-up clocks.
+- `test_1110_files.py` and `test_1110_files_office.py`: deliveries, backups, leftovers, strict files, and workbooks. The delivery test for a disk without links no longer
+  lets an empty placeholder pass, and the library's recorded answers have the two `flush` steps that now say what didn't arrive.
+- `tests/test_1110_ledgers.py`: 106 checks.
+- `tests/test_1110_texts.py`: the list that was texted, tested, lost, sent late, or maybe sent; ties between to-dos with one title; a disk that's full
+  after a send; receipts and codes from two programs at once; the week and the day; pointers. `textback-answers.json` was recorded again: one step
+  changed, a holiday on two calendars said once.
+- `test_1110_checks.py`: each fault above, on made-up records, with real programs held by the door (its own child stopped, every other refused).
+- `tests/test_1110_runner.py`: the decisions, by the table recorded from both of 1.9.13's runners; both runners with the shared part missing, broken,
+  slow, talking nonsense, cut short, and wrong; runs that were cut off; time asleep; the findings. `OWN_RULES=1` runs `test_runsh.sh` and
+  `test_runps1.sh` by the runners' own rules.
+- `tests/test_1110_solid.py`: fifteen questions asked in four settings (two languages besides English, two folder orders, three starting folders); every
+  kept answer declared; each code pinned; readers that leave; a no, an empty line, and Ctrl-D; old command names in what the code says.
+- `test_1110_night_cmd1.py` (public): 46 checks on made-up records; each fails on 1.9.13.
+- `test_docsite.py`: its leftover page carries kit-docsite's own banner, since a page without one is now left alone.
+- `test_1110_night_cmd2.py`: 71 checks, a few seconds, all on made-up records.
+- `test_1110_night_lib2.py`: a case for these, each seen to fail with that file as it was in 1.9.13.
+
 ## [1.9.13] - 2026-12-30
 
 Two ways to try something before it's done (any one command, and another version for a week), new checks and sheets for documents,

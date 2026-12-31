@@ -35,6 +35,15 @@ time, freezes, leave, and the sprint length. --calendar-json adds leave from a c
 Exit 1 when there's a FAIL (--strict: a RISK too). --write saves the report in the project's reviews/ folder and
 updates briefs/timeline-latest.json (counts for the dashboard and the pulse). Read-only otherwise; local files only.
 Work content: [work], never texted.
+
+Since 1.10, each only reads:
+  kit-timeline promises DOCUMENT [--written DAY] [--on "go-live=14-Mar-2027"]... [--all] [--json]
+        every "by the second quarter", "before go-live", and "within thirty days", dated, with its owner, the ones already past
+        first (exit 1 when there are some)
+  kit-timeline handoffs [PROJECT] [--away "ROLE: DAY to DAY"]... [--me "ROLE"] [--json]
+        what one team promises to deliver to another, as windows, and the ones that land when the receiver is away
+  kit-timeline cutoff --batch "18:00" [--batch ...] --takes "transfer 20m, checks 15m" [--every 15m] [--now HH:MM] [--json]
+        the latest arrival that still reaches each batch
 """
 import argparse
 import datetime as dt
@@ -48,6 +57,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_daily as kd  # noqa: E402
 import kit_doctext as kdt  # noqa: E402
+import kit_ledger  # noqa: E402
 
 PROG = "kit-timeline"
 WORK = "[work]"
@@ -248,10 +258,12 @@ def setup(lo, hi, calendar_json=None):
     leave = [] if unset(get("Leave")) else [(a, b, "your leave (timeline.md)") for a, b, _ in ranges(get("Leave"))]
     if calendar_json:
         try:
-            events = json.loads(kd.read(calendar_json) or "[]")
-        except ValueError:
-            events = []
-        for e in events if isinstance(events, list) else []:
+            events = json.loads(pathlib.Path(calendar_json).expanduser().read_text(encoding="utf-8-sig"))
+            if not isinstance(events, list):
+                raise ValueError("it isn't a list of events")
+        except (OSError, ValueError) as ex:
+            raise Stop(f"can't read the calendar {calendar_json} ({ex}), so your leave can't be checked") from None
+        for e in (x for x in events if isinstance(x, dict)):
             title = str(e.get("title") or e.get("subject") or "")
             if not (e.get("all_day") and LEAVE_WORDS.search(title)) or re.search(r"holiday|birthday",
                                                                                   str(e.get("calendar") or ""), re.I):
@@ -525,6 +537,12 @@ def main(argv):
             stream.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
+    more = {"promises": "kit_owed.cmd_promises", "handoffs": "kit_owed.cmd_handoffs", "cutoff": "kit_clocks.cmd_cutoff"}
+    if argv and argv[0] in more:              # 1.10
+        import importlib
+        import kit_desk
+        mod, _, fn = more[argv[0]].partition(".")
+        return kit_desk.call(PROG, getattr(importlib.import_module(mod), fn), argv[1:])
     if argv and argv[0] == "holidays":
         try:
             year = int(argv[1]) if len(argv) > 1 else kd.today().year
@@ -550,7 +568,11 @@ def main(argv):
     today = kd.today()
     dates = [d for b in blocks for d, _, _ in full_dates(b.text)]
     lo, hi = min(dates + [today]), max(dates + [today])
-    cfg = setup(lo, hi, a.calendar_json)
+    try:
+        cfg = setup(lo, hi, a.calendar_json)
+    except Stop as ex:
+        print(f"{PROG}: {ex}", file=sys.stderr)
+        return 2
     findings = check(blocks, cfg, today)
     n_durs = sum(len(durations(b.text)) for b in blocks)
     text = report(path, findings, cfg, today, len(dates), n_durs)
@@ -561,10 +583,7 @@ def main(argv):
                   "printing instead", file=sys.stderr)
         else:
             saved = kdt.save_report(proj, path.stem, "timeline", text)
-            try:
-                latest = json.loads(kd.read(LATEST) or "{}")
-            except ValueError:
-                latest = {}
+            latest = kit_ledger.load(LATEST, {}, desk=PROG)      # a damaged one is kept, not begun again (1.10)
             checks = latest.get("checks") if isinstance(latest.get("checks"), dict) else {}
             checks[f"{proj.name}/{path.name}"] = {"date": today.isoformat(), "fail": c["FAIL"], "risk": c["RISK"],
                                                   "note": c["NOTE"], "report": str(saved)}

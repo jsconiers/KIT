@@ -61,8 +61,8 @@ def cmd_waiting(argv):
         d = desk.load(path, prog, {"rows": []}, write=True)
         x = desk.find([r for r in d["rows"] if not r["done"]], " ".join(argv[1:]), "waiting decision", "what")
         x["done"] = kd.today().isoformat()
+        w = max(0, (kd.today() - dt.date.fromisoformat(x["since"])).days) / 7
         desk.save(path, d, prog)
-        w = (kd.today() - dt.date.fromisoformat(x["since"])).days / 7
         print(f"{x['what']}: settled after {w:.1f} weeks, an estimated {usd(x['low'] * w)} to {usd(x['high'] * w)}.")
         return 0
     desk.done(argv, "kit-wsjf waiting [add | settled]")

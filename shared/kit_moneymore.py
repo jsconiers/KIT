@@ -130,9 +130,9 @@ def cmd_benefits(ex, argv):
         r = desk.find([r for r in d["rows"] if not r["done"]], argv[1], "benefit", "what")
         if argv[0] == "drop":
             desk.drop(d, r)
-        elif amount and r["worth"]:
+        elif amount:                                      # part of one with no worth noted isn't all of it (1.10)
             r["used"] = round(r["used"] + _amount(amount, "--amount"), 2)
-            r["done"] = kd.today().isoformat() if r["used"] >= r["worth"] else ""
+            r["done"] = kd.today().isoformat() if r["worth"] and r["used"] >= r["worth"] else ""
         else:
             r["done"] = kd.today().isoformat()
         desk.save(path, d, "kit-expiry")
@@ -140,7 +140,7 @@ def cmd_benefits(ex, argv):
         raise desk.Fail(usage)
     t = kd.today()
     live = sorted((r for r in d["rows"] if not r["done"]), key=lambda r: r["last"])
-    this_year = [r for r in live if r["last"][:4] == str(t.year) or dt.date.fromisoformat(r["last"]) < t]
+    this_year = [r for r in live if r["last"][:4] == str(t.year)]
     gone = left = 0
     for r in live:
         day = dt.date.fromisoformat(r["last"])
@@ -148,7 +148,7 @@ def cmd_benefits(ex, argv):
         rest = (r["worth"] - r["used"]) if r["worth"] else None
         gone += n < 0
         left += (rest or 0) if 0 <= n and r in this_year else 0
-        print(f"{r['id']}. {r['what']} ({r['kind']}): " + (f"{_usd(rest)} left, " if rest is not None else "") + (f"last day {kd.fmt(day)}, {desk.plural(n, 'day')}" if n >= 0 else f"RAN OUT {kd.fmt(day)}")
+        print(f"{r['id']}. {r['what']} ({r['kind']}): " + (f"{_usd(rest)} left, " if rest is not None else f"{_usd(r['used'])} used so far, " if r["used"] else "") + (f"last day {kd.fmt(day)}, {desk.plural(n, 'day')}" if n >= 0 else f"RAN OUT {kd.fmt(day)}")
               + (f"; needs: {r['form']}" if r["form"] else "; no form noted: what does it take to use it?"))
     if not live:
         print('Nothing unused on the list. kit-expiry benefits add "Dental allowance" --last 2026-12-31 --worth 300 --form "the claim form on the benefits site"')

@@ -169,6 +169,8 @@ def audit_logger(settings):
     and on standard error, which Claude Code and Claude Desktop keep in their MCP logs."""
     folder = audit_folder()
 
+    said = []
+
     def log(entry):
         line = json.dumps(entry, ensure_ascii=False, default=str)
         if settings.audit:
@@ -178,8 +180,11 @@ def audit_logger(settings):
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             with open(folder / f"ppmx-{kit_day.today():%Y-%m}.jsonl", "a", encoding="utf-8") as f:
                 f.write(line + "\n")
-        except OSError:
-            pass                                      # the call goes ahead; standard error still has it
+        except OSError as e:                          # the call goes ahead, and it's said once that the record isn't being kept
+            if not said:
+                said.append(1)
+                sys.stderr.write(f"kit-ppmx: the audit log in {folder} can't be written ({e.strerror or e})\n")
+                sys.stderr.flush()
 
     return log
 
@@ -377,7 +382,11 @@ def cmd_desktop(env, remove=False, show=False):
         return 0
     else:
         servers["ppmx"] = entry
-    saved = backup(path) if text else None
+    try:
+        saved = backup(path) if text else None
+    except OSError as e:
+        print(f"kit-ppmx: couldn't keep a copy of {path} first ({e.strerror or e}), so it was left as it is", file=sys.stderr)
+        return 2
     path.parent.mkdir(parents=True, exist_ok=True)
     kit_save.as_json(path, data, indent=2, ensure_ascii=False)
     print(f"kit-ppmx: {'took Kit' if remove else 'added Kit'}'s PPM Express server "
@@ -552,7 +561,10 @@ def cmd_pulse(env, argv):
         private_write(WORK_DIR / f"pulse-{today.isoformat()}.json", json.dumps(snap, indent=1, ensure_ascii=False))
         for d, f in snapshots():
             if d < today - datetime.timedelta(days=KEEP_DAYS):
-                f.unlink()
+                try:
+                    f.unlink()
+                except OSError:
+                    pass                              # an old one that won't go doesn't stop the report
     if a.json:
         print(json.dumps(rep, indent=2, ensure_ascii=False))
     elif a.brief:
@@ -583,7 +595,7 @@ UNCONFIRMED = ("couldn't confirm", "accepted the change but")
 
 
 def proposal_files():
-    return sorted(WORK_DIR.glob("actions-*.json"), key=lambda f: f.stat().st_mtime) if WORK_DIR.is_dir() else []
+    return sorted(WORK_DIR.glob("actions-*.json"), key=lambda f: (f.stat().st_mtime, f.name)) if WORK_DIR.is_dir() else []
 
 
 def load_proposals(name=None):
@@ -600,7 +612,10 @@ def load_proposals(name=None):
             f = files[-1] if files else None
     if not f or not f.is_file():
         raise SystemExit("kit-ppmx: no proposals yet (kit-ppmx actions [MINUTES])")
-    return f, json.loads(f.read_text(encoding="utf-8"))
+    data = kit_ledger.load(f, {}, desk="kit-ppmx")
+    if not isinstance(data.get("proposals"), list):
+        raise SystemExit(f"kit-ppmx: {f} isn't a list of proposals; propose again (kit-ppmx actions)")
+    return f, data
 
 
 def mark_of(p):
@@ -614,14 +629,14 @@ SENT = KIT / ".install" / "state" / "ppmx-sent.json"     # kit_undo never touche
 def sent_before(p, made):
     """The record of this same change being sent, or None. An update can rightly be made again from a later list."""
     d = kit_ledger.load(SENT, {}, desk="kit-ppmx")
-    return next((r for r in reversed(d.get("rows", [])) if r["is"] == mark_of(p) and (p["kind"] == "create" or r.get("list") == made)
-                 and r["state"] != "failed"), None)
+    return next((r for r in reversed(d.get("rows", [])) if r.get("is") == mark_of(p) and (p["kind"] == "create" or r.get("list") == made)
+                 and r.get("state") != "failed"), None)
 
 
 def note_sent(p, name, made):
     with kit_ledger.edit(SENT, {}, desk="kit-ppmx") as d:
         rows = d.setdefault("rows", [])
-        row = next((r for r in rows if r["attempt"] == p["attempt"]), None)
+        row = next((r for r in rows if r.get("attempt") == p["attempt"]), None)
         if row is None:
             row = {"attempt": p["attempt"], "is": mark_of(p), "from": name, "list": made, "kind": p["kind"]}
             rows.append(row)
@@ -806,8 +821,8 @@ def claim(env, f, n, again, mark):
               f"kit-ppmx actions show --file {f.stem[len('actions-'):]}", file=sys.stderr)
         return 2, None
     was = sent_before(p, data.get("made"))
-    if was and (p.get("status") in ("proposed", "failed") or was["state"] == "applied" and p.get("status") != "applied"):          # the list was put back or made again, and PPM Express wasn't
-        p.update(status=was["state"], result_id=was.get("id"), attempt=was["attempt"])
+    if was and (p.get("status") in ("proposed", "failed") or was.get("state") == "applied" and p.get("status") != "applied"):          # the list was put back or made again, and PPM Express wasn't
+        p.update(status=was.get("state") or "unconfirmed", result_id=was.get("id"), attempt=was.get("attempt"))
         private_write(f, json.dumps(data, indent=1, ensure_ascii=False))
     if p.get("status") == "applied":
         print(f"kit-ppmx: proposal {n} was made already ({p.get('result_id') or 'see PPM Express'})", file=sys.stderr)

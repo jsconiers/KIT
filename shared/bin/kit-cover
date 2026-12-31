@@ -224,10 +224,11 @@ def check(path):
         body = [b for b in kit_doctext.blocks(path) if b.kind != "heading"]
     except Exception:  # noqa: BLE001 - the body is a second look; the cover checks stand without it
         kit_logs.note()
-        body = []
+        body = None
+        warns.append("the body couldn't be read for template text, so look through it yourself")
     cover_texts = {squash(t) for label, paras in ip.text_parts(path) for t in paras}
     hits = []
-    for b in body:
+    for b in body or []:
         if squash(b.text) in cover_texts or squash(b.text) in shown:
             continue
         for what, hit in leftovers_in(b.text):
@@ -261,7 +262,7 @@ def check(path):
     elif cover_day and newest:
         oks.append(f"the cover's date matches the newest Document History row ({newest:%d-%b-%Y})")
     if not any("template text" in f or "placeholder text" in f for f in fails):
-        oks.append("no template text left in the properties, cover, headers, footers, or body")
+        oks.append("no template text left in the properties, cover, headers, " + ("footers, or body" if body is not None else "or footers"))
     return {"file": str(path), "fail": fails, "warn": warns, "ok": oks, "info": info,
             "version": found[0][0] if found else None, "title": title, "title_property": tp}
 

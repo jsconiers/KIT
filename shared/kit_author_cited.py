@@ -2,7 +2,7 @@
 in your papers and chapters. It reads the lists of references in the files you name and changes none of them.
 
   cmd_cited(argv)    cited FILE|FOLDER... [--all]
-  entry(line)        {"who", "title", "sub", "year", "edition", "volume"} from one reference, or None when it has no title Kit can find
+  entry(line)        {"who", "title", "sub", "year", "edition", "volume", "letter", "line"} from one reference, or None when it has no title Kit can find
   same(a, b)         whether two entries are one source
   sources(rows)      the entries, grouped by source
 
@@ -62,9 +62,10 @@ def entry(line):
     ed, vol = EDITION.search(ln.replace(title, " ", 1)), VOLUME.search(ln)
     years = [int(y) for y in YEAR.findall(ln.replace(title, " ", 1))]
     main, _colon, sub = title.partition(":")
+    letter = re.search(r"(?<![\d-])(?:1[5-9]|20)\d\d([a-z])\b", ln.replace(title, " ", 1))
     edition = "" if not ed else _nth(int(ed.group(1)) if ed.group(1) else WORDS[ed.group(2).lower()]) if ed.group(1) or ed.group(2) else "revised" if ed.group(3).lower().startswith("rev") else ed.group(3).lower()
     return {"who": who.group(1), "title": main.strip(), "sub": sub.strip(), "year": int(paren.group(1)) if paren else max(years) if years else None,
-            "edition": edition, "volume": vol.group(1) if vol else ""}
+            "edition": edition, "volume": vol.group(1) if vol else "", "letter": letter.group(1) if letter else "", "line": ln}
 
 
 def _near(a, b, least):
@@ -141,9 +142,8 @@ def _names(files, every):
     return ", ".join(f"{f.parent.name}/{f.name}" if f.name in twice else f.name for f in files)
 
 
-def cmd_cited(argv):
-    argv = list(argv)
-    show_all = flag(argv, "--all")
+def files_of(argv):
+    """The papers and chapters named, a folder's own among them, each once."""
     files = []
     for a in argv:
         p = pathlib.Path(os.path.expanduser(a))
@@ -153,6 +153,13 @@ def cmd_cited(argv):
     files = list(dict.fromkeys(f.resolve() for f in files))
     if not files:
         raise Fail("cited FILE|FOLDER... [--all]: your papers and chapters, each with its list of references" if not argv else "no .docx, .md, .txt, or .pdf there")
+    return files
+
+
+def cmd_cited(argv):
+    argv = list(argv)
+    show_all = flag(argv, "--all")
+    files = files_of(argv)
     from kit_authormore import cites
     rows, body, bare, unread, lost = [], {}, [], [], 0
     for f in files:

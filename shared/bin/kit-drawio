@@ -103,6 +103,8 @@ def load_styles(path):
     for key, val in over.items():
         if key in ("nodes", "edges") and isinstance(val, dict):
             for kind, props in val.items():
+                if not isinstance(props, dict):
+                    raise InputError(f"styles file {path}: {key}.{kind} must be a set of settings, like {{\"fill\": \"#FFFFFF\"}}")
                 styles[key].setdefault(kind, {}).update(props)
         else:
             styles[key] = val
@@ -211,6 +213,8 @@ def from_spec(path, styles):
         for k in ("id", "label", "x", "y", "w", "h"):
             if k not in n:
                 raise InputError(f"node {n.get('id', n)} is missing '{k}'")
+            if k in "xywh" and (isinstance(n[k], bool) or not isinstance(n[k], (int, float))):
+                raise InputError(f"node {n['id'] if 'id' in n else n}: '{k}' must be a number, not {n[k]!r}")
         nid = str(n["id"])
         if nid in ("0", "1") or nid in ids:
             raise InputError(f"node id '{nid}' is reserved or used twice")
@@ -283,6 +287,9 @@ def from_spec(path, styles):
                    "fontSize": round(styles["edge_label_size"] * PX_PT, 1), "labelBackgroundColor": "#FFFFFF"})
         ex, en = auto_ports(ids[src], ids[dst])
         ex, en = e.get("exit") or ex, e.get("entry") or en
+        for word, at in (("exit", ex), ("entry", en)):
+            if not isinstance(at, (list, tuple)) or len(at) != 2 or not all(isinstance(v, (int, float)) for v in at):
+                raise InputError(f"edge {i}: {word} must be two numbers, like [1, 0.5]")
         st.update({"exitX": ex[0], "exitY": ex[1], "exitDx": 0, "exitDy": 0,
                    "entryX": en[0], "entryY": en[1], "entryDx": 0, "entryDy": 0})
         pts = [(px * PX_IN, py * PX_IN) for px, py in e.get("points", [])]

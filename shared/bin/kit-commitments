@@ -65,6 +65,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_commitments as kc  # noqa: E402
 import kit_day  # noqa: E402
+import kit_lock  # noqa: E402
 
 
 def roles_of(text):
@@ -95,9 +96,9 @@ def others(a):
     rows = kc.for_others(msgs, me, today, a.days)
     untold = [r for r in rows if not r["copied"] and not r["since"]]
     found = kc.others_proposals(rows, roles_of(a.roles), True if a.work else (False if a.personal else None))
-    pend, new, skipped = kc.new_proposals(found)
+    _rows, new, skipped = kc.new_proposals(found)
     if a.write and new:
-        kc.write_pending(pend)
+        kc.write_pending(new)
     if a.json:
         print(json.dumps({"messages": len(msgs), "promises": rows, "untold": len(untold), "new": new, "skipped": skipped, "written": bool(a.write and new)}, indent=2))
         return 0
@@ -118,6 +119,14 @@ def others(a):
 
 
 def main(argv):
+    try:
+        return _main(argv)
+    except (kc.Unsure, kit_lock.Busy) as e:               # the table changed under it, can't be read, or is in use (1.10.0: a traceback). A file you named is kit_opts' to say
+        print(f"kit-commitments: {e}", file=sys.stderr)
+        return 1
+
+
+def _main(argv):
     ap = argparse.ArgumentParser(prog="kit-commitments", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")
@@ -166,9 +175,9 @@ def main(argv):
     if a.cmd == "sweep":
         today = kit_day.today()
         found = kc.loose_ends(kc.session_messages(a.days, today))
-        rows, new, skipped = kc.new_proposals(found)
+        _rows, new, skipped = kc.new_proposals(found)
         if a.write and new:
-            kc.write_pending(rows)
+            kc.write_pending(new)
         if a.json:
             print(json.dumps({"found": len(found), "new": new, "skipped": skipped, "written": bool(a.write)},
                              indent=2))
@@ -258,9 +267,9 @@ def main(argv):
             return 1
         mine, theirs = kc.chat_commitments(msgs, me, roles, a.role or "chat participant",
                                            True if a.work else (False if a.personal else None))
-        rows, new, skipped = kc.new_proposals(mine + theirs)
+        _rows, new, skipped = kc.new_proposals(mine + theirs)
         if a.write and new:
-            kc.write_pending(rows)
+            kc.write_pending(new)
         if a.json:
             print(json.dumps({"messages": len(msgs), "mine": mine, "theirs": theirs, "new": new, "skipped": skipped,
                               "written": bool(a.write and new)}, indent=2))

@@ -18,6 +18,7 @@ command so Claude Code can ask you every time: Kit's settings allow "kit-letter 
 """
 import argparse
 import datetime as dt
+import os
 import pathlib
 import re
 import struct
@@ -25,7 +26,7 @@ import sys
 import zipfile
 from xml.sax.saxutils import escape
 
-SIG_DIR = pathlib.Path.home() / "Claude/Agents/kit/letters/signature"
+SIG_DIR = pathlib.Path(os.environ.get("KIT_DIR") or "~/Claude/Agents/kit").expanduser() / "letters/signature"   # this Kit's own: another under the same account signs with its own (1.10)
 SIGS = {"full": "signature.png", "short": "signature-short.png"}
 SIG_WIDTH_IN = 2.2
 EMU_PER_IN = 914400
@@ -39,7 +40,10 @@ NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
 def png_size(data):
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("not a PNG file")
-    return struct.unpack(">II", data[16:24])
+    w, h = struct.unpack(">II", data[16:24]) if len(data) >= 24 else (0, 0)
+    if not w or not h:
+        raise ValueError("the signature picture is damaged: it has no size")
+    return w, h
 
 
 def runs(line):

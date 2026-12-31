@@ -3,6 +3,7 @@ out of kit-library). A delivery waits whole in .install/library/outbox, a folder
 the output folder is never written over unless the delivery says --replace.
 """
 import datetime as dt
+import filecmp
 import functools
 import json
 import os
@@ -104,7 +105,12 @@ def publish(part, dest, replace=False):
             return False
         except OSError:                                       # a disk without links (a share, a memory card): the name is taken first, then filled
             os.close(os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
-            os.replace(part, dest)
+            try:
+                os.replace(part, dest)
+            except BaseException:
+                if part.exists():                             # it wasn't filled, so the name is given back (1.10)
+                    dest.unlink()
+                raise
             return True
     except FileExistsError:
         return False
@@ -112,20 +118,32 @@ def publish(part, dest, replace=False):
     return True
 
 
+def same(dest, src):
+    """Whether DEST holds what SRC does, byte for byte."""
+    return dest.is_file() and filecmp.cmp(str(dest), str(src), shallow=False)
+
+
 def place(job, n, e, m, dest_dir, record, keep):
     """One file of a delivery into the output folder, whole or not at all (1.9.13). What's about to happen is kept in the delivery's own folder first
-    (RECORD, KEEP), so a stop between any two steps is taken up where it was, and the file arrives once. Returns where it is."""
+    (RECORD, KEEP), so a stop between any two steps is taken up where it was, and the file arrives once. A file counts as arrived only when what's
+    there is what was sent (1.10): an older file of that name was taken for it. Returns where it is."""
+    src, had = job / check_part(e["file"]), record.get(str(n))
     part = dest_dir / f".{job.name}-{n}.part"                 # hidden, so neither the catalog nor the phone copy sees it
-    had = record.get(str(n))
+    if had and "log_at" in had:                               # it arrived, and what became of it since is yours
+        return pathlib.Path(had["dest"])
+    if not src.is_file():
+        raise base.Fail(f"Kit's copy of it ({src.name}) is gone from the outbox")
     if had:
         dest = pathlib.Path(had["dest"])
-        if not part.exists():
-            if dest.exists() or "log_at" in had:              # it was put in its place
-                return dest
-        elif dest.exists() and os.path.samefile(part, dest):  # it was, and only the working copy's name is left
-            part.unlink()
+        old = dest.with_name(part.name)                       # in the folder it was meant for then, which may not be the one set now
+        there = same(dest, src) or (dest.exists() and old.exists() and os.path.samefile(old, dest))
+        if not there and not m.get("replace") and dest.is_file() and not dest.stat().st_size:
+            dest.unlink()                                     # the name was taken and never filled: a disk without links (publish)
+        if old.exists() and (there or old != part):
+            old.unlink()
+        if there:
             return dest
-    shutil.copyfile(job / check_part(e["file"]), part)
+    copied = False
     while True:
         dest = dest_dir / check_part(e["as"])
         if dest.exists() and not m.get("replace"):
@@ -135,7 +153,12 @@ def place(job, n, e, m, dest_dir, record, keep):
             with open(NO_MIRROR, "a", encoding="utf-8") as f:
                 f.write(f"{dest.resolve()}\n")
         record[str(n)] = {"dest": str(dest)}
-        keep()
+        keep()                                                # before the working copy too, so one left in a folder can be found again (1.10)
+        if not copied:
+            shutil.copyfile(src, part)
+            if not same(part, src):
+                raise base.Fail(f"the copy in {base.tilde(dest_dir)} isn't what was sent")
+            copied = True
         if publish(part, dest, m.get("replace")):
             return dest
 
@@ -153,10 +176,10 @@ def told(kind, dest, had, keep):
         f.write(f"{dt.datetime.now():%Y-%m-%d %H:%M}{line}\n")
 
 
-def flush(cfg, done=None):
+def flush(cfg, done=None, failed=None):
     """Move every waiting delivery from the outbox into the output folder; catalog what arrived. DONE, a list, is added to as each delivery
-    arrives, so a later one's trouble doesn't hide it."""
-    done = [] if done is None else done
+    arrives, so a later one's trouble doesn't hide it. FAILED gets (what, why) for each that didn't, but for one macOS refused (NeedsApp) (1.10)."""
+    done, failed = [] if done is None else done, [] if failed is None else failed
     root = conf.output_root(cfg)
     try:
         root.mkdir(parents=True, exist_ok=True)
@@ -167,13 +190,26 @@ def flush(cfg, done=None):
         return done
     try:
         with kit_lock.held(base.STATE / "flush.lock", what="the library's deliveries"):       # two at once would each deliver it
-            _flush(cfg, root, done)
+            _flush(cfg, root, done, failed)
     except kit_lock.Busy as e:
         raise base.Fail(str(e))
     return done
 
 
-def _flush(cfg, root, done):
+def not_sent(job, m, arrived, e):
+    """(what, why) for a delivery that failed: the files that haven't arrived, by the names they'd have had, or the delivery's when its list can't say."""
+    try:
+        what = ", ".join(str(f["as"]) for f in m["files"][arrived:])
+    except (KeyError, TypeError):
+        what = ""
+    if isinstance(e, OSError) and e.strerror:
+        why = e.strerror + (f": {base.tilde(e.filename)}" if e.filename else "")
+    else:
+        why = str(e) if isinstance(e, base.Fail) else f"its list, {job.name}/manifest.json, can't be read"
+    return what or job.name, why
+
+
+def _flush(cfg, root, done, failed):
     refused = trouble = None
     for job in sorted(p for p in base.OUTBOX.iterdir() if p.is_dir()):
         mf = job / "manifest.json"
@@ -181,11 +217,12 @@ def _flush(cfg, root, done):
             if time.time() - job.stat().st_mtime > 3600:
                 shutil.rmtree(job, ignore_errors=True)       # a delivery that never finished writing, or one that arrived and wasn't cleared
             continue
-        arrived = []
+        arrived, m = [], None
         try:
             m = json.loads(mf.read_text(encoding="utf-8-sig"))
             parts = [check_part(p) for p in m["dir"].split("/") if p]
             dest_dir = root.joinpath(*parts)
+            dest_dir.resolve().relative_to(root.resolve())       # before a folder is made, not only after (1.10)
             dest_dir.mkdir(parents=True, exist_ok=True)
             dest_dir.resolve().relative_to(root.resolve())
             at = job / RECORD
@@ -195,10 +232,12 @@ def _flush(cfg, root, done):
                 dest = place(job, n, e, m, dest_dir, record, keep)
                 told(m.get("kind", "other"), dest, record[str(n)], keep)
                 arrived.append(dest)
-        except (ValueError, KeyError, OSError, base.Fail) as e:
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, base.Fail) as e:
             base.log(f"flush: {job.name} failed: {e}")
             if isinstance(e, PermissionError):
                 refused = NeedsApp(str(root))                # the ones after it still go
+            else:
+                failed.append(not_sent(job, m, len(arrived), e))
             continue
         try:
             db = catalog.connect()
@@ -298,16 +337,28 @@ def cmd_mirror(argv):
 def cmd_flush(argv):
     quiet = flag(argv, "--quiet")
     cfg = conf.load_config()
-    done, code, refused = [], 0, False
+    done, failed, code, refused = [], [], 0, False
+
+    def say_failed():
+        for what, why in failed:
+            print(f"kit-library: not delivered: {what} ({why}). It's still waiting: kit-library outbox", file=sys.stderr)
     try:
-        flush(cfg, done)
+        flush(cfg, done, failed)
     except NeedsApp:
         refused = True
     finally:                                                  # these arrived, whatever came after them
         for p in done:
             print(f"Delivered: {base.tilde(p)}")
+        if not refused:                                       # else KitLibrary.app tries them all again, and says
+            say_failed()
     if refused:
-        code = catalog.run_in_app(["flush"] + (["--quiet"] if quiet else []))
+        try:
+            code = catalog.run_in_app(["flush"] + (["--quiet"] if quiet else []))
+        except base.Fail:
+            say_failed()
+            raise
+    elif failed:
+        code = 1                                              # it said nothing was waiting, and ended as a success (1.10)
     elif not done and not quiet:
         print("Nothing waiting to deliver.")
     if done and mirror_root(cfg):
@@ -351,8 +402,11 @@ def cmd_fetch(argv):
     SEND.mkdir(parents=True, exist_ok=True)
     os.chmod(SEND, 0o700)
     for old in SEND.iterdir():
-        if time.time() - old.stat().st_mtime > 86400:
-            old.unlink()
+        try:
+            if not old.is_dir() and time.time() - old.stat().st_mtime > 86400:
+                old.unlink()
+        except OSError:                       # one that can't go, or is a folder, doesn't stop the send (1.10)
+            continue
     dest = SEND / f"{d['id']}-{src.name}"
     try:
         shutil.copyfile(src, dest)
@@ -392,6 +446,8 @@ def cmd_deliver(argv):
         or str((cfg["output"].get("classification") or {}).get(kind, "")).lower() in base.WORK_CLASSES
     job = base.OUTBOX / f"{dt.datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     job.mkdir(parents=True)
+    # Each file waits under a number of its own (1.10): under its own name, a second one of that name took the first one's place, and one named
+    # manifest.json was taken for the delivery's list.
     entries, today = [], kit_day.today().isoformat()
     try:
         for f in argv:
@@ -404,26 +460,33 @@ def cmd_deliver(argv):
                 stem = f"{today} {stem}"
             stem = check_part(re.sub(r"[/\\:]+", "-", stem).strip())
             if src.suffix.lower() in (".md", ".markdown") and not as_md:
-                made, why = word.md_to_docx(src.read_text(errors="replace", encoding="utf-8"), stem, job / f"{stem}.docx")
+                own = f"{len(entries)}.docx"
+                made, why = word.md_to_docx(src.read_text(errors="replace", encoding="utf-8"), stem, job / own)
                 if made:
-                    entries.append({"file": f"{stem}.docx", "as": f"{stem}.docx"})
+                    entries.append({"file": own, "as": f"{stem}.docx"})
                 else:
                     print(f"kit-library: no Word file for {src.name} ({why}); delivering the Markdown instead",
                           file=sys.stderr)
                     keep_md = True
                 if keep_md:
-                    shutil.copyfile(src, job / f"{stem}.md")
-                    entries.append({"file": f"{stem}.md", "as": f"{stem}.md"})
+                    own = f"{len(entries)}.md"
+                    shutil.copyfile(src, job / own)
+                    entries.append({"file": own, "as": f"{stem}.md"})
             else:
-                shutil.copyfile(src, job / f"{stem}{ext}")
-                entries.append({"file": f"{stem}{ext}", "as": f"{stem}{ext}"})
+                own = f"{len(entries)}{ext}"
+                shutil.copyfile(src, job / own)
+                entries.append({"file": own, "as": f"{stem}{ext}"})
+        twice = [n for i, n in enumerate(e["as"].lower() for e in entries) if n in [x["as"].lower() for x in entries[:i]]]
+        if replace and twice:
+            raise base.Fail(f"two of these would both be {twice[0]}, and --replace keeps one file of a name, so nothing was delivered. Send them one at a time, with --name")
         kit_save.text(job / "manifest.json", json.dumps({"kind": kind, "dir": "/".join(parts), "replace": replace,
                                                        "files": entries, "created": time.time(),
                                                        "no_mirror": no_mirror}, indent=2))
     except BaseException:
         shutil.rmtree(job, ignore_errors=True)
         raise
-    return cmd_flush([])
+    code = cmd_flush([])
+    return (code or 1) if (job / "manifest.json").exists() else 0      # by this delivery, not by an older one still waiting
 
 
 def cmd_output(argv):

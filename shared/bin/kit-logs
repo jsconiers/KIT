@@ -8,6 +8,14 @@
                                   section that quietly came back empty because of one is here
   kit-logs waits [--days 14]      which commands waited for another one, and how long, and which held a record for long, with how
                                   much of that was the writing itself (1.9.3). Commands and seconds only, never what's in a record
+  kit-logs one [--day DATE] [--days N] [--only KIND] [--all] [--json]
+                                  one log (1.10): what ran, what it touched, what it sent or asked an outside system, and what failed, in the
+                                  order it happened, read from the records Kit already keeps, each line with where its record is. A
+                                  text's or a record's words are never shown. KIND: ran, touched, sent, asked, error, or failed
+  kit-logs refusal [CODE | "THE WORDS"]
+                                  what a refusal is and the way out of it (1.10): by its code (K02), by what a command, a page or a text
+                                  said, or, with neither, every code. On a screen of your own the code is printed under the message;
+                                  KIT_CODES=on prints it anywhere. Most messages say the way out themselves and have no code
   kit-logs brief                  one line when a log grows by 10 MB a day or more, or one error came 20 times this week
   kit-logs quiet -- COMMAND ...   run a program with its repeated lines folded: the first of a kind is shown, then only a count.
                                   Its exit code is kept, and stopping this stops it
@@ -25,6 +33,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_daily as kd  # noqa: E402
 import kit_desk as desk  # noqa: E402
 import kit_logs  # noqa: E402
+import kit_opts  # noqa: E402
 
 PROG = "kit-logs"
 KIT = desk.kit()
@@ -123,11 +132,28 @@ def cmd_waits(argv):
     return 0
 
 
+def cmd_one(argv):
+    import kit_onelog
+    return kit_onelog.cmd(argv)
+
+
 def cmd_brief(argv):
     said = [f"{n} grows about {mb(rate)} a day ({mb(size)} now)" for n, size, rate in kit_logs.growth(KIT, LOGS, save=False)[:2]]
     said += [f"{r['kind']} at {r['where']} came {r['n']} times this week" for r in kit_logs.noted(KIT, 7) if r["n"] >= 20][:2]
     if said:
         print("## Kit's logs\n- " + "; ".join(said) + ". `kit-logs` and `kit-logs errors` have the rest.")
+    return 0
+
+
+def cmd_refusal(argv):
+    import kit_refusals as kr
+    want = " ".join(argv).strip()
+    row = (kr.find(want) or kr.kind_of(want)) if want else None
+    if want and not row:
+        print("No code for that: it's one command's own answer, and what to do is in its words (or its --help). kit-logs refusal lists the codes.")
+        return 0
+    for code, what, _rx, out in [row] if row else kr.KINDS:
+        print(f"{code}  {what[:1].upper()}{what[1:]}\n     {out[:1].upper()}{out[1:]}.")
     return 0
 
 
@@ -150,6 +176,9 @@ def cmd_quiet(argv):
         fold = kit_logs.Folder(lambda x: (to.write(x), to.flush()))
         for line in src:
             fold(line)
+            if to is sys.stdout and kit_opts.reader_left():       # `kit-logs quiet -- X | head -3`: X is told, as it would be without this between (1.10)
+                src.close()
+                return
         fold.end()
     lanes = [threading.Thread(target=pour, args=a) for a in ((p.stdout, sys.stdout), (p.stderr, sys.stderr))]
     for t in lanes:
@@ -175,4 +204,4 @@ if __name__ == "__main__":
         except desk.Fail as e:
             print(f"{PROG}: {e}", file=sys.stderr)
             sys.exit(2)
-    sys.exit(desk.run(PROG, __doc__, {"trim": cmd_trim, "errors": cmd_errors, "waits": cmd_waits, "brief": cmd_brief}, cmd_show, a))
+    sys.exit(desk.run(PROG, __doc__, {"trim": cmd_trim, "errors": cmd_errors, "waits": cmd_waits, "one": cmd_one, "refusal": cmd_refusal, "brief": cmd_brief}, cmd_show, a))

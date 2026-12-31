@@ -13,6 +13,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
+import kit_doctext as dtx
 from kit_author_base import Fail, LEDGER, ROYAL, SHARED, jload, opt, today, write
 
 def col_index(ref):
@@ -31,17 +32,17 @@ def xlsx_sheets(path):
         names = z.namelist()
         shared = []
         if "xl/sharedStrings.xml" in names:
-            for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(f"{m}si"):
+            for si in ET.fromstring(dtx.usual(z.read("xl/sharedStrings.xml"))).iter(f"{m}si"):
                 shared.append("".join(t.text or "" for t in si.iter(f"{m}t")))
-        rels = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))}
+        rels = {r.get("Id"): r.get("Target") for r in ET.fromstring(dtx.usual(z.read("xl/_rels/workbook.xml.rels")))}
         out = {}
-        for sh in ET.fromstring(z.read("xl/workbook.xml")).iter(f"{m}sheet"):
+        for sh in ET.fromstring(dtx.usual(z.read("xl/workbook.xml"))).iter(f"{m}sheet"):
             target = rels.get(sh.get(f"{r_ns}id"), "").lstrip("/")
             target = target if target.startswith("xl/") else f"xl/{target}"
             if target not in names:
                 continue
             rows = []
-            for row in ET.fromstring(z.read(target)).iter(f"{m}row"):
+            for row in ET.fromstring(dtx.usual(z.read(target))).iter(f"{m}row"):
                 vals = {}
                 for c in row.iter(f"{m}c"):
                     t, v = c.get("t"), c.find(f"{m}v")
@@ -261,9 +262,14 @@ def cmd_royalties(argv):
         write(f, dashboard_html(year, by_month, by_book, by_fmt, total, units, other), private=True)
         print(f"Wrote author/royalties/{f.name}")
         if deliver:
-            r = subprocess.run([sys.executable, str(SHARED / "bin" / "kit-library"), "deliver", str(f), "--kind", "other",
-                                "--sub", "Author", "--name", f"Royalties {year}", "--replace"], capture_output=True,
-                               text=True, timeout=900)
+            try:
+                r = subprocess.run([sys.executable, str(SHARED / "bin" / "kit-library"), "deliver", str(f), "--kind", "other",
+                                    "--sub", "Author", "--name", f"Royalties {year}", "--replace"], capture_output=True,
+                                   text=True, timeout=900)
+            except (OSError, subprocess.SubprocessError) as e:
+                raise Fail(f"the dashboard is made, but it wasn't delivered ({type(e).__name__})")
+            if r.returncode != 0:                # it was reported as delivered before 1.10
+                raise Fail("the dashboard is made, but it wasn't delivered: " + ((r.stderr or r.stdout).strip().splitlines() or ["no reason given"])[-1])
             out = (r.stdout or r.stderr).strip()
             print(out.splitlines()[-1] if out else "Delivered.")
     return 0

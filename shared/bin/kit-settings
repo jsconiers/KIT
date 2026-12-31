@@ -58,6 +58,7 @@ import re
 import shutil
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
+import kit_args  # noqa: E402
 import kit_day  # noqa: E402
 import kit_save  # noqa: E402
 
@@ -618,8 +619,14 @@ def main(argv):
     if cmd == "text" and len(rest) == 1:
         write({"IMESSAGE_TO": rest[0]})
         return show()
+    if cmd in ("email", "text"):
+        sys.exit("kit-settings email you@example.com" if cmd == "email" else "kit-settings text +15555550100 (one number or address)")
     if cmd == "setup":
-        return cmd_setup()
+        try:
+            return cmd_setup()
+        except EOFError:                          # Ctrl-D at a question is an answer too, and it was a traceback (1.10)
+            print("\nStopped there: what you'd chosen is kept, and the rest is as it was.")
+            return kit_args.NO
     if cmd == "show":
         return cmd_show_all(rest)
     if cmd == "ui":

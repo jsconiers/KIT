@@ -30,6 +30,7 @@ unless --write or --docx; it never overwrites without --force, and never calls a
 The layout follows templates/executive-onepager-template.md.
 """
 import argparse
+import io
 import json
 import pathlib
 import re
@@ -43,6 +44,8 @@ from xml.sax.saxutils import escape
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_arch as ka  # noqa: E402
 import kit_day  # noqa: E402
+import kit_doctext as dtx  # noqa: E402
+import kit_save  # noqa: E402
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MAX_DOCX_XML = 50 * 1024 * 1024
@@ -108,7 +111,7 @@ def docx_lines(path):
         info = z.getinfo("word/document.xml")
         if info.file_size > MAX_DOCX_XML:
             raise ValueError("document.xml is too large to read")
-        root = ET.fromstring(z.read(info))
+        root = ET.fromstring(dtx.usual(z.read(info)))
     body = root.find(f"{W}body")
     out = []
 
@@ -153,7 +156,10 @@ def pdf_lines(path):
     if not exe:
         sys.exit("kit-onepager: pdftotext isn't installed, so PDFs can't be read; "
                  "use the .docx or Markdown version of the document")
-    r = subprocess.run([exe, "-enc", "UTF-8", str(path), "-"], capture_output=True, text=True, timeout=120)
+    try:
+        r = subprocess.run([exe, "-enc", "UTF-8", str(path), "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        sys.exit(f"kit-onepager: pdftotext couldn't read {path} in two minutes")
     if r.returncode != 0:
         sys.exit(f"kit-onepager: pdftotext couldn't read {path}")
     return [l.replace("\f", "") for l in r.stdout.splitlines()]
@@ -538,11 +544,11 @@ def docx_bytes_parts(res):
 
 
 def write_docx(res, dest):
-    tmp = dest.with_name(dest.name + ".tmp")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+    whole = io.BytesIO()
+    with zipfile.ZipFile(whole, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in docx_bytes_parts(res).items():
             z.writestr(name, data)
-    tmp.replace(dest)
+    kit_save.data(dest, whole.getvalue())
 
 
 # ---------- main ----------
@@ -603,12 +609,13 @@ def main(argv):
             sys.exit(f"kit-onepager: {t} exists; add --force to replace it")
     d.mkdir(parents=True, exist_ok=True)
     for t in targets:
-        if t.suffix == ".md":
-            tmp = t.with_name(t.name + ".tmp")
-            tmp.write_text(text, encoding="utf-8")
-            tmp.replace(t)
-        else:
-            write_docx(res, t)
+        try:
+            if t.suffix == ".md":
+                kit_save.text(t, text)
+            else:
+                write_docx(res, t)
+        except OSError as e:
+            sys.exit(f"kit-onepager: couldn't write {t} ({e.strerror or e})")
         print(f"kit-onepager: wrote {t}", file=sys.stderr if a.json else sys.stdout)
     return 0
 

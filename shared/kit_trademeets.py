@@ -15,6 +15,8 @@ nobody else in it. Accepting isn't attending: the calendar can't say whether you
 
   kind(ev)          "meeting", "declined", "tentative", "no answer", "free", "own block", "long", "all-day", "cancelled" or "unread"
   east(text)        a calendar's time as New York's clock, which the journals keep
+  span(ev)          an event's start and end that way, by the reading every calendar command shares (kit_occur; 1.10), or None. One with
+                    no end to go by is an hour, and the page says so
   judge(trades, events)   [(trade, "meeting" or another kind or "", the event)]
 Meetings are shown by their times, never their titles: a title is work's, and this page is yours. Standard library only.
 """
@@ -24,6 +26,7 @@ import json
 import kit_calcache
 import kit_calread as cal
 import kit_daily as kd
+import kit_occur
 import kit_tradeopens as opens
 
 USAGE = "kit-tradeinsights meetings [--days 90 | --month YYYY-MM | --from D --to D] [--calendar FILE] [--json]"
@@ -34,19 +37,19 @@ LEAST = 5
 
 
 def east(text):
-    t = cal.parse_when(text)
+    t = cal.parse_when(text) if not isinstance(text, dt.datetime) else text
     if not isinstance(t, dt.datetime):
         return None
     return opens._et(t.astimezone(dt.timezone.utc).replace(tzinfo=None))      # parse_when gives this computer's own time
 
 
+def span(ev):
+    r = kit_occur.row(ev)
+    return (east(r["s"]), east(r["e"])) if r and kit_occur.after(r["s"], r["e"]) else None
+
+
 def _people(ev):
-    n = ev.get("attendees")
-    try:
-        n = len(n) if isinstance(n, list) else int(n or 0)
-    except (TypeError, ValueError):
-        n = 0
-    return max(n, 1 if ev.get("has_attendees") else 0)
+    return max(kit_occur.row(ev)["people"], 1 if ev.get("has_attendees") else 0)
 
 
 def kind(ev):
@@ -54,13 +57,13 @@ def kind(ev):
         return "cancelled"
     if ev.get("all_day") or len(str(ev.get("start") or "").strip()) == 10:
         return "all-day"
-    s, e = east(ev.get("start")), east(ev.get("end"))
-    if s is None or e is None or e <= s:
+    at = span(ev)
+    if at is None:
         return "unread"
     said, shows = str(ev.get("my_response") or "").strip().lower(), str(ev.get("show_as") or "").strip().lower()
     if said.startswith("declin"):
         return "declined"
-    if e - s >= cal.LONG:
+    if at[1] - at[0] >= cal.LONG:
         return "long"
     if said.startswith("tentativ") or shows == "tentative":
         return "tentative"
@@ -86,7 +89,7 @@ def judge(trades, events):
                 last = b if b and b > a else a
                 rows.append((k, dt.datetime.combine(a, dt.time()), dt.datetime.combine(last, dt.time()) + (dt.timedelta(days=1) if last == a else dt.timedelta()), ev))
         else:
-            rows.append((k, east(ev["start"]), east(ev["end"]), ev))
+            rows.append((k,) + span(ev) + (ev,))
     order = {"meeting": 0, **{k: i for i, (k, _w) in enumerate(OTHER, 1)}}
     out = []
     for t in trades:

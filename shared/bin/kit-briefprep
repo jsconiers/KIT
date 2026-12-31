@@ -85,6 +85,7 @@ taking turns, and what's printed keeps its order.
 import datetime as dt
 import os
 import pathlib
+import re
 import sys
 
 BIN = pathlib.Path(__file__).resolve().parent
@@ -183,8 +184,8 @@ def tell(said, log):
         print(x, file=sys.stderr)
 
 
-def run(args, out=None, timeout=60, keep=False, env=None, reuse=None):
-    rc, said, log = do(args, out, timeout, keep, env, reuse=reuse)
+def run(args, out=None, timeout=60, keep=False, env=None, reuse=None, left=None):
+    rc, said, log = do(args, out, timeout, keep, env, left=left, reuse=reuse)
     tell(said, log)
     return rc
 
@@ -195,14 +196,17 @@ SHARE = {"kit-upkeep": "to-dos", "kit-queue": "to-dos", "kit-timeoff": "to-dos",
 
 
 def note(section, status, took):
-    """One line of .install/logs/sections.jsonl for kit-tasks wasted: which section, how it went, and how long; never what it
-    said. The newest 5,000 are kept."""
+    """One line of .install/logs/sections.jsonl for kit-tasks wasted: which section, how it went, how long, and for which run (1.10:
+    KIT_RUN_ID, so a day's second try or a test isn't timed with the first); never what it said. The newest 5,000 are kept."""
     import json
     p = kit() / ".install/logs/sections.jsonl"
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": dt.datetime.now().isoformat(timespec="seconds"), "section": section, "status": status, "run_ms": int(took * 1000)}) + "\n")
+            row = {"at": dt.datetime.now().isoformat(timespec="seconds"), "section": section, "status": status, "run_ms": int(took * 1000)}
+            if os.environ.get("KIT_RUN_ID"):
+                row["run"] = os.environ["KIT_RUN_ID"][:60]
+            f.write(json.dumps(row) + "\n")
         if p.stat().st_size > 900_000:
             kit_save.text(p, "\n".join(p.read_text(encoding="utf-8").splitlines()[-5000:]) + "\n")
     except OSError:
@@ -328,8 +332,14 @@ def before(mode, test):
     BRIEF_PREP_LIMIT seconds (220, or 900 for the weekly review), and what there was no time for is named in the log."""
     import time
     began = time.monotonic()
-    limit = setting("BRIEF_PREP_LIMIT", "900" if mode == "weekly" else "220")
-    limit = float(limit) if limit.isdigit() and int(limit) >= 30 else 220.0
+    usual = 900.0 if mode == "weekly" else 220.0
+    said = setting("BRIEF_PREP_LIMIT", "")
+    limit = float(said) if re.fullmatch(r"[0-9]{1,6}", said) and 30 <= int(said) <= 7200 else usual      # as the runners read it (1.10: a mistyped one gave the weekly review 220)
+    if said and limit != float(said if re.fullmatch(r"[0-9]{1,6}", said) else -1):
+        print(f"kit-briefprep: BRIEF_PREP_LIMIT is set to {said[:40]!r}, which isn't 30 to 7200 seconds, so it's {usual:g}", file=sys.stderr)
+
+    def left():                                          # for what comes last: the runner stops all of this a minute past the limit (1.10)
+        return max(5.0, limit + 40 - (time.monotonic() - began))
     if not test:
         run(["kit-logs", "trim", "--quiet"])                                    # 1.9.3: LOG_LIMIT_MB
         run(["kit-settings", "profile", "check"])                               # 1.8.48: one whose day has come goes back
@@ -365,12 +375,12 @@ def before(mode, test):
         steps.append((["kit-briefprep", "ahead", mode], {"timeout": 200}))
     together(steps, max(5.0, limit - 20 - (time.monotonic() - began)))
     for args, kw in last:
-        run(args, **kw)
+        run(args, left=left(), **kw)
     if setting("DECISIONS_ONLY_BRIEF", "off") in ("on", "yes", "1"):
-        run(["kit-approvals", "short", "--write"])                              # 1.8.48
+        run(["kit-approvals", "short", "--write"], left=left())                              # 1.8.48
     # The one audience decision (1.8.41): every section is written by now, so who each is for, and what each place
     # gets of it, is recorded once (briefs/audience-RUN.json); publishing and the audience preview read it.
-    run(["kit-audience", "record", "--run", mode])
+    run(["kit-audience", "record", "--run", mode], left=left())
     return 0
 
 

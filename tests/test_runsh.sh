@@ -21,6 +21,7 @@ M="$KIT/.install/shared/morning"
 mkdir -p "$M" "$KIT/.install/logs" "$KIT/briefs" "$S/home/.local/bin"
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$M/"
 cp "$HERE"/shared/kit_{save,door,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
+[ -n "${OWN_RULES:-}" ] || cp "$HERE/shared/kit_runner.py" "$KIT/.install/shared/"      # OWN_RULES=1 runs all of this by the runner's own rules (1.10)
 mkdir -p "$KIT/.install/shared/bin"   # the table of sections both platforms run from (1.9.0)
 cp "$HERE/shared/bin/kit-briefprep" "$KIT/.install/shared/bin/"
 python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-briefprep      # with every part it loads, read from its own imports (1.9.10): three commands here stood without one, and each printed an error nobody read
@@ -642,7 +643,7 @@ rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d" "$KIT/.install/
 for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience kit-hooks; do
   cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
 python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-briefprep shared/bin/kit-sections shared/bin/kit-unsent shared/bin/kit-approvals shared/bin/kit-changes shared/bin/kit-tuning shared/bin/kit-textaudit shared/bin/kit-audience shared/bin/kit-hooks
-for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
+for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py kit_promisestore.py \
          kit_ledger.py kit_job.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
 printf '#!/bin/sh\necho "Good hook"\necho "- a line"\n' > "$KIT/.install/brief.d/10-good"
 printf '#!/bin/sh\nexit 0\n' > "$KIT/.install/brief.d/20-empty"

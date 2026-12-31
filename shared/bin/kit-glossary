@@ -139,6 +139,9 @@ def find(rows, term):
 
 
 # ---------------------------------------------------------------- the documents
+MOST = 80                                                  # documents read in one go
+
+
 def documents(project):
     out = []
     for p in sorted(project.rglob("*")):
@@ -148,7 +151,9 @@ def documents(project):
         if any(x.lower() in ("reviews", "archive", "onepager", ".kit") for x in rel[:-1]) or p.name.lower() in REGISTERS:
             continue
         out.append(p)
-    return out[:80]
+    if len(out) > MOST:
+        print(f"{PROG}: {len(out)} documents here; the first {MOST} by name are read, and the last {len(out) - MOST} aren't checked", file=sys.stderr)
+    return out[:MOST]
 
 
 def label(project, p):
@@ -308,7 +313,7 @@ def cmd_add(project, a):
     if r:
         verb = "change"
         for k in ("also", "avoid", "source"):
-            if not getattr(a, k):
+            if getattr(a, k) is None:                      # --also "" takes the list out
                 entry[k] = r[k]
         rows = [x for x in rows if x is not r]
     else:
@@ -682,7 +687,7 @@ def insert_docx(src, dest, rows, heading_text):
     if "word/document.xml" not in parts:
         raise Stop(f"{src.name} isn't a Word document")
     x = parts["word/document.xml"].decode("utf-8")
-    w = prefix_of(x, WNS) or "w"
+    w = prefix_of(dtx.usual(x.encode("utf-8")).decode("utf-8"), WNS) or "w"
     bm = re.search(r"<" + w + r":body\b[^>]*>", x)
     if not bm:
         raise Stop(f"{src.name} has no document body")
@@ -754,7 +759,10 @@ def write_zip(dest, parts, infos):
 
 
 def insert_md(src, dest, rows, heading_text):
-    lines = src.read_text(encoding="utf-8").splitlines()
+    try:
+        lines = src.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:
+        raise Stop(f"{src.name} isn't in UTF-8: save it as UTF-8 first, so nothing in it is lost") from None
     table = ["| Term | Meaning |", "|---|---|"] + [f"| {cell(r['term'])} | {cell(r['meaning'])} |" for r in rows]
     hi = next((i for i, ln in enumerate(lines) if re.match(r"^#{1,6}\s", ln) and
                GLOSSARY_HEAD.match(re.sub(r"^#{1,6}\s+", "", ln).strip())), None)

@@ -78,7 +78,7 @@ def cmd_move(argv):
     argv = list(argv)
     yes = desk.flag(argv, "--yes")
     desk.done(argv, f"{PROG} move [--yes]")
-    raw = desk.kit_ledger.load(DATA, {}, desk=PROG) if DATA.exists() else {}
+    raw = kit_amounts.sound(desk.kit(), "lent.json", desk.kit_ledger.load(DATA, {}, desk=PROG)) if DATA.exists() else {}
     names = kit_amounts.who("lent.json", raw)
     if not names:
         print("Nothing to move: no amount is kept in the list itself. They're in money/amounts.json, behind the closed folder.")
@@ -272,8 +272,9 @@ def cmd_brief(argv):
             continue
         if not x["sent"] and (day(x["by"]) - t).days <= 3:
             out.append(f"- {x['thing']} goes back to {x['to']} " + (f"by {kd.fmt(day(x['by']))}" if day(x["by"]) >= t else f"(the window closed {kd.fmt(day(x['by']))})"))
-        elif x["sent"] and (t - day(x["sent"])).days in range(21, 24):
-            out.append(f"- No refund noted yet for {x['thing']}, sent back to {x['to']} three weeks ago")
+        elif x["sent"] and (t - day(x["sent"])).days >= 21 and (t - day(x["sent"])).days % 7 < 3:      # a few days each week until it's noted, so days with no brief don't lose it (1.10.0)
+            weeks = (t - day(x["sent"])).days // 7
+            out.append(f"- No refund noted yet for {x['thing']}, sent back to {x['to']} {'three' if weeks == 3 else weeks} weeks ago")
     for x in load()["things"]:
         if x["done"] or not x["back"]:
             continue

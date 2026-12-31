@@ -185,12 +185,15 @@ def unread_said(bad):
 def load_own(kit, lines=(), fail=ValueError):
     """Your questions from memory/context/subjects.md, and the lines of the file that couldn't be read; then the ones in LINES (each a
     --subject), where one that can't be read is FAIL's to say, since you just typed it."""
-    text = ""
+    text, shut = "", []
     try:
         text = (pathlib.Path(kit) / OWN_FILE).read_text(encoding="utf-8")
-    except OSError:
+    except FileNotFoundError:
         pass
+    except (OSError, UnicodeDecodeError) as ex:       # a file that's there and can't be read isn't one with no questions in it (1.10)
+        shut = [f"the whole file ({type(ex).__name__}): save it as plain UTF-8 text you can open"]
     mine, bad = own(text)
+    bad = shut + bad
     extra, wrong = own("\n".join("- " + ln.lstrip("-* ") for ln in lines), [x["name"] for x in mine])
     if wrong:
         raise fail("--subject " + wrong[0].lstrip("-* "))

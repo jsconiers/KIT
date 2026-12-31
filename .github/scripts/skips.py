@@ -11,7 +11,11 @@
 "on": "windows" in the file marks a skip only Windows can come to: elsewhere its test goes another way, and not printing it proves nothing.
 Nor does another skip of the same part (the words before the colon) in the same test.
 
-A skip is a line a test prints that starts with "skip" or "ok   skipped". It's known by its test's name and its first words, up to the first
+A skip is a line a test prints that starts with "skip". "ok   skipped jobs are listed" is a check that passed, and a test that says it
+skipped something that way is told to say "skip" (1.10). A release is recorded only from a test that ran to its end and passed: not from
+one that failed, ran out of time, or skipped the whole of itself, nor from a step whose log stops before the next one begins.
+
+It's known by its test's name and its first words, up to the first
 part the test fills in. The budget is a number in the file: a new skip means raising it, in the same change, where a reviewer sees it.
 Repository only. Standard library only.
 """
@@ -22,8 +26,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / ".github/skips.json"
-PY = re.compile(r"""print\(f?(["'])((?:skip\b|ok +skipped\b)(?:\\.|(?!\1).)*)""")
-SH = re.compile(r"""\becho +(["'])((?:skip\b|ok +skipped\b)(?:\\.|(?!\1).)*)""")
+PY = re.compile(r"""print\(f?(["'])(skip\b(?:\\.|(?!\1).)*)""")
+SH = re.compile(r"""\becho +(["'])(skip\b(?:\\.|(?!\1).)*)""")
+AS_OK = re.compile(r"""(?:print\(f?|\becho +)(["'])(ok +skipped\b(?:\\.|(?!\1).)*)""")      # printed outright, so it's no check's own words
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -45,6 +50,12 @@ def in_tests(root=ROOT):
     return out
 
 
+def said_as_ok(root=ROOT):
+    return [f"tests/{p.name} prints a skip as a pass (\"{words(m.group(2))}\"): start it with \"skip\""
+            for p in sorted((root / "tests").glob("test_*")) if p.suffix in (".py", ".sh")
+            for m in AS_OK.finditer(p.read_text(encoding="utf-8", errors="replace"))]
+
+
 def load(path=FILE):
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -64,24 +75,39 @@ def problems(found, doc):
 
 
 def ran(log):
-    """{test: the skips it printed} for each test a job's log shows was run to its end."""
-    out, at = {}, None
+    """{test: the skips it printed} for each test a job's log shows was run to its end, passed, and wasn't skipped whole (1.10, R49: a
+    FAIL line, which is also what a test that ran out of time gets, and a step that died, both counted as having run)."""
+    out, at, mine, failed = {}, None, [], False
+    whole, skips = set(), []
+
+    def end():
+        if at and not failed:
+            said = {" ".join(ln.split()) for ln in mine if re.match(r"skip\b", ln)}
+            if mine and re.match(r"skip\b", mine[-1]) and not any(re.match(r"ok\b", ln) for ln in mine):
+                whole.add(at)
+            out.setdefault(at, set()).update(said)
+
     for line in log.splitlines():
         line = COLOR.sub("", STAMP.sub("", line))
         m = re.match(r"##\[group\]Run (?:python3?|bash|zsh) (?:\S*/)?(test_\S+\.(?:py|sh))\s*$", line)
-        if m:                                             # a step of its own, whose lines are the test's
-            at = m.group(1)
-            out.setdefault(at, set())
-        elif line.startswith("##[group]"):
-            at = None
-        elif re.match(r"(?:ok|FAIL) +test_\S+\.(?:py|sh) +[\d.]+s", line):         # a line of run_tests.py
+        if m or line.startswith(("##[group]", "Post job cleanup")):          # the next step began, so the one before it ended
+            end()
+            at, mine, failed = m.group(1) if m else None, [], False         # a step of its own, whose lines are the test's
+        elif line.startswith("##[error]"):
+            failed = True
+        elif re.match(r"ok +test_\S+\.(?:py|sh) +[\d.]+s", line):             # a line of run_tests.py
             out.setdefault(line.split()[1], set())
-        elif re.match(r"SKIPPED test_\S+: ", line):
+        elif re.match(r"SKIPPED test_\S+(?: \(all of it\))?: ", line):
             test, said = line[8:].split(": ", 1)
-            out.setdefault(test, set()).add(said)
-        elif at and re.match(r"(?:skip\b|ok +skipped\b)", line):
-            out[at].add(line)
-    return out
+            if test.endswith(" (all of it)"):
+                whole.add(test.split()[0])
+            skips.append((test.split()[0], said))
+        elif at and line.strip() and not line.startswith("##["):
+            mine.append(line)
+    for test, said in skips:                              # beside a test that passed; one that failed has no place to put them
+        if test in out:
+            out[test].add(said)
+    return {t: x for t, x in out.items() if t not in whole}
 
 
 def _didnt_skip(x, said):
@@ -109,7 +135,7 @@ def seen(release, logs, doc):
 def main(argv):
     if argv[:1] == ["check"]:
         found = in_tests()
-        bad = problems(found, load())
+        bad = said_as_ok() + problems(found, load())
         print("\n".join(bad) if bad else f"Skips: {len(found)}, each listed with where it runs.")
         return 1 if bad else 0
     if argv[:1] == ["seen"] and len(argv) > 2:

@@ -136,7 +136,10 @@ def listing(kit, home=None):
         have = {x["name"] for x in skills}
         for p in sorted((root / "commands").glob("*.md")):          # a plugin's commands are called as skills too
             if f"{plug}:{p.stem}" not in have:
-                skills.append({"name": f"{plug}:{p.stem}", "class": "skill",
-                               "digest": hashlib.sha256(p.read_bytes()).hexdigest()[:16]})
+                try:
+                    dig = hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+                except OSError:                                     # a link to nothing, or one that can't be opened: listed as that (1.10)
+                    dig = "unreadable"
+                skills.append({"name": f"{plug}:{p.stem}", "class": "skill", "digest": dig})
         add((plug + ":", root), _json(root / "hooks/hooks.json").get("hooks"))
     return {SKILLS: skills, HOOKS: [{"name": n, "digest": d, "class": "hook"} for n, d in sorted(hooks.items())]}

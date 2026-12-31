@@ -444,13 +444,13 @@ def calendar_days(a, b, today=None):
                 notes.append(ev["subject"])
             else:
                 out += more
-    seen, final = set(), []
+    seen, final = {}, []
     lo, hi = w0.strftime("%Y-%m-%dT%H:%M:00"), w1.strftime("%Y-%m-%dT%H:%M:00")
     for ev in sorted(out, key=lambda e: (e["start"], 0 if not e.get("occurrence") else 1)):
         key = (ev["subject"].strip().lower(), ev["start"])
-        if key in seen:
-            continue
-        seen.add(key)
+        if key in seen and (ev.get("occurrence") or ev.get("end") in seen[key]):
+            continue                     # the same meeting again; one that ends at another time is another meeting (1.10)
+        seen.setdefault(key, []).append(ev.get("end"))
         if ev.get("occurrence") and not ev.get("all_day") and not (lo <= ev["start"] < hi):
             continue                     # Outlook chose the window's own events; a series' meetings are checked here
         final.append({k: v for k, v in ev.items() if not k.startswith("_")})

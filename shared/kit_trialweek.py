@@ -1,13 +1,15 @@
 """kit_trialweek: another version of Kit beside this one for a week, for `kit-preview version` (1.9.13).
 
 Each morning, after the real brief is out, both versions are asked for the brief's sections from the same records: each in a throwaway
-copy of them (kit_preview.mirror: Kit's confidential folders aren't in it), with its own code, one after the other. Both are asked
-again so the two answers are a fair pair: the brief you got had been written some minutes before, by a model.
+copy of them (kit_preview.mirror: Kit's confidential folders aren't in it), with its own code, one after the other. The records are copied
+once and every run gets its own copy of that (1.10), so one that changes meanwhile isn't a difference. Both are asked again so the two answers are a fair pair: the brief you got had been written some minutes before, by a model.
 
   check(folder)              why FOLDER can't be tried, or "": it isn't a Kit release, or its sections can't be asked one by one
   hold(folder, to)           its code, copied into TO: the only place this keeps it. Nothing is installed
-  ask(kit, shared, seconds, ...)     {"said": {section: words}, "about": {section: what it is}, "not": {section: why}} from the version whose shared folder is SHARED
-  day(kit, trial, seconds)   today's comparison, as it's kept: {"differ": {section: [now, new]}, "same": [...], "not": {section: why}, "about", "took"}
+  ask(kit, shared, seconds, ...)     {"said": {section: words}, "stopped": {section: "exit 1"}, "about": {section: what it is}, "not": {section: why}} from the
+                             version whose shared folder is SHARED
+  day(kit, trial, seconds)   today's comparison, as it's kept: {"differ": {section: [now, new]}, "same": [...], "not": {section: why}, "about", "took",
+                             "left_out"}. On a Monday the weekly review's sections are "NAME (weekly)", beside the morning's own
   days(folder), tally(days)  what's been kept, and how often each section differed
 
 What holds it: both sides run as kit-try's commands do (kit_try.ready): they write in the throwaway folder and nowhere else, reach no
@@ -101,7 +103,7 @@ def ask(kit, install, seconds, mode, day):
             got = json.loads(out.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             last = (err or b"").decode("utf-8", "replace").strip().splitlines()[-1:]
-            return {"said": {}, "about": {}, "not": {"(all of it)": "it couldn't be asked" + (f": {last[0][:160]}" if last else "")}}
+            return {"said": {}, "stopped": {}, "about": {}, "not": {"(all of it)": "it couldn't be asked" + (f": {last[0][:160]}" if last else "")}}
         for k, v in got["said"].items():
             got["said"][k] = v.replace(str(box), "~/Claude/Agents/kit").replace(str(root), "(the copy)")
         return got
@@ -114,36 +116,55 @@ def ask(kit, install, seconds, mode, day):
 
 def day(kit, install, trial, code, seconds, today):
     """Today's two answers, compared. INSTALL is what's installed, CODE the held version's."""
-    began = time.monotonic()
-    out = {"differ": {}, "same": [], "not": {}, "about": {}, "took": []}
+    import tempfile
+
+    import kit_preview as kp
+    import kit_try
+    out = {"differ": {}, "same": [], "not": {}, "about": {}, "took": [0, 0], "left_out": ""}
     modes = ("morning", "weekly") if today.isoweekday() == 1 else ("morning",)
-    sides = []
-    for at in (install, code):
-        got = {"said": {}, "about": {}, "not": {}}
+    names, big, lost = ("what's installed", f"Kit {trial['version']}"), [], {}
+    root = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{kit_try.PRE}{os.getpid()}-")))
+    try:
+        os.chmod(root, 0o700)
+        still = kp.mirror(kit, root / "kit", skipped=big)
+        out["left_out"] = kp.left_out(big)
         for m in modes:
-            one = ask(kit, at, max(10, seconds // 2 // len(modes)), m, today.isoformat())
-            for k in got:
-                for n, x in one[k].items():
-                    got[k].setdefault(n, x)
-        sides.append(got)
-        out["took"].append(round(time.monotonic() - began - sum(out["took"]), 1))
-    now, new = sides
-    out["about"] = {**new["about"], **now["about"]}
-    lost = next((s for s in sides if "(all of it)" in s["not"]), None)
-    if lost:                                              # one side said nothing at all: that's no difference between two briefs
-        out["not"]["(all of it)"] = ("what's installed" if lost is now else f"Kit {trial['version']}") + ": " + lost["not"]["(all of it)"]
-        return out
-    for n in sorted(set(now["about"]) | set(new["about"])):
-        why = now["not"].get(n) or new["not"].get(n)
-        if why:
-            out["not"][n] = why
-            continue
-        a, b = now["said"].get(n, ""), new["said"].get(n, "")
-        if a == b:
-            out["same"].append(n)
-        else:
-            out["differ"][n] = [a, b]
+            sides = []
+            for i, at in enumerate((install, code)):
+                began = time.monotonic()
+                sides.append(ask(still, at, max(10, seconds // 2 // len(modes)), m, today.isoformat()))
+                out["took"][i] = round(out["took"][i] + time.monotonic() - began, 1)
+            gone = next((i for i, s in enumerate(sides) if "(all of it)" in s["not"]), None)
+            if gone is None:
+                _set(out, *sides, " (weekly)" if m == "weekly" else "")
+            else:                                         # one side said nothing at all: that's no difference between two briefs
+                lost[m] = names[gone] + ": " + sides[gone]["not"]["(all of it)"]
+    finally:
+        kit_try._away(root)
+    if len(lost) == len(modes):
+        out["not"] = {"(all of it)": lost[modes[0]]}
+    for m, why in lost.items() if len(lost) < len(modes) else ():
+        out["not"][f"(the {m} part)"] = why
+        out["about"][f"(the {m} part)"] = "Every section of the weekly review" if m == "weekly" else "Every section of the morning brief"
     return out
+
+
+def _set(out, now, new, mark):
+    """One run's two answers, set side by side in OUT. A section that failed says nothing to compare: failed on both sides, it's no match (1.10)."""
+    about = {**new["about"], **now["about"]}
+    for n in sorted(about):
+        key = n + mark
+        out["about"][key] = about[n] + (", in the weekly review" if mark else "")
+        ends = [s.get("stopped", {}).get(n) for s in (now, new)]
+        why = now["not"].get(n) or new["not"].get(n) or (f"it stopped on both sides ({' and '.join(dict.fromkeys(ends))})" if all(ends) else "")
+        if why:
+            out["not"][key] = why
+            continue
+        a, b = (f"(it stopped: {end})" if end else s["said"].get(n, "") for end, s in zip(ends, (now, new)))
+        if a == b:
+            out["same"].append(key)
+        else:
+            out["differ"][key] = [a, b]
 
 
 def days(folder):
@@ -178,7 +199,7 @@ def _sections(box, mode, day, seconds, to):
     sys.path.insert(0, str(shared))
     import kit_producers as kp                            # that version's own list, and its own way of asking
     value, today = kp.reader(pathlib.Path(box)), dt.date.fromisoformat(day)
-    out = {"said": {}, "about": {}, "not": {}}
+    out = {"said": {}, "stopped": {}, "about": {}, "not": {}}
     todo = [(BRIEF, "The brief as Kit writes it with no model", ["kit-degraded", "--reason", "a trial", "--print", "--no-calendar", "--no-local"], 120, False)] if mode == "morning" else []
     for p in kp.PRODUCERS:
         if p.name in SELF or not kp.due(p, mode, today, value, pathlib.Path(box)):
@@ -201,7 +222,10 @@ def _sections(box, mode, day, seconds, to):
         tool = shared / "bin" / run[0] if (shared / "bin" / run[0]).is_file() else shared / run[0]
         try:
             r = subprocess.run([sys.executable, str(tool), *run[1:]], capture_output=True, encoding="utf-8", errors="replace", timeout=min(most, left), cwd=box, stdin=subprocess.DEVNULL)
-            out["said"][name] = r.stdout.strip() if r.returncode == 0 or stays else f"(it stopped: exit {r.returncode})"
+            if r.returncode == 0 or stays and r.stdout.strip():
+                out["said"][name] = r.stdout.strip()
+            else:
+                out["stopped"][name] = f"exit {r.returncode}"
             del out["not"][name]
         except subprocess.TimeoutExpired:
             out["not"][name] = "it took too long"

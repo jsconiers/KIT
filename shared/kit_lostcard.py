@@ -8,6 +8,15 @@ import kit_daily as kd
 import kit_desk as desk
 
 
+STEPS = ["Mark the lost computer as lost, or erase it, from another device (Find My for a Mac; account.microsoft.com for Windows).",
+         "From another device, change the passwords for your mail and your password manager, and sign the lost computer out of Claude and GitHub.",
+         "On the new computer, install Claude Code and Python 3, then sign in to Claude.",
+         "Get Kit's installer: the newest KIT zip from its releases page, or from the backup folder. Unzip it and run the installer in platform/mac or platform/windows.",
+         "Bring your own files back: kit-backup restore ARCHIVE --to a new folder. Look it over, then copy it into Kit's folder.",
+         "Check it: kit doctor, then kit-selftest. Sign in to each thing below as Kit asks for it.",
+         "Run kit-backup, so the new computer has a backup of its own."]
+
+
 def signins(kit):
     """What you'd sign in to again: the connections Kit knows by name, never what's in them."""
     out = ["Your password manager, first: the rest come from it", "Apple ID or Microsoft account, for this computer's own backup and to erase the lost one",
@@ -53,15 +62,8 @@ def cmd_card(bk, argv):
         where += f"<p><strong>The backups are encrypted.</strong> The passphrase is {('kept here: ' + desk.esc(phrase)) if phrase else 'in ______________________ (write where it is kept, never the passphrase itself)'}.</p>"
         if not phrase:
             warn.append('Write on the card where the passphrase is kept, or give it: --passphrase-kept "the safe". It must be somewhere other than this computer')
-    steps = ["Mark the lost computer as lost, or erase it, from another device (Find My for a Mac; account.microsoft.com for Windows).",
-             "From another device, change the passwords for your mail and your password manager, and sign the lost computer out of Claude and GitHub.",
-             "On the new computer, install Claude Code and Python 3, then sign in to Claude.",
-             "Get Kit's installer: the newest KIT zip from its releases page, or from the backup folder. Unzip it and run the installer in platform/mac or platform/windows.",
-             "Bring your own files back: kit-backup restore ARCHIVE --to a new folder. Look it over, then copy it into Kit's folder.",
-             "Check it: kit doctor, then kit-selftest. Sign in to each thing below as Kit asks for it.",
-             "Run kit-backup, so the new computer has a backup of its own."]
     body = (f'<p class="small">Printed {kd.fmt(kd.today())}. Keep it away from the computer: with your papers, or with someone you trust.</p>'
-            f"<h2>Where the backups are</h2>{where}<h2>What to do, in order</h2><ol>" + "".join(f"<li>{desk.esc(s)}</li>" for s in steps) + "</ol>"
+            f"<h2>Where the backups are</h2>{where}<h2>What to do, in order</h2><ol>" + "".join(f"<li>{desk.esc(s)}</li>" for s in STEPS) + "</ol>"
             "<h2>What to sign in to again</h2><ul>" + "".join(f"<li>{desk.esc(s)}</li>" for s in signins(kit)) + "</ul>"
             + (f"<h2>Who can help</h2><p>{desk.esc(call)}</p>" if call else "") + "<p>There are no passwords on this card, on purpose.</p>")
     f = desk.write_private(kit / "briefs" / "if-this-computer-is-lost.html", desk.page("If this computer is lost", body))

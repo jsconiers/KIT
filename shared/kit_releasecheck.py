@@ -8,6 +8,8 @@
           lint         the code checker, the version the workflow names: ruff on the PATH, or the copy uv keeps
           registry     kit-commands check, and the examples in the help
           standalone   the PPM Express server with nothing of Kit's beside it
+          installs     (1.10) this version put in twice over, and as an upgrade from the release before two ways, each held to one put
+                       in fresh: a row for each, with every difference explained (kit_twoinstalls; on a Mac)
           tests        every test file, on this Python
           oldest       the same, on Python 3.8 (KIT_PY38, python3.8, or one uv keeps)
           windows      the files GitHub's Windows job runs, where text is read in Windows' own code page (cp1252) unless a program says otherwise
@@ -33,7 +35,7 @@ import time
 TESTS = ("tests", "oldest", "windows", "ways")
 # The ways of ways.py that a round above already runs in full: this Python as a scheduled job, the oldest Python, and Windows' code page.
 WAYS_DONE = ("this", "scheduled", "windows-codepage")
-ALL = ("files", "checks", "lint", "registry", "standalone", *TESTS)
+ALL = ("files", "checks", "lint", "registry", "standalone", "installs", *TESTS)
 TOPS = ("shared", "tests", "platform", "kit", ".github")
 
 
@@ -185,6 +187,10 @@ def run(repo, ref="HEAD", quick=False, only=(), say=print):
                 names = sorted(p.stem for p in (alone / "ppmx").glob("*.py") if p.stem not in ("__init__", "__main__"))
                 did(what, subprocess.run([py, "-c", "import importlib\n" + "\n".join(f"importlib.import_module('ppmx.{n}')" for n in names)], cwd=str(alone), env=clean_env(home),
                                          capture_output=True, text=True, errors="replace"), f"{len(names)} modules")
+            elif what == "installs":
+                import kit_twoinstalls
+                for name, state, detail in kit_twoinstalls.compare(clone, commit, since(git, commit), top, clean_env(home)):
+                    row(name, state, detail)
             elif what == "tests":
                 tests(what, py, "--as-scheduled", KIT_TEST_READERS="all")   # 1.9.12: every form of every command heard, where the suite hears a sample
             elif what == "oldest":

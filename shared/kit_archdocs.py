@@ -94,6 +94,11 @@ def adr(n):
     return f"ADR-{int(n):04d}"
 
 
+# A status on its own line; a blank table cell is a blank status, never the next row's label (1.10)
+STATUS = re.compile(r"(?im)^[^\w\n]*status[^\w\n]+(\w[^\n|]*)")
+STATUS_NEXT = re.compile(r"(?im)^(?:#+[ \t]*|[*_]+)?status[ \t:*_]*\n\s*(?![#|]|[^\n|]{0,40}:)[^\w\n]*(\w[^\n|]*)")          # "## Status", and the words under it
+
+
 def decisions(d=None):
     """{"ADR-0012": {"title", "file", "by": the one that replaced it or "", "replaces": [...], "status"}}."""
     d = pathlib.Path(d) if d else root() / "decisions"
@@ -104,7 +109,7 @@ def decisions(d=None):
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
         title = next((re.sub(r"^#+\s*", "", x).strip() for x in text.splitlines() if x.startswith("#")), f.stem)
-        st = re.search(r"(?im)^\W*status\W+([^\n]+)", text) or re.search(r"(?im)^#+\s*status\s*\n+([^\n]+)", text)
+        st = STATUS.search(text) or STATUS_NEXT.search(text)
         by = re.search(r"(?i)\b(?:superseded|replaced)\s+by\W{0,4}(?:\[)?ADR[- ]?(\d{1,5})", text)
         reps = [adr(x) for m2 in re.finditer(r"(?i)\b(?:supersedes|replaces)\W{0,4}((?:\[?ADR[- ]?\d{1,5}[^\n.;]{0,3}(?:,|and)?\s*)+)", text) for x in re.findall(r"(?i)ADR[- ]?(\d{1,5})", m2.group(1))]
         out[adr(m.group(1))] = {"title": title[:90], "file": f, "by": adr(by.group(1)) if by else "", "replaces": reps, "status": (st.group(1).strip(" *_") if st else "")}
@@ -261,7 +266,7 @@ def cmd_interest(argv):
         return 0
     print(f"What the debt costs while it stands, the last {months} months, the dearest first:")
     for (m, hm), i, r, h, c, got, span in rows:
-        print(f"  {i} {kd.clip(r['item'], 60)}: " + (f"${m:,.0f} a month" if d["rate"] or c else f"{hm:.1f} hours a month") + f" ({h:g} h" + (f" and ${c:,.0f}" if c else "") + f" over {desk.plural(len(got), 'time')}, {span:.0f} mo); last: {kd.clip(got[-1]['what'], 70)}")
+        print(f"  {i} {kd.clip(r['item'], 60)}: " + (f"${m:,.0f} a month" if d["rate"] or c else f"{hm:.1f} hours a month") + f" ({h:g} h" + (f" and ${c:,.0f}" if c else "") + f" over {desk.plural(len(got), 'time')}, {span:.0f} mo); last: {kd.clip(max(enumerate(got), key=lambda g: (g[1]['on'], g[0]))[1]['what'], 70)}")
     print(f"{len(live) - len(rows)} other open items have nothing noted: no cost seen, or none written down." + ("" if d["rate"] else f" {prog} interest rate N turns hours into dollars."))
     return 0
 
@@ -465,12 +470,13 @@ def cmd_standards(argv):
             raise desk.Fail(f'{prog} standards moved "NIST SP 800-53" 5 [--on DATE] [--source "WHERE YOU SAW IT"]')
         d = desk.load(path, prog, {"rows": []}, True)
         x = next((r for r in d["rows"] if r["name"].lower() == argv[1].lower()), None)
+        now = re.sub(r"(?i)^(?:rev(?:ision)?|r|v(?:ersion)?)\.?\s*", "", argv[2])      # before it's compared (1.10): "Rev. 5" after "5" isn't a move
         if x is None:
             x = {"id": desk.new_id(d), "name": argv[1][:100], "was": []}
             d["rows"].append(x)
-        elif x["now"] != argv[2]:
+        elif x["now"].lower() != now.lower():
             x["was"].append(x["now"])
-        x.update(now=re.sub(r"(?i)^(?:rev(?:ision)?|r|v(?:ersion)?)\.?\s*", "", argv[2]), on=(desk.day_of(on, past=True) if on else kd.today()).isoformat(), source=src[:200])
+        x.update(now=now, on=(desk.day_of(on, past=True) if on else kd.today()).isoformat(), source=src[:200])
         x.setdefault("dates", {})[x["now"]] = x["on"]
         desk.save(path, d, prog)
         print(f"{x['name']} is at {x['now']} since {kd.fmt(dt.date.fromisoformat(x['on']))}. {prog} standards finds what cites an older one.")
@@ -533,6 +539,14 @@ def cmd_assume(argv):
     names = AKA.get(subj, (subj,))
     want = value(argv[1]) if len(argv) == 2 else None
     rx = re.compile(r"(?i)(?<!\w)(?:" + "|".join(re.escape(n) for n in names) + r")(?!\w)")
+    others = re.compile(r"(?i)(?<!\w)(?:" + "|".join(re.escape(n) for k in ("rto", "rpo", "retention", "availability") for n in AKA[k] if n not in names) + r")(?!\w)")
+
+    def its_own(s, m, v):
+        """Whether the value at V is the subject's at M: another subject between them breaks it off (1.10), unless the two are named together ("RTO and RPO of 4 hours")."""
+        ahead = v.start() > m.start()
+        gap = s[m.end():v.start()] if ahead else s[v.end():m.start()]
+        o = others.search(gap)
+        return not o or bool(re.fullmatch(r"(?i)[\s,/&()|]*(?:and|or)?[\s,/&()|]*", gap[:o.start()] if ahead else gap[o.end():]))
     val = re.compile(r"(?i)\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b|(?:-| )?(?:minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|years?)\b)?")
     same, other, nov, read_ = [], [], [], 0
     for pr, f, blocks in each(project):
@@ -550,7 +564,7 @@ def cmd_assume(argv):
                     (same if want[1] in s.lower() else nov).append((pr, f, b.where, s, want[1]))
                     continue
                 # the value nearest the words, of the same kind; another subject between them breaks it off
-                got = [(abs(v.start() - m.end()) + (15 if v.start() < m.start() else 0), v.group(0).strip()) for v in val.finditer(s) if value(v.group(0).strip().replace("-", " "))[0] == want[0]]
+                got = [(abs(v.start() - m.end()) + (15 if v.start() < m.start() else 0), v.group(0).strip()) for v in val.finditer(s) if value(v.group(0).strip().replace("-", " "))[0] == want[0] and its_own(s, m, v)]
                 if not got:
                     nov.append((pr, f, b.where, s, ""))
                     continue

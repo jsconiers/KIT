@@ -58,7 +58,7 @@ def newer(p):
         return None
     key = lambda s: tuple(int(x) for x in s.split("."))  # noqa: E731
     best = None
-    for q in p.parent.iterdir():
+    for q in sorted(p.parent.iterdir()):
         k = VER.search(q.stem)
         if q.suffix.lower() == p.suffix.lower() and k and q.stem[:k.start()].lower() == p.stem[:m.start()].lower() and key(k.group(1)) > key(best[0] if best else m.group(1)):
             best = (k.group(1), q)
@@ -183,7 +183,7 @@ def shown_slides(path):
     out, hidden = [], 0
     with zipfile.ZipFile(path) as z:
         for n, part in enumerate(dtx.slide_parts(z), 1):
-            root = ET.fromstring(z.read(part))
+            root = dtx._part(z, part)
             if (root.get("show") or "1").lower() in ("0", "false"):
                 hidden += 1
                 continue

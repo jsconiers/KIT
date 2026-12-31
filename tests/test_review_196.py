@@ -47,10 +47,10 @@ def _():
     stale = left("stale.md", "# Old\n", "# Old\n- newer line\n", False)
     private = left("care/notes.md", "# Care\n- QUOKKAMARK a private line\n", "# Care\n", True)
     shown = k.run("kit-storage", "leftovers")
-    r = k.run("kit-storage", "leftovers", "--clear", "--yes")
+    r = k.run("kit-storage", "leftovers", "--clear", "--yes")                     # 1.10: with nothing named, nothing goes
     kept = [p.name for p in (note, data, half, stale, private) if p.exists()]
-    ok = sorted(kept) == sorted([note.name, data.name, private.name]) and "1 line that one doesn't have" in shown[1] and "+ - ZEBRAFINCH order the chairs" in shown[1] \
-        and "QUOKKAMARK" not in shown[1] and "closed folder" in shown[1] and "may hold something the real one doesn't" in r[1]
+    ok = sorted(kept) == sorted(p.name for p in (note, data, half, stale, private)) and "1 line that one doesn't have" in shown[1] and "+ - ZEBRAFINCH order the chairs" in shown[1] \
+        and "QUOKKAMARK" not in shown[1] and "closed folder" in shown[1] and "These may be all there is" in r[1] and "Half written, but newer" in r[1] and "Nothing is lost with these" in r[1] and "QUOKKAMARK" not in r[1]
     ident = next(ln.split()[0] for ln in shown[1].splitlines() if "plan.md" in ln)
     named = k.run("kit-storage", "leftovers", ident, "--clear", "--yes")          # naming it is the only way it goes
     return ok and not note.exists() and data.exists(), (shown, r, kept, named)
@@ -122,7 +122,8 @@ print(json.dumps({'going': [[x.mode, x.state] for x in r.going(k)], 'left': [[x.
 def _():
     out = []
     # who holds the number, how long ago the lock says it was taken, the limit set, and what must be said of it
-    for what, name, ago, limit, want in (("sleep", "a number given out again", 3600, "", "ended"), ("run", "a run going", 30, "", "going"), ("run", "a lock past the runner's limit", 5, "2", "ended"),
+    for what, name, ago, limit, want in (("sleep", "a number given out again", 3600, "", "ended"), ("run", "a run going", 30, "", "going"), ("sleep", "a lock past the runner's limit", 5, "2", "ended"),
+                                         ("run", "a run going, though the clock makes its lock older than the limit (1.10, 187: it was called ended)", 5, "2", "going"),
                                          ("sleep", "a program that can't be the run, though it began when the lock did", 5, "", "can't tell"), ("", "no program at all", 30, "", "ended")):
         k = Kit()
         k.put(".install/prompts/prompt-morning.md", "x")

@@ -24,6 +24,13 @@ def _ask(to, other, why):
             "If the time isn't right, that's completely fine, and I won't mention that I asked.\n\nThank you.\n")
 
 
+def _sounds(d, a, b):
+    """How each name sounds, where the person has told you (1.10.0; kit-touch say)."""
+    import kit_callmore
+    for ln in kit_callmore.said(d, a, b):
+        print("  " + ln)
+
+
 def cmd_intro(argv, load, save):
     d = load()
     rows = d.setdefault("intros", [])
@@ -35,7 +42,7 @@ def cmd_intro(argv, load, save):
         if word in ("made", "drop"):
             i["state"] = "made" if word == "made" else "dropped"
         elif word in ("yes", "no"):
-            side = [s for s in ("a", "b") if rest and rest in i[s].lower()]
+            side = [s for s in ("a", "b") if rest and rest in (i[s].lower(), first(i[s]).lower())] or [s for s in ("a", "b") if rest and rest in i[s].lower()]      # Ann, beside Joanna (1.10)
             if len(side) != 1:
                 raise desk.Fail(f"whose answer? kit-touch intro {i['id']} {word} {first(i['a'])}|{first(i['b'])}")
             if i["state"] != "asking":
@@ -53,6 +60,7 @@ def cmd_intro(argv, load, save):
                            "I'll leave you to find a time that suits you both, and I'll step out of the thread from here.\n\n"
                            "_Kit never sends this. Send it yourself, or not._\n")
             print(f"Both said yes. The introduction is drafted: {f}. When you've sent it: kit-touch intro {i['id']} made")
+            _sounds(d, i["a"], i["b"])
             return 0
         save(d)
         print({"declined": f"Noted. Introduction {i['id']} stops there; the other one needn't hear why.", "made": "Made.", "dropped": "Dropped."}.get(
@@ -82,6 +90,7 @@ def cmd_intro(argv, load, save):
                        "goes to the other person until both have said yes._\n")
         print(f"Drafted: {f} (to {me})")
     print(f"When you hear back: kit-touch intro {n} yes {first(a)}, or no. The introduction itself is drafted once both say yes.")
+    _sounds(d, a, b)
     return 0
 
 

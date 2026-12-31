@@ -108,6 +108,8 @@ def frontmatter(path):
     if not text.startswith("---"):
         return {}
     end = text.find("\n---", 3)
+    if end < 0:                                            # no closing line: there's no header to read
+        return {}
     fm = {}
     for line in text[3:end].splitlines():
         m = re.match(r"^([A-Za-z][\w-]*):\s*(.*)$", line)
@@ -214,8 +216,12 @@ def build(pack, start, end):
 
     doctor = KIT / ".install/shared/doctor.py"
     if doctor.exists():
-        r = subprocess.run([sys.executable, str(doctor)], capture_output=True, text=True, timeout=180)
-        w("doctor.txt", r.stdout + (r.stderr if r.returncode else ""))
+        try:
+            r = subprocess.run([sys.executable, str(doctor)], capture_output=True, text=True, timeout=180)
+            w("doctor.txt", r.stdout + (r.stderr if r.returncode else ""))
+        except (OSError, subprocess.SubprocessError) as e:
+            w("doctor.txt", f"The health check didn't finish ({type(e).__name__}).\n")
+            notes.append("the health check didn't finish, so doctor.txt has no results")
     else:
         w("doctor.txt", "doctor.py isn't installed here.\n")
     return notes
@@ -535,6 +541,9 @@ def main(argv):
         sys.exit(f"kit-audit-export: {pack} already exists; choose another --out")
     if pack.resolve() == KIT.resolve() or KIT.resolve() in pack.resolve().parents:
         sys.exit("kit-audit-export: put the pack outside Kit's folder")
+    z = pack.with_suffix(".zip") if pack.suffix == "" else pathlib.Path(str(pack) + ".zip")
+    if a.zip and z.exists():
+        sys.exit(f"kit-audit-export: {z} already exists; choose another --out")
     old = os.umask(0o077)
     try:
         pack.mkdir(parents=True)
@@ -551,7 +560,6 @@ def main(argv):
         for n in notes:
             print("  " + n)
         if a.zip:
-            z = pack.with_suffix(".zip") if pack.suffix == "" else pathlib.Path(str(pack) + ".zip")
             with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
                 for p in sorted(pack.rglob("*")):
                     if p.is_file():

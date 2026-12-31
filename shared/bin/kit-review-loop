@@ -72,6 +72,7 @@ import time
 
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
+import kit_args  # noqa: E402
 import kit_logs  # noqa: E402
 import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
@@ -285,7 +286,7 @@ def cmd_plan(a):
 
 def notes_since(proj, agent, since):
     d = proj / FOLDER[agent]
-    return sorted((p for p in d.glob("*.md") if p.stat().st_mtime >= since), key=lambda p: p.stat().st_mtime) \
+    return sorted((p for p in d.glob("*.md") if p.stat().st_mtime >= since), key=lambda p: (p.stat().st_mtime, p.name)) \
         if d.is_dir() else []
 
 
@@ -313,7 +314,7 @@ def one_run(agent, proj, draft, ia):
         rev = proj / "reviews"
         for n in saved:
             dest = rev / n.name
-            if not dest.exists():
+            if not dest.exists() or n.stat().st_mtime > dest.stat().st_mtime and n.read_bytes() != dest.read_bytes():      # 1.10: a second run the same day kept the first one's
                 rev.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(n, dest)
                 copies.append(dest)
@@ -368,10 +369,9 @@ def cmd_run(a):
                  f"${each * len(runs):.2f} ({how}){opinion}? [y/N] ")
         else:
             q = f"Ask for a second opinion of {draft.name}{opinion.replace(', and a second opinion', '')}? [y/N] "
-        ans = input(q)
-        if ans.strip().lower() not in ("y", "yes"):
+        if not kit_args.agreed(q):
             print(f"{PROG}: nothing started")
-            return 0
+            return kit_args.NO
     results = []
     if "reviewer" in runs:
         print(f"{PROG}: reviewer ...", flush=True)
@@ -488,7 +488,7 @@ def latest_notes(proj, chosen_files=None):
             raise Stop("no such note: " + ", ".join(missing))
     else:
         d = proj / "reviews"
-        files = [p for p in d.glob("*.md") if not p.name.startswith(("review-decisions", "feedback"))] \
+        files = [p for p in sorted(d.glob("*.md")) if not p.name.startswith(("review-decisions", "feedback"))] \
             if d.is_dir() else []
     best = {}
     for f in files:
@@ -948,7 +948,7 @@ def rejected_ids(path):
 def latest_draft(proj):
     d = proj / "drafts"
     files = [x for x in d.iterdir() if x.is_file() and not x.name.startswith(".")] if d.is_dir() else []
-    return max(files, key=lambda x: (versions(x.name), x.stat().st_mtime)) if files else None
+    return max(files, key=lambda x: (versions(x.name), x.stat().st_mtime, x.name)) if files else None
 
 
 def page_overruns(proj):
@@ -1058,7 +1058,7 @@ def projects_with_reviews():
     base = root / "artifacts" if root else None
     if not base or not base.is_dir():
         return []
-    return sorted((p for p in base.iterdir() if (p / "reviews").is_dir()), key=lambda p: p.name.lower())
+    return sorted((p for p in base.iterdir() if (p / "reviews").is_dir()), key=lambda p: (p.name.lower(), p.name))
 
 
 def status_all(limit=None):
@@ -1073,7 +1073,7 @@ def status_all(limit=None):
         links = [{"label": src, "path": path} for src, path in r["notes"].items()]
         if r["decisions"]:
             links.append({"label": "decisions", "path": r["decisions"]})
-        fb = sorted(proj.glob("feedback-v*.md"), key=lambda x: (versions(x.name), x.stat().st_mtime))
+        fb = sorted(proj.glob("feedback-v*.md"), key=lambda x: (versions(x.name), x.stat().st_mtime, x.name))
         if fb:
             links.append({"label": fb[-1].stem, "path": str(fb[-1])})
         out.append({"project": proj.name, "folder": str(proj), "last": kd.fmt(last), "last_iso": last.isoformat(),

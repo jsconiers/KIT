@@ -295,6 +295,8 @@ def cmd_fit(argv):
                                      "to": m["to"].isoformat()} for m in p["moves"]]}, indent=1))
         return 0
     lines = fit_lines(p, brief)
+    if kit_calread.incomplete() and (lines or not brief):  # 1.10: the open hours may be fewer
+        lines = lines + [kit_calread.incomplete()]
     if brief and lines:
         print("A day that fits")
         for ln in lines:

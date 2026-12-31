@@ -800,7 +800,10 @@ def check_setup(kit=None):
         path = ctx / fname
         try:
             text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except (OSError, UnicodeDecodeError) as e:           # there and unreadable was passed over like one that isn't there (1.10)
+            out.append(problem(f"memory/context/{fname}", f"can't be read ({getattr(e, 'strerror', '') or 'it is not UTF-8 text'})"))
             continue
         rel = f"memory/context/{fname}"
         props = spec.get("properties") or {}
@@ -907,8 +910,12 @@ def exclusions_problem(kind, kit=None, path=None):
     rel = EXCLUSIONS[kind]
     path = pathlib.Path(path) if path else kit_dir(kit) / rel
     rel = str(path) if path != kit_dir(kit) / rel else rel
-    if not path.exists():
+    try:
+        os.lstat(path)                                       # a link to a file that's gone is a list that can't be read, not no list (1.10)
+    except (FileNotFoundError, NotADirectoryError):
         return None
+    except OSError as e:
+        return f"{rel} can't be read ({e})"
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError) as e:

@@ -110,11 +110,11 @@ def approval(doc):
     proj = dtx.project_of(doc)
     if not proj:
         return None
-    r = subprocess.run([sys.executable, str(HERE / "kit-signoff"), "check", str(proj), str(doc), "--json"],
-                       capture_output=True, text=True, timeout=60, env=os.environ.copy())
     try:
+        r = subprocess.run([sys.executable, str(HERE / "kit-signoff"), "check", str(proj), str(doc), "--json"],
+                           capture_output=True, text=True, timeout=60, env=os.environ.copy())
         return json.loads(r.stdout)
-    except ValueError:
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
 
@@ -322,15 +322,16 @@ def cmd_check(a):
         m = re.match(r"(.+?) \(", c["drawn_from"])
         name = m.group(1) if m else c["drawn_from"]
         root = kd.library_root()
-        hits = [p for p in (root.rglob(name) if root and root.is_dir() else []) if p.is_file()
+        hits = [p for p in (sorted(root.rglob(name)) if root and root.is_dir() else []) if p.is_file()
                 and "patterns" not in p.parts]
         if not hits:
             findings.append((c, f"its source {name} isn't in the library any more"))
             continue
-        if not any(sha256(p) == c["sha256"] for p in hits):
+        hits = [p for p in hits if sha256(p) == c["sha256"]]
+        if not hits:
             findings.append((c, f"its source {name} has changed since the card was drawn: draw it again"))
             continue
-        appr = approval(hits[0])
+        appr = approval(next((p for p in hits if dtx.project_of(p)), hits[0]))      # the file the card was drawn from, not another of its name
         if appr and appr.get("approved_versions") and appr.get("version") and \
                 appr["approved_versions"][-1] != appr["version"]:
             findings.append((c, f"version {appr['approved_versions'][-1]} of its document is approved since: draw the "

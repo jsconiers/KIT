@@ -20,13 +20,16 @@
   todo --for WORDS              work for the file that's open (1.9.7): only the open items, yours, Kit's and the ones waiting,
                                 that name that document or project
   todo same 3 7                 one chore, two reminders (1.9.7): your items 3 and 7 are the same thing, so finishing either
-                                finishes both
+                                finishes both. It's those two, when others have the same title (1.10.0)
   todo plan 3 [--short "A; B"] [--long "A; B; C"] [--switch "WHEN"] [--stop "WHERE"] [--last "WHAT"]
                                 for something that may run over (1.9.7): a short plan and a long one, and what tells you to
                                 switch; for a long task, a useful place to stop and the last thing to do before you leave
                                 it. `todo plan 3` alone shows them
   todo anywhere 3               mark your item 3 as safe to do on a borrowed computer (again takes the mark off);
   todo --anywhere               only those (1.9.7), by their titles: no notes, no links, no file names
+
+Numbers: a number means the item it stood by when you were last shown the list, however the list has moved since. If you reword or
+date an item by hand in QUEUE.md, its old number is refused and `todo` shows its new one: Kit doesn't guess (1.10.0).
 
 Duplicates: an item that matches an open one in the same section (same words once case, punctuation,
 dates, weekdays, the [work] tag, and filler words are set aside) isn't added. `todo` says which item it
@@ -52,6 +55,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_queue as kq  # noqa: E402  (shared/kit_queue.py)
@@ -147,13 +151,33 @@ def seen_as(section):
     return f"todo {SEEN} {section}"
 
 
+def stays(line):
+    """What tells an item from another with its title, however its other dates and marks read (1.10.0): its title, when it's due, when it was
+    added, and whether it's work. A date on one side only used to fit anything (W29): a dated reminder went, and its number finished the
+    undated one with the same title. What `todo` itself changes keeps its number (keep_number); any other change is a different line, and
+    Kit asks."""
+    found = lambda word: (re.search(word + r" (\d{2}-\w{3}-\d{4})", line) or [None, ""])[1]  # noqa: E731
+    title, rest = kq.split_item(line)
+    return title.strip().lower(), found("due"), found("added"), "[work]" in rest.lower()
+
+
+def id_at(section, lines, i):
+    """The id of the item on line I."""
+    return ids_of(section, lines)[[a for a, _b in items(lines, section)].index(i)]
+
+
 def same_item(a, b):
-    """Two lines of one item, whatever its dates and tags say now."""
-    t = lambda x: (re.match(r"- \[.\] \*\*(.+?)\*\*", x) or [None, x])[1].strip().lower()  # noqa: E731
-    due = lambda x: (re.search(r"due (\d{2}-\w{3}-\d{4})", x) or [None, ""])[1]  # noqa: E731
-    # 1.9.10 (W29): two reminders with one title and two due dates are two things. A date you change with `todo` keeps its number
-    # anyway (keep_number); one that differs any other way is a different line, and Kit asks.
-    return t(a) == t(b) and (not due(a) or not due(b) or due(a) == due(b))
+    return stays(a) == stays(b)
+
+
+def named(section):
+    """The list as kit_shown keeps its ids: one for each item, however and wherever the list was shown (1.10.0). They're beside QUEUE.md,
+    never in it. A line you reword or date by hand there is a new item to Kit: its old number is refused, and `todo` shows its new one."""
+    return f"todo {section}"
+
+
+def ids_of(section, lines):
+    return kit_shown.follow(named(section), [lines[i] for i, _j in items(lines, section)], stays)
 
 
 def show():
@@ -161,10 +185,11 @@ def show():
     for name, label in ((owner(), owner()), ("Kit", "Kit"), ("Waiting on others", "Waiting on others")):
         found = items(lines, name)
         nums = list(range(1, len(found) + 1))
+        ids = ids_of(name, lines) if SEEN != "off" else ()
         if SEEN != "off" and os.environ.get("KIT_SHOWN_KEEP") == "1":     # part of a list that was shown before: each item under the number it had then (1.9.10)
-            nums = kit_shown.again(seen_as(name), [lines[i] for i, _j in found], alike=same_item)
+            nums = kit_shown.again(seen_as(name), [lines[i] for i, _j in found], alike=same_item, ids=ids, done=kit_shown.done(named(name)))
         elif SEEN != "off":                           # the numbers below are the ones a later `done 3` means, whatever has moved by then (1.9.7)
-            kit_shown.show(seen_as(name), [lines[i] for i, _j in found])
+            kit_shown.show(seen_as(name), [lines[i] for i, _j in found], ids=ids)
         print(f"\n{label} ({len(found)})")
         for n, (i, _) in zip(nums, found):
             text = lines[i][6:]
@@ -217,17 +242,20 @@ def add(section, words, tag="", force=False, merge=False):
         print(f"Not added: it matches {section} item {it['n']} ({how}, {score:.2f}): {it['title']}\n"
               f"Add it anyway with: todo --force ...", file=sys.stderr)
         sys.exit(1)
-    found = items(lines, section)
+    found, ids = items(lines, section), ids_of(section, lines)
     at = found[-1][1] if found else h[section] + 1
     entry = (f"- [ ] **{title}**" + (f" {tag}" if tag else "") + (f": due {fmt(due)}" if due else "")
              + f" (added {fmt(TODAY)})")
     lines.insert(at, entry)
     save(lines)
+    kit_shown.put(named(section), [lines[i] for i, _j in items(lines, section)], ids + [uuid.uuid4().hex[:10]], stays)     # new, even when it reads the same as another
     print(f"Added for {section}: {title}" + (f" {tag}" if tag else "") + (f", due {fmt(due)}" if due else ""))
 
 
 def done(section, number, took=None):
     lines, (i, j) = pick(section, number)
+    ids, rows = ids_of(section, lines), items(lines, section)
+    group, missing = together(section, lines, rows, ids, rows.index((i, j)))      # every one of them is found before anything is changed (1.10.0)
     block = lines[i:j]
     m = re.match(r"- \[ \] \*\*(.+?)\*\*(.*)", block[0])
     title, rest = (m.group(1), m.group(2)) if m else (block[0][6:], "")
@@ -235,29 +263,24 @@ def done(section, number, took=None):
     tag = " [work]" if "[work]" in rest else ""          # a work item stays one once it's done
     first = (f"- [x] **{title}**{tag}: {section}, done {fmt(TODAY)}"
              + (f" (added {added.group(1)})" if added else ""))
-    del lines[i:j]
-    h = heads(lines)
-    if "Done" not in h:
+    finished, also = [first] + block[1:], []
+    for at in group[1:]:                      # one chore, two reminders (1.9.7): what you said was the same thing is finished with it
+        twin = lines[rows[at][0]:rows[at][1]]
+        t = kq.split_item(twin[0])[0]
+        finished = [f"- [x] **{t}**{' [work]' if '[work]' in twin[0] else ''}: {section}, done {fmt(TODAY)} (with: {title})"] + twin[1:] + finished
+        also.append(t)
+    for a, b in sorted((rows[at] for at in group), reverse=True):
+        del lines[a:b]
+    if "Done" not in heads(lines):
         lines += ["", "## Done"]
-        h = heads(lines)
-    at = h["Done"] + 1
-    lines[at:at] = [first] + block[1:]
-    also = []                                 # one chore, two reminders (1.9.7): what you said was the same thing is finished with it
-    links = [m.group(1) for ln in block[1:] for m in [SAME.match(ln)] if m]
-    for other in links:                       # it grows: what a finished twin says it's the same as is finished too (1.9.13)
-        for a, b in items(lines, section):
-            if kq.split_item(lines[a])[0].strip().lower() == other.strip().lower():
-                twin = lines[a:b]
-                del lines[a:b]
-                at = heads(lines)["Done"] + 1
-                lines[at:at] = [f"- [x] **{kq.split_item(twin[0])[0]}**{' [work]' if '[work]' in twin[0] else ''}: {section}, done {fmt(TODAY)} (with: {title})"] + twin[1:]
-                also.append(kq.split_item(twin[0])[0])
-                links += [m.group(1) for ln in twin[1:] for m in [SAME.match(ln)] if m]
-                break
+    at = heads(lines)["Done"] + 1
+    lines[at:at] = finished
     save(lines)
+    kit_shown.over(named(section), *[ids[at] for at in group])
     if SEEN != "off":                         # that number is used up (1.9.10, W29): `done 1` twice finished whatever else had its title
         kit_shown.finish(seen_as(section), number)
-    print(f"Done: {title}" + "".join(f"\nDone with it: {x}" for x in also))
+    print(f"Done: {title}" + "".join(f"\nDone with it: {x}" for x in also)
+          + "".join(f"\nLeft open: {x}. The one with that title you tied to this isn't on the list any more, and this may be another." for x in missing))
     if took:
         import kit_times
         m = EST.search(rest) or EST.search(title)
@@ -269,6 +292,52 @@ def done(section, number, took=None):
 
 
 SAME = re.compile(r"\s+- Same as: (.+?)\s*$")
+
+
+def ties(lines, row):
+    """The titles an item says it's the same as, in the lines under it."""
+    return [m.group(1).strip().lower() for ln in lines[row[0] + 1:row[1]] for m in [SAME.match(ln)] if m]
+
+
+def title_of(lines, row):
+    return kq.split_item(lines[row[0]])[0].strip().lower()
+
+
+def twins(lines, rows, ids, tied, at, other):
+    """Which of ROWS the item at AT means by "Same as: OTHER" (1.10.0; R06: it was the first with that title): ([places], is it sure). The one
+    you tied it to, by id; else the only one with that title that says the same back; else the only one with that title. ([], False) when
+    the one you tied it to has gone and another has its title; None when it can't be told."""
+    have = [n for n, row in enumerate(rows) if n != at and title_of(lines, row) == other]
+    mine = tied.get(ids[at], {}) if ids[at] else {}
+    known = [n for n in have if ids[n] in mine]
+    if known:
+        return known, True
+    back = [n for n in have if title_of(lines, rows[at]) in ties(lines, rows[n])]
+    if len(back) == 1:
+        return back, True
+    if have and not back and kit_shown.digest(other) in mine.values():
+        return [], False
+    return (have, True) if len(have) < 2 else (None, False)
+
+
+def together(section, lines, rows, ids, at):
+    """([places of the item at AT and all it's the same as, it first], [titles left open since the one that was tied has gone]). It grows: what
+    a twin says it's the same as counts too (1.9.13). Two that fit and no way to tell stops it here, with nothing changed."""
+    tied, group, missing = kit_shown.tied(named(section)), [at], []
+    for n in group:
+        for other in ties(lines, rows[n]):
+            found, sure = twins(lines, rows, ids, tied, n, other)
+            if found is None:
+                like = [lines[row[0]][6:].replace("**", "") for x, row in enumerate(rows) if x != n and title_of(lines, row) == other]
+                sys.exit(f"{kq.split_item(lines[rows[n][0]])[0]} is marked as the same thing as another item, and {len(like)} open ones have that title: {'; '.join(like)}. "
+                         "Nothing was changed: `todo` shows their numbers, and `todo same N M` says which one it is.")
+            if not sure:
+                missing.append(other)
+            group += [x for x in found if x not in group]
+    shown = {title_of(lines, row): kq.split_item(lines[row[0]])[0] for row in rows}
+    return group, [shown[t] for t in dict.fromkeys(missing)]
+
+
 PLAN = (("--short", "Short plan"), ("--long", "Long plan"), ("--switch", "Switch when"), ("--stop", "A place to stop"), ("--last", "Before leaving it"))
 
 
@@ -276,12 +345,16 @@ def same(section, a, b):
     """Two of your items are one chore: each says so under it, and `done` on either finishes both."""
     if a == b:
         sys.exit("Usage: todo same <number> <another number>")
-    lines, (i, _j) = pick(section, a)
-    _lines, (k, _l) = pick(section, b)
-    ta, tb = kq.split_item(lines[i])[0], kq.split_item(lines[k])[0]
-    for at, other in sorted(((i, tb), (k, ta)), reverse=True):      # the lower one first, so the upper one's place doesn't move
-        if not any(SAME.match(ln) and SAME.match(ln).group(1).lower() == other.lower() for ln in lines[at + 1:at + 12] if ln.startswith("  ")):
-            lines.insert(at + 1, f"  - Same as: {other}")
+    lines, one = pick(section, a)
+    _lines, two = pick(section, b)
+    if one == two:
+        sys.exit("Those two numbers are one item now. Nothing was changed: `todo` shows the list as it is.")
+    ta, tb = kq.split_item(lines[one[0]])[0], kq.split_item(lines[two[0]])[0]
+    ids, rows = ids_of(section, lines), items(lines, section)
+    for row, other in sorted(((one, tb), (two, ta)), reverse=True):      # the lower one first, so the upper one's place doesn't move
+        if other.strip().lower() not in ties(lines, row):
+            lines.insert(row[0] + 1, f"  - Same as: {other}")
+    kit_shown.tie(named(section), ids[rows.index(one)], ids[rows.index(two)])      # which two, when another has the same title (1.10.0)
     save(lines)
     print(f"The same thing: {ta}; {tb}. Finishing either finishes both.")
 
@@ -295,6 +368,7 @@ def plan(section, number, argv):
         said[dict(PLAN)[argv[0]]] = " ".join(argv[1].split())[:300]
         argv = argv[2:]
     lines, (i, j) = pick(section, number)
+    mine = id_at(section, lines, i)
     if not said:
         got = [ln.strip()[2:] for ln in lines[i + 1:j] if any(ln.strip().startswith(f"- {label}: ") for _o, label in PLAN)]
         print(kq.split_item(lines[i])[0])
@@ -304,16 +378,17 @@ def plan(section, number, argv):
     lines[i + 1:j] = [f"  - {label}: {said[label]}" for _o, label in PLAN if label in said] + keep
     lines[i] = kq.stamp(lines[i], TODAY)
     save(lines)
-    keep_number(section, number, lines[i])
+    keep_number(section, number, lines[i], mine)
     print(f"Planned: {kq.split_item(lines[i])[0]} ({', '.join(x.lower() for x in said)})")
 
 
 def anywhere(section, number):
     lines, (i, _j) = pick(section, number)
+    mine = id_at(section, lines, i)
     on = "[anywhere]" not in lines[i]
     lines[i] = re.sub(r"(\*\*.+?\*\*)", r"\1 [anywhere]", lines[i], count=1) if on else lines[i].replace(" [anywhere]", "", 1)
     save(lines)
-    keep_number(section, number, lines[i])
+    keep_number(section, number, lines[i], mine)
     print(("Safe on a borrowed computer: " if on else "Not marked for a borrowed computer any more: ") + kq.split_item(lines[i])[0])
 
 
@@ -321,7 +396,9 @@ def show_anywhere():
     """Only the tasks you marked safe on a computer that isn't yours: their titles, with nothing that names a file, a link or an account."""
     lines = kq.load(QUEUE)
     rows = [kq.split_item(lines[i])[0] for i, _j in items(lines, owner()) if "[anywhere]" in lines[i]]
-    rows = [re.sub(r"https?://\S+|~?/[\w./-]+|\b[\w.-]+@[\w.-]+\b", "", r).strip() for r in rows]
+    file = r"\w[\w.-]*\.[a-z][a-z0-9]{1,4}\b"             # any ending, so a kind of file nobody thought of is hidden too
+    for what in (rf"(?i)(?:~|\.{{0,2}}|\b[a-z]:)?[/\\][^\n]*{file}", r"(?i)\b[a-z]:\\\S*", r"https?://\S+", r"~?/[\w./-]+", r"\b[\w.-]+@[\w.-]+\b", rf"(?i)\b{file}"):
+        rows = [re.sub(what, "", r).strip() for r in rows]       # a path up to its file's name, spaces and all (1.10), then what's left of the rest
     print("\n".join(f"  {n}. {r}" for n, r in enumerate(rows, 1)) if rows else "Nothing is marked for a borrowed computer: todo anywhere N marks one.")
 
 
@@ -369,11 +446,12 @@ def times(what):
 
 def stopped(section, number, where):
     lines, (i, j) = pick(section, number)
+    mine = id_at(section, lines, i)
     lines[i:j] = [ln for ln in lines[i:j] if not re.match(r"\s+- Stopped \d{2}-\w{3}-\d{4}: ", ln)]
     lines[i] = kq.stamp(lines[i], TODAY)
     lines.insert(i + 1, f"  - Stopped {fmt(TODAY)}: {' '.join(where.split())[:300]}")
     save(lines)
-    keep_number(section, number, lines[i])
+    keep_number(section, number, lines[i], mine)
     print(f"Noted: {kq.split_item(lines[i])[0]}")
 
 
@@ -388,25 +466,29 @@ def pick(section, number):
             sys.exit(f"No item {number}. Run `todo` to see the numbers.")
         return lines, found[number - 1]
     try:
-        at = kit_shown.pick(seen_as(section), number, [lines[i] for i, _j in found], alike=same_item)
+        at = kit_shown.pick(seen_as(section), number, [lines[i] for i, _j in found], alike=same_item, ids=ids_of(section, lines), done=kit_shown.done(named(section)))
     except kit_shown.Gone as e:
         if not e.row:
             sys.exit(f"No item {number}. Run `todo` to see the numbers.")
-        sys.exit(f"{e.why[0].upper()}{e.why[1:]}. Nothing was changed: `todo` shows the list as it is now, with its numbers.")
+        why = e.why.replace(f"({kit_shown.short(e.row)})", f"({kit_shown.short(e.row[6:].replace('**', ''))})")
+        sys.exit(f"{why[0].upper()}{why[1:]}. Nothing was changed: `todo` shows the list as it is now, with its numbers.")
     return lines, found[at]
 
 
-def keep_number(section, number, line):
-    """An item that was reworded or dated keeps the number it was shown under."""
+def keep_number(section, number, line, i):
+    """An item that was reworded or dated keeps the number it was shown under, on this list and on any other it was shown in (1.10.0).
+    I is its id from before the change."""
+    kit_shown.reads(named(section), i, line, stays)
     if SEEN != "off":
         kit_shown.reword(seen_as(section), number, line)
 
 
 def touch(section, number):
     lines, (i, _) = pick(section, number)
+    mine = id_at(section, lines, i)
     lines[i] = kq.stamp(lines[i], TODAY)
     save(lines)
-    keep_number(section, number, lines[i])
+    keep_number(section, number, lines[i], mine)
     print(f"Touched: {kq.split_item(lines[i])[0]}")
 
 
@@ -416,6 +498,7 @@ def due(section, number, when):
     if not d:
         sys.exit(f"todo due: {when!r} isn't a date (today, tomorrow, a weekday, 23-Dec, or 23-Dec-2026)")
     lines, (i, _) = pick(section, number)
+    mine = id_at(section, lines, i)
     if re.search(r"due \d{2}-\w{3}-\d{4}", lines[i]):
         lines[i] = re.sub(r"due \d{2}-\w{3}-\d{4}", f"due {fmt(d)}", lines[i], count=1)
     else:
@@ -423,8 +506,20 @@ def due(section, number, when):
         lines[i] = (m.group(1) + f": due {fmt(d)}" + m.group(2)) if m else lines[i].rstrip() + f": due {fmt(d)}"
     lines[i] = kq.stamp(lines[i], TODAY)
     save(lines)
-    keep_number(section, number, lines[i])
+    keep_number(section, number, lines[i], mine)
     print(f"Due {fmt(d)}: {kq.split_item(lines[i])[0]}")
+
+
+def retitle(section, lines, i, text):
+    """The item on line I will be called TEXT: what's marked the same as it says so by its new title (1.10.0)."""
+    rows, ids, tied, old = items(lines, section), ids_of(section, lines), kit_shown.tied(named(section)), kq.split_item(lines[i])[0].strip().lower()
+    at = [a for a, _b in rows].index(i)
+    for n, row in enumerate(rows):
+        if n != at and old in ties(lines, row) and (twins(lines, rows, ids, tied, n, old)[0] or []) == [at]:
+            for x in range(row[0] + 1, row[1]):
+                m = SAME.match(lines[x])
+                if m and m.group(1).strip().lower() == old:
+                    lines[x] = f"  - Same as: {text}"
 
 
 def edit(section, number, words):
@@ -432,18 +527,28 @@ def edit(section, number, words):
     if not text:
         sys.exit("Usage: todo edit <number> <new wording>")
     lines, (i, _) = pick(section, number)
+    mine = id_at(section, lines, i)
     m = re.match(r"(- \[ \] )\*\*(.+?)\*\*(.*)", lines[i])
+    retitle(section, lines, i, text)
     if m:
         lines[i] = f"{m.group(1)}**{text}**{m.group(3)}"
     else:
         lines[i] = f"- [ ] **{text}**"
     lines[i] = kq.stamp(lines[i], TODAY)
     save(lines)
-    keep_number(section, number, lines[i])
+    keep_number(section, number, lines[i], mine)
     print(f"Edited: {text}")
 
 
 # ------------------------------------------------------------------ sprint
+
+def yours(lines, sp, known):
+    """What you wrote in the sprint section yourself (1.10: starting or closing a sprint dropped it): every line that isn't Kit's or one of KNOWN."""
+    mine = {it["line"] for it in known}
+    kept = [ln for i, ln in enumerate(lines[sp["range"][0] + 1:sp["range"][1]], sp["range"][0] + 1)
+            if ln.strip() and i not in mine and ln.strip() != kq.EMPTY_SPRINT and not re.match(r"Sprint .+?: \d\d-\w{3}-\d{4} to |Carry-over from ", ln)]
+    return kept + [""] if kept else []
+
 
 def sprint_cmd(argv):
     lines = kq.load(QUEUE)
@@ -461,8 +566,8 @@ def sprint_cmd(argv):
         if not start or not end or end < start:
             sys.exit("Give a start and an end date, end on or after start (for example 19-Oct 30-Oct).")
         r = sp["range"]
-        carried = [kq.sprint_line(c["title"], c["size"], "open") for c in sp["carry"]]
-        body = [f"Sprint {argv[1]}: {fmt(start)} to {fmt(end)}", ""] + carried + ([""] if carried else [])
+        carried = [kq.sprint_line(c["title"], c["size"], "open", tail=c["tail"]) for c in sp["carry"]]      # and which roadmap it came from (1.10)
+        body = [f"Sprint {argv[1]}: {fmt(start)} to {fmt(end)}", ""] + carried + ([""] if carried else []) + yours(lines, sp, sp["carry"])
         lines[r[0] + 1:r[1]] = [""] + body
         save(lines)
         return print(f"Started sprint {argv[1]}, {fmt(start)} to {fmt(end)}"
@@ -528,6 +633,8 @@ def sprint_cmd(argv):
                                                  or ["- none"])
         slug = re.sub(r"[^a-z0-9]+", "-", sp["name"].lower()).strip("-") or "sprint"
         out = KIT / "briefs" / f"sprint-{slug}.md"
+        if out.exists() and out.read_text(encoding="utf-8", errors="replace").splitlines()[:1] != summary[:1]:
+            out = out.with_name(f"sprint-{slug}-{sp['start'].isoformat()}.md")       # an earlier sprint of that name has its own (1.10)
         out.parent.mkdir(parents=True, exist_ok=True)
         kit_save.text(out, "\n".join(summary) + "\n")
         r = sp["range"]
@@ -535,7 +642,7 @@ def sprint_cmd(argv):
         if left:
             body += [f"Carry-over from {sp['name']}:"] + [
                 kq.sprint_line(i["title"], i["size"], "carried over", tail=i["tail"]) for i in left] + [""]
-        lines[r[0] + 1:r[1]] = body
+        lines[r[0] + 1:r[1]] = body + yours(lines, sp, sp["items"])
         save(lines)
         return print(f"Closed sprint {sp['name']}: {done_pts}/{total} points, {len(left)} item(s) carried over. "
                      f"Summary: {out}")

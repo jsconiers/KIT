@@ -104,6 +104,9 @@ def main(argv):
             print("\n".join(f"- {b}" for b in bad[:6]) + (f"\n- and {len(bad) - 6} more (kit-privacy)" if len(bad) > 6 else ""))
         return 0
     if cmd == "page":
+        if argv[-1] == "--out":
+            print("kit-privacy page --out FILE: which file?", file=sys.stderr)
+            return 2
         out = pathlib.Path(argv[argv.index("--out") + 1]).expanduser() if "--out" in argv[:-1] else KIT / "briefs/privacy-map.md"
         owner_only(out, kit_privacy.page(m, today()))
         print(f"The map is at {out}." + (f" {len(bad)} thing{'s' if len(bad) != 1 else ''} to look at." if bad else ""))

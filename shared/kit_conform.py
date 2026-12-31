@@ -126,7 +126,8 @@ def compare_targets(ref_vals, gds_vals):
             rows.append({"metric": name, "reference": ref[1], "reference_where": ref[2], "gds": None, "where": None,
                          "status": "not stated"})
             continue
-        g = max(gv) if way == "lower" else min(gv) if way == "higher" else gv[0]   # the design's weakest
+        # the design's weakest; or, where any other figure counts as different, one that is (1.10: the first was taken)
+        g = max(gv) if way == "lower" else min(gv) if way == "higher" else next((x for x in gv if abs(x[0] - ref[0]) >= 1e-9), gv[0])
         if abs(g[0] - ref[0]) < 1e-9:
             status = "same"
         elif way == "differs":

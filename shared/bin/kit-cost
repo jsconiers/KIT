@@ -244,7 +244,11 @@ def cmd_record(args):
         raw = pathlib.Path(args.json_file).read_text(errors="ignore", encoding="utf-8")
     except OSError:
         pass
-    log = open(args.log, "a", encoding="utf-8") if args.log else sys.stdout
+    try:
+        log = open(args.log, "a", encoding="utf-8") if args.log else sys.stdout
+    except OSError as e:                                   # the cost is still kept
+        print(f"kit-cost: couldn't open the log ({e.strerror or type(e).__name__})", file=sys.stderr)
+        log = sys.stdout
     data = None
     try:
         data = json.loads(raw)
@@ -495,12 +499,16 @@ def library_root():
 
 def cmd_tasks(args):
     t = today()
+    if args.days is not None and args.days < 1:
+        sys.exit("kit-cost: --days is 1 or more")
     if args.days:
         start, end, label = t - dt.timedelta(days=args.days - 1), t, f"the last {args.days} days"
     else:
         month = args.month or t.strftime("%Y-%m")
         y, mo = map(int, month.split("-"))
         start = dt.date(y, mo, 1)
+        if start > t:
+            sys.exit(f"kit-cost: {month} hasn't begun yet")
         end = min(dt.date(y, mo, calendar.monthrange(y, mo)[1]), t)
         label = dt.date(y, mo, 1).strftime("%B %Y")
     per_model, per_family = rates()

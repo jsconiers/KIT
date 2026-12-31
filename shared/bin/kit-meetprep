@@ -39,6 +39,12 @@
   kit-meetprep aim "MEETING" "ANSWER" [--on DAY] | aim got "MEETING" yes|no | aim
                                    the one thing you need from a meeting (1.9.7): written before it, asked about after it,
                                    and the meetings that keep ending without one
+  kit-meetprep office add WHO "TOPIC" [--minutes 10] [--private] | office [--for 60] [--sheet] | office done N...
+                                   office hours (1.10.0): topics and minutes gathered ahead, like ones together, private ones
+                                   apart. --sheet is the one to share: a private topic is only its minutes on it
+  kit-meetprep third [--project P] [--meetings 3]
+                                   the same topic, a third time (1.10.0): on three meetings' minutes with no decision, and what
+                                   each meeting said was missing
   kit-meetprep twice [--days 7]    someone you'll see twice in a week (1.9.7): both meetings and the topics on your list that
                                    name them, so one can shrink or go
   kit-meetprep unreviewed [--days 60] [--brief] [--snapshot FILE] [--json FILE | --ics FILE]
@@ -137,11 +143,9 @@ def load_events(args, strict=False):
         raise NoCalendar("the calendar's answer isn't a list of events")
     out = []
     for e in events if isinstance(events, list) else []:
-        start = kit_occur.when(e.get("start"))                          # one written in UTC was read as here (1.9.13)
-        end = kit_occur.when(e.get("end")) if e.get("end") else start
-        if start is None or end is None:
-            continue
-        out.append(dict(e, start=start, end=end))
+        got = kit_occur.ends(e) if isinstance(e, dict) else None                          # one written in UTC was read as here (1.9.13); one with no end to go by was passed over (1.10)
+        if got:
+            out.append(dict(e, start=got[0], end=got[1], no_end=not got[2]))
     return out
 
 
@@ -179,12 +183,11 @@ def calendar_events(days):
         return [], "the calendar's answer isn't a list of events, so it wasn't read"
     out, odd = [], 0
     for e in evs:
-        start = kit_occur.when(e.get("start")) if isinstance(e, dict) else None
-        end = kit_occur.when(e.get("end")) if start and e.get("end") else start
-        if start is None or end is None:
+        got = kit_occur.ends(e) if isinstance(e, dict) else None
+        if got is None:
             odd += 1
             continue
-        out.append(dict(e, start=start, end=end))
+        out.append(dict(e, start=got[0], end=got[1], no_end=not got[2]))
     return out, (f"{odd} of the calendar's {len(evs)} entries couldn't be read, so a meeting may be missing here" if odd else
                  "from your calendar (kitcal), read only")
 
@@ -371,7 +374,7 @@ def board_calendar(events, weeks):
     root = kd.library_root()
     base = root / "artifacts" if root else None
     rows = []
-    for proj in sorted(base.iterdir(), key=lambda p: p.name.lower()) if base and base.is_dir() else []:
+    for proj in sorted(base.iterdir(), key=lambda p: (p.name.lower(), p.name)) if base and base.is_dir() else []:
         folder = proj / "drafts"
         if not folder.is_dir() or not any(f.is_file() and not f.name.startswith(".") for f in folder.iterdir()):
             continue
@@ -599,7 +602,7 @@ def waiting(e, title):
     for ln in kd.read(kd.BRIEFS / "pending-commitments.md").splitlines():
         cells = table_cells(ln)
         if len(cells) < 5 or cells[0].lower() == "id" or re.fullmatch(r":?-+:?", cells[0]) \
-                or cells[1].lower() in ("dropped", "confirmed") or not (kd.words(cells[2]) & tw):
+                or re.match(r"(?i)(?:dropped|confirmed)\b", cells[1]) or not (kd.words(cells[2]) & tw):
             continue
         to = cells[3] if cells[3].lower() not in ("", "self") else ""
         on_you.append(f"your commitment: {kd.clip(cells[2], 100)}" + (f" (to: {kd.clip(to, 40)})" if to else "")
@@ -634,7 +637,7 @@ def pack(e):
     docs = documents(title)
     decide = [t for _, t in queue if DECIDE.search(t)]
     where = kd.clip(e.get("location") or "", 80)
-    when = f"{e['start']:%a %d-%b-%Y %H:%M}-{e['end']:%H:%M}"
+    when = f"{e['start']:%a %d-%b-%Y %H:%M}" + (" (the calendar doesn't say when it ends)" if e.get("no_end") else f"-{e['end']:%H:%M}")
     out = [f"# Meeting prep: {title}", "", f"- **When:** {when}" + (f"  \n- **Where:** {where}" if where else ""),
            f"- **Who (by role):** {', '.join(roles)}" + (f"; stakeholder map ({proj}): {', '.join(sroles)}" if sroles else ""),
            "", "## Related queue items", ""]
@@ -894,6 +897,10 @@ def main(argv):
         import kit_day_more
         import kit_desk
         return kit_desk.call("kit-meetprep", getattr(kit_day_more, "cmd_" + argv[0]), argv[1:])
+    if argv and argv[0] in ("office", "third"):           # 1.10.0
+        import kit_callmore
+        import kit_desk
+        return kit_desk.call("kit-meetprep", getattr(kit_callmore, "cmd_" + argv[0]), argv[1:])
     if argv and argv[0] == "purpose":                     # 1.9.6
         import kit_desk
         import kit_purpose

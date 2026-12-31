@@ -79,13 +79,27 @@ def _pstyle(p, styles):
     return styles.get(sid, sid) or ""
 
 
-STRICT = re.compile(rb"http://purl\.oclc\.org/ooxml/(wordprocessingml|presentationml|drawingml|officeDocument)/(\w+)")
+STRICT = re.compile(rb"http://purl\.oclc\.org/ooxml/(\w+)/(\w+)((?:/\w+)?)")
+RENAMED = {b"extendedProperties": b"extended-properties", b"customProperties": b"custom-properties"}      # the two that are also spelled another way
+
+
+def usual(raw):
+    """A part's bytes with the addresses of an ordinary Office file, for a file saved as "Strict Open XML", whose addresses are others; as they
+    are for any other. Every command with a reader of its own reads through this (1.10). For reading only: a file isn't made ordinary by it."""
+    def one(m):
+        kind, tail = m.group(2), m.group(3)[1:]
+        return b"http://schemas.openxmlformats.org/" + m.group(1) + b"/2006/" + RENAMED.get(kind, kind) + (b"/" + RENAMED.get(tail, tail) if tail else b"")
+    return STRICT.sub(one, raw) if is_strict(raw) else raw
+
+
+def is_strict(raw):
+    return b"http://purl.oclc.org/ooxml/" in raw
 
 
 def _part(z, name):
     """A part of an Office file, parsed. One saved as "Strict Open XML" names the same elements by other addresses; read as it is, every
     check found an empty document and nothing wrong with it (1.9.13)."""
-    return ET.fromstring(STRICT.sub(rb"http://schemas.openxmlformats.org/\1/2006/\2", z.read(name)))
+    return ET.fromstring(usual(z.read(name)))
 
 
 def _styles(z):
@@ -193,6 +207,8 @@ def _pdf(path):
     if not exe:
         raise RuntimeError("reading a PDF needs pdftotext (poppler), which isn't installed; give the .docx instead")
     r = subprocess.run([exe, "-layout", str(path), "-"], capture_output=True, text=True, timeout=120)
+    if r.returncode and not r.stdout.strip():                # damaged or locked isn't empty (1.10)
+        raise Unreadable(path, "it needs a password" if "password" in (r.stderr or "").lower() else "it's damaged, or isn't a PDF")
     lines = []
     for ln in r.stdout.splitlines():
         s = ln.strip()

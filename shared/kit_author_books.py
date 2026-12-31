@@ -129,6 +129,8 @@ def cmd_launch(argv):
                 item = " ".join(rest).strip()
                 if not item or offset is None or not re.fullmatch(r"-?\d+", offset):
                     raise Fail('kit-author launch "TITLE" add "ITEM" --offset -14 (days from the launch)')
+                if any(c[2].lower() == item[:200].lower() for c in cl):      # done is kept by an item's words (1.10): two alike were ticked together
+                    raise Fail(f"{item[:200]} is on the checklist already: word this one differently")
                 b.setdefault("extra", []).append({"item": item[:200], "offset": int(offset)})
                 save_books(d)
                 print(f"Added to {b['title']}'s launch: {item} ({int(offset):+d} days).")

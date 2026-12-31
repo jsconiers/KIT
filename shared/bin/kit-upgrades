@@ -230,6 +230,8 @@ def cmd_packages(argv):
             req = urllib.request.Request(os.environ.get("KIT_OSV_URL", "https://api.osv.dev/v1/querybatch"), json.dumps(ask).encode(), {"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=30) as f:  # noqa: S310 - a fixed https address
                 got = json.loads(f.read().decode("utf-8"))["results"]
+            if len(got) != len(rows):         # some weren't answered for, which isn't "no known problems" (1.10.0)
+                raise ValueError("a short answer")
         except (OSError, ValueError, KeyError) as e:
             if brief:
                 return 0

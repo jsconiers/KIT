@@ -174,7 +174,7 @@ def cmd_chapters(argv):
     for a in argv[1:]:
         p = pathlib.Path(os.path.expanduser(a))
         if p.is_dir():
-            files += [x for x in p.iterdir() if x.suffix.lower() in AUDIO_SUFFIXES and not x.name.startswith(".")]
+            files += [x for x in sorted(p.iterdir()) if x.suffix.lower() in AUDIO_SUFFIXES and not x.name.startswith(".")]
         elif p.is_file():
             files.append(p)
         else:
@@ -302,7 +302,7 @@ def cmd_style(argv):
         else:
             raise Fail('style SERIES set spelling "a=b" | capital "Words" | numerals words-under-100|digits|off | '
                        "scripture full|short|off | range en|hyphen|off")
-        write(path, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+        write(path, json.dumps(d, indent=1, ensure_ascii=False) + "\n", private=True)
         print(f"{series}: {kind} {'set' if sub == 'set' else 'taken off'}: {value}")
         return 0
     if sub == "check":

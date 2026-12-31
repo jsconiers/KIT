@@ -152,7 +152,7 @@ def _bank(who, length):
 def dress(text, title, name, about="", verse=None, length="short"):
     """A bank line as it would be written: the name first, what's personal next, then the message and the verse."""
     body = text.replace("{title}", title)
-    if about:
+    if about.strip():
         a = about.strip()
         a = a[0].upper() + a[1:]
         body = (a if a[-1] in ".!?" else a + ".") + " " + body

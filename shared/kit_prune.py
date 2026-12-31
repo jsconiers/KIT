@@ -200,13 +200,16 @@ def take_out(settings, manifest, rules, backup):
     data["permissions"]["allow"] = [r for r in allow if r not in gone]
     mode = settings.stat().st_mode & 0o777
     tmp = settings.with_name(f".{settings.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    json.loads(tmp.read_text(encoding="utf-8"))
-    if settings.read_bytes() != was:
-        tmp.unlink()
-        raise ValueError("settings.json changed while this ran, so nothing was taken out: run it again")
-    os.chmod(tmp, mode)
-    os.replace(str(tmp), str(settings))
+    try:
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        json.loads(tmp.read_text(encoding="utf-8"))
+        if settings.read_bytes() != was:
+            raise ValueError("settings.json changed while this ran, so nothing was taken out: run it again")
+        os.chmod(tmp, mode)
+        os.replace(str(tmp), str(settings))
+    finally:
+        if tmp.exists():                                  # stopped before it was put in place (1.10): a copy of your settings isn't left behind
+            tmp.unlink()
     man = _json(manifest)
     added = ((man.get("settings") or {}).get("added") or {}).get("allow") or []
     ours = [r for r in gone if r in added]

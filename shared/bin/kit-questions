@@ -76,6 +76,7 @@ import zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_mdtable  # noqa: E402
 import kit_day  # noqa: E402
+import kit_doctext as dtx  # noqa: E402
 import kit_arch as ka  # noqa: E402
 
 STATES = ["open", "asked", "answered", "closed", "superseded"]
@@ -121,7 +122,7 @@ def docx_blocks(path):
         info = z.getinfo("word/document.xml")
         if info.file_size > MAX_DOCX_XML:
             raise ValueError("document.xml is too large to read")
-        root = ET.fromstring(z.read(info))
+        root = ET.fromstring(dtx.usual(z.read(info)))
     body = root.find(f"{W}body")
 
     def ptext(p):
@@ -346,7 +347,7 @@ def doc_kind(path):
 
 def latest(folder, kind):
     best = None
-    for p in folder.glob("*"):
+    for p in sorted(folder.glob("*")):
         if p.suffix.lower() not in (".md", ".docx") or doc_kind(p) != kind or p.name.startswith("~$"):
             continue
         m = re.search(r"v(\d+)(?:\.(\d+))?", p.name)
@@ -409,7 +410,11 @@ def load(folder):
     if not path.exists():
         return tr
     in_q = False
-    for line in path.read_text(errors="ignore", encoding="utf-8").splitlines():
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:      # read short, the next save would lose what was dropped (1.10.0)
+        sys.exit(f"kit-questions: {path} can't be read ({type(e).__name__}); nothing was changed")
+    for line in text.splitlines():
         s = line.strip()
         if s.startswith("## "):
             in_q = s[3:].strip().lower() == "questions"
@@ -421,6 +426,8 @@ def load(folder):
             continue
         cells = kit_mdtable.cells(s)
         if cells[0] == "Q-ID" or not re.fullmatch(r"Q-\d+", cells[0]):
+            if cells[0] != "Q-ID" and any(cells):
+                tr.setdefault("odd", []).append(s)
             continue
         cells += [""] * (len(KEYS) - len(cells))
         tr["rows"].append(dict(zip(KEYS, cells[:len(KEYS)])))
@@ -466,9 +473,10 @@ def render(tr):
 
 
 def save(tr):
-    tmp = tr["path"].with_suffix(".tmp")
-    tmp.write_text(render(tr), encoding="utf-8")
-    tmp.replace(tr["path"])
+    if tr.get("odd"):                         # a row typed in by hand with no Q-ID isn't dropped by the next save (1.10.0)
+        sys.exit(f"kit-questions: nothing was changed: {tr['path']} has a row whose Q-ID isn't like Q-001, and saving would lose it: "
+                 f"{tr['odd'][0][:120]}")
+    kit_save.text(tr["path"], render(tr))
 
 
 def next_id(rows):
@@ -637,7 +645,7 @@ def cmd_answer(a, tr):
     r["answer"], r["answer_source"], r["status"] = clean(a.text), clean(a.source), "answered"
     if "@" in (a.by or ""):
         sys.exit("kit-questions: --by is a role (SRE, DBA team), not an address")
-    r["answered_by"] = clean(a.by) if a.by else (r["answered_by"] or r["owner"])
+    r["answered_by"] = clean(a.by) if a.by else (r["answered_by"] or ("" if r["owner"] == "unassigned" else r["owner"]))
     r["answered"] = fmt(today())
     if a.goes_to:
         r["goes_to"] = clean(a.goes_to)
@@ -715,7 +723,7 @@ def answered(trs):
     out = []
     for tr in trs:
         for r in tr["rows"]:
-            if r["status"] in ("answered", "closed") and (r["answered_by"] or r["owner"]):
+            if r["status"] in ("answered", "closed") and (r["answered_by"] or r["owner"]) not in ("", "unassigned"):      # nobody's a role to ask (1.10.0)
                 out.append(dict(r, project=tr["project"], by=r["answered_by"] or r["owner"]))
     return out
 
@@ -776,7 +784,7 @@ def cmd_map(a, root):
         kit = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
         dest = kit / "briefs" / "contact-map.md"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(text, encoding="utf-8")
+        kit_save.text(dest, text)
         print(f"Saved: {dest}")
     return 0
 
@@ -925,7 +933,7 @@ OPEN_STATES = {"open", "asked"}
 def candidates(folder):
     for d in (folder, folder / "drafts"):
         if d.is_dir():
-            for p in d.iterdir():
+            for p in sorted(d.iterdir()):
                 if p.is_file() and p.suffix.lower() in (".md", ".docx") and not p.name.startswith(("~$", ".")):
                     yield p
 

@@ -832,6 +832,9 @@ UPDATE_UNDO="on"
 # kit-tasks missed): "on" or "off". RUN_USEFUL changes until when, by run: "morning=15:00 open=11:45".
 RUN_MISSED="on"
 RUN_USEFUL=""
+# On a Mac, keep the computer awake while a scheduled run is going (1.10): "on" or "off". It ends with the run, and can't hold a laptop
+# whose lid is closed. A run that was cut off all the same is started again by RUN_MISSED, above.
+RUN_AWAKE="on"
 # Kit's logs (1.9.3; kit-logs). Each .log, .err, and .out file past this many megabytes is compressed and started again before the next
 # brief, with two older copies kept: a number, or 0 for no limit. Data files are never touched.
 LOG_LIMIT_MB="20"

@@ -184,8 +184,8 @@ def _mp3_frames(mm, name):
 
 # ------------------------------------------------------------------ levels
 def _decoder():
-    pick = os.environ.get("KIT_AUDIO_DECODER", "").strip().lower()
-    if pick == "none":
+    pick = os.environ.get("KIT_AUDIO_DECODER", "").strip()     # as it's written: a path has capitals (1.10)
+    if pick.lower() == "none":
         return None
     for tool in ([pick] if pick else []) + ["ffmpeg", "afconvert"]:
         if tool and shutil.which(tool):
@@ -195,11 +195,11 @@ def _decoder():
 
 def decode(path, out, tool):
     """PATH decoded into OUT, a 16-bit PCM WAV, with TOOL (ffmpeg or afconvert). Raises Fail."""
-    if tool == "ffmpeg":
-        args = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(path), "-vn", "-acodec", "pcm_s16le",
+    if "ffmpeg" in os.path.basename(tool).lower():
+        args = [tool, "-v", "error", "-nostdin", "-y", "-i", str(path), "-vn", "-acodec", "pcm_s16le",
                 "-f", "wav", str(out)]
     else:
-        args = ["afconvert", "-f", "WAVE", "-d", "LEI16", str(path), str(out)]
+        args = [tool, "-f", "WAVE", "-d", "LEI16", str(path), str(out)]
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=1800)
     except (OSError, subprocess.SubprocessError) as e:
@@ -418,10 +418,11 @@ def check_file(path, tool):
         if ext in (".wav", ".wave"):
             try:
                 lv = _wav_levels(path)
-            except Fail:
+            except Fail as e:
                 if not tool:
                     raise
                 lv = None
+                add("NOTE", "format", f"{e}, so the levels are from a copy made with {os.path.basename(tool)}.")
         if lv is None:
             if not tool:
                 skipped.append("the levels, room tone, and gaps: there's nothing here to decode it with "
@@ -485,6 +486,8 @@ def check_file(path, tool):
                               "section.")
     if SAMPLE.search(path.stem) and secs and secs > SAMPLE_MINUTES * 60:
         add("FAIL", "sample", f"a retail sample of {clock(secs)}: ACX allows {SAMPLE_MINUTES} minutes at most.")
+    if not secs:                              # said (1.10): with no length read, neither limit was looked at
+        skipped.append(f"its length, against the {MAX_MINUTES}-minute limit")
     if not NAME_OK.match(path.name):
         add("WARN", "name", "the file name has characters outside standard US letters and digits: ACX asks for "
                             "those only (spaces, hyphens, and underscores are safe).")

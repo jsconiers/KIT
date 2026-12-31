@@ -39,7 +39,7 @@ def serve(dispatcher, token_source, stdin=None, stdout=None, log=None):
         batch = msg if isinstance(msg, list) else [msg]
         replies = []
         for m in batch:
-            if token is None and isinstance(m, dict) and m.get("method") == "tools/call":
+            if not token and isinstance(m, dict) and m.get("method") == "tools/call":
                 token = token_source() or ""
             facts, started = {}, time.monotonic()
             reply = dispatcher.handle(m, token, facts.update)

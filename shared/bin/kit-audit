@@ -220,9 +220,13 @@ class Audit:
     def load_setup(self):
         self.setup = read_text(os.path.join(self.ctx, "audit.md")) or ""
         self.th = dict(DEFAULTS)
-        for key, val in re.findall(r"`(\w+):\s*([\d.]+)`", self.setup):
+        for key, val in re.findall(r"`(\w+):\s*([^`\n]+)`", self.setup):
             if key in self.th:
-                self.th[key] = float(val) if "." in val else int(val)
+                n = val.strip().replace(",", "")
+                if re.fullmatch(r"\d+(?:\.\d+)?", n):
+                    self.th[key] = float(n) if "." in n else int(n)
+                else:                         # said, not passed over: the check still runs, at Kit's own number (1.10.0)
+                    self.notes.append(f"audit.md's {key} isn't a number ({val.strip()[:20]}), so {self.th[key]} is used.")
         self.hours = DEFAULT_HOURS
         m = re.search(r"\*\*Working hours:\*\*\s*(.+)", self.setup)
         line = m.group(1) if m and not m.group(1).strip().lower().startswith("not set") else ""
@@ -267,13 +271,14 @@ class Audit:
         m = re.search(r"^\s*-?\s*`allowed_callers:\s*([^`]+)`", self.setup, re.M)
         if m:
             callers = {c.strip() for c in m.group(1).split(",") if c.strip()}
+            self.callers = callers or set(DEFAULT_CALLERS)     # what the owner wrote, one name or more (1.10.0)
         else:
             conn = read_text(os.path.join(self.ctx, "connectors.md"))
             m = re.search(r"\*\*Direct callers:\*\*\s*((?:.+\n?)+?)(?:\n\s*[-#]|\Z)", conn or "")
             if m:
                 text = " ".join(m.group(1).split()).lower()
                 callers = {"gateway"} | {a for a in self.agents if a.replace("-", " ") in text or a in text}
-        self.callers = callers if len(callers) > 1 else set(DEFAULT_CALLERS)
+            self.callers = callers if len(callers) > 1 else set(DEFAULT_CALLERS)
 
         dirs = []
         if self.args.log_dir:
@@ -1162,7 +1167,7 @@ class Privileges:
             if tools is not None:
                 builtin = [t for t in tools if not t.startswith("mcp__") and t not in dis]
                 reach = sorted({mcp_server(t)[0] for t in tools if mcp_server(t)[0]} - dis_servers)
-                tool_level = sorted(t for t in tools if mcp_server(t)[1] not in (None, "*"))
+                tool_level = sorted(t for t in tools if mcp_server(t)[1] not in (None, "*") and t not in dis)
                 holds = ", ".join(builtin) or "no built-in tools"
                 any_server = False
             else:

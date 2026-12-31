@@ -223,6 +223,7 @@ def main(argv):
         r = subprocess.run([sys.executable, str(HERE / "kit-library"), "deliver", str(out), "--kind", "reports"],
                            capture_output=True, text=True)
         print((r.stdout or r.stderr).strip() or f"{PROG}: kit-library deliver exited {r.returncode}")
+        return 1 if r.returncode else 0
     return 0
 
 

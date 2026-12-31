@@ -5,7 +5,8 @@ one of them looked only at the first two words. The rules are here once: a page 
 
   first_name(name)                   Mary Smith, Sister Mary Smith, and "Smith, Mary" are Mary; the Smith family is "a family"
   last_names(text, known=())         the full names in TEXT: a first and last name anywhere in it, with or without a title; a formal
-                                     title with one name (Mrs. Baker); and any full name or surname from KNOWN, the lists a desk keeps
+                                     title with one name (Mrs. Baker); and any full name or surname from KNOWN, the lists a desk keeps. A
+                                     name in capitals counts too (Ruth BAKER, LI WU; 1.10), and the usual short forms (ER, ICU) don't
   why(text), where(text), numbers(text)   a diagnosis or a treatment; a room, a bed, or a street address; a long number
   problems(text, audience, known=())      what's wrong with TEXT for that reader, by AUDIENCES
   kinds(text, audience, known=())         which rules it breaks ("last", "why", "where", "number"), for saying a line was held
@@ -19,6 +20,10 @@ practice: the same. A "text" to your own phone says what to do: never why, where
 reader(audience) is the words for who that is, for a page that states it. When it can't tell a last name from two other capitalized words it asks for another wording: a first name alone always
 passes, and so does what's written without capitals. Standard library only.
 """
+import functools
+import json
+import os
+import pathlib
 import re
 
 CHURCH_TITLES = {"sister", "sis", "brother", "bro", "elder", "pastor", "deacon", "deaconess", "rev", "reverend", "mother", "minister"}
@@ -84,9 +89,27 @@ def _cap(w):
 PARTICLES = {"de", "la", "del", "della", "di", "da", "dos", "das", "du", "le", "van", "von", "der", "den", "ten", "ter", "bin", "ibn", "al", "el", "st", "y"}
 
 
-def _shout(w):
-    w = w.rstrip(".,;:")
-    return len(w) > 2 and w.isalpha() and w.isupper()
+# Capitals that aren't a name, besides any with no vowel in it (NG, CPR, DNR), which is taken for a short form: a page can't tell Ng in capitals from one.
+SHORT = set("""er icu nicu picu ccu iv uti mri ekg ecg eeg ent gi ob ot pa ems emt ed copd adhd als sda acs ay ays aa aaa aarp acpe ymca ywca va hoa usa us uk ga al eta faq id pin am ok
+asap marta zoom me my we he she him up out no yes not do go all new very urgent only now soon also who what where why how again still""".split())
+
+
+@functools.lru_cache(maxsize=None)
+def _own_short():
+    """The short names of your own churches and places, from who.json: capitals too, and nobody's name."""
+    kit, out = pathlib.Path(os.environ.get("KIT_DIR") or "~/Claude/Agents/kit").expanduser(), set()
+    for f in (pathlib.Path(__file__).resolve().parent.parent / "who.json", kit / "memory/context/who.json"):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            out |= {_plain(w) for k in ("churches", "places") for key in d.get(k) or {} for w in str(key).split() if w.isupper()}
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue                                                  # none here, or not to be read: a page is only a little more careful
+    return out
+
+
+def _shout(w, least=2):
+    w = re.sub(r"['’-]", "", w.rstrip(".,;:"))
+    return len(w) >= least and w.isalpha() and w.isupper() and bool(re.search("[AEIOUY]", w) or len(w) > 4) and _plain(w) not in SHORT | _own_short() | NOT_NAMES | SUFFIXES | STARTERS
 
 
 def _known(known):
@@ -114,8 +137,8 @@ def last_names(text, known=()):
         p = re.sub(r"['’]s$", "", _plain(w))
         if p in surnames and not any(p in o.lower().split() for o in out):
             out.append(w.strip(".,;:"))
-        if p in FORMAL_TITLES and i + 1 < len(words) and _cap(words[i + 1]) and _plain(words[i + 1]) not in NOT_NAMES and w[:1].isupper():
-            if i + 2 >= len(words) or not _cap(words[i + 2]) or _plain(words[i + 2]) in NOT_NAMES:     # "Mrs. Baker": the one name is the last one
+        if p in FORMAL_TITLES and i + 1 < len(words) and (_cap(words[i + 1]) or _shout(words[i + 1])) and _plain(words[i + 1]) not in NOT_NAMES and w[:1].isupper():
+            if i + 2 >= len(words) or not (_cap(words[i + 2]) or _shout(words[i + 2])) or _plain(words[i + 2]) in NOT_NAMES:     # "Mrs. Baker": the one name is the last one
                 out.append(f"{w} {words[i + 1].rstrip('.,;:')}")
     starts = {0} | {m.end() for m in re.finditer(r"[.:;!?]\s+", text)}
     at = [m.start() for m in WORD.finditer(text)]
@@ -126,7 +149,7 @@ def last_names(text, known=()):
             j += 1                                                    # 1.9.10 (W02): "Ruth de la Cruz": the small words of a surname don't end the name
         b = words[j]
         gap = text[at[j - 1] + len(words[j - 1]):at[j]]
-        shout = _shout(a) and _shout(b) and j == i + 1                # 1.9.10 (W02): "RUTH BAKER", two words in capitals side by side
+        shout = (_shout(a) or _cap(a)) and _shout(b) or _shout(a, 4) and _cap(b)      # "RUTH BAKER", "LI WU", "Ruth BAKER", "BAKER Ruth" (1.9.10, 1.10; W02)
         named = (_cap(a) and _cap(b) or shout) and not gap.strip() and _plain(a) not in NOT_NAMES | TITLES and _plain(b) not in NOT_NAMES | TITLES and not a.endswith((".", ":"))
         if named and at[i] in starts and _plain(a) in STARTERS:
             named = False                                             # "Take Ruth": the first is only the start of the line

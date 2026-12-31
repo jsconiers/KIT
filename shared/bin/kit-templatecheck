@@ -88,6 +88,7 @@ import zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_day  # noqa: E402
 import kit_arch as ka  # noqa: E402
+import kit_doctext as dtx  # noqa: E402
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MAX_XML = 50 * 1024 * 1024
@@ -116,7 +117,7 @@ def docx_lines(path):
         info = z.getinfo("word/document.xml")
         if info.file_size > MAX_XML:
             raise ValueError("document.xml is too large to read")
-        root = ET.fromstring(z.read(info))
+        root = ET.fromstring(dtx.usual(z.read(info)))
     body = root.find(f"{W}body")
     out = []
 
@@ -467,13 +468,13 @@ def deck_profile(path):
     """A deck's or template's look: theme name, colour scheme, fonts, slide size, layouts, and each slide's layout."""
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
-        pres = ET.fromstring(z.read("ppt/presentation.xml"))
+        pres = ET.fromstring(dtx.usual(z.read("ppt/presentation.xml")))
         sz = pres.find(PML + "sldSz")
         size = (int(sz.get("cx")), int(sz.get("cy"))) if sz is not None else None
         prels = _rels(z, "ppt/presentation.xml")
         themes = []
         for part in sorted(n for n in names if re.fullmatch(r"ppt/theme/theme\d+\.xml", n)):
-            t = ET.fromstring(z.read(part))
+            t = ET.fromstring(dtx.usual(z.read(part)))
             clr = t.find(f"{DML}themeElements/{DML}clrScheme")
             font = t.find(f"{DML}themeElements/{DML}fontScheme")
             major = font.find(f"{DML}majorFont/{DML}latin") if font is not None else None
@@ -496,7 +497,7 @@ def deck_profile(path):
                     master_themes.append(target)
         layouts = {}
         for part in sorted(n for n in names if re.fullmatch(r"ppt/slideLayouts/slideLayout\d+\.xml", n)):
-            x = ET.fromstring(z.read(part))
+            x = ET.fromstring(dtx.usual(z.read(part)))
             c = x.find(PML + "cSld")
             layouts[part] = c.get("name", "") if c is not None else ""
         slides = []
@@ -504,7 +505,7 @@ def deck_profile(path):
                  for s_ in pres.iter(PML + "sldId")]
         for i, part in enumerate([o for o in order if o], 1):
             lay = next((t for t in _rels(z, part).values() if "slideLayouts/" in t), None)
-            x = z.read(part).decode("utf-8", "replace")
+            x = dtx.usual(z.read(part)).decode("utf-8", "replace")
             fonts = sorted(set(re.findall(r'<a:latin typeface="([^"+][^"]*)"', x)))
             title = ""
             try:
@@ -712,7 +713,7 @@ def infer_version(keys, history):
 
 
 def walk_drafts(roots, types, skip_paths, since):
-    found, skipped, seen = [], {"cloud-only": 0, "unreadable": 0}, set()
+    found, skipped, seen = [], {"cloud-only": 0, "unreadable": 0, "empty": 0}, set()
     for root in roots:
         if not root.is_dir():
             continue
@@ -737,7 +738,7 @@ def walk_drafts(roots, types, skip_paths, since):
                     continue
                 seen.add(real)
                 if getattr(st, "st_flags", 0) & SF_DATALESS or st.st_size == 0:
-                    skipped["cloud-only"] += 1
+                    skipped["cloud-only" if getattr(st, "st_flags", 0) & SF_DATALESS else "empty"] += 1
                     continue
                 mtime = dt.datetime.fromtimestamp(st.st_mtime)
                 if since and mtime.date() < since:
@@ -881,6 +882,9 @@ def scan_main(argv):
         roots, where = [ka.expand(x) for x in a.roots], "arguments"
     else:
         roots, where = scan_roots()
+    for x in roots if a.roots else []:        # said, or a mistyped folder reads as checked and clean (1.10.0)
+        if not x.is_dir():
+            print(f"kit-templatecheck: no such folder, so it wasn't scanned: {x}", file=sys.stderr)
     roots = [x for x in roots if x.is_dir()]
     types = [a.type.upper()] if a.type else list(TYPES)
     if not roots:

@@ -6,6 +6,11 @@
   kit-backup list                    the backups in the backup folder, newest first
   kit-backup behind [--json]         what the backup hasn't got yet (1.9.7): the records added or changed since the last
                                      backup that checked out, by desk, the oldest first. Names and counts, never contents
+  kit-backup gone [--passphrase-kept "WHERE"] [--write]
+                                     if this computer were gone (1.10): what's backed up where, when each copy was last checked
+                                     ("not known" when Kit has no note of it), where each password is kept, never the
+                                     password, and the first hour on a new computer. --write saves the dated page to print;
+                                     the weekly review asks for a new one every six months
   kit-backup verify [ARCHIVE]        check an archive (default: the newest): every file's checksum,
                                      and that Kit's history restores
   kit-backup restore ARCHIVE [--to DIR]
@@ -29,7 +34,7 @@ Where backups go: BACKUP_DIR in .install/shared/morning/config, else ~/Claude/Ag
 Point BACKUP_DIR at a location your organization approves for this data (Kit's folder holds your
 notes, briefs, and queue); a folder on the same disk only protects against mistakes, not a lost or
 broken computer. BACKUP_KEEP (default 14) sets how many backups to keep; older ones are deleted
-after a new backup checks out.
+after a new backup checks out, never the one just made. One backup is made at a time; a second waits for the first (1.10).
 
 Where to keep them: any folder you choose, on this computer or a shared or synced one (a network
 share, a OneDrive folder). Set BACKUP_DIR, or pass --dir for one run.
@@ -93,6 +98,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_save  # noqa: E402
 import kit_day  # noqa: E402
+import kit_lock  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONFIG = KIT / ".install/shared/morning/config"
@@ -296,9 +302,16 @@ def walk(root, skip_under=None):
 
 
 def archives():
-    d = backup_dir()
-    return sorted((p for p in d.glob("kit-backup-*") if PATTERN.match(p.name)),
-                  key=lambda p: p.name.replace(".enc", ""), reverse=True) if d.is_dir() else []
+    return newest_first(backup_dir())
+
+
+def newest_first(d, without=()):
+    """The backups in a folder, by the date each was made. One dated later than now was made while the clock was wrong, so it can't be the
+    newest: it comes after the rest (1.10: by its name it stayed ahead of every backup made since, which kept those off the other copy).
+    An hour ahead is let by: two made in one second are named a second apart, so the later one's name is a moment from now."""
+    now = datetime.datetime.now() + datetime.timedelta(hours=1)
+    return sorted((p for p in d.glob("kit-backup-*") if PATTERN.match(p.name) and p not in without),
+                  key=lambda p: ((made_at(p.name) or now) <= now, p.name.replace(".enc", "")), reverse=True) if d.is_dir() else []
 
 
 STATUS = KIT / ".install/logs/backup-status.json"
@@ -324,8 +337,9 @@ def made_at(name):
         return None
 
 
-def note_status(archive, ok, problems=0):
-    """Note the newest archive and when it was checked (1.8.31). Best effort: a failure here never fails a backup."""
+def note_status(archive, ok, problems=0, made_now=False):
+    """Note the newest archive and when it was checked (1.8.31). Best effort: a failure here never fails a backup. MADE_NOW: it was just made, so
+    it's the newest whatever its name says; after a clock is set back, one from before sorts ahead of it (1.10)."""
     try:
         try:
             data = json.loads(STATUS.read_text(encoding="utf-8"))
@@ -334,7 +348,7 @@ def note_status(archive, ok, problems=0):
             data = {}
         name = pathlib.Path(archive).name
         newest = (archives() or [None])[0]
-        if newest is not None and newest.name != name:
+        if newest is not None and newest.name != name and not made_now:
             return                                   # an older archive was checked: the newest's record stands
         made = made_at(name)
         data.update({"newest": name, "made": made.isoformat(timespec="seconds") if made else "",
@@ -449,6 +463,15 @@ def put_in(tar, path, arcname):
 
 
 def make(encrypt=None, allow_plain=False):
+    """One backup at a time (1.10): two at once could take one name, or clear away each other's. The second waits for the first."""
+    try:
+        with kit_lock.held(KIT / ".install/logs/backup.lock", kit_lock.limit(900), "the backup"):
+            return _make(encrypt, allow_plain)
+    except kit_lock.Busy as e:
+        sys.exit(f"kit-backup: {e}")
+
+
+def _make(encrypt, allow_plain):
     if not KIT.is_dir():
         sys.exit(f"kit-backup: {KIT} doesn't exist")
     if encrypt is None:
@@ -497,16 +520,22 @@ def make(encrypt=None, allow_plain=False):
             with tarfile.open(part, "w:gz") as tar:
                 if manifest["git"]:
                     tar.add(bundle, arcname="repo.bundle")
-                for f in files:
-                    try:
-                        manifest["files"][f] = put_in(tar, KIT / f, f"files/{f}")
-                    except FileNotFoundError:
-                        continue                       # removed since the folder was listed, so it's no longer Kit's
+                for again in range(5):
+                    for f in files:
+                        try:
+                            manifest["files"][f] = put_in(tar, KIT / f, f"files/{f}")
+                        except FileNotFoundError:
+                            continue                   # removed since the folder was listed, so it's no longer Kit's
+                    # Or renamed (1.10): a second look finds it under its new name, or it was in neither this backup nor, once the older
+                    # ones are cleared away, any. Names that keep changing end after a few looks.
+                    files = [f for f in walk(KIT, skip_under=dest.resolve()) if f not in manifest["files"]]
+                    if not files:
+                        break
                 data = json.dumps(manifest, indent=1).encode()          # last, since it says what went in
                 info = tarfile.TarInfo("MANIFEST.json")
                 info.size, info.mode, info.mtime = len(data), 0o600, int(stamp.timestamp())
                 tar.addfile(info, io.BytesIO(data))
-        except OSError as e:
+        except (OSError, Unreadable) as e:
             part.unlink(missing_ok=True)               # half made, by this run
             sys.exit(f"kit-backup: a file of Kit's couldn't be read or the backup couldn't be written ({e}), so it was given up. "
                      "Nothing was kept of it, and the older backups were kept.")
@@ -529,7 +558,7 @@ def make(encrypt=None, allow_plain=False):
     if os.name != "nt":
         os.chmod(archive, 0o600)
     problems = check(archive)
-    note_status(archive, not problems, len(problems))
+    note_status(archive, not problems, len(problems), made_now=True)
     if problems:
         print(f"kit-backup: made {archive}, but it didn't check out:")
         for p in problems:
@@ -551,10 +580,10 @@ def make(encrypt=None, allow_plain=False):
         print("Older backups were kept.")
         return 1
     size = archive.stat().st_size
-    print(f"kit-backup: {archive} ({len(files)} files, {size / 1e6:.1f} MB"
+    print(f"kit-backup: {archive} ({len(manifest['files'])} files, {size / 1e6:.1f} MB"
           + (", encrypted" if encrypt else "") + "), checked")
     keep = int(setting("BACKUP_KEEP", "14") or 14)
-    for old_archive in archives()[max(keep, 1):]:
+    for old_archive in [a for a in archives() if a.name != archive.name][max(keep, 1) - 1:]:      # never the one just made, whatever the clock says (1.10)
         try:                                     # 1.9.10 (No. 74): one that can't be removed is said, and the copy elsewhere and the rehearsal still happen
             old_archive.unlink()
             print(f"kit-backup: removed the old backup {old_archive.name} (keeping {keep})")
@@ -750,8 +779,7 @@ def offsite(to=None, check_only=False, allow_plain=False):
     knownbad = {bad} | {p.name[:-len(".failed")] for p in src.glob("kit-backup-*.failed")} - {""}
     aside = [p for p in (dest.glob("kit-backup-*") if dest.is_dir() else []) if p.name in knownbad]
     if check_only:
-        have = sorted((p for p in dest.glob("kit-backup-*") if PATTERN.match(p.name) and p not in aside),
-                      key=lambda p: p.name.replace(".enc", ""), reverse=True) if dest.is_dir() else []
+        have = newest_first(dest, aside)
         names = {p.name for p in have}
         missing = [a.name for a in want if a.name not in names]
         st = _offsite_status()
@@ -793,8 +821,7 @@ def offsite(to=None, check_only=False, allow_plain=False):
             return failed(problem)
         copied.append(a.name)
         _offsite_log(f"copied {a.name} (checksum matches)")
-    have = sorted((p for p in dest.glob("kit-backup-*") if PATTERN.match(p.name)),
-                  key=lambda p: p.name.replace(".enc", ""), reverse=True)
+    have = newest_first(dest)
     for old in have[keep:]:
         try:
             old.unlink()
@@ -1317,6 +1344,10 @@ def main(argv):
         import kit_desk
         import kit_lostcard
         return kit_desk.call("kit-backup", lambda a: kit_lostcard.cmd_card(sys.modules[__name__], a), rest)
+    if cmd == "gone":                            # 1.10: if this computer were gone, a dated page twice a year
+        import kit_desk
+        import kit_gone
+        return kit_desk.call("kit-backup", lambda a: kit_gone.cmd(sys.modules[__name__], a), rest)
     if cmd == "verify":
         return verify(rest[0] if rest else None)
     if cmd == "offsite":

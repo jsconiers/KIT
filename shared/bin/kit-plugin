@@ -471,10 +471,12 @@ def check(a):
         problems += check_review(r, risky)
         if risky:
             notes.append(f"{r.name}: has {', '.join(risky)}; never install it unreviewed")
+    if a.claude and not shutil.which("claude"):
+        notes.append("claude isn't on this computer's PATH, so its own validator didn't run")
     if a.claude and shutil.which("claude"):
         res = subprocess.run(["claude", "plugin", "validate", str(target)], capture_output=True, text=True)
         if res.returncode != 0:
-            problems.append("claude plugin validate: " + (res.stdout + res.stderr).strip().splitlines()[-1])
+            problems.append("claude plugin validate: " + ((res.stdout + res.stderr).strip().splitlines() or [f"exit {res.returncode}, with no words"])[-1])
     for n in notes:
         print("  note: " + n)
     for p in problems:

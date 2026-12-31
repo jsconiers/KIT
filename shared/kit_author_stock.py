@@ -191,6 +191,9 @@ def cmd_table(argv):
             n, have = sum(k for x, k, _p in rows if x == title), _left(d, title)["left"]
             if n > have:
                 raise Fail(f"{n} of {title} is more than you had ({have}), so nothing was noted")
+        free = [title for title, _n, p in rows if p is None and price.get(title) is None]
+        if free:                                          # a book that wasn't on the list to bring went down as sold for $0 (1.10)
+            raise Fail(f"{free[0]} wasn't on the list to bring, so Kit has no price for it: give one, like --sold \"{free[0]}=2@15\". Nothing was noted")
         for title, n, p in rows:
             each = p if p is not None else price.get(title) or 0
             _move(d, title, "sold", n, got=round(n * each, 2), note=t["name"])
@@ -274,12 +277,16 @@ def cmd_order(argv):
     elif argv[1] == "shipped":
         if o["state"] == "shipped":
             raise Fail(f"{o['id']} went on {fmt(o['shipped'])}")
+        if o["state"] == "cancelled":
+            raise Fail(f"{o['id']} is cancelled: enter it again if it's on after all")
         if not o["paid"]:
             raise Fail(f"{o['id']} isn't marked paid: kit-author order {o['id']} paid, first")
         _move(d, o["book"], "sold" if o["price"] else "mailed", o["n"], got=round(o["n"] * o["price"], 2) if o["price"] else 0.0,
               note=f"order {o['id']}")
         o.update(state="shipped", shipped=today().isoformat(), tracking=tracking)
     elif argv[1] == "cancel":
+        if o["state"] == "shipped":                       # its copies and its money are counted already (1.10)
+            raise Fail(f"{o['id']} went on {fmt(o['shipped'])}, so it can't be cancelled; copies that came back go in kit-author copies")
         o["state"] = "cancelled"
     elif argv[1] == "forget":
         if o["state"] not in ("shipped", "cancelled"):

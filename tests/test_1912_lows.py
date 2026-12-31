@@ -422,7 +422,7 @@ def ppmx():                                            # Nos. 100 and 102
 def replay():                                          # Nos. 103, 105, and 107
     import kit_steps as ks
     if not shutil.which("zsh") or not POSIX:
-        print("ok   skipped: no zsh here (run.sh needs it)")
+        print("skip run.sh's replay: no zsh here")
         return
     h, k = home("rep")
     sh = k / ".install/platform/mac/morning/run.sh"

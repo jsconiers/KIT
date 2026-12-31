@@ -120,7 +120,7 @@ def main():
         r = team(alpha, *args, "--yes")
         check("--yes without a keyboard is still refused", r.returncode == 1 and not inbox_b.exists(), r.stdout)
         rc, out = team_tty(alpha, *args, answer="n")
-        check("answering no at the keyboard doesn't send", rc == 1 and not inbox_b.exists(), out)
+        check("answering no at the keyboard doesn't send, and ends as a no does (5, since 1.10)", rc == 5 and not inbox_b.exists(), out)
         rc, out = team_tty(alpha, *args, answer="y")
         sent_files = list(inbox_b.glob("kit-alpha--message--*.json")) if inbox_b.exists() else []
         check("approved at the keyboard: sent to the recipient's inbox", rc == 0 and len(sent_files) == 1, out)

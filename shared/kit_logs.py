@@ -234,7 +234,7 @@ def stuck(kit, days=1):
                 out += [(str(f.get("as") or f.get("file")), int(old)) for f in d.get("files", [])]
         except (OSError, ValueError, TypeError, AttributeError):
             out.append((m.parent.name, days))
-    return sorted(out, key=lambda x: -x[1])
+    return sorted(out, key=lambda x: (-x[1], x[0]))
 
 
 def noted(kit, days=7):

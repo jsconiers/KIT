@@ -344,7 +344,7 @@ p.stdout.close()                                         # the reader has what i
 err = p.stderr.read().decode("utf-8", "replace")
 rc = p.wait(timeout=60)
 p.stderr.close()
-check(first.strip() == b"line 0" and "Traceback" not in err and "Exception ignored" not in err and rc != 0 and err == "",
+check(first.strip() == b"line 0" and "Traceback" not in err and "Exception ignored" not in err and rc == 0 and err == "",      # it finishes what it was doing, so it's done (1.10; it was stopped before)
       "a command whose reader has gone ends without a word, on Windows too since 1.9.9 (every command printed a traceback: `kit-commands list | head -1`)", (rc, err[-400:]))
 for body, name in (("1 / 0\n", "ZeroDivisionError"), ("raise BrokenPipeError(32, 'a pipe to something else')\n", "BrokenPipeError")):
     r = subprocess.run([py, str(put(tmp / "progs" / "kit-other", HEAD + "print('before')\n" + body))], capture_output=True, text=True, timeout=60)

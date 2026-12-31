@@ -172,6 +172,8 @@ def cmd_promises(argv):
             same = next((p for p in paras if p[2] == old), None)
             if same:
                 note = f"still there, in {same[0]}"
+            elif not paras:
+                note = "GONE: there's no text in this manuscript"
             else:
                 p = max(paras, key=lambda p: difflib.SequenceMatcher(None, norm(old).split(), norm(p[2]).split(), autojunk=False).ratio()
                         if set(norm(old).split()) & set(norm(p[2]).split()) - STOP else 0)

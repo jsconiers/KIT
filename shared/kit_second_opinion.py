@@ -64,6 +64,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import kit_audience  # noqa: E402  the one list of Kit's confidential folders (1.8.41)
 import kit_daily as kd  # noqa: E402
+import kit_doctext  # noqa: E402
 import kit_models  # noqa: E402
 import kit_untrusted  # noqa: E402
 import kit_save
@@ -225,7 +226,7 @@ def word_label(path):
                         out += [("the draft's Word sensitivity label", v.text.strip()) for v in prop
                                 if v.text and v.text.strip()]
             for part in sorted(n for n in names if re.fullmatch(r"word/(header|footer)\d*\.xml", n)):
-                for para in ET.fromstring(z.read(part)).iter(W_NS + "p"):
+                for para in ET.fromstring(kit_doctext.usual(z.read(part))).iter(W_NS + "p"):
                     text = "".join(t.text or "" for t in para.iter(W_NS + "t")).strip()
                     if text:
                         out += [("the draft's page header or footer", lab)
@@ -553,8 +554,8 @@ def audit(entry, kit=None):
             f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
         if new and os.name != "nt":
             os.chmod(path, 0o600)
-    except OSError:
-        pass
+    except OSError as ex:                             # it goes on, and says so (1.10): a send with no line in the audit looked like none
+        print(f"second opinion: the audit line for this couldn't be written ({ex.strerror or type(ex).__name__})", file=sys.stderr)
 
 
 def _entry(via, action, outcome, choice, draft, proj, chars=None, **more):
@@ -782,10 +783,10 @@ def import_answer(proj, answer_file, profile=None, draft=None, via="kit-second-o
     if doc:
         doc = pathlib.Path(os.path.expanduser(str(doc))).resolve()
         folder = pathlib.Path(os.path.expanduser(str(out))) if out else doc.parent
-        asked = sorted(folder.glob(f"{glob_escape(doc.stem)}.{NAME}-prompt-*.json"), key=lambda x: x.stat().st_mtime)
+        asked = sorted(folder.glob(f"{glob_escape(doc.stem)}.{NAME}-prompt-*.json"), key=lambda x: (x.stat().st_mtime, x.name))
     else:
         folder = None
-        asked = sorted((proj / FOLDER).glob("prompt-*.json"), key=lambda x: x.stat().st_mtime)
+        asked = sorted((proj / FOLDER).glob("prompt-*.json"), key=lambda x: (x.stat().st_mtime, x.name))
     meta = {}
     if asked and not draft:
         try:

@@ -28,6 +28,9 @@ carry tomorrow": the bring list for tomorrow's appointments, what's on loan and 
 an appointment's own notes ask for; then what has to come home. The short texts get the count, never the things.
 WRAP_CARRY="off" leaves it out.
 
+Where the day went (1.10): on a day with blocks of your own on the morning's calendar, what became of each, and the one given
+away most this month (kit-meetload went). --write keeps the day in quarter/given.json. Never in a short text.
+
 Before you close (1.8.40): a five-minute walk-through of the day's unfinished business: the follow-ups not yet
 filed (meeting actions proposed and not confirmed, and what you said today in your sessions that isn't on the list),
 the promises you made that aren't settled (with the ones due by the next working day marked), and the drafts waiting
@@ -234,11 +237,16 @@ def unfinished(t, n):
     for ln in kd.read(kd.BRIEFS / "pending-actions.md").splitlines():
         if open_proposal(ln):
             out["file"].append((action_text(ln), "a meeting action"))
-    for ln in kd.read(kd.BRIEFS / "pending-commitments.md").splitlines():
-        m = re.match(r"^\| (C\d+) \| (\w+) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \|$", ln)
-        if not m or m.group(2) != "proposed" or m.group(3).startswith("Waiting on"):
+    import kit_promisestore                   # its own reading of a row (1.10): one typed with no spaces round its bars was passed over here
+    try:
+        rows = kit_promisestore.read_pending(kd.KIT)
+    except (kit_promisestore.Unsure, OSError):
+        rows = []
+        out["file"].append(("briefs/pending-commitments.md can't be read, so your promises aren't counted", "look at that file"))
+    for r in rows:
+        if r["status"] != "proposed" or r["action"].startswith("Waiting on"):
             continue
-        cid, action, role, due = m.group(1), m.group(3), m.group(4), m.group(5)
+        cid, action, role, due = r["id"], r["action"], r["role"], r["due"]
         if role.strip().lower() == "self":
             out["file"].append((action, f"a loose end you noted, {cid}"))
         else:
@@ -458,7 +466,7 @@ def sessions_section(t):
 
 def run_hooks(n):
     """[(title, lines, texts)] from the executables in .install/wrap.d/."""
-    out = []
+    out, stopped = [], []
     if not HOOKS.is_dir():
         return out
     for hook in sorted(HOOKS.iterdir()):
@@ -467,15 +475,18 @@ def run_hooks(n):
         try:
             r = subprocess.run([str(hook), n.isoformat()], capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=30)
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as e:
+            stopped.append(f"- {hook.name} " + ("took over 30 seconds" if isinstance(e, subprocess.TimeoutExpired) else f"couldn't be run ({type(e).__name__})"))
             continue
         rows = [ln.rstrip() for ln in (r.stdout or "").splitlines() if ln.strip()]
+        if r.returncode != 0:                              # what it printed before it stopped may be half of it, so it's named instead (1.10)
+            stopped.append(f"- {hook.name} stopped (exit {r.returncode})")
         if r.returncode != 0 or not rows:
             continue
         body = [ln for ln in rows[1:] if not ln.startswith("Text:")]
         texts = [ln[5:].strip() for ln in rows[1:] if ln.startswith("Text:")]
         out.append((rows[0].strip(), body, texts))
-    return out
+    return out + ([("Left out of this wrap", stopped, [])] if stopped else [])
 
 
 def carry(t, args=None):
@@ -511,6 +522,24 @@ def carry(t, args=None):
             group = ln                                    # "On loan, going back:" and "To come home with:", each a line with its things under it
             lines.append("- " + ln)
     return (day, lines, n) if n else None
+
+
+def gave(t, args):
+    """What became of the blocks you'd planned today (1.10; kit-meetload went), and the one given away most this month. [] when no block was
+    planned, the morning kept no copy of the calendar, or it can't be read now: a help for the evening, never what stops the wrap."""
+    if args.no_calendar:
+        return []
+    try:
+        import kit_calcache
+        import kit_calread
+        import kit_weekmore
+        if not any(day == t for day, _doc in ((x[0], x[1]) for x in kit_calcache.copies(kd.KIT))):
+            return []
+        raw = kit_calread.read(t, t + dt.timedelta(days=1), args.calendar_json or None)
+        return kit_weekmore.went_lines(t, raw, keep=args.write)
+    except Exception:                                     # noqa: BLE001
+        kit_logs.note()
+        return []
 
 
 # ------------------------------------------------------------------ the wrap
@@ -576,6 +605,9 @@ def build(args):
         if allday:
             md.append("- All day: " + "; ".join(kd.clip(e["title"], 60) for e in allday[:4]))
 
+    given = gave(t, args)
+    if given:
+        md += ["", "## Where the day went", ""] + [f"- {ln}" for ln in given]
     take = carry(t, args)
     if take:
         md += ["", f"## To carry tomorrow, {short_day(take[0])}", ""] + take[1]
@@ -605,7 +637,7 @@ def build(args):
         for x in texts:                       # a hook's line for the short text goes through the check every page of Kit's does (1.9.7):
             try:                              # a text says what to do, never why, where, or a long number
                 import kit_discreet
-                bad = [{"why": "says why", "where": "says where", "number": "has a long number", "last": "may have a last name"}[k]
+                bad = [{"why": "says why", "where": "says where", "number": "has a long number", "last": "may have a last name"}.get(k, "has something a text doesn't carry")
                        for k in kit_discreet.kinds(x, "text")]
             except ImportError:               # no check to be had: the line stays out of the text, and the page says so
                 bad = ["couldn't be checked (kit_discreet is missing: kit doctor)"]

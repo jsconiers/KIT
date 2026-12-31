@@ -241,7 +241,8 @@ TASTE = re.compile(r"(?i)\b(?:I(?:'d| would) (?:prefer|rather|have)|personally|m
 
 def ways(text):
     t = text.lower()
-    return {k for k, r in WAYS.items() if re.search(r, t) and not re.search(r"\b(?:not|don't|didn't|never|no)\s+(?:\w+\s+){0,1}(?:cut|confus|change)", t)}
+    kept = re.search(r"\b(?:not|don't|didn't|never|no)\s+(?:\w+\s+){0,1}(?:cut|confus|change)", t)      # "don't cut it, I loved it" is still loved (1.10)
+    return {k for k, r in WAYS.items() if re.search(r, t) and not (kept and k in ("less of it", "didn't work"))}
 
 
 def cmd_concerns(argv):

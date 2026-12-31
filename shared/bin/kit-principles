@@ -110,11 +110,17 @@ def ledger_path(ddir):
 
 
 def load_ledger(ddir):
-    try:
-        d = json.loads(ledger_path(ddir).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+    p = ledger_path(ddir)
+    if not p.exists():
         return {}
+    try:                                      # one that can't be read isn't an empty one: a tag would write over it (1.10.0)
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(d, dict):
+            return d
+        why = "it isn't a set of tags"
+    except (OSError, ValueError) as e:
+        why = type(e).__name__
+    raise Fail(f"{p} can't be read ({why}). Nothing was changed: fix it, or put back an earlier copy")
 
 
 def merged(ddir):

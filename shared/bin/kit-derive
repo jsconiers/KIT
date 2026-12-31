@@ -6,7 +6,8 @@ executive summary, an engineering cut), each written in place; and see where the
                                                      dropped, and which sections would change in the copy
   kit-derive drift MASTER [--json]                   since the last push: sections changed in the master (to push),
                                                      and copies edited directly (pushing would overwrite them)
-  kit-derive build MASTER NAME --out FILE            build one copy's new content into FILE, to look at; writes nothing else
+  kit-derive build MASTER NAME --out FILE [--force]  build one copy's new content into FILE, to look at; writes nothing else,
+                                                     and a file that's there stays unless --force (1.10.0)
   kit-derive push MASTER [--only NAME] [--yes] [--force]
                                                      build each copy and write it in place through kit-inplace (begin,
                                                      then write); without --yes it shows the plan and stops. A copy
@@ -459,6 +460,10 @@ def build(master, copy, spec):
         raise Stop(f"{pathlib.Path(master).name} isn't a Word document")
     if c and "word/document.xml" not in c:
         raise Stop(f"{pathlib.Path(copy).name} isn't a Word document")
+    for which, parts in ((master, m), (copy, c)):             # 1.10: its styles aren't read, so a section to leave out could stay in
+        if dtx.is_strict(parts.get("word/document.xml", b"")):
+            raise Stop(f'{pathlib.Path(which).name} is saved as "Strict Open XML Document", which a copy can\'t be built with, so nothing is written. In Word, save it '
+                       "as Word Document (.docx), then try again")
     for n in m:
         if n.endswith(".rels") or (n.startswith("word/") and n.endswith(".xml")):
             m[n] = plain(m[n], n)
@@ -785,15 +790,16 @@ def cmd_push(master, copies, only, yes, force):
         scratch.write_bytes(data)
         code, out = inplace("begin", spec["path"])
         if code != 0:
+            scratch.unlink()                  # a copy of the document isn't left behind (1.10.0)
             print(f"{name}: kit-inplace begin refused it: {out.splitlines()[-1] if out else code}")
             failed += 1
             continue
         code, out = inplace("write", spec["path"], "--from", scratch)
+        scratch.unlink()
         if code != 0:
             print(f"{name}: kit-inplace write refused it: {out.splitlines()[-1] if out else code}")
             failed += 1
             continue
-        scratch.unlink()
         st["copies"][name] = {"file": str(spec["path"]), "pushed": dt.datetime.now().isoformat(
             timespec="seconds"), "keys": 2, "sections": section_hashes(data)}
         save_state(master, st)
@@ -844,6 +850,8 @@ def main(argv):
             out = pathlib.Path(a.out).expanduser()
             if out.resolve() in {s["path"] for s in copies.values()} | {master}:
                 raise Stop("--out must be a new file, not the master or a copy (push writes the copies)")
+            if out.exists() and not a.force:
+                raise Stop(f"{out} is already there: name a new file, or --force to replace it")
             data, kept, dropped = build(master, copies[a.name]["path"], copies[a.name])
             out.write_bytes(data)             # in place: --out is a new file you named; the master and the copies are refused just above
             print(f"{PROG}: built {a.name} into {out} ({len(kept)} sections" + (f"; left out {', '.join(dropped)}"

@@ -24,6 +24,7 @@ mkdir -p "$M" "$KIT/.install/shared/bin" "$KIT/.install/logs" "$KIT/briefs" "$S/
 cp "$HERE/shared/morning/prompt.md" "$HERE/shared/morning/prompt-worklist.md" "$HERE/shared/morning/prompt-weekly.md" "$M/"
 cp "$HERE/shared/bin/kit-cost" "$KIT/.install/shared/bin/"
 cp "$HERE"/shared/kit_{save,door,logs,day,mdtable,closed,runconfig,args,read,costs}.py "$HERE/shared/kit_permissions.py" "$KIT/.install/shared/"
+[ -n "${OWN_RULES:-}" ] || cp "$HERE/shared/kit_runner.py" "$KIT/.install/shared/"      # OWN_RULES=1 runs all of this by the runner's own rules (1.10)
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 LEDGER="$KIT/.install/logs/cost.jsonl"
 # A local stand-in for the API, so the connection check before each run never reaches the internet: every
@@ -366,7 +367,7 @@ grep -q "end-of-day wrap didn't finish (rc=2)" "$KIT/.install/logs/failure-eod.t
   && ok "eod: a failed wrap sends a failure notice" || bad "eod failure"
 printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\nEOD="off"\n' > "$M/config"
 fresh; run eod
-[ ! -f "$LOG" ] && [ ! -f "$S/claude-args.txt" ] && ok "eod: EOD=off skips it" || bad "eod off"
+! grep -q "start eod" "$LOG" 2>/dev/null && { [ -n "${OWN_RULES:-}" ] || grep -q "eod: nothing to do" "$LOG"; } && [ ! -f "$S/claude-args.txt" ] && ok "eod: EOD=off skips it, and says so (1.10)" || bad "eod off"
 printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\nEOD_MODEL="on"\n' > "$M/config"
 fresh; run eod
 EODLINE=$(grep -m1 -v '^\s*$' "$HERE/shared/morning/prompt-eod.md" | cut -c1-40)
@@ -603,7 +604,7 @@ printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\n' > "$M/config"
 rm -rf "$KIT/.install/brief.d"; mkdir -p "$KIT/.install/brief.d"
 for f in kit-briefprep kit-sections kit-unsent kit-approvals kit-changes kit-tuning kit-textaudit kit-audience kit-hooks; do
   cp "$HERE/shared/bin/$f" "$KIT/.install/shared/bin/"; done
-for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py \
+for f in kit_sections.py kit_texts.py kit_tuning.py kit_audience.py kit_daily.py kit_calcache.py kit_commitments.py kit_promisestore.py \
          kit_ledger.py kit_job.py kit_stale.py kit_saiddates.py; do cp "$HERE/shared/$f" "$KIT/.install/shared/"; done
 printf 'import sys\nsys.exit(4)\n' > "$KIT/.install/brief.d/broken.py"
 printf 'An evening text that failed\n' > "$KIT/briefs/unsent-eod.txt"

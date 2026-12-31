@@ -99,8 +99,8 @@ def cmd_repair(hh, argv):
     r = _one(rows, argv[0], "repair visit")
     day = dt.date.fromisoformat(r["on"])
     words = (r["what"] + " " + r["where"]).lower()
-    shut = [s for s in d["shutoffs"] if s["name"].lower() in words or (s["name"].lower() == "water" and re.search(r"sink|pipe|leak|toilet|faucet|plumb|heater|dishwasher|washer", words))
-            or (s["name"].lower() == "gas" and re.search(r"furnace|stove|range|gas|boiler", words)) or (s["name"].lower() == "power" and re.search(r"outlet|panel|electric|wiring|light|breaker", words))]
+    shut = [s for s in d["shutoffs"] if re.search(r"(?<!\w)" + re.escape(s["name"].lower()) + r"(?!\w)", words) or (s["name"].lower() == "water" and re.search(r"sink|pipe|leak|toilet|faucet|plumb|heater|dishwasher|washer", words))
+            or (s["name"].lower() == "gas" and re.search(r"\b(?:furnace|stove|range|gas|boiler)s?\b", words)) or (s["name"].lower() == "power" and re.search(r"outlet|panel|electric|wiring|light|breaker", words))]
     if pr:
         body = f"<p><strong>{desk.esc(r['what'])}</strong>" + (f", {desk.esc(r['where'])}" if r["where"] else "") + "</p>"
         if r["tell"]:
@@ -147,8 +147,9 @@ def cmd_finish(hh, argv):
 
 
 def cmd_finishes(hh, argv):
-    want = " ".join(argv).lower()
-    rows = [r for r in _rows(hh.load(), "finishes") if want in r["room"].lower()]
+    import kit_houserooms                                  # by any name the room has had (1.10)
+    want, d = " ".join(argv).lower(), hh.load()
+    rows = [r for r in _rows(d, "finishes") if kit_houserooms.fits(d, want, r["room"])]
     if not rows:
         print('Nothing written down yet: kit-household finish "Hall" "walls" "Alabaster, eggshell" --code "SW 7008" --on 2024-05')
         return 0
@@ -462,7 +463,11 @@ def cmd_turn(hh, argv):
         k = find(argv[1])
         if not k:
             raise desk.Fail(f'no shared job {argv[1]!r} yet: kit-household turn "{argv[1]}" --between "A, B"')
-        who = next((p for p in jobs[k]["people"] if p.lower() == argv[2].lower() or p.lower().startswith(argv[2].lower())), None)
+        said, people = argv[2].lower(), jobs[k]["people"]
+        fits = [p for p in people if p.lower() == said] or [p for p in people if p.lower().startswith(said)]
+        who = fits[0] if fits else None
+        if len(set(fits)) > 1:
+            raise desk.Fail(f"{argv[2]!r} fits more than one of them: " + ", ".join(fits))
         if not who:
             raise desk.Fail(f"{k} is shared between {' and '.join(jobs[k]['people'])}")
         jobs[k].update(last=who, on=(desk.day_of(on, past=True) if on else kd.today()).isoformat())

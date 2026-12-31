@@ -48,6 +48,7 @@ import kit_desk as desk  # noqa: E402
 import kit_pool  # noqa: E402
 import kit_runs  # noqa: E402
 import kit_day  # noqa: E402
+import kit_opts  # noqa: E402
 
 PROG = "kit-tasks"
 BIN = pathlib.Path(__file__).resolve().parent
@@ -236,6 +237,8 @@ def cmd_follow(argv):
         if not kit_runs.alive(run.pid):
             print(f"The {run.mode} run ended.")
             return 0
+        if kit_opts.reader_left():                        # `kit-tasks follow | head -3`: nobody is reading any more (1.10)
+            return 0
         if time.monotonic() >= until:
             print(f"Still going. `{PROG} follow {run.mode}` picks it up again.")
             return 0
@@ -249,7 +252,10 @@ def family(pid):
     kids = {}
     r = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, errors="replace")
     for ln in r.stdout.splitlines():
-        p, up = (int(x) for x in ln.split())
+        try:
+            p, up = (int(x) for x in ln.split())
+        except ValueError:
+            continue
         kids.setdefault(up, []).append(p)
     out, todo = [], [pid]
     while todo:
@@ -306,9 +312,15 @@ def cmd_stop(argv):
         f.write(f"== {time.strftime('%a %b %d %H:%M:%S %Z %Y')} {run.mode} run stopped by you (kit-tasks stop)\n")
     print(f"Stopped the {run.mode} run. Today's brief and texts may be missing or old; the next run is on its schedule.")
     import kit_undo
-    # This run's own changes, by its name; an older lock doesn't have one, and then its kind of run from when it started (1.9.4).
-    mine = (lambda e: e["session"] == f"run:{run.run}") if run.run else (  # noqa: E731
-        lambda e: e["session"].startswith(f"run:{run.mode}-") and dt.datetime.fromisoformat(e["at"]).timestamp() >= run.since)
+
+    def mine(e):
+        """This run's own changes, by its name; an older lock doesn't have one, and then its kind of run from when it started (1.9.4)."""
+        if run.run:
+            return e.get("session") == f"run:{run.run}"
+        try:
+            return e["session"].startswith(f"run:{run.mode}-") and dt.datetime.fromisoformat(e["at"]).timestamp() >= run.since
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return False                                   # an entry that can't be read doesn't stop the list
     did = [e for e in kit_undo.entries(KIT) if mine(e)]
     if did:
         files = sorted({f["path"] for e in did for f in e["files"]})
@@ -446,17 +458,17 @@ def cmd_missed(argv):
     want = argv.pop(0) if argv and not argv[0].startswith("-") else ""
     desk.done(argv, f"{PROG} missed [RUN --start]")
     now = kd.now() if hasattr(kd, "now") else dt.datetime.now()
-    rows = [r for r in kit_missed.missed(KIT, now) if not want or r["mode"] == want]
+    rows = [r for r in kit_missed.missed(KIT, now) + kit_missed.cut_off(KIT, now) if not want or r["mode"] == want]
     for x in kit_missed.useful(KIT)[1]:
         print(f"{PROG}: {x}. Fix it with kit-settings.", file=sys.stderr)
     for r in rows:
-        print(f"The {r['mode']} run was due at {r['due']:%H:%M} and never began" + (f"; it was of use until {r['until']:%H:%M}." if r["late"] else f". It's of use until {r['until']:%H:%M}: {PROG} missed {r['mode']} --start"))
+        print(f"The {r['mode']} run " + (f"began at {r['due']:%H:%M} and was cut off" if r.get("cut") else f"was due at {r['due']:%H:%M} and never began") + (f"; it was of use until {r['until']:%H:%M}." if r["late"] else f". It's of use until {r['until']:%H:%M}: {PROG} missed {r['mode']} --start"))
         if r.get("held"):
             print(f"  A lock that may be an old one is in its way ({r['held']}). The runner clears it when it's {kit_runs.span(kit_runs.limit(KIT))} old.")
         for t in kit_missed.tries(KIT, r["mode"], now.date()):
             print(f"  Tried at {t['at']:%H:%M}: " + ("started" if t["ok"] else f"it couldn't be started ({t['why'] or 'it was cut off'})") + ".")
     if not rows:
-        print(f"No {want + ' ' if want else ''}run was missed today.")
+        print(f"No {want + ' ' if want else ''}run was missed or cut off today.")
         return 0
     if go:
         if len(rows) > 1:
@@ -522,7 +534,7 @@ def cmd_stopped(argv):
             if not yes:
                 print(f"Would take away the note of {r['job']}, and nothing else: what it had changed stays as it is. Add --yes.")
                 return 0
-            pathlib.Path(r["note"]).unlink()
+            pathlib.Path(r["note"]).unlink(missing_ok=True)
             print(f"The note of {r['job']} is gone. What it had changed is as it was left.")
             return 0
         cmds = r["finish" if argv[1] == "finish" else "back"]

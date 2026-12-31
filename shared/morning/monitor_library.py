@@ -47,6 +47,10 @@ class OutOfTime(Exception):
     pass
 
 
+class CantOpen(Exception):
+    pass
+
+
 def nfc(s):
     return unicodedata.normalize("NFC", s)
 
@@ -134,7 +138,8 @@ def index_info(path):
 
 
 def listing(folder, deadline, limit=20000):
-    """{name: mtime} for the files under folder (hidden and lock files skipped). Raises OutOfTime."""
+    """{name: mtime} for the files under folder (hidden and lock files skipped). Raises OutOfTime, and
+    CantOpen when the folder itself can't be opened."""
     out = {}
     stack = [folder]
     while stack:
@@ -156,7 +161,9 @@ def listing(folder, deadline, limit=20000):
                         continue
                     if len(out) >= limit:
                         return out
-        except OSError:
+        except OSError as e:
+            if d == folder:
+                raise CantOpen(f"{folder}: {e.strerror or type(e).__name__}")
             continue
     return out
 
@@ -267,6 +274,9 @@ def problems(kit, cfg=None, now=None, deadline=None):
         if sync:
             out["library:sync"] = sync
         return out
+    except CantOpen as ex:                   # a folder it isn't let into isn't one with nothing wrong (1.10)
+        print(f"run_alerts: library check skipped (can't open {ex}); open alerts left as they were", file=sys.stderr)
+        return None
     except OutOfTime as ex:
         print(f"run_alerts: library check not finished in time (listing {ex}); open alerts left as they were",
               file=sys.stderr)

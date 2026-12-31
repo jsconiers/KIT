@@ -78,7 +78,7 @@ def _names(text, rxs):
 def folder_state(root, project, today):
     """What the project's own folder says: its stage, its last document, and its newest status note."""
     base = pathlib.Path(root) / "artifacts" / project
-    files = [f for f in base.rglob("*") if f.is_file() and f.name not in SKIP_NAMES and not any(p.startswith(".") for p in f.relative_to(base).parts)]
+    files = [f for f in sorted(base.rglob("*")) if f.is_file() and f.name not in SKIP_NAMES and not any(p.startswith(".") for p in f.relative_to(base).parts)]
     out = {"stage": None, "last": None, "status": None, "files": len(files)}
     if not files:
         return out

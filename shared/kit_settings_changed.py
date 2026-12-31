@@ -137,7 +137,7 @@ def _programs(where):
         if top.is_file():
             out.append(top)
         elif top.is_dir():
-            out += [p for p in top.rglob("*") if p.is_file() and p.suffix not in (".pyc", ".png", ".jpg", ".icns", ".db", ".zip", ".example", ".md", ".json")
+            out += [p for p in sorted(top.rglob("*")) if p.is_file() and p.suffix not in (".pyc", ".png", ".jpg", ".icns", ".db", ".zip", ".example", ".md", ".json")
                     and "__pycache__" not in p.parts and p.stat().st_size < 600_000]
     return out
 

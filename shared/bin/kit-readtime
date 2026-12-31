@@ -20,6 +20,10 @@ summary that runs past a page, or a section far denser than the rest, flagged. W
         your real reading pace (1.9.7): a few readings you timed, by kind (a case, a textbook chapter, a paper), and a
         pile of reading at the pace you actually keep: the quickest, the usual, and the slowest, not one hopeful number
 
+  kit-readtime form FILE [--limit 3000] [--leave-out "headings, references, tables, captions"] [--section "Need=500"]... [--near 90] [--json]
+        the form's own word count (1.10): the words by the form's rules on what it leaves out, what's still counted in, and each
+        section you give a limit, the nearest to it first (--near: the share of a limit that's called close, 90%)
+
 Settings (shared/morning/config): READTIME_WPM, words a minute (default 230), and READTIME_PAGE_WORDS, the words
 on a page (default 500). The level is worked out from sentence length and syllables a word, like Word's own
 readability statistics; tables count toward the reading time and are left out of the level, since their cells
@@ -197,6 +201,11 @@ def main(argv):
         import kit_desk
         import kit_readpace
         return kit_desk.call(PROG, kit_readpace.cmd, argv[1:])
+    if argv and argv[0] == "form":             # 1.10: the count by a form's own rules
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_wordcount
+        return kit_desk.call(PROG, kit_wordcount.cmd, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description="Reading time and level, by section.")
     ap.add_argument("files", nargs="*")
     ap.add_argument("--wpm", type=int)
@@ -232,8 +241,11 @@ def main(argv):
     else:
         print("\n\n".join(render(r) for r in reports))
     if a.write:
+        used = set()
         for r in reports:
-            out = OUT / f"{kd.today().isoformat()}-{kd.slug(pathlib.Path(r['file']).stem)}.md"
+            stem = f"{kd.today().isoformat()}-{kd.slug(pathlib.Path(r['file']).stem)}"
+            out = next(p for p in (OUT / f"{stem}{f'-{n}' if n > 1 else ''}.md" for n in range(1, len(reports) + 1)) if p not in used)
+            used.add(out)                     # two files of one name in different folders: a page each (1.10.0)
             kd.write(out, f"# {render(r).splitlines()[0]}\n\n```\n" + "\n".join(render(r).splitlines()[1:]) + "\n```\n")
             if not a.json:
                 print(f"Saved: {out}")

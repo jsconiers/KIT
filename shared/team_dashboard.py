@@ -204,7 +204,7 @@ def decisions(recs):
     out = []
     for r in ds:
         b = r["body"]
-        css = {"current": "ok", "proposed": "soon", "superseded": "muted"}[b["status"]]
+        css = {"current": "ok", "proposed": "soon", "superseded": "muted"}.get(b["status"], "")
         extra = "".join(f"<p><b>{k}:</b> {e(v)}</p>" for k, v in
                         (("Why", b.get("why")), ("Options", ", ".join(b.get("options", []))),
                          ("Revisit", b.get("revisit")), ("Sources", ", ".join(b.get("sources", [])))) if v)

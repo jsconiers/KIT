@@ -18,6 +18,8 @@ import datetime as dt
 import json
 import os
 import pathlib
+import re
+import sys
 
 LEDGER = ".install/logs/cost.jsonl"
 CONFIG = ".install/shared/morning/config"
@@ -35,8 +37,9 @@ def setting(key, default, kit=None):
 def number(key, default, kit=None):
     raw = setting(key, "", kit)
     try:
-        return float(raw) if raw != "" else default
-    except ValueError:
+        return float(re.sub(r"(?i)[$,%\s]|usd", "", str(raw))) if raw != "" else default
+    except ValueError:                            # a budget that can't be read was no budget at all, with nothing said (1.10)
+        print(f"kit-cost: {key} is set to {str(raw)[:40]!r}, which isn't a number, so it's passed over", file=sys.stderr)
         return default
 
 

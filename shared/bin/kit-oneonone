@@ -186,7 +186,10 @@ def mark_done():
     text = kd.read(SETUP)
     if not text:
         sys.exit(f"kit-oneonone: {SETUP} not found")
-    new, n = re.subn(r"^(- \*\*Last 1:1:\*\*)\s*.*?(?=\n- \*\*|\n*\Z)", rf"\g<1> {kd.fmt(kd.today())}.", text, count=1, flags=re.M | re.S)
+    # the day alone when one's there, so what you wrote after it stays (1.10.0); else the "not set" words go with it
+    new, n = re.subn(r"^(- \*\*Last 1:1:\*\*)\s*(?:\d{1,2}-[A-Z][a-z]{2}-\d{4}|\d{4}-\d{2}-\d{2})\b", rf"\g<1> {kd.fmt(kd.today())}", text, count=1, flags=re.M)
+    if not n:
+        new, n = re.subn(r"^(- \*\*Last 1:1:\*\*)\s*.*?(?=\n- \*\*|\n*\Z)", rf"\g<1> {kd.fmt(kd.today())}.", text, count=1, flags=re.M | re.S)
     if not n:
         new = text.rstrip("\n") + f"\n- **Last 1:1:** {kd.fmt(kd.today())}.\n"
     kd.write(SETUP, new)

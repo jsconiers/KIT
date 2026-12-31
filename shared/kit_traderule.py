@@ -202,8 +202,9 @@ def judge(rule, day, by_close=False):
             if kind in ("losses", "wins") and good and run >= rule["n"] or kind == "target" and total >= rule["x"] or kind == "loss" and total <= -rule["x"]:
                 at = t
                 break
-        for t in trades:
-            if at is None or t is at or t["close"] < at["close"] or (t["close"] == at["close"] and trades.index(t) < trades.index(at)):
+        end = next((n for n, t in enumerate(trades) if t is at), len(trades))      # by its place (1.10): two trades alike in everything were taken for one
+        for n, t in enumerate(trades):
+            if n <= end:
                 out.append(_row(t, "kept"))
                 continue
             hit = _entry(t, at["close"] - 1, by_close)    # opened at or after the minute the day ended

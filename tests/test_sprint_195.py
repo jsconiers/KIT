@@ -239,13 +239,13 @@ for name, body in ((".dates.json.999999.123.tmp", '{"a": 1, "b": 2}'), (".lent.j
 rows = {r["of"].name: r for r in kit_leftovers.found(kit)}
 check(set(rows) == {"dates.json", "lent.json"} and rows["dates.json"]["whole"] and not rows["lent.json"]["whole"], "whole or half written, and never a fresh one", rows)
 rc, out, err = run(home, "kit-storage", "leftovers", "--clear")
-check("Nothing was deleted" in out and rows["dates.json"]["id"] in out and (kit / ".lent.json.999999.tmp").exists(), "nothing goes without a yes, and one worth keeping is named", out + err)
+check("Nothing was deleted" in out and all(r["id"] in out for r in rows.values()) and (kit / ".lent.json.999999.tmp").exists(), "nothing goes without a yes, and each is named", out + err)
 rc, out, err = run(home, "kit-storage", "leftovers", rows["lent.json"]["id"], "--keep")
 check(rc == 1 and "doesn't read to its end" in err, "a half-written one never takes a file's place", out + err)
 rc, out, err = run(home, "kit-storage", "leftovers", rows["dates.json"]["id"], "--keep")
 check(rc == 0 and json.loads((kit / "dates.json").read_text())["b"] == 2 and list(kit.glob("dates.json.before-*")), "a whole one does, with the old copy beside it", out + err)
-rc, out, err = run(home, "kit-storage", "leftovers", "--clear", "--yes")
-check(rc == 0 and not (kit / ".lent.json.999999.tmp").exists() and (kit / ".fresh.json.999999.tmp").exists() and (kit / "note.md").exists(), "and the rest go on your yes", out + err)
+rc, out, err = run(home, "kit-storage", "leftovers", rows["lent.json"]["id"], "--clear", "--yes")
+check(rc == 0 and not (kit / ".lent.json.999999.tmp").exists() and (kit / ".fresh.json.999999.tmp").exists() and (kit / "note.md").exists(), "and one you name goes on your yes", out + err)
 
 # ------------------------------------------------------------------ what Kit has noted about you
 home, kit = new_kit()

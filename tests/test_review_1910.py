@@ -53,7 +53,7 @@ log.unlink()
 log.mkdir()
 rc, out, err = run(home, "kit-commitments", "due", "C2", "2026-12-23")
 now = (kit / "briefs/pending-commitments.md").read_text()
-check(rc == 1 and "put back" in err and "|C2|confirmed|Call the printer|vendor|no date|mail|02-Dec-2026|" in now, "X16: when the decision can't be logged, the promise keeps the day it had, and Kit says so", (rc, err, now))
+check(rc == 1 and "as it was" in err and "|C2|confirmed|Call the printer|vendor|no date|mail|02-Dec-2026|" in now, "X16: when the decision can't be logged, the promise keeps the day it had, and Kit says so", (rc, err, now))
 log.rmdir()
 log.write_text(keep)
 # two changes at once: each waits for the other
@@ -76,11 +76,12 @@ for t in ts:
     t.join()
 rows = {r["id"]: r for r in kc.read_pending(kit)}
 check(not errs and rows["C1"]["due"] == "24-Dec-2026" and rows["C2"]["status"] == "dropped", "X05: a day set and a verdict given at once both stand", (errs, rows))
-real_save = kc._save
+import kit_promisestore as store  # noqa: E402 - the table is its own module since 1.10.0
+real_save = store._save
 seen = {}
 
 
-def slow_save(lines, k=None):
+def slow_save(lines, k, was):
     if "first" not in seen:                       # between this change's read and its save, another program tries to change another row
         seen["first"] = True
         t = threading.Thread(target=both, args=(kc.mark, "C2", "confirmed"))
@@ -88,12 +89,12 @@ def slow_save(lines, k=None):
         t.join(0.6)
         seen["waited"] = t.is_alive()
         seen["t"] = t
-    real_save(lines, k)
+    return real_save(lines, k, was)
 
 
-kc._save = slow_save
+store._save = slow_save
 kc.set_due("C1", dt.date(2026, 12, 26), kit=kit)
-kc._save = real_save
+store._save = real_save
 seen["t"].join()
 rows = {r["id"]: r for r in kc.read_pending(kit)}
 check(seen.get("waited") and rows["C1"]["due"] == "26-Dec-2026" and rows["C2"]["status"] == "confirmed", "X05: a change that arrives between another's read and its save waits, and neither is lost", (seen, rows))
@@ -373,8 +374,8 @@ got = {r["path"].name: r for r in kl.found(kit)}
 check(got[".rows.csv.tmp"]["whole"] is None and got[".log.jsonl.tmp"]["whole"] is None and got[".cut.csv.tmp"]["whole"] is False and got[".full.csv.tmp"]["whole"] is True,
       "W04: whole rows with no last line break can't be told from all there is; a short row is still half written", {n: r["whole"] for n, r in got.items()})
 r = run(home, "kit-storage", "leftovers", "--clear", "--yes")
-check((kit / "notes/.rows.csv.tmp").exists() and (kit / "notes/.log.jsonl.tmp").exists() and not (kit / "notes/.cut.csv.tmp").exists(),
-      "W04: clearing them all leaves the ones that may be all there is", r)
+check(all((kit / "notes" / n).exists() for n in got) and r[1].index(".rows.csv.tmp") < r[1].index("Half written, but newer") < r[1].index(".cut.csv.tmp"),
+      "W04: clearing with nothing named deletes nothing, and tells the ones that may be all there is from the half written (1.10)", r)
 put(kit / ".install/privacy.json", json.dumps({"folders": {"Family Letters": {"audience": "private"}}}))
 for folder in ("Family Letters", "plans"):
     put(kit / folder / "list.jsonl", '{"line": "one"}\n')

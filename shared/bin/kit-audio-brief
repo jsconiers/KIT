@@ -7,6 +7,9 @@
                                     "Morning brief" (replaced each day), which the phone mirror carries
   kit-audio-brief --script [--named | --counts] [--date D]
                                     print what it would say, and make no audio
+  kit-audio-brief --minutes 2|5|10 [--script] [--named | --counts]
+                                    a brief by listening time (1.10.0): the decisions first, then the rest until the minutes
+                                    run out (at --rate, or 170 words a minute). What didn't fit is listed on the screen
   kit-audio-brief voices            the voices this computer has
   kit-audio-brief screen [--date D] [--side work] [--file BRIEF.md] [--print]
                                     the brief as a page for a screen reader (1.8.46), briefs/screen/brief-DATE.html:
@@ -91,7 +94,7 @@ def personal_text(on):
     return [ln for ln in rest if not ln.startswith("Full brief:")]
 
 
-def personal_todos(on):
+def personal_todos(on, days=SOON):
     """(overdue, today, soon) open personal items in the owner's section of the to-do list, as (title, due)."""
     try:
         lines = (KIT / "QUEUE.md").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -111,7 +114,7 @@ def personal_todos(on):
             over.append((it["title"], due))
         elif due == on:
             now.append((it["title"], due))
-        elif (due - on).days <= SOON:
+        elif (due - on).days <= days:
             soon.append((it["title"], due))
     return sorted(over, key=lambda x: x[1]), now, sorted(soon, key=lambda x: x[1])
 
@@ -176,7 +179,9 @@ def script(on, named):
                 parts.append(text)
     parts.append("That's your brief.")
     out = " ".join(parts)
-    return out[:LIMIT + 200]
+    if len(out) > LIMIT + 200:                             # a long text of its own: stop at a sentence, and say there's more
+        out = out[:LIMIT].rsplit(". ", 1)[0].rstrip(".") + ". There's more in the written brief. That's your brief."
+    return out
 
 
 # ------------------------------------------------------------------ making the audio
@@ -270,9 +275,12 @@ def deliver(audio):
     lib = HERE / "kit-library"
     if not lib.exists():
         return "kit-library isn't installed, so it stays in briefs/audio/"
-    r = subprocess.run([sys.executable, str(lib), "deliver", str(audio), "--kind", "other", "--sub", "Audio brief",
-                        "--name", "Morning brief" + audio.suffix, "--no-date", "--replace"],
-                       capture_output=True, text=True, timeout=120, env=dict(os.environ, KIT_DIR=str(KIT)))
+    try:
+        r = subprocess.run([sys.executable, str(lib), "deliver", str(audio), "--kind", "other", "--sub", "Audio brief",
+                            "--name", "Morning brief" + audio.suffix, "--no-date", "--replace"],
+                           capture_output=True, text=True, timeout=120, env=dict(os.environ, KIT_DIR=str(KIT)))
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"Kit Output didn't take it ({type(e).__name__}); it's in briefs/audio/"
     if r.returncode != 0:
         return "Kit Output didn't take it: " + ((r.stderr or r.stdout).strip().splitlines() or ["no reason given"])[-1]
     return "in Kit Output > Other > Audio brief, as Morning brief" + audio.suffix
@@ -329,7 +337,7 @@ def cmd_screen(argv):
     dest = out / f"brief-{on.isoformat()}{'-work' if a.side == 'work' else ''}.html"
     dest.write_text(text, encoding="utf-8")
     os.chmod(dest, 0o600)
-    for old in sorted(out.glob("brief-*.html"))[:-14]:
+    for old in sorted(p for p in out.glob("brief-*.html") if p != dest)[:-13]:     # never the one just made
         old.unlink()
     print(f"{PROG}: {dest.relative_to(KIT).as_posix()}")
     return 0
@@ -353,6 +361,7 @@ def main(argv):
     ap.add_argument("--deliver", action="store_true")
     ap.add_argument("--keep", type=int, default=7)
     ap.add_argument("--script", action="store_true")
+    ap.add_argument("--minutes", type=int, choices=(2, 5, 10))
     a = ap.parse_args(argv)
     cfg = config()
     try:
@@ -369,22 +378,35 @@ def main(argv):
         rate = int(rate_s) if rate_s else None
         if rate is not None and not 80 <= rate <= 400:
             raise Stop(f"rate {rate}: give words per minute, 80 to 400")
-        text = script(on, named)
+        left = []
+        if a.minutes:                                    # 1.10.0: the decisions first, and what didn't fit is listed
+            import kit_readwait
+            text, left = kit_readwait.spoken(sys.modules[__name__], on, named, a.minutes, rate)
+        else:
+            text = script(on, named)
+        missing = "\n".join([f"Left out, {len(left)}:"] + ["  " + x for x in left]) if left else ""
         if a.script:
-            print(text)
+            print(text + ("\n\n" + missing if missing else ""))
             return 0
         OUT.mkdir(parents=True, exist_ok=True)
         ignore = OUT / ".gitignore"
         if not ignore.exists():
             ignore.write_text("*\n", encoding="utf-8")   # audio stays out of Kit's folder history
-        for old in OUT.glob(f"brief-{on.isoformat()}.*"):
-            if old.suffix in (".m4a", ".aiff", ".wav"):
-                old.unlink()
-        audio = synthesize(text, OUT / f"brief-{on.isoformat()}", voice, rate)
+        aside = [(p, p.with_name("old-" + p.name)) for p in OUT.glob(f"brief-{on.isoformat()}.*") if p.suffix in (".m4a", ".aiff", ".wav")]
+        for p, q in aside:                                 # the day's audio goes only once there's a new one
+            os.replace(p, q)
+        try:
+            audio = synthesize(text, OUT / f"brief-{on.isoformat()}", voice, rate)
+        except BaseException:
+            for p, q in aside:
+                os.replace(q, p)
+            raise
+        for _p, q in aside:
+            q.unlink()
         prune(max(1, a.keep))
         where = deliver(audio) if a.deliver else ""
         print(f"{PROG}: {audio.relative_to(KIT).as_posix()} ({len(text.split())} words"
-              + (", named" if named else "") + ")" + (f"; {where}" if where else ""))
+              + (", named" if named else "") + ")" + (f"; {where}" if where else "") + ("\n" + missing if missing else ""))
         return 0
     except Stop as e:
         print(f"{PROG}: {e}", file=sys.stderr)

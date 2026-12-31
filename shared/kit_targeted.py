@@ -113,7 +113,7 @@ def targets(path, kit, home):
     top = path.split("/", 1)[0]
     if path in DOCS:
         return [(kit / ".install" / path, "package")]
-    if path.startswith("tests/evals/") or path.startswith("tests/") and (kit / ".install/tests").is_dir():
+    if path.startswith("tests/evals/") or path.startswith("tests/") and any((kit / ".install/tests").glob("*.py")):          # 1.10: an ordinary install has tests/evals alone, and was given each test that changed
         return [(kit / ".install" / path, "package")]
     if top not in ("kit", "shared", "platform"):
         return []
@@ -222,7 +222,6 @@ def apply(rows, kit, now=None, hold=False):
             to = beside(to, r["new"])         # looked at again now: one written since the plan isn't written over
         old = read(to)
         if r["what"] != "clash" and sha(old) != r["had"]:     # 1.9.10 (V09): saved after the check above and before its copy was taken; nothing is installed yet
-            import shutil
             shutil.rmtree(root, ignore_errors=True)
             raise Stop(f"{to.name} was changed while this was being worked out, so nothing was written. That change is kept; try again")
         entry = {"to": str(to), "copy": None, "mode": None, "existed": old is not None, "before": sha(old), "after": None if r["what"] == "remove" else sha(r["new"])}
@@ -236,12 +235,16 @@ def apply(rows, kit, now=None, hold=False):
     # A stop of any kind puts everything back, not only a disk error (1.9.7): Control-C, or the system ending the program, used to leave
     # some files new and the rest old with nothing said. And a note is kept while the files are written (kit_halfway), so a stop nothing
     # can catch, a power cut, is found by the next kit-update, which says what to do.
-    mark(kit, root.name, len(kept))
+    try:
+        mark(kit, root.name, len(kept))
+    except OSError as e:                      # 1.10: with nowhere to say an update is under way, one that's cut off couldn't be found again
+        shutil.rmtree(root, ignore_errors=True)
+        raise Stop(f"the note that an update is under way couldn't be written ({e.strerror or type(e).__name__}), so no file was changed. Look at .install/halfway, then try again") from None
     old_signals = _stops()
     try:
         for entry, r, to, had in kept:
             if sha(read(to)) != had:             # looked at again now: someone saved it while the ones before it were written (1.9.3)
-                put_back(kit, root.name)
+                put_back(kit, root.name, noted=True)
                 unmark(kit)
                 raise Stop(f"{to.name} was changed while this was being installed. That change is kept, and everything else is back as it was; try again")
             if r["what"] == "remove":
@@ -249,11 +252,11 @@ def apply(rows, kit, now=None, hold=False):
             else:
                 put(to, r["new"], r["exec"])
     except OSError as e:
-        put_back(kit, root.name)
+        put_back(kit, root.name, noted=True)
         unmark(kit)
         raise Stop(f"couldn't write {to} ({e.strerror}); everything is back as it was") from None
     except (KeyboardInterrupt, SystemExit):
-        put_back(kit, root.name)
+        put_back(kit, root.name, noted=True)
         unmark(kit)
         raise Stop("it was stopped while the files were being written, so everything is back as it was; run it again when you're ready") from None
     finally:
@@ -290,11 +293,12 @@ def _stops(old=None):
 
 
 def mark(kit, name, count):
+    """The note that an update is under way. One that can't be written is the caller's to stop for: it's raised (1.10)."""
     try:
         import kit_halfway
-        kit_halfway.begin(JOB, ["its files"], f"{count} files of an update were being written", back=[f"kit-update --files-back {name}"], kit=kit)
-    except (ImportError, OSError):               # an older Kit's shared folder, mid-update: the update itself still goes on
-        pass
+    except ImportError:                          # an older Kit's shared folder, mid-update: the update itself still goes on
+        return
+    kit_halfway.begin(JOB, ["its files"], f"{count} files of an update were being written", back=[f"kit-update --files-back {name}"], kit=kit)
 
 
 BACK_JOB = "kit-update files back"
@@ -302,12 +306,12 @@ BACK_JOB = "kit-update files back"
 
 def back_mark(kit, name, count):
     """Going back keeps a note while it writes, as an install does (1.9.10, X09): a disk error part-way left some files old, some new,
-    the newer version on record and nothing to say so."""
+    the newer version on record and nothing to say so. One that can't be written is raised (1.10)."""
     try:
         import kit_halfway
-        kit_halfway.begin(BACK_JOB, ["its files"], f"{count} files of an update were being put back", back=[f"kit-update --files-back {name}"], kit=kit)
-    except (ImportError, OSError):
-        pass
+    except ImportError:
+        return
+    kit_halfway.begin(BACK_JOB, ["its files"], f"{count} files of an update were being put back", back=[f"kit-update --files-back {name}"], kit=kit)
 
 
 def back_unmark(kit):
@@ -362,11 +366,41 @@ def cut_off(kit):
     return name, len(todo), len(record["files"]) - len(todo) - len(left)
 
 
+def age(p):
+    """What puts updates in the order they were made: the second, then the number a second update in one second gets, as a number (1.10:
+    as text, -10 came before -9, so the newest was passed over, and the first to be cleared away)."""
+    m = re.fullmatch(r"update-(\d{8}-\d{6})(?:-(\d+))?", pathlib.Path(p).name)
+    return (m.group(1), int(m.group(2) or 1)) if m else (pathlib.Path(p).name, 0)
+
+
+def _named_in(job, kit):
+    """The update a halfway note is about, whoever wrote it, or ""."""
+    try:
+        import kit_halfway
+        note = kit_halfway.get(job, kit) or {}
+    except ImportError:
+        return ""
+    return next((b.split()[-1] for b in note.get("back", []) if "--files-back" in b), "")
+
+
+def _its_record(kit, root, e, cur, was):
+    """Whether the version record CUR is the one this update wrote over its own copy WAS, while its note is still there: a stop between
+    writing the record and remembering how it ended up made it look like a file changed since, and it stayed when the files went back
+    (1.10). record() keeps what was installed before in "previous", so that says whose it is."""
+    if pathlib.Path(e["to"]) != pathlib.Path(kit) / ".install/VERSION.json" or root.name not in (_named_in(JOB, kit), _named_in(BACK_JOB, kit)):
+        return False
+    try:
+        old, new = json.loads(was.decode("utf-8-sig")), json.loads(cur.decode("utf-8-sig"))
+        return bool(new["previous"]) and all(new["previous"].get(k) == old.get(k) for k in ("version", "commit", "installed"))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+
+
 def look_back(kit, name=None):
     """(its folder, its record, [what's put back], [what's left alone]) for one update, the newest without a name: every copy that's
     needed is there and whole, or it stops. Changes nothing."""
     kit = pathlib.Path(kit)
-    all_ = sorted(p for p in (kit / BACKUPS).glob("update-*") if (p / "files.json").is_file())
+    all_ = sorted((p for p in (kit / BACKUPS).glob("update-*") if (p / "files.json").is_file()), key=age)
     root = next((p for p in all_ if p.name == name), None) if name else all_[-1] if all_ else None
     if not root:
         raise Stop("there's no targeted update to put back" + (f" called {name}" if name else ""))
@@ -384,7 +418,9 @@ def look_back(kit, name=None):
             if sha(cur) != e.get("before"):
                 bad.append(pathlib.Path(e["to"]).name + (" (its copy is gone)" if was is None else " (its copy is damaged)"))
         elif cur != was:
-            if sha(cur) != e["after"]:
+            if sha(cur) != e["after"] and _its_record(kit, root, e, cur, was):
+                todo.append((pathlib.Path(e["to"]), was, e["mode"], sha(cur)))
+            elif sha(cur) != e["after"]:
                 left.append(e["to"])
             else:
                 todo.append((pathlib.Path(e["to"]), was, e["mode"], e["after"]))
@@ -404,10 +440,16 @@ def version_in(kit, root, record):
     raise Stop(f"{root.name} doesn't say which version it came from, so nothing was changed")
 
 
-def put_back(kit, name=None):
-    """One update's files as they were (the newest, without a name): [what was left alone, since it changed after]."""
+def put_back(kit, name=None, noted=False):
+    """One update's files as they were (the newest, without a name): [what was left alone, since it changed after]. It keeps a note while it
+    writes, and with nowhere to write one it stops before the first file (1.10, X09), unless NOTED: the update being put back has its own
+    note, still there, which says the same."""
     root, record, todo, left = look_back(kit, name)
-    back_mark(kit, root.name, len(todo))
+    try:
+        back_mark(kit, root.name, len(todo))
+    except OSError as e:
+        if not noted:
+            raise Stop(f"the note that files are being put back couldn't be written ({e.strerror or type(e).__name__}), so none was. Look at .install/halfway, then try again") from None
     for to, was, mode, after in todo:
         if sha(read(to)) != after:                       # 1.9.10 (X03): saved while the files before it were being put back. It's kept, and said
             left.append(str(to))
@@ -416,11 +458,11 @@ def put_back(kit, name=None):
             to.unlink()
         else:
             put(to, was, mode=mode)
-    back_unmark(kit)
     for k in record.get("links", []):                    # only one still pointing where this update pointed it
         at = pathlib.Path(k["at"])
         if at.is_symlink() and points_at(os.readlink(at), k["to"]) and not os.path.exists(k["to"]):
             at.unlink()
+    back_unmark(kit)                                     # after the links too (1.10)
     return root.name, left
 
 
@@ -450,10 +492,11 @@ def settle(kit, name, path):
     put(f, json.dumps(d, indent=1).encode())
 
 
-def links(kit, home, names, backup=None):
+def links(kit, home, names, backup=None, failed=None):
     """~/.local/bin/NAME for each command, to Kit's own copy; anything else already there is left alone. With BACKUP, the update they
-    belong to, going back takes them away again."""
-    made, other = [], []
+    belong to, going back takes them away again: what's to be linked is written down before the first is made (1.10, R48: it was
+    written after the last, so a stop between two left links that nothing took away). FAILED is a list for the ones that couldn't be made."""
+    todo, made, other = [], [], []
     for n in names:
         at, to = pathlib.Path(home) / ".local/bin" / n, pathlib.Path(kit) / ".install/shared/bin" / n
         if not to.is_file():
@@ -462,14 +505,21 @@ def links(kit, home, names, backup=None):
             if at.resolve() != to.resolve():
                 other.append(n)
             continue
-        at.parent.mkdir(parents=True, exist_ok=True)
-        at.symlink_to(to)
-        made.append(n)
-    if backup and made:
+        todo.append((n, at, to))
+    if backup and todo:
         f = pathlib.Path(kit) / BACKUPS / backup / "files.json"
         d = json.loads(f.read_text(encoding="utf-8"))
-        d["links"] = [{"at": str(pathlib.Path(home) / ".local/bin" / n), "to": str(pathlib.Path(kit) / ".install/shared/bin" / n)} for n in made]
+        d["links"] = [{"at": str(at), "to": str(to)} for _n, at, to in todo]
         put(f, json.dumps(d, indent=1).encode())
+    for n, at, to in todo:
+        try:
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.symlink_to(to)
+            made.append(n)
+        except OSError as e:
+            if failed is None:
+                raise
+            failed.append(f"{n} ({e.strerror or type(e).__name__})")
     return made, other
 
 
@@ -489,7 +539,8 @@ def rules(shared, settings, manifest):
         return None
 
 
-def prune(kit, keep=5):
-    old = sorted((pathlib.Path(kit) / BACKUPS).glob("update-*"))[:-keep]
-    for p in old:
+def prune(kit, keep=5, but=""):
+    """The newest KEEP updates stay, and BUT, the one just made, whatever the clock said when it was."""
+    old = sorted((pathlib.Path(kit) / BACKUPS).glob("update-*"), key=age)[:-keep]
+    for p in [p for p in old if p.name != but]:
         shutil.rmtree(p, ignore_errors=True)

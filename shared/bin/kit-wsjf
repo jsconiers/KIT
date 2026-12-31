@@ -208,7 +208,7 @@ def score(path):
                 elif key == "risk":
                     r, rwhy = val, note
                 else:
-                    s, swhy, guess = max(0.5, val), note, False
+                    s, swhy, guess = max(0.5, val), note + (f"; {val:g} is counted as 0.5, the least a size can be" if val < 0.5 else ""), False
         out.append({"number": num, "title": col(row, "title", "summary", "name"), "project": col(row, "project"),
                     "priority": col(row, "priority", "prio"), "value": v, "time": t, "risk": r, "size": s,
                     "wsjf": round((v + t + r) / s, 2), "due": kd.fmt(due) if due else "", "_due": due,
@@ -279,8 +279,8 @@ def main(argv):
     a = ap.parse_args(argv)
     path = register_path(a.register)
     if a.cmd == "brief":
-        if kd.read(kd.CONFIG) and re.search(r'^WSJF_BRIEF="?off', kd.read(kd.CONFIG), re.M) \
-                or os.environ.get("WSJF_BRIEF", "").lower() == "off":
+        import kit_runconfig                      # Kit's one reader of its settings (1.10: OFF, or off in single quotes, left it on)
+        if kit_runconfig.at(kd.CONFIG, "WSJF_BRIEF", "on").strip().lower() == "off":
             return 0
         items = score(path) if path and path.exists() else []
         if not items:

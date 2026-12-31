@@ -162,6 +162,8 @@ class StdioServer(_Base):
                         msg = json.loads(line)
                     except ValueError:
                         continue                # not a message; servers must not do this, so skip it
+                    if not isinstance(msg, dict):
+                        continue                # nor is a bare number or a list (1.10)
                     if msg.get("id") == rid and ("result" in msg or "error" in msg):
                         if "error" in msg:
                             err = msg["error"] or {}

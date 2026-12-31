@@ -123,7 +123,10 @@ def read_doc(path):
         if not exe:
             raise SystemExit("kit-viewpoints: pdftotext isn't installed, so PDFs can't be read; use the .docx "
                              "or Markdown version of the document")
-        r = subprocess.run([exe, "-enc", "UTF-8", str(path), "-"], capture_output=True, text=True, timeout=120)
+        try:
+            r = subprocess.run([exe, "-enc", "UTF-8", str(path), "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise SystemExit(f"kit-viewpoints: pdftotext couldn't read {path} ({type(e).__name__})") from None
         if r.returncode != 0:
             raise SystemExit(f"kit-viewpoints: pdftotext couldn't read {path}")
         return [l.replace("\f", "") for l in r.stdout.splitlines()]
@@ -922,8 +925,11 @@ def run_lint(files):
         return None, "skipped: kit-diaglint isn't installed"
     if not lint_rules_set():
         return None, "skipped: diagrams.md names no lint rules"
-    r = subprocess.run([sys.executable, str(tool), "--json"] + [str(f) for f in files],
-                       capture_output=True, text=True, timeout=120)
+    try:
+        r = subprocess.run([sys.executable, str(tool), "--json"] + [str(f) for f in files],
+                           capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:      # the pages are still written (1.10.0)
+        return None, f"kit-diaglint couldn't run: {type(e).__name__}"
     try:
         out = json.loads(r.stdout)
     except ValueError:

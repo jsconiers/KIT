@@ -47,6 +47,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_args  # noqa: E402
 import kit_records as kr  # noqa: E402
 import kit_transport as kt  # noqa: E402
 import kit_untrusted  # noqa: E402  (other Kits' words, marked for a model)
@@ -120,16 +121,19 @@ def send(a, t, schemas):
               "from a terminal.")
         return 1
     if not a.yes:
-        if input("Send this message? [y/N] ").strip().lower() not in ("y", "yes"):
+        if not kit_args.agreed("Send this message? [y/N] "):
             print("kit-team: not sent; the draft is kept.")
-            return 1
+            return kit_args.NO
     try:
         paths = t.send_message(rec, schemas)
     except kt.TransportError as ex:
         sys.exit(f"kit-team: not sent: {ex}")
     sent = drafts / "sent"
-    sent.mkdir(exist_ok=True)
-    os.replace(draft, sent / draft.name)
+    try:
+        sent.mkdir(exist_ok=True)
+        os.replace(draft, sent / draft.name)
+    except OSError as ex:
+        print(f"kit-team: sent, but its draft couldn't be moved ({ex.strerror or ex}): don't send {draft} again.", file=sys.stderr)
     print(f"kit-team: sent {rec['id']} to {', '.join(to)} ({len(paths)} inbox(es)).")
     return 0
 

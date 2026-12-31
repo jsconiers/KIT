@@ -1,6 +1,9 @@
 """kit_drafts: write a draft Kit makes without ever writing over one you changed (1.8.44; kit-questions' own rule since
 1.8.27, now shared with kit-meetload's travel notes). Standard library only."""
 import json
+import os
+import sys
+
 import kit_save
 
 
@@ -26,6 +29,7 @@ def save(kit, dest, text):
         n += 1
         path = dest.with_name(f"{dest.stem}-{n}{dest.suffix}")
     kit_save.text(path, text)
+    seen["by:" + path.name] = os.path.basename(sys.argv[0] or "")        # which command made it: a closed desk's draft stays out of kit-library everywhere (1.10)
     seen[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
     store.parent.mkdir(parents=True, exist_ok=True)
     kit_save.text(store, json.dumps(seen, indent=1, sort_keys=True) + "\n")

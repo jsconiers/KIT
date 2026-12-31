@@ -64,6 +64,7 @@ import kit_radar as kr  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_save  # noqa: E402
+import kit_order  # noqa: E402
 
 PROG = "kit-techdebt"
 WORK = "[work]"
@@ -356,7 +357,7 @@ def ranked(reg, recs, everything=False):
             continue
         s, why = score(r, items, exc, today)
         out.append(dict(r, score=s, reasons=why))
-    out.sort(key=lambda r: (r["status_n"] not in OPEN, -r["score"], r["target_d"] or dt.date.max, r["id"]))
+    out.sort(key=lambda r: (r["status_n"] not in OPEN, -r["score"], r["target_d"] or dt.date.max, kit_order.natural(r["id"])))
     return out, [n for n in (why_l, why_e) if n]
 
 
@@ -671,7 +672,7 @@ def month_data(reg, spec):
             seen["closed"].add(rid.upper())
             out["closed"].append(fact(rid, date=d.isoformat(), how=x["how"]))
     for k in ("added", "closed", "accepted"):
-        out[k].sort(key=lambda f: (f["date"], f["id"]))
+        out[k].sort(key=lambda f: (f["date"], kit_order.natural(f["id"])))
     rows, notes = ranked(reg, recs)
     today = kc.today()
     out["open"] = {"total": len(rows), **{k: sum(1 for r in rows if r["risk_n"] == k) for k in RISKS},

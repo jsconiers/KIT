@@ -18,6 +18,10 @@
 
 Breaking for one side isn't for the other: a new required field breaks whoever sends, a removed one breaks whoever reads. Both are
 said. The list is in the library's operations/ folder.
+
+  kit-interface field NAME PATH [PATH ...] [--json]
+        a retiring field's last user (1.10): followed from the interface through saved mappings, under each new name it gets, into
+        queries, reports, documents, and sample payloads, with the consumers on record. PATH is a file or a folder
 """
 import csv
 import io
@@ -30,6 +34,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_archdocs as ad  # noqa: E402
 import kit_desk as desk  # noqa: E402
+import kit_designtrail  # noqa: E402
 import kit_lost  # noqa: E402
 
 PROG = "kit-interface"
@@ -285,6 +290,13 @@ def compare(a, b):
     return out
 
 
+def touches(use, row):
+    """Whether a change is to the field USE, one inside it, or (when it breaks) what holds it, which is all that's listed when it goes.
+    By whole names: "id" isn't in "customer_id" (1.10)."""
+    u, p = ([x for x in re.split(r"[.\s/]+", re.sub(r"\[\]|<\d+>", "", s.lower())) if x] for s in (use, row[0]))
+    return bool(u) and (any(p[i:i + len(u)] == u for i in range(len(p))) or row[1] == "breaks" and bool(p) and u[:len(p)] == p)
+
+
 def cmd_compare(argv):
     of, as_json = desk.opt(argv, "--of"), desk.flag(argv, "--json")
     if len(argv) != 2:
@@ -299,7 +311,7 @@ def cmd_compare(argv):
         if not mine:
             print(f"Nobody is listed as using {of}: {PROG} consumer \"WHO\" --of \"{of}\"")
         for c in mine:
-            hit = [r for r in rows if r[1] != "new" and (not c["uses"] or any(u.lower() in r[0].lower().replace("[]", "") for u in c["uses"]))]
+            hit = [r for r in rows if r[1] != "new" and (not c["uses"] or any(touches(u, r) for u in c["uses"]))]
             who.append((c["who"], bool(c["uses"]), hit))
     if as_json:
         print(json.dumps({"changes": [dict(zip(("field", "kind", "matters_to", "what"), r)) for r in rows], "consumers": [{"who": w, "touched": sorted({r[0] for r in h})} for w, _u, h in who]}, indent=1, ensure_ascii=False))
@@ -328,11 +340,14 @@ def cmd_consumer(argv):
         desk.save(path, d, PROG)
         print(f"Removed {x['who']}.")
         return 0
-    of, uses = desk.opt(argv, "--of"), desk.opt(argv, "--uses", "")
+    of, uses = desk.opt(argv, "--of"), desk.opt(argv, "--uses")
     who = " ".join(argv).strip()
     if not who or not of:
         raise desk.Fail(f'{PROG} consumer "WHO" --of "INTERFACE" [--uses "order.id, order.total"]')
-    d["rows"] = [r for r in d["rows"] if (r["who"].lower(), r["of"].lower()) != (who.lower(), of.lower())] + [{"who": who[:80], "of": of[:80], "uses": [u.strip() for u in uses.split(",") if u.strip()]}]
+    had = next((r for r in d["rows"] if (r["who"].lower(), r["of"].lower()) == (who.lower(), of.lower())), None)
+    if uses is None:                                       # listed again without --uses: the fields it had stay
+        uses = ", ".join(had["uses"]) if had else ""
+    d["rows"] = [r for r in d["rows"] if r is not had] + [{"who": who[:80], "of": of[:80], "uses": [u.strip() for u in uses.split(",") if u.strip()]}]
     desk.save(path, d, PROG)
     print(f"{who} uses {of}" + (f": {uses}" if uses else "") + ".")
     return 0
@@ -356,4 +371,4 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"compare": cmd_compare, "lost": kit_lost.cmd_lost, "consumer": cmd_consumer, "consumers": cmd_consumers}, cmd_consumers, sys.argv[1:]))
+    sys.exit(desk.run(PROG, __doc__, {"compare": cmd_compare, "lost": kit_lost.cmd_lost, "field": kit_designtrail.cmd_field, "consumer": cmd_consumer, "consumers": cmd_consumers}, cmd_consumers, sys.argv[1:]))

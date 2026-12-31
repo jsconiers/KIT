@@ -162,7 +162,12 @@ def cmd_files(argv):
     if len(argv) > 1 or want.startswith("-"):
         raise desk.Fail("kit-formats files [FORMAT or ENDING] [--check] [--json]")
     if check:
+        if want:
+            raise desk.Fail("--check looks at every format Kit's code names, so it takes no FORMAT")
         bad = problems(install)
+        if as_json:
+            print(json.dumps({"formats_listed": len(table(install)), "all_listed": not bad, "problems": bad}, indent=1, ensure_ascii=False))
+            return 1 if bad else 0
         print("\n".join(bad) if bad else "Every file format Kit's code names is listed.")
         return 1 if bad else 0
     formats, _own, bad = _load(install)

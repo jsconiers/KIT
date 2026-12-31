@@ -108,7 +108,7 @@ def load_manifest():
 def git(repo, *args):
     try:
         r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=30)
-        return r.stdout.strip() if r.returncode == 0 else ""
+        return r.stdout.rstrip() if r.returncode == 0 else ""      # a status line can begin with a space
     except (OSError, subprocess.TimeoutExpired):
         return ""
 
@@ -120,8 +120,15 @@ def code_state(m):
     if vf.is_file():
         ver = vf.read_text(encoding="utf-8").strip()
     changed = 0.0                                   # the newest uncommitted change to the code, if any
-    for ln in git(repo, "status", "--porcelain").splitlines():
-        f = repo / ln[3:].split(" -> ")[-1].strip('"')
+    rows = iter(git(repo, "status", "--porcelain", "-z").split("\0"))      # -z: names with a space or an accent as they are
+    for ln in rows:
+        if not ln:
+            continue
+        if ln[:1] in ("R", "C"):
+            next(rows, None)                        # the name it had before
+        f = repo / ln[3:]
+        while not f.exists() and f != repo:   # taken out: its folder's time says when
+            f = f.parent
         try:
             changed = max(changed, f.stat().st_mtime)
         except OSError:
@@ -397,7 +404,10 @@ def build_one(m, d, version, code, env, bdir):
             if exp and n is not None and not (exp[0] <= n <= exp[1]):
                 res.update(ok=False, error=f"{o} has {n} pages, outside the expected {exp[0]} to {exp[1]}")
     if res["ok"]:
-        res["copied"] = copy_out(m, [pathlib.Path(f) for f in res["files"]], bdir)
+        try:
+            res["copied"] = copy_out(m, [pathlib.Path(f) for f in res["files"]], bdir)
+        except OSError as e:
+            res.update(ok=False, error=f"built, but not copied: {e.filename or ''} ({e.strerror or type(e).__name__})")
     res["notes"] = reminders(m, d, version)
     res["seconds"] = round(time.monotonic() - t0, 1)
     return res
@@ -599,8 +609,11 @@ def doc_status(m):
         if code["version"] and r["version"] != code["version"]:
             why.append(f"built for {r['version']}, the code is {code['version']}")
         if code["commit"] and r.get("commit") and r["commit"] != code["commit"]:
-            n = git(code["repo"], "rev-list", "--count", f"{r['commit']}..HEAD")
-            why.append(f"built from {r['commit']}, {n or '?'} commit(s) behind {code['commit']}")
+            if git(code["repo"], "merge-base", r["commit"], "HEAD").startswith(r["commit"]):
+                n = git(code["repo"], "rev-list", "--count", f"{r['commit']}..HEAD")
+                why.append(f"built from {r['commit']}, {n or '?'} commit(s) behind {code['commit']}")
+            else:
+                why.append(f"built from {r['commit']}, which isn't in the history of {code['commit']}")
         built = dt.datetime.fromisoformat(r["when"]).timestamp() if r.get("when") else 0
         if code["uncommitted"] and code["uncommitted"] > built:
             why.append("the code has uncommitted changes made after this build")

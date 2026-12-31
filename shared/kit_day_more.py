@@ -189,7 +189,7 @@ def weekly(text):
 
 
 def _next(rule, start, count):
-    got = kit_recur.dates(kit_recur.parse(rule), start, start + dt.timedelta(days=7 * 14 * int(kit_recur.parse(rule).get("INTERVAL", "1")) + 14)) or []
+    got = kit_recur.dates(kit_recur.parse(rule), start, start + dt.timedelta(days=7 * max(14, count) * int(kit_recur.parse(rule).get("INTERVAL", "1")) + 14)) or []
     return [d for d in got if d >= start][:count]
 
 

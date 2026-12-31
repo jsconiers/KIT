@@ -37,6 +37,7 @@ import zipfile
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_doctext as dtx  # noqa: E402
 import kit_logs  # noqa: E402
 from kit_diagram import drawio_page_model, parse_style  # noqa: E402
 
@@ -187,7 +188,7 @@ def drawio_measure(models):
                         fs = min(fs, float(m.group(1)) * (4 / 3 if (m.group(2) or "").lower() == "pt" else 1))
                 sizes.append(fs)
                 labels += 1
-    if not sizes or not xs:
+    if not sizes or not xs or max(x2s) <= min(xs):         # no width at all can't be scaled to the page
         return None
     return min(sizes), max(x2s) - min(xs), labels
 
@@ -331,7 +332,10 @@ def docx_figures(path, assume_pt):
         if z.getinfo("word/document.xml").file_size > MAX_XML:
             raise Stop(f"{path.name}: the document part is too large to read")
         rels = rels_of(z, "word/document.xml")
-        root = ET.fromstring(z.read("word/document.xml"))
+        try:
+            root = ET.fromstring(dtx.usual(z.read("word/document.xml")))
+        except (ET.ParseError, zipfile.BadZipFile, zlib.error, RuntimeError) as e:
+            raise Stop(f"{path.name}: its text can't be read ({e})") from None
         body = root.find(W + "body")
         paras = list(body.iter(W + "p")) if body is not None else []
         parent = {c: q for q in root.iter() for c in q}
@@ -397,7 +401,10 @@ def docx_figures(path, assume_pt):
                     caption = para_text(paras[i - 1])   # a caption above it, not the one under the figure before
                 if placed <= 0:
                     continue
-                rec = measure(z.read(member), member.rsplit("/", 1)[-1], placed, assume_pt)
+                try:
+                    rec = measure(z.read(member), member.rsplit("/", 1)[-1], placed, assume_pt)
+                except (zipfile.BadZipFile, zlib.error, OSError):
+                    rec = {"picture": member.rsplit("/", 1)[-1], "placed_in": round(placed / 72, 2), "status": "not measured", "note": "the picture is damaged and can't be read"}
                 rec.update(caption=caption, alt=alt[:120], section=heading)
                 figures.append(rec)
         return figures

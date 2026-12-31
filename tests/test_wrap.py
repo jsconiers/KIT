@@ -47,6 +47,7 @@ shutil.copy(SHARED / "kit_daily.py", kit / ".install/shared/kit_daily.py")
 kitbase.base(kit / ".install/shared")
 shutil.copy(SHARED / "kit_apps.py", kit / ".install/shared/kit_apps.py")
 shutil.copy(SHARED / "kit_queue.py", kit / ".install/shared/kit_queue.py")
+shutil.copy(SHARED / "kit_promisestore.py", kit / ".install/shared/kit_promisestore.py")      # the promises are read through it (1.10)
 shutil.copy(SHARED / "kit_firstten.py", kit / ".install/shared/kit_firstten.py")        # what you left for the morning (1.9.6)
 
 QUEUE = """# Queue
@@ -260,7 +261,7 @@ ok(t["eod-text-personal.txt"].splitlines()[1] == "Nothing today." and t["eod-tex
    "an empty side says Nothing today.")
 
 # ---- 1.8.40: unfinished business at closing time -------------------------------------------------------------
-for m in ("kit_commitments", "kit_cooloff"):
+for m in ("kit_commitments", "kit_promisestore", "kit_cooloff"):
     shutil.copy(SHARED / f"{m}.py", kit / f".install/shared/{m}.py")
 (briefs / "pending-actions.md").write_text(
     "# Pending meeting actions\n\n"

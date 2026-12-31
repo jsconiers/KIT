@@ -75,7 +75,7 @@ class Stop(Exception):
 
 def read(z, name):
     try:
-        return z.read(name)
+        return dtx.usual(z.read(name))
     except KeyError:
         return None
 
@@ -87,7 +87,7 @@ def clip(s, n=160):
 
 def prefix_of(xml, uri):
     """The prefix a part binds to a namespace (Word uses w:, w15:, ... but the file decides)."""
-    m = re.search(r'xmlns:(\w+)="' + re.escape(uri) + '"', xml)
+    m = re.search(r'xmlns:(\w+)="' + re.escape(uri) + '"', dtx.usual(xml.encode("utf-8")).decode("utf-8"))
     return m.group(1) if m else None
 
 
@@ -178,12 +178,13 @@ def strip_word(src, dest, remove_all=False):
         elif name == "word/commentsExtended.xml":
             p15 = prefix_of(x, NS["w15"]) or "w15"
             for p in paras:
-                x = re.sub(rf'<{p15}:commentEx\b[^>]*\b{p15}:paraId="{re.escape(p)}"[^>]*/>', "", x)
+                # one that closes itself, or an empty pair of tags (1.10.0)
+                x = re.sub(rf'<{p15}:commentEx\b[^>]*\b{p15}:paraId="{re.escape(p)}"(?:[^>]*/>|[^>]*>\s*</{p15}:commentEx>)', "", x)
         elif name == "word/commentsIds.xml":
             pc = prefix_of(x, NS["w16cid"]) or "w16cid"
             durable = set()
             for p in paras:
-                m = re.search(rf'<{pc}:commentId\b[^>]*\b{pc}:paraId="{re.escape(p)}"[^>]*/>', x)
+                m = re.search(rf'<{pc}:commentId\b[^>]*\b{pc}:paraId="{re.escape(p)}"(?:[^>]*/>|[^>]*>\s*</{pc}:commentId>)', x)
                 if m:
                     d = re.search(rf'\b{pc}:durableId="([^"]+)"', m.group(0))
                     if d:
@@ -235,21 +236,21 @@ def deck_comments(z):
     authors = {}
     for n in names:
         if re.match(r"ppt/authors\.xml$", n):
-            for a in ET.fromstring(z.read(n)).iter():
+            for a in ET.fromstring(read(z, n)).iter():
                 if a.get("id") and a.get("name"):
                     authors[a.get("id")] = a.get("name")
         if re.match(r"ppt/commentAuthors\.xml$", n):
-            for a in ET.fromstring(z.read(n)).iter(PL + "cmAuthor"):
+            for a in ET.fromstring(read(z, n)).iter(PL + "cmAuthor"):
                 authors[a.get("id")] = a.get("name", "")
     for n in sorted(names):
         if re.match(r"ppt/comments/modernComment_[^/]+\.xml$", n):
-            for cm in ET.fromstring(z.read(n)).iter(P188 + "cm"):
+            for cm in ET.fromstring(read(z, n)).iter(P188 + "cm"):
                 text = " ".join("".join(t.text or "" for t in p.iter(A + "t")) for p in cm.iter(A + "p")).strip()
                 out.append({"id": cm.get("id"), "author": authors.get(cm.get("authorId"), ""),
                             "date": (cm.get("created") or "")[:10], "text": text,
                             "done": cm.get("status") == "resolved", "parent": None, "on": n.rsplit("/", 1)[1]})
         elif re.match(r"ppt/comments/comment\d+\.xml$", n):
-            for cm in ET.fromstring(z.read(n)).iter(PL + "cm"):
+            for cm in ET.fromstring(read(z, n)).iter(PL + "cm"):
                 t = cm.find(PL + "text")
                 out.append({"id": cm.get("idx"), "author": authors.get(cm.get("authorId"), ""),
                             "date": (cm.get("dt") or "")[:10], "text": (t.text or "") if t is not None else "",
@@ -309,7 +310,7 @@ def initials(name):
 
 def latest_documents(project):
     by = {}
-    for f in project.rglob("*"):
+    for f in sorted(project.rglob("*")):
         rel = f.relative_to(project).parts
         if not f.is_file() or f.suffix.lower() not in (".docx", ".pptx") or f.name.startswith(("~$", ".")) or \
                 {x.lower() for x in rel[:-1]} & SKIP_DIRS:
@@ -319,7 +320,7 @@ def latest_documents(project):
         cur = by.get(key)
         if cur is None or (ver, f.stat().st_mtime) > (family(cur)[1], cur.stat().st_mtime):
             by[key] = f
-    return sorted(by.values(), key=lambda f: f.name.lower())
+    return sorted(by.values(), key=lambda f: (f.name.lower(), str(f)))
 
 
 def cellv(s):

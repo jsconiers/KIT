@@ -80,7 +80,8 @@ $KitHome  = Join-Path $env:USERPROFILE "Claude\Agents\kit"
 $WinDir   = Join-Path $KitHome ".install\platform\windows\morning"  # windows runner assets (test-run marker)
 $ShareDir = Join-Path $KitHome ".install\shared\morning"            # shared prompts + config
 $LogDir   = Join-Path $KitHome ".install\logs"                      # OS-neutral run logs
-$Today    = Get-Date -Format "yyyy-MM-dd"
+$Now      = Get-Date                                                # one look at the clock for the day, the weekday, and the hour (1.10)
+$Today    = $Now.ToString("yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)      # the same day whatever calendar Windows shows
 $Log      = Join-Path $LogDir "$Today.log"
 
 New-Item -ItemType Directory -Force -Path $LogDir, (Join-Path $KitHome "briefs"), (Join-Path $KitHome "journal") | Out-Null
@@ -99,7 +100,8 @@ function Write-Log([string]$msg) {
 # The config is shared with the Mac and written as shell assignments (KEY="value"). PowerShell
 # can't source that, so parse KEY=VALUE lines ourselves, stripping optional quotes and comments.
 function Read-Config([string]$path) {
-    $cfg = @{}
+    # A setting's name counts letter for letter, as in the shell and in kit_runconfig (1.10, W20): @{} took skip_days for SKIP_DAYS.
+    $cfg = New-Object System.Collections.Hashtable ([System.StringComparer]::Ordinal)
     if (-not (Test-Path -LiteralPath $path)) { return $cfg }
     foreach ($line in Get-Content -LiteralPath $path -Encoding UTF8) {
         $t = $line.Trim()
@@ -130,6 +132,14 @@ function Cfg([string]$key, [string]$default = "") {
     return $default
 }
 
+# A setting that's a number, or its usual one when it isn't (1.10): the run used to end there, halfway, with nothing sent.
+function CfgInt([string]$key, [int]$default) {
+    $n = 0
+    if ([int]::TryParse((Cfg $key "$default"), [ref]$n)) { return $n }
+    Write-Log "== $(Get-Date) settings: $key isn't a number, so it's $default"
+    return $default
+}
+
 $OwnerName  = Cfg "OWNER_NAME" "the owner"
 $SkipDays   = Cfg "SKIP_DAYS" ""
 $BlockTools = Cfg "BLOCK_TOOLS" ""
@@ -157,6 +167,116 @@ function Resolve-Python {
     return $null
 }
 
+# Run one program with a time limit (the Mac's `perl -e 'alarm ...'`): its output goes to $OutFile (raw
+# bytes, so a tool's UTF-8 stays UTF-8) or to the log, its errors to the log. Returns its exit code, or 124
+# when it was stopped at the limit. Never throws.
+function ConvertTo-ArgString([string[]]$list) {
+    # Start-Process joins its arguments with spaces, so quote each one the way Windows programs split them.
+    ($list | ForEach-Object {
+        $a = "$_"
+        if ($a -ne "" -and $a -notmatch '[\s"]') { $a }
+        else { '"' + (($a -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }
+    }) -join " "
+}
+function Invoke-Timed([string]$Exe, [string[]]$ArgList, [int]$Limit, [string]$OutFile = "") {
+    $tag = [guid]::NewGuid().ToString("N").Substring(0, 8)
+    $out = if ($OutFile -ne "") { $OutFile } else { Join-Path $LogDir ".timed-$PID-$tag.out" }
+    $err = Join-Path $LogDir ".timed-$PID-$tag.err"
+    $code = 1
+    try {
+        $sp = @{ FilePath = $Exe; NoNewWindow = $true; PassThru = $true
+                 RedirectStandardOutput = $out; RedirectStandardError = $err }
+        if ($ArgList.Count -gt 0) { $sp.ArgumentList = (ConvertTo-ArgString $ArgList) }
+        $p = Start-Process @sp
+        $null = $p.Handle   # keeps the exit code readable once it ends (Windows PowerShell 5.1)
+        if ($p.WaitForExit($Limit * 1000)) {
+            $p.WaitForExit()
+            $code = $p.ExitCode
+        } else {
+            if ($IsWindows -or $env:OS -eq "Windows_NT") { & taskkill /PID $p.Id /T /F 2>&1 | Out-Null }
+            else { try { $p.Kill() } catch {} }
+            $what = @($ArgList | Where-Object { "$_" -match '[\\/]' } | Select-Object -First 1)
+            $what = if ($what.Count) { Split-Path -Leaf $what[0] } else { $Exe }
+            Write-Log "== $(Get-Date) $what stopped after $Limit s"
+            $code = 124
+            if ($OutFile -ne "") { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }   # half an answer isn't one (1.10)
+        }
+    } catch {
+        Write-Log "== $(Get-Date) couldn't run ${Exe}: $($_.Exception.Message)"
+    }
+    if ($OutFile -eq "" -and (Test-Path -LiteralPath $out)) {
+        Get-Content -LiteralPath $out -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "$_" }
+        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $err) {
+        Get-Content -LiteralPath $err -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "$_" }
+        Remove-Item -LiteralPath $err -Force -ErrorAction SilentlyContinue
+    }
+    if ($null -eq $code) { $code = 1 }
+    return [int]$code
+}
+# A Kit Python tool, with a time limit (see Invoke-Timed).
+function Invoke-KitPy([string]$Tool, [string[]]$ToolArgs, [int]$Limit, [string]$OutFile = "") {
+    $py = Resolve-Python
+    if ($null -eq $py) { Write-Log "== $(Get-Date) no Python found for $(Split-Path -Leaf $Tool)"; return 1 }
+    return (Invoke-Timed $py.Exe @($py.Args + @($Tool) + $ToolArgs) $Limit $OutFile)
+}
+function Test-NonEmpty([string]$path) {
+    (Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path).Length -gt 0)
+}
+
+# What a run decides is decided in one place for this runner and the Mac's (1.10; shared\kit_runner.py): the settings it goes by, whether it
+# begins, what the budget means for it, and whether a failed try is made again. Get-Decision NAME ARGS asks, and returns the answer (KEY ->
+# value; its notes in $script:Notes), or $null. When that part is missing, breaks, takes over 20 seconds, or says something that isn't an
+# answer, the log says so, and this run goes by its own rules below, which are 1.9.13's, for that and for everything after it.
+$RunnerPy = Join-Path $KitHome ".install\shared\kit_runner.py"
+$ConfigFile = Join-Path $ShareDir "config"
+$script:OwnRules = $false
+$script:Notes = @()
+function Set-OwnRules([string]$which, [string]$why) {   # this run stops asking
+    $script:OwnRules = $true
+    Write-Log "== $(Get-Date) kit_runner.py gave no answer this run can use (${which}: $why), so the $Mode run goes by its own rules, as before 1.10"
+}
+function Get-Decision([string]$which, [string[]]$more) {
+    $script:Notes = @()
+    if ($script:OwnRules) { return $null }
+    if (-not (Test-Path -LiteralPath $RunnerPy)) { Set-OwnRules $which "it isn't there"; return $null }
+    $limit = 20
+    if ("$env:KIT_TEST_DECIDE_LIMIT" -match '^\d+$') { $limit = [int]$env:KIT_TEST_DECIDE_LIMIT }
+    $file = Join-Path $LogDir ".decide-$PID.txt"
+    $code = Invoke-KitPy $RunnerPy (@($which) + $more) $limit $file
+    $got = @()
+    if ($code -eq 0) { $got = @(Get-Content -LiteralPath $file -Encoding UTF8 -ErrorAction SilentlyContinue) }
+    Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    if ($code -ne 0) { Set-OwnRules $which $(if ($code -eq 124) { "it took too long" } else { "exit $code" }); return $null }
+    $answer = New-Object System.Collections.Hashtable ([System.StringComparer]::Ordinal)
+    $whole = $got.Count -ge 2 -and $got[0] -ceq "kit-runner 1 $which" -and $got[$got.Count - 1] -ceq "end $($got.Count - 2)"
+    for ($i = 1; $whole -and $i -lt $got.Count - 1; $i++) {
+        $tab = $got[$i].IndexOf("`t")
+        if ($tab -lt 1) { $whole = $false; break }
+        $k = $got[$i].Substring(0, $tab); $v = $got[$i].Substring($tab + 1)
+        if ($k -ceq "note") { $script:Notes += $v } else { $answer[$k] = $v }
+    }
+    if (-not $whole) { Set-OwnRules $which "that isn't an answer"; return $null }
+    return $answer
+}
+$SetNumbers = @("RUN_TIMEOUT", "RUN_TIMEOUT_WEEKLY", "RUN_TIMEOUT_WORKLIST", "RUN_TIMEOUT_EOD", "RUN_LOCK_WAIT", "RUN_LOCK_STALE", "RETRY_DELAY",
+                "CONNECTION_WAIT", "CONNECTOR_CHECK_TIMEOUT", "CONNECTOR_FAIL_STREAK", "RUN_ALERTS_TIMEOUT", "CALENDAR_CACHE_TIMEOUT", "HOOK_TIMEOUT",
+                "BRIEF_PREP_LIMIT")
+$SetSwitches = @("EOD", "RUN_TOGETHER", "RETRY_ON", "CONNECTION_CHECK", "DEGRADED_MODE", "USAGE_LIMIT_GUARD", "RUN_ALERTS", "OUTLOOK_CHECK",
+                 "CALENDAR_CACHE", "CONNECTOR_CHECK", "RUN_AWAKE", "EOD_MODEL", "QUIET_DAY", "AUDIO_BRIEF", "DEMAND_REFRESH", "TICKET_WATCH", "REG_WATCH")
+$Answer = Get-Decision "settings" @("--platform=windows", "--file=$ConfigFile", "--mode=$Mode")
+if ($null -ne $Answer) {
+    # Every line has to be a setting this runner has, with a value it can have.
+    $odd = @($Answer.Keys | Where-Object { -not (($SetNumbers -ccontains $_ -and $Answer[$_] -match '^[0-9]{1,9}$') -or
+                                                 ($SetSwitches -ccontains $_ -and $Answer[$_] -cin @("on", "off"))) })
+    if ($Answer.Count -eq 0 -or $odd.Count -gt 0) { Set-OwnRules "settings" "a setting it doesn't know" }
+    else {
+        foreach ($k in @($Answer.Keys)) { $Config[$k] = $Answer[$k] }
+        foreach ($k in $script:Notes) { Write-Log "== $(Get-Date) settings: $k" }
+    }
+}
+
 # --- Mode -> prompt + text file --------------------------------------------------------------
 # A run of your own (run.ps1 NAME, lowercase letters, digits, and hyphens) uses its prompt in
 # .install\prompts\prompt-NAME.md; anything else is the morning brief.
@@ -167,16 +287,11 @@ switch -CaseSensitive ($Mode) {
     "journal" { $Prompt = Join-Path $ShareDir "prompt-journal.md"; $TextRel = "briefs\journal-text.txt" }
     "worklist" { $Prompt = Join-Path $ShareDir "prompt-worklist.md"; $TextRel = "briefs\worklist-text.txt" }
     "eod"     {
-        if ((Cfg "EOD" "on") -eq "off") { exit 0 }
         $Prompt = Join-Path $ShareDir "prompt-eod.md"; $TextRel = "briefs\eod-text.txt"
     }
     "replay"  {
         # kit-replay: rerun only what failed in a morning or weekly run; never delivers, never waits for the lock
         $RR = "$env:KIT_REPLAY_RUN"; $RD = "$env:KIT_REPLAY_DATE"
-        if ($RR -notin @("morning", "weekly") -or $RD -notmatch '^\d{4}-\d{2}-\d{2}$') {
-            Write-Log "== $(Get-Date) replay run refused: KIT_REPLAY_RUN and KIT_REPLAY_DATE must be set (kit-replay sets them)"
-            exit 2
-        }
         $Prompt = Join-Path $ShareDir "prompt-replay.md"; $TextRel = "briefs\replay-text.txt"
     }
     default   {
@@ -212,48 +327,70 @@ function Add-Step([string]$step, [string]$status, [string]$detail = "") {
     } catch { }
 }
 
-# ISO day-of-week: 1 = Monday ... 7 = Sunday (matches `date +%u`).
-$dow = [int](Get-Date).DayOfWeek      # Sunday = 0 ... Saturday = 6
-$IsoDow = if ($dow -eq 0) { 7 } else { $dow }
-$Hour = (Get-Date).Hour
-
-# Kill switch: while kit-pause is on, no scheduled run starts (the test-run marker is left alone).
-$PausedFile = Join-Path $KitHome ".install\PAUSED"
-if (Test-Path -LiteralPath $PausedFile) {
-    $why = (Get-Content -LiteralPath $PausedFile -TotalCount 1 -ErrorAction SilentlyContinue)
-    Write-Log "== $(Get-Date) $Mode run skipped: Kit is paused ($why); kit-pause resume to restart"
-    exit 0
-}
-
-# The journal scores a finished session, so it never runs before the close, not even as a test.
-if ($Mode -eq "journal" -and $Hour -lt 16) {
-    Write-Log "== $(Get-Date) journal run skipped: before the close"
-    exit 0
-}
-
-# --- Test-run marker vs. skip-days / once-per-day guards --------------------------------------
+# Whether this run begins (kit_runner.py start): Kit is paused, the run is switched off, a replay that wasn't asked for properly, the journal
+# before the close, a test, a day in SKIP_DAYS, one of its kind done already today, a post-open read once it's stale.
 $TestMarker = Join-Path $WinDir "test-run"
+$PausedFile = Join-Path $KitHome ".install\PAUSED"
 $Test = ""
-if ($Mode -eq "replay") {
-    # a replay is asked for in a session: no test marker, skip days, or once-a-day marker
-} elseif (Test-Path -LiteralPath $TestMarker) {
-    $Test = "[Test] "
-    Remove-Item -LiteralPath $TestMarker -Force -ErrorAction SilentlyContinue
-} else {
-    # Skip the days listed in SKIP_DAYS; the weekly review keeps its own schedule.
-    if ($Mode -ne "weekly" -and $SkipDays.Trim() -ne "") {
-        foreach ($d in ($SkipDays -split '\s+')) {
-            if ($d -ne "" -and $d -eq "$IsoDow") { exit 0 }
-        }
+$Start = ""
+$Answer = Get-Decision "start" @("--platform=windows", "--kit=$KitHome", "--file=$ConfigFile", "--mode=$Mode",
+    "--now=$($Now.ToString('yyyy-MM-ddTHH:mm:ss', [Globalization.CultureInfo]::InvariantCulture))")
+if ($null -ne $Answer) {
+    # An answer that can be true: a skip says why, a test has its marker, and what's done today isn't begun again.
+    $marked = $Mode -ne "replay" -and (Test-Path -LiteralPath $TestMarker)
+    $fits = switch -CaseSensitive ("$($Answer['do'])") {
+        "skip"   { "$($Answer['say'])" -ne "" }
+        "refuse" { $Mode -eq "replay" -and "$($Answer['say'])" -ne "" }
+        "run"    { "$($Answer['test'])" -ceq $(if ($marked) { "yes" } else { "no" }) -and ($marked -or $Mode -eq "replay" -or -not (Test-Path -LiteralPath $Done)) }
+        default  { $false }
     }
-    # One run of each kind a day.
-    if (Test-Path -LiteralPath $Done) { exit 0 }
-    # No post-open read once it's stale.
-    if ($Mode -eq "open" -and $Hour -ge 12) {
-        Write-Log "== $(Get-Date) open run skipped: too late in the day"
+    if ($fits) { $Start = $Answer["do"] } else { Set-OwnRules "start" "it says $($Answer['do']), which can't be right" }
+}
+if ($Start -eq "skip") { Write-Log "== $(Get-Date) $($Answer['say'])"; exit 0 }
+if ($Start -eq "refuse") { Write-Log "== $(Get-Date) $($Answer['say'])"; exit 2 }
+if ($Start -eq "run") {
+    if ($Answer["test"] -eq "yes") { $Test = "[Test] " }
+} else {   # 1.9.13's rules
+    if ($Mode -eq "eod" -and (Cfg "EOD" "on") -eq "off") { exit 0 }
+    if ($Mode -eq "replay" -and ($RR -notin @("morning", "weekly") -or $RD -notmatch '^\d{4}-\d{2}-\d{2}$')) {
+        Write-Log "== $(Get-Date) replay run refused: KIT_REPLAY_RUN and KIT_REPLAY_DATE must be set (kit-replay sets them)"
+        exit 2
+    }
+    $dow = [int]$Now.DayOfWeek      # Sunday = 0 ... Saturday = 6
+    $IsoDow = if ($dow -eq 0) { 7 } else { $dow }      # 1 = Monday ... 7 = Sunday (matches `date +%u`)
+    $Hour = $Now.Hour
+    # Kill switch: while kit-pause is on, no scheduled run starts (the test-run marker is left alone).
+    if (Test-Path -LiteralPath $PausedFile) {
+        $why = (Get-Content -LiteralPath $PausedFile -TotalCount 1 -ErrorAction SilentlyContinue)
+        Write-Log "== $(Get-Date) $Mode run skipped: Kit is paused ($why); kit-pause resume to restart"
         exit 0
     }
+    # The journal scores a finished session, so it never runs before the close, not even as a test.
+    if ($Mode -eq "journal" -and $Hour -lt 16) {
+        Write-Log "== $(Get-Date) journal run skipped: before the close"
+        exit 0
+    }
+    if ($Mode -eq "replay") {
+        # a replay is asked for in a session: no test marker, skip days, or once-a-day marker
+    } elseif (Test-Path -LiteralPath $TestMarker) {
+        $Test = "[Test] "
+    } else {
+        # Skip the days listed in SKIP_DAYS; the weekly review keeps its own schedule.
+        if ($Mode -ne "weekly" -and $SkipDays.Trim() -ne "") {
+            foreach ($d in ($SkipDays -split '\s+')) {
+                if ($d -ne "" -and $d -eq "$IsoDow") { exit 0 }
+            }
+        }
+        # One run of each kind a day.
+        if (Test-Path -LiteralPath $Done) { exit 0 }
+        # No post-open read once it's stale.
+        if ($Mode -eq "open" -and $Hour -ge 12) {
+            Write-Log "== $(Get-Date) open run skipped: too late in the day"
+            exit 0
+        }
+    }
 }
+if ($Test -ne "") { Remove-Item -LiteralPath $TestMarker -Force -ErrorAction SilentlyContinue }
 
 # --- Delivery (shared/deliver.py, with a file fallback) --------------------------------------
 # deliver.py handles every channel (see its header): local notification + dashboard, Outlook
@@ -381,7 +518,7 @@ function Invoke-RunAlerts([string[]]$extra = @()) {
     $py = Resolve-Python
     if ($null -eq $py -or -not (Test-Path -LiteralPath $raPy)) { return }
     try {
-        $limit = [int](Cfg "RUN_ALERTS_TIMEOUT" "60")
+        $limit = (CfgInt "RUN_ALERTS_TIMEOUT" 60)
         $argList = @($py.Args + @("`"$raPy`"", "--kit", "`"$KitHome`"", "--no-dashboard") + $extra)
         $errFile = Join-Path $LogDir ".run-alerts-$PID.err"
         $p = Start-Process -FilePath $py.Exe -ArgumentList $argList -NoNewWindow -PassThru `
@@ -400,62 +537,6 @@ function Invoke-RunAlerts([string[]]$extra = @()) {
     }
 }
 
-# Run one program with a time limit (the Mac's `perl -e 'alarm ...'`): its output goes to $OutFile (raw
-# bytes, so a tool's UTF-8 stays UTF-8) or to the log, its errors to the log. Returns its exit code, or 124
-# when it was stopped at the limit. Never throws.
-function ConvertTo-ArgString([string[]]$list) {
-    # Start-Process joins its arguments with spaces, so quote each one the way Windows programs split them.
-    ($list | ForEach-Object {
-        $a = "$_"
-        if ($a -ne "" -and $a -notmatch '[\s"]') { $a }
-        else { '"' + (($a -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }
-    }) -join " "
-}
-function Invoke-Timed([string]$Exe, [string[]]$ArgList, [int]$Limit, [string]$OutFile = "") {
-    $tag = [guid]::NewGuid().ToString("N").Substring(0, 8)
-    $out = if ($OutFile -ne "") { $OutFile } else { Join-Path $LogDir ".timed-$PID-$tag.out" }
-    $err = Join-Path $LogDir ".timed-$PID-$tag.err"
-    $code = 1
-    try {
-        $sp = @{ FilePath = $Exe; NoNewWindow = $true; PassThru = $true
-                 RedirectStandardOutput = $out; RedirectStandardError = $err }
-        if ($ArgList.Count -gt 0) { $sp.ArgumentList = (ConvertTo-ArgString $ArgList) }
-        $p = Start-Process @sp
-        $null = $p.Handle   # keeps the exit code readable once it ends (Windows PowerShell 5.1)
-        if ($p.WaitForExit($Limit * 1000)) {
-            $p.WaitForExit()
-            $code = $p.ExitCode
-        } else {
-            if ($IsWindows -or $env:OS -eq "Windows_NT") { & taskkill /PID $p.Id /T /F 2>&1 | Out-Null }
-            else { try { $p.Kill() } catch {} }
-            $what = @($ArgList | Where-Object { "$_" -match '[\\/]' } | Select-Object -First 1)
-            $what = if ($what.Count) { Split-Path -Leaf $what[0] } else { $Exe }
-            Write-Log "== $(Get-Date) $what stopped after $Limit s"
-            $code = 124
-        }
-    } catch {
-        Write-Log "== $(Get-Date) couldn't run ${Exe}: $($_.Exception.Message)"
-    }
-    if ($OutFile -eq "" -and (Test-Path -LiteralPath $out)) {
-        Get-Content -LiteralPath $out -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "$_" }
-        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
-    }
-    if (Test-Path -LiteralPath $err) {
-        Get-Content -LiteralPath $err -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "$_" }
-        Remove-Item -LiteralPath $err -Force -ErrorAction SilentlyContinue
-    }
-    if ($null -eq $code) { $code = 1 }
-    return [int]$code
-}
-# A Kit Python tool, with a time limit (see Invoke-Timed).
-function Invoke-KitPy([string]$Tool, [string[]]$ToolArgs, [int]$Limit, [string]$OutFile = "") {
-    $py = Resolve-Python
-    if ($null -eq $py) { Write-Log "== $(Get-Date) no Python found for $(Split-Path -Leaf $Tool)"; return 1 }
-    return (Invoke-Timed $py.Exe @($py.Args + @($Tool) + $ToolArgs) $Limit $OutFile)
-}
-function Test-NonEmpty([string]$path) {
-    (Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path).Length -gt 0)
-}
 # The runner's own steps for the morning brief and the weekly review, each recording its outcome (Add-Step). A
 # replay (kit-replay) reruns the same functions; it never adds to-dos (dates and renewals run without --queue).
 function Invoke-StepHealth {
@@ -531,9 +612,14 @@ function Save-History {
     # Save the day's changes to Kit's private local history (never pushed), then refresh the dashboard.
     if (Test-Path -LiteralPath (Join-Path $KitHome ".git")) {
         try {
-            & git -C $KitHome add -A 2>&1 | Out-Null
+            $why = @(& git -C $KitHome add -A 2>&1)
+            $grc = $LASTEXITCODE
             $msg = if ($Mode -eq "replay") { "auto: replay of the $RR run $RD" } else { "auto: $Mode run $Today" }
-            & git -C $KitHome commit -qm $msg 2>&1 | Out-Null
+            if ($grc -eq 0) {
+                & git -C $KitHome diff --cached --quiet 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) { $why = @(& git -C $KitHome commit -qm $msg 2>&1); $grc = $LASTEXITCODE }
+            }
+            if ($grc -ne 0) { Write-Log "== $(Get-Date) the day's changes weren't saved to Kit's history: $(($why -join ' ').Trim())" }
         } catch { Write-Log "== git auto-commit skipped: $($_.Exception.Message)" }
     }
     $dashboard = Join-Path $KitHome ".install\shared\dashboard.py"
@@ -551,7 +637,7 @@ $kitWrap = Join-Path $KitHome ".install\shared\bin\kit-wrap"
 if ($Mode -eq "eod" -and (Cfg "EOD_MODEL" "off") -ne "on" -and (Test-Path -LiteralPath $kitWrap)) {
     Write-Log "== $(Get-Date) start eod (kit-wrap, no model) $Test"
     Clear-Text
-    $rc = Invoke-KitPy $kitWrap @("--write") ([int](Cfg "RUN_TIMEOUT_EOD" "300"))
+    $rc = Invoke-KitPy $kitWrap @("--write") ((CfgInt "RUN_TIMEOUT_EOD" 300))
     if ($rc -eq 0 -and (Test-NonEmpty $Text)) {
         if (Send-Brief $Text) {
             if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
@@ -577,16 +663,46 @@ if ($Mode -eq "eod" -and (Cfg "EOD_MODEL" "off") -ne "on" -and (Test-Path -Liter
 # Budget guard (kit-cost): at the stop level only the essential runs go ahead; the others skip, with
 # one notice a day. Without a budget, or without kit-cost, every run goes ahead.
 $CostLevel = "ok"; $CostPct = ""
+$BudgetDo = "run"; $BudgetSay = ""; $BudgetWhy = ""; $BudgetDegrade = ""
 $kitCost = Join-Path $KitHome ".install\shared\bin\kit-cost"
 $pyc = Resolve-Python
 if ($null -ne $pyc -and (Test-Path -LiteralPath $kitCost)) {
-    $costLine = (& $pyc.Exe @($pyc.Args + @($kitCost, "check", "--mode", $Mode)) 2>$null | Select-Object -First 1)
+    $costOut = @(& $pyc.Exe @($pyc.Args + @($kitCost, "check", "--mode", $Mode)) 2>$null)      # all of it, or its exit code is never known (1.10)
     $costRc = $LASTEXITCODE
-    $costKnown = $false
-    if ($costLine) {
-        $parts = "$costLine" -split ' '
-        if ($parts[0] -in @("ok", "warn", "stop")) { $CostLevel = $parts[0]; $costKnown = $true }
+    $costLine = "$($costOut | Select-Object -First 1)"
+    $costSaid = "$(($costLine -split ' ')[0])"
+    $costKnown = $costSaid -cin @("ok", "warn", "stop")
+    $ask = @("--platform=windows", "--kit=$KitHome", "--file=$ConfigFile", "--mode=$Mode", "--for=$EssMode", "--line=$costLine", "--code=$costRc")
+    if ($Resend) { $ask += "--resend" }
+    $Answer = Get-Decision "budget" $ask
+    if ($null -ne $Answer) {
+        # An answer that can be true: only the stop level skips a run or takes the model from it, and a skip says why.
+        $lv = "$($Answer['level'])"
+        $fits = $lv -ceq $(if ($costKnown) { $costSaid } else { "ok" }) -and "$($Answer['known'])" -ceq $(if ($costKnown) { "yes" } else { "no" })
+        if ($fits) {
+            $fits = switch -CaseSensitive ("$($Answer['do'])") {
+                "run"   { "$($Answer['degrade'])" -eq "" -or $lv -eq "stop" }
+                "skip"  { $lv -eq "stop" -and -not $Resend -and "$($Answer['say'])" -ne "" -and "$($Answer['why'])" -ne "" }
+                default { $false }
+            }
+        }
+        if (-not $fits) { Set-OwnRules "budget" "it says $lv and $($Answer['do']), which can't be right"; $Answer = $null }
+    }
+    if ($null -ne $Answer) {
+        $CostLevel = $Answer["level"]; $CostPct = "$($Answer['pct'])"
+        $BudgetDo = $Answer["do"]; $BudgetSay = "$($Answer['say'])"; $BudgetWhy = "$($Answer['why'])"; $BudgetDegrade = "$($Answer['degrade'])"
+    } else {   # 1.9.13's rules
+        if ($costKnown) { $CostLevel = $costSaid }
+        $parts = $costLine -split ' '
         if ($parts.Count -gt 1) { $CostPct = $parts[1].TrimEnd(';') }
+        $essential = (Cfg "COST_ESSENTIAL_MODES" "morning") -split '\s+'
+        if (-not $Resend -and $CostLevel -eq "stop" -and $essential -notcontains $EssMode) {
+            $BudgetDo = "skip"; $BudgetWhy = "$CostPct of the monthly budget used"
+            $BudgetSay = "$Mode run skipped: $BudgetWhy (stop at $(Cfg 'COST_STOP_PCT' '95')%)"
+        } elseif ($EssMode -eq "morning" -and $CostLevel -eq "stop" -and (Cfg "DEGRADED_MODE" "on") -ne "off" -and
+                  (Test-Path -LiteralPath (Join-Path $KitHome ".install\shared\bin\kit-degraded"))) {
+            $BudgetDegrade = "$CostPct of this month's budget is used (stop at $(Cfg 'COST_STOP_PCT' '95')%)"
+        }
     }
     if (-not $costKnown) {
         # 1.9.10 (review of 27-Dec-2026, No. 41): a budget check that gives no answer isn't a budget that's fine. The run goes
@@ -600,10 +716,9 @@ if ($null -ne $pyc -and (Test-Path -LiteralPath $kitCost)) {
             if (Send-NoticeOnce $checkNote) { New-Item -ItemType File -Force -Path $checkMark | Out-Null }
         }
     }
-    $essential = (Cfg "COST_ESSENTIAL_MODES" "morning") -split '\s+'
-    if (-not $Resend -and $CostLevel -eq "stop" -and $essential -notcontains $EssMode) {
-        Write-Log "== $(Get-Date) $Mode run skipped: $CostPct of the monthly budget used (stop at $(Cfg 'COST_STOP_PCT' '95')%)"
-        Add-Step $SelfStep "skipped" "$CostPct of the monthly budget used"
+    if ($BudgetDo -eq "skip") {
+        Write-Log "== $(Get-Date) $BudgetSay"
+        Add-Step $SelfStep "skipped" $BudgetWhy
         $noticeMark = Join-Path $LogDir "$Today.cost-notice"
         if ($Mode -ne "replay" -and -not (Test-Path -LiteralPath $noticeMark)) {
             $notice = Join-Path $LogDir "cost-notice.txt"
@@ -653,9 +768,7 @@ if (-not $Resend -and $LimitGuard -and $null -ne $pyc -and (Test-Path -LiteralPa
 
 # Degraded mode: at the stop level the morning brief is written from Kit's files, with no model call.
 $DegradedReason = $LimitReason
-if ($DegradedReason -eq "" -and $EssMode -eq "morning" -and $CostLevel -eq "stop" -and $DegradedOn -and (Test-Path -LiteralPath $kitDegraded)) {
-    $DegradedReason = "$CostPct of this month's budget is used (stop at $(Cfg 'COST_STOP_PCT' '95')%)"
-}
+if ($DegradedReason -eq "") { $DegradedReason = $BudgetDegrade }
 
 # The end of every model run (and of a morning run the lock skipped): the degraded brief if no text was
 # written, delivery or a failure notice, the alerts, and Kit's private history. A function, so the lock's
@@ -875,8 +988,8 @@ if ((Cfg "RUN_TOGETHER" "on") -ne "off") {
 }
 $LockGuard = Join-Path $LogDir ".run.lock.guard"
 $LockToken = "$PID.$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()).$(Get-Random)"
-$LockWait = if ($Mode -eq "replay") { 0 } else { [int](Cfg "RUN_LOCK_WAIT" "1800") }
-$LockStale = [int](Cfg "RUN_LOCK_STALE" "10800")
+$LockWait = if ($Mode -eq "replay") { 0 } else { (CfgInt "RUN_LOCK_WAIT" 1800) }
+$LockStale = (CfgInt "RUN_LOCK_STALE" 10800)
 $OwnLock = $false
 $waited = 0
 $LockReason = ""
@@ -896,12 +1009,16 @@ function Test-LockStale {
     $hp = 0
     if (-not [int]::TryParse($holder, [ref]$hp)) { return $true }
     if (-not (Get-Process -Id $hp -ErrorAction SilentlyContinue)) { return $true }   # the run that held it is gone
-    if (($now - $started) -gt $LockStale) { return $true }
-    # Its number is another program's now (1.9.7): one that started after the run took the lock, by kit_runs' count, which
-    # kit-tasks and the missed-run check use too. Any doubt, or no python, and the lock stays.
     $runsPy = Join-Path $KitHome ".install\shared\kit_runs.py"
     $rpy = Resolve-Python
-    if ($null -ne $rpy -and (Test-Path -LiteralPath $runsPy)) {
+    $ask = $null -ne $rpy -and (Test-Path -LiteralPath $runsPy)
+    if (($now - $started) -gt $LockStale) {      # old by the clock, which may have been put forward (1.10): kept while the run itself is plainly going
+        if ($ask) { try { & $rpy.Exe @($rpy.Args + @($runsPy, "held", $LockDir)) 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { return $false } } catch { } }
+        return $true
+    }
+    # Its number is another program's now (1.9.7): one that started after the run took the lock, by kit_runs' count, which
+    # kit-tasks and the missed-run check use too. Any doubt, or no python, and the lock stays.
+    if ($ask) {
         try { & $rpy.Exe @($rpy.Args + @($runsPy, "reused", $LockDir)) 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { return $true } } catch { }
     }
     return $false
@@ -942,12 +1059,17 @@ function Enter-RunLock {   # under the guard: take a lock if no run going shares
     }
     $script:LockDir = $mine
     try { $null = New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop } catch { return $false }
-    Set-Content -LiteralPath (Join-Path $LockDir "shares") -Value ($Shares -join " ") -Encoding ASCII
-    Set-Content -LiteralPath (Join-Path $LockDir "token") -Value $LockToken -Encoding ASCII
-    Set-Content -LiteralPath (Join-Path $LockDir "pid") -Value $PID -Encoding ASCII
-    Set-Content -LiteralPath (Join-Path $LockDir "mode") -Value $Mode -Encoding ASCII
-    Set-Content -LiteralPath (Join-Path $LockDir "started") -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Encoding ASCII
-    Set-Content -LiteralPath (Join-Path $LockDir "run") -Value $env:KIT_RUN_ID -Encoding ASCII
+    try {      # a lock with no number or token in it would be cleared under this run, or never let go (1.10)
+        Set-Content -LiteralPath (Join-Path $LockDir "shares") -Value ($Shares -join " ") -Encoding ASCII -ErrorAction Stop
+        Set-Content -LiteralPath (Join-Path $LockDir "token") -Value $LockToken -Encoding ASCII -ErrorAction Stop
+        Set-Content -LiteralPath (Join-Path $LockDir "pid") -Value $PID -Encoding ASCII -ErrorAction Stop
+        Set-Content -LiteralPath (Join-Path $LockDir "mode") -Value $Mode -Encoding ASCII -ErrorAction Stop
+        Set-Content -LiteralPath (Join-Path $LockDir "started") -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Encoding ASCII -ErrorAction Stop
+        Set-Content -LiteralPath (Join-Path $LockDir "run") -Value $env:KIT_RUN_ID -Encoding ASCII -ErrorAction Stop
+    } catch {
+        Remove-Item -LiteralPath $LockDir -Recurse -Force -ErrorAction SilentlyContinue
+        return $false
+    }
     return $true
 }
 function Exit-RunLock {   # under the guard: remove the lock only while it's this run's
@@ -1011,6 +1133,7 @@ if ($OwnLock) {
     exit 0
 }
 # From here on the lock is this run's; the finally at the end releases it.
+$Ending = $false; $rc = 0; $TimedOut = $false; $Degraded = $false; $Timeout = 0; $TimeoutKey = "RUN_TIMEOUT"
 try {
 # kit-replay --resend: redo only the delivery of a run whose delivery failed, from the text it kept
 # (briefs\unsent-RUN.txt, with its work and personal versions beside it), through deliver.py (with the file
@@ -1054,14 +1177,19 @@ if ($Resend) {
             $ok = Invoke-FileFallback "$message" "resend: channels '$Delivery' unavailable"
         }
         if ($ok) {
-            Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$RR.receipt.json") -Force -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath $keptJob -Force -ErrorAction SilentlyContinue
-            if (Test-Path -LiteralPath $u) { Move-Item -LiteralPath $u -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD.txt") -Force }
-            foreach ($side in @("work", "personal")) {
-                $su = Join-Path $KitHome "briefs\unsent-$RR-$side.txt"
+            # The texts first, then the record of which side went (1.10): one that can't be moved keeps its record, and is said.
+            $stuck = @()
+            foreach ($side in @("", "-work", "-personal")) {
+                $su = Join-Path $KitHome "briefs\unsent-$RR$side.txt"
                 if (Test-Path -LiteralPath $su) {
-                    Move-Item -LiteralPath $su -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD-$side.txt") -Force
+                    Move-Item -LiteralPath $su -Destination (Join-Path $KitHome "briefs\resent-$RR-$RD$side.txt") -Force -ErrorAction SilentlyContinue
+                    if (Test-Path -LiteralPath $su) { $stuck += "unsent-$RR$side.txt" }
                 }
+            }
+            if ($stuck.Count -gt 0) { Write-Log "== resent, but still in briefs: $($stuck -join ', ') (open in another program?). It went: delete it, or it can be sent again" }
+            else {
+                Remove-Item -LiteralPath (Join-Path $KitHome "briefs\unsent-$RR.receipt.json") -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath $keptJob -Force -ErrorAction SilentlyContinue
             }
             Add-Step "delivery" "delivered" "resent by kit-replay"
             Write-Log "== resent"
@@ -1210,7 +1338,7 @@ if ($Mode -eq "replay") {
         }
     }
     $rc = 0; $TimedOut = $false; $Timeout = 0
-    if ("$env:KIT_REPLAY_MODEL".Trim() -eq "") { Complete-Run; exit 0 }
+    if ("$env:KIT_REPLAY_MODEL".Trim() -eq "") { $Ending = $true; Complete-Run; exit 0 }
 }
 # Build the prompt (substitute {{OWNER}}) and the claude argument list.
 $promptText = (Get-Content -LiteralPath $Prompt -Raw) -replace '\{\{OWNER\}\}', $OwnerName
@@ -1232,6 +1360,12 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
     $retention = Join-Path $KitHome ".install\shared\bin\kit-retention"
     if ($null -ne $pyc -and (Test-Path -LiteralPath $retention)) {
         $holds = ((& $pyc.Exe @($pyc.Args + @($retention, "holds", "--brief")) 2>$null) -join " ").Trim()
+        $hrc = $LASTEXITCODE
+        if ($hrc -ne 0) {      # it read as none in force (1.10)
+            Write-Log "== $(Get-Date) ${Mode}: the legal holds couldn't be read (kit-retention holds, exit $hrc); the brief says so"
+            $promptText += "`n`nLegal holds: they couldn't be read before this run. Put this line, as written, near the top of the brief: `"Legal holds: couldn't be checked today; run kit-retention holds.`" Don't say there are none."
+            $holds = ""
+        }
         if ($holds -ne "") {
             $promptText += "`n`nActive legal holds (nothing in these projects may be deleted, moved, or rewritten; list them in a `"Legal holds`" section near the top of the brief, by project name only): $holds"
         }
@@ -1294,9 +1428,9 @@ if ($CostLevel -eq "warn" -or $CostLevel -eq "stop") {
 }
 # Time limit for this run, in seconds. The weekly review does the most, so it gets longer.
 $Timeout = switch ($RecMode) {
-    "weekly"   { [int](Cfg "RUN_TIMEOUT_WEEKLY" "3000") }
-    "worklist" { [int](Cfg "RUN_TIMEOUT_WORKLIST" "900") }
-    default    { [int](Cfg "RUN_TIMEOUT" "1200") }
+    "weekly"   { (CfgInt "RUN_TIMEOUT_WEEKLY" 3000) }
+    "worklist" { (CfgInt "RUN_TIMEOUT_WORKLIST" 900) }
+    default    { (CfgInt "RUN_TIMEOUT" 1200) }
 }
 # The setting that applies, for the failure notice.
 $TimeoutKey = switch ($RecMode) { "weekly" { "RUN_TIMEOUT_WEEKLY" } "worklist" { "RUN_TIMEOUT_WORKLIST" } default { "RUN_TIMEOUT" } }
@@ -1516,7 +1650,8 @@ function Invoke-ClaudeOnce {
     # A usage-limit failure is recorded so the next runs stand down instead of failing in turn.
     $isErr = (Test-Path -LiteralPath $RunOut) -and ((Get-Content -LiteralPath $RunOut -Raw -ErrorAction SilentlyContinue) -match '"is_error":\s*true')
     if ($LimitGuard -and $null -ne $pyc -and (Test-Path -LiteralPath $kitLimits) -and -not $script:TimedOut -and ($rc -ne 0 -or $isErr)) {
-        $hit = "$(& $pyc.Exe @($pyc.Args + @($kitLimits, 'detect', '--source', $Mode, $RunErr, $RunOut)) 2>$null | Select-Object -First 1)"
+        $hits = @(& $pyc.Exe @($pyc.Args + @($kitLimits, 'detect', '--source', $Mode, $RunErr, $RunOut)) 2>$null)      # all of it, or its exit code is never known (1.10)
+        $hit = "$($hits | Select-Object -First 1)"
         if ($LASTEXITCODE -eq 0 -and $hit -ne "") {
             Write-Log "== $(Get-Date) ${Mode}: Claude usage limit reached ($hit); later runs stand down until it resets"
             $script:LimitReason = "Claude usage limit reached; access returns $(Get-LimitWhen)"
@@ -1537,6 +1672,22 @@ function Get-TransientReason {
         $m = [regex]::Match($blob, "(?i)$p")
         if ($m.Success) { return $m.Value.Trim() }
     }
+    return ""
+}
+
+function Get-RetryReason {   # why the run is tried once more, or "" (kit_runner.py retry). Never one that ended well, whatever is said (1.10, as on the Mac)
+    $may = $script:rc -ne 0 -and -not $script:TimedOut -and -not (Test-NonEmpty $Text)
+    $ask = @("--platform=windows", "--file=$ConfigFile", "--code=$($script:rc)")
+    if ($script:TimedOut) { $ask += "--timed-out" }
+    if (Test-NonEmpty $Text) { $ask += "--text" }
+    if ($script:LimitReason -ne "") { $ask += "--limited" }
+    $a = Get-Decision "retry" ($ask + @($RunErr, $RunOut))
+    if ($null -ne $a) {
+        if ($a["do"] -ceq "no") { return "" }
+        if ($a["do"] -ceq "retry" -and $may -and "$($a['why'])" -ne "") { return $a["why"] }
+        Set-OwnRules "retry" "it says $($a['do']), which can't be right"
+    }
+    if ($may -and (Cfg "RETRY_ON" "on") -ne "off") { return (Get-TransientReason) }      # 1.9.13's rules
     return ""
 }
 
@@ -1572,7 +1723,7 @@ function Get-ProbeProxy([string]$url) {
 $Offline = $false
 if ($DegradedReason -eq "" -and (Cfg "CONNECTION_CHECK" "on") -ne "off") {
     $netWait = 0
-    $netLimit = [int](Cfg "CONNECTION_WAIT" "300")
+    $netLimit = (CfgInt "CONNECTION_WAIT" 300)
     $netUrl = Cfg "CONNECTION_URL" ""
     if ($netUrl -eq "") { $netUrl = if ($env:ANTHROPIC_BASE_URL) { $env:ANTHROPIC_BASE_URL } else { "https://api.anthropic.com" } }
     # Windows PowerShell 5.1 may offer only old TLS versions by default; the API needs TLS 1.2.
@@ -1604,14 +1755,11 @@ if ($DegradedReason -ne "") {
     Write-Log "== $(Get-Date) ${Mode}: no model run ($DegradedReason); writing a degraded brief"
 } else {
 Invoke-ClaudeOnce
-$hasText1 = (Test-Path -LiteralPath $Text) -and ((Get-Item -LiteralPath $Text).Length -gt 0)
-if (-not $script:TimedOut -and -not $hasText1 -and (Cfg "RETRY_ON" "on") -ne "off") {
-    $why = Get-TransientReason
-    if ($why -ne "") {
-        Write-Log "== $(Get-Date) retrying $Mode after transient failure ($why)"
-        Start-Sleep -Seconds ([int](Cfg "RETRY_DELAY" "120"))
-        Invoke-ClaudeOnce
-    }
+$why = Get-RetryReason
+if ($why -ne "") {
+    Write-Log "== $(Get-Date) retrying $Mode after transient failure ($why)"
+    Start-Sleep -Seconds ([math]::Max(0, (CfgInt "RETRY_DELAY" 120)))
+    Invoke-ClaudeOnce
 }
 }
 Remove-Item -LiteralPath $RunOut, $RunErr -Force -ErrorAction SilentlyContinue
@@ -1628,6 +1776,7 @@ if ($null -ne $pyc -and (Test-Path -LiteralPath $kitLimits)) {
 
 Write-Log "== $(Get-Date) end $Mode rc=$rc"
 
+$Ending = $true
 Complete-Run
 
 # A trial week (1.9.13; kit-preview version): the day's comparison, last of all, once the brief went. The run's lock is let go first, so
@@ -1638,6 +1787,15 @@ if ($Mode -eq "morning" -and $Test -eq "" -and (Test-Path -LiteralPath $Done) -a
     if ($OwnLock) { $null = Invoke-LockGuarded { Exit-RunLock }; $OwnLock = $false }
     [void](Invoke-KitPy (Join-Path $KitHome ".install\shared\bin\kit-preview") @("version", "run") 420)
 }
+} catch {
+    # A fault of the runner's own used to end the run here with nothing said (1.10). It's logged, and the run ends as a failed one does: the
+    # brief from Kit's files, or a notice. Nothing is sent twice: once a run has begun to end, only the log is told.
+    Write-Log "== $(Get-Date) ${Mode}: the runner stopped on a fault of its own: $($_.Exception.Message) ($($_.InvocationInfo.ScriptLineNumber))"
+    if (-not $Ending -and -not $Resend) {
+        $Ending = $true; $rc = 1
+        Write-Log "== $(Get-Date) end $Mode rc=$rc"
+        try { Complete-Run } catch { Write-Log "== $(Get-Date) ${Mode}: and it couldn't finish: $($_.Exception.Message)" }
+    }
 } finally {
     # Release the lock only if this run took it, and only while it's still this run's.
     if ($OwnLock) { $null = Invoke-LockGuarded { Exit-RunLock } }

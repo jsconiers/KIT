@@ -35,6 +35,9 @@ import os
 import sys
 from datetime import datetime, timedelta
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared"))
+import kit_slots  # noqa: E402 - what's left free, by the one set of rules (1.10)
+
 # ---------------------------------------------------------------------------
 # Outlook / COM enum constants (so we don't depend on win32com.client.constants,
 # which is only populated after a makepy type-library build).
@@ -438,11 +441,11 @@ def event_entry_id(e):
             return ""
 
 
-def attendee_count(e):
+def attendee_count(e, unknown=0):
     try:
         return int(e.Recipients.Count)
     except Exception:
-        return 0
+        return unknown
 
 
 def is_all_day(e):
@@ -539,7 +542,11 @@ def find_event(ns, id_str, exclude_names):
             continue
     if hit is None:
         fail("Event not found. Run kitcal events again for a fresh id.")
-    if attendee_count(hit) > 0:
+    people = attendee_count(hit, None)
+    if people is None:                       # not known isn't nobody (1.10)
+        fail("Outlook didn't say whether that event has attendees, so it wasn't changed. "
+             "Try again, or change it in Calendar yourself.")
+    if people > 0:
         fail("That event has attendees, so changing it would notify them. "
              "Change it in Calendar yourself.")
     try:
@@ -641,23 +648,8 @@ def cmd_free(ns, args, default_calendar, exclude_names):
         if s is None or en is None:
             continue
         busy.append((max(s, win_start), min(en, win_end)))
-    busy.sort(key=lambda b: b[0])
-
-    merged = []
-    for b in busy:
-        if merged and b[0] <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], b[1]))
-        else:
-            merged.append((b[0], b[1]))
-
-    open_slots = []
-    cursor = win_start
-    for b in merged:
-        if b[0] > cursor:
-            open_slots.append({"from": show(cursor), "to": show(b[0])})
-        cursor = max(cursor, b[1])
-    if cursor < win_end:
-        open_slots.append({"from": show(cursor), "to": show(win_end)})
+    merged = kit_slots.merged(busy)
+    open_slots = [{"from": show(s), "to": show(e)} for s, e in kit_slots.without([(win_start, win_end)], busy)]
 
     emit({
         "date": d,
@@ -670,6 +662,12 @@ def cmd_add(ns, args, default_calendar, exclude_names):
     title = args.opt("title")
     if not title:
         fail("add needs --title.")
+    alert = args.opt("alert")
+    if alert is not None:                    # an alert it couldn't read was left off without a word (1.10)
+        try:
+            alert = int(float(alert))
+        except (ValueError, OverflowError):
+            fail("--alert is a number of minutes, like 15.")
     target = calendar_named(ns, args.opt("cal"), default_calendar, exclude_names)
     ensure_writable(target, target.Name)
     try:
@@ -697,11 +695,10 @@ def cmd_add(ns, args, default_calendar, exclude_names):
     notes = args.opt("notes")
     if notes is not None:
         appt.Body = notes
-    alert = args.opt("alert")
     if alert is not None:
         try:
             appt.ReminderSet = True
-            appt.ReminderMinutesBeforeStart = int(float(alert))
+            appt.ReminderMinutesBeforeStart = alert
         except Exception:
             pass
 
@@ -722,6 +719,8 @@ def cmd_move(ns, args, default_calendar, exclude_names):
     start = moment(args.opt("start"))
     end_arg = args.opt("end")
     end = moment(end_arg) if end_arg is not None else (start + length)
+    if end_arg is not None and end <= start:
+        fail("--end has to be after --start.")
     e.Start = start
     e.End = end
     try:

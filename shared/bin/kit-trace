@@ -35,6 +35,13 @@ column in the IA's table); then a conservative keyword match, marked "(inferred)
 check. It flags requirements not addressed in the GDS, addressed but untested, tested but with no
 change step, and test cases with no requirement. Read-only unless --write; it never overwrites a
 matrix without --force, and it never calls an outside service.
+
+One example followed through a design (1.10), with made-up values only:
+  kit-trace example add "NAME" --design FILE --input "TEXT" --expect "TEXT" --rests "WORDS, WORDS"
+        what goes in, what should come out, and the words of the rules it rests on
+  kit-trace example "NAME" --design FILE [--expect "TEXT" | --same]
+        which of those rules a later version changed; the new answer is yours to give, and nothing is kept without it
+  kit-trace example ["NAME"]                the examples, or one through every version
 """
 import argparse
 import json
@@ -50,6 +57,7 @@ import kit_mdtable  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_xlsx  # noqa: E402  (shared/kit_xlsx.py: standard library only)
 import kit_day  # noqa: E402
+import kit_doctext as dtx  # noqa: E402
 
 REQ_PREFIXES = ["REQ", "FR", "NFR", "BR"]
 TEST_RX = re.compile(r"(?<![A-Za-z0-9])(TC|TEST|UAT|SIT)[-_]?(\d+(?:\.\d+)*)(?![A-Za-z0-9])")
@@ -79,7 +87,7 @@ def docx_lines(path):
         info = z.getinfo("word/document.xml")
         if info.file_size > MAX_DOCX_XML:
             raise ValueError("document.xml is too large to read")
-        root = ET.fromstring(z.read(info))
+        root = ET.fromstring(dtx.usual(z.read(info)))
     body = root.find(f"{W}body")
     out = []
 
@@ -376,7 +384,11 @@ def units(doc, kind):
             continue
         if kind != "test" and any(m[0] == label for m in merged):
             sec = doc.sec[i][1]
-            label = f"{label} ({clean(sec, 40)})"
+            label = base = f"{label} ({clean(sec, 40)})"
+            k = 1
+            while any(m[0] == label for m in merged):
+                k += 1
+                label = f"{base} #{k}"
         entry = [label, text, i]
         seen[label] = entry
         merged.append(entry)
@@ -441,8 +453,11 @@ def trace_poc(docs, reqs, req_rx):
 # ---------- finding the files ----------
 
 def version(p):
-    m = re.search(r"v(\d+(?:\.\d+)?)", p.stem.lower())
-    return (float(m.group(1)) if m else 0.0, p.stat().st_mtime)
+    m = re.search(r"v(\d+(?:\.\d+)*)", p.stem.lower())
+    parts = [int(x) for x in m.group(1).split(".")] if m else [0]
+    while len(parts) > 1 and not parts[-1]:                # v2.0 is v2
+        parts.pop()
+    return (tuple(parts), p.stat().st_mtime)               # 1.10 comes after 1.9
 
 
 def classify(p):
@@ -465,8 +480,8 @@ def classify(p):
 def discover(folder):
     found = {}
     for dirpath, dirnames, files in os.walk(folder):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d != "traceability"]
-        for f in files:
+        dirnames[:] = [d for d in sorted(dirnames) if not d.startswith(".") and d != "traceability"]
+        for f in sorted(files):
             p = pathlib.Path(dirpath) / f
             if p.suffix.lower() not in (".md", ".markdown", ".txt", ".docx") or f.startswith("."):
                 continue
@@ -720,6 +735,10 @@ def as_xlsx(res, dest):
 
 
 def main(argv):
+    if argv[:1] == ["example"]:               # 1.10: one example followed through a design
+        import kit_designtrail
+        import kit_desk
+        return kit_desk.call("kit-trace", kit_designtrail.cmd_example, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-trace", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project", nargs="?")

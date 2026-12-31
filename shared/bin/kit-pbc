@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 
@@ -170,7 +171,7 @@ def cmd_gather(args):
         "--request", r["id"], "--only", ",".join(r["control_ids"]), "--from", str(start), "--to", str(end),
         "--out", str(out)] + (["--zip"] if args.zip else [])
     if args.dry_run:
-        print(" ".join(cmd))
+        print(subprocess.list2cmdline(cmd) if os.name == "nt" else " ".join(shlex.quote(c) for c in cmd))
         return 0
     if out.exists():
         die(f"{out} already exists; move it aside or choose another period")
@@ -192,7 +193,12 @@ def cmd_draft(args):
     path, r = find(args)
     fold = folder(path, r)
     pack = newest_pack(fold) if fold.is_dir() else None
-    data = json.loads(kc.read(pack / "controls.json")) if pack else None
+    try:
+        data = json.loads(kc.read(pack / "controls.json")) if pack else None
+        if data is not None and not (isinstance(data, dict) and isinstance(data.get("controls"), list)):
+            raise ValueError("it isn't a list of controls")
+    except ValueError as e:
+        die(f"{pack / 'controls.json'} can't be read ({e}); move {pack.name} aside and gather it again")
     on = kc.today()
     lines = [f"# Response draft: {r['id']}", "",
              "Draft for the owner's review. Kit never sends this or marks the request provided; the owner "

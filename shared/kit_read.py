@@ -213,9 +213,9 @@ def data(path, default=None, expect=dict, what="", kit=None, quiet=False):
     return r.data
 
 
-def keep(path, kit=None):
+def keep(path, kit=None, expect=dict):
     path = pathlib.Path(path)
-    if not json_file(path, expect=None).unreadable or not path.is_file():
+    if not json_file(path, expect=expect).unreadable or not path.is_file():      # a list where a record belongs is read as damaged, so it's kept as damaged (1.10)
         return None
     aside = path.with_name(path.name + ".unreadable")
     try:
@@ -226,7 +226,7 @@ def keep(path, kit=None):
             kit_save.text(ignore, "*.prev\n*.unreadable\n")
         elif "*.unreadable" not in ignore.read_text(encoding="utf-8", errors="replace").split() and "*" not in ignore.read_text(encoding="utf-8", errors="replace").split():
             with open(ignore, "a", encoding="utf-8") as f:
-                f.write("*.unreadable\n")
+                f.write(("" if ignore.read_bytes()[-1:] in (b"", b"\n") else "\n") + "*.unreadable\n")
     except OSError:
         return None
     return aside

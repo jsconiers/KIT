@@ -430,8 +430,8 @@ def auto(args):
         if not args.brief:
             print("kit-queue: nothing proposed for dropping by itself")
         return 0
-    waiting = phone_answer_waiting()
     with q.locked():
+        waiting = phone_answer_waiting()
         lines = q.load()
         h = q.hygiene(lines, 7, ignored(), changelog=changelog())
         now = {q.notice_key(e): e for e in h["entries"] if e["kind"] == "settled"}

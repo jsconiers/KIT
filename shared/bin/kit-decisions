@@ -257,7 +257,7 @@ def recorded(ddir):
     seen, top = {}, 0
     if not ddir or not ddir.is_dir():
         return seen, top
-    for f in ddir.glob("ADR-*.md"):
+    for f in sorted(ddir.glob("ADR-*.md")):
         m = re.match(r"ADR-(\d+)", f.name)
         if not m:
             continue

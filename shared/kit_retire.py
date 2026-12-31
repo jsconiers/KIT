@@ -99,8 +99,8 @@ def hooks(kit, home=None, days=60, today=None):
         c = ran.get(p.name, {})
         if os.name != "nt" and not os.access(p, os.X_OK):
             out.append((p.name, "turned off"))
-        elif sum(c.values()) >= 20 and not c.get("ok") and first.get(p.name, "9") <= since:
-            out.append((p.name, f"nothing to say in {sum(c.values())} runs over {days} days"))
+        elif c.get("empty", 0) >= 20 and not c.get("ok") and first.get(p.name, "9") <= since:      # one that only fails isn't a quiet one (1.10)
+            out.append((p.name, f"nothing to say in {c['empty']} runs over {days} days"))
     for f in (home / ".claude/settings.json", kit / ".claude/settings.json"):
         try:
             groups = json.loads(f.read_text(encoding="utf-8-sig")).get("hooks") or {}

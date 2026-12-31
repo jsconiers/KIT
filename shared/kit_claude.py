@@ -41,6 +41,7 @@ DENY = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task"
 
 def environment():
     env = dict(os.environ) if os.name == "nt" else dict(os.environ, PATH=PATH)
+    env["KIT_UNATTENDED"] = "1"               # nobody is watching what this job starts: kit_everywhere and kit_habits ask (1.10)
     if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and sys.platform == "darwin":
         try:
             r = subprocess.run(["security", "find-generic-password", "-s", "kit-claude-token", "-w"],

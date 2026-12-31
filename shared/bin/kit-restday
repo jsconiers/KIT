@@ -124,7 +124,9 @@ def cmd_wait(a, s):
         return 4
     print(f"The rest day ends {when(w[1])}: waiting {span(seconds)}.", flush=True)
     if not a.dry_run:
-        time.sleep(max(0.0, seconds))
+        end = time.time() + seconds           # by the clock, a few minutes at a time: one long sleep stops counting while the Mac sleeps (1.10.0)
+        while time.time() < end:
+            time.sleep(max(0.0, min(300.0, end - time.time())))
     return 0
 
 

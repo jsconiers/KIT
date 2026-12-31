@@ -120,12 +120,24 @@ def notes():
     return out
 
 
-def save_notes(rows):
+def save_rows(path, rows):
+    """The whole file again. A line that couldn't be read isn't in ROWS: it's kept as it is, at the end, and said (1.10.0)."""
     ensure()
-    tmp = NOTES.with_suffix(".tmp")
-    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    private(tmp)
-    tmp.replace(NOTES)
+    odd = []
+    for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines() if path.exists() else []:
+        try:
+            json.loads(line)
+        except ValueError:
+            odd += [line] if line.strip() else []
+    if odd:
+        print(f"kit-feedback: {len(odd)} line{'s' if len(odd) != 1 else ''} of {path.name} can't be read; kept as {'they are' if len(odd) != 1 else 'it is'}", file=sys.stderr)
+    words = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows) + "".join(x + "\n" for x in odd)
+    kit_save.data(path, words.encode("utf-8", "surrogateescape"), 0o600)
+    private(path)
+
+
+def save_notes(rows):
+    save_rows(NOTES, rows)
 
 
 def append_note(row):
@@ -147,11 +159,7 @@ def thanks():
 
 
 def save_thanks(rows):
-    ensure()
-    tmp = THANKS.with_suffix(".tmp")
-    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    private(tmp)
-    tmp.replace(THANKS)
+    save_rows(THANKS, rows)
 
 
 def setting_days(key, default):
@@ -261,7 +269,10 @@ def cmd_add(argv):
     if impact:
         row["impact"] = impact[:1000]
     if by and kind == "goal":
-        row["by"] = parse_day(by).isoformat() if not re.match(r"\d{4}-\d{2}-\d{2}$", by) else by
+        due = kit_day.read(by, today())
+        if due is None:
+            raise Fail(kit_day.no(by))
+        row["by"] = due.isoformat()
     if tags:
         row["tags"] = [t.strip().lower() for t in tags.split(",") if t.strip()]
     append_note(row)
@@ -398,10 +409,10 @@ def cmd_remove_person(argv):
             raise Fail("--forget deletes notes, so it needs you at the keyboard")
         slug = re.sub(r'[^a-z0-9]+', '-', p['name'].lower())
         pages = [f for f in sorted(DIR.glob("*.md")) if re.fullmatch(rf"(?:prep|review|360)-{re.escape(slug)}-\d[\d-]*(?:-to-[\d-]+)?", f.stem)]      # what prep, review and kit-360 wrote from the notes (1.9.12)
-        ans = input(f"Delete all {len(mine(notes(), p))} notes on {p['name']}" + (f", and the {len(pages)} page{'s' if len(pages) != 1 else ''} made from them" if pages else "") + "? This can't be undone. [y/N] ")
-        if ans.strip().lower() not in ("y", "yes"):
+        ans = kit_args.agreed(f"Delete all {len(mine(notes(), p))} notes on {p['name']}" + (f", and the {len(pages)} page{'s' if len(pages) != 1 else ''} made from them" if pages else "") + "? This can't be undone. [y/N] ")
+        if not ans:
             print("Kept.")
-            return 0
+            return kit_args.NO
         try:
             import kit_undo
             kit_undo.forget("feedback/", names=True)                 # nor an older copy of them (1.9.0), once you've said yes (1.9.12: a no dropped them too)

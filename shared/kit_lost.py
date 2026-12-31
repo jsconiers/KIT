@@ -2,13 +2,16 @@
 
   mapping(path)              [{"from": [...], "to": [...], "rule", "steps", "unread", "sensitive"}] from a CSV of fields, or a table in a Word
                              or Markdown document with a column for the input field and one for the output field
-  samples(path)              [{field: [values]}] from a CSV or a JSON list; a list inside a record is one field with several values
+  samples(path)              ([(its number in the file, {field: [values]})], [(number, why it isn't a record)]) from a CSV or a JSON list; a list inside a
+                             record is one field with several values
+  apart(rows, recs)          the same two, with input fields whose names differ only by punctuation or capitals kept apart (1.10)
   convert(rows, record)      {input field: (what comes back from the output, or None, why not)}
 
 The mapping is run on each sample record, and the record rebuilt from what came out. Steps it can run: a length ("first 20
 characters", "varchar(20)"), upper and lower case, a date without its time, rounding, the last few characters, a list of codes
 ("M = 1, F = 2"), a fixed value, the first of a list, and several fields joined with a separator the mapping gives. A rule in other
-words is named and not guessed at, and a record that turns on one isn't called safe. A value is shown only for a field that isn't
+words is named and not guessed at, and a record that turns on one isn't called safe. Values are compared as text: where the samples hold one both as a
+number and as text, or both blank and null, that's said, and those records aren't called safe either (1.10). A value is shown only for a field that isn't
 sensitive: marked so in the mapping, named with --sensitive, or called something like a password or a card number. Read only.
 """
 import csv
@@ -36,8 +39,43 @@ N = r"(\d+|" + "|".join(k for k in doc.NUMWORDS if " " not in k) + r")"
 DATE_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4})[T ]\d{1,2}:\d{2}.*$")
 
 
+class Exact(str):
+    """A field's name that stands for itself only, since another field's differs from it by no more than punctuation or capitals."""
+
+
+class Typed(str):
+    """A sample's value as text, with what it was in the file."""
+    kind = "text"
+
+
+def typed(v, kind):
+    v = Typed(v)
+    v.kind = kind
+    return v
+
+
 def key(s):
-    return re.sub(r"\[\d*\]", "[]", re.sub(r"[^a-z0-9.\[\]]", "", s.lower()))
+    if isinstance(s, Exact):
+        return "=" + s
+    return re.sub(r"\[\d*\]", "[]", re.sub(r"[^\w.\[\]]|_", "", s.lower())) or s.strip()
+
+
+def apart(rows, recs):
+    alike = {}
+    for rec in recs:
+        for k in rec:
+            alike.setdefault(key(k), set()).add(k)
+    alike = {k: v for k, v in alike.items() if len(v) > 1}
+    if not alike:
+        return rows, recs
+
+    def one(s):
+        if key(s) not in alike:
+            return s
+        if s not in alike[key(s)]:
+            raise desk.Fail(f"{s!r} in the mapping could be any of these input fields: {', '.join(sorted(alike[key(s)]))}. Write it in the mapping as the samples do")
+        return Exact(s)
+    return [dict(r, **{"from": [one(s) for s in r["from"]]}) for r in rows], [{one(k): v for k, v in rec.items()} for rec in recs]
 
 
 def _n(s):
@@ -46,11 +84,12 @@ def _n(s):
 
 # each step: the words that ask for it, and (what kind, its number)
 STEPS = (
-    (r"(?:copy|copied|direct(?:ly)?|as[- ]is|1[:-]1|one[- ]to[- ]one|move|moved|same|rename[d]?|unchanged|no change|straight copy|text|string|(?:n?var)?char2?|date-?time|timestamp|trim(?: spaces)?)", lambda m: ("same", 0)),
+    (r"(?:copy|copied|direct(?:ly)?|as[- ]is|1[:-]1|one[- ]to[- ]one|move|moved|same|rename[d]?|unchanged|no change|straight copy|text|string|(?:n?var)?char2?|date-?time|timestamp)", lambda m: ("same", 0)),
+    (r"(?:trim(?:med)?|strip(?:ped)?)(?: (?:the )?(?:(?:leading|trailing|extra)(?: and (?:leading|trailing))? )?(?:white ?)?spaces?)?", lambda m: ("trim", 0)),
     (r"(?:(?:truncated?|cut|shorten(?:ed)?|limit(?:ed)?)(?: (?:to|at))?(?: the)?(?: first)?|(?:the )?first|max(?:imum)?(?: length)?(?: of)?|left)\s*\(?" + N + r"\)?(?: ?(?:characters?|chars?|letters?|digits?))?", lambda m: ("first", _n(m.group(1)))),
     (r"(?:n?var)?(?:char|string|text)2?\s*\(\s*(\d+)\s*\)|" + r"(\d+)(?: ?(?:characters?|chars?))?(?: max(?:imum)?)?", lambda m: ("first", int(next(g for g in m.groups() if g)))),
     (r"(?:mask(?:ed)?(?:,? (?:except|but|all but))?(?: the)? ?|(?:the |only the |keep the )?)last " + N + r"(?: ?(?:characters?|chars?|digits?))?(?: only)?", lambda m: ("last", _n(m.group(1)))),
-    (r"(?:to )?(?:upper|lower)[- ]?case[d]?|(?:upper|lower)", lambda m: ("case", 0)),
+    (r"(?:to )?(?:upper|lower)[- ]?case[d]?|(?:upper|lower)", lambda m: ("case", int("low" in m.group(0).lower()))),
     (r"(?:the )?date(?: only)?(?:,? (?:no|without(?: the)?) time)?|(?:drop|remove|without|strip)(?: the)? time", lambda m: ("date", 0)),
     (r"(?:round(?:ed)? )?(?:to )?(?:(?:a )?whole numbers?|integers?|int|bigint|smallint)", lambda m: ("round", 0)),
     (r"round(?:ed)?(?: to)? " + N + r"(?: (?:decimals?|(?:decimal )?places?))?", lambda m: ("round", _n(m.group(1)))),
@@ -144,7 +183,7 @@ def _flat(x, path, out):
         if not x:
             out.setdefault(path + "[]", [])
     else:
-        out.setdefault(path, []).append("" if x is None else x if isinstance(x, str) else json.dumps(x))
+        out.setdefault(path, []).append(typed("", "null") if x is None else x if isinstance(x, str) else typed(json.dumps(x), "true or false" if isinstance(x, bool) else "a number"))
     return out
 
 
@@ -155,10 +194,23 @@ def samples(path):
     text = p.read_text(encoding="utf-8-sig", errors="replace")
     try:
         if p.suffix.lower() == ".json":
-            d = json.loads(text, parse_float=str, parse_int=str)
-            return [_flat(r, "", {}) for r in (d if isinstance(d, list) else [d]) if isinstance(r, dict)]
+            number = lambda s: typed(s, "a number")  # noqa: E731
+            d = json.loads(text, parse_float=number, parse_int=number)
+            what = lambda x: "null" if x is None else "a list" if isinstance(x, list) else "true or false" if isinstance(x, bool) else "a number" if isinstance(x, (float, Typed)) else "text"  # noqa: E731
+            both = list(enumerate(d if isinstance(d, list) else [d], 1))
+            return [(i, _flat(r, "", {})) for i, r in both if isinstance(r, dict)], [(i, f"it's {what(r)}, not a record") for i, r in both if not isinstance(r, dict)]
         if p.suffix.lower() in (".csv", ".tsv"):
-            return [{k: [v or ""] for k, v in r.items() if k} for r in csv.DictReader(io.StringIO(text), delimiter="\t" if p.suffix.lower() == ".tsv" else ",")]
+            table = csv.DictReader(io.StringIO(text), delimiter="\t" if p.suffix.lower() == ".tsv" else ",")
+            twice = sorted({h for h in table.fieldnames or [] if h and table.fieldnames.count(h) > 1})
+            if twice:
+                raise desk.Fail(f"{p.name} has more than one column named {', '.join(twice)}, so which value is meant can't be told: give each its own name")
+            good, bad = [], []
+            for i, r in enumerate(table, 1):
+                if any(v for k, v in r.items() if not k):  # past the last heading, or under a blank one
+                    bad.append((i, "it has a value with no heading over it"))
+                else:
+                    good.append((i, {k: [v or ""] for k, v in r.items() if k}))
+            return good, bad
     except ValueError as e:
         raise desk.Fail(f"can't read {p.name} ({type(e).__name__})")          # never the text of it: it's sample data
     raise desk.Fail(f"{p.name}: sample records are a .csv or a .json list")
@@ -172,7 +224,9 @@ def _step(kind, n, v):
     if kind == "last":
         return v[-n:] if n else "", f"only the last {n} characters are kept"
     if kind == "case":
-        return v.upper(), "its capitals are lost"
+        return v.lower() if n else v.upper(), "its capitals are lost"
+    if kind == "trim":
+        return v.strip(), "the spaces around it are dropped"
     if kind == "date":
         m = DATE_TIME.match(v)
         return m.group(1) if m else v, "its time is dropped"
@@ -255,7 +309,20 @@ def convert(rows, rec):
     return fate, output
 
 
-def review(rows, recs, hidden=()):
+def _kinds(recs):
+    """{field's key: {a value as text: the kinds it comes in as}}, only where there's more than one."""
+    out = {}
+    for rec in recs:
+        for k, vs in rec.items():
+            for v in vs:
+                out.setdefault(key(k), {}).setdefault(str(v), set()).add(getattr(v, "kind", "blank" if not v else "text"))
+    return {k: got for k, got in ((k, {v: s for v, s in x.items() if len(s) > 1}) for k, x in out.items()) if got}
+
+
+def review(rows, recs, hidden=(), at=None):
+    """AT is each record's number in its file, when some of the file's weren't records."""
+    rows, recs = apart(rows, recs)
+    at, two = at or list(range(1, len(recs) + 1)), _kinds(recs)
     names, fields = {}, {}
     for r in rows:
         for s in r["from"]:
@@ -263,7 +330,8 @@ def review(rows, recs, hidden=()):
     for rec in recs:
         for k in rec:
             names.setdefault(key(k), k)
-    secret = {key(h) for h in hidden} | {k for k, n in names.items() if NAMED.search(n)} | {key(s) for r in rows if r["sensitive"] for s in r["from"]}
+    hide = {key(h) for h in hidden}
+    secret = {k for k, n in names.items() if key(str(n)) in hide} | {k for k, n in names.items() if NAMED.search(n)} | {key(s) for r in rows if r["sensitive"] for s in r["from"]}
     into = {}
     for r in rows:
         for t in r["to"]:
@@ -277,7 +345,7 @@ def review(rows, recs, hidden=()):
         else:
             for r in mine:
                 for kind, a in r["steps"]:
-                    what.append({"first": f"shortened to {a} characters", "last": f"shortened to its last {a} characters", "case": "its capitals dropped", "date": "shortened to the date", "round": "rounded" + (f" to {a} decimals" if a else " to a whole number"),
+                    what.append({"first": f"shortened to {a} characters", "last": f"shortened to its last {a} characters", "case": "its capitals dropped", "trim": "the spaces around it dropped", "date": "shortened to the date", "round": "rounded" + (f" to {a} decimals" if a else " to a whole number"),
                                  "fixed": "replaced by a fixed value", "gone": "masked or hashed", "one": "only the first of the list kept", "codes": "turned into codes" + (", some of them the same" if kind == "codes" and len(set(a.values())) < len(a) else "")}[kind])
                 for t in r["to"]:
                     also = [names[q] for q in into[key(t)] if q != k]
@@ -287,8 +355,12 @@ def review(rows, recs, hidden=()):
                     what.append(f'changed by a rule Kit can\'t run: "{kd.clip(r["unread"], 80)}"')
         fields[k] = {"field": n, "what": list(dict.fromkeys(what)), "sensitive": k in secret, "in_samples": any(k in {key(x) for x in rec} for rec in recs), "records": []}
     out, same = [], {}
-    for i, rec in enumerate(recs, 1):
+    for i, rec in zip(at, recs):
         fate, output = convert(rows, rec)
+        for k, vs in rec.items():
+            kinds = next((two[key(k)][v] for v in vs if v in two.get(key(k), {})), None)
+            if kinds and fate[key(k)][0] == "kept":
+                fate[key(k)] = ("not judged", f"it comes in as {' and as '.join(sorted(kinds))} in these records, which read the same as text, and the mapping doesn't say which comes back", None)
         lost = {k: f for k, f in fate.items() if f[0] == "lost"}
         unsure = {k: f for k, f in fate.items() if f[0] == "not judged"}
         vals = {key(a): b for a, b in rec.items()}
@@ -301,20 +373,25 @@ def review(rows, recs, hidden=()):
     return list(fields.values()), out, twins
 
 
+def _short(v):
+    return repr(str(v) if len(v) <= 40 else kd.clip(v, 40))          # its own spaces shown, since they may be what's lost
+
+
 def cmd_lost(argv):
     import kit_undo
     kit_undo.none("it only reads")
     as_json, hidden = desk.flag(argv, "--json"), [x.strip() for s in desk.many(argv, "--sensitive") for x in s.split(",") if x.strip()]
     if len(argv) != 2 or any(a.startswith("--") for a in argv):
         raise desk.Fail('kit-interface lost MAPPING SAMPLES [--sensitive "FIELD, FIELD"] [--json]')
-    rows, recs = mapping(argv[0]), samples(argv[1])
+    rows, (numbered, odd) = mapping(argv[0]), samples(argv[1])
+    recs = [r for _i, r in numbered]
     if not recs:
-        raise desk.Fail(f"no records in {pathlib.Path(argv[1]).name}")
-    fields, out, twins = review(rows, recs, hidden)
+        raise desk.Fail(f"no records in {pathlib.Path(argv[1]).name}" + (f": {desk.plural(len(odd), 'entry', 'entries')} in it, and the first can't be used ({odd[0][1]})" if odd else ""))
+    fields, out, twins = review(rows, recs, hidden, [i for i, _r in numbered])
     bad, unsure = [r for r in out if r["rebuilt"] == "no"], [r for r in out if r["rebuilt"] == "can't be told"]
     if as_json:
-        print(json.dumps({"fields": fields, "records": out, "come_out_the_same": twins}, indent=1, ensure_ascii=False))
-        return 1 if bad or unsure else 0
+        print(json.dumps({"fields": fields, "records": out, "come_out_the_same": twins, "not_tried": [{"record": i, "why": why} for i, why in odd]}, indent=1, ensure_ascii=False))
+        return 1 if bad or unsure or odd else 0
     gone = [f for f in fields if f["what"]]
     print(f"{pathlib.Path(argv[0]).name}: {desk.plural(len(fields), 'input field')}, {len(gone)} not carried whole" + (":" if gone else "."))
     for f in gone:
@@ -324,7 +401,7 @@ def cmd_lost(argv):
     for r in (bad + unsure)[:30]:
         said = []
         for w in r["why"]:
-            back = "" if w["was"] is None or not w["comes_back"] else f" ({kd.clip(w['was'], 40)!r} comes back as {kd.clip(w['comes_back'], 40)!r})"
+            back = "" if w["was"] is None or not w["comes_back"] else f" ({_short(w['was'])} comes back as {_short(w['comes_back'])})"
             said.append(f"{w['field']} {w['why']}" + (back if w["was"] is not None else " (sensitive, not shown)"))
         said += [f"{w['field']}: {w['why']}" for w in r["not_judged"]]
         print(f"  record {r['record']}: {'; '.join(said)}")
@@ -332,5 +409,7 @@ def cmd_lost(argv):
         print(f"  and {len(bad + unsure) - 30} more")
     for t in twins:
         print(f"  records {', '.join(map(str, t))} are different and come out the same")
-    print("Only these records were tried: a longer value or another code may lose more. Records are numbered as they come in the file.")
-    return 1 if bad or unsure else 0
+    if odd:
+        print(f"Not tried, {len(odd)} of the {len(odd) + len(recs)} in the file: " + "; ".join(f"record {i}: {why}" for i, why in odd[:10]) + (f"; and {len(odd) - 10} more" if len(odd) > 10 else ""))
+    print("Only these records were tried: a longer value or another code may lose more. Records are numbered as they come in the file, and values are compared as text.")
+    return 1 if bad or unsure or odd else 0

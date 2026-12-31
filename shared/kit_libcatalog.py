@@ -199,6 +199,33 @@ def IndexLock():
     return kit_lock.Job(base.LOCK, "another index run is going; try again when it finishes", base.Fail)
 
 
+def text_now(db, ident):
+    """(a document's text, a line to say or ""): the catalog's, unless the file has changed since it was cataloged (1.10). Then the file is
+    read again here, for this answer only (the next index keeps it); one that can't be read now, or a PDF, gives the catalog's words and
+    says they're from before the change."""
+    row = db.execute("SELECT d.path, d.ext, d.size, d.mtime, f.body FROM docs d LEFT JOIN fts f ON f.rowid = d.id WHERE d.id = ?", (ident,)).fetchone()
+    if not row:
+        return "", ""
+    path, ext, size, mtime, body = row
+    try:
+        st = os.stat(path)
+        size_now, at = package_stats(path) if os.path.isdir(path) else (st.st_size, st.st_mtime)
+    except FileNotFoundError:
+        return body or "", "the file isn't there now: these are its words as they were cataloged"
+    except OSError:
+        return body or "", ""
+    if size_now == size and abs((mtime or 0) - at) < 1:
+        return body or "", ""
+    if ext != ".pdf" and ext not in NAME_ONLY_EXTS:
+        try:
+            text, status = extract(path, ext)
+        except (OSError, base.Fail, NeedsApp):
+            text, status = "", "error"
+        if status == "ok" and text:
+            return text, "the file has changed since it was cataloged, so it was read again"
+    return body or "", f"the file has changed since it was cataloged: these are its words as of {base.day(mtime)} (kit-library index reads it again)"
+
+
 def as_text(path):
     """False for a name the catalog can't hold: one with bytes that aren't UTF-8, which a disk outside macOS and Windows will keep (a file
     brought from an older system)."""

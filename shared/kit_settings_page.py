@@ -280,10 +280,10 @@ if(act==='theme'){var now=document.documentElement.getAttribute('data-theme')||'
 document.documentElement.setAttribute('data-theme',next);b.querySelector('span').textContent='Theme: '+(next||'automatic');post('/api/theme',{theme:next});return;}
 if(act==='undo-last'){var ub=$('#kundo-box');if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','1');b.textContent='Yes, put it back';return;}
 b.disabled=true;post('/api/undo',{confirm:true}).then(function(j){ub.textContent='';ub.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error));
-if(j.ok)setTimeout(function(){location.reload();},1500);});return;}
+if(j.ok)setTimeout(function(){location.reload();},1500);else b.disabled=false;});return;}
 if(act==='profile-off'){if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','1');b.textContent='Yes, switch back';return;}
 b.disabled=true;post('/api/profile/off',{confirm:true}).then(function(j){var pb=$('#kundo-box');pb.textContent='';
-pb.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error));if(j.ok)setTimeout(function(){location.reload();},1500);});return;}
+pb.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error));if(j.ok)setTimeout(function(){location.reload();},1500);else b.disabled=false;});return;}
 if(act==='retime'){var ti=$('input',b.parentNode),sb=$('#ksched-box'),sure=b.hasAttribute('data-sure');b.disabled=true;
 post('/api/schedule',{job:ti.getAttribute('data-job'),from:ti.getAttribute('data-was'),to:ti.value,confirm:sure}).then(function(j){b.disabled=false;
 sb.textContent='';sb.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error));if(!j.ok)return;
@@ -328,7 +328,7 @@ sbox.appendChild(el('pre','kdiff',j.diff||'Nothing would change.'));sbox.appendC
 if(j.changes){var c=el('button','primary','Confirm and restore');c.type='button';c.setAttribute('data-act','snap-go');
 c.setAttribute('data-snap',sid);sbox.appendChild(c);}sbox.scrollIntoView({block:'nearest'});});return;}
 if(act==='snap-go'){b.disabled=true;post('/api/snapshots/restore',{id:sid,confirm:true}).then(function(j){
-sayS(j.message||j.error,!j.ok);if(j.ok)setTimeout(function(){location.hash='snapshots';location.reload();},2200);});return;}
+sayS(j.message||j.error,!j.ok);if(j.ok)setTimeout(function(){location.hash='snapshots';location.reload();},2200);else b.disabled=false;});return;}
 });
 window.addEventListener('hashchange',function(){if(!searching())open(location.hash.slice(1),false);});
 var h0=(location.hash||'').slice(1);if(h0==='kwiz'){h0='setup';if(history.replaceState)history.replaceState(null,'','#setup');}
@@ -695,7 +695,7 @@ def desks_panel(rows, items):
 
     def one(r):
         facts = [("In the brief", (f'{r["lines"]} line{"s" if r["lines"] != 1 else ""} on {day(r["said"])}' if r["said"] else "nothing to say lately")
-                  if r["on"] else "left out"), ("Who sees it", AUDIENCE[r["audience"]])]
+                  if r["on"] else "left out"), ("Who sees it", AUDIENCE.get(r["audience"], AUDIENCE["private"]))]
         if r["used"]:
             facts.append(("Records last changed", day(r["used"])))
         if r.get("trouble"):

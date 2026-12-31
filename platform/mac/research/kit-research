@@ -16,7 +16,7 @@ case "${1:-}" in
       found=1
       name=${f:t:r}
       if [ -f "$OUT/$name.md" ]; then echo "done     $name   $OUT/$name.md"
-      elif pgrep -f "run_ta.py ${name%%-*} " >/dev/null; then echo "running  $name"
+      elif pgrep -f "run_ta.py ${name%-????-??-??} ${name[-10,-1]} " >/dev/null; then echo "running  $name"
       else echo "failed   $name   (log: $f)"; fi
     done
     [ $found = 0 ] && echo "No runs yet."

@@ -91,7 +91,7 @@ def find(sent, inbox, days, base):
                  f"{kd.clip(ask, 80)} Could you let me know where this stands?")
         row = {"when": m["when"], "age": age, "role": role, "subject": kd.clip(m["subject"], 70), "ask": kd.clip(ask, 80), "nudge": nudge}
         to = (m["head"].get("to") or "").lower()
-        theirs = [a for a in gone if a[0] == subj or a[1] and a[1] in to]
+        theirs = [a for a in gone if a[0] == subj or a[1] and re.search(r"(?<![\w.+-])" + re.escape(a[1]) + r"(?![\w-]|\.\w)", to)]
         backs = [a[2] for a in theirs if a[2]]
         if backs and max(backs) + dt.timedelta(days=1) > base:      # they're away: the nudge waits for the day after they're back
             row["back"], row["held"] = max(backs), max(backs) + dt.timedelta(days=1)

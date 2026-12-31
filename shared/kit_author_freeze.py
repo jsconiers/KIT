@@ -146,7 +146,11 @@ def cmd_freeze(argv):
                 lines.append(f"- [ ] {line}")
         text = "\n".join(lines) + "\n"
         if wr:
-            dest = freeze_dir(b) / f"changes-{slug(fz['milestone'], 40)}-{today().isoformat()}.md"
+            stem = f"changes-{slug(fz['milestone'], 40)}-{today().isoformat()}"
+            dest, n = freeze_dir(b) / f"{stem}.md", 1
+            while dest.exists() and dest.read_text(encoding="utf-8", errors="replace") != text:      # an earlier list may have its boxes ticked (1.10)
+                n += 1
+                dest = freeze_dir(b) / f"{stem}-{n}.md"
             write(dest, text, private=True)
             print(head + f" Saved: {dest}")
         else:

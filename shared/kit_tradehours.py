@@ -5,7 +5,7 @@
 
 It reviews; Kit places no order and never tells you to trade. Standard library only.
 """
-WEEK = ("Mon", "Tue", "Wed", "Thu", "Fri")
+WEEK = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 OPEN, CLOSE, LEAST = 9 * 60 + 30, 16 * 60, 5
 
 
@@ -67,7 +67,7 @@ def cmd(ti, argv):
         print(f"  {clock(m):>5}  {show(half[m])}")
     print("By day:")
     for d in sorted(week):
-        print(f"  {WEEK[d] if d < 5 else 'Sat'}    {show(week[d])}")
+        print(f"  {WEEK[d]}    {show(week[d])}")
     a, b = stretch(cells)
     if a is None and b is None:
         print(f"No half hour with {LEAST} trades or more has cost you money.")

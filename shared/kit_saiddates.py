@@ -138,8 +138,8 @@ def back_day(text, base):
             continue
         m = cues[-1]                                      # the word nearest the date: "through Dec 18, returning Dec 21"
         day = meant if year else (nxt or meant)
-        if not year and last is not None and (base - last).days <= 3 and (nxt is None or (nxt - base).days > 300):
-            day = last                                    # "back on 14 December", read on the 15th
+        if not year and last is not None and (nxt is None or (nxt - base).days > 300):
+            day = last                                    # "back on 14 December", read on the 15th, or the 20th (1.10)
         if m.group(1).lower() in ("through", "thru"):
             day += dt.timedelta(days=1)
         best = day if best is None else max(best, day)

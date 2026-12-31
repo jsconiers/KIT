@@ -191,15 +191,19 @@ def _load_codes(kit=None):
 
 def issue_code(mode, kit=None, today=None):
     """Issue a single-use code for today's delivery of `mode` (worklist or morning). Returns the
-    code; only a salted hash is kept. Older days' codes are dropped."""
+    code; only a salted hash is kept. A code from the last week is kept too, so one sent late is told it has expired
+    rather than that nobody knows it (1.10)."""
     if mode not in CODE_SCOPES:
         raise ValueError(f"no phone approvals for {mode!r}")
-    day = (today or _now().date()).isoformat()
+    day = today or _now().date()
+    since, day = (day - dt.timedelta(days=7)).isoformat(), day.isoformat()
     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
     salt = secrets.token_hex(8)
-    codes = [c for c in _load_codes(kit) if c.get("date") == day]
-    codes.append({"date": day, "scope": mode, "salt": salt, "hash": _hash(code, salt), "used": None})
-    _private_write(_paths(kit)["codes"], json.dumps(codes, indent=1) + "\n")
+    path = _paths(kit)["codes"]
+    with shared_lock(path, kit):
+        codes = [c for c in _load_codes(kit) if since <= str(c.get("date") or "") <= day]
+        codes.append({"date": day, "scope": mode, "salt": salt, "hash": _hash(code, salt), "used": None})
+        _private_write(path, json.dumps(codes, indent=1) + "\n")
     return code
 
 
@@ -256,7 +260,12 @@ def handle_approval(title, kit=None, now=None):
         msg = "refused: no code (use: approve <code> 1,3)"
         _append(p["approvals"], f"- {stamp} {msg}", APPROVALS_HEADER)
         return False, msg
-    code, payload = m.group(1).upper(), m.group(2)
+    # One at a time (1.10): the to-do sync and a text can each bring the same code, and each used to find it unused.
+    with shared_lock(p["codes"], kit):
+        return _check_code(p, stamp, now, m.group(1).upper(), m.group(2), kit)
+
+
+def _check_code(p, stamp, now, code, payload, kit):
     codes = _load_codes(kit)
     day = now.date().isoformat()
     match = None
@@ -297,7 +306,7 @@ def allowed_roots(cfg):
         roots.append(pathlib.Path(os.path.expanduser(pref)))
     cs = HOME / "Library/CloudStorage"
     if cs.is_dir():
-        roots += [p for p in cs.iterdir() if p.name.startswith("OneDrive")]
+        roots += [p for p in sorted(cs.iterdir()) if p.name.startswith("OneDrive")]
     for env in ("OneDriveCommercial", "OneDrive"):
         if os.environ.get(env):
             roots.append(pathlib.Path(os.environ[env]))
@@ -447,7 +456,7 @@ def publish(brief_path, mode, cfg, kit=None, keep=14):
         _private_write(bdir / f"{brief.stem}.html", page)
         _private_write(target / f"latest-{mode}.html", page)
         written += [f"briefs/{brief.stem}.html", f"latest-{mode}.html"]
-        old = sorted(bdir.glob("*.html"), key=lambda p: p.stat().st_mtime, reverse=True)[keep:]
+        old = sorted(bdir.glob("*.html"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)[keep:]
         for p in old:
             p.unlink()
     book = _published(k)

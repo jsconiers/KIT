@@ -95,11 +95,17 @@ def text_pptx(path):
 
 
 def text_xlsx(path):
+    """A workbook's words: its table of shared ones, as Excel saves them, and those kept in the cells themselves (1.10), as Kit writes its own."""
+    out = []
     with zipfile.ZipFile(path) as z:
-        if "xl/sharedStrings.xml" not in z.namelist():
-            return ""
-        x = z.read("xl/sharedStrings.xml").decode("utf-8", "replace")
-    return "\n".join(html.unescape(t) for t in re.findall(r"<t[^>]*>([^<]*)</t>", x))
+        names = z.namelist()
+        if "xl/sharedStrings.xml" in names:
+            out += re.findall(r"<t[^>]*>([^<]*)</t>", z.read("xl/sharedStrings.xml").decode("utf-8", "replace"))
+        sheets = [n for n in names if re.match(r"xl/worksheets/sheet\d+\.xml$", n)]
+        for n in sorted(sheets, key=lambda n: int(re.search(r"(\d+)\.xml$", n).group(1))):
+            for cell in re.findall(r"<is>(.*?)</is>", z.read(n).decode("utf-8", "replace"), re.S):
+                out.append("".join(re.findall(r"<t(?: [^>]*)?>([^<]*)</t>", cell)))      # one cell, though its words may be in several runs
+    return "\n".join(html.unescape(t) for t in out)
 
 
 def text_odf(path):

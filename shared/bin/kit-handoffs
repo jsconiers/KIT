@@ -10,6 +10,12 @@ brief, and its own check-in drafts.
         like a person's name is refused; --as-is keeps it.
         --done-when "WHAT DONE LOOKS LIKE", --may "WHAT THEY MAY DECIDE ALONE", and --ask "WHAT TO CHECK WITH YOU" are
         the finish line (1.9.1)
+        --back DAY [--choices "THIS; THAT"] is for work that's only lent (1.10): the day it's yours again, and what you'll have
+        to decide then
+  kit-handoffs ID lent --back DAY [--choices "THIS; THAT"]
+        the same on one you've already listed; --back never says it stays with them
+  kit-handoffs back [--work|--church|--personal]
+        what comes back to you, soonest first, with the choices that come with it (1.10)
   kit-handoffs ID brief [--done-when T] [--may T] [--ask T] [--write]
   kit-handoffs brief-for ID                the same page, only shown: nothing is filled in or saved
         one short page to give them (1.9.1): what done looks like, by when, what they may decide alone, and what to
@@ -52,6 +58,7 @@ import kit_logs  # noqa: E402
 import kit_day  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_ledger  # noqa: E402
+import kit_lentwork  # noqa: E402  (1.10: work lent, with a day back)
 
 PROG = "kit-handoffs"
 FOLDER = kd.KIT / "handoffs"
@@ -240,7 +247,8 @@ def line(h, t=None, work=False):
             else f"due {kd.fmt(by)}")
     who = kd.clip(h["to"], 40)
     return (("[work] " if work else "") + f"{h['id']} {kd.clip(h['what'], 80)}, to {who}, {when}"
-            + (f"; check in from {kd.fmt(dt.date.fromisoformat(h['check']))}" if st == "open" else ""))
+            + (f"; check in from {kd.fmt(dt.date.fromisoformat(h['check']))}" if st == "open" else "")
+            + (kit_lentwork.note(h, t) if st not in ("done", "dropped") else ""))
 
 
 # ---------- commands ----------
@@ -263,14 +271,16 @@ def cmd_add(a):
     what = " ".join(a.what.split())
     if not what:
         raise Stop("what you handed off, in a few words")
+    lent = kit_lentwork.kept(sys.modules[__name__], a.back, a.choices)
     with editing(side) as d:
         hid = kit_ledger.next_id(d, SIDES[side], "handoffs")
         h = {"id": hid, "what": what[:200], "to": who[:60], "given": kd.today().isoformat(), "by": by.isoformat(),
              "check": check.isoformat(), "status": "open", "checked": [], "note": (a.note or "")[:300]}
         h.update({k: " ".join(v.split())[:400] for k, v in finish_line(a).items() if v})
+        h.update(lent)
         d["handoffs"].append(h)
     print(f"{hid} ({side}): {what}, to {who}, by {kd.fmt(by)}; a check-in comes due {kd.fmt(check)}"
-          + (f" ({check:%A}: {why})" if why else "") + ".")
+          + (f" ({check:%A}: {why})" if why else "") + kit_lentwork.note(h) + ".")
     return 0
 
 
@@ -293,6 +303,7 @@ def cmd_card(ident, a):
             f"**By:** {dt.date.fromisoformat(h['by']):%A}, {kd.fmt(dt.date.fromisoformat(h['by']))}\n\n"
             f"**You can decide on your own:** {h.get('may') or '(say what they may decide alone)'}\n\n"
             f"**Check with me first about:** {h.get('ask') or 'anything that changes the date, the cost, or who else is involved'}\n"
+            + (f"\n**It comes back to me on:** {kd.fmt(dt.date.fromisoformat(h['back']))}" + (f", and I'll decide then: {'; '.join(h['choices'])}" if h.get("choices") else "") + "\n" if h.get("back") else "")
             + (f"\n**Good to know:** {h['note']}\n" if h.get("note") else "")
             + f"\nI'll check in on {kd.fmt(dt.date.fromisoformat(h['check']))}. If something is in the way before then, tell me early.\n")
     if miss:
@@ -431,7 +442,8 @@ def cmd_brief(a):
     soon = []
     if a.run == "weekly":
         soon = [h for h in open_rows if h not in due and dt.date.fromisoformat(h["by"]) <= t + dt.timedelta(days=7)]
-    if not due and not soon:
+    back = kit_lentwork.brief(open_rows, t, a.run == "weekly", side == "work")
+    if not due and not soon and not back:
         return 0
     if due and not a.no_write:
         write_checkins(side, due)
@@ -448,6 +460,7 @@ def cmd_brief(a):
     if soon:
         out.append(("[work] " if work else "") + f"Due in the next 7 days: {len(soon)}")
         out += [f"- {line(h, t, work)}" for h in sorted(soon, key=lambda h: h["by"])]
+    out += back
     if a.run == "weekly":
         out.append(("[work] " if work else "") + f"Open in all: {len(open_rows)} (kit-handoffs list --{side})")
     print("\n".join(out))
@@ -471,10 +484,14 @@ def main(argv):
     ad.add_argument("--as-is", action="store_true")
     for name in ("--done-when", "--may", "--ask"):         # the finish line (1.9.1)
         ad.add_argument(name)
+    ad.add_argument("--back")                              # work lent, with a day back (1.10)
+    ad.add_argument("--choices")
     sides(ad)
     ls = sub.add_parser("list")
     ls.add_argument("--all", action="store_true")
     sides(ls)
+    bk = sub.add_parser("back")
+    sides(bk)
     ci = sub.add_parser("checkins")
     ci.add_argument("--write", action="store_true")
     ci.add_argument("--force", action="store_true")
@@ -518,12 +535,16 @@ def main(argv):
                 import kit_archrecords
                 import kit_desk
                 return kit_desk.call(PROG, lambda r: kit_archrecords.handoff_reopened(sys.modules[__name__], ident, r), rest[1:])
+            if act == "lent":
+                ip.add_argument("--back")
+                ip.add_argument("--choices")
+                return kit_lentwork.cmd_lent(sys.modules[__name__], ident, ip.parse_args(rest[1:]))
             if act == "brief":
                 for name in ("--done-when", "--may", "--ask"):
                     ip.add_argument(name)
                 ip.add_argument("--write", action="store_true")
                 return cmd_card(ident, ip.parse_args(rest[1:]))
-            raise Stop(f"{ident} brief | done | drop | push DATE | checked, not {act!r}")
+            raise Stop(f"{ident} brief | done | drop | push DATE | checked | lent, not {act!r}")
         if argv[:1] == ["missed"]:            # 1.9.7: what the handoffs that came back were missing
             import kit_archrecords
             import kit_desk
@@ -531,7 +552,7 @@ def main(argv):
         if not argv or argv[0].startswith("--"):
             argv = ["list"] + argv
         a = p.parse_args(argv)
-        return {"add": cmd_add, "list": cmd_list, "checkins": cmd_checkins, "brief": cmd_brief}[a.cmd](a)
+        return {"add": cmd_add, "list": cmd_list, "checkins": cmd_checkins, "brief": cmd_brief, "back": lambda a: kit_lentwork.cmd_back(sys.modules[__name__], a)}[a.cmd](a)
     except Stop as e:
         print(f"{PROG}: {e}", file=sys.stderr)
         return 2

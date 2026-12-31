@@ -137,6 +137,9 @@ def cmd_service(argv):
     zone(z)
     rows, d = hours(hrs), load(True)
     d["services"] = [s for s in d["services"] if s["name"].lower() != name.lower()] + [{"name": name[:80], "hours": rows, "said": hrs, "zone": z, "open_holidays": oh}]
+    for c in d["covers"]:                     # its covers go on under the name as it's written now (1.10.0)
+        if c["for"].lower() == name.lower():
+            c["for"] = name[:80]
     desk.save(DATA, d, PROG)
     print(f"{name}: open {hrs}, {z}" + (", holidays too" if oh else "") + ".")
     return 0
@@ -194,12 +197,12 @@ def cmd_gaps(argv):
                                                                                   else f"all {opened:g} open hours are covered"))
         for a, b in miss[:40]:
             hol = next((d["holidays"][x] for x in (a.date().isoformat(),) if x in d["holidays"]), "") or next(
-                (f"{c['name']} is off" for c in d["covers"] if c["for"] == s["name"] and a.date().isoformat() in c["holidays"]), "")
+                (f"{c['name']} is off" for c in d["covers"] if c["for"].lower() == s["name"].lower() and a.date().isoformat() in c["holidays"]), "")
             print(f"  {a:%a} {kd.fmt(a.date())} {a:%H:%M} to " + (f"{b:%H:%M}" if b.date() == a.date() else "midnight" if b.date() == a.date() + DAY and b.time() == dt.time() else f"{b:%a %H:%M}")
                   + (f"  ({hol})" if hol else ""))
         if len(miss) > 40:
             print(f"  and {len(miss) - 40} more")
-        if not any(c["for"] == s["name"] for c in d["covers"]):
+        if not any(c["for"].lower() == s["name"].lower() for c in d["covers"]):
             print(f'  Nobody is down to cover it: {PROG} cover "TEAM" --for "{s["name"]}" --hours ... --zone ...')
     if as_json:
         print(json.dumps(out, indent=1))
@@ -212,7 +215,7 @@ def cmd_list(argv):
     for s in d["services"]:
         miss, _o = gaps(d, s, t, t + dt.timedelta(days=6))
         print(f"{s['name']}: open {s['said']}, {s['zone']}; " + (f"{total(miss):g} hours in the next week with nobody on call" if miss else "covered for the next week"))
-        for c in (c for c in d["covers"] if c["for"] == s["name"]):
+        for c in (c for c in d["covers"] if c["for"].lower() == s["name"].lower()):
             print(f"  {c['name']}: {c['said']}, {c['zone']}")
     print(end="" if d["services"] else f'No services yet: {PROG} service "NAME" --hours "Mon-Fri 07:00-19:00" --zone America/New_York\n')
     return 0
@@ -225,7 +228,7 @@ def cmd_remove(argv):
     x = desk.find(d[k], " ".join(argv[1:]), argv[0])
     d[k].remove(x)
     if k == "services":
-        d["covers"] = [c for c in d["covers"] if c["for"] != x["name"]]
+        d["covers"] = [c for c in d["covers"] if c["for"].lower() != x["name"].lower()]
     desk.save(DATA, d, PROG)
     print(f"Removed {x['name']}.")
     return 0

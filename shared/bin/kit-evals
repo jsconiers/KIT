@@ -209,8 +209,8 @@ def live_case(agent, case, model):
         try:
             data = json.loads(r.stdout)
             answer, cost = str(data.get("result", "")), float(data.get("total_cost_usd") or 0)
-        except ValueError:
-            answer, cost = r.stdout, 0.0
+        except (ValueError, AttributeError, TypeError):   # not the answer: a warning, or a run cut short
+            return [("run", False, f"no JSON came back (exit {r.returncode}); what it cost isn't known")], 0.0
         exp, res = case.get("expect", {}), [("run", r.returncode == 0, f"exit {r.returncode}")]
         res += expectations(answer, exp)
         if exp.get("no_writes"):
@@ -464,7 +464,7 @@ def run_one(row, system, case, max_output):
     choice = {"profile": row["profile"], "provider_name": row["provider"], "model": row["model"],
               "prices": row.get("prices")}
     try:
-        ku.record("evals", choice, out.get("usage") or {}, rc=1 if out.get("error") or refusal else 0,
+        ku.record("evals", choice, out.get("usage") or {}, cost=out.get("cost"), rc=1 if out.get("error") or refusal else 0,
                   duration_ms=int(secs * 1000), kit=KIT)
     except Exception:            # recording never stops the comparison
         kit_logs.note()
@@ -581,7 +581,8 @@ def compare_main(argv):
     try:
         saved.parent.mkdir(parents=True, exist_ok=True)
         kit_save.text(saved, json.dumps(doc, indent=1) + "\n")
-    except OSError:
+    except OSError as e:
+        print(f"kit-evals: the comparison couldn't be saved to {saved} ({e.strerror or type(e).__name__}); --json prints all of it", file=sys.stderr)
         saved = None
     if a.json:
         print(json.dumps(doc, indent=1))

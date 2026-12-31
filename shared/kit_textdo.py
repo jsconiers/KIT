@@ -21,7 +21,9 @@ import time
 
 import kit_closed
 import kit_day
+import kit_occur
 import kit_save  # a whole file in one step (1.9.8)
+import kit_shown
 import kit_textbase as base
 import kit_textin as textin
 import kit_textout as textout
@@ -38,12 +40,10 @@ def mark_context(lines):
 def today_lines(day, ctx):
     lines = []
     events = events_between(day, day)
-    if events:
-        evs = []
-        for e in events[:8]:
-            when = "all day" if e.get("all_day") else e.get("start", "")[11:16]
-            evs.append(f"{when} {e.get('title', '').strip()}")
-        lines.append("Calendar: " + "; ".join(evs) + (f" (+{len(events) - 8} more)" if len(events) > 8 else ""))
+    evs = on_days(events, day, day).get(day, []) if events else []
+    unread = unread_events() if events is not None else ""
+    if evs or unread:
+        lines.append("Calendar: " + "; ".join(evs[:8]) + (f" (+{len(evs) - 8} more)" if len(evs) > 8 else "") + ("; and " if evs and unread else "") + unread)
     else:
         lines.append("Calendar: couldn't read it" if events is None else "Calendar: nothing")
     due = todo_due(day, "text")
@@ -71,7 +71,8 @@ def owner_items(seen="off", keep=False):
     """the owner's open items as `todo` lists them: (number, text, overdue_or_today_flag). SEEN "text" when the list is about to be texted:
     the numbers of that text are then what a later "kit done 3" means, whatever the list has become, and whatever was read at the keyboard
     meanwhile (1.9.7). Read for anything else, it leaves what you saw alone."""
-    rc, out, _ = base.run(base.tool("todo"), env=dict(os.environ, PATH=base.PATH, KIT_SHOWN=seen, KIT_SHOWN_KEEP="1" if keep else "0"))
+    who = kit_shown.NOBODY if base.DRY else base.SHOWING       # put by until the text has gone; a test's list was never shown (1.10.0, R05)
+    rc, out, _ = base.run(base.tool("todo"), env=dict(os.environ, PATH=base.PATH, KIT_SHOWN=seen, KIT_SHOWN_KEEP="1" if keep else "0", KIT_SHOWN_FOR=who))
     items, section = [], None
     for line in out.splitlines():
         m = re.match(r"^(\S.*) \((\d+)\)$", line)
@@ -163,6 +164,8 @@ def cmd_done(args, ctx):
     if not args or not args[0].isdigit():
         return "Which number? Text kit todos for the numbers, then: kit done 3"
     n = int(args[0])
+    if textout.unsure_list(ctx.get("state") or {}):
+        return "I texted you a list a little while ago and can't tell whether it arrived, so I don't know which list that number is from. Nothing was checked off. Text kit todos, then the number from that list."
     rc, out, err = base.run(base.tool("todo") + ["done", str(n)], env=dict(os.environ, PATH=base.PATH, KIT_SHOWN="text"))      # by the list that was texted, not by where things stand now
     if rc != 0 and (err or "").startswith("No item"):
         return f"There's no item {n} on your list."
@@ -289,12 +292,68 @@ def cmd_renewed(args, ctx):
 
 # ------------------------------------------------------------------ the week, the library, mail
 def events_between(start, end):
+    """The calendar's events from START to END, their times on this computer's clock; None when it can't be read. An error in place of an
+    event is a calendar that can't be read, never a free day (1.10.0; kit_calread's own check). One with no time Kit can read is left out, and
+    counted in kit_calread.INCOMPLETE."""
+    import kit_calread
     rc, out, _ = base.run(["kitcal", "events", "--from", start.isoformat(), "--to", end.isoformat()], timeout=90)
     try:
         got = json.loads(out) if rc == 0 and out else None
-    except ValueError:
+        if not isinstance(got, list) or not all(isinstance(e, dict) for e in got):
+            return None
+        kit_calread.checked(got)
+    except (ValueError, kit_calread.Fail):
         return None
-    return got if isinstance(got, list) and all(isinstance(e, dict) for e in got) else None
+    for e in got:
+        for k in ("start", "end"):
+            t = kit_occur.when(e.get(k))
+            if t and not e.get("all_day") and re.search(r"(?:Z|[+-]\d\d:?\d\d)$", str(e[k])):       # written in another zone: the day can differ too
+                e[k] = f"{t:%Y-%m-%d %H:%M}"
+    return [e for e in got if kit_occur.when(e.get("start"))]
+
+
+def who_runs(e):
+    o = e.get("organizer")
+    return re.sub(r"\s*<[^>]*>", "", str((o.get("name") or o.get("email") or "") if isinstance(o, dict) else o or "")).strip()
+
+
+def on_days(events, start, end):
+    """{day: [an event as a text says it]} from START to END, in order. One meeting on two calendars is said once, by the rule the rest of Kit
+    goes by (kit_occur.one); two that share a title and a time are both said, with where, who, or until when, whichever tells them apart
+    (1.10.0). One that began before START is on START, and says when it ends."""
+    rows = []
+    for e in events:
+        whole = bool(e.get("all_day"))
+        if whole:                                                 # a whole day is a date: no zone moves it, and a holiday two calendars have is one
+            e = dict(e, id="", **{k: str(e[k])[:10] for k in ("start", "end") if e.get(k)})
+        r = kit_occur.row(e) or kit_occur.row(dict(e, end=None))
+        last = r["e"].date() if r["e"] == r["s"] or r["e"].time() != dt.time(0) else r["e"].date() - dt.timedelta(days=1)
+        if r["s"].date() > end or last < start:
+            continue
+        for old in rows:
+            if old["whole"] == whole and old["title"].lower() == r["title"].lower() and old["s"] == r["s"] and kit_occur.one(old, r):
+                old["e"] = max(old["e"], r["e"])
+                break
+        else:
+            rows.append(dict(r, whole=whole, place=" ".join(str(e.get("location") or "").split())))
+    days = {}
+    for r in rows:
+        like = [x for x in rows if x is not r and (x["title"].lower(), x["s"], x["whole"]) == (r["title"].lower(), r["s"], r["whole"])]
+        tells = ""
+        for part in (lambda x: x["place"].split(",")[0][:30], lambda x: who_runs(x["ev"])[:30], lambda x: f"to {x['e']:%H:%M}"):
+            if like and not tells and all(part(x).lower() != part(r).lower() for x in like):
+                tells = part(r)
+        day = max(r["s"].date(), start)
+        when = "all day" if r["whole"] else f"{r['s']:%H:%M}" if r["s"].date() == day else f"until {r['e']:%H:%M}" if r["e"].date() == day else f"until {r['e']:%a %H:%M}"
+        days.setdefault(day, []).append(f"{when} {r['title']}" + (f" ({tells})" if tells else ""))
+    return days
+
+
+def unread_events():
+    """How many of the events just read had a time that made no sense, or ""."""
+    import kit_calread
+    n = len([1 for _t, what in kit_calread.INCOMPLETE if what == "when it starts"])
+    return f"{n} event{'s' if n != 1 else ''} I couldn't read the time of" if n else ""
 
 
 def cmd_week(args, ctx):
@@ -302,21 +361,8 @@ def cmd_week(args, ctx):
     events = events_between(today, today + dt.timedelta(days=6))
     if events is None:
         return "I couldn't read the calendar just now."
-    days, seen = {}, set()
-    for e in events:
-        key = (e.get("start", "")[:16], (e.get("title") or "").strip().lower())
-        if key in seen:
-            continue                          # the same holiday from several calendars
-        seen.add(key)
-        days.setdefault(e.get("start", "")[:10], []).append(e)
-    lines = []
-    for i in range(7):
-        d = today + dt.timedelta(days=i)
-        evs = days.get(d.isoformat(), [])
-        if evs:
-            lines.append(f"{d:%a %d}: " + "; ".join(("all day " if e.get("all_day") else e.get("start", "")[11:16] + " ")
-                                                     + e.get("title", "").strip() for e in evs[:5])
-                         + (f" (+{len(evs) - 5})" if len(evs) > 5 else ""))
+    lines = [f"{d:%a %d}: " + "; ".join(evs[:5]) + (f" (+{len(evs) - 5})" if len(evs) > 5 else "") for d, evs in sorted(on_days(events, today, today + dt.timedelta(days=6)).items())]
+    lines += [f"And {x}." for x in [unread_events()] if x]
     out = "This week:\n" + ("\n".join(lines) if lines else "nothing on the calendar")
     return out if len(out) <= 1200 else out[:1190].rsplit("\n", 1)[0] + "\n..."
 
@@ -365,18 +411,23 @@ def cmd_find(args, ctx):
     data, err = library(["search", *q, "--json", "--limit", "5", "--offset", str(offset)])
     if err:
         return f"I couldn't search the library: {err}."
-    st["last_find"] = {"args": q, "offset": offset}
-    remember_hits(st, data, offset)
+    listed(ctx)["last_find"] = {"args": q, "offset": offset}
+    remember_hits(ctx, data, offset)
     out = show_hits(data, f"Found {data.get('total', 0)}:", offset)
     return (out + "\nText kit send <number> to get one on your phone.") if out else "Nothing in the library matches that."
 
 
-def remember_hits(st, data, offset=0):
+def listed(ctx):
+    """Where to note what an answer lists: kept apart until the answer has gone (kit_textout.settle; 1.10.0)."""
+    return base.LISTED if base.LISTED is not None else ctx.setdefault("state", {})
+
+
+def remember_hits(ctx, data, offset=0):
     """The numbers in the last list of documents, so "kit send 2" knows which one 2 is."""
-    ids = st.get("last_ids", {}) if offset else {}
+    ids = dict((ctx.get("state") or {}).get("last_ids", {})) if offset else {}
     for n, h in enumerate(data.get("results", []), offset + 1):
         ids[str(n)] = h["id"]
-    st["last_ids"] = ids
+    listed(ctx)["last_ids"] = ids
 
 
 def cmd_send(args, ctx):
@@ -425,7 +476,7 @@ def cmd_sermons(args, ctx):
         head = f"Your sermons about {text}:"
     if err:
         return f"I couldn't search the sermons: {err}."
-    remember_hits(ctx.setdefault("state", {}), data)
+    remember_hits(ctx, data)
     out = show_hits(data, head)
     return (out + "\nText kit send <number> to get one on your phone.") if out else f"No sermons in the library on {text}."
 

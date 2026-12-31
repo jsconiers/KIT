@@ -19,7 +19,9 @@
                                       a target that changed with no decision found that says why (1.9.13): two versions of one
                                       design, the targets above and throughput, each value with where it's stated, and the
                                       nearest decision record that mentions it. 4 hours and 240 minutes is no change. A
-                                      decision settles one when it's in force, names the design, and states the new value.
+                                      decision settles one when it's in force, names the design, and states the new value;
+                                      in force is a status that says accepted, approved, decided or the like, so a
+                                      deferred, "not approved" or blank one is only shown to you (1.10).
                                       Exit 1 when a change has none. What nobody wrote down can't be seen from here
 
 The IA is what was approved; the design should say the same, or better. Compared:
@@ -38,6 +40,10 @@ design. Exit 0 when nothing has drifted, 1 when something has, 2 when the files 
 
 Matched by wording, numbers, and names, not by reading for meaning: confirm each one in the documents. Read-only;
 it never calls an outside service. Work content.
+
+  kit-iadrift clocks A B [--created DAY] [--closed DAY] [--json]
+        two retention clocks (1.10): records kept from when they're created in one document and from when they're closed in the
+        other, with the day each would let one go when you give its dates. Exit 1 when they differ
 """
 import argparse
 import importlib.machinery
@@ -226,7 +232,7 @@ def compare(ia_path, gds_path):
         ia_value = sorted(ia_vals)[0] if len(ia_vals) == 1 else " and ".join(sorted(ia_vals))
         other = sorted(gds_vals - ia_vals) or sorted(gds_vals)
         items.append({"kind": "commitment", "what": label, "status": status, "ia": ia_value,
-                      "ia_evidence": [{"text": s, "section": sec} for s, sec in iv[sorted(ia_vals)[0]][:2]],
+                      "ia_evidence": [{"text": s, "section": sec} for v in sorted(ia_vals) for s, sec in iv[v][:2]],
                       "gds": " and ".join(other) if gds_vals else None,
                       "gds_evidence": [{"text": s, "section": sec} for v in other for s, sec in gv.get(v, [])[:2]],
                       "note": ""})
@@ -319,6 +325,10 @@ def main(argv):
         import kit_desk
         import kit_disagree
         return kit_desk.call(PROG, kit_disagree.cmd_two, argv[1:])
+    if argv[:1] == ["clocks"]:                # 1.10: kept from creation in one, from closing in the other
+        import kit_clocks
+        import kit_desk
+        return kit_desk.call(PROG, kit_clocks.cmd_clocks, argv[1:])
     if argv[:1] == ["changed"]:               # 1.9.13: two versions of one design, and the decisions between them
         import kit_changed
         import kit_desk

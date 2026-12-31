@@ -105,7 +105,7 @@ ALLOW += [
     # kit-edits: It keeps draft copies and proposals in Kit's own folders; approve and drop change your mail
     # style, so Claude Code asks.
     "Bash(kit-edits record *)", "Bash(kit-edits learn *)", "Bash(kit-edits list)", "Bash(kit-edits list *)",
-    "Bash(kit-edits compare *)",
+    "Bash(kit-edits compare *)", "Bash(kit-edits offers)",
     # kit-cooloff: It reads the held drafts and scores a draft you give it, or compares one with its thread, and
     # keeps your own list of purchases to think over; Kit buys nothing.
     "Bash(kit-cooloff)", "Bash(kit-cooloff list)", "Bash(kit-cooloff list *)", "Bash(kit-cooloff show *)",
@@ -153,6 +153,7 @@ ALLOW += [
     "Bash(kit-library flush *)", "Bash(kit-library)", "Bash(kit-library search)", "Bash(kit-library find)",
     "Bash(kit-library recent)", "Bash(kit-library collections)", "Bash(kit-library tags)", "Bash(kit-library output)",
     "Bash(kit-library status)", "Bash(kit-library --check)", "Bash(kit-library outbox)",
+    "Bash(kit-library everywhere *)",
     # kit-textback: The status and the log only read Kit's own files.
     "Bash(kit-textback status *)", "Bash(kit-textback log *)",
     # kit-letter: Building a letter leaves room for a pen signature and changes nothing else.
@@ -498,6 +499,9 @@ ASK += [
     "Bash(kit-actions approve *)", "Bash(kit-actions drop *)",
     # kit-closure: close ticks to-dos in the queue, so it asks every time.
     "Bash(kit-closure close *)", "Bash(kit-closure *--yes*)",
+    # kit-edits: What you corrected is noted, and a preference or a lesson is read by every session after it, so
+    # each is yours to say (1.10).
+    "Bash(kit-edits saw *)", "Bash(kit-edits keep *)", "Bash(kit-edits no *)", "Bash(kit-edits rule *)",
     # kit-cooloff: release opens a held draft in your mail app, and drop deletes one, so each asks.
     "Bash(kit-cooloff release *)", "Bash(kit-cooloff drop *)",
     # kit-author: Taking a reader off the team, or an endorsement off a book's list, deletes the record, so it
@@ -563,6 +567,8 @@ ASK += [
     # it asks first, and so does adding the server to Claude Desktop's config; making a meeting action's
     # proposal changes PPM Express, so it asks every time, one proposal at a time.
     "Bash(kit-ppmx call *)", "Bash(kit-ppmx desktop)", "Bash(kit-ppmx desktop *)", "Bash(*kit-ppmx actions apply*)",
+    # kit-backup: It saves the page about where your backups and passwords are kept, and notes the date (1.10).
+    "Bash(kit-backup gone *--write*)",
     # kit-selftest: run starts the whole test suite, which takes minutes, so it asks.
     "Bash(kit-selftest run)", "Bash(kit-selftest run *)", "Bash(kit-selftest canaries --model*)",
     # kit-restday: release sends texts, hold queues one, and wait sleeps for hours, so each asks.
@@ -796,14 +802,19 @@ def write_text_atomic(path, text, new_mode=0o600):
     path = real(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = (path.stat().st_mode & 0o777) if path.exists() else new_mode
-    tmp = path.with_name(f".{path.name}.kit-tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
-    if os.name != "nt":            # POSIX permission bits are meaningless on Windows
-        os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")      # its own (1.10): two at once wrote one
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if os.name != "nt":            # POSIX permission bits are meaningless on Windows
+            os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if tmp.exists():
+            tmp.unlink()
+        raise
 
 
 def backup(label):
@@ -912,7 +923,7 @@ def cmd_scaffold(args):
         if not dest.exists():
             write_text_atomic(dest, text)
             created.append(str(rel))
-        elif dest.read_text(encoding="utf-8") != text:
+        elif dest.read_text(encoding="utf-8", errors="replace") != text:      # one saved in another encoding is an edit of yours; it stopped the install (1.10)
             if rel.as_posix() == "KIT.md":
                 write_text_atomic(dest.with_name("KIT.md.new"), text)
                 newer.append(str(rel))
@@ -1013,7 +1024,7 @@ def _scaffold_agent(rel, dest, text, date, marks):
         write_text_atomic(dest, _with_model(text, _models_line(name, None)))
         marks[name] = want
         return "created"
-    live = dest.read_text(encoding="utf-8")
+    live = dest.read_text(encoding="utf-8", errors="replace")
     have = _agent_hash(live)
     if have == want:
         marks[name] = want
@@ -1091,13 +1102,20 @@ def install_skills(src=None, dest_root=None):
             if mark["sha256"] == want:
                 current.append(folder.name)
                 continue
-            shutil.rmtree(str(dest))                 # Kit's own, unedited copy: refresh it
             updated.append(folder.name)
         else:
             installed.append(folder.name)
-        shutil.copytree(str(folder), str(dest), ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        write_text_atomic(dest / SKILL_MARK, json.dumps(
+        # Copied whole beside it, then put in its place (1.10): a copy that stopped halfway had taken the old one, and what it left read as yours.
+        dest_root.mkdir(parents=True, exist_ok=True)
+        fresh = dest_root / f".{folder.name}.kit-new"
+        if fresh.exists():
+            shutil.rmtree(str(fresh))
+        shutil.copytree(str(folder), str(fresh), ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        write_text_atomic(fresh / SKILL_MARK, json.dumps(
             {"installed_by": "kit", "date": today(), "sha256": want}, indent=2) + "\n")
+        if dest.exists():
+            shutil.rmtree(str(dest))                 # Kit's own, unedited copy: refresh it
+        os.replace(str(fresh), str(dest))
     return installed, updated, current, skipped
 
 
@@ -1233,6 +1251,8 @@ def cmd_activate(args):
         s["created_permissions"] = True
     changes = merge_rules(perms, s)
     add_hooks(data, s)
+    # What Kit adds is on record before it's added (1.10): a stop between the two left Kit's rules with nothing to say whose they were.
+    write_text_atomic(MANIFEST, json.dumps(man, indent=2) + "\n")
     auto = s["auto_memory"]
     if auto.get("changed"):   # an earlier version of this installer turned auto memory off: undo that
         if data.get("autoMemoryEnabled") is False:
@@ -1256,8 +1276,9 @@ def cmd_activate(args):
         block = ("\n" if text else "") + (
             f"{COMMENT_START}{today()}. To take Kit out, run "
             f"{uninstall_hint} -->\n{IMPORT_LINE}\n")
-        write_text_atomic(CLAUDE_MD, text + ("\n" if added_newline else "") + block)
         c.update({"created_file": claude_md_text is None, "added_text": block, "added_newline": added_newline})
+        write_text_atomic(MANIFEST, json.dumps(man, indent=2) + "\n")
+        write_text_atomic(CLAUDE_MD, text + ("\n" if added_newline else "") + block)
 
     write_text_atomic(MANIFEST, json.dumps(man, indent=2) + "\n")
     report_permission_changes(changes)

@@ -19,6 +19,10 @@ The optional FEAF reference models row comes from FEAF tags in catalog notes tha
 (the librarian's "[FEAF: Data, Application]") and the FEAF reference models line on the curator's
 system page (knowledge/systems/<system>.md). A value only the curator inferred is marked
 "(inferred)"; with no tag anywhere the row is left blank, marked "(optional)".
+
+  kit-sysprofile reading "SERVICE" [--project P] [--json]
+        where to start reading (1.10): the documents about a service, each after the ones it cites, with the ones that cite each
+        other marked, and what's cited or needed and isn't in the library (--diagram, --links, --no-diagrams, --no-cmdb)
 """
 import argparse
 import csv
@@ -31,6 +35,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_day  # noqa: E402
+import kit_save  # noqa: E402
 
 PER_SECTION = 10
 SECTIONS = [
@@ -71,8 +76,10 @@ def inventory_hits(path, rx, root):
             data = json.loads(path.read_text(encoding="utf-8-sig", errors="ignore"))
         except (OSError, ValueError):
             return out
-        rows = data if isinstance(data, list) else data.get("items", data.get("rows", []))
-        for i, r in enumerate(rows, 1):
+        rows = data if isinstance(data, list) else data.get("items", data.get("rows", [])) if isinstance(data, dict) else []
+        for i, r in enumerate(rows if isinstance(rows, list) else [], 1):
+            if not isinstance(r, dict):
+                continue
             text = ", ".join(f"{k}: {v}" for k, v in r.items() if v not in (None, ""))
             if rx.search(text):
                 out.append((text, f"{ka.cite(path, i, root).rsplit(':', 1)[0]}:item {i}"))
@@ -217,6 +224,10 @@ def render(name, aliases, found, missing, root, feaf=([], False, [])):
 
 
 def main(argv):
+    if argv[:1] == ["reading"]:               # 1.10: where to start reading
+        import kit_desk
+        import kit_waitson
+        return kit_desk.call("kit-sysprofile", kit_waitson.cmd_reading, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-sysprofile", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name")
@@ -246,9 +257,7 @@ def main(argv):
     if dest.exists() and not a.force:
         sys.exit(f"kit-sysprofile: {dest} exists; add --force to replace it")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(dest)
+    kit_save.text(dest, text)
     print(f"kit-sysprofile: wrote {dest}")
     return 0
 

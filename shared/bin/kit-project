@@ -30,6 +30,10 @@ Types: delivery, poc, lab, training, research (see memory/context/project-types.
 goes in <library root>/artifacts/<slug>/, with the library root from memory/context/library.md
 (or --root). It refuses to touch a project folder that already exists, and writes a README.md
 listing the type, stages, and folders. To undo, delete the new folder.
+
+  kit-project left [PROJECT ...] [--json]
+        access left behind (1.10): for each closed project, the accounts, test systems, shared folders, vendor logins, samples,
+        borrowed devices, and paper approvals it asked for, with no line saying they were removed or returned. It only reads
 """
 import argparse
 import os
@@ -68,7 +72,7 @@ def library_root():
 
 def main(argv):
     new = {"pack": "kit_kitself.cmd_pack", "alias": "kit_archrecords.cmd_alias", "aliases": "kit_archrecords.cmd_aliases", "slipped": "kit_archrecords.cmd_slipped",
-           "quiet": "kit_projectback.cmd"}
+           "quiet": "kit_projectback.cmd", "left": "kit_closedown.cmd_left"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

@@ -7,7 +7,8 @@ What counts: first-person promises in your own new text ("I'll send", "I will", 
 "let me get back to you", "I'm going to"), with a due date when one is stated ("by Friday",
 "tomorrow", "next week", "by 23-Oct", "by 10/23", "EOD"). Quoted replies below your text are
 skipped. Counterparts are recorded by role (from a "Role:" line or --role), never by name, and
-email addresses are masked.
+email addresses are masked. The table itself, and the log of what you decided, are kit_promisestore's
+(1.10.0): nothing here writes a row.
 """
 import datetime as dt
 import hashlib
@@ -15,9 +16,9 @@ import json
 import os
 import pathlib
 import re
-import kit_save
 import kit_logs
 import kit_day
+from kit_promisestore import HEADER, Changed, Unsure, decisions_path, mark, pending_path, read_pending, set_due, top, write_pending  # noqa: F401 - the table and its log; asked for here by the desks
 
 HOME = pathlib.Path.home()
 KIT = pathlib.Path(os.environ.get("KIT_DIR", HOME / "Claude/Agents/kit")).expanduser()
@@ -30,11 +31,6 @@ WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", 
 MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep",
                                       "oct", "nov", "dec"], 1)}
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-HEADER = ("# Pending commitments\n\n"
-          "Promises found in your own sent mail or meeting minutes. Proposals only: confirm or drop each "
-          "with Kit in a session. Confirmed ones become your to-dos; nothing is added on its own.\n\n"
-          "| Id | Status | Action | Counterpart | Due | Source | Found |\n"
-          "|---|---|---|---|---|---|---|\n")
 
 
 def _fmt(d):
@@ -153,111 +149,6 @@ def _similar(a, b):
     return bool(x and y) and len(x & y) / min(len(x), len(y)) >= 0.7
 
 
-def pending_path(kit=None):
-    return (pathlib.Path(kit) if kit else KIT) / "briefs/pending-commitments.md"
-
-
-class Unsure(ValueError):
-    """The table can't be changed safely: the row asked for is there twice, or can't be read."""
-
-
-def _cells(line):
-    """A row's seven cells, or None. A row written by hand with no spaces round its bars is a row all the same (1.9.10: it used to be
-    skipped, and the next save, which wrote the table again from the rows it had read, dropped it)."""
-    t = line.strip()
-    if not (t.startswith("|") and t.endswith("|")):
-        return None
-    cells = [c.strip() for c in t[1:-1].split("|")]
-    return cells if len(cells) == 7 and re.match(r"^C\d+$", cells[0]) and re.match(r"^\w+$", cells[1]) else None
-
-
-def _line(r):
-    return f"| {r['id']} | {r['status']} | {r['action']} | {r['role']} | {r['due']} | {r['source']} | {r['found']} |"
-
-
-def _lines(kit=None):
-    p = pending_path(kit)
-    return p.read_text(encoding="utf-8").split("\n") if p.exists() else None
-
-
-def _save(lines, kit=None):
-    p = pending_path(kit)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    kit_save.text(p, "\n".join(lines), 0o600)
-
-
-def _locked(kit=None):
-    """One writer of the table at a time, from its read to its save (1.9.10: two changes at once each read the table, and the second
-    to save put back what the first had changed)."""
-    import kit_lock
-    p = pending_path(kit)
-    return kit_lock.held(p.with_name(p.name + ".lock"), what="the list of promises")
-
-
-def read_pending(kit=None):
-    return [dict(zip(("id", "status", "action", "role", "due", "source", "found"), c)) for c in map(_cells, _lines(kit) or []) if c]
-
-
-def write_pending(rows, kit=None):
-    """Add to the table the rows it doesn't have. Every line already there stays as it is, byte for byte: a row is changed only by
-    mark() and set_due(), one row at a time. A new row whose number another program took meanwhile gets the next free one, and the
-    row handed in is told (its "id" changes)."""
-    with _locked(kit):
-        lines = _lines(kit)
-        if lines is None:
-            lines = HEADER.split("\n")
-        while lines and lines[-1] == "":
-            lines.pop()
-        have = {c[0]: c for c in map(_cells, lines) if c}
-        top = max([int(i[1:]) for i in have] or [0])
-        added = False
-        for r in rows:
-            mine = have.get(r["id"])
-            if mine is not None:
-                if mine[2] == str(r["action"]).strip():
-                    continue
-                top += 1
-                r["id"] = f"C{top}"
-            top = max(top, int(r["id"][1:]))
-            have[r["id"]] = _cells(_line(r)) or [r["id"]]
-            lines.append(_line(r))
-            added = True
-        if added or not pending_path(kit).exists():
-            _save(lines + [""], kit)
-
-
-def _change(cid, kit, edit, decision, by):
-    """Change one row where it stands and log the decision. The other lines aren't touched. If the log can't be written the row is
-    put back as it was, so the table never says what the log doesn't (1.9.10)."""
-    with _locked(kit):
-        lines = _lines(kit) or []
-        at = [i for i, ln in enumerate(lines) if (_cells(ln) or [""])[0].upper() == cid.upper()]
-        if not at:
-            if any(re.match(r"^\|\s*%s\s*\|" % re.escape(cid), ln, re.I) for ln in lines):
-                raise Unsure(f"the row for {cid} in {pending_path(kit).name} can't be read (it should have seven cells); nothing was changed")
-            raise KeyError(cid)
-        if len(at) > 1:
-            raise Unsure(f"{cid} is in {pending_path(kit).name} {len(at)} times; nothing was changed. Give each row a number of its own")
-        was_line = lines[at[0]]
-        r = dict(zip(("id", "status", "action", "role", "due", "source", "found"), _cells(was_line)))
-        before = edit(r)
-        lines[at[0]] = _line(r)
-        _save(lines, kit)
-        try:
-            log = decisions_path(kit)
-            log.parent.mkdir(parents=True, exist_ok=True)
-            new = not log.exists()
-            with open(log, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"when": dt.datetime.now().isoformat(timespec="seconds"), "id": r["id"], "decision": decision(r), "was": before, "action": r["action"], "by": by}) + "\n")
-            if new and os.name != "nt":
-                os.chmod(log, 0o600)
-        except OSError as e:
-            lines[at[0]] = was_line
-            _save(lines, kit)
-            raise OSError(f"the decision couldn't be logged ({e.strerror or e}), so {r['id']} was put back as it was")
-        return r
-
-
 def new_proposals(found, kit=None):
     """(rows with the new ones added, the new ones, how many skipped): commitments not already in QUEUE.md or
     proposed (or like one found earlier in FOUND). Writes nothing."""
@@ -265,7 +156,7 @@ def new_proposals(found, kit=None):
     queue = (k / "QUEUE.md").read_text(encoding="utf-8") if (k / "QUEUE.md").exists() else ""
     titles = re.findall(r"\*\*(.+?)\*\*", queue)
     rows = read_pending(k)
-    n = max([int(r["id"][1:]) for r in rows] or [0])
+    n = top(k)                                            # past every number in the table, one on a row that can't be read included
     new, skipped = [], 0
     for f in found:
         clean = {key: str(v).replace("|", "/") for key, v in f.items() if key in
@@ -287,7 +178,7 @@ def add_proposals(found, kit=None):
     Returns (added, skipped)."""
     k = pathlib.Path(kit) if kit else KIT
     rows, new, skipped = new_proposals(found, k)
-    write_pending(rows, k)
+    write_pending(new, k)
     return len(new), skipped
 
 
@@ -317,7 +208,6 @@ def _transcripts_root():
 def session_messages(days=7, today=None, root=None):
     """[(date, text, session)] for what you typed in your own Claude Code sessions over the last DAYS days: not
     Kit's scheduled runs (an SDK entry point), not subagents, not tool results or Claude Code's own notes."""
-    import json
     today = today or kit_day.today()
     start = today - dt.timedelta(days=days)
     root = pathlib.Path(root) if root else _transcripts_root()
@@ -444,29 +334,6 @@ def undated(kit=None, today=None):
         out.append({"id": r["id"], "status": r["status"], "action": r["action"], "role": r["role"], "source": r["source"], "found": r["found"], "age": (today - found).days if found else None,
                     "propose": day.isoformat(), "let_go": line, "theirs": waits})
     return sorted(out, key=lambda x: (-(x["age"] if x["age"] is not None else -1), int(x["id"][1:])))
-
-
-def set_due(cid, day, kit=None, by="the owner, in a session"):
-    """Give a promise its day (DD-Mmm-YYYY in the table, as the rest are), and log it beside the verdicts."""
-    def edit(r):
-        before, r["due"] = r["due"], _fmt(day)
-        return before
-    return _change(cid, kit, edit, lambda r: "due " + r["due"], by)
-
-
-def decisions_path(kit=None):
-    return (pathlib.Path(kit) if kit else KIT) / ".install" / "commitments" / "log.jsonl"
-
-
-def mark(cid, status, kit=None, by="the owner, in a session"):
-    """Record a verdict on a proposed commitment, and log it with who gave it (.install/commitments/log.jsonl).
-    `kit-commitments mark` asks every time in a session, and Kit's unattended runs can't run it (1.8.27)."""
-    if status not in ("confirmed", "dropped", "proposed"):
-        raise ValueError("status is confirmed, dropped, or proposed")
-    def edit(r):
-        before, r["status"] = r["status"], status
-        return before
-    return _change(cid, kit, edit, lambda r: status, by)
 
 
 def source_label(kind, head):

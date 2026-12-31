@@ -368,14 +368,10 @@ def record_sent(text, source=""):
         kit_logs.note()
         pass
     try:
-        import hashlib
-        import json
-        digest = hashlib.sha256(" ".join(text.split()).encode()).hexdigest()
-        SENT_LEDGER.parent.mkdir(parents=True, exist_ok=True)
-        with open(SENT_LEDGER, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"t": int(time.time()), "h": digest}) + "\n")
-    except OSError:
-        pass
+        import kit_texts
+        kit_texts.receipt(SENT_LEDGER, text)     # one at a time with text-back, which trims the same file (1.10.0)
+    except (ImportError, OSError) as e:
+        say(f"the text went, but it couldn't be noted for text-back ({type(e).__name__})")
 
 
 def let_go_of_the_run_lock():

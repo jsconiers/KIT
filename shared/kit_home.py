@@ -73,7 +73,11 @@ def todos(kit, today):
     except OSError:
         return [], [], []
     cfg = pathlib.Path(kit) / ".install/shared/morning/config"
-    name = kit_queue.owner_section(lines, kit_queue.configured_owner(cfg.read_text(encoding="utf-8")) if cfg.exists() else None)
+    try:
+        owner = kit_queue.configured_owner(cfg.read_text(encoding="utf-8", errors="replace"))
+    except OSError:                                       # no settings file, or one that can't be opened: the page is still made (1.10)
+        owner = None
+    name = kit_queue.owner_section(lines, owner)
     late, now, soon = [], [], []
     for it in kit_queue.open_items(lines):
         if it["section"] != name or it["sub"]:

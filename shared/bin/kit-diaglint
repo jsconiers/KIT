@@ -54,6 +54,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit_diagram import (VNS, clean, drawio_pages, parse_style, shape_kind,  # noqa: E402
@@ -361,7 +362,7 @@ def setup_rules_path():
     val = m.group(1).strip()
     bt = re.search(r"`([^`]+)`", val)
     val = bt.group(1) if bt else val.split()[0] if val.split() else ""
-    if not val or val.lower().startswith(("not", "none", "optional")):
+    if not val or val.lower().lstrip("([*_").startswith(("not", "none", "optional")):
         return None, f"no --rules given and the \"Lint rules\" field in {SETUP} is not set"
     p = pathlib.Path(os.path.expanduser(val))
     return (p if p.is_absolute() else SETUP.parent / p), None
@@ -651,7 +652,7 @@ def lint_file(path, rules):
     pages = []
     try:
         loaded = load(path)
-    except (ET.ParseError, zipfile.BadZipFile, ValueError, KeyError, OSError) as e:
+    except (ET.ParseError, zipfile.BadZipFile, zlib.error, RuntimeError, ValueError, KeyError, OSError) as e:
         return {"file": str(path), "pages": [{"name": "(file)", "findings": [
             {"severity": "error", "rule": "read", "message": f"couldn't read the diagram: {e}"}]}]}
     ign = rules.get("ignore_pages")

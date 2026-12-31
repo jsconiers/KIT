@@ -354,7 +354,7 @@ def outage_report(service, start, days, graph, written, js=None, ics=None):
     import kit_daily as kd
     import kit_desk as desk
     import kit_queue as kq
-    no_cal = ""
+    no_cal = no_list = ""
     try:
         raw = kit_calread.read(start, start + dt.timedelta(days=days), js, ics)
     except kit_calread.Fail as e:
@@ -363,11 +363,14 @@ def outage_report(service, start, days, graph, written, js=None, ics=None):
         raw, no_cal = [], str(e)                         # no calendar to read isn't a reason to say nothing about the to-dos and the documents
     try:
         lines = kq.load(kd.KIT / "QUEUE.md")
-    except (OSError, SystemExit):
+    except FileNotFoundError:
         lines = []
+    except (OSError, SystemExit, ValueError) as e:
+        lines, no_list = [], getattr(e, "strerror", "") or "it isn't plain text"
     root = kd.library_root()
     rep = outage(service, start, days, graph, raw, lines, root if root and pathlib.Path(root).is_dir() else None, written)
     rep["calendar"] = "not read: " + no_cal if no_cal else "read"
+    rep["todo_list"] = "not read: " + no_list if no_list else "read"
     return rep, no_cal
 
 
@@ -401,5 +404,8 @@ def outage_lines(rep, no_cal="", sources=""):
             out.append(f"  and {len(rep['lines']) - 20} more (--as-json has them all)")
     if no_cal:
         out.append(f"The calendar wasn't read ({no_cal}), so meetings aren't in this: the to-dos and the documents are.")
-    out.append("Read from" + ("" if no_cal else " the calendar,") + " your to-do list and the library's project folders. Nothing was changed.")
+    no_list = str(rep.get("todo_list") or "").startswith("not read")
+    if no_list:                                       # it was taken for a list with nothing on it (1.10)
+        out.append(f"Your to-do list couldn't be read ({rep['todo_list'][10:]}), so no to-do is in this.")
+    out.append("Read from " + " and ".join(([] if no_cal else ["the calendar"]) + ([] if no_list else ["your to-do list"]) + ["the library's project folders"]).replace(" and ", ", ", 0 if no_cal or no_list else 1) + ". Nothing was changed.")
     return out

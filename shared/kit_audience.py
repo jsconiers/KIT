@@ -70,7 +70,7 @@ BUILTIN_EXTRAS = {
     "selftest": "kit", "cooloff": "mixed", "wsjf": "work", "vendor-claims": "work", "lane": "kit",   # 1.8.33
     "vendor-exits": "work", "cmdb": "work",   # 1.8.40
     "sync-doctor": "kit", "travel": "personal",   # 1.8.41
-    "dayfit": "mixed", "back": "mixed", "rehearsal": "kit", "hook-times": "kit",
+    "dayfit": "mixed", "back": "mixed", "rehearsal": "kit", "gone-page": "kit", "hook-times": "kit",
     "fitness": "work",   # 1.8.42
     "quorum": "work", "errands": "personal",   # 1.8.46
     "power": "kit", "storage": "kit",   # 1.8.48

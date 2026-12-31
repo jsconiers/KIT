@@ -130,9 +130,13 @@ def cmd_add(argv):
         raise desk.Fail(f"no line with a time in {p.name}")
     d = load(True)
     x = one(d, argv[0])
+    marks = {}                                # what you marked fact or view stays, for a line that reads the same (1.10.0)
+    for e in x["events"]:
+        if e["from"].lower() == argv[1].lower():
+            marks.setdefault(e["said"], []).append(e["kind"])
     x["events"] = [e for e in x["events"] if e["from"].lower() != argv[1].lower()]          # the same source again takes the old one's place
     x["sources"] = [s for s in x["sources"] if s["name"].lower() != argv[1].lower()] + [{"name": argv[1][:40], "zone": z, "off": shift}]
-    x["events"] += [{"at": (t - dt.timedelta(seconds=shift)).isoformat(), "from": argv[1][:40], "said": s, "kind": "view" if VIEW.search(s) else "fact"} for t, s in got]
+    x["events"] += [{"at": (t - dt.timedelta(seconds=shift)).isoformat(), "from": argv[1][:40], "said": s, "kind": marks[s].pop(0) if marks.get(s) else "view" if VIEW.search(s) else "fact"} for t, s in got]
     x["events"].sort(key=lambda e: e["at"])
     desk.save(store(), d, PROG)
     print(f"{desk.plural(len(got), 'event')} from {argv[1]}" + (f", moved back {shift} s for its clock" if shift > 0 else f", moved on {-shift} s for its clock" if shift else "") + (f"; {desk.plural(lost, 'line')} had no time and {'was' if lost == 1 else 'were'} left out" if lost else "") + ".")

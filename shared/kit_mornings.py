@@ -9,12 +9,14 @@ the day a release was installed and the mornings from it on, each part timed.
   the model          "start morning" to "end morning"
   after the model    from the model's end to the last step the run's record has (the delivery)
 
-  mornings(kit, since)        [{"day", "before", "ahead", "ahead_read", "model", "after", "whole", "ok", "steps": {step: seconds}}], oldest first
+  mornings(kit, since)        [{"day", "before", "ahead", "ahead_read", "model", "after", "whole", "ok", "asleep", "steps": {step: seconds}}], oldest first
   installed(kit, version)     the day that release was installed (.install/VERSION.json), or None
   compare(rows, day, n=7)     {"day", "before": [the n mornings before DAY], "after": [the n from DAY on], "parts": {part: [median before,
                               median after]}, "slowest": [(section, median seconds)] of the mornings after}
   verdict(c)                  what that shows, in sentences: whether the model's part got shorter, and what to try when it didn't
   lines(c, each=False)        the screen
+
+Time the computer slept isn't counted in any part (1.10): the runner says how long it was, and it's shown beside the morning.
 
 Medians, since one slow morning isn't the week; a morning whose run failed or was stopped at its time limit is shown and left out of
 them. It only reads. Standard library only.
@@ -51,16 +53,22 @@ def one(kit, log):
     steps, last = {}, began
     for when, step, _status, _detail in a["steps"]:
         if when >= last:
-            steps[step] = steps.get(step, 0.0) + (when - last).total_seconds()
+            steps[step] = steps.get(step, 0.0) + kit_attempts.apart(last, when)
         last = when
     final = max([s[0] for s in a["steps"] if s[0] >= ended] or [ended]) if ended else None
-    row = {"day": day, "at": began.isoformat(timespec="seconds"), "tries": len(tries), "before": (model_at - began).total_seconds() if first != start else None,
+    row = {"day": day, "at": began.isoformat(timespec="seconds"), "tries": len(tries), "before": max(0.0, kit_attempts.apart(began, model_at) - a["asleep"][0]) if first != start else None,
            "ahead": round(ahead, 1) if read else None, "ahead_read": read,
-           "model": (ended - model_at).total_seconds() if ended else None,
-           "after": (final - ended).total_seconds() if ended and final > ended else None,
-           "ok": a["outcome"] == "ok", "steps": {k: round(v, 1) for k, v in steps.items()}}
+           "model": max(0.0, kit_attempts.apart(model_at, ended) - a["asleep"][1]) if ended else None, "asleep": sum(a["asleep"]),
+           "after": kit_attempts.apart(ended, final) if ended and final > ended else None,
+           "ok": a["outcome"] == "ok", "from": _after_last(kit, day, log, first), "to": ended.isoformat(timespec="seconds") if ended else None, "steps": {k: round(v, 1) for k, v in steps.items()}}
     row["whole"] = sum(row[k] for k in ("before", "model", "after") if row[k] is not None) if row["model"] is not None else None
     return row
+
+
+def _after_last(kit, day, log, first):
+    """When the run before this one, of the two that make sections, last said anything in the day's log: a section made since then is this one's."""
+    said = [w for w, t in kit_attempts.lines(kit, day, log)[:first] if w and re.match(r"(?:end|start) (?:morning|weekly)\b|(?:morning|weekly) run skipped", t)]
+    return said[-1].isoformat(timespec="seconds") if said else str(day)
 
 
 def mornings(kit, since=None):
@@ -110,21 +118,30 @@ def _median(values):
     return statistics.median(values) if values else None
 
 
-def sections(kit, days):
-    """[(section, its median seconds)] of Kit's own parts of the brief on DAYS, slowest first (.install/logs/sections.jsonl)."""
-    got = {}
+def sections(kit, rows):
+    """[(section, its median seconds)] of Kit's own parts of the brief in the mornings ROWS, slowest first (.install/logs/sections.jsonl).
+    Only what each morning's own run made (1.10, R18: a day's failed first try and its test runs were counted with it). A row from 1.10 on
+    names its run; one from before is told by its time, between the run before and this one's end."""
+    got, by = {}, {}
     try:
         text = (pathlib.Path(kit) / ".install" / "logs" / "sections.jsonl").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    want = set(days)
+    want = {r["day"]: r for r in rows if r.get("to")}
     for line in text.splitlines():
         try:
             r = json.loads(line)
-            if str(r.get("at"))[:10] in want and isinstance(r.get("run_ms"), (int, float)):
-                got.setdefault(str(r["section"]), []).append(r["run_ms"] / 1000)
-        except (ValueError, KeyError, TypeError):
+            at, day = str(r["at"]), want.get(str(r["at"])[:10])
+            if day and day["from"] < at <= day["to"] and isinstance(r.get("run_ms"), (int, float)):
+                by.setdefault(day["day"], []).append((str(r.get("run") or ""), str(r["section"]), r["run_ms"] / 1000))
+        except (ValueError, KeyError, TypeError, AttributeError):
             continue
+    for made in by.values():
+        run = max((x[0] for x in made if x[0].startswith("morning-")), default="")          # the last to begin; "" when no row names one
+        named = any(x[0] for x in made)
+        for name, section, seconds in made:
+            if name == run and (run or not named):
+                got.setdefault(section, []).append(seconds)
     return sorted(((s, round(statistics.median(v), 1)) for s, v in got.items()), key=lambda x: -x[1])
 
 
@@ -149,7 +166,7 @@ def compare(kit, rows, day, n=7, until=None):
     steps = sorted({s for r in before + after for s in r["steps"]})
     return {"day": cut, "unsure": sorted(set(unsure)), "before": before, "after": after, "parts": parts, "counted": [len(good(before)), len(good(after))],
             "steps": {s: [_median(r["steps"].get(s) for r in good(before)), _median(r["steps"].get(s) for r in good(after))] for s in steps},
-            "slowest": sections(kit, [r["day"] for r in after])[:5], "ahead_read": sum(1 for r in after if r["ahead_read"])}
+            "slowest": sections(kit, good(after))[:5], "ahead_read": sum(1 for r in after if r["ahead_read"])}
 
 
 def hm(seconds):
@@ -207,6 +224,7 @@ def lines(c, name="it", each=False):
         out.append("Each morning (a * is one left out of the medians: it failed or was stopped):")
         for r in c["before"] + c["after"]:
             out.append(f"  {r['day']}{' ' if r['ok'] else '*'} before {hm(r['before'])}, ahead {hm(r['ahead'])}, model {hm(r['model'])}, after {hm(r['after'])}"
+                       + (f", asleep {hm(r['asleep'])}" if r.get("asleep") else "")
                        + ("   <- from here on" if r["day"] == c["after"][0]["day"] and c["after"] else ""))
         if c["steps"]:
             out.append("By the run's own record of its steps (before, after): " + "; ".join(f"{s} {hm(v[0])}, {hm(v[1])}" for s, v in c["steps"].items()) + ".")

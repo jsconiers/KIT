@@ -8,9 +8,21 @@ with its own kind of error, so what a command says when an option has no value i
                                  kit_desk's own opt refuses one, since it's most often the next option and the value was forgotten
   flag(argv, name)               True when NAME was given, however many times, and it's taken out
   many(opt, argv, name)          every value NAME was given with, in order
+  agreed(question)               a yes typed at the keyboard. Anything else, an empty line or Ctrl-D included, is a no (1.10)
+  NO                             the exit status of a command that asked and was told no (1.10): 5, which nothing else in Kit means. It was
+                                 0 in one command, as if it had been done, 1 in another, as if it had failed, and 3 in a third
 
 Nothing here reads a file or the clock. Standard library only.
 """
+NO = 5
+
+
+def agreed(question):
+    try:
+        return input(question).strip().lower() in ("y", "yes")
+    except EOFError:
+        print()
+        return False
 
 
 def taking(error, dashed=True):

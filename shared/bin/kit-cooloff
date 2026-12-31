@@ -43,6 +43,12 @@ with a prompt to reread them before Kit offers them as final; releasing one open
 How kitmail decides, the cues, and the settings (COOLOFF, COOLOFF_HOURS, COOLOFF_SCORE): shared/kit_cooloff.py.
 Held drafts live owner-only in .install/state/cooloff/, out of Kit's history. KIT_COOLOFF_KITMAIL names the mail
 command release runs (tests); else kitmail on the PATH, or Kit's own copy.
+
+Before a draft goes (1.10); each only reads:
+  kit-cooloff clock DRAFT --to ZONE [--mine ZONE]
+        whose five o'clock? Each time of day in it, on both clocks, when it doesn't say whose. Exit 1 when one doesn't
+  kit-cooloff version DRAFT [--attach FILE]...
+        the version it promises, against the files going with it. Exit 1 when they differ
 """
 import argparse
 import datetime as dt
@@ -61,6 +67,8 @@ import kit_stale  # noqa: E402
 
 def find(cid):
     cid = cid.upper() if cid.upper().startswith("C") else f"C{cid}"
+    if not cid.isalnum():                     # an ID, not a way to another file (1.10.0)
+        sys.exit(f"kit-cooloff: no held draft {cid} (kit-cooloff list)")
     path = kc.STATE / f"{cid}.json"
     try:
         return path, json.loads(path.read_text(encoding="utf-8"))
@@ -158,6 +166,10 @@ def cmd_release(a):
         # the app the draft was held from (1.8.38): with KITMAIL_APP="both", a draft for Outlook reopens in Outlook
         env = dict(os.environ, KITMAIL_APP=d["app"]) if d.get("app") in ("mail", "outlook") else None
         r = subprocess.run(kitmail_command() + args, capture_output=True, text=True, timeout=300, env=env)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print("kit-cooloff: " + ("kitmail didn't answer in 5 minutes: look for the draft in your mail app first" if isinstance(e, subprocess.TimeoutExpired)
+                                 else f"kitmail couldn't be started ({e.strerror})") + f"; {d['id']} is still held")
+        return 1
     finally:
         try:
             os.unlink(tmp)
@@ -176,6 +188,10 @@ def cmd_release(a):
 
 def cmd_crossed(a):
     import kit_threadcheck as tc
+    for f in (a.thread, None if a.id else a.draft):
+        if f and not pathlib.Path(f).expanduser().is_file():
+            print(f"kit-cooloff: no file {f}", file=sys.stderr)
+            return 2
     thread = pathlib.Path(a.thread).expanduser().read_text(encoding="utf-8", errors="replace")
     since = None
     if a.id:
@@ -234,7 +250,8 @@ def cmd_brief(a):
 
 
 def main(argv):
-    new = {"promises": "kit_promises.cmd_promises", "dates": "kit_promises.cmd_dates", "stale": "kit_stale.cmd_stale"}
+    new = {"promises": "kit_promises.cmd_promises", "dates": "kit_promises.cmd_dates", "stale": "kit_stale.cmd_stale",
+           "clock": "kit_replywords.cmd_clock", "version": "kit_replywords.cmd_version"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

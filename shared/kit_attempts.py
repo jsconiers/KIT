@@ -1,16 +1,23 @@
 """kit_attempts: each try at a scheduled run, read from the day's log and the run's own record of its steps (1.9.12). It writes nothing.
 
   attempts(kit, day, mode)   [{"id", "day", "mode", "n", "test", "from", "start", "end", "rc", "outcome", "release", "waited", "held",
-                             "steps", "at"}], in the order they began, a test run among them:
+                             "steps", "at", "asleep"}], in the order they began, a test run among them:
                                from, start, end   when it got ready, when it began, and when it ended (None when it never did)
                                outcome            "ok", "failed", "timeout", or "unfinished" (it has no end: it was stopped, or is going still)
                                release            the version of Kit that was installed when it began, "" when that isn't known
                                waited, held       the minutes it waited for another run, and which
                                steps              [(when, step, status, detail)] of its own record; a replay's aren't a run's
+                               asleep             the seconds the computer slept, by the runner's own count (1.10): (before it began, from there
+                                                  to its end). None of it is time at work
                                at                 (first, start, end): its places in lines(); the end is None when it has none
   lines(kit, day)            [(when or None, the rest)] of the day's log: a stamped line has its time, any other line None
   steps(kit, day, mode)      [(when, step, status, detail)] of the day's record of that run, whichever try each belongs to
   skipped(kit, day, mode)    what the log says when the run was skipped that day, the last time it was, or ""
+  said(kit, day, mode)       the log's lines about that run by name, less the ones a test run wrote (1.10): what shows the real one began,
+                             waited, or was skipped
+
+  apart(a, b)                the seconds from one of those times to a later one, by the zone each log line names, so an hour put forward or
+                             back in between isn't counted; never less than 0 (1.10)
 
 A day can have more than one try at the same run: one that was stopped, then one that was started again. An end belongs to the start
 before it, and a step to the try that was going when it was written. kit_mornings (how long mornings take) and kit_missed (one run's
@@ -27,6 +34,28 @@ APART = re.compile(rf"(?:end {MODE} rc=|start {MODE}|{MODE} run skipped|replay |
                    rf"{MODE}: (?:no model run|no internet connection|Claude usage limit reached \()|usage limit cleared)")
 
 
+ZONES = {"UTC": 0, "GMT": 0, "EDT": -4, "EST": -5, "CDT": -5, "CST": -6, "MDT": -6, "MST": -7, "PDT": -7, "PST": -8, "AKDT": -8, "AKST": -9, "HST": -10}
+
+
+class When(dt.datetime):
+    """A log line's time as it was on the clock, like any other here, and in .offset the hours its zone was from UTC, or None."""
+    offset = None
+
+
+def _when(at, stamp):
+    m = re.search(r"\d\d:\d\d:\d\d (\S+) \d{4}$", stamp)
+    if at is None or not m:
+        return at
+    out, num = When(*at.timetuple()[:6]), re.fullmatch(r"([+-])(\d\d):?(\d\d)?", m.group(1))
+    out.offset = int(num.group(1) + "1") * (int(num.group(2)) + int(num.group(3) or 0) / 60) if num else ZONES.get(m.group(1))
+    return out
+
+
+def apart(a, b):
+    x, y = getattr(a, "offset", None), getattr(b, "offset", None)
+    return max(0.0, (b - a).total_seconds() - ((y - x) * 3600 if x is not None and y is not None else 0))
+
+
 def lines(kit, day, log=None):
     import kit_reliability as kr
     out = []
@@ -36,7 +65,7 @@ def lines(kit, day, log=None):
         return out
     for line in text.splitlines():
         m = kr.STAMP.match(line)
-        out.append((kr.parse_when(m.group(1)), m.group(2)) if m else (None, line))
+        out.append((_when(kr.parse_when(m.group(1)), m.group(1)), m.group(2)) if m else (None, line))
     return out
 
 
@@ -59,6 +88,19 @@ def steps(kit, day, mode):
 def skipped(kit, day, mode):
     said = [re.sub(rf"^{re.escape(mode)} run ", "", t) for w, t in lines(kit, day) if w and re.match(rf"{re.escape(mode)} run (?:skipped|stopped)", t)]
     return said[-1][:200] if said else ""
+
+
+def said(kit, day, mode):
+    tries, out = attempts(kit, day, mode), []
+    for i, (w, t) in enumerate(lines(kit, day)):
+        if not w or not re.match(rf"(?:start )?{re.escape(mode)}(?![\w-])", t):
+            continue
+        mine = [a for a in tries if a["at"][0] <= i]            # the last to have got ready by this line is whose it is, until it ends
+        a = mine[-1] if mine else None
+        if a and a["test"] and (a["at"][2] is None or i <= a["at"][2] or "another run was still finishing" in t):
+            continue
+        out.append(t)
+    return out
 
 
 def releases(kit):
@@ -106,7 +148,7 @@ def attempts(kit, day, mode, log=None):
         m = re.match(rf"start {name}(?![\w-])(.*)", t)
         if m:
             out.append({"id": f"{day}-{mode}-{len(out) + 1}", "day": day, "mode": mode, "n": len(out) + 1, "test": "[test]" in m.group(1).lower(), "from": w, "start": w,
-                        "end": None, "rc": None, "outcome": "unfinished", "release": "", "waited": (w - wait[0]).total_seconds() / 60 if wait else 0.0,
+                        "end": None, "rc": None, "outcome": "unfinished", "release": "", "waited": apart(wait[0], w) / 60 if wait else 0.0,
                         "held": wait[1] if wait else "", "steps": [], "at": (i, i, None)})
             wait = None
         elif re.match(rf"{name}: waiting for another run", t):
@@ -128,6 +170,8 @@ def attempts(kit, day, mode, log=None):
                 break
             if w:
                 first, a["from"] = i, w
+        naps = [(j, int(n.group(1))) for j, (w, t) in enumerate(rows[first:a["at"][2]], first) for n in [re.match(rf"{name}: asleep for .*\((\d+) s\)", t)] if w and n]
+        a["asleep"] = (sum(s for j, s in naps if j < a["at"][1]), sum(s for j, s in naps if j > a["at"][1] and a["at"][2]))
         a["at"], a["release"] = (first,) + a["at"][1:], release_at(known, a["start"])
     if out:
         import kit_steps

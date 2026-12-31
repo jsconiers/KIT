@@ -49,7 +49,9 @@ def load(path=None):
     try:
         with open(path, encoding="utf-8-sig") as f:
             extra = json.load(f)
+        named = {k.casefold(): k for k in tables}
         for field, table in (extra or {}).items():
+            field = named.setdefault(str(field).casefold(), str(field))      # "task.effort" is Task.Effort, as table_for() reads it (1.10)
             tables[str(field)] = {**(tables.get(str(field)) or {}),
                                   **{int(code): str(label) for code, label in (table or {}).items()}}
     except (OSError, ValueError, TypeError, AttributeError) as e:

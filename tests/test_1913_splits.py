@@ -302,13 +302,11 @@ while True:
     got = {p.name: p.read_text() for p in (folder / "Other").iterdir()}
     want = {"one.txt": "his own", "one (2).txt": "the whole of one.txt", "two.txt": "the whole of two.txt", "three.txt": "the whole of three.txt"}
     if way == "replace": want = {f: "the whole of " + f for f in ("one.txt", "two.txt", "three.txt")}
-    if way == "no links": got = {k: v for k, v in got.items() if v}      # a name taken and not yet filled may be left, empty
     log = [ln.split(chr(9))[2] for ln in out.DELIVERED.read_text(encoding="utf-8").splitlines()]
     db = catalog.connect()
     known = sorted(pathlib.Path(p).name for (p,) in db.execute("SELECT path FROM docs"))
     db.close()
     waiting = [p.name for p in box.iterdir() if (p / "manifest.json").exists()]
-    if way == "no links" and sorted(got.values()) == sorted(want.values()): want = got
     if got != want or len(log) != 3 or len(set(log)) != 3 or len(known) != 3 or waiting: bad.append([n, got, log, known, waiting])
     if not stopped: break
 print(json.dumps({"steps": n - 1, "bad": bad[:3], "of": len(bad)}))

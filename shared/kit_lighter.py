@@ -77,6 +77,8 @@ def cmd_worth(ml, argv):
         d = desk.load(path, "kit-meetload", {"asked": {}, "answers": []}, write=True)
         title, mins = what, None
         if what.isdigit():
+            if on:                                            # it was passed over without a word before 1.10
+                raise desk.Fail("a number off the list has its day already: leave out --on, or give the meeting's title")
             asked = d["asked"].get("rows") or []
             if not 1 <= int(what) <= len(asked):
                 raise desk.Fail("that number isn't on the last list (kit-meetload worth ask)")

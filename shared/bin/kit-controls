@@ -423,12 +423,13 @@ def do_map(d, path):
     out, unknown = [], []
     for r in rows:
         given = []
-        for tok in re.findall(r"\b(?:T\d{4}(?:\.\d{3})?|M\d{4})\b", r["attack_given"].upper()):
+        for tok in re.findall(r"\b(?:T\d{4}(?:[./]\d{1,3})?|M\d{4})\b", r["attack_given"].upper()):
+            tok = norm_attack(tok)                    # T1078.1 and T1078/001 are T1078.001, as `attack` reads them (1.10.0)
             if tok in d.tech:
                 given.append({"id": tok, "name": d.tech[tok]["name"], "suggested": False})
             else:
                 unknown.append({"row": r["id"], "line": r["line"], "id": tok, "kind": "ATT&CK"})
-        for tok in re.findall(r"\b[A-Z]{2}-\d+(?:\s*\(\d+\))?", r["nist_given"].upper()):
+        for tok in re.findall(r"\b[A-Z]{2}-\d+(?:\s*\(\d+\)|\.\d+)?", r["nist_given"].upper()):
             if norm_control(tok) not in d.ctl:
                 unknown.append({"row": r["id"], "line": r["line"], "id": tok, "kind": "800-53"})
         sugg = [] if given else suggest(d, " ".join([r["threat"], r["gap"]]))

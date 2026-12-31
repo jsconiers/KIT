@@ -5,7 +5,7 @@
   kit-whatsnew --month last          last calendar month (or this, or YYYY-MM)
   kit-whatsnew --days N              the last N days
   ... --brief                        the weekly review's short section: the releases, and the new things by name
-  ... --write                        save the note as Kit's briefs/whatsnew-YYYY-MM.md (one already there is kept;
+  ... --write                        save the note as Kit's briefs/whatsnew-YYYY-MM.md, or with both dates for a run of days (one already there is kept;
                                      --force replaces it)
   ... --json
   kit-whatsnew --for-you [--release VERSION] [--json]
@@ -60,7 +60,12 @@ def releases(path):
     for line in lines:
         m = HEAD.match(line.strip())
         if m:
-            cur = {"version": m.group(1), "date": dt.date.fromisoformat(m.group(2)), "sections": {}}
+            try:
+                day = dt.date.fromisoformat(m.group(2))
+            except ValueError:                             # a heading with a day there isn't: its release is passed over
+                cur = sec = item = None
+                continue
+            cur = {"version": m.group(1), "date": day, "sections": {}}
             out.append(cur)
             sec = item = None
             continue
@@ -251,7 +256,7 @@ def main(argv):
     text = render(rs, ps, label)
     saved = None
     if a.write and (rs or ps):
-        dest = KIT / "briefs" / f"whatsnew-{start:%Y-%m}.md"
+        dest = KIT / "briefs" / (f"whatsnew-{start:%Y-%m}.md" if a.month else f"whatsnew-{start:%Y-%m-%d}-to-{end:%Y-%m-%d}.md")
         if dest.exists() and not a.force:
             saved = dest
         else:

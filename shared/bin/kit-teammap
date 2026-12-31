@@ -43,6 +43,10 @@ puts the worst gaps first: the person who alone knows it is over the limit, then
 Work content, tagged [work]; never in a text; nothing is sent. Settings: TEAMMAP_MAX_LOAD,
 TEAMMAP_MAX_ITEMS, TEAMMAP_PPMX_SECONDS (time for PPM Express, default 120), TEAMMAP_PPMX_MAX (most
 projects whose tasks are read, default 200), TEAMMAP_COVERAGE. KIT_TODAY sets the day (for tests).
+
+  kit-teammap weeks [--from DAY] [--weeks 26] [--role "ROLE"] [--json]
+        the same specialist, twice (1.10): the weeks when two or more projects have dated work for one role, beside how many people
+        hold it. It counts people and names none
 """
 import argparse
 import csv
@@ -244,14 +248,14 @@ def cmd_import(a):
         die(f"{path.name} needs a System (or Domain) column and a Who column in its first row")
     data = load_coverage()
     counts = {"added": 0, "replaced": 0}
-    skipped = 0
-    for r in rows[1:]:
+    skipped, creds = 0, []
+    for at, r in enumerate(rows[1:], 2):
         cell = {k: (r[i].strip() if i < len(r) else "") for k, i in cols.items()}
         if not cell.get("name") or not split_names(cell.get("who")):
             skipped += 1 if any(cell.values()) else 0
             continue
         if kc.cred_hits(" ".join(cell.values())):
-            skipped += 1
+            creds.append(str(at))
             continue
         kind = "domain" if cell.get("kind", "").lower().startswith("d") else "system"
         how = put_system(data, cell["name"], split_names(cell["who"]), split_names(cell.get("backup")),
@@ -261,8 +265,8 @@ def cmd_import(a):
         die(f"no row in {path.name} names a system and who knows it; nothing imported")
     save_coverage(data)
     print(f"{PROG}: imported {path.name}: {counts['added']} added, {counts['replaced']} replaced"
-          + (f", {skipped} row(s) skipped (no system or no one named, or text that looks like a credential)"
-             if skipped else "") + f"; {len(data['systems'])} in the coverage file")
+          + (f", {skipped} row(s) skipped (no system or no one named)"
+             if skipped else "") + (f"; left out for text that looks like a credential: row {', '.join(creds[:10])}" if creds else "") + f"; {len(data['systems'])} in the coverage file")
     return 0
 
 
@@ -416,8 +420,11 @@ def build_roster(cov):
             r.add(n)
     try:
         led = json.loads(FEEDBACK_PEOPLE.read_text(encoding="utf-8-sig")).get("people", [])
+    except FileNotFoundError:
+        led = []
     except (OSError, ValueError, AttributeError):
         led = []
+        print(f"{PROG}: {FEEDBACK_PEOPLE} can't be read, so the people in it aren't on this map", file=sys.stderr)
     for p in led if isinstance(led, list) else []:
         if isinstance(p, dict) and p.get("name"):
             r.add(p["name"], p.get("aliases") or [])
@@ -820,7 +827,7 @@ def cmd_map(a):
 
 
 def main(argv):
-    new = {"duties": "kit_archsys.cmd_duties", "skills": "kit_archsys.cmd_skills"}
+    new = {"duties": "kit_archsys.cmd_duties", "skills": "kit_archsys.cmd_skills", "weeks": "kit_sameperson.cmd_weeks"}
     if argv and argv[0] in new:                                 # 1.9.2: each lives in its own module
         import importlib
         import kit_desk

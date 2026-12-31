@@ -55,22 +55,35 @@ class Stop(Exception):
         self.code = code
 
 
-def read():
+def read(lost=None):
+    """The entries. A line added by hand under a field is part of that field; the ones with no place go in LOST (1.10.0)."""
     out = []
-    cur = None
-    for line in kd.read(JOURNAL).splitlines():
+    cur = last = None
+    for n, line in enumerate(kd.read(JOURNAL).splitlines(), 1):
         m = HEAD.match(line)
         if m:
-            cur = {"id": m.group(1), "title": m.group(2), "made": m.group(3)}
+            cur, last = {"id": m.group(1), "title": m.group(2), "made": m.group(3)}, None
             out.append(cur)
             continue
         f = re.match(r"^- \*\*(.+?):\*\*\s*(.*)$", line)
         if cur is not None and f and f.group(1).lower() in KEY:
-            cur[KEY[f.group(1).lower()]] = f.group(2).strip()
+            last = KEY[f.group(1).lower()]
+            cur[last] = f.group(2).strip()
+        elif line.startswith("## ") or cur is not None and line.strip() and not last:
+            cur = None if line.startswith("## ") else cur
+            if lost is not None:
+                lost.append(n)
+        elif cur is not None and line.strip():
+            cur[last] = f"{cur[last]} {line.strip()}".strip()
     return out
 
 
 def write(entries):
+    lost = []
+    read(lost)
+    if lost:                                  # writing it whole would leave these out (1.10.0)
+        raise Stop(f"line {lost[0]} of the journal isn't one Kit can read, so nothing was changed. A decision starts like "
+                   f"\"## D-001: TITLE (05-Jan-2027)\"; fix the line in {JOURNAL}, then run this again")
     FOLDER.mkdir(parents=True, exist_ok=True)
     if os.name != "nt":
         os.chmod(FOLDER, 0o700)
@@ -140,9 +153,10 @@ def cmd_add(a):
     n = max([int(e["id"][2:]) for e in entries] or [0]) + 1
     if a.confidence is not None and not 0 <= a.confidence <= 100:
         raise Stop("--confidence is 0 to 100")
-    e = {"id": f"D-{n:03d}", "title": " ".join(a.title.split()), "made": kd.fmt(made), "chose": a.chose.strip(),
-         "options": "; ".join(o.strip() for o in (a.option or []) if o.strip()), "why": (a.why or "").strip(),
-         "expect": (a.expect or "").strip(), "confidence": f"{a.confidence}%" if a.confidence is not None else "",
+    one = lambda s: " ".join((s or "").split())  # noqa: E731 - a field is one line of the journal (1.10.0)
+    e = {"id": f"D-{n:03d}", "title": one(a.title), "made": kd.fmt(made), "chose": one(a.chose),
+         "options": "; ".join(one(o) for o in (a.option or []) if o.strip()), "why": one(a.why),
+         "expect": one(a.expect), "confidence": f"{a.confidence}%" if a.confidence is not None else "",
          "look_back": kd.fmt(look_back(a.look_back, made)), "kind": "[work]" if a.work else "personal"}
     print(f"{e['id']}: {e['title']}: chose {e['chose']}; look back {e['look_back']}")
     if not a.write:

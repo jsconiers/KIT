@@ -55,6 +55,7 @@ import kit_logs  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_compliance as kc  # noqa: E402
 import kit_daily as kd  # noqa: E402
+import kit_order  # noqa: E402
 
 try:
     import kit_records
@@ -254,7 +255,7 @@ def decisions(root, first, last):
             d = parse_day(r.get("date")) or parse_day(r.get("decided_text"))
             if d and first <= d <= last:
                 sec["proposed"].append({"id": aid, "title": clip(r["title"], 90), "date": d.isoformat()})
-    sec["made"].sort(key=lambda x: (x["date"], x["id"]))
+    sec["made"].sort(key=lambda x: (x["date"], kit_order.natural(x["id"])))
     return sec
 
 
@@ -342,7 +343,7 @@ def exceptions(ahead):
             sec["expiring"].append(fact)
         elif it.get("kind") == "expired":
             sec["expired"].append(fact)
-    sec["expiring"].sort(key=lambda x: (x["date"] or "", x["id"]))
+    sec["expiring"].sort(key=lambda x: (x["date"] or "", kit_order.natural(x["id"])))
     return sec
 
 
@@ -690,7 +691,12 @@ def main(argv):
                     moved = path.with_name(f"digest-{d['month']}-as-of-{early.isoformat()}-{n}.md")
                     n += 1
                 os.replace(str(path), str(moved))
-            kc.write(path, to_markdown(d))
+            try:
+                kc.write(path, to_markdown(d))
+            except BaseException:
+                if moved:                            # it couldn't be saved: the draft goes back under its own name
+                    os.replace(str(moved), str(path))
+                raise
             written = True
     d.update(written=written, kept=kept, early_draft_moved_to=f"briefs/{moved.name}" if moved else None)
     now = counts(tally(d))

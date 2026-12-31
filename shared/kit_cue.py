@@ -32,7 +32,7 @@ def file_name(name, now):
 
 def page(kit, row, hours, now):
     gone = now + dt.timedelta(hours=hours)
-    rows = [("Call", row["name"] + (f", {row['number']}" if row.get("number") else "")), ("Reference", row.get("ref")), ("It's about", row.get("about")),
+    rows = [("Call", row["name"] + (f", {row['number']}" if row.get("number") else "")), ("How to say it", row.get("sounds")), ("Reference", row.get("ref")), ("It's about", row.get("about")),
             ("Last time", row.get("said")), ("You promised", row.get("promised"))]
     body = "".join(f"<h2>{desk.esc(k)}</h2><p>{desk.esc(v)}</p>" for k, v in rows if v)
     body += f'<h2>Ask</h2><p style="font-size:1.5rem"><strong>{desk.esc(row["ask"])}</strong></p>'

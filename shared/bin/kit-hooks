@@ -339,7 +339,9 @@ def run(mode, test=False, ps_host=None, by_kind=None):
     for some, lanes in (([p for p in todo if p.name not in lonely], pool_jobs()), ([p for p in todo if p.name in lonely], 1)):
         for path, d in zip(some, kit_pool.run([kit_pool.Task(p.name, lambda _left, p=p: one(p)) for p in some], lanes)):
             lines[path.name] = d.value if d.error is None else f"{path.name}\tfailed\t{type(d.error).__name__}"
-            if d.error is not None:
+            if d.error is not None:                              # the last run's output isn't this one's, and the failure is on the record
+                _unlink(BRIEFS / f"extra-{path.name}.txt")
+                record({"at": stamp(now()), "hook": path.name, "mode": mode, "status": "failed", "rc": None, "startup_ms": None, "run_ms": None, "solo": False})
                 print(f"kit-hooks: {path.name}: {type(d.error).__name__}: {d.error}", file=sys.stderr)
     tsv.write_text("".join(lines[p.name] + "\n" for p in todo), encoding="utf-8")
     return 0

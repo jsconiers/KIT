@@ -108,7 +108,7 @@ def _word_places(z):
     styles, out, opened = doc._styles(z), {}, {}
     sec, para, at, n, here = "", 0, 0, 0, "the start"
     try:
-        root = ET.fromstring(z.read("word/document.xml"))
+        root = doc._part(z, "word/document.xml")
     except KeyError:
         return {}
     tabled = {id(p) for t in root.iter(doc.W + "tbl") for p in t.iter(doc.W + "p")}

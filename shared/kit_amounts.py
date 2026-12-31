@@ -25,6 +25,9 @@ stay where they were; the amounts are kept in money/amounts.json and put back in
                               a conflict, and neither is changed
     recover(kit)              a save that was stopped: done when the list was saved, undone when it wasn't. Every read asks it first
   clashes(name, data)       rows that share a name or have none, whose amounts can't be kept by name
+  sound(kit, name, data, desk)
+                            DATA, when it's in the shape its command writes; a LedgerError that says what isn't, otherwise (1.10.0). A
+                            list in another shape used to read as one with no amounts in it
   settle(kit, name, file, save)
                             move them now: your yes (`kit-expiry move --yes`, `kit-lent move --yes`). How many were moved
   tell(kit)                 the sentence for a move 1.9.8 made in a scheduled run and hasn't told you of; "" when there's none
@@ -49,6 +52,7 @@ import kit_moves
 # list of rows, the field that names a row, the fields that are amounts. For lent.json every row has these fields, None when unset.
 WHERE = {"expiry.json": (("items", "name", ("cost",), False),),
          "lent.json": (("returns", "id", ("refund", "got"), True), ("owed", "id", ("amount", "got"), True))}
+LISTS = {"expiry.json": ("items",), "lent.json": ("things", "returns", "owed")}      # every list of rows in the file
 DESK = "kit-amounts"
 
 
@@ -57,7 +61,35 @@ def path(kit):
 
 
 def _kept(kit):
-    return kit_ledger.load(path(kit), {}, desk=DESK)
+    kept = kit_ledger.load(path(kit), {}, desk=DESK)
+    for name in WHERE:
+        mine = kept.get(name) or {}
+        if not (isinstance(mine, dict) and all(isinstance(recs, dict) and all(isinstance(rec, dict) for rec in recs.values()) for recs in mine.values())):
+            kit_ledger._fail(path(kit), f"isn't in the shape Kit writes, under {name}", DESK)
+    return kept
+
+
+def misshapen(name, data):
+    """What's wrong with a list's shape, in words; "" when every list in it is a list of rows."""
+    if not isinstance(data, dict):
+        return "isn't an object"
+    for rows in LISTS.get(name, ()):
+        got = data.get(rows)
+        if got is None:
+            continue
+        if not isinstance(got, list):
+            return f"holds {kit_ledger._kind(got)} under \"{rows}\", where a list of rows belongs"
+        n = next((i for i, row in enumerate(got, 1) if not isinstance(row, dict)), 0)
+        if n:
+            return f"holds {kit_ledger._kind(got[n - 1])} as row {n} of \"{rows}\", where a row's own fields belong"
+    return ""
+
+
+def sound(kit, name, data, desk=""):
+    why = misshapen(name, data) if name in WHERE else ""
+    if why:
+        kit_ledger._fail(pathlib.Path(kit) / name, why, desk or "kit-" + name.split(".")[0])
+    return data
 
 
 def _pending(kit):
@@ -202,6 +234,25 @@ def clashes(name, data):
     return out
 
 
+def _twins(name, rows, data):
+    """The names more than one row of a list has."""
+    key = next(k for r, k, _f, _a in WHERE[name] if r == rows)
+    seen = [str(row.get(key)) for row in data.get(rows) or [] if isinstance(row, dict) and row.get(key) not in (None, "")]
+    return {k for k in seen if seen.count(k) > 1}
+
+
+_TOLD = set()                                             # the shared names said already in this command
+
+
+def _say_shared(name, k, kit):
+    if (str(kit), name, k) in _TOLD:
+        return
+    _TOLD.add((str(kit), name, k))
+    what = f"two renewals in {name} are both named {k}. What's kept for that name is counted once, for the first of them" if name == "expiry.json" else (
+        f"two rows of {name} are both number {k}. The amount kept for that number is counted once, for the first of them")
+    print(f"kit-amounts: {what}. Give each its own in the file.", file=sys.stderr)
+
+
 _SEEN = {}                                                # (the Kit, the list) -> its amounts as this command last read or saved them
 
 
@@ -213,10 +264,10 @@ def read(kit, name, load):
     """LOAD() reads the list; its rows get their amounts back. Both are read in one turn, so they're from the same save (1.9.12). A
     command that means to save the list takes its hold on it before this (kit_ledger.hold)."""
     if not path(kit).parent.exists():
-        return _join(kit, name, load())
+        return _join(kit, name, sound(kit, name, load()))
     with _turn(kit):
         _recover(kit)
-        return _join(kit, name, load())
+        return _join(kit, name, sound(kit, name, load()))
 
 
 def _join(kit, name, data):
@@ -227,11 +278,18 @@ def _join(kit, name, data):
     _SEEN[(str(kit), name)] = copy.deepcopy(kept)
     kept = kept or {}
     for rows, key, fields, always in spec:
-        mine = kept.get(rows) or {}
+        mine, had = kept.get(rows) or {}, set()
+        twins = _twins(name, rows, data)
         for row in data.get(rows) or []:
             if not isinstance(row, dict):
                 continue
-            rec = mine.get(str(row.get(key))) or {}
+            k = str(row.get(key))
+            rec = {} if k in had else mine.get(k) or {}   # 1.10.0: a second row of that name has no cost here; it used to be given the first one's
+            if rec and k in twins and any(row.get(f) is not None for f in rec):
+                rec = {}                                  # this one has its own in the list, so what's kept is another's
+            if rec and k in twins:
+                had.add(k)
+                _say_shared(name, k, kit)
             for f in fields:
                 if row.get(f) is None and f in rec:
                     row[f] = rec[f]
@@ -248,9 +306,9 @@ _NOW = set()                                              # the lists being move
 
 
 def _stays(kit, name, spec):
-    """Until your yes (1.9.9): {(rows, row's name): the amounts that row still keeps itself, in the list on disk}. Those stay where
-    they are; every other amount goes to the closed folder as it has since 1.9.8. None when the list can't be read, where nothing is
-    taken out of a row at all."""
+    """Until your yes (1.9.9): {(rows, row's name): the amounts that row still keeps itself, in the list on disk, a set for each row of
+    that name}. Those stay where they are; every other amount goes to the closed folder as it has since 1.9.8. A list that can't be read
+    now stops the save (1.10.0): it was saved with every amount in it, where a texted question could read them."""
     if name in _NOW:
         return {}
     f = pathlib.Path(kit) / name
@@ -258,15 +316,28 @@ def _stays(kit, name, spec):
     if f.exists():                                        # read plainly: the ledger's reader would note this read as the one the save is checked against (1.9.10)
         try:
             raw = json.loads(f.read_bytes().decode("utf-8-sig"))
-        except (OSError, ValueError):
-            return None
+        except (OSError, ValueError) as e:
+            raise _unsure(name, f, e)
+        sound(kit, name, raw)
     keep = {}
     for rows, key, fields, _always in spec:
-        for row in (raw.get(rows) or []) if isinstance(raw, dict) else []:
-            got = {x for x in fields if row.get(x) is not None} if isinstance(row, dict) else set()
-            if got:
-                keep[(rows, str(row.get(key)))] = got
+        for row in raw.get(rows) or []:
+            keep.setdefault((rows, str(row.get(key))), []).append({x: row[x] for x in fields if row.get(x) is not None})
     return keep
+
+
+def _unsure(name, f, e):
+    return kit_ledger.LedgerError(f"{DESK}: {name} couldn't be read again before the save ({getattr(e, 'strerror', None) or type(e).__name__}), so Kit can't tell which amounts belong "
+                                  "in the closed folder. Nothing was changed. Run this again.", path=f, why="can't be read")
+
+
+def _staying(there, nth, row, fields):
+    """The amounts of the NTH row of its name that stay in the list: the ones that row has there itself. With two rows of one name, one
+    of which may have been taken out since, an amount that's there word for word stays too."""
+    if len(there) < 2:
+        return set(there[0]) if there and not nth else set()
+    own = there[nth] if nth < len(there) else {}
+    return {f for f in fields if f in own or any(f in t and t[f] == row.get(f) for t in there)}
 
 
 def _split(kit, name, data):
@@ -276,23 +347,25 @@ def _split(kit, name, data):
     if not spec or not isinstance(data, dict):
         return None
     stays = _stays(kit, name, spec)                       # 1.9.9: an amount a row still keeps itself moves only on your yes
-    if stays is None:
-        return None
-    twice = set(clashes(name, data))                      # 1.9.10: rows that share a name keep their own amounts
     out = copy.deepcopy(data)
     had = _kept(kit)
     now = copy.deepcopy(had)
     mine = {}
     for rows, key, fields, _always in spec:
-        got = {}
+        got, nth = {}, {}
         for row in out.get(rows) or []:
-            if not isinstance(row, dict) or str(row.get(key)) in twice or row.get(key) in (None, ""):
-                continue
-            stay = stays.get((rows, str(row.get(key))), ())
+            if not isinstance(row, dict) or row.get(key) in (None, ""):
+                continue                                  # a row with no name keeps its own
+            k = str(row.get(key))
+            nth[k] = nth.get(k, -1) + 1
+            stay = _staying(stays.get((rows, k), []), nth[k], row, fields)
             rec = {f: row.pop(f) for f in fields if f in row and f not in stay}
             rec = {f: v for f, v in rec.items() if v is not None}
+            if rec and k in got:                          # 1.10.0: only one amount can be kept for a name, and neither goes in the open list
+                raise kit_ledger.LedgerError(f"{DESK}: {name} has more than one row for {k}, each with an amount of its own to keep, and an amount is kept by that name. "
+                                             "Nothing was changed. Give each its own in the file first.", path=pathlib.Path(kit) / name, why="has a name twice")
             if rec:
-                got[str(row.get(key))] = rec
+                got[k] = rec
         if got:
             mine[rows] = got
     if mine:
@@ -330,13 +403,16 @@ def plan(kit, name, data):
     out, had, now = got
     file, mine = pathlib.Path(kit) / name, had.get(name)
     raw = _bytes(file)
+    if raw is None and file.exists():
+        raise _unsure(name, file, OSError())
     return {"name": name, "out": json.loads(json.dumps(out)), "was": None if raw is None else raw.decode("utf-8"), "mine": mine, "now": now.get(name),
             "had": had, "move": name in _NOW, "versions": {"list": kit_ledger.version(file), "amounts": _SEEN.get((str(kit), name), mine)}}
 
 
 def _pairs(p):
-    """True when a plan changes both files: only then can a stop fall between them."""
-    return p["mine"] != p["now"] and _parsed(None if p["was"] is None else p["was"].encode("utf-8")) != p["out"]
+    """True when a plan changes both files: only then can a stop fall between them. A move is always one (1.10.0): made a second time,
+    with the same amounts kept already, it changed only the list, and the copy beside it was left with every amount in it."""
+    return (p["move"] or p["mine"] != p["now"]) and _parsed(None if p["was"] is None else p["was"].encode("utf-8")) != p["out"]
 
 
 def stage(kit, p):
@@ -426,7 +502,7 @@ def unread(kit, name):
     if not f.exists():
         return False
     try:
-        return not isinstance(json.loads(f.read_bytes().decode("utf-8-sig")), dict)
+        return bool(misshapen(name, json.loads(f.read_bytes().decode("utf-8-sig"))))
     except (OSError, ValueError):
         return True
 
@@ -478,7 +554,7 @@ def settle(kit, name, file, save):
     except kit_ledger.LedgerError:
         return 0
     n = carried(name, raw)                                # the ledger's reader hands back an object or says why not, so there's nothing else to ask
-    if n and clashes(name, raw):
+    if n and (misshapen(name, raw) or clashes(name, raw)):
         return 0
     if n:
         _NOW.add(name)
@@ -501,8 +577,13 @@ def behind(kit, name, file, was):
     kit_save.data(path(kit).with_name(name + ".before-move"), was, 0o600)
     prev = kit_ledger.previous(file)
     if prev.exists():
-        with contextlib.suppress(OSError):
+        try:
             shutil.copy2(str(file), str(prev))
+        except OSError:                                   # 1.10.0: a copy that can't be brought up to date is taken away, or said
+            try:
+                prev.unlink()
+            except OSError:
+                print(f"kit-amounts: {prev.name} still holds the amounts, where a texted question or a chat can read them, and Kit can't change it. Delete it by hand.", file=sys.stderr)
     for half in pathlib.Path(file).parent.glob(f".{prev.name}.*.tmp"):        # that copy, half made when an earlier try was stopped
         with contextlib.suppress(OSError):
             half.unlink()

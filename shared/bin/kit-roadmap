@@ -83,7 +83,9 @@ def from_lifecycle(radar):
         return out
     try:
         s = json.loads(f.read_text(encoding="utf-8-sig"))
-    except ValueError:
+        s.get("items")
+    except (OSError, ValueError, AttributeError):
+        print(f"kit-roadmap: {f} can't be read, so no end-of-support items are in this draft (kit-lifecycle writes it again)", file=sys.stderr)
         return out
     for i in s.get("items", []):
         flg = i.get("flag")

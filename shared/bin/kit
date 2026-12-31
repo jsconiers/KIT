@@ -138,7 +138,8 @@ def has_json(cmd, name, args):
 def as_json(cmd, name, args):
     """Its answer as JSON. It's run once, whatever it says or how it ends: a second go could do again what the first one did."""
     more = ["--json"] if "--json" not in args and has_json(cmd, name, args) else []
-    r = subprocess.run(cmd + args + more, capture_output=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    r = subprocess.run(cmd + args + more, capture_output=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                       stdin=subprocess.DEVNULL if sys.stdin is None or sys.stdin.isatty() else None)   # a question it asked would never be seen
     try:
         json.loads(r.stdout)
         print(r.stdout, end="")

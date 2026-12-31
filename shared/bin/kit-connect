@@ -164,6 +164,8 @@ def audit_outcome(tool, since):
                 when = datetime.datetime.fromisoformat(str(rec.get("time", "")))
             except (ValueError, TypeError):
                 continue
+            if when.tzinfo is None:                        # a time with no zone is this computer's
+                when = when.astimezone()
             if rec.get("tool") != tool or rec.get("event") not in ("post", "fail") or when < since:
                 continue
             bad = rec.get("event") == "fail" or str(rec.get("is_error")).lower() == "true"

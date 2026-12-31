@@ -207,8 +207,9 @@ def refresh_generated(d):
     src_root = pathlib.Path(os.path.expanduser(setting("DOCSITE_KIT_SRC", str(KIT / ".install"))))
     kit_dir = d / "docs/kit"
     kit_dir.mkdir(parents=True, exist_ok=True)
-    for old in kit_dir.glob("kit-*.md"):
-        old.unlink()
+    for old in kit_dir.glob("kit-*.md"):      # the ones copied last time; a page you wrote there yourself stays (1.10.0)
+        if "by kit-docsite. Edit the source, not this page." in old.read_text(encoding="utf-8", errors="replace")[:600]:
+            old.unlink()
     present = [(s, p, t) for s, p, t in KIT_DOCS if (src_root / s).is_file()]
     rules = [(re.compile(r"\]\((?:\.\./)*(?:(?:docs|shared)/)?" + re.escape(pathlib.PurePosixPath(s).name)
                          + r"(?=[#)])"), "](" + p) for s, p, _ in present]

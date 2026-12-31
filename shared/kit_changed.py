@@ -6,8 +6,10 @@
   records(folder)            the decision records, with what each one says and states
   nearest(row, recs, name)   (the decision nearest the change or None, whether it settles it)
 
-A decision settles a change when it's in force, it names the design, its project or its system, and it states the new value for that target. Any other
-that mentions the target is shown as the nearest, and the change stays on the list. What was decided and never written down can't be
+A decision settles a change when it's in force, it names the design, its project or its system, and it states the new value for that target. In force is a
+status that begins with one of the words of IN_FORCE (accepted, approved, decided...) and says nothing that takes it back: declined, deferred, pending, "not
+approved", "approved in principle", a word Kit doesn't know, or no status at all isn't (1.10). Any other that mentions the target is shown as the nearest,
+and the change stays on the list. What was decided and never written down can't be
 seen here, so it says "no decision found", never that none was made. Read only.
 """
 import json
@@ -24,7 +26,11 @@ import kit_rates
 WORDS = {"RTO": r"\bRTO\b|recovery time", "RPO": r"\bRPO\b|recovery point", "availability": r"\bavailab\w+|\buptime\b|\bSLA\b", "support hours": r"\bsupport hours\b|\bhours of (?:service|support)\b|\bon[- ]call\b|\b24\s?[x/]\s?7\b",
          "regions named": r"\bregions?\b", "regions": r"\bregions?\b", "resilience": r"\bactive[\s/-]+(?:active|passive|standby)\b|\bstandby\b|\bpilot[- ]light\b|\bresilien\w+|\bfailover\b", "retention": r"\bretention\b|\bretain\w*|\bkept for\b",
          "backups": r"\bback-?ups?\b", "TLS version": r"\bTLS\b", "AES key length": r"\bAES\b"}
-DEAD = re.compile(r"(?i)\b(?:proposed|draft|rejected|superseded|deprecated|withdrawn|replaced)\b")
+IN_FORCE = ("accepted", "approved", "adopted", "agreed", "decided", "ratified", "signed off", "in force", "in effect", "effective", "active", "implemented", "final")
+FORCE = re.compile(r"(?i)^(?:" + "|".join(IN_FORCE) + r")\b(?:(?:,| and|,? then)\s+(?:" + "|".join(IN_FORCE) + r")\b)*(?P<tail>.*)$")
+TAIL = re.compile(r"(?i)^[\s.;,(\[:-]*(?:$|[\s.)\]]*$|\d|(?:by|on|at|in|since|from|as of)\s+\w|" + "|".join("jan feb mar apr may jun jul aug sep oct nov dec".split()) + ")")          # who said so, or when
+TAKEN_BACK = re.compile(r"(?i)\bin\s+(?:principle|part|draft|theory)\b|\b(?:not|never|nobody|no|un\w*approved|pending|awaiting|waiting|subject to|condition\w*|provisional\w*|tentative\w*|proposed|draft|declined|deferred|"
+                        r"rejected|revoked|rescinded|reversed|reopened|expired|lapsed|cancell?ed|superseded|deprecated|withdrawn|replaced|retired|hold|until|unless|if|once|except|discussion|review)\b|\?")
 PLAIN = set("ia gds design general specification spec document impact assessment draft final version new old high low level architecture solution system project platform service the and for".split())
 
 
@@ -58,6 +64,12 @@ def changed(old, new, own=()):
     rows = kg.compare(old, new, _also(old + new, own))
     out = [{"target": r["subject"], "was": r["a"]["passages"], "now": r["b"]["passages"], "partly": r["status"] == "partly"} for r in rows if r["status"] in ("different", "partly")]
     return out, [r["subject"] for r in rows if r["status"] == "only_a"], [r["subject"] for r in rows if r["status"] == "only_b"], sum(1 for r in rows if r["status"] == "same")
+
+
+def in_force(status):
+    """Whether a decision's status says it's in force, in words Kit knows. Anything else is context for the reader, never a yes."""
+    m = FORCE.match(" ".join((status or "").replace("*", " ").replace("_", " ").split()))
+    return bool(m and TAIL.match(m.group("tail")) and not TAKEN_BACK.search(m.group("tail")))
 
 
 def _date(text):
@@ -111,8 +123,8 @@ def nearest(row, recs, name, own=()):
             continue
         new = any(kg.near(v, w) for v in vals for w in row["values"]) or _says(r["said"], rx, row["values"], shown)
         ours = bool(name & set(re.findall(r"[a-z]{3,}", r["text"].lower())))
-        force = not r["by"] and not DEAD.search(r["status"] or "")
-        why = ("states the new value" if new else "states another value" if vals else "mentions it, with no value") + ("" if ours else "; it doesn't name this design") + (f"; replaced by {r['by']}" if r["by"] else "" if force else f"; its status is {r['status'].lower()}")
+        force = not r["by"] and in_force(r["status"])
+        why = ("states the new value" if new else "states another value" if vals else "mentions it, with no value") + ("" if ours else "; it doesn't name this design") + (f"; replaced by {r['by']}" if r["by"] else "" if force else f"; its status is {r['status'].lower()}, which doesn't say it's in force" if r["status"] else "; it gives no status, so nothing says it's in force")
         best.append(((new and ours and force, ours, new, force, str(r["date"] or "")), r, why))
     if not best:
         return None, False

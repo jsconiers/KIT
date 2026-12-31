@@ -17,7 +17,9 @@ arrives. Work content: its ledger is in the project's folder beside signoffs.md,
         a consent agenda by section (1.9.9): for each document ruled on by section, the sections every required role has approved
         as they are now go on the consent list, to approve together; the rest are for discussion, each with why (returned, and
         whether it has changed since; approved before and changed since; not ruled on by a role). The roles are the ledger's
-        Required line, else the roles that have ruled on the document. A section any other role has returned is for discussion too
+        Required line, else the roles that have ruled on the document. A section any other role has returned is for discussion too.
+        Each comes to approved, discuss, or unresolved (a role hasn't ruled, or which ruling is this section's can't be told),
+        with its reason (1.10)
   kit-signoff part --returned [PROJECT ...] [--top 5] [--json]
         sections that keep coming back (1.9.9): across every sign-off by section, the sections returned most, in how many
         documents and projects, and the reasons given, as a change to propose to the template
@@ -34,6 +36,8 @@ import datetime as dt
 import hashlib
 import json
 import re
+
+import kit_order
 
 LEDGER = "signoff-parts.md"
 HEAD = ["Date", "Document", "Version", "Role", "Section", "Verdict", "Why", "Section SHA-256", "File"]
@@ -86,25 +90,33 @@ def read(proj, mdtable, kd):
     rows, head = [], None
     for ln in kd.read(proj / LEDGER).splitlines():
         if not ln.strip().startswith("|"):
-            head = None if not ln.strip() else head
-            continue
+            continue                                      # 1.10: a blank line among the rows made the next one the headings, and the rest were lost at the next save
         cells = mdtable.cells(ln, raw=True)
         if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
             continue
-        if head is None:
+        if head is None or {"section", "verdict"} <= {c.lower() for c in cells}:
             head = [c.lower() for c in cells]
             continue
         r = dict(zip(head, cells))
         g = lambda *keys: next((v for k in keys for hk, v in r.items() if hk.startswith(k)), "")  # noqa: E731
         rows.append({"date": g("date"), "document": g("document"), "version": g("version").lstrip("vV"), "role": g("role"), "section": g("section"), "verdict": g("verdict").lower(), "why": g("why"),
                      "sha": g("section sha", "sha").lower(), "file": g("file")})
-    return rows
+    return in_order(rows, kd)
+
+
+def in_order(rows, kd):
+    """By date, whichever order they were written in, so a ruling added by hand counts the same before the next save as after it (1.10). One
+    whose date can't be read stays after the row above it."""
+    keyed, last = [], dt.date.min
+    for i, r in enumerate(rows):
+        last = kd.parse_date(r["date"]) or last
+        keyed.append((last, i, r))
+    return [r for _d, _i, r in sorted(keyed, key=lambda k: k[:2])]
 
 
 def write(proj, rows, kd):
     cell = lambda s: str(s or "").replace("|", "/").replace("\n", " ").strip()  # noqa: E731
-    order = {id(r): i for i, r in enumerate(rows)}
-    rows = sorted(rows, key=lambda r: (kd.parse_date(r["date"]) or dt.date.min, order[id(r)]))
+    rows = in_order(rows, kd)
     out = [f"# Sign-offs by section: {proj.name}", "", "Which sections of each document a role approved, and which it returned. Written by `kit-signoff part`; you can edit it by hand.",
            "The SHA-256 is of the section's own words, so the next version can be set against it.", "", "| " + " | ".join(HEAD) + " |", "|" + "---|" * len(HEAD)]
     out += ["| " + " | ".join(cell(x) for x in (r["date"], r["document"], ("v" + r["version"]) if r["version"] else "", r["role"], r["section"], r["verdict"], r["why"], r["sha"], r["file"])) + " |" for r in rows]
@@ -161,6 +173,42 @@ def stand(rows, secs, doc, role):
     return res
 
 
+# The reviewers' rule, apart from which ruling is which section's (stand() answers that): what each way a role's ruling can stand means for the
+# section, by whether the role is on the Required line. (verdict, reason); a way that isn't here has no bearing (1.10).
+RULE = {
+    ("approved", True): ("approved", ""),
+    ("changed", True): ("discuss", "{role} approved it as it was in v{version}, and its words have changed since"),
+    ("fixed", True): ("discuss", "{role} returned it{need}; it has changed since, so look at it now"),
+    ("unfixed", True): ("discuss", "{role} returned it{need}; not a word has changed"),
+    ("conflict", True): ("unresolved", "{role} ruled on these words under more than one heading, {then}, so which ruling it carries can't be told"),
+    ("new", True): ("unresolved", "{role} hasn't ruled on it"),
+    ("fixed", False): ("discuss", "{role}, who isn't on the Required line, returned it{need}; it has changed since, so look at it now"),
+    ("unfixed", False): ("discuss", "{role}, who isn't on the Required line, returned it{need}; not a word has changed"),
+    ("returned conflict", False): ("unresolved", "{role}, who isn't on the Required line, ruled on these words under more than one heading, {then}, so which ruling it carries can't be told"),
+}
+ORDER = ("discuss", "unresolved", "approved")            # the first of these any role's ruling comes to is the section's
+
+
+def _where(got, title):
+    """How one role's ruling stands on a section: (its kind, the row of stand() it came from)."""
+    return next(((k, x) for k in ("conflict", "unfixed", "fixed", "changed", "approved") for x in got[k] if x["section"] == title), ("new", {}))
+
+
+def decide(found):
+    """("approved", "discuss" or "unresolved", [why]) for one section, from [(role, whether it's required, kind, row)]. With no required role
+    there's nothing to approve it, so it's unresolved."""
+    said, why = [], []
+    for role, required, kind, x in found:
+        if kind == "conflict" and not required and any(t.endswith("(returned)") for t in x["then"]):
+            kind = "returned conflict"
+        verdict, words = RULE.get((kind, required), ("", ""))
+        if verdict:
+            said.append(verdict)
+        if words:
+            why.append(words.format(role=role, version=x.get("version") or "?", need=f" for: {x['why']}" if x.get("why") else "", then=" and ".join(x.get("then") or [])))
+    return next((v for v in ORDER if v in said), "unresolved"), why
+
+
 def by_section(so, proj):
     """One project's documents that have been ruled on by section, each against its newest file."""
     import kit_archdocs as ad
@@ -193,24 +241,12 @@ def by_section(so, proj):
                 others[r["role"]] = stand(rows, secs, doc, r["role"])
         consent, discuss = [], []
         for s in secs:
-            why = []
-            for role in roles:
-                kind, x = next(((k, x) for k in ("conflict", "unfixed", "fixed", "changed", "approved") for x in per[role][k] if x["section"] == s["title"]), ("new", {}))
-                need = f" for: {x['why']}" if x.get("why") else ""
-                if kind != "approved":
-                    why.append({"new": f"{role} hasn't ruled on it", "conflict": f"{role} ruled on these words under more than one heading, {' and '.join(x.get('then') or [])}, so which ruling it carries can't be told", "changed": f"{role} approved it as it was in v{x.get('version') or '?'}, and its words have changed since",
-                                "fixed": f"{role} returned it{need}; it has changed since, so look at it now", "unfixed": f"{role} returned it{need}; not a word has changed"}[kind])
-            for role, got in others.items():
-                kind, x = next(((k, x) for k in ("conflict", "unfixed", "fixed") for x in got[k] if x["section"] == s["title"]), ("", {}))
-                need = f" for: {x['why']}" if x.get("why") else ""
-                if kind == "conflict" and any(t.endswith("(returned)") for t in x["then"]):
-                    why.append(f"{role}, who isn't on the Required line, ruled on these words under more than one heading, {' and '.join(x['then'])}, so which ruling it carries can't be told")
-                elif kind in ("fixed", "unfixed"):
-                    why.append(f"{role}, who isn't on the Required line, returned it{need}; " + ("it has changed since, so look at it now" if kind == "fixed" else "not a word has changed"))
-            if why:
-                discuss.append({"section": s["title"], "why": why})
-            else:
+            found = [(role, True, *_where(per[role], s["title"])) for role in roles] + [(role, False, *_where(got, s["title"])) for role, got in others.items()]
+            verdict, why = decide(found)
+            if verdict == "approved":
                 consent.append(s["title"])
+            else:
+                discuss.append({"section": s["title"], "verdict": verdict, "why": why})
         out.append({"project": proj.name, "document": doc, "version": version, "file": f.name, "roles": roles, "required": bool(required), "consent": consent, "discuss": discuss})
     return out
 
@@ -224,8 +260,9 @@ def cmd_consent(so, a):
         raise so.Stop("no project has sign-offs by section yet (kit-signoff part PROJECT FILE --by ROLE --approve ... --write)")
     docs = [d for p in projs for d in by_section(so, p)]
     yes, no = sum(len(d["consent"]) for d in docs), sum(len(d["discuss"]) for d in docs)
+    open_ = sum(x["verdict"] == "unresolved" for d in docs for x in d["discuss"])
     if a.json:
-        print(json.dumps({"documents": docs, "consent": yes, "discuss": no}, indent=1))
+        print(json.dumps({"documents": docs, "consent": yes, "discuss": no, "unresolved": open_}, indent=1))
         return 0
     out = [f"# Consent agenda by section, {kd.fmt(kd.today())}", "",
            "From each project's sign-offs by section. A section is on the consent list when every required role has approved it, word for word as it is now, and no other role has returned it; only the rest need the meeting.", "",
@@ -239,6 +276,9 @@ def cmd_consent(so, a):
         total = len(d["consent"]) + len(d["discuss"])
         out += ["", f"To approve together ({len(d['consent'])} of {total}): " + ("; ".join(d["consent"]) if d["consent"] else "none"), "", f"To discuss ({len(d['discuss'])}):" + ("" if d["discuss"] else " none")]
         out += [f"- {x['section']}: " + "; ".join(x["why"]) for x in d["discuss"]]
+        left = [x["section"] for x in d["discuss"] if x["verdict"] == "unresolved"]
+        if left:
+            out += ["", f"Of those, unresolved ({len(left)}), since a required role hasn't ruled or it can't be told which ruling is the section's: " + "; ".join(left)]
     out += ["", "Any member may ask for a section to move from the first list to the second."]
     text = "\n".join(out)
     print(text)
@@ -419,7 +459,7 @@ def cmd(so, argv):
         return 0 if all(not (r["changed"] or r["fixed"] or r["unfixed"] or r["conflict"] or r["new"]) for r in got.values()) else 1
     need = False
     for role, res in got.items():
-        was = sorted({x["version"] for k in ("approved", "changed", "fixed", "unfixed") for x in res[k] if x["version"]})
+        was = sorted({x["version"] for k in ("approved", "changed", "fixed", "unfixed") for x in res[k] if x["version"]}, key=kit_order.natural)
         print(f"{doc} v{version or '?'} ({f.name}), against {role}'s rulings" + (f" on v{', v'.join(was)}" if was else "") + ":")
         names = lambda xs: "; ".join(x["section"] + (f" (was \"{x['then']}\")" if x.get("then") else "") for x in xs)  # noqa: E731
         if res["approved"]:
@@ -439,7 +479,7 @@ def cmd(so, argv):
             print(f"  New, or never ruled on ({len(res['new'])}): {names(res['new'])}")
         if res["gone"]:
             print(f"  No longer in the document ({len(res['gone'])}): " + "; ".join(f"{x['section']} ({x['was']})" for x in res["gone"]))
-        todo = res["changed"] or res["fixed"] or res["unfixed"] or res["new"]
+        todo = res["changed"] or res["fixed"] or res["unfixed"] or res["conflict"] or res["new"]       # 1.10: one whose ruling can't be told isn't approved
         need = need or bool(todo)
         fresh = [x for x in res["approved"] if x["version"] != version]
         if fresh:
@@ -463,7 +503,7 @@ def _all(proj, rows, as_json, desk, kd):
     for d, roles in sorted(docs.items()):
         for role, last in roles.items():
             yes, no = [r for r in last.values() if r["verdict"] in GOOD], [r for r in last.values() if r["verdict"] == "returned"]
-            ver = sorted({r["version"] for r in last.values() if r["version"]})
+            ver = sorted({r["version"] for r in last.values() if r["version"]}, key=kit_order.natural)
             print(f"  {d}" + (f" (v{', v'.join(ver)})" if ver else "") + f", {role}: {len(yes)} approved, {len(no)} returned" + (": " + "; ".join(r["section"] for r in no) if no else ""))
     print("The approvals hold for the words as they were: `kit-signoff part PROJECT FILE` sets a file against them.")
     return 0

@@ -487,12 +487,14 @@ def t_my_work(ctx, args):
     items = due_filters(items, dict(args, open_only=args.get("open_only", True)), ctx, notes)
     out = page(items, args, ctx, "due", ["name", "status", "assignee", "due", "progress"],
                keep=["kind", "project_id", "project"])
-    complete = scanned == len(projects) and not failed
+    complete = scanned == len(projects) and not failed and not stopped
     out.update(projects_in_scope=len(projects), projects_scanned=scanned, complete=complete, me=me_report(ctx))
     if len(projects) > scanned:
         notes.append(f"Scanned {scanned} of {len(projects)} projects in scope"
                      + (" before the time or rate limit" if stopped else f" (the cap is {cap})")
                      + ": narrow it with name_contains, portfolio, program, manager, or project_ids.")
+    elif stopped:                                     # on the last project (1.10): it was reported as a full scan
+        notes.append("PPM Express's rate limit was reached on the last project, so not all of it was read: try again in a minute.")
     if failed:
         notes.append(f"{failed} list(s) couldn't be read and were skipped.")
     return add_notes(out, notes)

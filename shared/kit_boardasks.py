@@ -371,7 +371,7 @@ def cmd(argv, said="kit-rehearse asked"):
         d = desk.load(path, PROG, {"rows": [], "next": 1}, True) if (sub == "add" or write_it) else desk.load(path, PROG, {"rows": [], "next": 1}) if path.exists() else {"rows": [], "next": 1}
         # Kept already: the same question, from the same board, of the same design. Asked again of another design, it's kept again (1.9.9):
         # that a board asks one thing of every design is what `most` is for.
-        fresh = [q for q in new if not any(_same(q, r["q"]) and (r.get("board") or "").lower() == board.strip().lower() and (r.get("design") or "") == name for r in d["rows"])]
+        fresh = [q for q in new if not any(_same(q, r["q"]) and (r.get("board") or "").lower() == board.strip().lower() and (r.get("design") or "").lower() == (name or "").lower() for r in d["rows"])]
         if sub == "import":
             print(f"{desk.plural(len(new), 'question')} in {pathlib.Path(argv[0]).name}" + (f", {len(new) - len(fresh)} kept already" if len(fresh) < len(new) else "") + ":")
             for q in new:

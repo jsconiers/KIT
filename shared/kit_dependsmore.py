@@ -165,7 +165,7 @@ def links_graph(cols, rows):
 
 
 def cmdb_graph(links=None):
-    """(graph, written, [{"from", "links", "took", "unknown"}]). LINKS, else CMDB_LINKS in the config (a CSV, or a folder whose newest
+    """(graph, written, [{"from", "links", "took", "unknown"}, and "why" when nothing could be read from it]). LINKS, else CMDB_LINKS in the config (a CSV, or a folder whose newest
     CSV is read), and the newest snapshot kit-cmdb keeps. Nothing there is nothing found, not an error; a file named and unreadable is."""
     import kit_archsys as sysd
     import kit_desk as desk
@@ -186,13 +186,18 @@ def cmdb_graph(links=None):
     if src:
         p = pathlib.Path(src).expanduser()
         if p.is_dir():
-            cands = sorted(p.glob("*.csv"), key=lambda f: f.stat().st_mtime)
-            p = cands[-1] if cands else p
+            cands = sorted(p.glob("*.csv"), key=lambda f: (f.stat().st_mtime, f.name))
+            if not cands:
+                raise desk.Fail(f"there's no .csv in {p}, where the CMDB's links are kept")
+            p = cands[-1]
         try:
             text = p.read_text(encoding="utf-8-sig", errors="replace")
         except OSError as e:
             raise desk.Fail(f"can't read the CMDB's links at {p} ({e.strerror or type(e).__name__})")
-        if not take(text, p.name) and links:
+        known = take(text, p.name)
+        if not known and not links:
+            read.append({"from": p.name, "links": 0, "took": 0, "unknown": {}, "why": "no columns Kit reads as links"})
+        if not known and links:
             raise desk.Fail(f"{p.name} has no links Kit can read: a relationships export has parent and child columns (and a type); or a table has a name beside a column such as \"Depends on\" or \"Used by\"")
     try:
         snaps = cm.snapshots()
@@ -201,8 +206,8 @@ def cmdb_graph(links=None):
     if snaps:
         try:
             take(pathlib.Path(snaps[-1]).read_text(encoding="utf-8-sig", errors="replace"), f"the snapshot {pathlib.Path(snaps[-1]).name}")
-        except OSError:
-            pass
+        except OSError as e:
+            read.append({"from": f"the snapshot {pathlib.Path(snaps[-1]).name}", "links": 0, "took": 0, "unknown": {}, "why": f"it couldn't be read: {e.strerror or type(e).__name__}"})
     return graph, written, read
 
 
@@ -238,6 +243,9 @@ def gather(docs=(), diagrams=None, links=None, use_diagrams=True, use_cmdb=True)
         said.append(f"{d['took']} of the {d['arrows']} arrows in {d['read']} diagram{'s' if d['read'] != 1 else ''}" + (f" (left out: {', '.join(left)})" if left else "")
                     + (f"; {len(d['unread'])} couldn't be read ({', '.join(d['unread'][:3])})" if d["unread"] else ""))
     for c in src["cmdb"]:
+        if c.get("why"):
+            said.append(f"nothing from the CMDB's {c['from']} ({c['why']})")
+            continue
         odd = sum(c["unknown"].values())
         said.append(f"{c['took']} of the CMDB's {c['links']} links in {c['from']}" + (f" ({odd} of a kind Kit doesn't read: {', '.join(sorted(c['unknown'])[:3])})" if odd else ""))
     if said:

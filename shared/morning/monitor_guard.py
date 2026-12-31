@@ -148,9 +148,9 @@ def hook_problems(kit, home):
                 bad.append(f"{event} hook missing")
                 continue
             paths = [script_path(c, home) for c in cmds]
-            if not any(p and os.path.isfile(p) for p in paths):
-                where = next((p for p in paths if p), "no path")
-                bad.append(f"{event} points at a missing script ({where})")
+            gone = [p or "no path" for p in paths if not (p and os.path.isfile(p))]
+            if gone:                                  # each one (1.10): a good one beside it used to hide a hook that can't run
+                bad.append(f"{event} points at a missing script ({gone[0]})")
         if have.get("PreToolUse") and launched(read(shipped[name]) or "") and not launched(text):
             bad.append("PreToolUse runs connector-guard with Python directly, not through kit-hook, so a Python "
                        "that can't start would let calls through unguarded")

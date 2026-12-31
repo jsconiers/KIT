@@ -164,7 +164,7 @@ ok("design specification" in gl and "## Work" in gl and "# not a heading" in gl,
 ok(not any(t in gl for t in ("CHURCHX", "SUBX", "TAGX", "MONEYX", "## Personal")),
    "the glossary's personal sections (and a subsection under one) and [personal] lines stay out", gl)
 ok(not (TMP / "site-folder/docs/kit/kit-old.md").exists(), "build starts docs/kit clean")
-(SITE / "docs/kit/kit-old.md").write_text("stale")
+(SITE / "docs/kit/kit-old.md").write_text('---\ntitle: Kit old\n---\n\n!!! note "Generated"\n    Copied from `OLD.md` by kit-docsite. Edit the source, not this page.\n')
 run("build")
 ok(not (SITE / "docs/kit/kit-old.md").exists(), "old generated pages are removed")
 

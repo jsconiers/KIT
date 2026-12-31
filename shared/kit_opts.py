@@ -13,12 +13,17 @@ And any other error is said once, by whatever said errors before (1.9.9): 1.9.8 
 And a request that can't be done as it was typed gets one line (1.9.13): a file that isn't there or can't be read, a word where a number
 or a date goes, a program this computer doesn't have. Each command still says its own; this is for what one didn't think of, where a
 traceback came out. Only for what was typed: an error over anything else is a fault of Kit's, and is said in full as before.
+A reader that stops reading doesn't stop the command (1.10): what's left of the answer goes nowhere, and what the command was doing is
+finished, where one that saved after a long answer used to end with nothing saved, or half of it. One that never ends by itself (a
+follower) asks reader_left(). Ctrl-C ends with one line, in place of a traceback.
 
-Exit status, everywhere: 0 done (or nothing to say), 1 it found something wrong or couldn't do it, 2 it wasn't asked right.
+Exit status, everywhere: 0 done (or nothing to say), 1 it found something wrong or couldn't do it, 2 it wasn't asked right,
+5 you were asked and said no (kit_args.NO; 1.10), 130 you stopped it.
 Standard library only.
 """
 import difflib
 import errno
+import io
 import os
 import re
 import stat
@@ -53,10 +58,10 @@ def known(path):
     return out
 
 
-def _reader_left():
+def _reader_left(fd=None):
     """Whether nobody is reading what this program prints any more (`kit-x | head -1`): True, False, or None when it can't be told."""
     try:
-        fd = sys.stdout.fileno()
+        fd = sys.stdout.fileno() if fd is None else fd
     except (AttributeError, ValueError, OSError):
         return False
     try:
@@ -96,6 +101,48 @@ def _reader_left_windows(fd):
         return True if ctypes.get_last_error() in (109, 232) else None
     except Exception:  # noqa: BLE001 - quiet: not being able to ask is the same as not being able to tell
         return None
+
+
+class _Answer(io.FileIO):
+    """What a command prints, or says went wrong, on its way down a pipe. Once the reader has gone the rest goes nowhere (1.10)."""
+    gone = False
+
+    def write(self, b):
+        if not self.gone:
+            try:
+                return super().write(b)
+            except OSError as e:
+                if e.errno not in (errno.EPIPE, errno.EINVAL) or _reader_left(self.fileno()) is False:
+                    raise
+            self.gone = True
+            try:                                          # a program started from here on has somewhere to print to as well
+                null = os.open(os.devnull, os.O_WRONLY)
+                os.dup2(null, self.fileno())
+                os.close(null)
+            except OSError:
+                pass
+        return len(b)
+
+
+def reader_left():
+    """Whether whoever was reading this command's answer has stopped, for one that would go on by itself for ever (1.10)."""
+    raw = getattr(getattr(sys.stdout, "buffer", None), "raw", getattr(sys.stdout, "buffer", None))
+    return bool(getattr(raw, "gone", False))
+
+
+def _outlast_the_reader():
+    for name in ("stdout", "stderr"):
+        was = getattr(sys, name)
+        try:
+            if type(was) is not io.TextIOWrapper or was is not getattr(sys, f"__{name}__") or not (
+                    os.name == "nt" and not was.isatty() or stat.S_ISFIFO(os.fstat(was.fileno()).st_mode) or stat.S_ISSOCK(os.fstat(was.fileno()).st_mode)):
+                continue                                  # a screen or a file has no reader to lose
+            was.flush()
+            raw = _Answer(was.fileno(), "wb", closefd=False)
+            setattr(sys, name, io.TextIOWrapper(raw if isinstance(was.buffer, io.RawIOBase) else io.BufferedWriter(raw), encoding=was.encoding, errors=was.errors,
+                                                line_buffering=was.line_buffering, write_through=was.write_through))
+        except (AttributeError, OSError, ValueError):
+            continue
 
 
 def quiet_pipe(kind, err, tb, _said=sys.__excepthook__):
@@ -209,16 +256,25 @@ def ready(argv=None):
                 line = asked_wrong(err, a)
             except Exception:  # noqa: BLE001 - quiet: what went wrong first is what's said
                 line = ""
+            if issubclass(kind, KeyboardInterrupt):       # you stopped it: Python still ends as a stopped program does (1.10)
+                line = "stopped"
             if line:
                 print(f"{os.path.basename(a[0] or 'kit')}: {line}", file=sys.stderr)
                 return
             quiet_pipe(kind, err, tb, _before)            # below for a list, so an error of a command's own was said twice over, the first
         hook.kit_quiet_pipe = True                        # time as "'list' object is not callable", and a listener was never told of it)
         sys.excepthook = hook
+        _outlast_the_reader()
     try:                                      # what it was doing if it passes its usual time (kit_stuck; 1.9.7). It never stops a command
         import kit_stuck
         kit_stuck.watch(os.path.basename(a[0]))
     except Exception:  # noqa: BLE001 - quiet: a command starts whether or not the watch can
+        pass
+    try:                                      # on a screen of your own, the code and the way out under what a command refused (kit_refusals; 1.10)
+        if sys.stderr.isatty() or os.environ.get("KIT_CODES", "").strip().lower() == "on":
+            import kit_refusals
+            kit_refusals.watch(os.path.basename(a[0]))
+    except (ImportError, AttributeError, ValueError):
         pass
     try:                                      # KIT_READ_ONLY=1: this command changes nothing (kit_door; 1.9.12)
         import kit_door

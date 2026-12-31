@@ -55,7 +55,7 @@ RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 ET.register_namespace("", NS)
 ET.register_namespace("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
 PT = 1 / 72.0  # inches per point
-DEFAULT_CONFIG = os.path.expanduser("~/Claude/Agents/kit/memory/context/vsdx-finish.json")
+DEFAULT_CONFIG = os.path.join(os.path.expanduser(os.environ.get("KIT_DIR") or "~/Claude/Agents/kit"), "memory/context/vsdx-finish.json")
 GENERIC = {
     "title_block_master": "TitleBlock",
     "legend_master": "Legend",

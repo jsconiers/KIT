@@ -117,21 +117,21 @@ def import_file(kit, date, mode, path, replay=False):
     p = pathlib.Path(path)
     if not p.exists():
         return 0
-    n = 0
+    n, odd = 0, []
     for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
         parts = [x.strip() for x in line.split("\t")]
         if len(parts) < 2:
             parts = [x.strip() for x in re.split(r"\s*\|\s*", line)]
-        if len(parts) < 2:
-            continue
+        step = norm_step(parts[1]) if len(parts) > 1 else ""
         status = parts[0].lower()
-        if status not in {"skipped", "failed", "stale"}:
-            continue
-        step = norm_step(parts[1])
-        if not step or kind(step) != "model" or step == "model":
+        if status not in {"skipped", "failed", "stale"} or not step or kind(step) != "model" or step == "model":
+            if line.strip():
+                odd.append(line.strip()[:120])
             continue   # a model can't speak for the runner's own steps
         add(kit, date, mode, step, status, parts[2] if len(parts) > 2 else "", replay)
         n += 1
+    if odd:                                # said in the run's log (1.10): the file goes, and what it said went with it
+        print(f"kit_steps: {len(odd)} line(s) in {p.name} weren't recorded: " + "; ".join(odd[:5]), file=sys.stderr)
     try:
         p.unlink()
     except OSError:

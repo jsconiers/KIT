@@ -62,7 +62,7 @@ def read(file):
     p = pathlib.Path(file)
     try:
         st = p.stat()
-        mark = (st.st_mtime_ns, st.st_size)
+        mark = (st.st_mtime_ns, st.st_size, st.st_ino)              # the file's number too (1.10): one saved over it at the same moment, as long, is another
         if _seen.get(str(p), (None,))[0] != mark:
             _seen[str(p)] = (mark, parse(p.read_text(encoding="utf-8", errors="replace")))
         return _seen[str(p)][1]

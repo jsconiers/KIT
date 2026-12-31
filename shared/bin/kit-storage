@@ -5,7 +5,10 @@
   kit-storage sample         note today's sizes (each run of the brief does this once a day)
   kit-storage brief          a line for the brief when the reserve is within STORAGE_WARN_DAYS (45) days, or passed
   kit-storage leftovers      files a stopped program left half made (1.9.5): what each was going to be, and whether it's whole.
-                             ID --keep puts a whole one in place, the old one kept beside it; --clear --yes deletes the rest
+                             ID --keep puts a whole one in place, the old one kept beside it. --clear sorts them by what would be
+                             lost with each, and deletes nothing; ID ... --clear --yes deletes the ones you name (1.10)
+  kit-storage kept           which answers Kit may use again (the calendar's copy, the library's words, looked-up dates) and for how long,
+                             and which it reads afresh every time (1.10)
   kit-storage --json
 
 The reserve is STORAGE_RESERVE_GB (25). The pace is the middle of the changes from day to day over the last 30 days, so one
@@ -127,6 +130,10 @@ def main(argv):
         import kit_desk
         import kit_leftovers
         return kit_desk.call("kit-storage", kit_leftovers.cmd, argv[1:])
+    if argv == ["kept"]:                                       # 1.10
+        import kit_kept
+        print("\n".join(kit_kept.lines()))
+        return 0
     if argv and argv != ["--json"] and argv != ["brief"]:
         print("kit-storage: no such command (kit-storage --help)", file=sys.stderr)
         return 2

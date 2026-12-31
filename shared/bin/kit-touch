@@ -34,6 +34,22 @@
                                      clears itself. No account or card number
   kit-touch unanswered [--days 2]    personal texts with a question in them you haven't answered (1.9.6): names and days
                                      only, never the words. Read on this Mac, when it lets you
+  kit-touch both NAME [--theirs FILE] [--days 30] [--minutes 30]
+                                     the next time you and they are in one place and free (1.10.0): from locations your
+                                     calendar confirms; FILE is their calendar (.ics or kitcal's JSON), if you have it
+  kit-touch shouldcall [--days 7] [--each 6]
+                                     a run of texts that should have been a call (1.10.0): that many each way in an hour and
+                                     a question still open, with the last two nobody answered. On this screen only
+  kit-touch rang FILE | rang --in FOLDER
+                                     where you were when the phone rang (1.10.0): the document (the newest in FOLDER), its
+                                     section, and what came next. Word keeps the last place typed in; a text file only shows
+                                     a paragraph that breaks off, and Kit says that's a guess
+  kit-touch cut NAME --agenda FILE --at N [--open "QUESTION"] | resume [NAME] [--done]
+                                     a call that was cut off (1.10.0): the last point of the agenda you reached and the next
+                                     open question, so the second call starts there
+  kit-touch say NAME ["SPELLING" | --clear] | say
+                                     how a name sounds, as the person gave it to you (1.10.0), shown on a cue sheet, when a
+                                     cut-off call resumes, and before an introduction. Kit never guesses one
   kit-touch called NAME [--note TEXT] | calls drop NAME
                                      it's made (a tracked person's last contact is noted too), or it isn't needed
   kit-touch topic NAME "WHAT" [--alone] [--not-with "NAME, NAME"] [--work]
@@ -426,8 +442,10 @@ def zone(name):
     """A time zone by name (America/Chicago) or offset (UTC-6); Fail when it isn't one."""
     m = re.fullmatch(r"(?i)(?:utc|gmt)([+-]\d{1,2})(?::?(\d{2}))?", name.strip())
     if m:
-        h = int(m.group(1))
-        return dt.timezone(dt.timedelta(hours=h, minutes=int(m.group(2) or 0) * (-1 if h < 0 else 1)))
+        h, mins = int(m.group(1)), int(m.group(2) or 0)
+        if abs(h) > 14 or mins > 59:
+            raise Fail(f"{name} isn't a time zone (like UTC-6)")
+        return dt.timezone(dt.timedelta(hours=h, minutes=mins * (-1 if m.group(1)[0] == "-" else 1)))
     try:
         import zoneinfo
         return zoneinfo.ZoneInfo(name.strip())
@@ -506,7 +524,8 @@ def cmd_call(argv):
     calls = d.setdefault("calls", [])
     same = [x for x in calls if norm(x["name"]) == norm(c["name"])]
     if same:
-        same[0].update({k: v for k, v in c.items() if v and k != "added"})
+        cleared = {k for k, x in (("promised", promised), ("by", by)) if x is not None and not x.strip()}      # --promised "" takes it off
+        same[0].update({k: v for k, v in c.items() if (v or k in cleared) and k != "added"})
         c = same[0]
     else:
         calls.append(c)
@@ -792,6 +811,7 @@ def more(name, argv):
 
 
 def cmd_cue(argv):
+    import kit_callmore
     import kit_cue
     import kit_desk
 
@@ -803,7 +823,8 @@ def cmd_cue(argv):
             p = find(d, name, required=False) or {}
         except Fail:
             p = {}
-        return {"name": c.get("name") or p.get("name") or "", "about": c.get("about") or "", "promised": c.get("promised") or "", "said": p.get("note") or ""}
+        return {"name": c.get("name") or p.get("name") or "", "about": c.get("about") or "", "promised": c.get("promised") or "", "said": p.get("note") or "",
+                "sounds": "; ".join(kit_callmore.said(d, c.get("name") or p.get("name") or name))}
     return kit_desk.call("kit-touch", lambda a: kit_cue.cmd(sheet, a), argv)
 
 
@@ -811,6 +832,26 @@ def cmd_unanswered(argv):
     import kit_desk
     import kit_unreplied
     return kit_desk.call("kit-touch", kit_unreplied.cmd, argv)
+
+
+def call_more(name, argv):
+    """A call that breaks in, one that's cut off, and how a name sounds (1.10.0)."""
+    import kit_callmore
+    import kit_desk
+    fn = getattr(kit_callmore, "cmd_" + name)
+    return kit_desk.call("kit-touch", fn if name == "rang" else lambda a: fn(a, load, save), argv)
+
+
+def cmd_both(argv):
+    import kit_desk
+    import kit_wherewhen
+    return kit_desk.call("kit-touch", kit_wherewhen.cmd_both, argv)
+
+
+def cmd_shouldcall(argv):
+    import kit_desk
+    import kit_shouldcall
+    return kit_desk.call("kit-touch", kit_shouldcall.cmd, argv)
 
 
 def cmd_hears(argv):
@@ -828,7 +869,8 @@ def main(argv):
             "snooze": cmd_snooze, "remove": cmd_remove, "scan": cmd_scan, "call": cmd_call,
             "calls": cmd_calls, "called": cmd_called, "topic": cmd_topic, "topics": cmd_topics,
             "intro": lambda a: more("cmd_intro", a), "thanks": lambda a: more("cmd_thanks", a),
-            "cue": cmd_cue, "unanswered": cmd_unanswered, "hears": cmd_hears,
+            "cue": cmd_cue, "unanswered": cmd_unanswered, "hears": cmd_hears, "shouldcall": cmd_shouldcall, "both": cmd_both,
+            "rang": lambda a: call_more("rang", a), "cut": lambda a: call_more("cut", a), "resume": lambda a: call_more("resume", a), "say": lambda a: call_more("say", a),
             "brief": cmd_brief, "--check": cmd_check}
     try:
         if not argv:

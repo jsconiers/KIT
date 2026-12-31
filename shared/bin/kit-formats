@@ -5,7 +5,7 @@
   kit-formats up [--yes]          do the ones that aren't: shown first, done with --yes. kit-update does this after an update
   kit-formats down N [--yes]      undo every step past N (0 undoes them all), newest first, before going back to an older Kit. What a
                                   step can't carry back is listed
-  kit-formats files [FORMAT] [--check] [--json]
+  kit-formats files [FORMAT | --check] [--json]
                                   the outside file formats (docx, pdf, ics, ...): which commands read and make each, and the versions the
                                   tests read from a kept sample (1.9.13). --check: a format in Kit's code that isn't listed; exit 1
 

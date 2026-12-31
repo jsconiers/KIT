@@ -134,6 +134,8 @@ def domain_expiry(domain):
         pass
     if shutil.which("curl"):
         r = subprocess.run(["curl", "-sL", "--max-time", "25", url], capture_output=True, text=True, timeout=35)
+        if r.returncode != 0:                 # the network's trouble, not the domain's (1.10.0)
+            raise RuntimeError(f"the registry didn't answer (curl exit {r.returncode})")
         body = r.stdout
     else:
         import urllib.request
@@ -218,7 +220,7 @@ def cmd_move(argv):
         print("kit-expiry: move [--yes]", file=sys.stderr)
         return 2
     try:
-        raw = kit_ledger.load(LIST, {}, desk="kit-expiry") if LIST.exists() else {}
+        raw = kit_amounts.sound(KIT, "expiry.json", kit_ledger.load(LIST, {}, desk="kit-expiry")) if LIST.exists() else {}
     except kit_ledger.LedgerError as e:
         print(f"kit-expiry: {e}", file=sys.stderr)
         return 1
@@ -285,9 +287,19 @@ def keychain_expiry(item):
     return None, "no date: kit-expiry set NAME DATE (Credential Manager keeps none)"
 
 
+def looked(item):
+    """What a looked-up date is kept under: the item, and what was asked (1.10). By its name alone, an item pointed at another site or
+    domain went on showing the old one's date until the next lookup."""
+    return f"{item['name']} | {item.get('check')} {item.get('host') or item.get('domain') or ''}"
+
+
+def last_looked(item, cache):
+    """The date kept for ITEM, or None. One kept by its name alone, by a Kit before 1.10, holds until the next lookup."""
+    return cache.get(looked(item)) or cache.get(item["name"])
+
+
 def resolve(item, cache):
     """(date or None, note) for one item."""
-    key = item["name"]
     try:
         if item.get("check") == "keychain":
             d, note = keychain_expiry(item)
@@ -300,11 +312,12 @@ def resolve(item, cache):
             d = domain_expiry(item["domain"])
         else:
             return None, "needs a date"
-        cache[key] = d.isoformat()
+        cache[looked(item)] = d.isoformat()
+        cache.pop(item["name"], None)
         return d, ""
     except Exception as e:  # noqa: BLE001
-        if key in cache:
-            return dt.date.fromisoformat(cache[key]), f"last known; lookup failed ({str(e)[:60]})"
+        if last_looked(item, cache):
+            return dt.date.fromisoformat(last_looked(item, cache)), f"last known; lookup failed ({str(e)[:60]})"
         return None, f"lookup failed ({str(e)[:80]})"
 
 
@@ -326,7 +339,7 @@ def rows_for(cfg, today, live=True):
     rows = []
     for item in cfg.get("items", []):
         if not live and item.get("check") and item.get("check") != "keychain":
-            d = dt.date.fromisoformat(cache[item["name"]]) if item["name"] in cache else None
+            d = dt.date.fromisoformat(last_looked(item, cache)) if last_looked(item, cache) else None
             note = "" if d else "not looked up yet: kit-expiry --live"
         else:
             d, note = resolve(item, cache)
@@ -342,8 +355,13 @@ def rows_for(cfg, today, live=True):
             state = "ok"
         rows.append({"item": item, "date": d, "left": left, "warn": warn, "note": note, "state": state})
     if live:
-        CACHE.parent.mkdir(parents=True, exist_ok=True)
-        kit_save.text(CACHE, json.dumps(cache, indent=2) + "\n")
+        kept = {k for i in cfg.get("items", []) for k in (looked(i), i["name"])}
+        cache = {k: v for k, v in cache.items() if k in kept}      # and nothing of an item that's gone or asks elsewhere now
+        try:
+            CACHE.parent.mkdir(parents=True, exist_ok=True)
+            kit_save.text(CACHE, json.dumps(cache, indent=2) + "\n")
+        except OSError as e:                  # what was just looked up is still shown (1.10.0)
+            print(f"kit-expiry: the dates looked up couldn't be kept for next time ({e.strerror or type(e).__name__})", file=sys.stderr)
     rows.sort(key=lambda r: (r["left"] if r["left"] is not None else 10 ** 6, r["item"]["name"].lower()))
     return rows
 
@@ -390,7 +408,11 @@ def queue_todo(item, d, left):
     due = "today" if left <= 0 else f"{d:%d-%b-%Y}"
     args = ([sys.executable, str(TODO), "--merge"] + (["work"] if is_work(item) else [])
             + [f"Renew: {item['name']}", due])
-    r = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:      # the rest are still listed, and the ones queued before it kept (1.10.0)
+        print(f"(couldn't add the to-do for {item['name']}: {type(e).__name__})", file=sys.stderr)
+        return False
     if r.returncode != 0:
         print(f"(couldn't add the to-do for {item['name']}: {(r.stderr or r.stdout).strip()[:120]})",
               file=sys.stderr)

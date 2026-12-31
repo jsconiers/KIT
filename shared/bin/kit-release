@@ -12,8 +12,9 @@
                                       Express server by itself, and every test on this Python, on Python 3.8, and as
                                       Windows reads text. Then what changed since the release before, each other way a
                                       release is run (1.9.9): as an install has the tests, with the network taken away,
-                                      with Windows' line ends, and on the newest Python here. What can't be tried here
-                                      is said, never counted as passed
+                                      with Windows' line ends, and on the newest Python here. On a Mac, Kit is also put in
+                                      twice over and as an upgrade, each held to a fresh install (1.10). What can't be tried
+                                      here is said, never counted as passed
   kit-release VERSION --check --publish
                                       the whole release in one command: tried like that first, and only when it passes
                                       is it cut and published
@@ -499,8 +500,8 @@ def claims_main(argv):
             tags = kc.local_tags(repo)
             try:
                 tags |= kc.remote_tags(repo, a.remote)
-            except kc.ClaimError:
-                pass
+            except kc.ClaimError as ex:
+                print(f"kit-release: {ex}, so one released from another clone may read as open", file=sys.stderr)
             rows = [dict(c, version=v, released=v in tags, stale=(v not in tags and kc.stale(c)), mine=c["kit"] == kid)
                     for v, c in sorted(have.items(), key=lambda x: kc.vt(x[0]))]
             if a.json:
@@ -523,8 +524,8 @@ def claims_main(argv):
             try:
                 if version in kc.remote_tags(repo, a.remote):
                     raise Stop(f"{a.remote} already has a tag v{version}: kit-release next")
-            except kc.ClaimError:
-                pass
+            except kc.ClaimError as ex:
+                print(f"kit-release: {ex}, so whether v{version} is out already wasn't checked there", file=sys.stderr)      # 1.10: said, as the check before a cut does
             if a.dry_run:
                 print(kc.message(version, kid, a.note).rstrip())
                 print(f"kit-release: dry run; would claim v{version} on {st.where}")
@@ -720,8 +721,10 @@ def earlier_record(manifest, dest, commit):
         return {}
     try:
         old = json.loads(manifest.read_text(encoding="utf-8"))
-    except ValueError:
-        return {}
+        if not isinstance(old, dict):
+            raise ValueError
+    except ValueError:                        # 1.10: it says where an earlier publish went, so it's never taken for "none yet" and written over
+        raise Stop(f"{manifest.name} can't be read, so what an earlier publish of this version pushed, and where, can't be told: nothing pushed (look at it, then move it aside)")
     steps = old.get("steps") if isinstance(old.get("steps"), dict) else {}
     pushed = [k for k, v in steps.items() if isinstance(v, dict) and v.get("state") == "done"]
     were = old.get("destination") or {}
@@ -894,7 +897,8 @@ BAD_CHECK = {"failure", "cancelled", "timed_out", "action_required", "startup_fa
 
 
 def check_state(gh, dest, commit, repo):
-    """(state, names) of GitHub's checks on COMMIT: "none", "running", "failed", or "passed"."""
+    """(state, names) of GitHub's checks on COMMIT: "none", "running", "failed", "incomplete" (what
+    ran wasn't the checks a release waits for), or "passed"."""
     *host, owner, name = dest["repo"].split("/")
     r = subprocess.run([gh, "api"] + (["--hostname", host[-1]] if host else [])
                        + [f"repos/{owner}/{name}/commits/{commit}/check-runs?per_page=100"],
@@ -913,7 +917,14 @@ def check_state(gh, dest, commit, repo):
         return "failed", bad
     if waiting or more:
         return "running", waiting
-    return ("passed" if runs else "none"), [str(c["name"]) for c in runs]
+    won = [str(c["name"]) for c in runs if c.get("conclusion") == "success"]
+    if not won:
+        return ("incomplete", ["each check on this commit was skipped or neutral, so nothing was checked"]) if runs else ("none", [])
+    found = jobs_rows(gh, dest["repo"], commit, str(repo))         # a check's row doesn't say whose it is; the run's does (1.10, R50)
+    state, said = jobs_verdict(found, jobs_needed(repo, commit)) if found else ("", "")
+    if state == "running":
+        return state, sorted(x["name"] for x in found if x["status"] != "completed")
+    return (state, [said]) if state in ("failed", "incomplete") else ("passed", won)
 
 
 def wait_for_checks(gh, dest, commit, repo, version):
@@ -942,7 +953,7 @@ def wait_for_checks(gh, dest, commit, repo, version):
         raise Stop(f"GitHub's checks failed: {', '.join(names[:8])}. {left} once they pass; if the fix is a new commit, "
                    f"delete the local tag v{version} and cut it again")
     if state != "passed":
-        raise Stop({"none": "no checks ran on this commit", "running": f"the checks are still running ({', '.join(names[:5])})",
+        raise Stop({"none": "no checks ran on this commit", "incomplete": names[0] if names else "", "running": f"the checks are still running ({', '.join(names[:5])})",
                     "unread": f"the checks can't be read ({names[0] if names else ''})"}[state] + f". {left}")
     print(f"kit-release: {len(names)} checks passed")
 
@@ -1124,6 +1135,9 @@ def main(argv):
             if a.build_docs:
                 git(repo, "reset", "-q", "--", "docs", check=False)
                 git(repo, "checkout", "--", "docs", check=False)
+                for made in git(repo, "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard", "--", "docs", check=False).splitlines():
+                    if (repo / made).is_file():
+                        (repo / made).unlink()           # the build's: there was nothing untracked there before (checked above). Left, it stopped the next try (1.10)
             print(f"kit-release: {ex}\nkit-release: the edits were put back; nothing was committed", file=sys.stderr)
         else:
             print(f"kit-release: {ex}\nkit-release: the release commit is made but not tagged; tag it with "
@@ -1209,7 +1223,19 @@ def jobs_rows(gh, repo, commit, cwd=None):
     return list(latest.values())
 
 
-def jobs_verdict(found):
+def jobs_needed(repo, commit):
+    """The name of the workflow a release waits for, as the commit itself has it (.github/workflows/checks.yml), or "" when it has none."""
+    path = ".github/workflows/checks.yml"
+    r = subprocess.run(["git", "-C", str(repo), "show", f"{commit}:{path}"], capture_output=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        return ""
+    m = re.search(r"(?m)^name:[ \t]*(.+?)[ \t]*$", r.stdout)
+    return m.group(1).strip("\"'") if m else path                  # GitHub calls one without a name by its path
+
+
+def jobs_verdict(found, need=""):
+    """(state, what to say). "passed" means something ran and succeeded, NEED among it (1.10, R50: a commit whose only runs were skipped,
+    or were another workflow's, was called passed). One that was skipped or neutral beside those does no harm."""
     if found is None:
         return "unknown", "GitHub's jobs for this commit couldn't be read"
     if not found:
@@ -1220,15 +1246,25 @@ def jobs_verdict(found):
         return "failed", f"{len(bad)} of GitHub's {len(found)} runs failed on this commit: {', '.join(bad[:6])}" + (f" and {len(bad) - 6} more" if len(bad) > 6 else "")
     if going:
         return "running", f"{len(going)} of GitHub's {len(found)} runs are still going on this commit: {', '.join(going[:6])}" + (f" and {len(going) - 6} more" if len(going) > 6 else "")
+    won = [x["name"] for x in found if x["conclusion"] == "success"]
+    if need and need not in won:
+        did = next((x["conclusion"] for x in found if x["name"] == need), "")
+        return "incomplete", (f"GitHub's {need} was {did} on this commit, so it proved nothing" if did else
+                              f"GitHub's {need} hasn't run on this commit (what has: {', '.join(sorted(x['name'] for x in found)[:6])})")
+    if not won:
+        return "incomplete", f"none of GitHub's {len(found)} runs on this commit did anything: each was skipped or neutral"
+    if len(won) < len(found):
+        return "passed", f"{len(won)} of GitHub's runs passed on this commit, and {len(found) - len(won)} had nothing to do"
     return "passed", f"all {len(found)} of GitHub's runs passed on this commit"
 
 
 def jobs_gate(repo, dest, commit, version):
-    """Before main or the tag move (1.9.10): refused while GitHub's jobs on this commit have failed or are still running. When they
+    """Before main or the tag move (1.9.10): refused while GitHub's jobs on this commit have failed, are still running, or are only
+    other ones than the checks a release waits for (1.10). When they
     can't be read, or none has run, RELEASE_JOBS_FIRST="on" refuses too; without it the release goes on as it always did."""
-    state, said = jobs_verdict(jobs_rows(shutil.which("gh"), dest["repo"], commit, str(repo)))
+    state, said = jobs_verdict(jobs_rows(shutil.which("gh"), dest["repo"], commit, str(repo)), jobs_needed(repo, commit))
     strict = setting("RELEASE_JOBS_FIRST").lower() in ("on", "yes", "true", "1")
-    if state in ("failed", "running") or strict and state != "passed":
+    if state in ("failed", "running", "incomplete") or strict and state != "passed":
         raise Stop(f"{said}, so nothing was pushed to the branch or the tag. `kit-release {version} --try` puts the commit on {jobs_branch(version)} "
                    f"for the jobs to run, and `kit-release {version} --jobs` says when they've passed")
     if state == "passed":
@@ -1257,7 +1293,7 @@ def jobs_first(a):
             print(f"kit-release: {commit[:7]} is on {name} at {dest['repo'] or dest['url']}. main and the tag haven't moved. When GitHub's jobs are done: kit-release {version} --jobs")
             return 0
         found = jobs_rows(shutil.which("gh"), dest["repo"], commit, str(repo))
-        state, said = jobs_verdict(found)
+        state, said = jobs_verdict(found, jobs_needed(repo, commit))
         for x in sorted(found or [], key=lambda x: x["name"]):
             print(f"  {x['conclusion'] or x['status']:<12}{x['name']}")
         print(f"kit-release: {said}." + (f" To publish: kit-release {version} --publish-only" if state == "passed" else ""))

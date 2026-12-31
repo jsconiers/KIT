@@ -524,7 +524,7 @@ def cmd_score(a):
                                                                                           "comment"))
         if not recs:
             die(f"{a.file} has no table with an ID (or question) column and a Score column")
-        done, skipped = 0, []
+        done, skipped, seen = 0, [], set()
         for rec in recs:
             q, _ = match_question(data, rec, set())
             label = rec.get("id") or clip(rec.get("question"), 40)
@@ -542,8 +542,12 @@ def cmd_score(a):
             if kc.cred_hits(note):
                 skipped.append(f"{q['id']}: the note looks like it holds a credential")
                 continue
+            if q["id"] in seen:
+                skipped.append(f"{q['id']}: scored twice in the file; the later row ({s}) is the one kept")
+            else:
+                done += 1
+            seen.add(q["id"])
             book[q["id"]] = {"score": s, "note": note, "date": stamp}
-            done += 1
         if done:
             save(data)
         print(f"{PROG}: {done} score(s) saved for {v['name']} in {a.slug}")
@@ -866,6 +870,7 @@ def cmd_due(a):
     rows = []
     for slug, data in evaluations():
         if data is None:
+            print(f"{PROG}: {root() / slug / 'eval.json'} can't be read, so its due date isn't here", file=sys.stderr)
             continue
         d = parse(data.get("due"))
         if not d:

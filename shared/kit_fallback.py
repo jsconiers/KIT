@@ -6,7 +6,8 @@
 The fallback's own throughput beside the least work the plan expects of it, in one unit (kit_rates). What it does is a rate in a
 sentence or a section about the fallback, the standby, or working by hand; the least is a rate there with "at least", "must", or
 "minimum". Orders and payments aren't added up or converted, a rate for each person counts only when the plan says how many people, and
-a day against an hour is said in hours of work rather than guessed. By the words, for you to check. Read only.
+a day against an hour is said in hours of work rather than guessed. A share of a load the plan gives more than one figure for (this year's
+peak and next year's) is worked out for each: when they don't agree it depends, and both are shown (1.10). By the words, for you to check. Read only.
 """
 import json
 import pathlib
@@ -78,6 +79,36 @@ def _unit(rows):
     return min((r["unit"] for r in rows), key=UNIT_ORDER.index)
 
 
+def _beside(low, top, thing):
+    """(verdict, why) for one figure of what the fallback does beside the least it has to do."""
+    if not top["a_day"]:
+        return "can't be told", f"the least it has to do is given as {top['said']}, which asks nothing of it"
+    if not low["a_day"]:
+        return "too small", f"it does none ({low.get('how') or low['said']}), and the least is {top['said']}"
+    u = _unit([low, top])
+    a, b = (kr.shown(x["a_day"], thing, u) for x in (low, top))
+    if (low["unit"] == "day") != (top["unit"] == "day"):
+        if low["unit"] == "day":
+            hours = low["a_day"] / (top["a_day"] / 24)
+            return "big enough" if hours >= 24 else "depends", f"{low.get('how') or low['said']} lasts {kr.num(hours)} hours at {top['said']}" + ("" if hours >= 24 else ": enough only if the work comes in no more hours than that a day")
+        hours = top["a_day"] / (low["a_day"] / 24)
+        return "too small" if hours > 24 else "depends", (f"{low.get('how') or low['said']} takes {kr.num(hours)} hours to do {top['said']}"
+                                                          + (", and a day has 24" if hours > 24 else ": enough only if the fallback works that long every day"))
+    if low["a_day"] + 1e-6 >= top["a_day"]:
+        return "big enough", f"it does {a}, and the least is {b}"
+    return "too small", f"it does {a}, and the least is {b}: {kr.shown(top['a_day'] - low['a_day'], thing, u)} are left undone ({kr.num(100 * low['a_day'] / top['a_day'])}% of it is done)"
+
+
+def _of(share, normal):
+    """The loads a share is a share of: the ones its own word names, by the word nearest before each figure first, and every different figure."""
+    kind = re.compile(r"(?i)\b" + re.escape(share["of"].split()[0]))
+    for named in (lambda n: kind.match((NORMAL.findall(n["text"].replace("|", " ")[:n["at"]]) or [""])[-1]), lambda n: kind.search(n["text"]), lambda n: True):
+        of = [n for n in normal if named(n)]
+        if of:
+            return list({(n["thing"], round(n["a_day"], 6)): n for n in reversed(of)}.values())[::-1]
+    return []
+
+
 def judge(found):
     out, missing = [], []
     does, normal = [dict(r) for r in found["does"]], {r["thing"]: r for r in found["normal"]}
@@ -88,11 +119,10 @@ def judge(found):
                 r["how"] = f"{r['said']} for each {r['each']}, by {r['people']}"
             else:
                 r["alone"] = True
-    for sh in found["share"]:
-        kind = sh["of"].split()[0].lower()
-        of = [n for n in found["normal"] if re.search(r"(?i)\b" + kind, n["text"])] or found["normal"]
-        for n in {n["thing"]: n for n in of}.values():
-            does.append(dict(n, a_day=n["a_day"] * sh["pct"] / 100, how=f"{sh['said']}, stated as {n['said']}", where=sh["where"], text=sh["text"], each="", people=None))
+    for i, sh in enumerate(found["share"]):
+        of = _of(sh, found["normal"])
+        for n in of:
+            does.append(dict(n, a_day=n["a_day"] * sh["pct"] / 100, how=f"{sh['said']}, stated as {n['said']}", where=sh["where"], text=sh["text"], each="", people=None, share=i))
         if not of:
             missing.append(f"what {sh['of']} is, as so many in an hour or a day: the fallback is given only as {sh['said']} ({sh['where']})")
     things = list(dict.fromkeys(r["thing"] for r in does + found["least"]))
@@ -116,23 +146,21 @@ def judge(found):
             missing.append(f"how many {have[0]['each']}s work the fallback")
             continue
         low, top = min(whole, key=lambda r: r["a_day"]), max(want, key=lambda r: r["a_day"])
-        u = _unit([low, top])
-        a, b = (kr.shown(x["a_day"], thing, u) for x in (low, top))
-        if (low["unit"] == "day") != (top["unit"] == "day"):
-            if low["unit"] == "day":
-                hours = low["a_day"] / (top["a_day"] / 24)
-                row["verdict"] = "big enough" if hours >= 24 else "depends"
-                row["why"] = f"{low['said']} lasts {kr.num(hours)} hours at {top['said']}" + ("" if hours >= 24 else ": enough only if the work comes in no more hours than that a day")
-            else:
-                hours = top["a_day"] / (low["a_day"] / 24)
-                row["verdict"] = "too small" if hours > 24 else "depends"
-                row["why"] = f"{low.get('how') or low['said']} takes {kr.num(hours)} hours to do {top['said']}" + (", and a day has 24" if hours > 24 else ": enough only if the fallback works that long every day")
-            if row["verdict"] == "depends":
-                missing.append("how many hours a day the fallback works")
-        elif low["a_day"] + 1e-6 >= top["a_day"]:
-            row["verdict"], row["why"] = "big enough", f"it does {a}, and the least is {b}"
-        else:
-            row["verdict"], row["why"] = "too small", f"it does {a}, and the least is {b}: {kr.shown(top['a_day'] - low['a_day'], thing, u)} are left undone ({kr.num(100 * low['a_day'] / top['a_day'])}% of it is done)"
+        most = {}                  # a share of a load given twice is one figure or the other: the best it could be is the larger of each
+        for n, r in enumerate(whole):
+            key = r.get("share", f"own {n}")
+            most[key] = max(most.get(key, r), r, key=lambda r: r["a_day"])
+        best = min(most.values(), key=lambda r: r["a_day"])
+        row["verdict"], row["why"] = _beside(low, top, thing)
+        other = _beside(best, top, thing)
+        if other[0] != row["verdict"]:
+            row["why"] = f"the plan gives more than one load to take a share of: {low.get('how') or low['said']} is {row['verdict']} ({row['why']}); {best.get('how') or best['said']} is {other[0]} ({other[1]})"
+            row["verdict"] = "depends"
+            missing.append("which of those loads the fallback has to meet")
+        elif row["verdict"] == "can't be told":
+            missing.append(f"the least number of {many} the fallback has to do")
+        if (low["unit"] == "day") != (top["unit"] == "day") and "depends" in (other[0], _beside(low, top, thing)[0]):
+            missing.append("how many hours a day the fallback works")
     if does or found["share"]:
         if found["untested"] and not found["tested"]:
             missing.append(f"what it really does: the plan says it isn't tested ({found['untested'][0][0]})")

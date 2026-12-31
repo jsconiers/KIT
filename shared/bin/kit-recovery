@@ -55,6 +55,17 @@ Each finding is FAIL (the numbers can't both hold), RISK (they could, with luck 
 or OK, with the arithmetic. The usual times are rules of thumb from the common cloud recovery patterns; a recovery
 test is the real answer. Read-only. Exit 0 with no FAIL, 1 with one (or a RISK with --strict), 2 when the files
 can't be read. Work content.
+
+Since 1.10:
+  kit-recovery circle [RUNBOOK ...] [--json]
+        a startup that can't start: the smallest group of services that each wait on another, from the runbooks named, the
+        lines of depends.md, the diagrams, and the CMDB (--diagram, --links, --no-diagrams, --no-cmdb, as for outage). Exit 1 when there is one
+  kit-recovery together RUNBOOK RUNBOOK [RUNBOOK ...] [--json]
+        two runbooks, one first hour: the backup, link, role, or system two of them need in it, if both had to be run on one night
+  kit-recovery backlog --arrives "600 orders an hour" --clears "900 orders an hour" --out 3h [--extra] [--waiting N] [--back "DAY HH:MM"] [--json]
+        what's waiting after an outage, and when work is normal again, or that it never is
+  kit-recovery maintenance DOCUMENT | --target 99.9 --window "4 hours a month" [--json]
+        whether planned maintenance counts against an availability target, and the target worked out both ways when it isn't said
 """
 import argparse
 import importlib.machinery
@@ -252,8 +263,9 @@ def design(sents):
                       r"[^.]{0,50}?\b(?:sized|scaled|runs?|running|at|provisioned)\b[^.]{0,20}?(\d{1,3})\s*%", s, re.I)
         if m:
             d["capacity"], d["capacity_where"] = int(m.group(1)), sec
-        if re.search(r"\b(?:two|three|2|3|multiple|both) regions\b|\bmulti[- ]region\b|\bsecond(?:ary)? region\b|"
-                     r"\bDR region\b|\b(?:two|2|both) (?:data ?cent(?:er|re)s|sites)\b", s, re.I):
+        if any(asserted(s, m) for m in re.finditer(
+                r"\b(?:two|three|2|3|multiple|both) regions\b|\bmulti[- ]region\b|\bsecond(?:ary)? region\b|"
+                r"\bDR region\b|\b(?:two|2|both) (?:data ?cent(?:er|re)s|sites)\b", s, re.I)):
             d["regions"] = 2
     return d
 
@@ -411,6 +423,12 @@ def main(argv):
         import kit_dependsmore as more
         import kit_desk
         return kit_desk.call(PROG, {"order": more.cmd_order, "outage": more.cmd_outage, "tabletop": more.cmd_tabletop}[argv[0]], argv[1:])
+    more = {"circle": "kit_waitson.cmd_circle", "together": "kit_waitson.cmd_together", "backlog": "kit_clocks.cmd_backlog", "maintenance": "kit_clocks.cmd_maintenance"}
+    if argv and argv[0] in more:              # 1.10
+        import importlib
+        import kit_desk
+        mod, _, fn = more[argv[0]].partition(".")
+        return kit_desk.call(PROG, getattr(importlib.import_module(mod), fn), argv[1:])
     if argv[:1] == ["fallback"]:              # 1.9.13: what the fallback gets through beside the least it has to
         import kit_desk
         import kit_fallback

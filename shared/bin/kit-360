@@ -132,8 +132,8 @@ def library_files(root):
     art = root / "artifacts"
     if art.is_dir():
         for dirpath, dirs, files in os.walk(art):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() != "personal"]
-            for f in files:
+            dirs[:] = [d for d in sorted(dirs) if not d.startswith(".") and d.lower() != "personal"]
+            for f in sorted(files):
                 p = pathlib.Path(dirpath) / f
                 if p.suffix.lower() in TEXT:
                     found.append(p)
@@ -161,7 +161,8 @@ def scan_library(rx, a, b):
         for n, ln in enumerate(kd.read(p).splitlines(), 1):
             if not rx.search(ln):
                 continue
-            d = kd.parse_date(ln) or kd.parse_date(p.name) or mtime
+            # a dated bullet or row, then the document's own day; a date further along may be about something else (1.10.0)
+            d = kd.parse_date(ln.lstrip(" \t-|#*[]x")[:16]) or kd.parse_date(p.name) or kd.parse_date(ln) or mtime
             if not in_period(d, a, b):
                 continue
             row = {"date": d, "text": kd.clip(ln.strip(" -|#*"), 200), "cite": f"{rel}:{n}", "kind": kind,
