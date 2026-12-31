@@ -292,8 +292,8 @@ for w in HAVE:
     plan[w, "numbers damaged, missing"] = dict(part="missing", config='RUN_LOCK_WAIT="abc"\n')
     plan[w, "history locked"] = dict(more={".git/index.lock": "", ".git/HEAD": "ref: refs/heads/main\n", ".git/config": "[core]\n\trepositoryformatversion = 0\n", ".git/objects/x": "", ".git/refs/x": ""})
     plan[w, "holds unreadable"] = dict(mode="morning", more={".install/shared/bin/kit-retention": "import sys\nsys.exit(1)\n"})
-if "mac" in HAVE:      # a full disk, near enough: the lock's folder can be made, and nothing can be written in it
-    plan["mac", "lock can't be filled"] = dict(config='RUN_LOCK_WAIT="0"\n', bins={"mkdir": '#!/bin/bash\n/bin/mkdir "$@" || exit 1\ncase "${@: -1}" in *.run.lock*) chmod 555 "${@: -1}" ;; esac\n'})
+if "mac" in HAVE:      # a full disk, near enough: the lock's folder can be made, and none of its files written, by root either (a folder has each name)
+    plan["mac", "lock can't be filled"] = dict(config='RUN_LOCK_WAIT="0"\n', bins={"mkdir": '#!/bin/bash\n/bin/mkdir "$@" || exit 1\ncase "${@: -1}" in *.run.lock*) for f in shares token pid mode started run; do /bin/mkdir "${@: -1}/$f"; done ;; esac\n'})
 if "windows" in HAVE:
     plan["windows", "a fault before the model"] = dict(mode="morning", fault='Write-Log "== $(Get-Date) start $Mode $Test"')
     plan["windows", "a fault after it's sent"] = dict(mode="morning", fault="} catch {\n    # A fault of the runner's own")
