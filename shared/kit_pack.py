@@ -27,6 +27,7 @@ import kit_untrusted
 from kit_day import today
 
 PART = 45_000                  # characters in one file: what the model's reader gives back whole
+MOST = 4 * PART                # one file longer than this stays where it is, and the note says so: a list gone wrong isn't the whole morning's reading
 LINE = 1_500                   # and in one line, folded at a space
 NOTE = "reading-note.txt"
 WORDS = 2000
@@ -130,10 +131,14 @@ def build(kit, hygiene="", now=None):
         except (OSError, ValueError) as e:
             missed.append(f"{rel} ({type(e).__name__})")
             continue
-        if got:
+        if got and len(got[0]) > MOST:
+            missed.append(f"{rel} ({len(got[0]):,} characters, too long to copy: take the part the step needs)")
+        elif got:
             pages.append(f"===== {rel}" + (f" ({got[1]})" if got[1] else "") + "\n" + _fold(got[0]) + "\n")
             names.append(rel)
-    if hygiene.strip():
+    if len(hygiene) > MOST:
+        missed.append(f"the queue hygiene report ({len(hygiene):,} characters: run kit-queue hygiene, take its first 50 lines, and say in the brief how many items it lists)")
+    elif hygiene.strip():
         pages.append("===== kit-queue hygiene --json, run just now\n" + _fold(hygiene.strip()) + "\n")
         names.append("the queue hygiene report")
     else:

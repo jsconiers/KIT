@@ -90,12 +90,14 @@ files, names, missed = kit_pack.build(KIT, "{}")
 check(any("extra-40-bad" in m for m in missed) and "briefs/extra-40-bad.txt" not in names, "a file that can't be read is named, not dropped", missed)
 (KIT / "briefs/extra-40-bad.txt").unlink()
 
-words = [f"word{i}" for i in range(30000)]
-put("briefs/extra-50-long.txt", "Long\n" + " ".join(words[:15000]) + "\n" + "\n".join(" ".join(words[i:i + 9]) for i in range(15000, 30000, 9)) + "\n")
+words = [f"word{i}" for i in range(16000)]
+put("briefs/extra-50-long.txt", "Long\n" + " ".join(words[:8000]) + "\n" + "\n".join(" ".join(words[i:i + 9]) for i in range(8000, 16000, 9)) + "\n")
 files, _n, _m = kit_pack.build(KIT, "{}")
 parts = [(KIT / f).read_text(encoding="utf-8") for f in files]
 check(len(files) > 1 and all(len(p) <= kit_pack.PART + 200 for p in parts), "a long morning is split into files that can each be read whole", [len(p) for p in parts])
 check(max(len(ln) for p in parts for ln in p.split("\n")) <= kit_pack.LINE, "no line is too long to be shown whole")
+files, _n, _m = kit_pack.build(KIT, '{"items": "' + "x " * kit_pack.MOST + '"}')
+check(len(files) < 12 and any("hygiene" in x and "characters" in x for x in _m), "a report gone wrong isn't copied: the note says how long it is", (len(files), _m))
 import re  # noqa: E402
 check([w for w in re.findall(r"word\d+", "\n".join(parts))] == words, "and nothing is lost or put twice at a cut")
 put("briefs/extra-50-long.txt", "Long\nshort now\n")
