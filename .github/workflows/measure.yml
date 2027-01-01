@@ -8,14 +8,7 @@ permissions:
   contents: read
 jobs:
   listener:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {what: as it is, set: ""}
-          - {what: no write-xor-execute, set: "--set DOTNET_EnableWriteXorExecute=0"}
-          - {what: no background collector, set: "--set DOTNET_gcConcurrent=0 --set DOTNET_TieredPGO=0"}
-    name: listener, ${{ matrix.what }}
+    name: what listening costs
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -26,4 +19,4 @@ jobs:
       - name: zsh and strace
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh strace
       - name: The same test, plain and listened to
-        run: python .github/scripts/listen_cost.py tests/test_runps1_replay.sh ${{ matrix.set }}
+        run: python .github/scripts/listen_cost.py tests/test_runps1_replay.sh

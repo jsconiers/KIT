@@ -4,7 +4,7 @@
  "skips": [
   {"test": "test_1110_night_lib2.py", "says": "skip a link to nothing: this computer doesn't make links", "runs": ["a Mac with the tools installed", "GitHub's Linux jobs"]},
   {"test": "test_1101_runner.py", "says": "skip the runners' own runs: they need zsh, or pwsh, on macOS or Linux", "runs": ["a Mac with the tools installed"]},
-  {"test": "test_1101_speed.py", "says": "skip  compiling the Outlook scripts: needs a Mac with Outlook", "runs": ["a Mac with Outlook"]},
+  {"test": "test_1101_speed.py", "says": "skip compiling the Outlook scripts: needs a Mac with Outlook", "runs": ["a Mac with Outlook"]},
   {"test": "test_1110_runner.py", "says": "skip the runners' own runs: they need zsh, or pwsh, on macOS or Linux", "runs": ["a Mac with the tools installed"]},
   {"test": "test_1110_texts.py", "says": "skip the texts: kit-textback is macOS only", "runs": ["a Mac with the tools installed"]},
   {"test": "test_1110_updates.py", "says": "skip the Mac runner's lock: no zsh here", "runs": ["a Mac with the tools installed"]},

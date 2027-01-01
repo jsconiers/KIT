@@ -7,7 +7,8 @@ With the network taken away, run_tests.py listens to each test with strace. On G
 that way against 190 plain, and nobody knew why. Before guessing: the same test, the same commit, the same computer, run plain, then
 under the listener run_tests.py would choose, then under the heavier one, and once more with strace counting every call
 (strace -f -c), which says how many programs the test started and which calls it makes most. A listener that stops a test only at its
-connections still stops it at each signal, each new thread and each new program (ptrace does), so those are counted too (1.10.1). --set runs it
+connections still stops it at each signal, each new thread and each new program (ptrace does), so those are counted too (1.10.1). The reason turned
+out to be new threads, which run_tests.py's listener() explains and now avoids; this stays, to show it if it comes back. --set runs it
 all with a setting of your own, to try a reason. .github/workflows/measure.yml runs it on GitHub's own computers. Linux, with strace. It changes
 nothing and takes the network from nothing: the cost of being listened to is the same with it there."""
 import argparse

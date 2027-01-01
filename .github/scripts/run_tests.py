@@ -163,8 +163,11 @@ def listener():
     """(strace's command for hearing a test's connections, whether it's the light one). With --seccomp-bpf the kernel stops a test
     only at the calls being listened for. Without it every call of every program the test starts stops for strace, and on GitHub
     one run of run.ps1 took 12 to 18 s that way, where a few seconds is usual. It's used only where a trial shows that this strace
-    takes it and still hears a connection, a program's own and one made by a program it started."""
-    light = LISTEN[:2] + ["--seccomp-bpf"] + LISTEN[2:]
+    takes it and still hears a connection, a program's own and one made by a program it started.
+    The light one listens for set_robust_list too, which every new thread calls as it starts (1.10.1). strace stops a new thread at
+    each call until its first one that's listened for, so a thread that never made a connection was stopped for all its life, and
+    PowerShell is nearly all threads: one test took 167 s that way, 28 s this way, and 40 s with nobody listening."""
+    light = LISTEN[:2] + ["--seccomp-bpf"] + LISTEN[2:-1] + [LISTEN[-1] + ",set_robust_list"]
     heard = os.path.join(PRIVATE_TMP or tempfile.gettempdir(), f"heard-trial-{os.getpid()}.txt")
     knock = "import socket\ns = socket.socket()\ns.settimeout(1)\ns.connect_ex(('127.0.0.1', %d))\ns.close()\n"
     trial = knock % 9 + f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {knock % 10!r}])\n"

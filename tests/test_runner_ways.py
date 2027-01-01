@@ -175,6 +175,8 @@ elif sys.platform.startswith("linux") and shutil.which("unshare") and shutil.whi
         "tests/test_name.py": "import socket\ntry:\n    socket.getaddrinfo('kit.example.invalid', 80)\nexcept OSError:\n    pass\nprint('1 passed, 0 failed')\n",
         "tests/test_own.py": ("import socket\nsrv = socket.socket()\nsrv.bind(('127.0.0.1', 0))\nsrv.listen(1)\nc = socket.socket()\nc.connect(srv.getsockname())\nc.close()\nsrv.close()\n"
                               "print('1 passed, 0 failed')\n"),
+        "tests/test_thread.py": ("import socket, threading\n\n\ndef knock():\n    s = socket.socket()\n    s.settimeout(1)\n    try:\n        s.connect(('198.51.100.9', 443))\n"
+                                 "    except OSError:\n        pass\n\n\nt = threading.Thread(target=knock)\nt.start()\nt.join()\nprint('1 passed, 0 failed')\n"),
         "tests/test_child.py": ("import subprocess, sys\nsubprocess.run([sys.executable, '-c', \"import socket\\ns = socket.socket()\\ns.settimeout(1)\\ntry:\\n    s.connect(('198.51.100.7', 443))\\n"
                                 "except OSError:\\n    pass\"])\nprint('1 passed, 0 failed')\n"),
         "tests/test_lookup.py": "import os\nprint('asked', os.environ.get('KIT_OSV_URL', 'nothing'))\nprint('1 passed, 0 failed')\n",
@@ -189,12 +191,13 @@ elif sys.platform.startswith("linux") and shutil.which("unshare") and shutil.whi
     if "couldn't make a network of its own" in out:
         print("skip  with the network taken away: this computer doesn't let a program make a network of its own")
     else:
-        ok(rc == 1 and "3 passed, 4 failed" in out, "four of the seven reach outside, and the run fails", out[-900:])
+        ok(rc == 1 and "3 passed, 5 failed" in out, "five of the eight reach outside, and the run fails", out[-900:])
         ok("With the network taken away, and proxy settings with it." in out, "the run says which way it is, and how closely it listens", out[:600])
         ok("signing false false" in out, "git is told not to sign the tests' own commits there: a signer that asks a service couldn't answer, and every test that commits would fail", out[-900:])
         ok("FAIL test_out.py" in out and "reached for 192.0.2.1 port 80" in out, "one that reaches for an address outside is named with what it asked for", out[-900:])
         ok("FAIL test_name.py" in out and "looked a name up" in out, "one that looks a name up, too")
         ok("FAIL test_child.py" in out and "198.51.100.7 port 443" in out, "and one whose command does the reaching, not the test itself")
+        ok("FAIL test_thread.py" in out and "198.51.100.9 port 443" in out, "and one that reaches from a thread it started", out[-900:])
         ok("FAIL test_viaproxy.py" in out, "and one whose request a proxy setting would have sent to this computer's own address: the settings are taken out, so it's heard "
            "(1.9.9: one hid a test's question here until GitHub's run, which has no proxy, heard it)", out[-900:])
         ok("ok   test_own.py" in out and "ok   test_lookup.py" in out, "a test that talks to a server it started itself is fine", out[-900:])

@@ -102,7 +102,9 @@ Mac's runner and Windows' now share every rule that isn't the computer's own. Ki
 ### Tests
 - `test_1101_runner.py` holds both runners' own rules to the shared ones, over the same made-up locks, endings and first steps, and with the shared part missing, older, or wrong.
 - `test_1101_twice.py`, `test_1101_speed.py`, `test_1101_trial.py` and `test_1101_timing.py` cover the rest. The Windows runner's test is three that run beside each other.
-- `listen_cost.py` counts what a listener stops a test for, and a branch named `measure/...` runs it on GitHub.
+- The tests with no network finish sooner. `strace` stopped each new thread at every call for as long as it never made a connection, and
+  PowerShell is nearly all threads. The listener now also listens for a call each thread makes as it starts: one Windows runner's test
+  went from 167 seconds to 28. `listen_cost.py` measures it, and a branch named `measure/...` runs that on GitHub.
 
 ## [1.10.0] - 2026-12-31
 
