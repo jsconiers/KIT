@@ -8,16 +8,9 @@ permissions:
   contents: read
 jobs:
   listener:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {what: as it is, set: ""}
-          - {what: no write-xor-execute, set: "--set DOTNET_EnableWriteXorExecute=0"}
-          - {what: no background collector, set: "--set DOTNET_gcConcurrent=0 --set DOTNET_TieredPGO=0"}
-    name: listener, ${{ matrix.what }}
+    name: is the light way light
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -25,5 +18,5 @@ jobs:
           python-version: "3.12"
       - name: zsh and strace
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh strace
-      - name: The same test, plain and listened to
-        run: python .github/scripts/listen_cost.py tests/test_runps1_replay.sh ${{ matrix.set }}
+      - name: Small programs, each way
+        run: python .github/scripts/listen_light.py
