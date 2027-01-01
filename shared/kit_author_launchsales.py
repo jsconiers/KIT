@@ -70,5 +70,5 @@ def cmd_sales(argv):
             print(f"    {name + ', ' + mlabel(m) + ':':<32} {line(m)}")
         if len(done[month]) > 1:
             print(f"    {len(done[month])} tasks share this month, and the reports come by the month: Kit can't tell which of them moved anything.")
-    print(f"\nSales after a task aren't sales because of it. The days are the ones you marked each task done." + (f" {todo} task{'s' if todo != 1 else ''} not done yet." if todo else ""))
+    print("\nSales after a task aren't sales because of it. The days are the ones you marked each task done." + (f" {todo} task{'s' if todo != 1 else ''} not done yet." if todo else ""))
     return 0

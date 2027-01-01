@@ -38,7 +38,11 @@ def says(*answer):
     return lambda: asked.append(1) or answer
 
 
-looks = lambda *seen: (lambda it=iter(seen): next(it))      # noqa: E731
+def looks(*seen):
+    it = iter(seen)
+    return lambda: next(it)
+
+
 did = kc.change(says(0, "done", ""), looks(), wait=0)
 ok(did and did.state == "made" and did.out == "done", "it said so: made, and nothing is looked for")
 did = kc.change(says(3, "", "no such\ncalendar"), looks(), wait=0)
