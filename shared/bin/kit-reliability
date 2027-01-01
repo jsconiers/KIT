@@ -5,13 +5,15 @@
   kit-reliability --json       everything (7, 30, and 90 days) as JSON
   kit-reliability --no-write   don't refresh briefs/reliability.json (written by default, for the
                                dashboard, the metrics page, and the health check)
-  kit-reliability mornings [--release 1.9.8 | --since DATE] [--days 7] [--each] [--json]
+  kit-reliability mornings [--release 1.9.8 [--only] | --since DATE] [--days 7] [--each] [--json]
                                a week of mornings, timed (1.9.9): the mornings before the day a release was
                                installed and the mornings from it on, part by part (before the model, reading
                                ahead, the model, after it), as medians, from the day's log and the run's own
                                record of its steps. It says whether the model's part got shorter, which is what
                                reading ahead (1.9.8) was for, and what to try when it didn't. --each lists
-                               every morning. It only reads
+                               every morning, with the version it ran on. A release with fewer than three mornings of
+                               its own is measured on with the later releases' (1.10.1); --only keeps to its own.
+                               A morning written without the model is shown and not counted. It only reads
 
 For each run type (morning, weekly, worklist, eod, open, journal, plus backup and sync) it counts
 runs, successes, failures, timeouts, degraded briefs, skips, retries, the success rate, median and

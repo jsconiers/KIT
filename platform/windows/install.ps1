@@ -260,6 +260,9 @@ try {
             Write-Shim $tool $toolPy
         }
     }
+    # A name you switched off for a trial, or took off, stays off (1.10.1; kit-commands retire trials).
+    $trialPy = Join-Path $kitHome ".install\shared\kit_trialoff.py"
+    if (Test-Path -LiteralPath $trialPy) { if ($pyExe -eq "py") { & py -3 $trialPy --again } else { & $pyExe $trialPy --again } }
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not $userPath) { $userPath = "" }
     if (($userPath -split ";" | ForEach-Object { $_.Trim().TrimEnd("\") }) -notcontains $binDir.TrimEnd("\")) {   # a whole entry, not part of a longer one (1.10)

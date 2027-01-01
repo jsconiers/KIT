@@ -724,10 +724,7 @@ def cmd_actions(env, argv):
                             "outcome": "ok", "actions": len(acts), "proposals": len(props)})
     stem = re.sub(r"[^a-z0-9]+", "-", src.stem.lower()).strip("-") or "actions"
     out = WORK_DIR / f"actions-{stem}.json"
-    try:
-        before = json.loads(out.read_text(encoding="utf-8")).get("proposals", []) if out.is_file() else []
-    except (OSError, ValueError):
-        before = []
+    before = kit_ledger.load(out, {}, desk="kit-ppmx").get("proposals", [])      # damaged, it stops here: read as empty, a change already made would be proposed again (1.10.1)
     made = {p["action"]: p for p in before if p.get("status") in ("applied", "unconfirmed", "sending")}
     for p in props:                                    # what was made (or may have been) stays made
         o = made.get(p["action"])

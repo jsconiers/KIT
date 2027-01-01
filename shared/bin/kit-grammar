@@ -122,6 +122,8 @@ def extract(path):
         if not shutil.which("pdftotext"):
             raise ValueError("PDF text needs pdftotext (Poppler), which isn't installed")
         r = subprocess.run(["pdftotext", "-layout", path, "-"], capture_output=True, text=True, timeout=120)
+        if r.returncode:
+            raise ValueError("pdftotext couldn't read it")
         return r.stdout
     raise ValueError(f"unsupported file type {ext or '(none)'}")
 

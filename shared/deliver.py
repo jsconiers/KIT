@@ -328,6 +328,9 @@ def outlook_draft(ctx, open_window):
         say(f"{label}: draft '{subject}' saved to Drafts for {to}"
             + (" and opened for review" if open_window else "") + "; not sent")
         return True
+    if rc == TIMED_OUT:
+        say(f"{label}: Outlook didn't answer in 2 minutes, so the draft '{subject}' may or may not have been saved: look in Drafts before asking for it again")
+        return False
     say(f"{label}: failed: {(err or out)[:300]}")
     return False
 

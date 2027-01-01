@@ -151,14 +151,64 @@ return out
 '''
 
 
+# Outlook's own filter goes through the whole folder: four to ten seconds on an inbox of 14,000, whatever it finds. Outlook lists a
+# folder newest first, so the newest dates are read in blocks until a whole block is older than the cutoff (1.10.1). Whenever that
+# can't be relied on (a date out of order or missing, mail that came or went meanwhile, any error) it answers missing value, and
+# the filter is asked as before. Only for a few days' listing: over a month it's no quicker.
+QUICK_HOURS = 72
+NEWEST = '''
+on newest(f, cutoff)
+  set blockSize to 50
+  tell application id "com.microsoft.Outlook"
+    try
+      set total to count of messages of f
+      set found to {}
+      set prev to missing value
+      set i to 1
+      repeat while i is less than or equal to total
+        set j to i + blockSize - 1
+        if j > total then set j to total
+        set ts to time received of messages i thru j of f
+        if (count of ts) is not (j - i + 1) then return missing value
+        set inWindow to 0
+        repeat with k from 1 to count of ts
+          set t to item k of ts
+          if class of t is not date then return missing value
+          if prev is not missing value then
+            if t > prev then return missing value
+          end if
+          set prev to t
+          if t > cutoff then set inWindow to k
+        end repeat
+        if inWindow is 0 then exit repeat
+        set ms to messages i thru (i + inWindow - 1) of f
+        if (count of ms) is not inWindow then return missing value
+        repeat with k from 1 to inWindow
+          set end of found to item k of ms
+        end repeat
+        set i to j + 1
+        if blockSize < 200 then set blockSize to blockSize * 2
+      end repeat
+      if (count of messages of f) is not total then return missing value
+      return found
+    end try
+  end tell
+  return missing value
+end newest
+'''
+
+
 def script_list(folder, hours=None, unread=False, limit=50, words=None, timefield="time received"):
     """Messages in each account's inbox, sent items, or both (FOLDER: inbox, sent, all) since HOURS ago. Each record:
     id, account (name and address), from, to, subject, time, read, flag."""
     cond = f"{timefield} > cutoff" if hours else ""
-    word = (f"subject contains {q(words)}" if words else "")
+    words = [words] if isinstance(words, str) else list(words or [])      # several: any of them, in one question (1.10.1)
+    word = " or ".join(f"subject contains {q(w)}" for w in words)
+    word = f"({word})" if len(words) > 1 else word
     where = " and ".join(x for x in (cond, word) if x)
     fetch = f"(messages of f whose {where})" if where else "(messages of f)"
-    return HELPERS + f'''
+    quick = bool(hours and hours <= QUICK_HOURS and not words and timefield == "time received")
+    return HELPERS + (NEWEST if quick else "") + f'''
 -- kitmail: list {folder}
 set cutoff to (current date) - ({int(hours or 0)} * hours)
 set out to ""
@@ -167,10 +217,13 @@ tell application id "com.microsoft.Outlook"
   with timeout of 120 seconds
     repeat with a in my allAccounts()
       repeat with f in my foldersOf(a, "{folder}")
-        set ms to {{}}
-        try
-          set ms to {fetch}
-        end try
+        set ms to {"my newest(f, cutoff)" if quick else "missing value"}
+        if ms is missing value then
+          set ms to {{}}
+          try
+            set ms to {fetch}
+          end try
+        end if
         repeat with m in ms
           if n >= {int(limit) * 4} then exit repeat
           set isRead to true

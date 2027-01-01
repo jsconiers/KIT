@@ -52,3 +52,4 @@ decisions (`rights "TITLE" set ID public-domain|fair-use|own|...`) and each perm
 "TITLE" grant ID --from WHO --uses print,ebook --expires DATE`). Say a translation's limit is the publisher's current
 notice to check before print, not legal advice.
 - A reading group's questions: `kit-author questions "TITLE" FILE`. The back cover against the book: `kit-author promise "TITLE" FILE`.
+- Terms used before a book explains them, or only in a note: `kit-author explained MANUSCRIPT`.

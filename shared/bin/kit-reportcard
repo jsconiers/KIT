@@ -372,7 +372,7 @@ def render(res):
 
 
 def cmd_mark(a):
-    rec = {"date": dt.datetime.now().isoformat(timespec="seconds"), "agent": a.agent, "verdict": a.verdict}
+    rec = {"date": kd.now().isoformat(timespec="seconds"), "agent": a.agent, "verdict": a.verdict}
     if a.what:
         rec["what"] = " ".join(a.what.split())[:120]
     line = json.dumps(rec)

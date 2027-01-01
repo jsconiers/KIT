@@ -319,7 +319,7 @@ def show_kit_md():
     print(f"\nThe packaged KIT.md changed; yours is unchanged, and the new one is {new}.")
     r = subprocess.run(["git", "diff", "--no-index", "--stat", str(KIT / "KIT.md"), str(new)],
                        capture_output=True, text=True)
-    print(r.stdout.strip() or "(no difference)")
+    print("(git couldn't compare them)" if r.returncode not in (0, 1) else r.stdout.strip() or "(no difference)")     # 1 is its word for different
     print("Compare them, then keep yours or replace it with the new one (and delete KIT.md.new).")
 
 

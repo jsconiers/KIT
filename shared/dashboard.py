@@ -134,7 +134,7 @@ def health():
             m = re.match(r"\s+(ok|warn|FAIL)\s+([^:]+):\s*(.*)", ln)
             if m:
                 rows.append((m.group(1).lower(), m.group(2), m.group(3)))
-        return rows
+        return rows or [("fail", "Health check", f"gave no answer (it ended {r.returncode})")]
     except Exception as ex:  # noqa: BLE001
         return [("fail", "Health check", f"couldn't run: {ex}")]
 

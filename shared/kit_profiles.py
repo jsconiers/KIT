@@ -13,25 +13,24 @@ import json
 import pathlib
 
 import kit_settings as ks
+import kit_read
 import kit_save
 
 STATE = ".install/state/settings-profiles.json"
 
 
 def load(kit):
-    try:
-        d = json.loads((pathlib.Path(kit) / STATE).read_text(encoding="utf-8"))
-        if isinstance(d, dict) and isinstance(d.get("profiles"), dict):
-            d.setdefault("on", None)
-            return d
-    except (OSError, ValueError):
-        pass
+    d = kit_read.data(pathlib.Path(kit) / STATE, {}, what="so your profiles are missing, and one that's on won't switch back by itself", kit=kit)
+    if isinstance(d.get("profiles"), dict):
+        d.setdefault("on", None)
+        return d
     return {"profiles": {}, "on": None}
 
 
 def _save(kit, d):
     p = pathlib.Path(kit) / STATE
     p.parent.mkdir(parents=True, exist_ok=True)
+    kit_read.keep(p, kit)                            # a damaged one is kept beside the new one (1.10.1)
     kit_save.text(p, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
 
 

@@ -454,7 +454,6 @@ function Send-Brief([string]$textFile, [bool]$withBrief = $true) {
         # fallback for the whole text; the caller keeps what didn't go for kit-replay --resend (in its delivery job),
         # and the run counts as done so what went never goes twice.
         $script:DeliveredInPart = $true
-        Write-Log "== delivered in part, or a side needs checking; what didn't go is kept for kit-replay --resend"
         return $false
     }
     Write-Log "== delivery: deliver.py found no working channel (exit $LASTEXITCODE)"
@@ -629,6 +628,27 @@ function Save-History {
     }
 }
 
+function Get-OwnSent([int]$code) {
+    $where = "briefs\unsent-$Mode.txt"
+    if ($code -eq 0) { return @{ done = "yes"; keep = "no"; say = "delivered"; step = "delivered"; detail = "" } }
+    if ($code -eq 3) {
+        return @{ done = "yes"; keep = "yes"; step = "failed"; detail = "delivered in part; the side that didn't go is kept in $where"
+                  say = "delivered in part, or a side needs checking; what didn't go is kept for kit-replay --resend" }
+    }
+    return @{ done = "no"; keep = "yes"; say = "delivery failed"; step = "failed"; detail = "kept in $where" }
+}
+# Send the run's text and act on what the sender's answer means (kit_runner.py sent), for a run with a model and for the wrap without one.
+function Send-Judged {
+    $code = if (Send-Brief $Text) { 0 } elseif ($script:DeliveredInPart) { 3 } else { 1 }
+    $a = Get-Decision "sent" @("--mode=$Mode", "--code=$code", "--platform=windows")
+    if ($null -ne $a -and "$($a["done"])$($a["keep"])" -cne $(switch ($code) { 0 { "yesno" } 3 { "yesyes" } default { "noyes" } })) {
+        Set-OwnRules "sent" "an answer that can't be true"; $a = $null     # a text that didn't go is never thrown away, and one that went never goes again
+    }
+    if ($null -eq $a) { $a = Get-OwnSent $code }
+    if ($a["keep"] -eq "yes") { Save-Unsent $Text } else { Clear-Unsent }
+    return $a
+}
+
 # End-of-day wrap: kit-wrap writes it from Kit's files with no model call (what got done today, what
 # moves to the next working day, and that day's first meeting and what it needs), so the budget guard,
 # the connection check, and the run lock don't apply. EOD_MODEL="on" runs prompt-eod.md with Claude
@@ -639,14 +659,9 @@ if ($Mode -eq "eod" -and (Cfg "EOD_MODEL" "off") -ne "on" -and (Test-Path -Liter
     Clear-Text
     $rc = Invoke-KitPy $kitWrap @("--write") ((CfgInt "RUN_TIMEOUT_EOD" 300))
     if ($rc -eq 0 -and (Test-NonEmpty $Text)) {
-        if (Send-Brief $Text) {
-            if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
-            Clear-Unsent
-            Write-Log "== delivered"
-        } else {
-            Save-Unsent $Text
-            Write-Log "== delivery failed; kept unsent copy"
-        }
+        $a = Send-Judged
+        if ($a["done"] -eq "yes" -and $Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
+        Write-Log "== $($a["say"])"
     } else {
         if ($rc -eq 0) { $rc = 1 }
         $failFile = Join-Path $LogDir "failure-$Mode.txt"
@@ -800,6 +815,24 @@ function Complete-Replay {
     Invoke-RunAlerts
     Save-History
 }
+# The same rules as kit_runner.py's send and sent, for when it can't be asked (1.10.1).
+function Get-OwnSend {
+    $said = if (Test-Path -LiteralPath $Text) { "$(Get-Content -LiteralPath $Text -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)".Trim() } else { "" }
+    if ($said -cin @("MARKET CLOSED", "NO TEXT")) { return @{ do = "none"; say = "${said}: no delivery"; step = "none"; detail = $said; done = "yes" } }
+    if ($said -ne "") { return @{ do = "text" } }
+    $why = if ($TimedOut) { "hit its $([math]::Floor($Timeout / 60))-minute limit and stopped before writing anything. Raise $TimeoutKey in the config if it keeps happening." }
+           else { "didn't finish (rc=$rc)." }
+    return @{ do = "notice"; say = "sent failure notice"; step = "none"; detail = "no text, so a failure notice went instead"; done = "no"
+              notice = "Kit's $Mode run $why Log: $Log" }
+}
+function Test-SendKnown($a) {   # an answer that can be true: a text goes only when there is one, and a notice has words
+    switch ($a["do"]) {
+        "text"   { return (Test-NonEmpty $Text) }
+        "none"   { return ($a["detail"] -cin @("MARKET CLOSED", "NO TEXT")) }
+        "notice" { return ("$($a["notice"])" -ne "" -and $a["done"] -ceq "no") }
+    }
+    return $false
+}
 function Complete-Run {
     if ($Mode -eq "replay") { Complete-Replay; return }
     # Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
@@ -859,39 +892,22 @@ function Complete-Run {
         if ($arc -eq 0) { Write-Log "== audio brief made" } else { Write-Log "== audio brief skipped (exit $arc)" }
     }
 
-    # --- Decide what to deliver (mirrors run.sh's QUIET / non-empty / empty branches) ------------
-    $quiet = ""
-    if (Test-Path -LiteralPath $Text) { $quiet = (Get-Content -LiteralPath $Text -Raw -ErrorAction SilentlyContinue) }
-    if ($null -eq $quiet) { $quiet = "" }
-    $quietTrim = $quiet.Trim()
-
-    if ($TimedOut -and -not $Degraded) { $quietTrim = "" }   # a stopped run's partial text is never delivered
-    if ($quietTrim -eq "MARKET CLOSED" -or $quietTrim -eq "NO TEXT") {
-        Write-Log "== ${quietTrim}: no delivery"
-        Add-Step "delivery" "none" $quietTrim
-        if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
-    } elseif ($quietTrim -ne "") {
-        if (Send-Brief $Text) {
-            if ($Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
-            Clear-Unsent
-            Write-Log "== delivered"
-            Add-Step "delivery" "delivered"
-        } else {
-            Save-Unsent $Text
-            Write-Log "== delivery failed; kept unsent copy"
-            Add-Step "delivery" "failed" "kept in briefs\unsent-$Mode.txt"
-        }
-    } else {
-        Add-Step "delivery" "none" "no text, so a failure notice went instead"
+    # --- What goes out, and what the sender's answer means (1.10.1; kit_runner.py send and sent, as run.sh asks) ---
+    $sendArgs = @("--mode=$Mode", "--code=$rc", "--limit=$([int]$Timeout)", "--key=$TimeoutKey", "--log=$Log")
+    if ($TimedOut) { $sendArgs += "--timed-out" }
+    $a = Get-Decision "send" ($sendArgs + @($Text))
+    if ($null -ne $a -and -not (Test-SendKnown $a)) { Set-OwnRules "send" "an answer that can't be true"; $a = $null }
+    if ($null -eq $a) { $a = Get-OwnSend }
+    if ($a["do"] -eq "text") {
+        $a = Send-Judged
+    } elseif ($a["do"] -eq "notice") {
         $failFile = Join-Path $LogDir "failure-$Mode.txt"
-        if ($TimedOut) {
-            Set-Content -LiteralPath $failFile -Encoding UTF8 -Value "Kit's $Mode run hit its $([int]($Timeout / 60))-minute limit and stopped before writing anything. Raise $TimeoutKey in the config if it keeps happening. Log: $Log"
-        } else {
-            Set-Content -LiteralPath $failFile -Value "Kit's $Mode run didn't finish (rc=$rc). Log: $Log" -Encoding UTF8
-        }
+        Set-Content -LiteralPath $failFile -Encoding UTF8 -Value $a["notice"]
         $null = Send-Brief $failFile $false
-        Write-Log "== sent failure notice"
     }
+    if ($a["done"] -eq "yes" -and $Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
+    Write-Log "== $($a["say"])"
+    Add-Step "delivery" $a["step"] "$($a["detail"])"
 
     # The quiet-day state moves only with a brief that went (1.8.27): kit-quietday check saved today's state as a
     # candidate, and a run that failed or was canceled leaves the next brief comparing with the last one that went.
@@ -1044,7 +1060,37 @@ function Test-LockShared {   # does the lock at $LockDir share anything with thi
     if ($theirs.Count -eq 0 -or $theirs -contains "all" -or $Shares -contains "all") { return $true }
     return @($Shares | Where-Object { $theirs -contains $_ }).Count -gt 0
 }
-function Enter-RunLock {   # under the guard: take a lock if no run going shares anything with this one, filled in before the guard is let go
+$script:Nothing = ""
+function Test-LockKnown($a) {   # an answer that can be true: names of locks and nothing else, since what it says to clear is removed
+    if ($a["do"] -cnotin @("take", "wait", "nothing") -or "$($a["shares"])" -eq "" -or $a["lock"] -cnotmatch '^\.run\.lock(\.[A-Za-z0-9_-]+)?$') { return $false }
+    foreach ($d in @("$($a["clear"])" -split "\s+" | Where-Object { $_ })) {
+        if ($d -cnotmatch '^\.run\.lock(\.[A-Za-z0-9_-]+)?$' -or -not (Test-Path -LiteralPath (Join-Path $LogDir $d) -PathType Container)) { return $false }
+    }
+    return ($a["do"] -cne "wait" -or (Test-Path -LiteralPath (Join-Path $LogDir $a["lock"]) -PathType Container))
+}
+function Enter-RunLock {   # under the guard: take a lock if no run going shares anything with this one (kit_runner.py lock, 1.10.1)
+    $ask = @("--platform=windows", "--kit=$KitHome", "--file=$ConfigFile", "--mode=$Mode", "--now=$(Get-Date -Format 'yyyy-MM-ddTHH:mm:ss')",
+             "--limit=$LockStale", "--pid=$PID")
+    if ($Test -ne "") { $ask += "--test" }
+    $a = Get-Decision "lock" $ask
+    if ($null -ne $a) {
+        if (Test-LockKnown $a) {
+            foreach ($d in @("$($a["clear"])" -split "\s+" | Where-Object { $_ })) {
+                $gone = Join-Path $LogDir $d
+                Remove-Item -LiteralPath $gone -Recurse -Force -ErrorAction SilentlyContinue
+                if (Test-Path -LiteralPath $gone) { return $false }
+            }
+            $script:LockDir = Join-Path $LogDir $a["lock"]
+            $script:Shares = @("$($a["shares"])" -split "\s+")
+            if ($a["do"] -ceq "wait") { return $false }
+            if ($a["do"] -ceq "nothing") { $script:Nothing = $a["say"]; return $true }
+            return (Write-RunLock)
+        }
+        Set-OwnRules "lock" "a lock it doesn't know"
+    }
+    return (Enter-OwnLock)
+}
+function Enter-OwnLock {   # 1.10.0's rules
     $first = Join-Path $LogDir ".run.lock"
     $mine = $first
     foreach ($d in @(Get-ChildItem -LiteralPath $LogDir -Directory -Force -Filter ".run.lock*" -ErrorAction SilentlyContinue)) {
@@ -1058,6 +1104,9 @@ function Enter-RunLock {   # under the guard: take a lock if no run going shares
         if ($d.Name -eq ".run.lock") { $mine = "$first.$Mode" }
     }
     $script:LockDir = $mine
+    return (Write-RunLock)
+}
+function Write-RunLock {   # filled in before the guard is let go
     try { $null = New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop } catch { return $false }
     try {      # a lock with no number or token in it would be cleared under this run, or never let go (1.10)
         Set-Content -LiteralPath (Join-Path $LockDir "shares") -Value ($Shares -join " ") -Encoding ASCII -ErrorAction Stop
@@ -1079,6 +1128,7 @@ function Exit-RunLock {   # under the guard: remove the lock only while it's thi
 $got = 1
 while ($true) {
     $got = Invoke-LockGuarded { Enter-RunLock }
+    if ($got -eq 0 -and $script:Nothing -ne "") { Write-Log "== $(Get-Date) ${Mode}: $script:Nothing"; exit 0 }
     if ($got -eq 0) { $OwnLock = $true; break }
     $HolderMode = Get-LockFile "mode"
     if ($HolderMode -eq "") { $HolderMode = "unknown" }
@@ -1211,62 +1261,24 @@ if ($Resend) {
     if ($null -ne $dpy -and (Test-Path -LiteralPath $dash)) { & $dpy.Exe @($dpy.Args + @($dash)) *> $null }
     exit 0
 }
-if ($Mode -eq "morning" -or $Mode -eq "weekly") {
+# The runner's own steps before the model, each a function here, in the order kit_runner.py first gives both runners (1.10.1): the calendar's
+# copy, the health check, the audit, the connectors, the alerts, the dates and renewals, your hooks, and Kit's own sections.
+function Invoke-FirstCalendar {
     $py = Resolve-Python
-    if ($null -ne $py) {
-        Invoke-StepHealth
-        Invoke-StepAudit
-        # Calendar cache (CALENDAR_CACHE, default on): keep a copy of the calendar while it answers, so
-        # kit-degraded still has one (labelled "may be stale") when Outlook doesn't. kit-calcache stops the
-        # calendar command after CALENDAR_CACHE_TIMEOUT seconds (90) and never fails the run. There's no
-        # Outlook check or restart on Windows (kit-outlook is macOS only).
-        $calcache = Join-Path $KitHome ".install\shared\bin\kit-calcache"
-        if ((Cfg "CALENDAR_CACHE" "on") -ne "off" -and (Test-Path -LiteralPath $calcache)) {
-            try {
-                & $py.Exe @($py.Args + @($calcache, "save")) 2>&1 | ForEach-Object { Write-Log "$_" }
-            } catch {
-                Write-Log "== calendar cache not saved: $_"
-            }
+    # Calendar cache (CALENDAR_CACHE, default on): keep a copy of the calendar while it answers, so
+    # kit-degraded still has one (labelled "may be stale") when Outlook doesn't. kit-calcache stops the
+    # calendar command after CALENDAR_CACHE_TIMEOUT seconds (90) and never fails the run. There's no
+    # Outlook check or restart on Windows (kit-outlook is macOS only).
+    $calcache = Join-Path $KitHome ".install\shared\bin\kit-calcache"
+    if ($null -ne $py -and (Test-Path -LiteralPath $calcache)) {
+        try {
+            & $py.Exe @($py.Args + @($calcache, "save")) 2>&1 | ForEach-Object { Write-Log "$_" }
+        } catch {
+            Write-Log "== calendar cache not saved: $_"
         }
     }
 }
-
-# Connector health (morning only): kit-connect test, with no read call and so no model cost, gives
-# one PASS/FAIL line per server for the top of the brief. connector_health.py stops it after
-# CONNECTOR_CHECK_TIMEOUT seconds (default 120) and never fails the run; CONNECTOR_CHECK="off" skips it.
-# It keeps a history (briefs\connectors-history.jsonl), and when a server fails CONNECTOR_FAIL_STREAK
-# mornings running (default 2) it adds one [work] queue item for the owner and raises the dashboard's
-# connector-outage banner (briefs\connectors-alerts.json); a passing check clears it.
-$ConnectLine = ""
-$connHealth = Join-Path $ShareDir "connector_health.py"
-if ($Mode -eq "morning" -and (Cfg "CONNECTOR_CHECK" "on") -ne "off" -and (Test-Path -LiteralPath $connHealth)) {
-    Invoke-StepConnectors
-}
-# Open run and cost alerts for the top of the morning brief and the weekly review (recomputed now).
-$AlertLines = ""
-if ($Mode -eq "morning" -or $Mode -eq "weekly") {
-    Invoke-StepAlerts
-}
-
-# Dates, renewals, and your own brief hooks, for their sections of the brief and the review: no model
-# call. The morning run (not a test) also adds a to-do for each date or renewal that needs one.
-if ($Mode -eq "morning" -or $Mode -eq "weekly") {
-    $briefsDir = Join-Path $KitHome "briefs"
-    $datesTxt = Join-Path $briefsDir "dates.txt"
-    $renewTxt = Join-Path $briefsDir "renewals.txt"
-    $missingTxt = Join-Path $briefsDir "renewals-missing.txt"
-    Remove-Item -LiteralPath $datesTxt, $renewTxt, $missingTxt -Force -ErrorAction SilentlyContinue
-    Get-ChildItem -LiteralPath $briefsDir -Filter "extra-*.txt" -File -ErrorAction SilentlyContinue |
-        Remove-Item -Force -ErrorAction SilentlyContinue
-    $queueFlag = if ($Mode -eq "morning" -and $Test -eq "") { @("--queue") } else { @() }
-    $binDir = Join-Path $KitHome ".install\shared\bin"
-    $kitDates = Join-Path $binDir "kit-dates"
-    $kitExpiry = Join-Path $binDir "kit-expiry"
-    Invoke-StepDates $queueFlag
-    Invoke-StepRenewals $queueFlag
-    if ($Mode -eq "weekly" -and (Test-Path -LiteralPath (Join-Path $KitHome "expiry.json")) -and (Test-Path -LiteralPath $kitExpiry)) {
-        $null = Invoke-KitPy $kitExpiry @("missing") 300 $missingTxt
-    }
+function Invoke-FirstHooks {
     # Hooks: each file in .install\brief.d\ is run with the mode and up to 60 seconds; what it prints
     # becomes briefs\extra-<file name>.txt. Windows has no executable bit, so the kind of file decides
     # how it runs: .ps1 with PowerShell, .py with Python, .cmd, .bat, and .exe as they are.
@@ -1307,6 +1319,8 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
             if ($hrc -ne 0 -or -not (Test-NonEmpty $out)) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
         }
     }
+}
+function Invoke-FirstSections {
     # Kit's own sections after your hooks: connectors that lapsed, home upkeep, reviews not ready, decisions due a look
     # back, new tools held, and the rest, each on by its own setting. One table for the Mac and Windows since 1.9.0
     # (shared\kit_producers.py; kit-settings desks lists it). No model call. Each has its own time limit, and one that
@@ -1317,6 +1331,63 @@ if ($Mode -eq "morning" -or $Mode -eq "weekly") {
         if ($Test) { $partArgs += "--test" }
         $prc = Invoke-KitPy $kitParts $partArgs 5400
         if ($prc -ne 0) { Write-Log "== $(Get-Date) kit-briefprep sections didn't finish (exit $prc)" }
+    }
+}
+# Connector health (morning only): kit-connect test, with no read call and so no model cost, gives
+# one PASS/FAIL line per server for the top of the brief. connector_health.py stops it after
+# CONNECTOR_CHECK_TIMEOUT seconds (default 120) and never fails the run; CONNECTOR_CHECK="off" skips it.
+# It keeps a history (briefs\connectors-history.jsonl), and when a server fails CONNECTOR_FAIL_STREAK
+# mornings running (default 2) it adds one [work] queue item for the owner and raises the dashboard's
+# connector-outage banner (briefs\connectors-alerts.json); a passing check clears it.
+$ConnectLine = ""; $AlertLines = ""
+$connHealth = Join-Path $ShareDir "connector_health.py"
+$FirstKnown = @("calendar", "health", "audit", "connectors", "alerts", "dates", "renewals", "missing", "hooks", "sections")
+function Get-OwnFirst {   # the same order, for when it can't be asked
+    return @($FirstKnown | Where-Object {
+        -not (($_ -eq "calendar" -and (Cfg "CALENDAR_CACHE" "on") -eq "off") -or ($_ -eq "missing" -and $Mode -eq "morning") -or
+              ($_ -eq "connectors" -and ($Mode -eq "weekly" -or (Cfg "CONNECTOR_CHECK" "on") -eq "off"))) })
+}
+if ($Mode -eq "morning" -or $Mode -eq "weekly") {
+    $FirstSteps = @()
+    $Answer = Get-Decision "first" @("--platform=windows", "--file=$ConfigFile", "--mode=$Mode")
+    if ($null -ne $Answer) {
+        # Only steps this runner has, each once, with the ones no brief goes without.
+        $FirstSteps = @("$($Answer["steps"])" -split "\s+" | Where-Object { $_ })
+        if (@($FirstSteps | Where-Object { $FirstKnown -cnotcontains $_ }).Count -gt 0 -or @($FirstSteps | Select-Object -Unique).Count -ne $FirstSteps.Count -or
+            @(@("health", "dates", "sections") | Where-Object { $FirstSteps -cnotcontains $_ }).Count -gt 0) {
+            Set-OwnRules "first" "a step it doesn't know"; $FirstSteps = @()
+        }
+    }
+    if ($FirstSteps.Count -eq 0) { $FirstSteps = @(Get-OwnFirst) }
+    $briefsDir = Join-Path $KitHome "briefs"
+    $datesTxt = Join-Path $briefsDir "dates.txt"
+    $renewTxt = Join-Path $briefsDir "renewals.txt"
+    $missingTxt = Join-Path $briefsDir "renewals-missing.txt"
+    Remove-Item -LiteralPath $datesTxt, $renewTxt, $missingTxt -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $briefsDir -Filter "extra-*.txt" -File -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    # The morning run (not a test) also adds a to-do for each date or renewal that needs one.
+    $queueFlag = if ($Mode -eq "morning" -and $Test -eq "") { @("--queue") } else { @() }
+    $binDir = Join-Path $KitHome ".install\shared\bin"
+    $kitDates = Join-Path $binDir "kit-dates"
+    $kitExpiry = Join-Path $binDir "kit-expiry"
+    foreach ($st in $FirstSteps) {
+        switch ($st) {
+            "calendar"   { Invoke-FirstCalendar }
+            "health"     { if ($null -ne (Resolve-Python)) { Invoke-StepHealth } }
+            "audit"      { if ($null -ne (Resolve-Python)) { Invoke-StepAudit } }
+            "connectors" { if (Test-Path -LiteralPath $connHealth) { Invoke-StepConnectors } }
+            "alerts"     { Invoke-StepAlerts }
+            "dates"      { Invoke-StepDates $queueFlag }
+            "renewals"   { Invoke-StepRenewals $queueFlag }
+            "missing"    {
+                if ((Test-Path -LiteralPath (Join-Path $KitHome "expiry.json")) -and (Test-Path -LiteralPath $kitExpiry)) {
+                    $null = Invoke-KitPy $kitExpiry @("missing") 300 $missingTxt
+                }
+            }
+            "hooks"      { Invoke-FirstHooks }
+            "sections"   { Invoke-FirstSections }
+        }
     }
     foreach ($f in @($datesTxt, $renewTxt, $missingTxt)) {
         if (-not (Test-NonEmpty $f)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
@@ -1395,6 +1466,11 @@ if ($Mode -in @("morning", "weekly") -and (Test-Path -LiteralPath $kitBriefprep)
     $tuneTxt = Join-Path $KitHome "briefs\brief-tuning.txt"
     if (Test-NonEmpty $tuneTxt) {
         $promptText += "`n`n" + ((Get-Content -LiteralPath $tuneTxt -Raw -Encoding UTF8).Trim())
+    }
+    # What the brief reads, gathered (1.10.1; kit_pack), and the length it keeps to.
+    $readNote = Join-Path $KitHome "briefs\ahead\reading-note.txt"
+    if ($Mode -eq "morning" -and (Test-NonEmpty $readNote)) {
+        $promptText += "`n`n" + ((Get-Content -LiteralPath $readNote -Raw -Encoding UTF8).Trim())
     }
 }
 # The quiet-day brief (QUIET_DAY, 1.8.23; kit-quietday): when nothing changed in Kit's files since the last morning

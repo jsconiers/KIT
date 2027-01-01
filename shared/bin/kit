@@ -176,6 +176,10 @@ def main(argv):
         near = difflib.get_close_matches(argv[0], [x[4:] if x.startswith("kit-") else x for x in have], 3, .6)
         print(f"kit: no command {argv[0]!r}" + (f". Did you mean {' or '.join(near)}?" if near else ". `kit` lists them; `kit find WORDS` looks for one."), file=sys.stderr)
         return 2
+    sys.path.insert(0, str(BIN.parent))
+    import kit_trialoff
+    if kit_trialoff.blocked(n, KIT):                        # switched off for a month, or taken off (1.10.1)
+        return kit_trialoff.main(["kit_trialoff.py", n])
     cmd = command(have[n])
     if want_json:
         return as_json(cmd, n, argv[1:])

@@ -87,6 +87,7 @@ import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_day  # noqa: E402
+import kit_read  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_doctext as dtx  # noqa: E402
 
@@ -658,9 +659,9 @@ def scan_roots():
     if root:
         return [root], "library root"
     try:
-        cfg = json.loads((ka.KIT / "library/collections.json").read_text(encoding="utf-8-sig"))
+        cfg = kit_read.data(ka.KIT / "library/collections.json", {}, what="so your library's folders weren't looked in")
         roots = [ka.expand(d) for c in cfg.get("collections", []) for d in c.get("folders", [])]
-    except (OSError, ValueError, AttributeError):
+    except (ValueError, AttributeError):
         roots = []
     return roots, "library collections"
 

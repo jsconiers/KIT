@@ -2,11 +2,11 @@
 
 Called by kit-research inside TradingAgents' own environment (uv run). Research only.
 """
-import datetime as dt
 import os
 import pathlib
 import subprocess
 import sys
+import time
 
 ticker, day, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
 TA = pathlib.Path.home() / "Claude/Agents/TradingAgents"
@@ -42,14 +42,14 @@ def section(title, body):
 config = DEFAULT_CONFIG.copy()
 config.update({"llm_provider": "anthropic", "deep_think_llm": DEEP, "quick_think_llm": QUICK,
                "backend_url": None})
-started = dt.datetime.now()
+started = time.monotonic()
 try:
     state, decision = TradingAgentsGraph(debug=False, config=config).propagate(ticker, day)
 except Exception as e:  # noqa: BLE001
     notify(f"{ticker} research failed: {str(e)[:80]}")
     raise
 
-minutes = int((dt.datetime.now() - started).total_seconds() // 60)
+minutes = int((time.monotonic() - started) // 60)
 debate = state.get("investment_debate_state") or {}
 risk = state.get("risk_debate_state") or {}
 # The report is built from news, filings, and market data on the web: outside text, so its first line marks it

@@ -71,9 +71,12 @@ def mcp_list(claude):
     Lines look like '<name>: <command or url> - ✔ Connected' or '... - ✘ Failed to connect ...'.
     Only the name and the status are kept: the command or URL part can hold headers."""
     try:
-        out = subprocess.run([claude, "mcp", "list"], capture_output=True, text=True, timeout=180).stdout
+        r = subprocess.run([claude, "mcp", "list"], capture_output=True, text=True, timeout=180)
+        out = r.stdout
     except (OSError, subprocess.TimeoutExpired) as ex:
         return None, {}, f"claude mcp list didn't finish: {ex.__class__.__name__}"
+    if r.returncode and not out.strip():             # it failed and said nothing: that isn't a list with no servers on it (1.10.1)
+        return None, {}, f"claude mcp list failed (it ended {r.returncode})"
     health, missing = {}, {}
     for line in out.splitlines():
         line = line.strip()

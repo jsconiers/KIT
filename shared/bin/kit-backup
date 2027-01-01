@@ -93,6 +93,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -1105,7 +1106,7 @@ def run_rehearsal(arg=None):
                 old[sig] = signal.signal(getattr(signal, sig), stop)
             except (ValueError, OSError):
                 pass
-    started = datetime.datetime.now()
+    started = time.monotonic()
     scratch = pathlib.Path(tempfile.mkdtemp(prefix=REHEARSE_PREFIX))
     report, failure, lock = None, "", None
     try:
@@ -1134,7 +1135,7 @@ def run_rehearsal(arg=None):
     ok = bool(report) and not report["problems"] and not failure
     result = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "archive": archive.name,
               "made": made.isoformat(timespec="seconds") if made else "", "ok": ok,
-              "seconds": round((datetime.datetime.now() - started).total_seconds(), 1),
+              "seconds": round(time.monotonic() - started, 1),
               "problems": ([failure] if failure else []) + (report["problems"] if report else [])}
     if report:
         result.update({k: report[k] for k in ("files", "queue", "queue_now", "ledgers", "ledgers_same",

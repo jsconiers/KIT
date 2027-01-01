@@ -33,6 +33,9 @@ from kit_apps import calendar_command, mail_command
 from kit_day import today
 
 PARTS = ("calendar", "mail")
+# A day of mail, whole. The mail command lists the newest 50 unless it's told otherwise, and until 1.10.1 it wasn't: on a day of 158
+# messages the brief had 50 and nobody was told, so the model listed the inbox again itself.
+MOST = 400
 NAMED = {"calendar": r"\bkitcal\s+events\b", "mail": r"\bkitmail\s+inbox\b"}
 NOTES = ("memory/context/calendar.md", "memory/context/meetings.md")
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
@@ -87,7 +90,7 @@ def _ask(kit, part, limit):
         except kit_call.Failed:
             pass
         return got, free, r.took
-    r = kit_call.ran(mail_command(kit) + ["inbox", "--hours", "24"], limit, "the mail")
+    r = kit_call.ran(mail_command(kit) + ["inbox", "--hours", "24", "--limit", str(MOST)], limit, "the mail")
     return _list(r, "the mail"), "", r.took
 
 
@@ -136,13 +139,26 @@ LATE = {"calendar": "say in the Calendar section that it's as of {at}",
         "mail": "say in the Mail section that it's as of {at} and that mail since then isn't in it"}
 
 
+def _lines(rows):
+    """The messages, one to a line (1.10.1): the same facts as the JSON in about half the words, so a whole day costs what 50 did."""
+    one = lambda v: " ".join(str(v or "").split()).replace(" | ", " / ")                      # noqa: E731
+    out = ["Received | From | Subject | Account | Marks | Id (and its app), for the mail command"]
+    for r in rows:
+        marks = ", ".join(w for w, on in (("unread", r.get("read") is False), ("flagged", r.get("flagged"))) if on)
+        out.append(" | ".join([one(r.get("received")), one(r.get("from")), one(r.get("subject")) or "(no subject)", one(r.get("account")), marks or "-",
+                               one(r.get("id")) + (f" ({one(r['app'])})" if r.get("app") else "")]))
+    return out
+
+
 def _page(part, rows, free, at, stale=""):
     """The words the model reads. The first line says what it is, when it was read, and whether to trust it."""
     when = f"{at[11:16]} on {_day(dt.date.fromisoformat(at[:10]))}"
     first = f"{HEAD[part]}, read at {when} by Kit" + (" overnight" if stale else " before this run") + f": {len(rows)} " \
         + ("event" if part == "calendar" else "message") + ("" if len(rows) == 1 else "s") + ". "
     first += (f"It didn't answer this morning ({stale}), so this may be out of date: " + LATE[part].format(at=at[11:16]) + ". " if stale else "") + USE[part]
-    out = [first, "", json.dumps(rows, indent=1, ensure_ascii=False)]
+    if part == "mail" and len(rows) >= MOST:
+        first += f" Only the newest {MOST} are here: say so in the Mail section."
+    out = [first, ""] + (_lines(rows) if part == "mail" and rows else [json.dumps(rows, indent=1, ensure_ascii=False)])
     if free:
         out += ["", "Open time today, from the calendar:", free]
     return "\n".join(out) + "\n"

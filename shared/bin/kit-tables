@@ -4,7 +4,14 @@
   kit-tables FILE... [--json]        totals and subtotals, a row's own total, quantity times price, each share of a total,
                                      and a cell whose unit isn't its column's, in Word, Markdown, PowerPoint, or CSV.
                                      Each cell that doesn't agree is named with what it says and what it comes to
+  kit-tables gray FILE... [--json]   before it's printed in black and white (1.10.1): tables in Word, PowerPoint, or a web page whose
+                                     rows are told apart by color alone, and the rows that need a symbol or a word
   kit-tables FILE --show             the tables it found, and how many numbers it could read in each
+
+Three things it asks about, without calling any of them wrong (1.10.1): a total that comes out differently when each line is rounded first and when
+the sum is rounded once, with the lines that make the difference; and one cost, by its label and amount, that's under two subtotals or
+under one and on a line of its own, which may be counted twice; and a total that adds month-end balances as if they were each
+month's activity. Tables only: a chart drawn from the same numbers isn't read.
 
 Rounding is allowed for: a total may be off by half of the last place shown, for each cell in it; a whole number is
 taken as exact. A table with no total,
@@ -24,6 +31,9 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__)
         return 0 if argv else 2
+    if argv[0] == "gray" and not pathlib.Path("gray").is_file():
+        import kit_graytable
+        return kit_graytable.cmd(argv[1:])
     as_json, show = "--json" in argv, "--show" in argv
     files = [a for a in argv if a not in ("--json", "--show")]
     out, bad = [], 0
@@ -39,11 +49,13 @@ def main(argv):
             return 2
         for t in got:
             t["found"] = kt.check(t["rows"])
+            t["rounding"], t["twice"] = kt.rounding(t["rows"]), kt.twice(t["rows"])
+            t["balances"] = kt.balances(t["rows"])
             t["numbers"] = sum(1 for r in t["rows"] for c in r if kt.number(c))
             bad += len(t["found"])
         out.append((p.name, got))
     if as_json:
-        print(json.dumps([{"file": n, "tables": [{k: t[k] for k in ("where", "numbers", "found")} for t in got]} for n, got in out], indent=1,
+        print(json.dumps([{"file": n, "tables": [{k: t[k] for k in ("where", "numbers", "found", "rounding", "twice", "balances")} for t in got]} for n, got in out], indent=1,
                          ensure_ascii=False))
         return 1 if bad else 0
     for name, got in out:
@@ -55,6 +67,16 @@ def main(argv):
                 print(f"  {t['where']}: {len(t['rows'])} rows, {t['numbers']} numbers")
             for x in t["found"]:
                 print(f"  {t['where']}, row {x['row']}, column {x['col']}: says {x['says']}; {x['why']}" + (f" {x['is']}" if x["is"] else ""))
+            for x in t["rounding"]:
+                how = {"each": "Each line was rounded, then added.", "once": "It was added first, and rounded once."}.get(x["which"], "It's neither of the two.")
+                print(f"  {t['where']}, row {x['row']}: rounding moves this total: {x['each']} with each line rounded, {x['once']} rounded once at the end. It says {x['says']}. {how}")
+                print("    The lines rounding changed: " + "; ".join(f"row {r['row']} is {r['is']}, shown as {r['says']}" for r in x["rows"][:12]) + (f"; and {len(x['rows']) - 12} more" if len(x["rows"]) > 12 else ""))
+            for x in t["twice"]:
+                print(f"  {t['where']}, rows {x['rows'][0]} and {x['rows'][1]}: {x['label']}, {x['amount']}, is under {x['groups'][0]} and {'on' if x['groups'][1].startswith('a line') else 'under'} {x['groups'][1]}. "
+                      "One cost counted twice, or two that happen to match?")
+            for x in t["balances"]:
+                print(f"  {t['where']}, row {x['row']}, column {x['col']}: {x['says']} adds {x['n']} of \"{x['what']}\", {x['from']} to {x['to']}. If each is what was there at that date, adding them counts the same money again: "
+                      f"is the last, {x['last']}, what's meant? If each is what moved in that time, the total stands.")
     return 1 if bad else 0
 
 

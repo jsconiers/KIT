@@ -119,7 +119,7 @@ class _Read:
                 for a in kit_attempts.attempts(self.kit, day, mode):
                     how = {"ok": "done", "failed": f"FAILED (exit {a['rc']})", "timeout": "FAILED: it ran out of time",
                            "unfinished": "has no end in the log: it was stopped, or is going still"}[a["outcome"]]
-                    took = f" in {_n(max(1, round((a['end'] - a['start']).total_seconds() / 60)), 'minute')}" if a["end"] else ""
+                    took = f" in {_n(max(1, round(kit_attempts.apart(a['start'], a['end']) / 60)), 'minute')}" if a["end"] else ""
                     self.add(a["start"], "ran", f"the {mode} run", ("a test, " if a["test"] else "") + how + took, where, a["outcome"] in ("failed", "timeout"))
                     for when, step, status, _detail in a["steps"]:
                         if status in ("failed", "timeout"):

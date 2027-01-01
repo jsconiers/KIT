@@ -7,7 +7,7 @@ Use it with KITMAIL_APP="outlook" in Kit's config: the kitmail command then runs
 
   kitmail accounts                                       the accounts Kit may read (excluded ones left out)
   kitmail inbox [--hours 24] [--unread] [--limit 50] [--text]
-  kitmail search WORDS [--folder inbox|sent|all] [--days 30] [--limit 50] [--text]
+  kitmail search WORDS [--also WORDS ...] [--folder inbox|sent|all] [--days 30] [--limit 50] [--text]
   kitmail sent [--days 7] [--limit 50] [--text]          mail you sent
   kitmail read (--id ID | N) [--text]                    one message, by its ID, or by its number in the last --text
                                                          listing (kept beside Kit's other caches, so N always means
@@ -287,11 +287,12 @@ def main(argv):
                 raise Fail("--folder is inbox, sent, or all")
             days = num(opt(args, "--days", "30"), "--days", 1, 3650)
             limit = num(opt(args, "--limit", "50"), "--limit", 1, 1000)
+            also = [w.strip() for w in opts(args, "--also") if w.strip()]
             words = " ".join(a for a in args if not a.startswith("--")).strip()
             if not words:
                 raise Fail("search needs words to look for in subjects")
             args[:] = []
-            show_listing(listing(folder, days * 24, False, limit, words,
+            show_listing(listing(folder, days * 24, False, limit, [words, *also],
                                  "time sent" if folder == "sent" else "time received"), text, sent=folder == "sent")
         elif cmd in ("read", "sent-read"):
             mid = resolve_id(opt(args, "--id"), args.pop(0) if args and args[0].isdigit() else None)

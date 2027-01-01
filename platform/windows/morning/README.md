@@ -4,7 +4,7 @@ The Windows counterpart to `platform/mac/morning/` (the launchd plists + `run.sh
 **Windows Task Scheduler** and **PowerShell** instead of launchd and zsh.
 
 > **What's tested.** `run.ps1`'s logic is tested under PowerShell 7 against a fake `claude`
-> (`tests/test_runps1.sh`: every mode, the end-of-day wrap, runs of your own, the brief's extra
+> (`tests/test_runps1*.sh`: every mode, the end-of-day wrap, runs of your own, the brief's extra
 > sections, the budget guard, time limits, the lock, retries, and the connection check), and CI checks
 > that every script here parses. CI also runs the installer for real on GitHub's Windows runners, under
 > Windows PowerShell 5.1 and PowerShell 7 (install, reinstall, and repair), with the Python suites it

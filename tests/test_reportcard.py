@@ -99,7 +99,7 @@ sub = [{"type": "assistant", "agentId": "a0", "isSidechain": True, "timestamp": 
               for n, d in enumerate(["reject", "reject", "accepted", "reject", "rejected"], 6)))
 (LOGS / "brieflint.jsonl").write_text(json.dumps({"date": "2026-12-07T10:00:00", "agent": "trading-analyst",
                                                   "decision": "ask", "rules": ["send"], "notes": []}) + "\n")
-env = dict(os.environ, KIT_DIR=str(KIT), CLAUDE_CONFIG_DIR=str(CL), KIT_TODAY="2026-12-10", PYTHONUTF8="1")
+env = dict(os.environ, KIT_DIR=str(KIT), CLAUDE_CONFIG_DIR=str(CL), KIT_TODAY="2026-12-10", KIT_NOW="2026-12-10T09:00:00", PYTHONUTF8="1")
 
 
 def run(*a):

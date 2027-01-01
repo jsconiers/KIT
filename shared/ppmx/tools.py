@@ -125,8 +125,44 @@ class Context:
             raise ToolError(READ_ONLY)
         if not self.token:
             raise ToolError(self.hint or "no personal access token")
-        return self.client.send(self.token, method, name, body, params, **parts)
+        try:
+            return self.client.send(self.token, method, name, body, params, **parts)
+        except PPMXError as e:
+            if not e.unsure:
+                raise
+            value, seen = self.looked(method, name, body, parts)
+            if value is not None:
+                return value
+            raise PPMXError(e.status, f"{e}. {seen}", True) from None
 
+    def looked(self, method, name, body, parts):
+        """After a change that got no clear answer: (the record when it shows the change, or None, and what was seen). Only reads (1.10.1)."""
+        unseen = "Kit couldn't look for it"
+        try:
+            if method == "PATCH" and isinstance(body.get("updates"), dict):
+                value = self.client.get(self.token, name, None, **parts)
+                row = (records(value) or [{}])[0]
+                plain = {k: v for k, v in body["updates"].items() if not isinstance(v, (dict, list))}
+                if plain and len(plain) == len(body["updates"]) and all(same_value(row.get(k), v) for k, v in plain.items()):
+                    return value, ""
+                shows = [k for k, v in plain.items() if same_value(row.get(k), v)]
+                return None, ("Kit looked: " + (f"it shows the new {', '.join(shows)}, and the rest can't be told" if shows else "it doesn't show the change yet; it may still turn up"))
+            title = (body.get("attributes") or {}).get("Name")
+            if method == "POST" and title:
+                found = [r for r in records(self.client.get(self.token, name, None, **parts)) if norm(str(r.get("Name") or "")) == norm(str(title))]
+                if found:
+                    return None, f"Kit looked: {len(found)} of that name {'is' if len(found) == 1 else 'are'} there now ({', '.join(str(r.get('id')) for r in found[:3])}), so it may well have been made"
+                return None, "Kit looked, and there's none of that name there yet; it may still turn up"
+        except PPMXError:
+            pass
+        return None, unseen
+
+
+def same_value(now, sent):
+    """Whether a field shows what was sent: a date by its day, a number by its value, anything else word for word."""
+    if isinstance(sent, str) and re.match(r"\d{4}-\d\d-\d\d", sent) and isinstance(now, str):
+        return now[:10] == sent[:10]
+    return now == sent
 
 # ---------------------------------------------------------------- helpers
 

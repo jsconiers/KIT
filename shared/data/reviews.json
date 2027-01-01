@@ -1,0 +1,12 @@
+{
+ "about": "What each review of Kit's code claimed, beside what held up when it was tried (kit-commands reviews). claimed: findings; held: true as it said; part: true in part; the rest were fixed already, meant that way, can't happen, or were wrong. Your own are in .install/state/code-reviews.json. Counts only: nothing a reviewer wrote is here.",
+ "reviews": [
+  {"review": "overnight review", "of": "", "kind": "rated high", "claimed": 159, "held": 34, "part": 40, "note": "21 were meant that way, 63 were wrong, 1 couldn't be settled"},
+  {"review": "overnight review", "of": "", "kind": "the rest", "claimed": 1439, "held": 466, "part": 0, "note": "about 466; which were true only in part wasn't kept"},
+  {"review": "first outside review", "of": "1.9.13", "kind": "every kind", "claimed": 71, "held": 65, "part": 6, "note": "many were milder than it said; the count by kind wasn't kept"},
+  {"review": "second outside review", "of": "1.9.13", "kind": "clocks and time zones", "claimed": 6, "held": 1, "part": 0, "note": "one it rated high was wrong"},
+  {"review": "second outside review", "of": "1.9.13", "kind": "damaged files read as empty", "claimed": 3, "held": 1, "part": 0},
+  {"review": "second outside review", "of": "1.9.13", "kind": "whether two things are the same", "claimed": 5, "held": 3, "part": 0, "note": "one of the three was left as it is on purpose, and one of the five it withdrew itself"},
+  {"review": "second outside review", "of": "1.9.13", "kind": "run records, and how the code is split", "claimed": 3, "held": 2, "part": 0, "note": "two of its seven that held were true only in part"}
+ ]
+}

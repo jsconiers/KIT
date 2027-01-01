@@ -10,10 +10,11 @@ itself (the Apple Mail kitmail, with its quick inbox, and the Outlook one), so e
   kitmail inbox [--hours 24] [--unread] [--limit 50] [--text]
                                                          both inboxes, newest first, each message with its app, and
                                                          a message both apps have listed once (1.8.39)
-  kitmail search WORDS [--folder inbox|sent|all] [--days 30] [--limit 50] [--text]
-                                                         subjects with WORDS in them: Outlook's search, and Apple
+  kitmail search WORDS [--also WORDS ...] [--folder inbox|sent|all] [--days 30] [--limit 50] [--text]
+                                                         subjects with WORDS in them (or any --also WORDS, all in one
+                                                         question, which is quicker than several searches; 1.10.1): Outlook's search, and Apple
                                                          Mail's inbox (from its quick index) for inbox or all
-  kitmail read (--id ID | N) [--text]                    one message, from the app its ID belongs to (Apple Mail's
+  kitmail read (--id ID | ID | N) [--text]               one message, from the app its ID belongs to (Apple Mail's
                                                          look like Account|N, Outlook's are numbers), or by its number
                                                          in the last --text listing
   kitmail draft --to ADDRESS ... [--app mail|outlook]    opens in the app --app names; else the one whose account
@@ -214,8 +215,9 @@ def shared_accounts():
     """{Outlook account name: Apple Mail account name} for each account set up in both apps, matched by an address
     they share (1.8.40); None when either app's accounts can't be read."""
     try:
-        mail = as_list("mail", *ask("mail", ["accounts"]))
-        outlook = as_list("outlook", *ask("outlook", ["accounts"]))
+        with cf.ThreadPoolExecutor(max_workers=2) as pool:      # both at once (1.10.1)
+            asked = [pool.submit(ask, app, ["accounts"]) for app in APPS]
+        mail, outlook = (as_list(app, *a.result()) for app, a in zip(APPS, asked))
     except Fail:
         return None
     by_addr = {str(e).strip().lower(): str(a.get("name") or "") for a in mail for e in (a.get("emails") or [])}
@@ -232,6 +234,8 @@ def pairs_for(got):
     """shared_accounts() for a listing with both apps in it; when it can't be told, that's said, since a message may show twice (1.9.12)."""
     if len(got) != 2:
         return None
+    if not all(items for _app, items in got):            # one half is empty, so there's nothing to match (1.10.1)
+        return {}
     pairs = shared_accounts()
     if pairs is None:
         print("kitmail: the two apps' accounts couldn't be read, so a message both of them have may be listed twice", file=sys.stderr)
@@ -266,6 +270,12 @@ def without_twins(got, pairs=None):
                 return True
         return False
     return [(app, [m for m in items if not twin(m)] if app == "outlook" else items) for app, items in got]
+
+
+def say_cut(got, limit):
+    """A list that stops at its limit says so (1.10.1): 50 of a day's 158 read as the whole day."""
+    if sum(len(items) for _app, items in got) > limit or any(len(items) >= limit for _app, items in got):
+        print(f"kitmail: only the newest {limit} are listed; --limit {min(1000, limit * 4)} lists more", file=sys.stderr)
 
 
 def merged(got, limit):
@@ -324,6 +334,7 @@ def cmd_inbox(args, text):
     each = ["inbox", "--hours", str(hours), "--limit", str(limit)] + (["--unread"] if unread else [])
     got, missed = gather(lambda app: as_list(app, *ask(app, each)))
     say_missed(missed, "inbox is")
+    say_cut(got, limit)
     show(merged(without_twins(got, pairs_for(got)), limit), text)
 
 
@@ -333,18 +344,22 @@ def cmd_search(args, text):
         raise Fail("--folder is inbox, sent, or all")
     days = num(opt(args, "--days", "30"), "--days", 1, 3650)
     limit = num(opt(args, "--limit", "50"), "--limit", 1, 1000)
+    also = []
+    while "--also" in args:
+        also.append(opt(args, "--also").strip())
     words = " ".join(a for a in args if not a.startswith("--")).strip()
     if not words:
         raise Fail("search needs words to look for in subjects")
     args[:] = [a for a in args if a.startswith("--")]
-    want = words.lower()
+    want = [w.lower() for w in [words, *also] if w]
+    more = [x for w in also if w for x in ("--also", w)]
 
     def job(app):
         if app == "outlook":
-            return as_list(app, *ask(app, ["search", words, "--folder", folder, "--days", str(days),
+            return as_list(app, *ask(app, ["search", words, *more, "--folder", folder, "--days", str(days),
                                            "--limit", str(limit)]))
         msgs = as_list(app, *ask(app, ["inbox", "--hours", str(days * 24), "--limit", str(SEARCH_SCAN)]))
-        return [m for m in msgs if want in str(m.get("subject") or "").lower()]
+        return [m for m in msgs if any(w in str(m.get("subject") or "").lower() for w in want)]
     if folder == "sent":
         # Only Outlook's sent items can be searched here (1.8.40): with Outlook not answering, that's a failure, not an
         # empty list that looks like no sent mail matched.
@@ -371,6 +386,8 @@ def resolve(args):
         if MAIL_ID.match(mid):
             return "mail", mid
         raise Fail("that isn't a message ID: Apple Mail's look like Account|N, Outlook's are numbers")
+    if args and MAIL_ID.match(args[0].strip()):           # an ID on its own, as the listing gives it (1.10.1)
+        return "mail", args.pop(0).strip()
     if args and args[0].isdigit():
         n = args.pop(0)
         try:

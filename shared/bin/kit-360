@@ -32,6 +32,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_save  # noqa: E402
+import kit_read  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 PROG = "kit-360"
@@ -49,10 +50,7 @@ def norm(s):
 
 def person(name):
     """(display name, [names to match]) from feedback/people.json, or the name as given."""
-    try:
-        people = json.loads((FEEDBACK / "people.json").read_text(encoding="utf-8-sig")).get("people", [])
-    except (OSError, ValueError):
-        people = []
+    people = kit_read.data(FEEDBACK / "people.json", {}, what="so the other names you've given people aren't known here").get("people", [])
     n = norm(name)
     for p in people:
         names = [p.get("name", "")] + list(p.get("aliases", []))

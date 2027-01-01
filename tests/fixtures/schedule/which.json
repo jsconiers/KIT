@@ -1,0 +1,73 @@
+{
+ "about": "One made-up schedule in each file type (1.10.1), and the command that reads a schedule from that type. tests/test_1101_schedule.py reads each and holds it to the one answer in expected and findings. A type with no command has none, and why. differs is an answer known to be wrong, with where; when it's put right, its line comes off.",
+ "expected": [
+  [
+   "Measure the hall",
+   "2027-01-04",
+   "2027-01-08"
+  ],
+  [
+   "Paint the hall",
+   "2027-01-11",
+   "2027-01-22"
+  ],
+  [
+   "Hang the lamps",
+   "2027-01-25",
+   "2027-01-30"
+  ]
+ ],
+ "findings": [
+  "11-Jan-2027 to 22-Jan-2027 is 1.7 weeks, not 1 (\"1 week\")",
+  "30-Jan-2027 is a Saturday"
+ ],
+ "files": {
+  "calendar.ics": {
+   "command": "kit-meetload --ics FILE, and every command that reads the calendar (kit_calread)"
+  },
+  "calendar.json": {
+   "command": "kit-meetload --json FILE, and every command that reads the calendar (kit_calread)"
+  },
+  "table.docx": {
+   "command": "kit-timeline FILE"
+  },
+  "lines.docx": {
+   "command": "kit-timeline FILE"
+  },
+  "table.md": {
+   "command": "kit-timeline FILE"
+  },
+  "lines.pptx": {
+   "command": "kit-timeline FILE"
+  },
+  "lines.pdf": {
+   "command": "kit-timeline FILE",
+   "needs": "pdftotext"
+  },
+  "lines.txt": {
+   "command": "kit-timeline FILE",
+   "differs": "a heading in plain text isn't known for one, so a line with no word of its own for a schedule isn't checked for weekends (shared/bin/kit-timeline, check, SCHEDULE)",
+   "findings": [
+    "11-Jan-2027 to 22-Jan-2027 is 1.7 weeks, not 1 (\"1 week\")"
+   ]
+  },
+  "table.pdf": {
+   "command": "kit-timeline FILE",
+   "needs": "pdftotext",
+   "differs": "a table in a PDF comes back as running words, so no start is set beside its end and no duration is checked (shared/kit_doctext.py, _pdf)",
+   "findings": [
+    "30-Jan-2027 is a Saturday"
+   ]
+  },
+  "table.csv": {
+   "none": "no command reads a schedule from a CSV file. kit-timeline takes one and reads it as running words: the dates, but no start beside its end, so a wrong duration isn't said (shared/bin/kit-timeline, main)",
+   "findings": [
+    "30-Jan-2027 is a Saturday"
+   ]
+  },
+  "table.xlsx": {
+   "none": "no command reads a schedule from a workbook. kit-timeline takes one, finds no date in it, and says every date holds up (shared/bin/kit-timeline, main)",
+   "findings": []
+  }
+ }
+}

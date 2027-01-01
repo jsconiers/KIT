@@ -1,4 +1,4 @@
-"""kit_threadmore: four looks at a mail thread, or at what you sent (1.10.0), for kit-threads. kit_threadread reads the mail; nothing is kept
+"""kit_threadmore: five looks at a mail thread, or at what you sent (1.10.0), for kit-threads. kit_threadread reads the mail; nothing is kept
 or sent.
 
   kit-threads joined FILE|-            who came on late and who dropped off, and the decisions made before each one came that the message
@@ -9,8 +9,10 @@ or sent.
   kit-threads copy FILE|- [--write]    a forwarded chain as a reading copy: each paragraph once, under who wrote it and when
   kit-threads told ["A" "B"] --sent FILE|- [--about "WORDS"]
                                        two people you told different dates or owners, in your sent mail, side by side
+  kit-threads actions FILE|-           a list of actions you were sent or forwarded, split (1.10.1): yours, other people's, and the ones whose owner
+                                       can't be told. By the name on each line, or by "you" in a message sent to you alone
 
-joined(msgs), woke(msgs, days), copy(msgs), and told(msgs, a, b, about) are the working, for a command or a run that has the messages already.
+joined(msgs), woke(msgs, days), copy(msgs), and told(msgs, a, b, about), and actions(msgs, mine) are the working, for a command or a run that has the messages already.
 Standard library only.
 """
 import datetime as dt
@@ -379,3 +381,115 @@ def cmd_told(argv):
             print(f"  {r['who']}, {_when(r['m'])}: {' and '.join(sorted(r['v']))}. \"{kd.clip(r['said'], 180)}\"")
     print("Matched by their words, so read both before you write to anyone. A call, a text, or mail that isn't in the file isn't seen.")
     return 1
+
+
+# ------------------------------------------------------------------ asked of you, or only quoted (1.10.1)
+NAME = r"[A-Z][\w'\u2019-]+(?: [A-Z][\w'\u2019-]+){0,2}"
+NAMES = rf"@?{NAME}(?:(?:, (?:and )?| and | & |/)@?{NAME})*"
+COLON = re.compile(rf"^(?:(?:owner|action|assigned to)\s*:\s*)?({NAMES})\s*(?::|\s[-\u2013\u2014])\s+(?=\S)")
+DOES = re.compile(rf"^({NAMES})(?:,? (?:to|will|needs to|has to|is going to|should|must)|, (?:please|can you|could you|would you|will you)) (?=[a-z])")
+TAIL = re.compile(rf"(?:\((?:owner:? )?({NAMES})\)|\s[-\u2013\u2014]\s({NAMES})|\b(?:owner|assigned to):? ({NAMES}))[.]?$")
+AT = re.compile(r"(?<!\w)@([A-Z][\w'-]+)")
+ALL = re.compile(r"(?i)^(?:all|everyone|everybody|team|both|we|let's)\b[:,]?|\b(?:everyone|everybody|all of (?:you|us))\b")
+NOT_OWNERS = set("please note also action actions reminder next then this that these those it he she they there question questions update fyi thanks important urgent by on in for the a an and but so if when once after before monday tuesday wednesday thursday "
+                 "friday saturday sunday january february march april may june july august september october november december today tomorrow".split())
+
+
+def _first(name):
+    return tc.norm_name(name).split()[0] if tc.norm_name(name) else ""
+
+
+def _named(text):
+    """(the names a line gives as its owner, "colon" when a colon or a dash is all that says so)."""
+    for rx, how in ((DOES, ""), (COLON, "colon"), (TAIL, "colon")):
+        m = rx.search(text)
+        got = [x.strip(" @") for x in re.split(r", (?:and )?| and | & |/", next((g for g in m.groups() if g), ""))] if m else []
+        if got and not any(x.split()[0].lower() in NOT_OWNERS for x in got):
+            return got, how
+    return AT.findall(text), ""
+
+
+def actions(msgs, mine):
+    """{"yours", "others", "unclear": [{"text", "who", "why", "message"}]}, each line once, from the message it was first written in."""
+    import kit_unanswered
+    rows = copy(msgs)[0]
+    on = {(tc.norm_name(n), a) for m in msgs for x in [m] + list(tr.below(m)) for a, n in list(x["people"].items()) + [(x["addr"], x["who"])] if n}
+    # By address where there is one: a first name alone in the settings would make every Pat on the thread you
+    own = {n for n, a in on if (a in mine[0] if a and mine[0] else tc.is_me((n, a), mine))}
+    known = {n for n, _a in on if n not in own} - {""}
+    known |= {n.split()[0] for n in known}
+    full = {n for n in own | mine[1] if len(n.split()) > 1}
+    my_firsts = {n.split()[0] for n in own | mine[1] if n}
+    out, seen = {"yours": [], "others": [], "unclear": []}, set()
+
+    def mine_or(name):
+        """True, False, or why it can't be told."""
+        n = tc.norm_name(name)
+        if n in full:
+            return True
+        if len(n.split()) > 1:
+            return False if n in known or full or n.split()[0] not in my_firsts else f"{name} may be you: Kit has only your first name"
+        if n in my_firsts:
+            return f"{name} is your name, and someone else's on this thread too" if n in known else True
+        return False
+    for m in rows:
+        rest = {a for a in m["people"] if a != m["addr"]}
+        alone = len(rest) == 1 and any(tc.is_me((m["people"][a], a), mine) for a in rest)
+        writer = tc.is_me((m["who"], m["addr"]), mine)
+        for p in m["own"]:
+            bullet = re.match(r"^(?:[-*\u2022]|\d{1,2}[.)])\s+(?:\[[ xX]?\]\s*)?", p)
+            asked = {" ".join(a["text"].split()) for a in kit_unanswered.asks(p)}
+            lines_ = [" ".join(p[bullet.end():].split())] if bullet else tr.sentences(p)
+            for s in lines_:
+                who, how = _named(s)
+                ask = bool(bullet) or s in asked or bool(re.match(r"(?i)^(?:please|can you|could you|would you|will you)\b", s))
+                if not (ask or who and not how) or tr.key(s) in seen or not re.search(r"\w+ \w+", s):
+                    continue
+                seen.add(tr.key(s))
+                row = {"text": s, "who": " and ".join(who), "why": "", "message": m}
+                if who:
+                    is_ = [mine_or(w) for w in who]
+                    doubt = next((x for x in is_ if isinstance(x, str)), "")
+                    if True in is_:
+                        out["yours"].append(dict(row, why="with " + " and ".join(w for w, x in zip(who, is_) if x is not True) if len(who) > 1 else ""))
+                    elif doubt:
+                        out["unclear"].append(dict(row, why=doubt))
+                    elif how and not any(_first(w) in known or tc.norm_name(w) in known for w in who):
+                        out["unclear"].append(dict(row, why=f"it starts or ends with {who[0]}, and nobody on this thread goes by that"))
+                    else:
+                        out["others"].append(row)
+                elif ALL.search(s):
+                    out["unclear"].append(dict(row, why="it's asked of everyone"))
+                elif re.match(r"(?i)^I(?:'ll| will| need to| have to)\b", s):
+                    out["yours" if writer else "others"].append(dict(row, who="" if writer else tr.name(m)))
+                elif writer:
+                    out["others"].append(dict(row, who="", why="you asked it of them"))
+                elif alone and not m["quoted"] and not any(_named(x[bullet.end():] if bullet else x)[0] for x in m["own"] if x is not p):
+                    out["yours"].append(row)
+                else:
+                    out["unclear"].append(dict(row, why="it names nobody" + (", and it was written to someone else first" if m["quoted"] else "" if alone else ", and it went to more than one person")))
+    return out
+
+
+def cmd_actions(argv):
+    import kit_undo
+    kit_undo.none("it only reads")
+    if len(argv) != 1:
+        raise desk.Fail("kit-threads actions FILE|- (kitmail's text of the message or the thread)")
+    mine = tc.me()
+    if not any(mine):
+        raise desk.Fail("Kit doesn't know which name is yours: set KITMAIL_ME or OWNER_NAME (kit-settings ui)")
+    got = actions(tr.load(argv[0]), mine)
+    if not any(got.values()):
+        print("Nothing in it reads as an action or a request.")
+        return 0
+    for k, title in (("yours", "Yours"), ("others", "Other people's"), ("unclear", "Can't tell whose")):
+        if got[k]:
+            print(f"{title} ({len(got[k])}):")
+        for r in got[k]:
+            m = r["message"]
+            print(f"  {kd.clip(r['text'], 200)}\n      {'quoted from' if m['quoted'] else 'from'} {tr.name(m)}, {_when(m)}" + (f"; {r['why']}" if r["why"] else ""))
+    if not got["yours"]:
+        print("Nothing in it is asked of you by name.")
+    print("It goes by the names on the lines. Whether one is done isn't in it, and nothing was added to your list.")
+    return 0

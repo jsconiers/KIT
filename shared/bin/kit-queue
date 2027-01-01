@@ -5,6 +5,9 @@
                                 and the queue's size, numbered H1, H2, ...
   kit-queue hygiene --json      the same as JSON, also saved to briefs/hygiene.json, so the numbers
                                 the brief shows are the numbers `apply` uses
+  kit-queue age [--json]        how old the queue is (1.10.1): a few very old items told apart from a general
+                                slowdown. The middle age, the oldest few, and what was closed in the last three
+                                full weeks against the three before
   kit-queue apply "H1 keep, H2 drop, H3 merge into H5, H4 rewrite"
   kit-queue apply --dry-run ... show what would change, change nothing
   kit-queue auto [--days 3] [--dry-run] [--brief]
@@ -48,6 +51,7 @@ import shutil
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_read  # noqa: E402
 import kit_save  # noqa: E402
 import kit_queue as q  # noqa: E402  (shared/kit_queue.py)
 
@@ -202,10 +206,7 @@ def phone_answer_waiting():
 
 
 def ignored():
-    try:
-        return set(json.loads(IGNORE.read_text(encoding="utf-8-sig")))
-    except (OSError, ValueError):
-        return set()
+    return set(kit_read.data(IGNORE, [], expect=list, what="so pairs you said aren't duplicates are proposed again"))
 
 
 def show(h):
@@ -409,6 +410,7 @@ def _apply(args, saved, entries, verdicts):
         print(f"  undo: cp \"{backup}\" \"{q.QUEUE}\"")
     if ign != ignored():
         IGNORE.parent.mkdir(parents=True, exist_ok=True)
+        kit_read.keep(IGNORE, expect=list)            # a damaged one is kept beside the new one (1.10.1)
         kit_save.text(IGNORE, json.dumps(sorted(ign), indent=1))
     if not changed and ign == ignored():
         print("kit-queue: nothing changed")
@@ -507,6 +509,29 @@ def auto(args):
     return 0
 
 
+def age_lines(a):
+    days = lambda n: f"{n:g} day{'s' if n != 1 else ''}"  # noqa: E731
+    if a["middle"] is None:
+        return ["Nothing open." if not a["open"] else f"{a['open']} open, and none says when it was added, so its age can't be told."]
+    out = [f"{a['open']} open; the middle one has been there {days(a['middle'])}." + (f" {a['undated']} of them with no day added, and not in the ages." if a["undated"] else "")]
+    for r in a["old"][:5]:
+        out.append(f"  {days(r['days'])}: {r['title']} ({r['section']})")
+    if len(a["old"]) > 5:
+        out.append(f"  and {len(a['old']) - 5} more as old")
+    if a["old"]:
+        out.append(f"Without {'that one' if len(a['old']) == 1 else 'those ' + str(len(a['old']))}, the middle is {days(a['middle_without'])}.")
+    w = a["weeks"]
+    out.append(f"Closed in the last {w} full weeks: {a['closed_lately']}, against {a['closed_before']} in the {w} before. Added: {a['added_lately']}, against {a['added_before']}.")
+    if a["days_to_close_lately"] is not None and a["days_to_close_before"] is not None:
+        out.append(f"What was closed had waited {days(a['days_to_close_lately'])}, in the middle, against {days(a['days_to_close_before'])}.")
+    dated = a["open"] - a["undated"]
+    out.append(("Closing has slowed, and a few are very old besides." if a["old"] else "Closing has slowed; it isn't a few old ones.") if a["slower"] else
+               ("It's a few old items, not a slowdown: kit-queue hygiene to settle those." if a["old"] else "Neither a few old ones nor a slowdown.") if dated >= 5 else
+               "Fewer than five with a date: too few to say more.")
+    out.append("It counts what's still in Done: items cleared from there aren't in it.")
+    return out
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="kit-queue", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -515,6 +540,8 @@ def main(argv):
     hp.add_argument("--json", action="store_true")
     hp.add_argument("--no-save", action="store_true", help="with --json, don't write briefs/hygiene.json")
     hp.add_argument("--days", type=int, default=7)
+    ag = sub.add_parser("age")
+    ag.add_argument("--json", action="store_true")
     apx = sub.add_parser("apply")
     apx.add_argument("--dry-run", action="store_true")
     apx.add_argument("verdicts", nargs="+")
@@ -545,6 +572,10 @@ def main(argv):
             print(text)
         else:
             show(h)
+        return 0
+    if args.cmd == "age":
+        a = q.ages(q.load())
+        print(json.dumps(a, indent=1) if args.json else "\n".join(age_lines(a)))
         return 0
     if args.cmd == "apply":
         return apply(args)

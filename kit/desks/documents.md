@@ -103,3 +103,10 @@ weekly review proposes running it on its own (`kit-hooks isolate NAME --yes`, on
 PATCH`: every line and page carries a check, and tabs, trailing spaces, and characters outside ASCII get notes. To
 bring one back, type the transcript with its line numbers, checks, and notes as printed, then run `kit-printpatch
 rebuild TRANSCRIPT -o PATCH --repo DIR`; it writes the patch only when it matches the printed one byte for byte.
+
+**A new agreement (1.10.1).** A publishing or speaking agreement beside earlier ones: `kit-pdfdiff clauses NEW EARLIER...`. Give what's new,
+missing, and changed, the numbers first. Never say what a clause means in law or whether to sign: that's for {{OWNER}} and a lawyer.
+
+**A passage half remembered, and what rests on what (1.10.1).** Words in the order {{OWNER}} remembers them, and the document they're in: `kit-library passage "..."`.
+His marks looked for in a new edition: `kit-library marks OLD NEW`. A publication that leans on a document since withdrawn: `kit-library withdrawn
+FILE`. Before a table is printed without color: `kit-tables gray FILE`. Each lists and changes nothing; say what it couldn't read.

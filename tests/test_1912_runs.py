@@ -341,7 +341,7 @@ def both_apps():
         raise kb.Fail("accounts can't be read")
     kb.ask = broken
     err = io.StringIO()
-    got = {"mail": [], "outlook": []}
+    got = [("mail", [{"id": "1"}]), ("outlook", [{"id": "2"}])]
     with contextlib.redirect_stderr(err):
         pairs = kb.pairs_for(got) if hasattr(kb, "pairs_for") else kb.shared_accounts()
     ok(pairs is None and "listed twice" in err.getvalue(), "both apps: accounts that can't be read are said, since a message may show twice", err.getvalue())

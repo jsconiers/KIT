@@ -109,22 +109,58 @@ def _under(path, root):
         return False
 
 
-def output_kind(cfg, path):
-    """The output kind (letters, reports, ...) a file in Kit Output sits under, or None."""
-    root = output_root(cfg)
-    if not _under(path, root):
+class Places:
+    """Where files really are, for a search's worth of them (1.10.1): each folder's links are followed once, not again for every file in it, and
+    so are the collections' folders and the output folder's. Asked file by file, a texted search took half a minute in a library of 50,000."""
+
+    def __init__(self, cfg):
+        self.folders = {}
+        self.pairs = [(pathlib.Path(folder).resolve(), c) for folder, c in folder_pairs(cfg)]
+        self.output = output_root(cfg).resolve()
+        self.closed = None
+
+    def real(self, path):
+        folder, name = os.path.split(path)
+        if os.name == "nt" or not os.path.isabs(path) or name in ("", ".", ".."):
+            return str(pathlib.Path(path).resolve())
+        if folder not in self.folders:
+            self.folders[folder] = os.path.realpath(folder)
+        at = os.path.join(self.folders[folder], name)
+        return os.path.realpath(at) if os.path.islink(at) else at
+
+    def closed_folder(self, path):
+        """The folder closed to texts it's in, by name, or "": links followed, and capitals don't open a door (1.9.7)."""
+        self.closed = self.closed or kit_closed.finder("text", base.KIT)
+        at = os.path.expanduser(path)
+        return self.closed(os.path.realpath(at) if os.name == "nt" else self.real(at))
+
+
+def _within(at, root):
+    """The parts of AT below ROOT (none when it's ROOT itself), or None when it isn't in it. Both are real paths."""
+    if os.name != "nt" and not at.startswith(str(root)):
+        return None                                         # the quick no: most files aren't in most folders
+    try:
+        return pathlib.PurePath(at).relative_to(root).parts
+    except ValueError:
         return None
-    first = pathlib.Path(path).resolve().relative_to(root.resolve()).parts[:1]
+
+
+def output_kind(cfg, path, places=None):
+    """The output kind (letters, reports, ...) a file in Kit Output sits under, or None."""
+    places = places or Places(cfg)
+    first = _within(places.real(path), places.output)
     for k, v in cfg["output"]["kinds"].items():
         if first and first[0].lower() == str(v).lower():
             return k
     return None
 
 
-def work_reason(cfg, path, coll_name=None, tags=()):
+def work_reason(cfg, path, coll_name=None, tags=(), places=None):
     """Why a document (or a file in Kit Output) is work or confidential, or None."""
+    places = places or Places(cfg)
+    at = places.real(path)
     names = {coll_name} if coll_name else set()
-    names |= {c["name"] for folder, c in folder_pairs(cfg) if _under(path, folder)}
+    names |= {c["name"] for folder, c in places.pairs if _within(at, folder) is not None}
     for c in cfg["collections"]:
         if c["name"] not in names:
             continue
@@ -137,7 +173,7 @@ def work_reason(cfg, path, coll_name=None, tags=()):
     hit = base.WORK_CLASSES & {base.slug(t) for t in (tags.split() if isinstance(tags, str) else tags)}
     if hit:
         return f"it's tagged {sorted(hit)[0]}"
-    kind = output_kind(cfg, path)
+    kind = output_kind(cfg, path, places)
     cls = str((cfg["output"].get("classification") or {}).get(kind or "", "")).lower()
     if cls in base.WORK_CLASSES:
         return f"the {kind} output kind is marked {cls}"
@@ -159,14 +195,14 @@ def hold_for_texts():
 text_closed = functools.lru_cache(maxsize=None)(text_closed)     # read once a run
 
 
-def text_closed_reason(cfg, path, coll_name=None, tags=()):
-    """Why a document is closed to texted questions (text-safe mode), or None."""
-    why = work_reason(cfg, path, coll_name, tags)
+def text_closed_reason(cfg, path, coll_name=None, tags=(), places=None):
+    """Why a document is closed to texted questions (text-safe mode), or None. Asked of a long list, hand it one Places for all of them."""
+    places = places or Places(cfg)
+    why = work_reason(cfg, path, coll_name, tags, places)
     if why:
         return why
-    folder = kit_closed.folder_of(path, "text", base.KIT)             # links followed, and capitals don't open a door (1.9.7)
+    folder = places.closed_folder(path)
     if folder:
         return f"Kit's {folder}/ folder is closed to texts"
-    if output_kind(cfg, path) in base.TEXT_CLOSED_KINDS:
-        return f"{output_kind(cfg, path)} are closed to texts"
-    return None
+    kind = output_kind(cfg, path, places)
+    return f"{kind} are closed to texts" if kind in base.TEXT_CLOSED_KINDS else None

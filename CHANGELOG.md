@@ -5,6 +5,104 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+A morning brief that starts sooner and reads the whole day's mail, a passage you half remember, and new checks for books, tables, threads, and a release. The
+Mac's runner and Windows' now share every rule that isn't the computer's own. Kit's own code was swept for the faults two reviews kept finding, and what it found is fixed.
+
+**To know before you update.** When the calendar, mail, or PPM Express does not answer in time, Kit now says "may or may not" where it said no: look before you ask again.
+
+### Added
+- **A trial month before a command goes.** `kit-commands retire try NAME` switches a name off for a month: typing it says how to get it back, and is counted. `retire back NAME` returns it
+  at once, and only after the month can it be taken off for good. Its program stays where it is, and a name Kit's own code uses is refused.
+- **One reading for the brief.** Before the model starts, Kit gathers what the morning brief reads into one or two files, so the model doesn't open some thirty. The finished to-dos
+  are left out and that's said, and a file that couldn't be read is named so the model opens it itself. `BRIEF_PACK="off"` leaves it to the model, as before.
+- **A length for the brief.** `BRIEF_WORDS` (2,000 when empty, 0 for no limit) is the length the morning brief is asked to keep to, and the log says when it ran over.
+- **A passage you half remember.** `kit-library passage "WORDS IN ORDER"` finds it from a few words in the order you remember them, with some wrong or left out, and
+  gives the passage and its document. A number is never taken for another. Page numbers aren't in the catalog, so it gives the words around it, not the page.
+- **Your marks in the new edition.** `kit-library marks OLD NEW` looks for your highlights and margin comments in a revised edition: still there, reworded, moved, or
+  gone. Marks made in a PDF can't be read; list them in a file and use `--marks`.
+- **Missing volumes.** `kit-library volumes` lists the gaps in the multivolume works you have. A combined edition fills both its places, and a book that may be the
+  missing one under another name is put beside the gap. It can't know how long a set is unless a title says so.
+- **A table in black and white.** `kit-tables gray FILE` finds the cells told apart by color alone in Word, PowerPoint, and web tables. Shading that comes from a table
+  style isn't seen.
+- **Resting on a withdrawn document.** `kit-library withdrawn PUBLICATION` finds the passages that name, link to, or cite a document since withdrawn, by its tag, its
+  name or folder, its first lines, or your list. Where a current version has the same name it says both readings are open.
+- **Explained too late.** `kit-author explained MANUSCRIPT` lists the terms used before the book explains them, or explained only in a note. It goes by the shape of the
+  sentences, so an explanation put another way is missed.
+- **A pickup sheet for the narrator.** `kit-author narration "TITLE" take --file AS-READ` keeps the words a chapter was recorded from, and `narration "TITLE"
+  pickups` lists the paragraphs changed since, each with the last words before it to lead in on. A paragraph that only moved isn't read again, and a change
+  only in commas or capitals is counted, not listed. A chapter with no take noted is named.
+- **Every place the book is sold.** `kit-author listing "TITLE" store "STORE"` keeps a store's price, description, cover, and categories as you type them or
+  from a page you saved; `listing "TITLE" stores` says where they differ, and a description cut short. Two currencies aren't compared. Kit opens no store.
+- **This contract and your last ones.** `kit-pdfdiff clauses NEW EARLIER...` sets a new publishing or speaking agreement beside your earlier ones: what's new,
+  missing, or changed, the numbers first. A clause renamed, or folded into another, isn't called missing. It gives no legal advice.
+- **What the launch plan moved.** `kit-author launch "TITLE" sales` puts each launch task beside that month's sales and the next one's. A month with no report
+  is "not known", never none, and no task is given the credit. For you alone: never in a text.
+- **Readers' questions, and the next book.** `kit-author questions "TITLE" QUESTIONS.md --next OUTLINE.md` sorts what readers asked into missing, planned,
+  and answered, each with its passage or its line in the outline.
+- **A sample that needs no permission.** `kit-author packet "TITLE" MANUSCRIPT --chapter N` takes the paragraphs your rights log calls yours or cleared, and
+  says what it left out, where, and why. Cleared for the book isn't cleared for a sample unless the grant says so. A borrowed line with no quotation marks
+  can't be seen, and it says that.
+- **Index entries worth their place.** `kit-author index "TITLE" worth --index FILE` finds the terms that point only to a passing mention, and gives the real
+  references by chapter.
+- **A glossary before translation.** `kit-author glossary MANUSCRIPT` lists the special words, names, and recurring phrases with the sentences they come from;
+  `--write` drafts the table for the translator.
+- **A spoiler check.** `kit-author spoilers MANUSCRIPT --fact "..." --against FILE` finds where a fact is first told, and the guide, summary, or promotion
+  that gives it away sooner. A guide with chapter headings is read by chapter.
+- **When a rule breaks.** `kit-tradeinsights rule breaks` takes the rules in `journal/rules.md`, or one you type, and counts the breaks by the hour and by what came
+  just before: a loss, a win, a larger trade. Each count stands beside all the trades of that kind. It says when there are too few to be a habit, and gives no cause.
+- **Tables that ask.** `kit-tables` now asks about three things, without calling any of them wrong: a total that changes with when it was rounded, and the lines
+  that did it; one cost that may be counted under two subtotals; and a total that adds month-end balances like activity. Tables only: a chart isn't read.
+- **Does the lab pay?** `kit-homelab pays --kwh PRICE` sets a month's jobs on the home lane, at what they'd have cost elsewhere, against the power to run them, both
+  if the machine would have been on anyway and if it was on only for this, with your own trials of the model at each job.
+- **Asked of you, or only quoted.** `kit-threads actions FILE` splits a forwarded list into yours, other people's, and the ones whose owner can't be told, and why.
+- **How old the queue is.** `kit-queue age` tells a few very old items apart from a general slowdown. An item with no day added is counted apart.
+- **What test data leaves out.** `kit-interface untried FIELDS SAMPLES` lists the allowed values never used, and the fields with no blank, none at the longest, or
+  none at a limit. It never shows a sample's value.
+- **Call whom?** `kit-oncall call RUNBOOK --for SERVICE` takes the escalation steps that name a role and gives the open hours when no team by that name is on.
+- **Filters that interchange.** `kit-household swaps` groups the filters and parts with one size or model, and `part ... --fits MODEL` keeps one you've proved.
+: every item is on a private desk)
+- **One fault, looked for everywhere.** `kit-commands sweep` reads Kit's code for five patterns behind past faults: a program's failure nobody looks at, a length worked out across two clocks, a damaged file read as an empty one, a file format taken apart outside Kit's one reader, and a call to an outside system with no time limit. Each place known to be fine has its reason in `shared/data/sweeps.json`, and a new one is named with its line and ends with exit status 1. `--all` lists what's known and left.
+- **What Kit asks of other systems.** `kit-commands sweep calls` lists each call to the web, a calendar, a mail app, GitHub or a model: its time limit, whether it tries again, what asking twice would repeat, and the words for a failure. It reads the Python code, not the shell scripts.
+- **What can send, delete or spend, and what stops it.** `kit-commands sweep guards` sets each such command beside the questions, denials, yeses and read-only door in front of it. `kit-commands sweep before` says what each command writes down before it changes something. Both are made from the code each time.
+- **How often a reviewer was right.** `kit-commands reviews` keeps what each review of Kit's code claimed beside what held up when it was tried, by kind of fault. `reviews add` shows the line, and keeps it with `--write`.
+- **What broke into an ordinary day.** `kit-release interrupts` measures two ordinary days of a release from Kit's own records, leaving out the install's day, rest days and mornings that failed.
+- **A release plan, held to its word.** `kit-release stages PLAN` lists each stage's "Done when" and which stages have none. `kit-release plan PLAN` sets the plan beside the changelog: built and not written up, written up and not in the plan, and old numbers that can't be followed. It matches by words, so what it can't match is for you to look at.
+- **One schedule, every format.** The same made-up schedule is kept as a calendar file, Word, Markdown, PowerPoint, PDF, text, CSV and Excel, with the command that reads each and one answer expected of them all. No command reads a schedule from CSV or Excel, and the list says so.
+
+### Changed
+- **The runners' last rules in one place.** What runs before the model and in what order, which run waits for which, what goes out at the end, and what the sender's answer means are
+  decided by `shared/kit_runner.py` for the Mac and Windows alike. When it can't be asked, each runner goes by its own copy of the rules, as before.
+- **On Windows, a text written before a run hit its time limit is sent,** as it was on a Mac, and the calendar is saved before the health check.
+- **A change that got no answer isn't taken for a refusal.** When the calendar, mail, Outlook or PPM Express doesn't answer in time, Kit looks for what it asked for and says it was done, or
+  that it may have been and where to look. It isn't asked again on its own.
+- The sections before the brief that don't wait on each other run together, and adding a to-do no longer waits for the dashboard to be made.
+- Commands that asked a slow or shared disk the same thing many times ask once: `kit-sections unread` asks half as often, with the same answer.
+- Mornings are counted on past a release, each marked with its version, so the timings no longer start over with every update.
+- **Search in a very large library.** In a made-up library of 50,000 documents, a search inside one collection took 12 seconds, or minutes with part of a word, and now takes about a tenth of a second; a texted
+  search went from 33 seconds to 1.4; and an ordinary one keeps only the page it shows, in under half the memory. The documents, their order, and the counts are the same.
+- `kit-golive turnback` counts a later step that puts a workaround back as its way back, and names both steps.
+- `kit-plugin` and `kit-ppmx actions` stop at a damaged list of their own and leave it as it was, where they began an empty one.
+
+### Fixed
+- **The morning's inbox stopped at 50 messages** and read as the whole day. It's now asked for up to 400, and any mail list that was cut says so.
+- On Windows, an evening wrap that went to one side only is kept as sent in part, so it isn't sent a second time.
+- A morning brief written without the model, because another run was going, no longer counts as a quick good morning in the timings.
+- `kit-reliability` gave a run on the night the clocks go back a length below nothing.
+- A damaged record of installed versions is said, where every run's version was blank.
+- A meeting joined from two copies says why whenever they differ, and a grouping rule no longer depends on the order.
+- `kit-tables` called a total wrong when it was the last of a column of dated balances. It no longer does.
+- A program that failed is no longer taken for one with nothing to say: `kit-wrap` and `kit-connect` say the calendar or the connector list failed, the dashboard shows a health check that said nothing as failed, `kit-holds open` says when a file didn't open, and `kit-grammar` and `kit-offline` when a PDF couldn't be read.
+- When a new schedule is refused and the old one can't be put back either, Kit says neither is set.
+- Damaged records are named, and kept as they are, in `kit-360`, `kit-timeoff`, `kit-meetprep`, `kit-stakeholders`, `kit-drift`, `kit-templatecheck`, `kit-depradar`, `kit-peer-lessons`, `kit-queue` and the checks that read projects, places and profiles.
+- How long a backup or a research run took no longer gains or loses an hour when the clocks change, and `kit-logs one` keeps the two 1:30s of that night apart.
+
+### Tests
+- `test_1101_runner.py` holds both runners' own rules to the shared ones, over the same made-up locks, endings and first steps, and with the shared part missing, older, or wrong.
+- `test_1101_twice.py`, `test_1101_speed.py`, `test_1101_trial.py` and `test_1101_timing.py` cover the rest. The Windows runner's test is three that run beside each other.
+- `listen_cost.py` counts what a listener stops a test for, and a branch named `measure/...` runs it on GitHub.
+
 ## [1.10.0] - 2026-12-31
 
 One log of what Kit did, and one search over what it knows. New checks for mail threads, meetings, designs, projects, and books. A morning run that

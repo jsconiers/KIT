@@ -479,9 +479,11 @@ ALLOW += [
     "Bash(kit-commands)", "Bash(kit-commands list)", "Bash(kit-commands list *)", "Bash(kit-commands show *)",
     "Bash(kit-commands check)", "Bash(kit-commands check *)", "Bash(kit-commands usage)",
     "Bash(kit-commands usage *)", "Bash(kit-commands cost *)", "Bash(kit-commands contracts)",
-    "Bash(kit-commands retire)", "Bash(kit-commands retire *)", "Bash(kit-commands examples)",
-    "Bash(kit-commands slow)", "Bash(kit-commands slow *)", "Bash(kit-commands handbook)", "Bash(kit-commands loops)",
-    "Bash(kit-commands loops *)",
+    "Bash(kit-commands retire)", "Bash(kit-commands retire --*)", "Bash(kit-commands retire trials)",
+    "Bash(kit-commands examples)", "Bash(kit-commands slow)", "Bash(kit-commands slow *)",
+    "Bash(kit-commands handbook)", "Bash(kit-commands loops)", "Bash(kit-commands loops *)",
+    "Bash(kit-commands sweep)", "Bash(kit-commands sweep *)", "Bash(kit-commands reviews)",
+    "Bash(kit-commands reviews --json)",
     # kit-sign: verify and fingerprint only read; sign uses your key, so Claude Code asks.
     "Bash(kit-sign verify *)", "Bash(kit-sign fingerprint *)",
     # kit-printpatch: check only reads; print and rebuild write files, so Claude Code asks.
@@ -605,7 +607,7 @@ ASK += [
 # Allow rules earlier versions added that now ask instead. Activate takes them out again, but only where the install
 # record shows Kit added them (an owner's own rule of the same text stays).
 RETIRED_ALLOW = ["Bash(kit-handoffs * brief)", "Bash(kit-commitments mark *)", "Bash(kit-library mirror *)",
-                 "Bash(kit-library fetch *)", "Bash(kit-docsite *)"]
+                 "Bash(kit-library fetch *)", "Bash(kit-docsite *)", "Bash(kit-commands retire *)"]
 # <<< kit-commands
 
 # Claude Code hooks Kit adds to settings.json: the long-session token watchdog (kit-mcp-watch) on every MCP call's

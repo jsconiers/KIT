@@ -29,7 +29,6 @@ never guessed. Titles stay as recorded. Read only; standard library and Kit's ow
 """
 import datetime as dt
 import importlib.util
-import json
 import os
 import pathlib
 import re
@@ -56,12 +55,9 @@ def _fmt(d):
 def books(kit, today=None):
     """The book ledger as rows: a launched book is in print from its launch day; the rest are not in print yet."""
     import kit_day
+    import kit_read
     today = today or kit_day.today()
-    try:
-        data = json.loads((pathlib.Path(kit) / "author" / "books.json").read_text(encoding="utf-8"))
-        rows = data.get("books", []) if isinstance(data, dict) else []
-    except (OSError, ValueError):
-        return []
+    rows = kit_read.data(pathlib.Path(kit) / "author" / "books.json", {}, what="so your books are missing here", kit=kit).get("books", [])
     out = []
     for b in rows:
         if not isinstance(b, dict) or not str(b.get("title") or "").strip():

@@ -299,7 +299,7 @@ rows = kit_ahead.read(kit)
 took = time.monotonic() - began
 cal, mail = (kit / "briefs/ahead/calendar.txt").read_text(encoding="utf-8"), (kit / "briefs/ahead/mail.txt").read_text(encoding="utf-8")
 asked = sorted((fakes / "asked.txt").read_text().splitlines())
-check(asked == ["calendar events --from 2026-12-04 --to 2026-12-05", "calendar free --date 2026-12-04", "mail inbox --hours 24"], "the calendar for today and tomorrow, today's open time, and a day of the inbox", asked)
+check(asked == ["calendar events --from 2026-12-04 --to 2026-12-05", "calendar free --date 2026-12-04", "mail inbox --hours 24 --limit 400"], "the calendar for today and tomorrow, today's open time, and a day of the inbox", asked)
 spans = {(ln.split()[0], ln.split()[1]): (float(ln.split()[2]), float(ln.split()[3])) for ln in (fakes / "spans.txt").read_text().splitlines()}
 ce, ml = spans.get(("calendar", "events"), (0, 0)), spans.get(("mail", "inbox"), (0, 0))
 check(ml[0] < ce[1] and ce[0] < ml[1] and [r["status"] for r in rows] == ["read", "read"] and all(r["took"] >= 0.7 for r in rows),

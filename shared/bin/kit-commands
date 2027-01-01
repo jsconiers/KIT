@@ -60,6 +60,18 @@ run without asking.
   kit-commands loops [MODULE ...] [--json] [--root DIR]
       Kit's modules that load each other (1.9.13), your own with them: the smallest way round each loop, and the commands it reaches.
       With a module's name, what it loads, what loads it, and the commands it reaches. Read from the code; nothing is run.
+  kit-commands sweep [status | clocks | empty | readers | limits] [--all] [--json] [--root DIR]
+      Kit's code held against five habits that go wrong quietly (1.10.1): a program started and its exit code dropped, a local
+      time that doesn't say which of an autumn night's two hours it means, "none" when the truth is "couldn't be read", a file
+      taken apart where Kit has one reader for its kind, and a call to an outside system with no limit. Each place that's meant
+      to be so has its reason in shared/data/sweeps.json; a new one is named, with its line, and the exit code is 1.
+  kit-commands sweep calls | guards | before [--all] [--json] [--root DIR]
+      Three tables made from the code each time (1.10.1): each call to an outside system, with its limit, whether it tries again,
+      what asking twice would repeat and how a failure is told; each command that can send, delete, or touch money, beside what stops it; and what each
+      command writes down before it changes something. Nothing is run.
+  kit-commands reviews [--json] | reviews add "REVIEWER" --kind "KIND" --claimed N --held N [--part N] [--of VERSION] [--note "WHY"] [--write]
+      How often each reviewer of Kit's code was right (1.10.1): what each claimed beside what held up when it was tried, by kind of
+      fault. add keeps one more line of counts; without --write, what it would keep.
   kit-commands handbook [--yes] [--root DIR]
       KIT.md is read in every session (1.9.5): the parts that belong to one kind of work move to desks/PAGE.md, word for word, and
       KIT.md keeps an index of them. Without --yes, what would move and what it saves; with nothing to move, whether they agree.
@@ -71,6 +83,10 @@ run without asking.
       Kit's own code has called in --days (default 60), and hooks that are off, never have anything to say, or point at a
       program that's gone. For each it proposes keeping the old name as an alias for a grace period (--grace, 90 days) and
       then removing it. It changes nothing. In the first weekly review of each month (RETIRE_BRIEF).
+  kit-commands retire try NAME [--days 30] [--yes] | back NAME [--yes] | out NAME [--yes] | trials
+      A trial before anything goes (1.10.1): try switches the name off for a month; typing it says so, counts that it was wanted, and
+      tells you how to get it back. out takes it off only once its month is up, and updates leave it off. The program itself stays, so
+      back always works. A name Kit's own code, a scheduled job, or a hook of yours runs is refused. Without --yes, nothing changes.
 
 The registry is shared/commands.json; shared/kit_commands.py says what each field means. --root is the folder
 that holds shared/ (default: the one this command is in). Read only, except sync.
@@ -414,6 +430,80 @@ def cmd_needs(root, args):
     return 0
 
 
+def cmd_trial(argv):
+    """retire try|back|out NAME, and retire trials (1.10.1): a name switched off for a month, and taken off only after that."""
+    import datetime as dt
+    import kit_desk as desk
+    import kit_retire as kr
+    import kit_trialoff as off
+    usage = "kit-commands retire try NAME [--days 30] [--yes] | back NAME [--yes] | out NAME [--yes] | trials"
+    yes, days = desk.flag(argv, "--yes"), desk.opt(argv, "--days")
+    verb = argv.pop(0)
+    name = argv.pop(0) if argv and verb != "trials" else ""
+    desk.done(argv, usage)
+    kit, today = off.home_kit(), kit_day.today()
+    try:
+        now = off.state(kit)
+    except (OSError, ValueError) as e:
+        raise desk.Fail(f"the list of names switched off can't be read ({type(e).__name__}); nothing was changed")
+    if verb == "trials":
+        for n, r in sorted(now.items()):
+            times = desk.plural(len(r.get("tried", [])), "time")
+            print(f"{n}: " + (f"taken off on {r['out']}" if "out" in r else f"off until {r['until']}" + (", and its month is up" if r["until"] <= today.isoformat() else ""))
+                  + f"; asked for {times} since {r['since']}")
+        print("" if now else "No command is switched off.", end="" if now else "\n")
+        return 0
+    if not name:
+        raise desk.Fail("say which: " + usage)
+    name = name if name.startswith("kit-") or name in ("todo", "kit") else f"kit-{name}"
+    if verb == "back":
+        if name not in now and yes is False:
+            raise desk.Fail(f"{name} isn't switched off")
+        if not yes:
+            print(f"{name} would work again by its name. Nothing was changed; add --yes.")
+            return 0
+        print(f"{name} works again." if off.back(kit, name) else f"{name} is off the list. Its name isn't on your PATH, so there was none to put back.")
+        return 0
+    if off._program(kit, name) is None:
+        raise desk.Fail(f"no command {name}")
+    shared = kit / ".install/shared"
+    install = kit / ".install"
+    roots = [shared, install / "bin", install / "brief.d", install / "wrap.d", install / "life.d", install / "textback.d", install / "platform", kit / "agents", kit / "skills",
+             kit / "desks", kit / "KIT.md"]
+    calls = {p for p in kr.mentions([r for r in roots if r.name != "desks"], [name])[name]}
+    why = off.needed(kit, name, calls)
+    if why:
+        raise desk.Fail(f"{name} stays: {why}")
+    if verb == "try":
+        n = int(desk.number(days or "30", "--days", low=7, high=366, whole=True))
+        if name in now:
+            raise desk.Fail(off.say(name, now[name]))
+        until = (today + dt.timedelta(days=n)).isoformat()
+        if not yes:
+            print(f"{name} would be switched off until {until}: typing it says so, and counts that it was wanted. Its program stays, and nothing of Kit's calls it. "
+                  "Nothing was changed; add --yes.")
+            return 0
+        if not off.start(kit, name, today, n):
+            print(f"note: {name} isn't on your PATH by Kit's hand, so only `kit {name[4:]}` stops answering.")
+        print(off.say(name, off.state(kit)[name]))
+        return 0
+    row = now.get(name)
+    if not row:
+        raise desk.Fail(f"{name} hasn't had its trial: kit-commands retire try {name}")
+    if "out" in row:
+        raise desk.Fail(off.say(name, row))
+    if row["until"] > today.isoformat():
+        raise desk.Fail(f"{name}'s trial runs until {row['until']}; it's taken off only after that")
+    times = len(row.get("tried", []))
+    if not yes:
+        print(f"{name} was asked for {desk.plural(times, 'time')} since {row['since']}." + (" That says to keep it." if times else "")
+              + " Taken off, its name stays gone after updates too; its program stays, so it can come back. Nothing was changed; add --yes.")
+        return 0
+    off.out(kit, name, today)
+    print(off.say(name, off.state(kit)[name]))
+    return 0
+
+
 def cmd_retire(reg, root, args):
     import datetime as dt
     import kit_cmdusage as cu
@@ -435,10 +525,22 @@ def cmd_retire(reg, root, args):
         print(json.dumps(rep, indent=2))
         return 0
     same, idle, old = rep["same"], rep["idle"], rep["hooks"]
+    import kit_trialoff as off
+    try:
+        up = off.over(kit, today)
+    except (OSError, ValueError) as e:
+        up = {}
+        print(f"kit-commands: the list of names switched off can't be read ({type(e).__name__})", file=sys.stderr)
+    for n in up:
+        idle = [x for x in idle if x != n]
     if args.brief:
-        if not (idle or old):
+        if not (idle or old or up):
             return 0
         print("Commands and hooks nobody uses")
+        for n, r in sorted(up.items()):
+            times = len(r.get("tried", []))
+            print(f"- {n}'s trial is over: " + (f"you asked for it {times} time{'s' if times != 1 else ''}, so put it back (kit-commands retire back {n})" if times else
+                                                f"nobody asked for it (kit-commands retire out {n}, or back {n})"))
         if idle:
             print(f"- {len(idle)} command{'s' if len(idle) != 1 else ''} not called in {args.days} days: {', '.join(idle[:6])}"
                   + (", ..." if len(idle) > 6 else ""))
@@ -456,7 +558,9 @@ def cmd_retire(reg, root, args):
         print(f"Not called in {args.days} days, by you, a session, or Kit's own code ({len(idle)}):" if idle else
               f"Every command was called in the last {args.days} days, or Kit's own code calls it.")
         for n in idle:
-            print(f"  {n}: leave it working until {rep['until']} with a note that it's going, then remove it")
+            print(f"  {n}: switch it off for a month and see (kit-commands retire try {n})")
+    for n, r in sorted(up.items()):
+        print(f"{n}'s trial is over, and it was asked for {len(r.get('tried', []))} time(s): kit-commands retire out {n}, or back {n}")
     print(f"Hooks ({len(old)}):" if old else "Every hook has had something to say, and its program is there.")
     for h in old:
         print(f"  {h['hook']}: {h['why']}")
@@ -540,10 +644,22 @@ def main():
         import kit_desk
         import kit_leftbehind
         return kit_desk.call("kit-commands", kit_leftbehind.cmd, sys.argv[2:])
+    if sys.argv[1:2] == ["sweep"]:                             # 1.10.1
+        import kit_desk
+        import kit_codetables
+        import kit_sweeps
+        return kit_desk.call("kit-commands", (kit_codetables if sys.argv[2:3] and sys.argv[2] in kit_codetables.TABLES else kit_sweeps).cmd, sys.argv[2:])
+    if sys.argv[1:2] == ["reviews"]:                           # 1.10.1
+        import kit_desk
+        import kit_reviews
+        return kit_desk.call("kit-commands", kit_reviews.cmd, sys.argv[2:])
     if sys.argv[1:2] == ["loops"]:                             # 1.9.13
         import kit_desk
         import kit_loops
         return kit_desk.call("kit-commands", kit_loops.cmd, sys.argv[2:])
+    if sys.argv[1:2] == ["retire"] and sys.argv[2:3] and sys.argv[2] in ("try", "back", "out", "trials"):      # 1.10.1
+        import kit_desk
+        return kit_desk.call("kit-commands", cmd_trial, sys.argv[2:])
     if sys.argv[1:2] in (["examples"], ["slow"]):
         import kit_desk
         return kit_desk.call("kit-commands", cmd_examples if sys.argv[1] == "examples" else cmd_slow, sys.argv[2:])

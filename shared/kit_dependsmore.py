@@ -34,6 +34,7 @@ import pathlib
 import re
 
 import kit_depends as kdep
+import kit_read
 
 SUFFIXES = {".drawio", ".xml", ".vsdx"}
 FLOWS = re.compile(r"(?i)\b(?:feeds?|publish(?:es|ed)?|sends?|sent|push(?:es|ed)?|replicat\w+|streams?|exports?|forwards?|notif(?:y|ies)|emits?|ships?|syncs? to|synchroni[sz]es? to|backs? up to|"
@@ -320,10 +321,7 @@ def held(kit=None):
             v = str(r.get(f) or "").strip() if isinstance(r, dict) else ""
             if v:
                 out.setdefault(role_key(v), v)
-    try:
-        people = json.loads((pathlib.Path(kit or desk.kit()) / "feedback" / "skills.json").read_text(encoding="utf-8")).get("people") or []
-    except (OSError, ValueError, AttributeError):
-        people = []
+    people = kit_read.data((pathlib.Path(kit or desk.kit()) / "feedback" / "skills.json"), {}, what="so the people on it are missing here").get("people") or []
     for p in people if isinstance(people, list) else []:
         v = str(p.get("role") or "").strip() if isinstance(p, dict) else ""
         if v:

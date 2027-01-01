@@ -371,6 +371,19 @@ def combined(recs, limit=1500):
     return b[0][0] if b else ""
 
 
+def maybe(recs):
+    """Mark what may have gone (Messages never answered), so its next try says you may have it already (1.10.1)."""
+    sent = collections.Counter(json.dumps(r, sort_keys=True) for r in recs)
+    with _one_at_a_time():
+        rows = held()
+        for r in rows:
+            k = json.dumps(r, sort_keys=True)
+            if sent[k]:
+                sent[k] -= 1
+                r["maybe"] = True
+        kit_save.text(HELD, "".join(json.dumps(r) + "\n" for r in rows))
+
+
 def clear(recs):
     """Move what was sent to the released log, keeping anything held since."""
     RELEASED.parent.mkdir(parents=True, exist_ok=True)

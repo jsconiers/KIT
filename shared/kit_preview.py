@@ -197,12 +197,13 @@ def mirror(kit, to, changes=None, skipped=None):
 def readers(key, shared=None):
     import kit_needs
     out = []
-    for p in kit_producers.PRODUCERS:
-        if not p.run[0].startswith("kit-") or p.name in ("trials", "canaries", "retire"):
-            continue
-        got = kit_needs.needs(p.run[0], pathlib.Path(shared or SHARED))
-        if got and key in got["settings"]:
-            out.append(p.name)
+    with kit_needs.still():
+        for p in kit_producers.PRODUCERS:
+            if not p.run[0].startswith("kit-") or p.name in ("trials", "canaries", "retire"):
+                continue
+            got = kit_needs.needs(p.run[0], pathlib.Path(shared or SHARED))
+            if got and key in got["settings"]:
+                out.append(p.name)
     return out
 
 

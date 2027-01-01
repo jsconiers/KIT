@@ -42,6 +42,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
 import kit_radar as kr  # noqa: E402
 import kit_day  # noqa: E402
+import kit_read  # noqa: E402
 import kit_save  # noqa: E402
 
 PROG = "kit-depradar"
@@ -103,16 +104,16 @@ def names_for(product, radar):
     names = {product}
     names.update(ALIASES.get(product.lower(), []))
     try:
-        extra = json.loads((radar / "aliases.json").read_text(encoding="utf-8"))
+        extra = kit_read.data(radar / "aliases.json", {}, what="so the other names of your products aren't known here")
         for k, v in (extra or {}).items():
             if k.lower() == product.lower() and isinstance(v, list):
                 names.update(str(x) for x in v if str(x).strip())
-    except (OSError, ValueError, AttributeError):
+    except (ValueError, AttributeError):
         pass
     try:
-        osal = json.loads((radar / "os-aliases.json").read_text(encoding="utf-8"))
+        osal = kit_read.data(radar / "os-aliases.json", {}, what="so the other names of your systems aren't known here")
         names.update(k for k, v in (osal or {}).items() if str(v).lower() == product.lower())
-    except (OSError, ValueError, AttributeError):
+    except (ValueError, AttributeError):
         pass
     return sorted({n.strip() for n in names if n and n.strip()}, key=lambda n: -len(n))
 

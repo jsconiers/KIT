@@ -36,6 +36,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_read  # noqa: E402
 import kit_save  # noqa: E402
 import kit_records as kr  # noqa: E402
 import kit_teamviews as tv  # noqa: E402
@@ -66,17 +67,15 @@ digest = tv.lesson_digest
 
 
 def load_state():
-    try:
-        s = json.loads(STATE.read_text(encoding="utf-8"))
-        if isinstance(s, dict) and isinstance(s.get("decisions"), dict):
-            return s
-    except (OSError, ValueError):
-        pass
+    s = kit_read.data(STATE, {}, what="so lessons you've already decided on show as new", kit=kt.KIT)
+    if isinstance(s.get("decisions"), dict):
+        return s
     return {"decisions": {}}
 
 
 def save_state(s):
     STATE.parent.mkdir(parents=True, exist_ok=True)
+    kit_read.keep(STATE, kt.KIT)                     # a damaged one is kept beside the new one (1.10.1)
     kit_save.text(STATE, json.dumps(s, indent=1, ensure_ascii=False) + "\n", 0o600)
 
 

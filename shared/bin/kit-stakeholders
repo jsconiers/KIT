@@ -59,6 +59,7 @@ import sys
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_logs  # noqa: E402
+import kit_read  # noqa: E402
 import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_save  # noqa: E402
@@ -847,10 +848,7 @@ def prep(root, role, only=None):
             on_them.append({"what": f"waiting on: {title}", "due": "",
                             "since": kd.parse_date(m.group(1)) if m else None})
     # handoffs to them
-    try:
-        handed = json.loads(kd.read(kd.KIT / "handoffs/work.json") or "{}").get("handoffs") or []
-    except (ValueError, AttributeError):
-        handed = []
+    handed = kit_read.data(kd.KIT / "handoffs/work.json", {}, what="so what you handed off is missing here").get("handoffs") or []
     for h in handed:
         if isinstance(h, dict) and h.get("status") not in ("done", "dropped") and names_role(h.get("to", ""), role, canon):
             by = kd.parse_date(h.get("by", ""))

@@ -13,6 +13,8 @@ import pathlib
 import re
 import statistics
 
+from kit_attempts import STAMP, apart, parse_when, stamped  # noqa: F401 - the log's times are read there; others take parse_when from here
+
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 LOGS = KIT / ".install/logs"
@@ -21,30 +23,9 @@ OUT = KIT / "briefs/reliability.json"
 MODES = ("morning", "weekly", "worklist", "eod", "open", "journal")
 
 
-# run.sh stamps lines with `date` ("Mon Oct 19 07:30:06 EDT 2026"); run.ps1 with Get-Date, which in
-# the en-US culture gives "10/19/2026 07:30:06" (or "10/19/2026 7:30:06 AM").
-STAMP = re.compile(r"^== (\w{3} \w{3} +\d+ \d\d:\d\d:\d\d \S+ \d{4}"
-                   r"|\d{1,2}/\d{1,2}/\d{4} \d{1,2}:\d\d:\d\d(?: [AP]M)?) (.*)$")
-
-
 def setting(key, default):
     import kit_runconfig                      # Kit's one reader of its settings (1.9.7)
     return kit_runconfig.at(CONFIG, key, default, env=False)
-
-
-def parse_when(text):
-    # "Mon Oct 19 07:30:06 EDT 2026": drop the zone name, which strptime can't read reliably.
-    parts = text.split()
-    try:
-        return dt.datetime.strptime(" ".join(parts[:4] + parts[5:6]), "%a %b %d %H:%M:%S %Y")
-    except (ValueError, IndexError):
-        pass
-    for f in ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y %I:%M:%S %p"):   # run.ps1's Get-Date (en-US)
-        try:
-            return dt.datetime.strptime(text.strip(), f)
-        except ValueError:
-            continue
-    return None
 
 
 def scheduled_runs(since):
@@ -62,7 +43,7 @@ def scheduled_runs(since):
         for line in log.read_text(errors="ignore", encoding="utf-8").splitlines():
             m = STAMP.match(line)
             if m:
-                when, rest = parse_when(m.group(1)), m.group(2)
+                when, rest = stamped(m.group(1)), m.group(2)
                 s = re.match(r"start (\w+)", rest)
                 if s and s.group(1) in MODES:
                     started[s.group(1)] = when
@@ -172,7 +153,7 @@ def window(runs, skips, cost, start, end):
         s["timeout"] += r["timeout"]
         s["retried"] += r["retried"]
         if r["start"] and r["end"]:
-            s["durations"].append((r["end"] - r["start"]).total_seconds())
+            s["durations"].append(apart(r["start"], r["end"]))      # by the zone each line names: clocks that went back made a run minus 40 minutes (1.10.1)
     for k in skips:
         if k["when"] and start <= k["when"] < end:
             stats.setdefault(k["mode"], {"runs": 0, "success": 0, "failure": 0, "degraded": 0, "timeout": 0,

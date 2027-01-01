@@ -129,8 +129,8 @@ def build(a):
     bp = mkt / BUILDS
     try:
         builds = json.loads(bp.read_text(encoding="utf-8-sig")) if bp.exists() else {}
-    except ValueError:
-        builds = {}
+    except ValueError:                                # the list of what each plugin here was built from: written over, the others' would be lost
+        sys.exit(f"kit-plugin: {bp} can't be read, so nothing was built. Put it back from git, or move it aside and build each plugin here again")
     if final.exists() and not getattr(a, "force", False):
         extra = foreign_files(final, builds.get(name) or {})
         if extra:

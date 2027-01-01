@@ -69,6 +69,10 @@ What a rule of your own would have done (1.9.8). It reviews the trades you made;
         ("not on Fridays", "not on trend days"). --brief is one line for the morning checklist, and nothing when none does.
         It never says what to trade
 
+  kit-tradeinsights rule breaks [N | "RULE"] [--days 90 | --month YYYY-MM | --from D --to D] [--by-close] [--json]
+        a rule by the hour it breaks (1.10.1): each written rule, or the one you name, with the trades that broke it by the hour
+        they were opened and by what came just before (a win, a loss, a larger trade), each beside all the trades of that kind
+
 When each trade opened (1.9.9), so a rule about entries can be judged. Read only at the broker's end: Kit places no orders.
 
   kit-tradeinsights opens [--days 90 | --month YYYY-MM | --from D --to D]
@@ -617,6 +621,10 @@ def main(argv):
         import kit_desk
         import kit_tradewritten
         return kit_desk.call(PROG, lambda a: (kit_tradewritten.cmd_tracked if argv[1] == "tracked" else kit_tradewritten.cmd_today)(sys.modules[__name__], a), argv[2:])
+    if argv[:2] == ["rule", "breaks"]:                    # 1.10.1: when each rule breaks, by the hour and by the trade before
+        import kit_desk
+        import kit_rulebreaks
+        return kit_desk.call(PROG, lambda a: kit_rulebreaks.cmd(sys.modules[__name__], a), argv[2:])
     if argv and argv[0] == "rule":                        # 1.9.8: one of your own rules, run over the days you've already traded
         import kit_desk
         import kit_traderule

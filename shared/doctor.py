@@ -718,9 +718,11 @@ def check_version():
     """Installed Kit version, and whether the install matches the repo clone's commit."""
     import json as _json
     try:
-        v = _json.loads((KIT / ".install/VERSION.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        add("warn", "Kit version", "not recorded yet (rerun the installer)")
+        v = dict(_json.loads((KIT / ".install/VERSION.json").read_text(encoding="utf-8-sig")))
+    except (OSError, ValueError, TypeError):
+        import kit_attempts
+        broken = kit_attempts.fault(KIT)
+        add("warn", "Kit version", f"{broken} (the next install keeps it aside and starts a new one)" if broken else "not recorded yet (rerun the installer)")
         return
     label = f"{v.get('version')} ({(v.get('commit') or 'unknown')[:7]}), installed {v.get('installed')}"
     repo = pathlib.Path(os.environ.get("KIT_REPO", HOME / "KIT")).expanduser()

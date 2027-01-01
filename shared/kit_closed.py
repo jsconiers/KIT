@@ -16,6 +16,7 @@ question and the opening are now one step:
                                      model): Kit's own list for that reader, and the ones you've declared private or care
   why(path, reader, kit=None)        why PATH is closed to that reader, or "". Links are followed first, and capitals don't open a door
   folder_of(path, reader, kit=None)  the closed folder it's in, by name, or ""; inside(path, kit) is the path within Kit's folder
+  finder(reader, kit=None)           folder_of for a long list: a function asked with each real path
   check(path, reader, kit=None)      the real path to open, or Closed (a PermissionError)
   read_text(path, reader, ...), read_bytes(path, reader, ...)
                                      check and read as one step, so what was checked is what's read
@@ -48,6 +49,7 @@ TO_MODELS = tuple(f for f in FOLDERS if f not in MODELS_MAY) + MODELS_NEVER
 READERS = {"text": FOLDERS, "chat": FOLDERS, "model": TO_MODELS}
 AUDIENCES = ("work", "mixed", "personal", "church", "care", "kit", "private")     # who a folder you declare is for (kit-privacy)
 WORDS = {"text": "texts", "chat": "a chat", "model": "other models"}
+_DECLARED = {}                                # a declaration file -> (its stamp, the folders in it): read again only when it has changed (1.10.1)
 _HELD = {}                                    # reader -> (the Kit folder, the folders left out)
 
 
@@ -68,8 +70,15 @@ def declared(kit=None):
     lists (1.9.1). A declaration file that can't be read could have named any folder, so until it's fixed every folder counts."""
     kit = _kit(kit)
     p = kit / ".install" / "privacy.json"
-    if not p.exists():
+    try:
+        st = p.stat()
+    except FileNotFoundError:
         return ()
+    except OSError:
+        st = None                                 # it may be there: read on, and count every folder if it can't be
+    stamp = st and (st.st_mtime_ns, st.st_size, st.st_ino)
+    if stamp and _DECLARED.get(str(p), ("",))[0] == stamp:
+        return _DECLARED[str(p)][1]
     try:
         got = json.loads(p.read_text(encoding="utf-8-sig"))["folders"]
         if not all(d["audience"] in AUDIENCES for d in got.values()):
@@ -80,7 +89,11 @@ def declared(kit=None):
             names = [d.name for d in kit.iterdir() if d.is_dir()]
         except OSError:
             names = []
-    return tuple(sorted(n for n in names if n))
+        return tuple(sorted(n for n in names if n))      # never kept: the next one to ask looks again
+    names = tuple(sorted(n for n in names if n))
+    if stamp:
+        _DECLARED[str(p)] = (stamp, names)
+    return names
 
 
 def closed_to(listed, kit=None):
@@ -119,6 +132,13 @@ def _behind(real, doors):
 def folder_of(path, reader, kit=None):
     """The closed folder PATH is in for that reader, by its name on Kit's list, or ""."""
     return _behind(_real(path), _doors(reader, kit))
+
+
+def finder(reader, kit=None):
+    """folder_of for many files in one go (1.10.1): the closed folders are found once, and what it gives is asked with a real path, its
+    links already followed."""
+    doors = _doors(reader, kit)
+    return lambda real: _behind(real, doors)
 
 
 def inside(path, kit=None):

@@ -412,6 +412,11 @@ BRIEF_REUSE="on"
 # to the model, as before.
 BRIEF_AHEAD="on"
 AHEAD_SECONDS=""
+# One reading for the brief (1.10.1). Kit gathers what the morning brief reads (the open to-dos, its sections, the calendar, the inbox
+# and the queue hygiene report) into briefs/ahead/reading-1.md, so the model opens one or two files instead of thirty. "off" leaves it
+# to open each itself. BRIEF_WORDS is the length the brief is asked to keep to (2000 when empty, 0 for no limit); the log says when it ran over.
+BRIEF_PACK="on"
+BRIEF_WORDS=""
 
 # End-of-day wrap (run.sh eod, Monday to Thursday 17:30 and Friday 15:30 when its launchd job is
 # installed; on Windows run.ps1 eod, the "Kit End of Day" task): "on" or "off". kit-wrap writes it from Kit's files with no model call: what got done today,

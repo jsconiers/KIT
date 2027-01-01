@@ -60,7 +60,7 @@ machine yet.
   lost their permissions, then doctor.py, whose connector guard check runs the installed hooks in Git
   Bash), the command shims, and the Python suites the workflow lists, `tests/test_kit_hook.py` among them.
 - **Tested elsewhere:** `run.ps1`'s logic under PowerShell 7 against a fake claude
-  (`tests/test_runps1.sh`), and the Outlook Tasks sync over a fake COM layer (`tests/test_sync_core.sh`).
+  (`tests/test_runps1*.sh`), and the Outlook Tasks sync over a fake COM layer (`tests/test_sync_core.sh`).
 - **Not yet run on a real Windows machine:** the Outlook COM adapters (mail, calendar, Outlook Tasks),
   which carry an "UNTESTED" banner and a `## Manual test` section; registering and running the Task
   Scheduler tasks; `preflight.ps1`; and `uninstall.ps1`. Every script parses in CI.
@@ -93,7 +93,7 @@ machine yet.
 - `run.ps1` checks that the API is reachable before the model run (`CONNECTION_CHECK`,
   `CONNECTION_WAIT`): when it isn't, it waits up to 5 minutes, then skips the model run and logs the
   run as failed, as `run.sh` does. It checks `CONNECTION_URL`, else `ANTHROPIC_BASE_URL`, else the API,
-  through `HTTPS_PROXY` (with `NO_PROXY`) or the system proxy; tested under PowerShell 7 (`tests/test_runps1.sh`).
+  through `HTTPS_PROXY` (with `NO_PROXY`) or the system proxy; tested under PowerShell 7 (`tests/test_runps1*.sh`).
 - Long-lived login: the Mac reads a `claude setup-token` token from the Keychain. On Windows, set the
   user environment variable instead (`setx CLAUDE_CODE_OAUTH_TOKEN "<token>"`); scheduled tasks
   inherit it. Treat it like a password.

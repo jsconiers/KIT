@@ -15,6 +15,9 @@ have come from, two PDFs, or any two of .pdf, .docx, .pptx, .md, and .txt.
                                          this form and last year's (1.9.7): the fields added or gone, the instructions
                                          that changed, and what it asks you to attach, set against what you have, before
                                          last year's answers are used again
+  kit-pdfdiff clauses NEW EARLIER [EARLIER ...] [--all]
+                                         a new publishing or speaking agreement beside your earlier ones, clause by clause (1.10.1):
+                                         what's new, missing, or changed, the numbers first. It gives no legal advice
 
 Sections are paired by their headings with the numbers left out, so Word's automatic numbering (printed in the PDF,
 not held in the .docx text) isn't a difference, and a PDF heading without a number is still found when the other
@@ -75,6 +78,10 @@ def main(argv=None):
         import kit_desk
         import kit_formdiff
         return kit_desk.call(PROG, kit_formdiff.cmd, argv[1:])
+    if argv[:1] == ["clauses"]:               # 1.10.1: a new agreement and the earlier ones
+        import kit_clauses
+        import kit_desk
+        return kit_desk.call(PROG, kit_clauses.cmd, argv[1:])
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("a", help="the older or reference copy")
     ap.add_argument("b", help="the newer copy, or the one to check")

@@ -120,7 +120,7 @@ def write(path, text, private=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     if private:
         os.chmod(path.parent, 0o700)
-        for top in (ROYAL, READERS, BLURBS, FREEZE, DIR / "signing", DIR / "sales", DIR / "audio", DIR / "editions", DIR / "proofs", DIR / "style" / "checks"):
+        for top in (ROYAL, READERS, BLURBS, FREEZE, DIR / "signing", DIR / "sales", DIR / "audio", DIR / "editions", DIR / "proofs", DIR / "style" / "checks", DIR / "glossary", DIR / "samples"):
             if (path.parent == top or top in path.parent.parents) and not (top / ".gitignore").exists():
                 # Keeps the royalties, the reader team, and the endorsements out of Kit's folder history, whatever
                 # the folder's own .gitignore says.

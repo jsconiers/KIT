@@ -58,6 +58,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_save  # noqa: E402
+import kit_read  # noqa: E402
 import kit_daily as kd  # noqa: E402
 import kit_untrusted  # noqa: E402  (outside text, marked for the handoff brief)
 # what counts as leave on a calendar, in a module other commands can call (1.9.8)
@@ -425,10 +426,7 @@ def _handoffs(lo, hi, t):
     due a check-in."""
     settled, follow = [], []
     for side in ("work", "church", "personal"):
-        try:
-            rows = json.loads((kd.KIT / "handoffs" / f"{side}.json").read_text(encoding="utf-8")).get("handoffs") or []
-        except (OSError, ValueError, AttributeError):
-            continue
+        rows = kit_read.data(kd.KIT / "handoffs" / f"{side}.json", {}, what="so its handoffs are missing here").get("handoffs") or []
         for h in rows:
             row = {"id": h.get("id", ""), "what": kd.clip(h.get("what", ""), 100), "to": h.get("to", ""), "side": side,
                    "by": kd.parse_date(str(h.get("by") or "")), "status": h.get("status", "open")}

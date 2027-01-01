@@ -309,11 +309,42 @@ clear_unsent() { rm -f "briefs/unsent-$MODE.txt" "briefs/unsent-$MODE-work.txt" 
                        "briefs/unsent-$MODE.receipt.json"; }   # deliver.py removes the job itself once every side went
 # deliver.py's exit 3: one side went and another didn't, or a side may have gone and needs checking (1.8.41). The run
 # is done (running it again would send what went a second time), and what didn't go is kept for kit-replay --resend
-# (1.8.26), in its delivery job.
-part_delivered() {
-  [ -z "$TEST" ] && touch "$DONE"
-  keep_unsent "$1"
-  echo "== delivered in part, or a side needs checking; what didn't go is kept for kit-replay --resend" >> "$LOG"
+# (1.8.26), in its delivery job. kit_runner.py says so for both runners (1.10.1); own_send and own_sent are the same rules, for
+# when it can't be asked.
+own_send() {
+  local said="$(cat "$TEXT" 2>/dev/null)"
+  if [ "$said" = "MARKET CLOSED" ] || [ "$said" = "NO TEXT" ]; then ANSWER=(do none say "$said: no delivery" step none detail "$said" done yes)
+  elif [ -s "$TEXT" ]; then ANSWER=(do text)
+  else
+    ANSWER=(do notice say "sent failure notice" step none detail "no text, so a failure notice went instead" done no)
+    if [ -n "$TIMED_OUT" ]; then said="hit its $((TIMEOUT / 60))-minute limit and stopped before writing anything. Raise $TIMEOUT_KEY in the config if it keeps happening."
+    else said="didn't finish (rc=$rc)."; fi
+    ANSWER[notice]="Kit's $MODE run $said Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log"
+  fi
+}
+own_sent() {
+  case "$1" in
+    0) ANSWER=(done yes keep no say "delivered" step delivered detail "") ;;
+    3) ANSWER=(done yes keep yes say "delivered in part, or a side needs checking; what didn't go is kept for kit-replay --resend" step failed
+               detail "delivered in part; the side that didn't go is kept in briefs/unsent-$MODE.txt") ;;
+    *) ANSWER=(done no keep yes say "delivery failed" step failed detail "kept in briefs/unsent-$MODE.txt") ;;
+  esac
+}
+send_known() {   # an answer that can be true: a text goes only when there is one, and a notice has words
+  case "${ANSWER[do]}" in
+    text) [ -s "$TEXT" ] && return 0 ;;
+    none) [[ "${ANSWER[detail]}" = ("MARKET CLOSED"|"NO TEXT") ]] && return 0 ;;
+    notice) [ -n "${ANSWER[notice]}" ] && [ "${ANSWER[done]}" = "no" ] && return 0 ;;
+  esac
+  own_rules send "an answer that can't be true"
+}
+sent_known() {   # a text that didn't go is never thrown away, and one that went never goes again
+  case "$1" in
+    0) [ "${ANSWER[done]}${ANSWER[keep]}" = "yesno" ] && return 0 ;;
+    3) [ "${ANSWER[done]}${ANSWER[keep]}" = "yesyes" ] && return 0 ;;
+    *) [ "${ANSWER[done]}${ANSWER[keep]}" = "noyes" ] && return 0 ;;
+  esac
+  own_rules sent "an answer that can't be true"
 }
 
 cd "$KIT" || exit 1
@@ -425,16 +456,10 @@ if [ "$MODE" = "eod" ] && [ "${EOD_MODEL:-off}" != "on" ] && [ -f "$KIT/.install
   rc=$?
   if [ "$rc" -eq 0 ] && [ -s "$TEXT" ]; then
     deliver "$TEXT" >> "$LOG" 2>&1; drc=$?
-    if [ "$drc" -eq 0 ]; then
-      [ -z "$TEST" ] && touch "$DONE"
-      clear_unsent
-      echo "== delivered" >> "$LOG"
-    elif [ "$drc" -eq 3 ]; then
-      part_delivered "$TEXT"
-    else
-      keep_unsent "$TEXT"
-      echo "== delivery failed" >> "$LOG"
-    fi
+    if ! { decide sent --mode "$MODE" --code "$drc" && sent_known "$drc"; }; then own_sent "$drc"; fi
+    [ "${ANSWER[keep]}" = "yes" ] && keep_unsent "$TEXT" || clear_unsent
+    [ "${ANSWER[done]}" = "yes" ] && [ -z "$TEST" ] && touch "$DONE"
+    echo "== ${ANSWER[say]}" >> "$LOG"
   else
     [ "$rc" -eq 0 ] && rc=1
     echo "Kit's end-of-day wrap didn't finish (rc=$rc). Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
@@ -616,36 +641,21 @@ finish() {
     fi
   fi
 
-  QUIET=$(cat "$TEXT" 2>/dev/null)
-  if [ "$QUIET" = "MARKET CLOSED" ] || [ "$QUIET" = "NO TEXT" ]; then
-    echo "== $QUIET: no delivery" >> "$LOG"
-    step_rec delivery none "$QUIET"
-    [ -z "$TEST" ] && touch "$DONE"
-  elif [ -s "$TEXT" ]; then
+  # What goes out, and what the sender's answer means (1.10.1; kit_runner.py send and sent).
+  local sa=(--mode "$MODE" --code "$rc" --limit "${TIMEOUT:-0}" --key "${TIMEOUT_KEY:-RUN_TIMEOUT}" --log "~/Claude/Agents/kit/.install/logs/$TODAY.log")
+  [ -n "$TIMED_OUT" ] && sa+=(--timed-out)
+  if ! { decide send "${sa[@]}" "$TEXT" && send_known; }; then own_send; fi
+  if [ "${ANSWER[do]}" = "text" ]; then
     deliver "$TEXT" >> "$LOG" 2>&1; drc=$?
-    if [ "$drc" -eq 0 ]; then
-      [ -z "$TEST" ] && touch "$DONE"
-      clear_unsent
-      echo "== delivered" >> "$LOG"
-      step_rec delivery delivered
-    elif [ "$drc" -eq 3 ]; then
-      part_delivered "$TEXT"
-      step_rec delivery failed "delivered in part; the side that didn't go is kept in briefs/unsent-$MODE.txt"
-    else
-      keep_unsent "$TEXT"
-      echo "== delivery failed" >> "$LOG"
-      step_rec delivery failed "kept in briefs/unsent-$MODE.txt"
-    fi
-  else
-    step_rec delivery none "no text, so a failure notice went instead"
-    if [ -n "$TIMED_OUT" ]; then
-      echo "Kit's $MODE run hit its $((TIMEOUT / 60))-minute limit and stopped before writing anything. Raise $TIMEOUT_KEY in the config if it keeps happening. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
-    else
-      echo "Kit's $MODE run didn't finish (rc=$rc). Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
-    fi
+    if ! { decide sent --mode "$MODE" --code "$drc" && sent_known "$drc"; }; then own_sent "$drc"; fi
+    [ "${ANSWER[keep]}" = "yes" ] && keep_unsent "$TEXT" || clear_unsent
+  elif [ "${ANSWER[do]}" = "notice" ]; then
+    print -r -- "${ANSWER[notice]}" > "$LOGDIR/failure-$MODE.txt"
     deliver "$LOGDIR/failure-$MODE.txt" nobrief >> "$LOG" 2>&1
-    echo "== sent failure notice" >> "$LOG"
   fi
+  [ "${ANSWER[done]}" = "yes" ] && [ -z "$TEST" ] && touch "$DONE"
+  echo "== ${ANSWER[say]}" >> "$LOG"
+  step_rec delivery "${ANSWER[step]}" ${ANSWER[detail]:+"${ANSWER[detail]}"}
 
   # The quiet-day state moves only with a brief that went (1.8.27): kit-quietday check saved today's state as a
   # candidate, and a run that failed or was canceled leaves the next brief comparing with the last one that went.
@@ -718,7 +728,7 @@ SHARES=$(cat "$KIT/.install/run-shares" "$SHAREDIR/run-shares" 2>/dev/null | awk
 SHARES="${${=SHARES}:-all}"; [ "${RUN_TOGETHER:-on}" = "off" ] && SHARES="all"
 LOCKGUARD="$LOGDIR/.run.lock.guard"
 LOCKTOKEN="$$.$(date +%s).$RANDOM"
-waited=0; OWN_LOCK=""; LOCK_REASON=""; HMODE=""; got=1
+waited=0; OWN_LOCK=""; LOCK_REASON=""; HMODE=""; NOTHING=""; got=1
 zmodload zsh/system 2>/dev/null && zsystem supports flock 2>/dev/null && LOCK_GUARD_OK=1 || LOCK_GUARD_OK=""
 [ -n "${KIT_TEST_NO_ZSYSTEM:-}" ] && LOCK_GUARD_OK=""   # tests: act as a zsh that can't load zsh/system
 lock_stale() {
@@ -757,7 +767,26 @@ lock_shared() {   # does the lock at $LOCKDIR share anything with this run?
   for s in ${=SHARES}; do [[ "${theirs[(r)$s]}" = "$s" ]] && return 0; done
   return 1
 }
-lock_take() {   # under the guard: take a lock if no run going shares anything with this one, filled in before the guard is let go
+lock_known() {   # an answer that can be true: names of locks and nothing else, since what it says to clear is removed
+  local d
+  [[ "${ANSWER[do]}" = (take|wait|nothing) ]] && [ -n "${ANSWER[shares]}" ] && [[ "${ANSWER[lock]}" =~ '^\.run\.lock(\.[A-Za-z0-9_-]+)?$' ]] || return 1
+  for d in ${=ANSWER[clear]}; do [[ "$d" =~ '^\.run\.lock(\.[A-Za-z0-9_-]+)?$' ]] && [ -d "$LOGDIR/$d" ] || return 1; done
+  [ "${ANSWER[do]}" != "wait" ] || [ -d "$LOGDIR/${ANSWER[lock]}" ]
+}
+lock_take() {   # under the guard: take a lock if no run going shares anything with this one (kit_runner.py lock, 1.10.1)
+  local d
+  if decide lock --kit "$KIT" --file "$SHAREDIR/config" --mode "$MODE" --now "$(date +%Y-%m-%dT%H:%M:%S)" --limit "${RUN_LOCK_STALE:-10800}" --pid "$$" ${TEST:+--test}; then
+    if lock_known; then
+      for d in ${=ANSWER[clear]}; do rm -rf "$LOGDIR/$d" || return 1; done
+      LOCKDIR="$LOGDIR/${ANSWER[lock]}"; SHARES="${ANSWER[shares]}"
+      case "${ANSWER[do]}" in wait) return 1 ;; nothing) NOTHING="${ANSWER[say]}"; return 0 ;; esac
+      lock_fill; return
+    fi
+    own_rules lock "a lock it doesn't know"
+  fi
+  own_take
+}
+own_take() {   # 1.10.0's rules
   local d mine="$LOGDIR/.run.lock"
   for d in "$LOGDIR"/.run.lock(N/) "$LOGDIR"/.run.lock.*(N/); do
     LOCKDIR="$d"
@@ -766,6 +795,9 @@ lock_take() {   # under the guard: take a lock if no run going shares anything w
     [ "$d" = "$LOGDIR/.run.lock" ] && mine="$LOGDIR/.run.lock.$MODE"
   done
   LOCKDIR="$mine"
+  lock_fill
+}
+lock_fill() {   # filled in before the guard is let go
   mkdir "$LOCKDIR" 2>/dev/null || return 1
   print -r -- "$SHARES" > "$LOCKDIR/shares"
   print -r -- "$LOCKTOKEN" > "$LOCKDIR/token"; echo $$ > "$LOCKDIR/pid"; print -r -- "$MODE" > "$LOCKDIR/mode"
@@ -780,6 +812,7 @@ lock_release() {   # under the guard: remove the lock only while it's this run's
 }
 while [ -n "$LOCK_GUARD_OK" ]; do
   guarded lock_take; got=$?
+  if [ "$got" -eq 0 ] && [ -n "$NOTHING" ]; then echo "== $(date) $MODE: $NOTHING" >> "$LOG"; exit 0; fi
   if [ "$got" -eq 0 ]; then OWN_LOCK=1; break; fi
   HMODE=$(cat "$LOCKDIR/mode" 2>/dev/null)
   if [ "$waited" -ge "${RUN_LOCK_WAIT:-1800}" ]; then
@@ -886,22 +919,24 @@ if [ -n "$RESEND" ]; then
   [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
   exit 0
 fi
-if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
+# The runner's own steps before the model, each a function here, in the order kit_runner.py first gives both runners (1.10.1): Outlook, the
+# calendar's copy, the health check, the audit, the connectors, the alerts, the dates and renewals, your hooks, and Kit's own sections.
+first_outlook() {
   # Outlook self-recovery: check Outlook answers, calendar included, retrying if it's slow. It never starts
   # Outlook; with OUTLOOK_RECOVER="restart" (the owner's opt-in) it restarts a hung Outlook, at most once a
   # day (see kit-outlook --help). If it still doesn't answer, the brief marks calendar and mail stale.
-  OUTLOOK_STATUS=""
-  if [ "${OUTLOOK_CHECK:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-outlook" ]; then
+  if [ -f "$KIT/.install/shared/bin/kit-outlook" ]; then
     python3 "$KIT/.install/shared/bin/kit-outlook" check --retry --recover --write briefs/outlook.txt >> "$LOG" 2>&1
     OUTLOOK_STATUS=$(cut -d' ' -f1 briefs/outlook.txt 2>/dev/null)
     echo "== $(date) Outlook check: $(cat briefs/outlook.txt 2>/dev/null)" >> "$LOG"
     rec_outlook
   fi
+}
+first_calendar() {
   # Calendar cache (CALENDAR_CACHE, default on): while the calendar answers, keep a copy for the mornings it
   # doesn't (kit-calcache; .install/cache/, owner-only, 14 days). When Outlook is hung, the cached events
   # go to the model run (and kit-degraded) labelled "may be stale" instead of no calendar.
-  rm -f briefs/calendar-cache.txt
-  if [ "${CALENDAR_CACHE:-on}" != "off" ] && [ -f "$KIT/.install/shared/bin/kit-calcache" ]; then
+  if [ -f "$KIT/.install/shared/bin/kit-calcache" ]; then
     case "$OUTLOOK_STATUS" in
       not-responding|hung|blocked|error)
         python3 "$KIT/.install/shared/bin/kit-calcache" brief > briefs/calendar-cache.txt 2>> "$LOG"
@@ -913,35 +948,9 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
           python3 "$KIT/.install/shared/bin/kit-calcache" save >> "$LOG" 2>&1 ;;
     esac
   fi
-  run_health
-  run_audit
-fi
-# Connector health (morning only): kit-connect test, with no read call and so no model cost, gives
-# one PASS/FAIL line per server for the top of the brief. It's time-limited (CONNECTOR_CHECK_TIMEOUT,
-# default 120 s) and never fails the run; CONNECTOR_CHECK="off" skips it. It keeps a history
-# (briefs/connectors-history.jsonl), and when a server fails CONNECTOR_FAIL_STREAK mornings running
-# (default 2) it adds one [work] queue item for the owner and raises the dashboard's connector-outage
-# banner (briefs/connectors-alerts.json); a passing check clears it.
-CONNECT_LINE=""
-if [ "$MODE" = "morning" ] && [ "${CONNECTOR_CHECK:-on}" != "off" ] && [ -f "$SHAREDIR/connector_health.py" ]; then
-  run_connectors
-fi
-# Open run and cost alerts for the top of the morning brief and the weekly review (recomputed now).
-ALERT_LINES=""
-if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
-  run_alerts --out briefs/alerts.txt
-  ALERT_LINES=$(cat briefs/alerts.txt 2>/dev/null)
-fi
-# Dates, renewals, and your own brief hooks, for their sections of the brief and the review: no model
-# call. The morning run (not a test) also adds a to-do for each date or renewal that needs one.
-if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
-  rm -f briefs/dates.txt briefs/renewals.txt briefs/renewals-missing.txt briefs/extra-*.txt(N)
-  QUEUE_FLAG=()
-  [ "$MODE" = "morning" ] && [ -z "$TEST" ] && QUEUE_FLAG=(--queue)
-  run_dates "${QUEUE_FLAG[@]}"
-  run_renewals "${QUEUE_FLAG[@]}"
-  [ "$MODE" = "weekly" ] && [ -f "$KIT/expiry.json" ] && [ -f "$KIT/.install/shared/bin/kit-expiry" ] \
-    && python3 "$KIT/.install/shared/bin/kit-expiry" missing > briefs/renewals-missing.txt 2>> "$LOG"
+}
+first_hooks() {
+  local hook hrc out f
   # What each hook did goes to briefs/sections-MODE.tsv (1.8.29), so the brief can say why a section is missing.
   # kit-hooks (1.8.42) runs them and times each one (start-up, run time, outcome) so a hook that keeps running over
   # can run on its own while the brief keeps its last good result; the loop below is the same run without it.
@@ -962,12 +971,66 @@ if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
     elif [ ! -s "$out" ]; then rm -f "$out"; printf '%s\tempty\t\n' "${hook:t}" >> "briefs/sections-$MODE.tsv"
     else printf '%s\tok\t\n' "${hook:t}" >> "briefs/sections-$MODE.tsv"; fi
   done
+}
+first_sections() {
   # Kit's own sections after your hooks: connectors that lapsed, home upkeep, reviews not ready, decisions due a look back,
   # new tools held, and the rest, each on by its own setting. One table for the Mac and Windows since 1.9.0
   # (shared/kit_producers.py; kit-settings desks lists it). No model call. Each has its own time limit, and one that fails
   # is logged and left out.
   python3 "$KIT/.install/shared/bin/kit-briefprep" sections "$MODE" ${TEST:+--test} >> "$LOG" 2>&1 \
     || echo "== $(date) kit-briefprep sections didn't finish" >> "$LOG"
+}
+first_missing() {
+  [ -f "$KIT/expiry.json" ] && [ -f "$KIT/.install/shared/bin/kit-expiry" ] \
+    && python3 "$KIT/.install/shared/bin/kit-expiry" missing > briefs/renewals-missing.txt 2>> "$LOG"
+}
+# Connector health (morning only): kit-connect test, with no read call and so no model cost, gives
+# one PASS/FAIL line per server for the top of the brief. It's time-limited (CONNECTOR_CHECK_TIMEOUT,
+# default 120 s) and never fails the run; CONNECTOR_CHECK="off" skips it. It keeps a history
+# (briefs/connectors-history.jsonl), and when a server fails CONNECTOR_FAIL_STREAK mornings running
+# (default 2) it adds one [work] queue item for the owner and raises the dashboard's connector-outage
+# banner (briefs/connectors-alerts.json); a passing check clears it.
+# The dates and renewals: no model call. The morning run (not a test) also adds a to-do for each that needs one.
+OUTLOOK_STATUS=""; CONNECT_LINE=""; ALERT_LINES=""
+own_first() {   # 1.10.0's order
+  FIRST_STEPS=(outlook calendar health audit connectors alerts dates renewals missing hooks sections)
+  [ "${OUTLOOK_CHECK:-on}" = "off" ] && FIRST_STEPS=("${(@)FIRST_STEPS:#outlook}")
+  [ "${CALENDAR_CACHE:-on}" = "off" ] && FIRST_STEPS=("${(@)FIRST_STEPS:#calendar}")
+  { [ "$MODE" = "weekly" ] || [ "${CONNECTOR_CHECK:-on}" = "off" ]; } && FIRST_STEPS=("${(@)FIRST_STEPS:#connectors}")
+  [ "$MODE" = "morning" ] && FIRST_STEPS=("${(@)FIRST_STEPS:#missing}")
+  return 0
+}
+first_known() {   # only steps this runner has, each once, with the ones no brief goes without
+  local st; local -A seen
+  FIRST_STEPS=(${=ANSWER[steps]})
+  for st in "${FIRST_STEPS[@]}"; do
+    [[ "$st" = (outlook|calendar|health|audit|connectors|alerts|dates|renewals|missing|hooks|sections) ]] && [ -z "${seen[$st]}" ] || return 1
+    seen[$st]=1
+  done
+  [ -n "${seen[health]}" ] && [ -n "${seen[dates]}" ] && [ -n "${seen[sections]}" ]
+}
+if [ "$MODE" = "morning" ] || [ "$MODE" = "weekly" ]; then
+  if decide first --file "$SHAREDIR/config" --mode "$MODE"; then
+    first_known || { own_rules first "a step it doesn't know"; own_first; }
+  else own_first; fi
+  rm -f briefs/calendar-cache.txt briefs/dates.txt briefs/renewals.txt briefs/renewals-missing.txt briefs/extra-*.txt(N)
+  QUEUE_FLAG=()
+  [ "$MODE" = "morning" ] && [ -z "$TEST" ] && QUEUE_FLAG=(--queue)
+  for st in "${FIRST_STEPS[@]}"; do
+    case "$st" in
+      outlook) first_outlook ;;
+      calendar) first_calendar ;;
+      health) run_health ;;
+      audit) run_audit ;;
+      connectors) run_connectors ;;
+      alerts) run_alerts --out briefs/alerts.txt; ALERT_LINES=$(cat briefs/alerts.txt 2>/dev/null) ;;
+      dates) run_dates "${QUEUE_FLAG[@]}" ;;
+      renewals) run_renewals "${QUEUE_FLAG[@]}" ;;
+      missing) first_missing ;;
+      hooks) first_hooks ;;
+      sections) first_sections ;;
+    esac
+  done
   for f in briefs/dates.txt briefs/renewals.txt briefs/renewals-missing.txt; do [ -s "$f" ] || rm -f "$f"; done
 fi
 if [ "$MODE" = "replay" ]; then
@@ -1039,6 +1102,8 @@ if [[ "$MODE" = (morning|weekly) ]] && [ -f "$KIT/.install/shared/bin/kit-briefp
   perl -e 'alarm shift; exec @ARGV' "$BP_LIMIT" python3 "$KIT/.install/shared/bin/kit-briefprep" before "$MODE" "${BP_TEST[@]}" \
     >> "$LOG" 2>&1 || true
   [ -s briefs/brief-tuning.txt ] && PROMPT_TEXT+=$'\n\n'"$(cat briefs/brief-tuning.txt)"
+  # What the brief reads, gathered (1.10.1; kit_pack), and the length it keeps to.
+  [ "$MODE" = "morning" ] && [ -s briefs/ahead/reading-note.txt ] && PROMPT_TEXT+=$'\n\n'"$(cat briefs/ahead/reading-note.txt)"
 fi
 # The quiet-day brief (QUIET_DAY, 1.8.23; kit-quietday): when nothing changed in Kit's files since the last morning
 # brief, ask for the short form (the model still writes the usual brief when its own steps find something new). A

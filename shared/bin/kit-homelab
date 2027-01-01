@@ -22,6 +22,10 @@ and what each serves at which address, with driver updates flagged and Kit's loc
   kit-homelab trial MODEL JOB good|ok|poor [--note TEXT] [--on DATE] | trials [JOB]
                                          a model for the job (1.9.7): which of your models did best at each kind of work,
                                          by your own trials
+  kit-homelab pays --kwh 0.17 [--month YYYY-MM] [--machine NAME]
+                                         does the lab pay for itself (1.10.1): a month's jobs on the home lane, at what
+                                         they'd have cost elsewhere, against the power to run them, with your own trials
+                                         of the model at each job. Last month unless you say
   kit-homelab check [NAME] [--timeout 5] ask each service what it serves now (GET /v1/models, or Ollama's /api/tags):
                                          up or down, and its models, kept with the time of the check
   kit-homelab drivers [latest NAME VERSION [--source URL] | refresh]
@@ -595,7 +599,7 @@ def cmd_brief(a):
 
 
 def main(argv):
-    if argv and argv[0] in ("draw", "trial", "trials"):  # 1.9.7
+    if argv and argv[0] in ("draw", "trial", "trials", "pays"):  # 1.9.7
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk
         import kit_labmore

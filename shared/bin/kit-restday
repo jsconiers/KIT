@@ -182,6 +182,8 @@ def cmd_release(a, s):
     released = 0
     for text, batch in texts:   # whole entries, a text at a time; each batch is cleared once it's sent
         err = ""
+        if any(r.get("maybe") for r in batch):
+            text = "(You may have this one already.) " + text
         for to in targets:
             rc, _, err = deliver.run(["/usr/bin/osascript", "-", to, text], timeout=60, stdin=deliver.MAC_IMESSAGE)
             if rc == 0:
@@ -189,6 +191,15 @@ def cmd_release(a, s):
                 kr.clear(batch)
                 released += len(batch)
                 break
+            if rc == deliver.TIMED_OUT:                # it may have gone: not to the other address too (1.10.1)
+                if any(r.get("maybe") for r in batch):   # twice without an answer: it's been tried enough
+                    kr.clear(batch)
+                    print(f"{PROG}: Messages didn't answer for the second time, so {len(batch)} held text(s) may not have reached you; look in Messages. They aren't tried again",
+                          file=sys.stderr)
+                else:
+                    kr.maybe(batch)
+                    print(f"{PROG}: Messages didn't answer, so {len(batch)} held text(s) may or may not have gone; tried once more on the next run", file=sys.stderr)
+                return 1
         else:
             left = len(recs) - released
             print(f"{PROG}: " + (f"released {released}, then " if released else "") +

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """How much longer one test takes while it's listened to, measured on one computer (1.9.10).
 
-  python3 .github/scripts/listen_cost.py tests/test_runps1.sh [--times 1] [--json OUT]
+  python3 .github/scripts/listen_cost.py tests/test_runps1.sh [--times 1] [--set NAME=VALUE ...] [--json OUT]
 
 With the network taken away, run_tests.py listens to each test with strace. On GitHub the Windows runner's test took 837 seconds
 that way against 190 plain, and nobody knew why. Before guessing: the same test, the same commit, the same computer, run plain, then
 under the listener run_tests.py would choose, then under the heavier one, and once more with strace counting every call
-(strace -f -c), which says how many programs the test started and which calls it makes most. Linux, with strace. It changes
+(strace -f -c), which says how many programs the test started and which calls it makes most. A listener that stops a test only at its
+connections still stops it at each signal, each new thread and each new program (ptrace does), so those are counted too (1.10.1). --set runs it
+all with a setting of your own, to try a reason. .github/workflows/measure.yml runs it on GitHub's own computers. Linux, with strace. It changes
 nothing and takes the network from nothing: the cost of being listened to is the same with it there."""
 import argparse
 import json
@@ -48,10 +50,28 @@ def counted(cmd, env):
     return took, calls.get("execve", 0), sorted(rows, key=lambda r: -r[1])[:10], sum(calls.values())
 
 
+def stops(cmd, env):
+    """What the listener stops a test for besides its connections: {signals, threads, programs}, each counted once."""
+    out = pathlib.Path(tempfile.gettempdir()) / f"listen-stops-{os.getpid()}.txt"
+    subprocess.run(["strace", "-f", "-qq", "-e", "trace=clone,clone3,vfork,fork,execve", "-o", str(out)] + cmd, capture_output=True, env=env, stdin=subprocess.DEVNULL)
+    got = {"signals": 0, "threads": 0, "programs": 0}
+    try:
+        with open(out, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                got["signals"] += " --- SIG" in line
+                got["threads"] += "CLONE_THREAD" in line
+                got["programs"] += " execve(" in line and line.rstrip().endswith("= 0")
+        out.unlink()
+    except OSError:
+        pass
+    return got
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("test")
     ap.add_argument("--times", type=int, default=1)
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", dest="put")
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     if not sys.platform.startswith("linux") or not run_tests.shutil.which("strace"):
@@ -59,6 +79,9 @@ def main(argv):
         return 2
     path = pathlib.Path(a.test).resolve()
     cmd, env = run_tests.command(path), dict(os.environ, PYTHONDONTWRITEBYTECODE="1", KIT_OSV_URL="http://127.0.0.1:9")
+    env.update(x.split("=", 1) for x in a.put if "=" in x)
+    if a.put:
+        print("with " + ", ".join(a.put))
     chosen, light = run_tests.listener()
     ways = [("plain", []), ("listened, as run_tests.py would" + (" (stopped at connections only)" if light else " (stopped at every call)"), chosen + ["-o", os.devnull])]
     if light:
@@ -73,8 +96,10 @@ def main(argv):
         print(f"          {name}: {got[name]['seconds'] / plain:.1f} times as long as plain")
     took, started, most, total = counted(cmd, env)
     print(f"{took:8.1f} s  with every call counted: {started} programs started, {total:,} calls in all; most: " + ", ".join(f"{c} {n:,}" for c, n in most))
+    why = stops(cmd, env)
+    print("          stopped for, besides connections: " + ", ".join(f"{n:,} {w}" for w, n in why.items()))
     if a.json:
-        pathlib.Path(a.json).write_text(json.dumps({"test": path.name, "ways": got, "counted": {"seconds": took, "programs": started, "calls": total, "most": most}}, indent=1) + "\n", encoding="utf-8")
+        pathlib.Path(a.json).write_text(json.dumps({"test": path.name, "ways": got, "stops": why, "counted": {"seconds": took, "programs": started, "calls": total, "most": most}}, indent=1) + "\n", encoding="utf-8")
     return 0
 
 

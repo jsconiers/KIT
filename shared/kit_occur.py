@@ -135,6 +135,9 @@ def one(a, b):
     return kit_same.events(a, b)
 
 
+ENDS = "one title and start, and only one of them says when it ends"
+
+
 def rows(raw, start, end):
     out, seen = [], {}
     for ev in raw if isinstance(raw, list) else []:
@@ -147,13 +150,14 @@ def rows(raw, start, end):
             if all(whys):
                 copies.append(dict(r))
                 if old["guess"] and not r["guess"]:              # one copy knows when it ends, and the other doesn't (1.10)
-                    old["e"], old["guess"] = r["e"], False
+                    old["e"], old["guess"], why = r["e"], False, ENDS
                 elif r["guess"] and not old["guess"]:
-                    pass
+                    why = ENDS
                 else:
                     if after(old["e"], r["e"]):                  # the longer stands, whichever came first, and its row says another was joined to it
                         old["e"] = r["e"]
-                    old["joined"] = next((w for w in whys if "longer" in w), old["joined"])
+                    why = next((w for w in whys if "longer" in w), "")
+                old["joined"] = why or old["joined"] or whys[0]                 # every row made of two says why (1.10.1); it did only when one was longer
                 old["people"], old["mine"], old["recurring"] = max(old["people"], r["people"]), old["mine"] or r["mine"], old["recurring"] or r["recurring"]
                 old["calendars"] += [c for c in r["calendars"] if c not in old["calendars"]]
                 break

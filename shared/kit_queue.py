@@ -667,6 +667,30 @@ def hygiene(lines, stale_days=7, ignore=(), changelog=None):
             "size": size, "open_items": len(top), "open_sub_items": len(items) - len(top)}
 
 
+def ages(lines, weeks=3):
+    """How old the open items are, and whether closing has slowed (1.10.1): a few very old ones and a list that's getting slower look the
+    same in an average. By the day each was added; one with no such day is counted apart. The week now running is left out."""
+    t, top = today(), [i for i in open_items(lines) if not i["parent"]]
+    rows = sorted(({"title": i["title"], "section": i["section"], "days": (t - i["added"]).days} for i in top if i["added"]), key=lambda r: -r["days"])
+    mid = lambda v: (sorted(v)[(len(v) - 1) // 2] + sorted(v)[len(v) // 2]) / 2 if v else None  # noqa: E731
+    half = mid([r["days"] for r in rows])
+    old = [r for r in rows if r["days"] >= 30 and r["days"] > 3 * half] if rows else []
+    wk = trend(lines, 2 * weeks + 1)[:-1]
+    was, now = wk[:weeks], wk[weeks:]
+    count = lambda ws, k: sum(w[k] for w in ws)  # noqa: E731
+    took = []
+    for ln in lines:
+        a, _u, c = dates_in(ln) if ln.startswith("- [x]") else (None, None, None)
+        if a and c and c >= a:
+            took.append((c, (c - a).days))
+    edge = week_of(t) - dt.timedelta(weeks=weeks)
+    late, early = [d for c, d in took if edge <= c < week_of(t)], [d for c, d in took if edge - dt.timedelta(weeks=weeks) <= c < edge]
+    return {"open": len(top), "undated": len(top) - len(rows), "middle": half, "old": old, "middle_without": mid([r["days"] for r in rows if r not in old]), "weeks": weeks,
+            "closed_before": count(was, "closed"), "closed_lately": count(now, "closed"), "added_before": count(was, "added"), "added_lately": count(now, "added"),
+            "days_to_close_before": mid(early), "days_to_close_lately": mid(late),
+            "slower": count(was, "closed") >= 3 and count(now, "closed") * 2 <= count(was, "closed") or len(early) >= 3 and len(late) >= 3 and mid(late) >= 2 * max(mid(early), 1)}
+
+
 # ---------------------------------------------------------------- finding and moving items
 
 def find(lines, r):

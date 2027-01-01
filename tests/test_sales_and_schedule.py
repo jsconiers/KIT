@@ -229,7 +229,7 @@ if os.name != "nt":
         kit_schedule.save({j["name"]: j for j in kit_schedule.jobs()}["Morning brief"], "06:30", "05:00", TMP / "kept")
         ok(False, "launchd refuses")
     except ValueError as x:
-        ok("the old one is back" in str(x) and f.read_bytes() == now, "launchd refuses: the old time is back", x)
+        ok("neither the new time nor the old one" in str(x) and "The old file is back" in str(x) and f.read_bytes() == now, "launchd refuses: the old time is back", x)
     kit_schedule.time.sleep = real_sleep
 
 # ---- on battery

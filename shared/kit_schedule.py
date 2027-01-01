@@ -171,8 +171,9 @@ def save(job, old, new, state):
             if r.returncode == 0:
                 return kept.name
         kit_save.data(p, before)                      # the old file back, in one step (1.9.9)
-        subprocess.run([ctl, "bootstrap", who, str(p)], capture_output=True, timeout=30)
-        raise ValueError(f"launchd didn't take the new time, so the old one is back ({(r.stderr or '').strip()[:120]})")
+        back = subprocess.run([ctl, "bootstrap", who, str(p)], capture_output=True, timeout=30)
+        raise ValueError(f"launchd didn't take the new time, so the old one is back ({(r.stderr or '').strip()[:120]})" if back.returncode == 0 else
+                         f"launchd took neither the new time nor the old one, so {job['name']} isn't loaded. The old file is back: log out and in, or run launchctl bootstrap {who} {p}")
     except (OSError, subprocess.SubprocessError, AttributeError) as x:
         kit_save.data(p, before)
         raise ValueError(f"launchd can't be reached, so the old time is back ({type(x).__name__})")

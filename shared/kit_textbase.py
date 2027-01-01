@@ -143,6 +143,8 @@ def run(cmd, timeout=60, cwd=None, env=None):
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd,
                            env=env or dict(os.environ, PATH=PATH))
         return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
+    except subprocess.TimeoutExpired:                       # not a no: what it was asked may have been done (1.10.1)
+        return 124, "", f"no answer within {timeout:g} seconds"
     except (OSError, subprocess.SubprocessError) as e:
         return 1, "", str(e)
 

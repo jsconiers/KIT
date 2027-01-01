@@ -9,6 +9,7 @@ Each file is read once for each version of it (1.9.8): a shared module that sixt
 made the settings page take nine seconds to open on an older Python. A command's answer is kept while none of its files has changed.
 """
 import ast
+import contextlib
 import pathlib
 import re
 
@@ -28,13 +29,30 @@ def _tree(path):
         return None
 
 
+_STILL = []            # while a caller goes through many commands at once: {a file: its stamp}
+
+
+@contextlib.contextmanager
+def still():
+    """Going through many commands in one go (1.10.1): each file is asked about once, not once for each command that loads it. On a slow
+    disk `kit-sections unread` asked 6,000 times about 1,100 files."""
+    _STILL.append({})
+    try:
+        yield
+    finally:
+        _STILL.pop()
+
+
 def _stamp(path):
     """What says a file is the one read before: when it was last written, and its size. None when it isn't there."""
-    try:
-        st = pathlib.Path(path).stat()
-    except OSError:
-        return None
-    return (st.st_mtime_ns, st.st_size)
+    held = _STILL[-1] if _STILL else {}
+    if str(path) not in held:
+        try:
+            st = pathlib.Path(path).stat()
+            held[str(path)] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            held[str(path)] = None
+    return held[str(path)]
 
 
 def _loads(path):
@@ -159,7 +177,7 @@ def _needs(name, shared, read):
     todo, seen = list(r.mods), set()
     while todo:
         m = todo.pop()
-        if m in seen or not (shared / f"{m}.py").is_file():
+        if m in seen or _stamp(shared / f"{m}.py") is None:
             continue
         seen.add(m)
         read.append((shared / f"{m}.py", _stamp(shared / f"{m}.py")))

@@ -41,6 +41,8 @@ for tool in todo kit kit-queue kit-meetprep kit-triage kit-awaiting kit-threads 
 # <<< kit-commands
   ln -sf "$HOME/Claude/Agents/kit/.install/shared/bin/$tool" "$HOME/.local/bin/$tool"
 done
+# A name you switched off for a trial, or took off, stays off (1.10.1; kit-commands retire trials).
+"$PY" "$HOME/Claude/Agents/kit/.install/shared/kit_trialoff.py" --again || printf 'install: note: names you had switched off are on again.\n'
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
   *) printf 'install: note: add ~/.local/bin to your PATH to run todo, kit-settings, kit-update, and the other kit- commands by name.\n' ;;

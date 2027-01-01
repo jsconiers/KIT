@@ -23,6 +23,7 @@ import pathlib
 import subprocess
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
+import kit_attempts  # noqa: E402
 import kit_day  # noqa: E402
 
 HOME = pathlib.Path.home()
@@ -78,6 +79,10 @@ def main(argv):
         v = json.loads((INSTALL / "VERSION.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         v = {}
+    broken = kit_attempts.fault(INSTALL.parent)        # damaged isn't the same as never written (1.10.1)
+    if broken:
+        print(f"kit-version: {broken}", file=sys.stderr)
+        return 1
     out = {"installed": {k: v.get(k) for k in ("version", "commit", "installed")} if v else None,
            "repo": None, "github": None, "github_ahead": None}
     if v.get("source"):

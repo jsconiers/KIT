@@ -39,6 +39,19 @@
                                        document is among the first five; exit 1 when one isn't. Every index tries them and says so
   kit-library asks add "QUESTION" ID   save a question with the document it should find (ID: the #number search shows);
                                        asks remove N takes one off
+  kit-library passage "WORDS IN ORDER" [--in NAME] [--tag T] [--limit 5] [--json] [--safe]
+                                       a passage you half remember (1.10.1): a few of its words in order, a third of which may be wrong,
+                                       missing, or misread by a scan, and a word broken at a line's end still counts
+  kit-library marks OLD NEW [--json] | marks NEW --marks FILE
+                                       passages you marked in one edition, found in its replacement (1.10.1): the same words, reworded (with
+                                       what changed), in more than one place, or gone. Highlights and comments in Word, ==marked words== in
+                                       text, or a list of passages with --marks. OLD and NEW are #numbers or files; neither is changed
+  kit-library volumes [WORDS] [--in NAME] [--json]
+                                       sets with a volume missing (1.10.1), by the titles in the catalog: a book that holds two volumes fills
+                                       both, and one that may be there under another name is named beside the gap. Exit 1 on a gap
+  kit-library withdrawn PUBLICATION [--list FILE] [--json]
+                                       passages that rest on a document since withdrawn (1.10.1): named, linked, or cited from the list of
+                                       references. Withdrawn is a tag, a word in the document's name, folder, or first lines, or your --list
   kit-library covered "SUBJECT" [--for assignment|chapter|sermon] [--ref "John 3:16"] [--limit 12] [--json]
                                        what you've already written about it (1.9.8): the search, sorted by what you may do with
                                        each piece for what you're starting: yours to reuse; to cite (in print, handed in once,
@@ -254,9 +267,10 @@ def parse_ref(text):
 
 def search(cfg, db, words="", coll=None, tag=None, ext=None, ref=None, year=None, limit=10, offset=0, safe=False):
     """The search itself is kit_libsearch's (1.9.7); this says which collection and tag are meant, and who may see what."""
+    places = conf.Places(cfg) if safe else None                   # where each folder really is, found once for the whole search (1.10.1)
     try:
         return kit_libsearch.search(cfg, db, words, conf.collection(cfg, coll)["name"] if coll else None, base.slug(tag) if tag else None, ext, ref, year, limit, offset,
-                                    closed=(lambda r: conf.text_closed_reason(cfg, r[1], r[2], r[6] or "")) if safe else None)
+                                    closed=(lambda r: conf.text_closed_reason(cfg, r[1], r[2], r[6] or "", places)) if safe else None)
     except kit_libsearch.NotARef as e:
         raise base.Fail(str(e))
 
@@ -541,6 +555,10 @@ COMMANDS = {"collections": tags.cmd_collections, "add": tags.cmd_add, "remove": 
             "show": cmd_show, "recent": cmd_recent, "output": delivery.cmd_output, "deliver": delivery.cmd_deliver,
             "flush": delivery.cmd_flush, "outbox": delivery.cmd_outbox, "mirror": delivery.cmd_mirror, "fetch": delivery.cmd_fetch, "status": cmd_status, "asks": cmd_asks,
             "covered": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_covered").cmd(sys.modules[__name__], b), a),      # 1.9.8
+            "passage": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_libpassage").cmd(sys.modules[__name__], b), a),      # 1.10.1
+            "marks": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_libmarks").cmd(sys.modules[__name__], b), a),
+            "volumes": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_libvolumes").cmd(sys.modules[__name__], b), a),
+            "withdrawn": lambda a: __import__("kit_desk").call("kit-library", lambda b: __import__("kit_libwithdrawn").cmd(sys.modules[__name__], b), a),
             "everywhere": lambda a: __import__("kit_desk").call("kit-library", __import__("kit_everywhere").cmd, a)}      # 1.10
 
 

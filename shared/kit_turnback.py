@@ -2,11 +2,14 @@
 
   gates(steps)        [{"n", "what", "before", "at", "undo", "unknown"}]: each step with no way back, the decision just before it, how far in
                       it comes, and what undoing everything up to there would take
+  put_back(steps)     {n: m}: step N takes something away for now (off, stopped, bypassed) and the later step M puts it back (1.10.1), so the
+                      way back is in the runbook. They go together only by an opposite verb and the same thing named
   watch               for each change: the sign it worked, who's watching, and when there's first something to see
 
 STEPS are kit-golive's own, read from the runbook: (what, minutes, minutes to undo, no way back). Standard library only.
 """
 import datetime as dt
+import re
 
 import kit_daily as kd
 import kit_desk as desk
@@ -23,6 +26,43 @@ def gates(steps):
             unknown += back is None
         at += mins or 0
         before = what
+    return out
+
+
+AWAY = (("disable", "enable|re-?enable"), ("turn off|switch off", "turn on|switch on|turn back on|switch back on"), ("stop|shut down|halt", "start|restart|start up|bring up|bring back"), ("pause|suspend|hold", "resume|restart|release|unpause"),
+        ("bypass|skip|work around", "restore|re-?enable|resume|remove the bypass|take out the bypass"), ("block", "unblock|allow"), ("disconnect|unplug|detach", "reconnect|connect|plug in|attach"), ("freeze|lock", "unfreeze|thaw|unlock"),
+        ("remove|take out|pull", "put back|restore|add back|return"), ("redirect|reroute|divert|fail over|point", "point back|redirect back|route back|switch back|fail back|divert back"), ("open", "close"), ("raise", "lower"), ("lower", "raise"))
+PARTED = re.compile(r"(?i)^((?:turn|switch|shut|put|bring|point|plug|route|redirect|divert|fail|take|add|start)) (.+?) (back on|back up|off|on|down|back|up|in|out)(?= |$)")
+PLAIN = set("the a an all any its their our this that and or of for to from in on at with by until while back again now first then after before when once".split())
+
+
+def _verb(what, verbs):
+    """The words after the verb WHAT opens with, when it's one of VERBS; "" when it isn't. "Turn the alerts off" is "turn off the alerts"."""
+    s = " ".join(re.sub(r"[^\w\s-]", " ", what).split())
+    m = PARTED.match(s)
+    for t in (s, f"{m.group(1)} {m.group(3)} {m.group(2)} {s[m.end():]}" if m else ""):
+        g = re.match(rf"(?i)(?:then |now |temporarily |manually )?(?:{verbs})\b\s+(.+)", t)
+        if g:
+            return g.group(1)
+    return ""
+
+
+def put_back(steps):
+    from kit_same import stem
+    named = lambda s: {stem(w) for w in re.findall(r"[a-z0-9]{2,}", s.lower()) if w not in PLAIN}  # noqa: E731
+    out = {}
+    for n, step in enumerate(steps, 1):
+        for away, back in AWAY:
+            thing = named(_verb(step[0], away))
+            if not thing:
+                continue
+            for m, later in enumerate(steps[n:], n + 1):
+                other = named(_verb(later[0], back))
+                if other and m not in out.values() and (thing <= other or other <= thing):
+                    out[n] = m
+                    break
+            if n in out:
+                break
     return out
 
 
@@ -49,10 +89,13 @@ def cmd_turnback(steps_of, step_lines, argv):
         print(f"\nStep {g['n']}: {g['what']}")
         print(f"  Decide before it, once {'step ' + str(g['n'] - 1) + ' (' + g['before'] + ') is done' if g['before'] else 'nothing has begun'}, about {hm(g['at'])} in.")
         print(f"  Turning back there takes about {hm(g['undo'])}" + (f"; {desk.plural(g['unknown'], 'step')} before it {'has' if g['unknown'] == 1 else 'have'} no rollback time, so as long as it took" if g["unknown"] else "") + ".")
-    blank = [n for n, s in enumerate(steps, 1) if s[2] is None and not s[3]]
+    back = {n: m for n, m in put_back(steps).items() if steps[n - 1][2] is None and not steps[n - 1][3]}
+    for n, m in back.items():
+        print(f"\nStep {n} ({steps[n - 1][0]}) is put back by step {m} ({steps[m - 1][0]}). Turn back before step {m}, and that one is still to do.")
+    blank = [n for n, s in enumerate(steps, 1) if s[2] is None and not s[3] and n not in back and n not in back.values()]
     if blank:
         print(f"\nThe runbook doesn't say how to undo {'step' if len(blank) == 1 else 'steps'} {', '.join(map(str, blank))}. If one can't be, write \"point of no return\" on it.")
-    if not got and not blank:
+    if not got and not blank and not back:
         print("Every step says how it's undone.")
     return 0
 

@@ -62,9 +62,10 @@ FAILS_PARTIAL = LOGS / "selftest-failures-partial"     # a run with --only keeps
 CONFIG = KIT / ".install/shared/morning/config"
 PAUSED = KIT / ".install/PAUSED"
 # They time a wait or a time limit, so they run alone (the same list as .github/scripts/run_tests.py).
-SERIAL = {"test_runsh.sh", "test_runps1.sh", "test_run_alerts.sh", "test_connector_health.sh", "test_usage_limit.py",
+SERIAL = {"test_runsh.sh", "test_runps1.sh", "test_runps1_brief.sh", "test_runps1_replay.sh", "test_run_alerts.sh", "test_connector_health.sh", "test_usage_limit.py",
           "test_kit_hook.py", "test_calendar_cache.py", "test_outlook_recover.py", "test_kitrun.sh",
           "test_kitrun_mcp.sh"}
+BESIDE = ("test_runps1.sh", "test_runps1_brief.sh", "test_runps1_replay.sh")      # one test until 1.10.1: these run beside each other, and nothing else does
 TAIL = 40
 
 
@@ -165,12 +166,13 @@ def run_tests(a):
             if not a.quiet:
                 print(f"{'ok  ' if r['status'] == 'passed' else 'FAIL'} {r['name']:<36} {r['seconds']:>6.1f}s  "
                       f"{r['summary'][:80]}")
-    for p in serial:
-        r = run_one(p, a.timeout)
-        results.append(r)
-        if not a.quiet:
-            print(f"{'ok  ' if r['status'] == 'passed' else 'FAIL'} {r['name']:<36} {r['seconds']:>6.1f}s  "
-                  f"{r['summary'][:80]}")
+    for group in [[p for p in serial if p.name in BESIDE]] + [[p] for p in serial if p.name not in BESIDE]:
+        with cf.ThreadPoolExecutor(max_workers=max(1, min(len(group), a.jobs))) as pool:
+            for r in pool.map(lambda p: run_one(p, a.timeout), group):
+                results.append(r)
+                if not a.quiet:
+                    print(f"{'ok  ' if r['status'] == 'passed' else 'FAIL'} {r['name']:<36} {r['seconds']:>6.1f}s  "
+                          f"{r['summary'][:80]}")
     failed = [r for r in results if r["status"] != "passed"]
     # A run of some tests (--only) keeps its failures apart (1.8.40): it used to clear the full run's, so the brief
     # named an overnight failure whose lines were gone.

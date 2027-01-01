@@ -23,6 +23,8 @@ the answers side by side, says where they conflict and who decides, and keeps th
   kit-threads told ["A" "B"] --sent FILE|- [--about "WORDS"]
                                             two people you told different dates or owners, in your sent mail (kitmail sent-dump), side by
                                             side (1.10.0). Exit 1 when there are any
+  kit-threads actions FILE|-                a list of actions sent or forwarded to you, split (1.10.1): yours, other people's, and the ones
+                                            whose owner can't be told
   kit-threads brief                         the brief's lines: counts only
   kit-threads drop N
 
@@ -235,4 +237,4 @@ if __name__ == "__main__":
         args = ["show"] + args
     sys.exit(desk.run(PROG, __doc__, {"new": cmd_new, "link": cmd_link, "show": cmd_show, "settle": cmd_settle, "recorded": cmd_recorded, "tell": cmd_tell,
                                       "brief": cmd_brief, "drop": cmd_drop, "unanswered": cmd_unanswered, "no": cmd_no,
-                                      "joined": more("joined"), "woke": more("woke"), "copy": more("copy"), "told": more("told")}, cmd_list, args))
+                                      "joined": more("joined"), "woke": more("woke"), "copy": more("copy"), "told": more("told"), "actions": more("actions")}, cmd_list, args))

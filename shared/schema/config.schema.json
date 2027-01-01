@@ -2571,6 +2571,33 @@
         "edit": true
       }
     },
+    "BRIEF_PACK": {
+      "type": "string",
+      "description": "The morning brief's reading gathered into one or two files before the model starts; off leaves the model to open each itself.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "One reading for the brief",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "BRIEF_WORDS": {
+      "type": "string",
+      "description": "The length the morning brief is asked to keep to, in words: empty is 2000, 0 is no limit. The log says when it ran over.",
+      "x-kit": {
+        "group": "briefs",
+        "label": "Brief length (words)",
+        "value": {
+          "kind": "int",
+          "min": 0,
+          "max": 20000,
+          "empty": true
+        },
+        "edit": true
+      }
+    },
     "BRIEF_REUSE": {
       "type": "string",
       "description": "A brief section that goes by the date and its own files keeps its answer for the day while nothing it read has changed, and isn't run again (kit-briefprep reuse lists them). Off runs every section every time.",

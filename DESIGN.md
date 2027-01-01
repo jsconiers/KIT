@@ -202,13 +202,14 @@ launchd/Task Scheduler -> run.sh <mode>
   caffeinate (a Mac; RUN_AWAKE) until the run ends
   budget guard (kit-cost check, then kit_runner.py budget): stop -> skip non-essential modes
   usage-limit guard (kit_limits): a recorded limit before its reset -> skip; morning -> kit-degraded
-  lock (one run at a time, taken before anything below writes the brief's shared files): wait up to
+  lock (kit_runner.py lock says which, or to wait; one run at a time, taken before anything below writes the brief's shared files): wait up to
      RUN_LOCK_WAIT, then skip and report, never run alongside (morning -> kit-degraded; others a notice and
      no done marker); a dead run's lock, or one older than RUN_LOCK_STALE, is cleared. Taking, clearing,
      and releasing it happen under an OS-held guard (.run.lock.guard), so a lock is looked at again before
      it's cleared, and a run removes only a lock that carries its own token; no guard (a zsh that can't load
      zsh/system), no run: the morning brief is degraded and any other run sends a notice
-  kit-outlook check --recover (morning, weekly) -> version and calendar probe; hung -> notify or restart (opt-in)
+  the first steps (morning, weekly), in the order kit_runner.py first gives:
+  kit-outlook check --recover -> version and calendar probe; hung -> notify or restart (opt-in)
   kit-calcache save when Outlook answers; stale calendar copy in the prompt when it doesn't
   doctor --brief, kit-audit (morning, weekly)
   connector_health.py -> kit-connect test --json (morning; time-limited, no model cost)
@@ -225,12 +226,14 @@ launchd/Task Scheduler -> run.sh <mode>
      time-out (rc 142/124) or a permission or policy refusal; the retry's cost is recorded
   morning only: no short text, a time-out, or a stop-level budget -> kit-degraded writes the
      brief and short texts from Kit's files (same privacy rules; never overwrites a model brief)
+  kit_runner.py send -> the text, nothing (a closed market), or a notice; kit_runner.py sent -> done for the day, kept to send again
   deliver.py -> local notification / Outlook draft (never sent); optional OneDrive publish
   auto-commit Kit's folder; rebuild the dashboard
 ```
 
 **One part decides for both runners (1.10).** `shared/kit_runner.py` holds the decisions above that aren't the computer's own; `run.sh` and
-`run.ps1` keep starting programs, the lock, the time limits, and sending. Each runner checks the answer before it takes it: it has to be whole,
+`run.ps1` keep starting programs, making and clearing the lock, the time limits, and sending. Since 1.10.1 the order of the first steps, one look
+at the run locks, what goes out, and what the sender's answer means are decided there too. Each runner checks the answer before it takes it: it has to be whole,
 known, and possible (a run already done today isn't begun, and only a failed try with no text is made again). When the part is missing, breaks,
 takes over 20 seconds, or gives anything else, the runner logs it and goes by its own copy of 1.9.13's rules for the rest of that run.
 

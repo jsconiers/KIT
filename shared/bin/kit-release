@@ -6,6 +6,14 @@
   kit-release sure [--json]           how sure is this release? (1.9.7) By what you do with Kit: the commands a test tries, the
                                       ones tried with a stand-in for an outside program (the mail app, the calendar, Claude,
                                       the keychain), and the ones no test names. Read from the clone; nothing is run
+  kit-release interrupts [--json]     what a release now would start over or cut short (1.10.1): the mornings timed since the last
+                                      one, an update whose first run isn't judged yet, a trial that's on; and how many
+                                      ordinary days the last release has had. Read only
+  kit-release stages PLAN [--json]    each stage of a plan (a Word, markdown or text file you name) and its "Done when", part by
+                                      part, held against what's on record here; what no program can judge is said (1.10.1)
+  kit-release plan PLAN [--changelog FILE ...] [--earlier PLAN2] [--json]
+                                      the plan's table of what's built beside the changelog, a number used twice, and with
+                                      an earlier plan, each "Was N" followed back to what N was (1.10.1)
   kit-release check [--quick] [--only STEP] [--ref COMMIT] [--json]
                                       tries what's committed the way GitHub does, in a clean copy of its own, before
                                       anything is pushed (1.9.4): the checks, the code checker, the registry, the PPM
@@ -1012,6 +1020,11 @@ def main(argv):
         import kit_desk
         import kit_selfmore
         return kit_desk.call("kit-release", kit_selfmore.cmd_sure, argv[1:])
+    if argv[:1] and argv[0] in ("interrupts", "stages", "plan"):          # 1.10.1: what to look at before one
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_desk
+        import kit_releaseplan as rp
+        return kit_desk.call("kit-release", {"interrupts": rp.cmd_interrupts, "stages": rp.cmd_stages, "plan": rp.cmd_plan}[argv[0]], argv[1:])
     if argv[:1] == ["check"]:
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_releasecheck

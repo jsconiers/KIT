@@ -11,6 +11,9 @@ holidays and time zones counted.
   kit-oncall gaps ["SERVICE"] [--from DAY] [--weeks 2] [--json]
                                           each stretch it's open with nobody on call, in the service's own time, and how many
                                           hours that is. Exits 1 when there's one
+  kit-oncall call RUNBOOK --for "SERVICE" [--from DAY] [--json]
+                                          call whom (1.10.1): each escalation step of the runbook that names a role, and the hours of a week
+                                          the service is open when no team by that name is on. Exits 1 when there's one
   kit-oncall remove service|cover "NAME"
 
 Hours are "always", or like "Mon-Fri 9:00-17:00; Sat 10:00-14:00"; a shift may run past midnight (22:00-06:00). A week when the
@@ -209,6 +212,54 @@ def cmd_gaps(argv):
     return 1 if bad else 0
 
 
+CALLS = re.compile(r"(?i)\b(?:call|page|phone|ring|escalat\w*|notify|alert|contact|tell|inform|raise (?:it |this )?(?:with|to)|hand (?:it |this )?(?:over )?to|wake)\b")
+
+
+def cmd_call(argv):
+    import kit_depends
+    import kit_dependsmore as kdm
+    import kit_undo
+    kit_undo.none("it only reads")
+    svc, frm, as_json = desk.opt(argv, "--for"), desk.opt(argv, "--from"), desk.flag(argv, "--json")
+    if len(argv) != 1 or not svc:
+        raise desk.Fail(f'{PROG} call RUNBOOK --for "SERVICE" [--from DAY] [--json]')
+    d = load()
+    s = desk.find(d["services"], svc, "service")
+    mine = [c for c in d["covers"] if c["for"].lower() == s["name"].lower()]
+    steps = [x for x in kit_depends.read_order(argv[0])[0] if CALLS.search(x["text"])]
+    first, by = desk.day_of(frm) if frm else kd.today(), {}
+    for x in steps:
+        for raw, k in kdm.roles_in(x["text"]):
+            by.setdefault(k, {"role": raw, "steps": []})["steps"].append(x["n"])
+    out = []
+    for k, r in by.items():
+        on = [c for c in mine if kdm.holds(k, {kdm.role_key(c["name"]): c["name"]})]
+        miss, opened = gaps(dict(d, covers=on), s, first, first + dt.timedelta(days=6))
+        out.append(dict(r, teams=[c["name"] for c in on], open_hours=round(opened, 2), hours_without=round(total(miss), 2), gaps=[{"from": a.isoformat(), "to": b.isoformat()} for a, b in miss]))
+    bad = [r for r in out if r["gaps"]]
+    if as_json:
+        print(json.dumps({"service": s["name"], "calls": len(steps), "roles": out}, indent=1))
+        return 1 if bad else 0
+    print(f"{pathlib.Path(argv[0]).name}: {desk.plural(len(steps), 'step')} that {'calls' if len(steps) == 1 else 'call'} somebody" + (f", for {s['name']}, the week from {kd.fmt(first)}." if steps else ", so there's nothing to check."))
+    for r in out:
+        where = f"step{'s' if len(r['steps']) != 1 else ''} {', '.join(map(str, r['steps']))}"
+        if not r["teams"]:
+            print(f"  {r['role']} ({where}): no team on {s['name']}'s list goes by that.")
+            continue
+        print(f"  {r['role']} ({where}): {', '.join(r['teams'])}, " + (f"not on for {r['hours_without']:g} of its {r['open_hours']:g} open hours" if r["gaps"] else "on whenever it's open") + ("." if not r["gaps"] else ":"))
+        for g in r["gaps"][:8]:
+            a, b = (dt.datetime.fromisoformat(g[x]) for x in ("from", "to"))
+            print(f"    {a:%a %H:%M} to {b:%a %H:%M}")
+        if len(r["gaps"]) > 8:
+            print(f"    and {len(r['gaps']) - 8} more")
+    none = [x["n"] for x in steps if not kdm.roles_in(x["text"])]
+    if none:
+        print(f"  Step{'s' if len(none) != 1 else ''} {', '.join(map(str, none))}: no role is named, so who to call isn't said.")
+    if bad:
+        print("  On the list: " + (", ".join(c["name"] for c in mine) or f"nobody yet ({PROG} cover)") + ". It goes by the team's name: a role a team holds under another name reads as nobody.")
+    return 1 if bad else 0
+
+
 def cmd_list(argv):
     desk.done(argv, PROG)
     d, t = load(), kd.today()
@@ -242,5 +293,5 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"service": cmd_service, "cover": cmd_cover, "holiday": cmd_holiday, "gaps": cmd_gaps, "remove": cmd_remove,
+    sys.exit(desk.run(PROG, __doc__, {"service": cmd_service, "cover": cmd_cover, "holiday": cmd_holiday, "gaps": cmd_gaps, "call": cmd_call, "remove": cmd_remove,
                                       "list": cmd_list}, cmd_list, sys.argv[1:]))

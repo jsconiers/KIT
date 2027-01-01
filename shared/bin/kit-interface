@@ -16,6 +16,11 @@
                                             rebuilt from the output, with why not. A rule it can't run is said. Values aren't shown
                                             for a field the mapping marks sensitive, one you name, or one called like a card number
 
+  kit-interface untried FIELDS SAMPLES [--json]
+                                            what test data leaves out (1.10.1): FIELDS is any of the kinds compare reads, for one message;
+                                            SAMPLES is a CSV or a JSON list of records. The allowed values never used, and the fields with
+                                            no blank, none at the longest, or none at a limit. Exits 1 when there's something
+
 Breaking for one side isn't for the other: a new required field breaks whoever sends, a removed one breaks whoever reads. Both are
 said. The list is in the library's operations/ folder.
 
@@ -363,6 +368,11 @@ def cmd_consumers(argv):
     return 0
 
 
+def cmd_untried(argv):                      # 1.10.1
+    import kit_untried
+    return kit_untried.cmd(load, argv)
+
+
 if __name__ == "__main__":
     try:
         import kit_opts  # help, and an option it doesn't have, the same everywhere (1.9.3)
@@ -371,4 +381,4 @@ if __name__ == "__main__":
         kit_undo.watch()
     except ImportError:
         pass
-    sys.exit(desk.run(PROG, __doc__, {"compare": cmd_compare, "lost": kit_lost.cmd_lost, "field": kit_designtrail.cmd_field, "consumer": cmd_consumer, "consumers": cmd_consumers}, cmd_consumers, sys.argv[1:]))
+    sys.exit(desk.run(PROG, __doc__, {"compare": cmd_compare, "lost": kit_lost.cmd_lost, "untried": cmd_untried, "field": kit_designtrail.cmd_field, "consumer": cmd_consumer, "consumers": cmd_consumers}, cmd_consumers, sys.argv[1:]))

@@ -327,7 +327,10 @@ def events_for(day, t, args):
                 return None, f"{DAYNAMES[day.weekday()]}'s calendar isn't in reach (set WRAP_CALENDAR_CMD)"
         try:                                             # the one caller (1.9.8)
             import kit_call
-            raw = kit_call.ran(command_words(cmd), 120, "the calendar command").out
+            r = kit_call.ran(command_words(cmd), 120, "the calendar command")
+            if r.code and not r.out.strip():       # it failed and said nothing: that isn't a day with nothing on it (1.10.1)
+                return None, "the calendar command failed"
+            raw = r.out
         except (kit_call.Failed, ValueError):
             return None, "the calendar command didn't answer"
     try:

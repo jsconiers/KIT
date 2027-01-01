@@ -4,7 +4,7 @@ zsh), each in its own process with a time limit, several at once. One line per t
 end, and a summary. Exits 1 if any test failed or ran out of time.
 
   python3 .github/scripts/run_tests.py [--jobs N] [--timeout SECONDS] [--only NAME]... [--skip NAME]... [--list]
-                                       [--as-scheduled] [--as-installed] [--no-network] [--changed [REF]]
+                                       [--as-scheduled] [--as-installed] [--no-network] [--changed [REF]] [--part K/N]
 
 NAME is a test's file name (test_wrap.py) or its stem (test_wrap). The macOS job in .github/workflows/checks.yml runs
 all of them, the way the Mac runs Kit; a test that needs something the machine lacks (pwsh, a 'python' command,
@@ -29,6 +29,8 @@ that hid a test's question on one computer until GitHub's, which has no proxy, h
 connections only (--seccomp-bpf, strace 5.3 and later), it does: listening to every call made a test that starts PowerShell run
 five times slower on GitHub, and three of its time limits failed there.
 
+--part K/N (1.10.1) runs one of N parts of them: every test is in exactly one, so N jobs side by side run them all.
+
 --changed [REF] (1.9.9) runs only what a build changed since REF (the newest tag when none is given): the tests that changed, and
 the tests that name a command or module that did. .github/scripts/ways.py runs those each way a release is run.
 """
@@ -47,9 +49,24 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests"
 # They time a wait or a time limit, so they run alone.
-SERIAL = {"test_runsh.sh", "test_runps1.sh", "test_run_alerts.sh", "test_connector_health.sh", "test_usage_limit.py",
+SERIAL = {"test_runsh.sh", "test_runps1.sh", "test_runps1_brief.sh", "test_runps1_replay.sh", "test_run_alerts.sh", "test_connector_health.sh", "test_usage_limit.py",
           "test_kit_hook.py", "test_calendar_cache.py", "test_outlook_recover.py", "test_kitrun.sh",
           "test_kitrun_mcp.sh"}
+# One test until 1.10.1, of twenty minutes on GitHub's slowest way of running it: three parts that share nothing and count their limits
+# from how long a run takes at the time, so they run beside each other, and nothing else does.
+BESIDE = ("test_runps1.sh", "test_runps1_brief.sh", "test_runps1_replay.sh")
+# The longest ones, longest first, for --part: dealt out in turn, so no part gets them all.
+LONGEST = ("test_1912_runs.py", "test_1912_guards.py", "test_1913_safe.py", "test_1110_runner.py", "test_memos_mail_and_rules.py", "test_review_196.py",
+           "test_delivery_job.py", "test_1912_ideas.py", "test_1913_arch.py", "test_leaves_198.py", "test_reads_198.py", "test_1913_splits.py")
+
+
+def part_of(tests, k, n):
+    """Part K of N: every test is in exactly one part, and the three that run beside each other stay together."""
+    dealt = {name: i % n for i, name in enumerate(LONGEST)}
+    rest = [p.name for p in tests if p.name not in dealt and p.name not in BESIDE]
+    dealt.update({name: i % n for i, name in enumerate(rest)})
+    dealt.update({name: n - 1 for name in BESIDE})
+    return [p for p in tests if dealt[p.name] == k - 1]
 
 
 # A Mac's own temporary folder is closed to everyone else, and /tmp isn't: a test that only passes in one of them is wrong.
@@ -298,7 +315,11 @@ def main(argv):
     ap.add_argument("--as-installed", action="store_true")
     ap.add_argument("--no-network", action="store_true")
     ap.add_argument("--changed", nargs="?", const="", default=None, metavar="REF")
+    ap.add_argument("--part", default="1/1", metavar="K/N")
     a = ap.parse_args(argv)
+    m = re.fullmatch(r"([1-9])/([1-9])", a.part)
+    if not m or int(m.group(1)) > int(m.group(2)):
+        ap.error("--part is K/N, like 1/2")
     global SCHEDULED, NO_NETWORK, LISTEN
     if a.no_network and os.environ.get("KIT_TESTS_NO_NETWORK") != "1":
         return no_network(argv)
@@ -334,6 +355,8 @@ def main(argv):
         if p.name in skip or p.stem in skip:
             continue
         tests.append(p)
+    if m.group(2) != "1":
+        tests = part_of(tests, int(m.group(1)), int(m.group(2)))
     if a.list:
         print("\n".join(p.name for p in tests))
         return 0
@@ -355,10 +378,11 @@ def main(argv):
             name, rc, out, took = fut.result()
             results.append((name, rc, out, took))
             print(f"{'ok  ' if rc == 0 else 'FAIL'} {name:<34} {took:6.1f}s  {last_line(out)}", flush=True)
-    for p in ser:
-        name, rc, out, took = run_one(p, a.timeout)
-        results.append((name, rc, out, took))
-        print(f"{'ok  ' if rc == 0 else 'FAIL'} {name:<34} {took:6.1f}s  {last_line(out)}", flush=True)
+    for group in [[p for p in ser if p.name in BESIDE]] + [[p] for p in ser if p.name not in BESIDE]:
+        with cf.ThreadPoolExecutor(max_workers=max(1, min(len(group), a.jobs))) as pool:
+            for name, rc, out, took in pool.map(lambda p: run_one(p, a.timeout), group):
+                results.append((name, rc, out, took))
+                print(f"{'ok  ' if rc == 0 else 'FAIL'} {name:<34} {took:6.1f}s  {last_line(out)}", flush=True)
     failed = [r for r in results if r[1] != 0]
     for name, rc, out, _ in sorted(failed):
         print(f"\n===== {name} (exit {rc}) =====")

@@ -38,6 +38,9 @@ MEMORY = {
     "kit_runconfig:_seen": "the settings, until the file changes",
     "client:_cache": "PPM Express's answers, a minute (PPMX_CACHE_SECONDS), dropped by any change made through Kit", "client:_me": "who a PPM Express token is, ten minutes",
     "tools:_me": "who's asking PPM Express, for one question",
+    "kit_closed:_DECLARED": "the folders closed to everyone, until one of the files that says so changes",
+    "kit_author_explained:_rx": "a term, ready to look for", "kit_author_explained:_shapes": "the ways a term is explained, ready to look for", "kit_author_explained:_start": "a term's first word",
+    "kit_libpassage:_plain": "a word without its accents", "kit_libpassage:alike": "whether two words are the same but for a slip",
 }
 FRESH = [
     ("your records (the queue, the desks' lists)", "read by each command, and checked again as it saves: a change made since stops the save"),

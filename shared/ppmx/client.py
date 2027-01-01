@@ -76,9 +76,10 @@ CACHE_ENTRIES = 1000
 class PPMXError(Exception):
     """A failed PPM Express request. str() is safe to show to the caller."""
 
-    def __init__(self, status, message):
+    def __init__(self, status, message, unsure=False):
         super().__init__(message)
         self.status = status
+        self.unsure = unsure                          # a change that may have been made all the same (1.10.1)
 
 
 def token_key(token):
@@ -208,12 +209,12 @@ class Client:
                     continue
                 if write and e.code >= 500:           # a server error after it got the change: it may be made
                     raise PPMXError(e.code, f"couldn't confirm PPM Express made the change ({http_message(e)}); "
-                                            "check there before trying again") from None
+                                            "check there before trying again", True) from None
                 raise PPMXError(e.code, http_message(e)) from None
             except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
                 if write:                             # it may have arrived: never send it twice
                     raise PPMXError(504, f"couldn't confirm PPM Express made the change ({reason(e)}); check "
-                                         "there before trying again") from None
+                                         "there before trying again", True) from None
                 if attempt < 2:
                     self._sleep(2 ** attempt)
                     continue
@@ -225,7 +226,7 @@ class Client:
             except (ValueError, UnicodeDecodeError):
                 if write:
                     raise PPMXError(502, "PPM Express accepted the change but its reply isn't JSON; check "
-                                         "there") from None
+                                         "there", True) from None
                 raise PPMXError(502, "PPM Express sent a reply that isn't JSON") from None
         raise PPMXError(503, "PPM Express kept asking to wait; try again shortly")
 

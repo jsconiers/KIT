@@ -20,6 +20,7 @@ import pathlib
 import re
 import urllib.parse
 import kit_day
+import kit_read
 
 BUILT_IN = (("api.anthropic.com", "Claude, when a model is set to use the API"), ("api.openai.com", "a second opinion, when you've set one up"),
             ("rdap.org", "when a domain you track runs out (kit-expiry)"), ("api.osv.dev", "known security problems in the packages Kit uses (kit-upgrades)"),
@@ -71,11 +72,8 @@ def declared(kit=None):
 
 
 def allowed(kit=None):
-    try:
-        d = json.loads((_kit(kit) / STATE).read_text(encoding="utf-8"))
-        return [r for r in d.get("rows", []) if isinstance(r, dict) and r.get("host")]
-    except (OSError, ValueError, AttributeError):
-        return []
+    d = kit_read.data(_kit(kit) / STATE, {}, what="so an address you allowed asks again", kit=_kit(kit))
+    return [r for r in d.get("rows") or [] if isinstance(r, dict) and r.get("host")]
 
 
 def ok(url, kit=None):

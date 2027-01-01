@@ -137,10 +137,15 @@ def save(lines):
 
 
 def refresh_dashboard():
+    if os.environ.get("KIT_SCHEDULED") == "1":           # a scheduled run rebuilds it once, at its end (1.10.1)
+        return
     for helper in ("dashboard.py",):
         script = KIT / ".install" / "shared" / helper
         if script.exists():
-            subprocess.run([sys.executable, str(script)], capture_output=True)
+            try:
+                subprocess.run([sys.executable, str(script)], capture_output=True, timeout=60)
+            except (OSError, subprocess.SubprocessError):      # the list is saved by now; the next run rebuilds the page (1.10.1)
+                pass
 
 
 SEEN = os.environ.get("KIT_SHOWN", "screen")       # the showing a number goes by: "screen", "text" (a list texted to you), or "off" (a

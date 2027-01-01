@@ -80,7 +80,7 @@ def links_in(path):
             return LINK.findall(html.unescape(path.read_text(encoding="utf-8", errors="replace")))
         if suf == ".pdf" and shutil.which("pdftotext"):
             r = subprocess.run(["pdftotext", str(path), "-"], capture_output=True, timeout=60)
-            return LINK.findall(r.stdout.decode("utf-8", "replace"))
+            return LINK.findall(r.stdout.decode("utf-8", "replace")) if r.returncode == 0 else None
     except (OSError, zipfile.BadZipFile, subprocess.SubprocessError):
         return None
     return None

@@ -502,15 +502,20 @@ def cmd_open(args):
         except (ValueError, IndexError):
             sys.exit(f"kit-holds: no draft {args.which}; there are {len(files)}")
     opener = os.environ.get("KIT_HOLDS_OPENER")
+    bad = 0
     for p in pick:
         if opener:
-            subprocess.run([opener, str(p)], check=False)
+            code = subprocess.run([opener, str(p)], check=False).returncode
         elif os.name == "nt":
-            os.startfile(str(p))  # noqa: S606  (opens the file in the default calendar app)
+            code = os.startfile(str(p))  # noqa: S606  (opens the file in the default calendar app; it raises when it can't)
         else:
-            subprocess.run(["open", str(p)], check=False)
+            code = subprocess.run(["open", str(p)], check=False).returncode
+        if code:
+            bad = 1
+            print(f"kit-holds: {p.name} didn't open. It's at {p}: open it yourself", file=sys.stderr)
+            continue
         print(f"opened {p.name}: review it in your calendar app and save it there if you want it")
-    return 0
+    return bad
 
 
 def cmd_clear(args):

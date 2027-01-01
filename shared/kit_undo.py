@@ -83,7 +83,7 @@ def _session():
 class Run:
     def __init__(self, kit):
         self.kit, self.seen, self.size, self.off = kit, {}, 0, False
-        self.busy = threading.local()
+        self.busy, self.real = threading.local(), {}
         self.settings = os.path.realpath(os.path.expanduser("~/.claude/settings.json"))
         self.id = f"{dt.datetime.now():%Y%m%d-%H%M%S%f}-{os.getpid()}"
         self.dir = os.path.join(folder(kit), self.id)
@@ -95,8 +95,11 @@ class Run:
 
     def wanted(self, path):
         """PATH's name under Kit's folder ("~settings.json" for Claude Code's), or None when no copy is kept of it."""
-        full = os.path.join(os.path.realpath(os.path.dirname(path) or "."), os.path.basename(path))
-        if full == self.settings or os.path.realpath(full) == self.settings:
+        d = os.path.abspath(os.path.dirname(path) or ".")          # where a folder really is, worked out once in a run (1.10.1)
+        if d not in self.real:
+            self.real[d] = os.path.realpath(d)
+        full = os.path.join(self.real[d], os.path.basename(path))
+        if full == self.settings or os.path.islink(full) and os.path.realpath(full) == self.settings:
             return "~settings.json"
         if not full.startswith(self.kit + os.sep):
             return None

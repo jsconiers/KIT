@@ -155,7 +155,7 @@ try:
     asked = {c[0]: c[1:] for c in calls if c[1] == "inbox"}
     ok(asked.get("mail") == ["inbox", "--hours", "48", "--limit", "3"] == asked.get("outlook"),
        "each app is asked the same", calls)
-    ok(not err.strip(), "nothing on standard error when both answer", err)
+    ok(err.strip() == "kitmail: only the newest 3 are listed; --limit 12 lists more", "nothing on standard error when both answer but that the list was cut", err)
     code, out, err, calls = run("inbox", "--unread")
     ok(all("--unread" in c for c in calls if c[1] == "inbox"), "--unread reaches both", calls)
 

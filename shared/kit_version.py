@@ -13,10 +13,11 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 import kit_save
 
-HISTORY_KEEP = 20
+HISTORY_KEEP = 200                 # 20 was two weeks of releases, and a morning older than that lost its version (1.10.1)
 
 
 def package_version(repo):
@@ -64,7 +65,8 @@ def package_commit(repo):
 def load(install_dir):
     p = Path(install_dir) / "VERSION.json"
     try:
-        return json.loads(p.read_text(encoding="utf-8-sig"))
+        v = json.loads(p.read_text(encoding="utf-8-sig"))
+        return v if isinstance(v, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -90,7 +92,11 @@ def _entry(v):
 def record(repo, install_dir, now=None):
     """Write VERSION.json. Returns (previous, current); previous is {} on a first install."""
     install_dir = Path(install_dir)
-    prev = load(install_dir)
+    prev, old = load(install_dir), install_dir / "VERSION.json"
+    if not prev and old.exists() and old.stat().st_size:          # damaged: kept beside the new one, which starts its history again (1.10.1)
+        aside = install_dir / f"VERSION.json.damaged-{(now or datetime.datetime.now()):%Y%m%d-%H%M%S}"
+        os.replace(str(old), str(aside))
+        print(f"kit-version: the record of installed versions couldn't be read, so its history starts again; the old one is kept as {aside.name}", file=sys.stderr)
     now = now or datetime.datetime.now()
     version, commit = package_version(repo), package_commit(repo)
     marker = release_marker(repo) if not (Path(repo) / ".git").exists() else {}

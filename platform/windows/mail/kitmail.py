@@ -306,6 +306,8 @@ def cmd_inbox(namespace, exclude, hours, unread_only, limit):
                 break
     # Sort by received string descending, then slice -- identical to the Mac tool.
     out.sort(key=lambda m: m["received"], reverse=True)
+    if len(out) > limit:                         # a list that stops at its limit says so (1.10.1)
+        sys.stderr.write("kitmail: only the newest %d of %d are listed; --limit %d lists them all\n" % (limit, len(out), len(out)))
     emit(out[:limit])
 
 

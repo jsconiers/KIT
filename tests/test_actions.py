@@ -3,6 +3,7 @@
 the queue until it's approved (1.8.6). Also the shared reading of proposal lines (kit_daily.proposal_status and
 kit-ppmx's parser): an owner or due date "to be confirmed" never marks a proposal confirmed.
 Throwaway Kit and notes, synthetic names only. Run: python3 tests/test_actions.py"""
+import datetime as dt
 import json
 import os
 import pathlib
@@ -218,7 +219,7 @@ def main():
         logf = kit / ".install/actions/log.jsonl"
         rows = [json.loads(x) for x in logf.read_text().splitlines()]
         check("the log records who approved, when, and the quote",
-              all(x["by"] == "the owner, in a session" and x["when"].startswith("2026") for x in rows)
+              all(x["by"] == "the owner, in a session" and x["when"].startswith(str(dt.date.today().year)) for x in rows)      # real clock: the log is stamped as it is written
               and any(x["decision"] == "approved" and x["id"] == "A1" and "rehearse" in x["quote"] for x in rows), rows[:1])
         r = run("brief")
         check("brief: a line with how many wait", r.stdout.startswith("Meeting actions to approve: 4") and "kit-actions list" in r.stdout,

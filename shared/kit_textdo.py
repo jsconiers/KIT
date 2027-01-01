@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 
+import kit_change
 import kit_closed
 import kit_day
 import kit_occur
@@ -607,9 +608,10 @@ def do_calendar_add(a, extra, ctx):
         cmd += ["--location", a["location"]]
     if a.get("notes"):
         cmd += ["--notes", a["notes"]]
-    rc, out, err = base.run(cmd, timeout=90)
-    if rc != 0:
-        return f"Calendar said no: {(err or out)[:160]}"
+    there = None if base.DRY else kit_change.event(["kitcal"], a["title"], a["date"], "" if a["all_day"] else a["start"], cal)
+    did = kit_change.change(lambda: base.run(cmd, timeout=90), there, 90, "Calendar")
+    if not did:
+        return f"Calendar said no: {did.said}" if did.state == "refused" else f"{a['title']}: {did.said}."
     return f"Added to {cal.split('|')[0]}: {a['title']}, {when_text(a['date'], a['start'], a['end'], a['all_day'])}."
 
 
@@ -658,9 +660,10 @@ def do_calendar_move(a, extra, ctx):
     cmd = ["kitcal", "move", "--id", a["id"], "--start", f"{a['date']} {a['start']}"]
     if a.get("end"):
         cmd += ["--end", f"{a['date']} {a['end']}"]
-    rc, out, err = base.run(cmd, timeout=90)
-    if rc != 0:
-        return f"Calendar said no: {(err or out)[:160]}"
+    there = None if base.DRY else kit_change.event(["kitcal"], a["title"], a["date"], a["start"])
+    did = kit_change.change(lambda: base.run(cmd, timeout=90), there, 90, "Calendar")
+    if not did:
+        return f"Calendar said no: {did.said}" if did.state == "refused" else f"{a['title']}: {did.said}."
     return f"Moved {a['title']} to {when_text(a['date'], a['start'], a.get('end'))}."
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
@@ -705,6 +708,8 @@ def do_mail_draft(a, extra, ctx):
         rc, out, err = base.run(cmd, timeout=120)
     finally:
         os.unlink(path)
+    if rc == kit_change.SLOW:
+        return "Mail didn't answer in 2 minutes, so the draft may or may not be open. Look on the Mac before you ask again."
     if rc != 0:
         return f"Mail said no: {(err or out)[:160]}"
     return "The draft is open in Mail on the Mac. Review it and send it from there."

@@ -16,9 +16,11 @@ takes, and what you own, for the insurance.
   kit-household shutoff print              the guide, with the photos and when each was last checked
   kit-household shutoffs                   the list; one not checked for a year is marked
 
-  kit-household part "DEVICE" "PART" [--model "16x25x1"] [--have N] [--every 90d] [--where "HALL CLOSET"]
+  kit-household part "DEVICE" "PART" [--model "16x25x1"] [--have N] [--every 90d] [--where "HALL CLOSET"] [--fits "MODEL"]...
   kit-household part used DEVICE [PART] | part bought DEVICE [PART] N
   kit-household parts [DEVICE] [--buy]     by device, with what's on the shelf; --buy: only what's run out
+  kit-household swaps                      filters and parts that interchange (1.10.1): the ones with one size or model in more than one
+                                           thing, and the models you've proved fit (--fits, after you've tried one)
   kit-household own "THING" --room ROOM [--value 450] [--bought DAY] [--serial S] [--maker M] [--photo FILE] [--receipt FILE]
   kit-household own remove N
   kit-household inventory [ROOM] [--print | --csv]
@@ -281,8 +283,9 @@ def cmd_part(argv):
         print(f"{p['device']}, {p['name']}: {p['have']} on the shelf" + (": time to buy more." if not p["have"] else "."))
         return 0
     model, have, every, where = desk.opt(argv, "--model"), desk.opt(argv, "--have"), desk.opt(argv, "--every"), desk.opt(argv, "--where")
+    fits = desk.many(argv, "--fits")
     if len(argv) != 2:
-        raise desk.Fail(f'{PROG} part "DEVICE" "PART" [--model M] [--have N] [--every 90d]')
+        raise desk.Fail(f'{PROG} part "DEVICE" "PART" [--model M] [--have N] [--every 90d] [--fits "A MODEL THAT FIT"]')
     if every and not re.fullmatch(r"[1-9]\d{0,3}d", every):
         raise desk.Fail("--every is in days, like 90d")
     p = next((p for p in d["parts"] if (p["device"].lower(), p["name"].lower()) == (argv[0].lower(), argv[1].lower())), None)
@@ -292,6 +295,9 @@ def cmd_part(argv):
     for k, v in (("model", model), ("every", every), ("where", where)):
         if v is not None:
             p[k] = v[:80]
+    for m in fits:                                        # 1.10.1: one you put in and it fit; never one that only looks the same
+        if size_key(m) and size_key(m) not in map(size_key, [p["model"]] + p.get("fits", [])):
+            p.setdefault("fits", []).append(m[:80])
     if have is not None:
         p["have"] = desk.number(have, "--have", 0, 999, True)
     save(d)
@@ -315,6 +321,43 @@ def cmd_parts(argv):
     for p in rows:
         print("  " + part_line(p))
     print(end="" if rows else "Nothing to buy.\n" if buy else "No parts written down yet.\n")
+    return 0
+
+
+def size_key(model):
+    """A model or a size as it's compared: "16 x 25 x 1 in" and "16X25X1" are one; 16x25x4 is another."""
+    s = re.sub(r"(?<=[\d\s])\s*[x\u00d7*]\s*(?=[\d.])", "x", (model or "").lower())
+    s = re.sub(r"(?<=\d)\s*(?:inch(?:es)?|in\.?|\"|\u201d|\u2033)(?![a-z])", "", s)
+    return re.sub(r"[^a-z0-9.x/]", "", s)
+
+
+def cmd_swaps(argv):
+    desk.done(argv, f"{PROG} swaps")
+    parts = sorted(load()["parts"], key=lambda p: (p["device"].lower(), p["name"].lower()))
+    by = {}
+    for p in parts:
+        if size_key(p["model"]):
+            by.setdefault(size_key(p["model"]), []).append(p)
+    say, n = lambda p: f"{p['device']}: {p['name']}", 0  # noqa: E731
+    for rows in by.values():
+        if len(rows) > 1:
+            n += 1
+            print(f"{rows[0]['model']}: " + "; ".join(say(p) for p in rows) + f". {sum(p['have'] for p in rows) or 'None'} on the shelf between them.")
+            odd = sorted({p["model"] for p in rows} - {rows[0]["model"]})
+            if odd:
+                print(f"  Also written {', '.join(odd)}.")
+    for p in parts:
+        for m in p.get("fits", []):
+            n += 1
+            others = [q for q in by.get(size_key(m), []) if q is not p]
+            print(f"{say(p)} takes {p['model'] or 'a model not written down'}, and {m} fits: you've proved it" + (f" ({', '.join(say(q) + ', ' + (str(q['have']) if q['have'] else 'none') + ' on the shelf' for q in others)})" if others else "") + ".")
+    bare = [say(p) for p in parts if not size_key(p["model"])]
+    if not n:
+        print("No two things take the same size or model" + (", as far as they're written down." if parts else ": no parts are written down yet."))
+    if bare:
+        print(f"No model written down, so not compared: {'; '.join(bare)}.")
+    if n:
+        print("One size on the box isn't proof of a fit: measure, or try it, then kit-household part DEVICE PART --fits MODEL. One proved for a thing is proved for that thing only.")
     return 0
 
 
@@ -412,7 +455,7 @@ if __name__ == "__main__":
             import kit_housemore
             return getattr(kit_housemore, "cmd_" + name)(sys.modules[__name__], argv)
         return go
-    cmds = {"sitter": cmd_sitter, "shutoff": cmd_shutoff, "shutoffs": cmd_shutoffs, "part": cmd_part, "parts": cmd_parts, "own": cmd_own, "inventory": cmd_inventory}
+    cmds = {"sitter": cmd_sitter, "shutoff": cmd_shutoff, "shutoffs": cmd_shutoffs, "part": cmd_part, "parts": cmd_parts, "swaps": cmd_swaps, "own": cmd_own, "inventory": cmd_inventory}
     cmds.update({n: more(n) for n in ("repair", "finish", "finishes", "room", "ready", "storm", "seller", "manual", "manuals", "leaving", "turn", "turns", "album")})
     def claims(argv):                         # 1.9.11
         import kit_warranty

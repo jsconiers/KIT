@@ -68,6 +68,10 @@ taking turns, and what's printed keeps its order.
                                              mail.txt instead of asking and waiting (1.9.8; kit_ahead). before RUN does this for the
                                              morning; --night is the 02:30 job's call, whose copy stands in on a morning when one of
                                              them doesn't answer, and the brief says so. BRIEF_AHEAD="off" leaves it to the model
+                                             After the sections, the morning's reading is gathered into briefs/ahead/reading-1.md (and
+                                             on), with what to tell the model in reading-note.txt: the to-do list without its finished
+                                             part, the sections, the calendar and the inbox, and the queue hygiene report (1.10.1;
+                                             kit_pack; BRIEF_PACK), and the length the brief keeps to (BRIEF_WORDS)
   kit-briefprep reads [RUN]                  when each part of the last brief was read: the calendar, the inbox, and the sections kept
                                              from an earlier read
   kit-briefprep reuse [RUN]                  which sections' answers are kept from an earlier read today, and whether each still holds
@@ -340,6 +344,8 @@ def before(mode, test):
 
     def left():                                          # for what comes last: the runner stops all of this a minute past the limit (1.10)
         return max(5.0, limit + 40 - (time.monotonic() - began))
+    import kit_pack
+    kit_pack.clear(kit())                                # never an older morning's (1.10.1)
     if not test:
         run(["kit-logs", "trim", "--quiet"])                                    # 1.9.3: LOG_LIMIT_MB
         run(["kit-settings", "profile", "check"])                               # 1.8.48: one whose day has come goes back
@@ -381,7 +387,37 @@ def before(mode, test):
     # The one audience decision (1.8.41): every section is written by now, so who each is for, and what each place
     # gets of it, is recorded once (briefs/audience-RUN.json); publishing and the audience preview read it.
     run(["kit-audience", "record", "--run", mode], left=left())
+    if mode == "morning":
+        gather(left())
     return 0
+
+
+def gather(left):
+    """1.10.1: what the brief reads, in one place, and the length it's asked to keep to (kit_pack; BRIEF_PACK, BRIEF_WORDS)."""
+    import kit_call
+    import kit_pack
+    said = []
+    if kit_pack.is_on(kit()):
+        hygiene = ""
+        try:
+            r = kit_call.ran([sys.executable, str(BIN / "kit-queue"), "hygiene", "--json"], max(5, min(30, left)), "kit-queue hygiene")
+            hygiene = r.out if r.code == 0 else ""
+        except kit_call.Failed as e:
+            print(f"kit-briefprep: {e}", file=sys.stderr)
+        try:
+            files, names, missed = kit_pack.build(kit(), hygiene)
+            said.append((kit_pack.folder(kit()) / kit_pack.NOTE).read_text(encoding="utf-8").strip())
+            print(f"kit-briefprep: gathered {len(names)} things the brief reads into {len(files)} file{'s' if len(files) != 1 else ''}"
+                  + (f"; not {', '.join(missed)}" if missed else ""))
+        except (OSError, ValueError) as e:               # the model opens the files itself, as before
+            kit_pack.clear(kit())
+            print(f"kit-briefprep: what the brief reads wasn't gathered ({type(e).__name__}); the model opens the files itself", file=sys.stderr)
+    said.append(kit_pack.asked(kit()))
+    words = "\n\n".join(x for x in said if x)
+    if words:
+        p = kit_pack.folder(kit()) / kit_pack.NOTE
+        p.parent.mkdir(parents=True, exist_ok=True)
+        kit_save.text(p, words + "\n", 0o600)
 
 
 def after_model(mode, brief):
@@ -390,6 +426,11 @@ def after_model(mode, brief):
         kit_sectioncost.keep(kit(), mode, kit() / brief, today().isoformat())      # for kit-cost sections (1.9.3)
     except (ImportError, OSError, ValueError) as e:
         print(f"kit-briefprep: the sections' sizes weren't kept ({type(e).__name__})", file=sys.stderr)
+    if mode == "morning":
+        import kit_pack
+        long = kit_pack.over(kit(), kit() / brief)       # before "Not in this brief" is added (1.10.1)
+        if long:
+            print(f"kit-briefprep: {long}", file=sys.stderr)
     run(["kit-sections", "append", mode, brief])
     run(["kit-audience", "preview", "--run", mode, "--write"])
     return 0

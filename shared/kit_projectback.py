@@ -28,6 +28,7 @@ import pathlib
 import re
 
 import kit_daily as kd
+import kit_read
 import kit_desk as desk
 import kit_queue as kq
 
@@ -56,9 +57,9 @@ def find_project(words, root):
     store = pathlib.Path(root) / "operations" / "project-aliases.json" if root else None
     if store and store.exists():
         try:
-            for r in json.loads(store.read_text(encoding="utf-8")).get("rows", []):
+            for r in kit_read.data(store, {}, what="so the other names your projects go by aren't known here").get("rows", []):
                 aliases.setdefault(r["project"], []).append(r["alias"])
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except (KeyError, TypeError, AttributeError):
             aliases = {}
     want = " ".join(words.split()).lower()
     slug = re.sub(r"[\s_]+", "-", want)
@@ -135,10 +136,7 @@ def waiting(kit, rxs):
     out["done"] = sorted(out["done"], key=lambda r: r["on"], reverse=True)[:3]
     folder = pathlib.Path(kit) / "handoffs"
     for f in sorted(folder.glob("*.json")) if folder.is_dir() else []:
-        try:
-            rows = json.loads(f.read_text(encoding="utf-8")).get("handoffs", [])
-        except (OSError, ValueError, AttributeError):
-            continue
+        rows = kit_read.data(f, {}, what="so its handoffs are missing here").get("handoffs", [])
         for h in rows if isinstance(rows, list) else []:
             if isinstance(h, dict) and h.get("status") == "open" and _names(f"{h.get('what', '')} {h.get('note', '')}", rxs):
                 out["handoffs"].append({"id": h.get("id", ""), "what": str(h.get("what", ""))[:120], "to": str(h.get("to", "")), "by": str(h.get("by", "")), "given": str(h.get("given", ""))})

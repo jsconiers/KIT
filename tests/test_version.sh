@@ -75,9 +75,9 @@ ok(r.returncode == 0 and v["commit"] == git(work, "rev-parse", "HEAD").stdout.st
 ok(notes.read_text().startswith("Shown in the brief"), "no new notes from a rerun of the same version")
 
 # history is capped
-data = vj(); data["history"] = [{"version": "0", "commit": "x", "installed": str(i)} for i in range(30)]
+data = vj(); data["history"] = [{"version": "0", "commit": "x", "installed": str(i)} for i in range(230)]
 (inst / "VERSION.json").write_text(json.dumps(data))
-install(); ok(len(vj()["history"]) == 20, "history keeps the last 20", len(vj()["history"]))
+install(); ok(len(vj()["history"]) == 200, "history keeps the last 200", len(vj()["history"]))
 
 # the morning prompt step
 prompt = (SRC / "shared/morning/prompt.md").read_text()

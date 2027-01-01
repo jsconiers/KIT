@@ -157,16 +157,23 @@ def fts_query(words):
     return " ".join(out)
 
 
+def piece(path, title):
+    """What makes two files one piece of work: the same folder, and the same title in letters and figures."""
+    return os.path.dirname(path) + "\0" + re.sub(r"[^a-z0-9]+", "", title.lower())
+
+
 def search(cfg, db, words="", coll=None, tag=None, ext=None, ref=None, year=None, limit=10, offset=0, closed=None):
     """(the hits, how many there are in all). COLL is a collection's own name and TAG a tag as it's stored; CLOSED(row) says why a
     document may not be shown to whoever is asking (a texted question), or nothing: such rows are left out before they're counted."""
-    where, args, joins = [], [], ""
+    where, args, source = [], [], "docs d"
     rank = "0"
     if words:
         q = fts_query(words)
         if not q:
             return [], 0
-        joins += " JOIN fts ON fts.rowid = d.id"
+        # The words first, then each document they're in (CROSS JOIN keeps that order). Left to choose, SQLite began with a collection's documents and looked the
+        # words up afresh for every one: minutes in a library of 50,000 (1.10.1).
+        source = "fts CROSS JOIN docs d ON d.id = fts.rowid"
         where.append("fts MATCH ?")
         args.append(q)
         # bm25 is negative (lower is better), so a collection's weight above 1 lifts its documents.
@@ -206,32 +213,34 @@ def search(cfg, db, words="", coll=None, tag=None, ext=None, ref=None, year=None
     if not words and not ref and not (coll or tag or ext or year):
         return [], 0
     sql_where = (" WHERE " + " AND ".join(where)) if where else ""
-    order = f"{rank}, d.mtime DESC" if words else "d.mtime DESC"
+    order = f"{rank}, d.mtime DESC, d.id" if words else "d.mtime DESC, d.id"            # the number last, so two that tie keep their places from page to page (1.10.1)
     if ref and not words:
-        order = "(SELECT COUNT(*) FROM refs r WHERE r.doc = d.id) DESC, d.mtime DESC"
+        order = "(SELECT COUNT(*) FROM refs r WHERE r.doc = d.id) DESC, d.mtime DESC, d.id"
     rows = db.execute(f"SELECT d.id, d.path, d.collection, d.title, d.ext, d.mtime, d.tags, d.area, d.rel, d.status "
-                      f"FROM docs d{joins}{sql_where} ORDER BY {order}", args).fetchall()     # all of them (1.9.13): stopped at 400, the count was wrong and the later pages empty
-    if closed:
-        rows = [r for r in rows if not closed(r)]
-    # One result per piece of work: "Sermon.docx" and "Sermon.pdf" side by side are one hit.
-    groups, order_keys = {}, []
+                      f"FROM {source}{sql_where} ORDER BY {order}", args)
+    # All of them are looked at (1.9.13: stopped at 400, the count was wrong and the later pages empty), one at a time, and only this page's are kept
+    # (1.10.1). One result per piece of work: "Sermon.docx" and "Sermon.pdf" side by side are one hit, however far apart they rank.
+    seen, page = set(), {}
     for r in rows:
-        key = (os.path.dirname(r[1]), re.sub(r"[^a-z0-9]+", "", r[3].lower()))
-        if key not in groups:
-            groups[key] = []
-            order_keys.append(key)
-        groups[key].append(r)
-    total = len(order_keys)
+        if closed and closed(r):
+            continue
+        key = piece(r[1], r[3])
+        if key in page:
+            page[key].append(r)
+        elif key not in seen:
+            if offset <= len(seen) < offset + limit:
+                page[key] = [r]
+            seen.add(key)
+    total = len(seen)
     out = []
     prefer = [".docx", ".doc", ".pages", ".rtf", ".odt", ".scriv", ".md", ".txt", ".pptx", ".key", ".pdf"]
-    for key in order_keys[offset:offset + limit]:
-        g = groups[key]
+    for g in page.values():
         best = sorted(g, key=lambda r: prefer.index(r[4]) if r[4] in prefer else len(prefer))[0]
         c = next((x for x in cfg["collections"] if x["name"] == best[2]), {"label": best[2]})
         stem = os.path.splitext(best[1])[0] + "."
         also = {r[0]: (r[1], r[4]) for r in g if r[0] != best[0]}
-        for i, p, e in db.execute("SELECT id, path, ext FROM docs WHERE substr(path, 1, ?) = ? AND id != ?",
-                                  (len(stem), stem, best[0])):
+        for i, p, e in db.execute("SELECT id, path, ext FROM docs WHERE path >= ? AND path < ? AND id != ?",     # by the catalog's own index of paths: "/" comes after "."
+                                  (stem, stem[:-1] + "/", best[0])):
             if "/" not in p[len(stem):]:
                 also[i] = (p, e)
         hit = {"id": best[0], "title": best[3], "collection": best[2], "label": c.get("label", best[2]),

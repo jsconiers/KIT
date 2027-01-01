@@ -315,6 +315,34 @@ Small additions (1.10); each only reads:
   kit-author rights ["TITLE"] reprint --on DATE [--territory "US, Canada"] [--edition E]
                                           before a reprint: each permission that ends before the printing, or doesn't cover where it will be
                                           sold, and what the record doesn't say. With no title, every book
+
+Small additions (1.10.1); they change no manuscript:
+  kit-author narration "TITLE" take --file THE-MANUSCRIPT-AS-READ | --milestone M [--chapter N] [--on DATE]
+  kit-author narration "TITLE" pickups [--file MANUSCRIPT | --milestone M] [--chapter N] [--lead 12] [--write]
+                                          a pickup sheet for the narrator: take keeps the words a chapter was recorded from, and pickups lists
+                                          the paragraphs changed since, each with the words just before it. A change you can't hear is counted,
+                                          not listed, and a paragraph that only moved isn't read again
+  kit-author index "TITLE" worth --index INDEX-FILE [--file MANUSCRIPT | --milestone M]
+                                          the index terms that point only to a passing mention, and the real references by chapter
+  kit-author glossary MANUSCRIPT [--bible SERIES] [--least 2] [--write]
+                                          before a translation: the special words, names, and recurring phrases, with the sentences they come
+                                          from; --write drafts the table for the translator in author/glossary/
+  kit-author spoilers MANUSCRIPT --fact "WHAT IT GIVES AWAY" [--fact "ch. 12: ..."]... [--facts FILE] [--against FILE]... [--after N]
+                                          where each fact is first told, and the summary, guide, or promotion that gives it away before that.
+                                          A file with chapter headings is read by chapter; --after N: its readers have finished chapter N
+  kit-author packet "TITLE" MANUSCRIPT --chapter N [--chapter N]... | --words 3000 [--with 2.4]... [--write]
+                                          a sample that needs no permission: the paragraphs your rights log calls yours or cleared, with what was
+                                          left out, where, and why. --with puts one back; --write drafts it in author/samples/
+  kit-author listing "TITLE" store "STORE" [--price "ebook 4.99 USD; paperback 14.99 USD"] [--description FILE] [--categories "A; B"]
+                  [--cover PICTURE] [--page SAVED-PAGE [--format ebook]] [--on DATE] | listing "TITLE" store "STORE" drop
+  kit-author listing "TITLE" stores       every place the book is sold, side by side: the prices, descriptions, covers, and categories that differ,
+                                          from what you wrote down or a page you saved. Kit opens no store
+  kit-author launch "TITLE" sales         each launch task done beside that month's sales and the next one's. For you alone: never in a text
+  kit-author questions "TITLE" QUESTIONS.md --next OUTLINE.md [--file MANUSCRIPT]
+                                          what readers asked of this book, against the next one's outline: answered, planned, or missing
+  kit-author explained MANUSCRIPT [--terms "TERM; TERM" | --terms FILE] [--all]
+                                          terms used before the book explains them, or explained only in a note (1.10.1): the glossary's,
+                                          the ones set in italics or quotation marks, or yours. By the shape of the sentences, for you to judge
 """
 import pathlib
 import sys
@@ -344,6 +372,30 @@ from kit_author_thanks import cmd_thanks  # noqa: E402
 from kit_author_stock import cmd_copies, cmd_order, cmd_price, cmd_table  # noqa: E402
 
 
+def later(argv):
+    """The 1.10.1 part this asks for, loaded only then, or None."""
+    word, act = argv[0] if argv else "", argv[2] if len(argv) > 2 else ""
+    if word == "narration" and act in ("take", "pickups"):
+        import kit_author_pickups
+        return kit_author_pickups.cmd_take if act == "take" else kit_author_pickups.cmd_pickups
+    if word in ("glossary", "spoilers") or word == "index" and act == "worth":
+        import kit_author_terms
+        return {"index": kit_author_terms.cmd_worth, "glossary": kit_author_terms.cmd_glossary, "spoilers": kit_author_terms.cmd_spoilers}[word]
+    if word == "packet":
+        import kit_author_packet
+        return kit_author_packet.cmd_packet
+    if word == "listing" and act in ("store", "stores"):
+        import kit_author_stores
+        return kit_author_stores.cmd_store if act == "store" else kit_author_stores.cmd_stores
+    if word == "launch" and act == "sales":
+        import kit_author_launchsales
+        return kit_author_launchsales.cmd_sales
+    if word == "questions" and "--next" in argv:
+        import kit_author_nextbook
+        return kit_author_nextbook.cmd_next
+    return None
+
+
 def launch(argv):
     if argv[1:2] == ["day"]:                               # the day itself, by the clock (1.9.11), loaded only when it's asked for
         import kit_author_day
@@ -357,6 +409,10 @@ def main(argv):
             stream.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
+    part = later(argv)
+    if part:
+        import kit_desk
+        return kit_desk.call("kit-author", part, argv[1:])
     more = {"sample": "cmd_sample", "corrections": "cmd_corrections", "places": "cmd_places", "front": "cmd_front", "waste": "cmd_waste", "rows": "cmd_rows",
             "openings": "cmd_openings", "mentions": "cmd_mentions", "posts": "cmd_posts", "leans": "cmd_leans"}
     if argv and (argv[0] in more or argv[0] == "concerns" and argv[2:3] == ["rank"]):       # 1.9.7: small additions, in a part of their own
@@ -369,6 +425,10 @@ def main(argv):
         import kit_author_large
         import kit_desk
         return kit_desk.call("kit-author", kit_author_large.cmd_large, argv[1:])
+    if argv and argv[0] == "explained":                   # 1.10.1: a term used before the book explains it
+        import kit_author_explained
+        import kit_desk
+        return kit_desk.call("kit-author", kit_author_explained.cmd_explained, argv[1:])
     if argv and argv[0] == "cited" and "--short" in argv:  # 1.10: a shortened reference that fits two works
         import kit_author_shortcite
         import kit_desk

@@ -23,6 +23,7 @@ import time
 import kit_audience
 import kit_closed
 import kit_permissions
+import kit_read
 
 # Who a folder is for: work, mixed (both), personal, church, care, private (yours alone), or kit (Kit's own upkeep).
 FOLDERS = {
@@ -137,11 +138,8 @@ def _ignored(kit, names):
 
 
 def _rules(kit):
-    try:
-        got = json.loads((kit / "memory/context/retention.json").read_text(encoding="utf-8-sig")).get("rules", [])
-        return [r for r in got if isinstance(r, dict) and r.get("root", "kit") == "kit" and r.get("action") == "dispose"]
-    except (OSError, ValueError, AttributeError):
-        return []
+    got = kit_read.data(kit / "memory/context/retention.json", {}, what="so your rules for what is disposed of are missing here", kit=kit).get("rules") or []
+    return [r for r in got if isinstance(r, dict) and r.get("root", "kit") == "kit" and r.get("action") == "dispose"]
 
 
 def _look(p):

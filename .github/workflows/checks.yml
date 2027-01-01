@@ -646,7 +646,9 @@ jobs:
       matrix:
         include:
           - {way: as installed, flag: "--as-installed"}
-          - {way: with no network, flag: "--no-network"}
+          # In two halves, side by side (1.10.1): listened to, the tests take the longest this way, and it was the whole run's wait.
+          - {way: "with no network, 1 of 2", flag: "--no-network --part 1/2"}
+          - {way: "with no network, 2 of 2", flag: "--no-network --part 2/2"}
     name: tests ${{ matrix.way }}
     runs-on: ubuntu-latest
     timeout-minutes: 60

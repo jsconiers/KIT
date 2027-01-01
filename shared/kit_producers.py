@@ -238,6 +238,12 @@ def _used(kit, files):
 
 
 def table(kit, value=None, shared=None, look=True):
+    import kit_needs
+    with kit_needs.still():                  # every section's command in one go: a file many of them load is asked about once (1.10.1)
+        return _table(kit, value, shared, look)
+
+
+def _table(kit, value, shared, look):
     value = value or reader(kit)
     shared = pathlib.Path(shared or pathlib.Path(__file__).resolve().parent)
     import kit_needs

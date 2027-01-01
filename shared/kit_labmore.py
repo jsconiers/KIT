@@ -1,10 +1,13 @@
-"""kit_labmore: two small additions to the home lab desk (1.9.7), each a subcommand of kit-homelab. From what you measured and tried
+"""kit_labmore: small additions to the home lab desk (1.9.7), each a subcommand of kit-homelab. From what you measured and tried
 yourself: nothing is fetched, and no machine is touched.
 
   kit-homelab draw [MACHINE --watts N [--idle N] [--db N]] [--circuit 15] [--volts 120] [--cooling BTU]
         what will it draw: the machines' power, heat, and noise against the room's circuit (and its cooling, when you know it)
   kit-homelab trial MODEL JOB good|ok|poor [--note TEXT] [--on DATE] | trials [JOB]
         a model for the job: which of your home models did best at each kind of work, by your own trials
+  kit-homelab pays --kwh 0.17 [--month YYYY-MM] [--machine NAME]
+        does the lab pay for itself (1.10.1): a month's jobs on the home lane, at what they'd have cost elsewhere, against the
+        power to run them, with how your own trials marked the model at each job. Last month unless you say
 
 Standard library only.
 """
@@ -96,4 +99,74 @@ def cmd_trials(hl, argv):
             tally = ", ".join(f"{sum(1 for r in rs if r['mark'] == k)} {k}" for k in MARK if any(r["mark"] == k for r in rs))
             print(f"    {m}: {desk.plural(n, 'trial')} ({tally}), last {kd.fmt(dt.date.fromisoformat(when))}" + (f": {said}" if said else ""))
     print("By your own trials, as you marked them. Speed is another question: kit-homelab best.")
+    return 0
+
+
+# ------------------------------------------------------------------ does it pay for itself? (1.10.1)
+def cmd_pays(hl, argv):
+    import kit_lane
+    import kit_undo
+    kit_undo.none("it only reads")
+    kwh, month, name = desk.opt(argv, "--kwh"), desk.opt(argv, "--month"), desk.opt(argv, "--machine")
+    if argv or not kwh:
+        raise desk.Fail("kit-homelab pays --kwh 0.17 [--month YYYY-MM] [--machine NAME] (--kwh: the price of a kilowatt-hour on your electric bill, in dollars)")
+    price = desk.number(kwh, "--kwh", 0, 5)
+    first = kd.today().replace(day=1)
+    if month:
+        try:
+            a = dt.datetime.strptime(month, "%Y-%m").date()
+        except ValueError:
+            raise desk.Fail("--month is like 2026-11")
+    else:
+        a = (first - dt.timedelta(days=1)).replace(day=1)
+    if a > first:
+        raise desk.Fail("that month hasn't come")
+    z = (a + dt.timedelta(days=32)).replace(day=1)
+    hours = 24 * ((min(z, kd.today()) if a == first else z) - a).days
+    d = hl.load(change=False)
+    ran = [r for r in kit_lane.month_records(f"{a:%Y-%m}") if r.get("lane") == "personal"]
+    rows = [r for r in ran if r.get("outcome") == "ok"]
+    if not rows:
+        print(f"{a:%B %Y}: no job went through the home lane, so there's nothing to set the power against.")
+        return 0
+    ms = [hl.find(d, name)] if name else [m for m in d["machines"] if m.get("status", "running") == "running"]
+    drawn = [m for m in ms if m.get("draw")]
+    secs, saved = sum(r.get("seconds") or 0 for r in ran), sum(r["saved_usd"] for r in rows if r.get("saved_usd") is not None)
+    bare = sum(1 for r in rows if r.get("saved_usd") is None)
+    print(f"{a:%B %Y}: {desk.plural(len(rows), 'job')} at home, {secs / 3600:.1f} hours of work" + (" so far" if a == first else "") + (f", the {len(ran) - len(rows)} that failed included" if len(ran) > len(rows) else "") + ".")
+    print(f"  Elsewhere: ${saved:,.2f} for the {len(rows) - bare} with a price" + (f"; {bare} had no price to compare, and aren't in it (kit-lane report)" if bare else "") + ".")
+    if not drawn:
+        print("  Power: no running machine has its watts written down: kit-homelab draw MACHINE --watts 850 --idle 120.")
+        return 0
+    cost = lambda wh: wh / 1000 * price  # noqa: E731
+    busy = sorted(cost((m["draw"]["watts"] - (m["draw"].get("idle") or 0)) * secs / 3600) for m in drawn)
+    idle = [m for m in drawn if m["draw"].get("idle") is None]
+    span = f"${busy[0]:,.2f}" if len(busy) == 1 or f"{busy[0]:.2f}" == f"{busy[-1]:.2f}" else f"${busy[0]:,.2f} to ${busy[-1]:,.2f}"
+    print(f"  The power the work added: {span}, at ${price:g} a kWh" + (", by which machine did it: Kit's log doesn't say, so --machine names it" if len(drawn) > 1 else f" ({drawn[0]['name']}, at full load for those hours)") + ".")
+    left = cost(sum((m["draw"].get("idle") or 0) for m in drawn) * hours)
+    if len(idle) < len(drawn):
+        print(f"  Left on all month, idle: ${left:,.2f} more" + (f", for the {len(drawn) - len(idle)} with an idle figure" if idle else "") + ".")
+    if idle:
+        print(f"  No idle watts for {', '.join(m['name'] for m in idle)}, so what it costs just to be on isn't known, and all its full load is counted to the work.")
+    unseen = [m["name"] for m in ms if not m.get("draw")]
+    if unseen:
+        print(f"  Not counted, no power written down: {', '.join(unseen)}.")
+    if bare == len(rows):
+        print("  No job had a price elsewhere, so which is cheaper can't be told.")
+    else:
+        say = lambda c: "it paid for its power" if saved > c else "it didn't pay for its power"  # noqa: E731
+        one, other = say(busy[-1]), say(busy[-1] + left)
+        few = "" if not bare else " on the priced jobs alone"
+        print(f"  If it would have been on anyway, {one}{few}." + (f" If it was on only for this, {other}{few}." if left else ""))
+    marks = {}
+    for t in d.get("trials", []):
+        marks.setdefault((t["job"], t["model"].lower()), []).append(t["mark"])
+    by = {}
+    for r in rows:
+        by.setdefault((str(r.get("job") or "?"), str(r.get("model") or "?")), []).append(r)
+    for (job, model), rs in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        got = marks.get((job.lower(), model.lower()), [])
+        worth = sum(r.get("saved_usd") or 0 for r in rs)
+        print(f"    {job} on {model}: {len(rs)}, ${worth:,.2f} elsewhere; " + ("your trials: " + ", ".join(f"{got.count(k)} {k}" for k in MARK if k in got) + ("; a poor answer saves nothing if you had to do it over" if "poor" in got else "") if got else "no trial of yours to say how good"))
+    print("It takes the personal lane to be a model on your own machines (models.json), and leaves transcribing out, since that's never priced. The machines' price, their cooling, and your time aren't in this.")
     return 0

@@ -64,6 +64,7 @@
   "errands.json": {"what": "the errand list", "after": "gone", "why": "kit-errands drop takes it out"},
   "lent.json": {"what": "things lent and borrowed", "after": "swept", "why": "a loan that's over stays a year, so you can look back"},
   "*.json.prev": {"what": "a list as it was before its last save", "after": "kept", "why": "one save back, for a list that's damaged; the next saves write over it. Out of Kit's history", "closed": true},
+  "briefs/ahead/reading-*.md": {"what": "the morning's reading, gathered for the brief", "after": "swept", "why": "the next morning's brief writes over it"},
   "QUEUE.md": {"what": "the to-do list", "after": "kept", "why": "a to-do that's done stays under Done; one that names somebody is yours to reword"},
   "decision-journal/journal.md": {"what": "the decision journal", "after": "kept", "why": "a decision is kept for good"},
   "handoffs/church.json": {"what": "the church handoffs", "after": "kept", "why": "a handoff that's done is kept with the others"},

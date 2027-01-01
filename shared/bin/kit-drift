@@ -43,6 +43,9 @@ import re
 import sys
 import zipfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_read  # noqa: E402
+
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
 CONTEXT = KIT / "memory/context"
 SF_DATALESS = 0x40000000        # macOS: the file's contents are in the cloud, not on disk
@@ -83,10 +86,7 @@ def setup():
 
 def collection_roots():
     f = KIT / "library/collections.json"
-    try:
-        cfg = json.loads(f.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return []
+    cfg = kit_read.data(f, {}, what="so your library's folders weren't looked in")
     return [expand(d) for c in cfg.get("collections", []) for d in c.get("folders", [])]
 
 

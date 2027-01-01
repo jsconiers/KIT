@@ -10,7 +10,9 @@ where; and whoever asks gets the reason with the answer, so a screen can show wh
                               on two calendars), so two numbers don't settle it
   why(a, b)                   "" when A and B are two things; else why they're one, in words: "one number (E3)", or "the same time,
                               people and place". Without a number in common, every part both have must agree, and at least two must
-  joined(things, key)         [(first, [those joined to it], why)], in order: THINGS grouped by why()
+  joined(things, key)         [(first, [those joined to it], why)], in order: THINGS grouped by why(),
+                              whatever order they come in (1.10.1): one that matches any of a group is in it. When that would put two
+                              things with numbers of their own together, those stay apart, and so does what could be either's
   person(handle)              a phone number or an address as the one person it reaches: an address in small letters, a number by
                               its last ten digits (so +1 404 555 0142 and 4045550142 are one)
   people(a, b)                why two handles are one person's, or ""
@@ -77,18 +79,26 @@ def why(a, b):
 
 
 def joined(things, key):
+    things = list(things)
+    keys = [key(t) for t in things]
+    said = {(i, j): w for j in range(len(things)) for i in range(j) for w in [why(keys[i], keys[j])] if w}
+
+    def groups(pairs):
+        of = list(range(len(things)))
+        for i, j in pairs:
+            a, b = sorted((of[i], of[j]))
+            of = [a if x == b else x for x in of]
+        return of
+    own = [getattr(k, "own", "") if not getattr(k, "loose", False) else "" for k in keys]
+    of = groups(said)
+    mixed = {g for g in of if len({own[i] for i, x in enumerate(of) if x == g and own[i]}) > 1}
+    if mixed:
+        of = groups(p for p in said if of[p[0]] not in mixed or own[p[0]] and own[p[0]] == own[p[1]])
     out = []
-    for t in things:
-        k = key(t)
-        for first, rest, reason, fk in out:
-            said = why(fk, k)
-            if said:
-                rest.append(t)
-                reason.append(said)
-                break
-        else:
-            out.append((t, [], [], k))
-    return [(first, rest, reason[0] if reason else "") for first, rest, reason, _k in out]
+    for g in sorted(set(of)):
+        mine = [i for i, x in enumerate(of) if x == g]
+        out.append((things[mine[0]], [things[i] for i in mine[1:]], next((w for p, w in said.items() if p[0] in mine and p[1] in mine), "")))
+    return out
 
 
 # ---------- people ----------

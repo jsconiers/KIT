@@ -351,7 +351,7 @@ def _():
  'one number': [ev('Board', '10:00', id='a|1'), ev('Board', '10:30', id='a|1')]}"""
     r = k.code(NORMAL % sets)
     got = json.loads(r[1]) if r[0] == 0 else {}
-    want = {"short and long": [["11:30", True]], "two organizers": [["09:30", False], ["11:30", False]], "one event on two calendars": [["10:00", False]], "one number": [["10:30", False]]}
+    want = {"short and long": [["11:30", True]], "two organizers": [["09:30", False], ["11:30", False]], "one event on two calendars": [["10:00", True]], "one number": [["10:30", True]]}        # a row made of two says why (1.10.1)
     bad = [(n, got.get(f"{n}, {way}")) for n, w in want.items() for way in ("as given", "the other way round") if got.get(f"{n}, {way}") != w]
     ics = k.put("two.ics", "BEGIN:VCALENDAR\n" + "".join(f"BEGIN:VEVENT\nUID:{u}\nDTSTART:20261221T090000\nDTEND:20261221T{e}00\nSUMMARY:Board\nORGANIZER;CN={o}:mailto:x@example.com\nEND:VEVENT\n"
                                                          for u, e, o in (("1", "0930", "Ana Ruiz"), ("2", "1130", "Bo Chen"))) + "END:VCALENDAR\n")

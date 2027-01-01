@@ -100,6 +100,7 @@ import sys
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_mdtable  # noqa: E402
+import kit_read  # noqa: E402
 from kit_apps import calendar_command, command_words  # noqa: E402
 import kit_calread  # noqa: E402
 import kit_occur  # noqa: E402
@@ -607,10 +608,7 @@ def waiting(e, title):
         to = cells[3] if cells[3].lower() not in ("", "self") else ""
         on_you.append(f"your commitment: {kd.clip(cells[2], 100)}" + (f" (to: {kd.clip(to, 40)})" if to else "")
                       + (f" (due {cells[4]})" if cells[4] else ""))
-    try:
-        handed = json.loads(kd.read(kd.KIT / "handoffs/work.json") or "{}").get("handoffs") or []
-    except (ValueError, AttributeError):
-        handed = []
+    handed = kit_read.data(kd.KIT / "handoffs/work.json", {}, what="so what you handed off is missing here").get("handoffs") or []
     for h in handed:
         if not isinstance(h, dict) or h.get("status") in ("done", "dropped") or not (kd.words(h.get("what", "")) & tw):
             continue

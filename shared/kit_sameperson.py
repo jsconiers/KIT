@@ -14,6 +14,7 @@ import json
 import pathlib
 
 import kit_archdocs as ad
+import kit_read
 import kit_daily as kd
 import kit_dependsmore as more
 import kit_desk as desk
@@ -50,10 +51,7 @@ def asked(docs, first, last):
 
 
 def holders(kit=None):
-    try:
-        people = json.loads((pathlib.Path(kit or desk.kit()) / "feedback" / "skills.json").read_text(encoding="utf-8")).get("people") or []
-    except (OSError, ValueError, AttributeError):
-        return {}
+    people = kit_read.data((pathlib.Path(kit or desk.kit()) / "feedback" / "skills.json"), {}, what="so nobody's skills are known here").get("people") or []
     out = {}
     for p in people if isinstance(people, list) else []:
         role = str(p.get("role") or "").strip() if isinstance(p, dict) else ""

@@ -168,7 +168,10 @@ RECORD_COMMANDS = [
     ("kit-toolwatch approve", "the tools the tool watch holds"),
     ("kit-toolwatch hold", "the tools the tool watch holds"),
     ("kit-formats up", "with --yes, the records whose shape is old"),
-    ("kit-formats down", "with --yes, the records a newer step changed"), ("kit-commands desk", "a new desk's files"),
+    ("kit-formats down", "with --yes, the records a newer step changed"),
+    ("kit-commands retire", "a name on your PATH, and the list of names switched off"),
+    ("kit-commands desk", "a new desk's files"),
+    ("kit-commands reviews", "your counts of what each code review got right"),
     ("kit-commands handbook", "KIT.md and its desks' pages"),
     ("kit-briefprep", "the brief's extra sections, Kit's brief state, and (with QUEUE_AUTO on) settled queue items")
 ]
