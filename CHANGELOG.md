@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.10.1] - 2027-01-01
 
 A morning brief that starts sooner and reads the whole day's mail, a passage you half remember, and new checks for books, tables, threads, and a release. The
 Mac's runner and Windows' now share every rule that isn't the computer's own. Kit's own code was swept for the faults two reviews kept finding, and what it found is fixed.
