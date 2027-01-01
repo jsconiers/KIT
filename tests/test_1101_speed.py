@@ -125,11 +125,12 @@ check(all("my newest" not in x and "whose" in x for x in (month, sent)), "a mont
 many = s.script_list("inbox", 720, False, 50, ["budget", 'a "quoted" one'])
 check('(subject contains "budget" or subject contains "a \\"quoted\\" one")' in many and many.count("(messages of f whose") == 1, "several subjects are one question", many[-1500:])
 check('whose time received > cutoff and subject contains "budget")' in s.script_list("inbox", 720, False, 50, "budget"), "one subject is asked as it was")
-if sys.platform == "darwin":
+if sys.platform != "darwin" or not pathlib.Path("/Applications/Microsoft Outlook.app/Contents/Resources/Outlook.sdef").is_file():
+    print("skip  compiling the Outlook scripts: needs a Mac with Outlook")
+else:
     for name, script in (("a day", day), ("several subjects", many)):
         r = subprocess.run(["/usr/bin/osacompile", "-o", str(T / "x.scpt"), "-"], input=script, capture_output=True, text=True)
-        ok = r.returncode == 0 or "Outlook" in r.stderr and "find" in r.stderr
-        check(ok, f"the script for {name} compiles", r.stderr)
+        check(r.returncode == 0, f"the script for {name} compiles", r.stderr)
 
 # several subjects through both apps, and an id on its own
 FAKE = T / "fake"
