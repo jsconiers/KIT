@@ -94,6 +94,7 @@ Mac's runner and Windows' now share every rule that isn't the computer's own. Ki
 - A meeting joined from two copies says why whenever they differ, and a grouping rule no longer depends on the order.
 - `kit-tables` called a total wrong when it was the last of a column of dated balances. It no longer does.
 - A program that failed is no longer taken for one with nothing to say: `kit-wrap` and `kit-connect` say the calendar or the connector list failed, the dashboard shows a health check that said nothing as failed, `kit-holds open` says when a file didn't open, and `kit-grammar` and `kit-offline` when a PDF couldn't be read.
+- An update could write the example's name, "Alex", into new lines of the handbook where `OWNER_NAME` had never been set. It now uses the name the installer used.
 - When a new schedule is refused and the old one can't be put back either, Kit says neither is set.
 - Damaged records are named, and kept as they are, in `kit-360`, `kit-timeoff`, `kit-meetprep`, `kit-stakeholders`, `kit-drift`, `kit-templatecheck`, `kit-depradar`, `kit-peer-lessons`, `kit-queue` and the checks that read projects, places and profiles.
 - How long a backup or a research run took no longer gains or loses an hour when the clocks change, and `kit-logs one` keeps the two 1:30s of that night apart.

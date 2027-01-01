@@ -91,6 +91,8 @@ def _point(kit, name, on):
         py = "py -3" if "py -3" in at.read_text(encoding="utf-8", errors="replace") else "python"
         kit_save.data(at, f'@echo off\r\nsetlocal\r\nset PYTHONUTF8=1\r\n{py} "{to}" {"" if on else name + " "}%*\r\n'.encode("ascii", "replace"))
     else:
+        if not on:                                          # a program to run from now on: an update puts it in as a plain file
+            os.chmod(str(to), to.stat().st_mode | 0o100)
         new = at.with_name(f".{name}.{os.getpid()}.new")
         os.symlink(str(to), str(new))
         os.replace(str(new), str(at))                       # in one step: the name is never missing

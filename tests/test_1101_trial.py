@@ -57,6 +57,7 @@ try:
         p.write_text(f'#!/usr/bin/env python3\n"""{n}: a made-up command."""\nprint("{n} ran")\n')
         p.chmod(0o755)
         link(n, p)
+    (KIT / ".install/shared/kit_trialoff.py").chmod(0o600)            # as an update puts a new file in
     (KIT / ".install/brief.d").mkdir()
     (KIT / ".install/brief.d/hook.py").write_text("import subprocess\nsubprocess.run(['kit-called', 'brief'])\n")
     jobs = HOME / "Library/LaunchAgents"

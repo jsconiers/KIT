@@ -386,6 +386,19 @@ else:
 
 print("installs that should match (162)")
 import kit_twoinstalls as two  # noqa: E402
+# the owner's name an update writes into new lines: the settings', never the example's (1.10.1)
+upd = load("kit_update_named", SHARED / "bin/kit-update")
+upd.INSTALL = pathlib.Path(tempfile.mkdtemp(prefix="kit-named-"))
+named = []
+for line in ('OWNER_NAME="Alex"', 'OWNER_NAME="Rosa Lind"', ""):
+    put(upd.INSTALL / "shared/morning/config.example", 'OWNER_NAME="Alex"\n')
+    put(upd.INSTALL / "shared/morning/config", line + "\n")
+    was = os.environ.pop("KIT_OWNER", None)
+    named.append((upd.owner_name(), upd.owner_env().get("KIT_OWNER")))
+    if was is not None:
+        os.environ["KIT_OWNER"] = was
+ok(named == [("", None), ("Rosa Lind", "Rosa Lind"), ("", None)], "an update calls the owner what the settings say, and leaves the example's own name to the installer's way of asking", named)
+shutil.rmtree(upd.INSTALL, ignore_errors=True)
 
 for name, extra in (("once", ""), ("same", ""), ("off", "changed")):
     h = TMP / "homes" / name

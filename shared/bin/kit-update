@@ -544,17 +544,25 @@ def read_text(p):
         return ""
 
 
+def owner_name():
+    """What the install's settings call the owner, or "" while that line is still the example's: nobody typed that one, and the
+    installer went by the account's own name (1.10.1: an update wrote the example's "Alex" into new lines of the handbook)."""
+    def said(name):
+        for line in read_text(INSTALL / "shared/morning" / name).splitlines():
+            m = re.match(r'\s*OWNER_NAME\s*=\s*"?([^"\n]*)"?\s*$', line)
+            if m and m.group(1).strip():
+                return m.group(1).strip()
+        return ""
+    name = said("config")
+    return "" if name == (said("config.example") or "Alex") else name
+
+
 def owner_env():
     """The environment for the installer: KIT_OWNER kept from the existing install's settings when it
     isn't set already, so the new release calls the owner what the old one did."""
     env = dict(os.environ)
-    if env.get("KIT_OWNER", "").strip():
-        return env
-    for line in read_text(INSTALL / "shared/morning/config").splitlines():
-        m = re.match(r'\s*OWNER_NAME\s*=\s*"?([^"\n]*)"?\s*$', line)
-        if m and m.group(1).strip():
-            env["KIT_OWNER"] = m.group(1).strip()
-            break
+    if not env.get("KIT_OWNER", "").strip() and owner_name():
+        env["KIT_OWNER"] = owner_name()
     return env
 
 
@@ -1058,11 +1066,10 @@ def targeted(args):
     if install_state(ref)[0] == "newer":
         print("kit-update: the install is newer than the clone. kit-update --losing VERSION says what going back would lose")
         return 1
-    import kit_producers
     import kit_setup
-    owner = kit_producers.reader(KIT)("OWNER_NAME", "") or "you"
+    owner = owner_name() or kit_setup.owner()
     try:
-        rows = kt.plan(REPO, KIT, HOME, base, ref, owner.split()[0], kit_setup.today(), kit_setup.COMPUTER)
+        rows = kt.plan(REPO, KIT, HOME, base, ref, owner.split()[0] if owner_name() else owner, kit_setup.today(), kit_setup.COMPUTER)
     except kt.Stop as e:
         print(f"kit-update: {e}")
         return 1
