@@ -15,9 +15,12 @@ def t(front, cmd):
 for name, cmd in (("python, 200,000 calls", [sys.executable, "-c", CALLS]), ("python, four threads", [sys.executable, "-c", THREADS]), ("pwsh, start only", ["pwsh", "-NoProfile", "-Command", "1"]),
                   ("pwsh, 40,000 file looks", ["pwsh", "-NoProfile", "-Command", PWSH]), ("pwsh, sums only", ["pwsh", "-NoProfile", "-Command", NET])):
     o = os.path.join(tempfile.gettempdir(), "x.txt"); base = ["strace", "-f", "-qq"]
-    for w, front in (("plain", []), ("light", way + ["-o", o]), ("light, network calls by class", base + ["--seccomp-bpf", "-e", "trace=%network", "-o", o]), ("light, no signals", base + ["--seccomp-bpf", "-e", "trace=connect", "-e", "signal=none", "-o", o]),
-                     ("every call", ["strace", "-f", "-qq", "-e", "trace=connect", "-o", o])):
+    L = lambda tr: base + ["--seccomp-bpf", "-e", "trace=" + tr, "-o", o]
+    for w, front in (("plain", []), ("light", way + ["-o", o]), ("light + set_robust_list", L("connect,set_robust_list")), ("light + rseq", L("connect,rseq")),
+                     ("light + both", L("connect,rseq,set_robust_list")), ("light + exit", L("connect,rseq,set_robust_list,clone,clone3")), ("every call", ["strace", "-f", "-qq", "-e", "trace=connect", "-o", o])):
         s, err = t(front, cmd); print(f"{s:7.2f} s  {name}: {w}" + (f"   [{err}]" if err else ""), flush=True)
+for w, front in (("plain", []), ("light", way + ["-o", os.devnull]), ("light + both", ["strace", "-f", "-qq", "--seccomp-bpf", "-e", "trace=connect,rseq,set_robust_list", "-o", os.devnull])):
+    s, err = t(front, ["bash", "tests/test_runps1_replay.sh"]); print(f"{s:7.2f} s  the Windows runner's replay test: {w}", flush=True)
 # what the kernel says of a program listened to lightly: is there a filter on it, and what does it cost against speculation
 for front in ([], way + ["-o", os.devnull]):
     r = subprocess.run(front + [sys.executable, "-c", "print(open('/proc/self/status').read())"], capture_output=True, text=True)
