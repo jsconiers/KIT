@@ -78,6 +78,7 @@ Mac's runner and Windows' now share every rule that isn't the computer's own. Ki
 - **A change that got no answer isn't taken for a refusal.** When the calendar, mail, Outlook or PPM Express doesn't answer in time, Kit looks for what it asked for and says it was done, or
   that it may have been and where to look. It isn't asked again on its own.
 - The sections before the brief that don't wait on each other run together, and adding a to-do no longer waits for the dashboard to be made.
+- `kit-queue hygiene` reads the to-do list once. It read it again for every pair that looked alike, and 150 items took a minute.
 - Commands that asked a slow or shared disk the same thing many times ask once: `kit-sections unread` asks half as often, with the same answer.
 - Mornings are counted on past a release, each marked with its version, so the timings no longer start over with every update.
 - **Search in a very large library.** In a made-up library of 50,000 documents, a search inside one collection took 12 seconds, or minutes with part of a word, and now takes about a tenth of a second; a texted

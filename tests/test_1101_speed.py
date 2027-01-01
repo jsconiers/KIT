@@ -238,5 +238,15 @@ check(a == [["kit_a"]] * 3 and n == 1, "three commands that load one file ask ab
 (S2 / "kit_a.py").write_text("import kit_b\n")
 (S2 / "kit_b.py").write_text("")
 check(kit_needs.needs("kit-x", S2)["modules"] == ["kit_a", "kit_b"], "afterwards a change is seen again")
+import kit_queue  # noqa: E402
+reads, real_open = [], kit_queue.open_items
+kit_queue.open_items = lambda lines: reads.append(1) or real_open(lines)
+LONG = ["# Queue", "", "## Alex", ""] + [f"- [ ] **Made-up item {i}** (added 01-Oct-2026)" for i in range(60)] + ["- [ ] **Made-up item 3** (added 02-Oct-2026)", "", "## Done", ""]
+h = kit_queue.hygiene(LONG)
+kit_queue.open_items = real_open
+pairs = [e for e in h["entries"] if e["kind"] == "duplicate"]
+check(len(reads) == 1 and len(pairs) > 500, "the to-do list is read once for its hygiene, however many pairs look alike", (len(reads), len(pairs)))
+twice = {(e[x]["occurrence"], e[x]["of"]) for e in pairs for x in "ab" if e[x]["title"] == "Made-up item 3"}
+check(twice == {(1, 2), (2, 2)}, "and two with one title are still told apart", twice)
 print(f"{P} ok, {F} failed")
 sys.exit(1 if F else 0)

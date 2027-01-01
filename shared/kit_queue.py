@@ -572,11 +572,12 @@ def settled(lines, it, releases=()):
     return None
 
 
-def row_identity(lines, it):
+def row_identity(lines, it, items=None):
     """{"occurrence", "digest"} for an item: which of the open items with its section, title, and parent it is, and
-    a hash of its own lines (1.8.40), so kit-queue auto drops that row and no other with the same title."""
+    a hash of its own lines (1.8.40), so kit-queue auto drops that row and no other with the same title. ITEMS is open_items(LINES)
+    when the caller has it: read again for each item, a long list took a minute (1.10.1)."""
     import hashlib
-    same = [o for o in open_items(lines) if (o["section"], o["title"], o["parent"]) == (it["section"], it["title"],
+    same = [o for o in (open_items(lines) if items is None else items) if (o["section"], o["title"], o["parent"]) == (it["section"], it["title"],
                                                                                          it["parent"])]
     text = "\n".join(lines[it["line"]:it["end"] if not it["parent"] else it["line"] + 1])
     return {"occurrence": next((k for k, o in enumerate(same, 1) if o["line"] == it["line"]), 1),
@@ -595,7 +596,7 @@ def exact_row(lines, r):
                                                                                          r.get("parent"))]
     if not r.get("digest"):
         return same[0] if len(same) == 1 else None
-    hits = [o for o in same if row_identity(lines, o)["digest"] == r["digest"]]
+    hits = [o for o in same if row_identity(lines, o, same)["digest"] == r["digest"]]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -630,14 +631,19 @@ def hygiene(lines, stale_days=7, ignore=(), changelog=None):
     items = open_items(lines)
     t = today()
     releases = changelog_releases(changelog) if changelog else []
-    entries, k = [], 0
+    entries, k, seen = [], 0, {}
+
+    def row(it):                                         # one row can be in many pairs: who it is, worked out once (1.10.1)
+        if it["line"] not in seen:
+            seen[it["line"]] = dict(ref(it), **row_identity(lines, it, items))
+        return dict(seen[it["line"]])
     for it in items:
         if it["parent"]:
             continue
         known = [d for d in (it["updated"], it["added"]) if d]
         last = max(known) if known else None
         ev = settled(lines, it, releases)
-        entry = ev and {"item": dict(ref(it), **row_identity(lines, it)), "evidence": ev["text"]}
+        entry = ev and {"item": row(it), "evidence": ev["text"]}
         if ev and not was_kept(entry, ignore):
             k += 1
             entries.append({"id": f"H{k}", "kind": "settled", "item": entry["item"],
@@ -651,12 +657,12 @@ def hygiene(lines, stale_days=7, ignore=(), changelog=None):
         age = (t - last).days
         if age >= stale_days:
             k += 1
-            entries.append({"id": f"H{k}", "kind": "stale", "item": dict(ref(it), **row_identity(lines, it)), "days": age,
+            entries.append({"id": f"H{k}", "kind": "stale", "item": row(it), "days": age,
                             "last_touched": fmt(last), "verdict": None})
     for score, a, b, common in duplicates(items, ignore):
         k += 1
-        entries.append({"id": f"H{k}", "kind": "duplicate", "a": dict(ref(a), **row_identity(lines, a)),
-                        "b": dict(ref(b), **row_identity(lines, b)), "score": score,
+        entries.append({"id": f"H{k}", "kind": "duplicate", "a": row(a),
+                        "b": row(b), "score": score,
                         "common": common, "verdict": None})
     top = [i for i in items if not i["parent"]]
     size = {}
