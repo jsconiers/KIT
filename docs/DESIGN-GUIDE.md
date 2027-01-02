@@ -7,8 +7,8 @@ repository; [DESIGN.md](../DESIGN.md) is the shorter reference that sits beside 
 
 | | |
 |---|---|
-| Describes | Kit 1.10.1 |
-| Date | 01-Jan-2027 |
+| Describes | Kit 1.10.2 |
+| Date | 02-Jan-2027 |
 | Audience | Maintainers, security reviewers, technical adopters |
 | Licence | All rights reserved; see [LICENSE](../LICENSE) |
 
