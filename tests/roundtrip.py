@@ -24,6 +24,7 @@ import os
 import pathlib
 import re
 import shlex
+import sys
 
 import small197
 from small197 import new_kit, run
@@ -214,6 +215,12 @@ def covered(rows, without, folders, whose, elsewhere=()):
     gone = sorted(set(why) - set(names))
     small197.check(not gone, f"330: a reason for a name that isn't in {whose} any more", gone)
     small197.check(not set(why) & have, f"330: a name in {whose} with a row and a reason both", sorted(set(why) & have))
-    for name, bad in trips(rows):
+    run_ = rows
+    if sys.version_info < (3, 9):                          # no table of time zones comes with this Python, so a command given one refuses it
+        run_ = [r for r in rows if not any(" --zone " in c for c in r[1])]
+        for r in rows:
+            if r not in run_:
+                print(f"skip 330: {r[0]} saved with a time zone (this Python has no zoneinfo)")
+    for name, bad in trips(run_):
         small197.check(not bad, f"330: {name} saved, read back, and saved again with nothing lost", "\n".join(bad))
     print(f"330, {whose}: {len(rows)} rows for {len(have)} names; {len(why)} names with a reason instead (" + "; ".join(f"{len(v.split())} {k.split(':')[0]}" for k, v in without.items()) + ")")

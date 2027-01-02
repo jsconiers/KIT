@@ -321,7 +321,9 @@ def files_read():
     for how, raw in (("utf-16 with its mark", words.encode("utf-16")), ("utf-16-le", words.encode("utf-16-le")), ("utf-16-be", words.encode("utf-16-be")), ("utf-8", words.encode("utf-8")), ("an older Windows file", words.encode("cp1252"))):
         ok(read(raw) == words, f"242.3: {how}", repr(read(raw)))
     ok(read("It’s “so”".encode("cp1252")) == "It’s “so”", "242.3: curly quotes from an older Windows file", read("It’s “so”".encode("cp1252")))
+    helper, kit_libtext.PDFTEXT = kit_libtext.PDFTEXT, put(d / "helper", "")      # only a Mac has one; it's never started for a name like this
     got = kit_libtext.pdf_texts([str(d / "a\nb.pdf")])
+    kit_libtext.PDFTEXT = helper
     ok(list(got.values()) and "line break" in str(got), "242.1: a name with a line break in it is said, and isn't handed on as two", got)
     with zipfile.ZipFile(d / "p.vsdx", "w") as z:
         z.writestr("visio/pages/pages.xml", '<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
